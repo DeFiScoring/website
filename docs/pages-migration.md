@@ -388,7 +388,7 @@ and #583). Ruby removal is therefore no longer tied to the cutover:
 2. **Jekyll is removed when S03 applies the patch**
    [`docs/handoffs/2026-12-15/S02R-jekyll-retirement.patch`](handoffs/2026-12-15/S02R-jekyll-retirement.patch).
    Apply order: #908 (promote branch) → this branch → the S02-S03
-   integration patch (`S02-S03-integration.rebased-cabd152a.patch`) →
+   integration patch (`docs/handoffs/2026-12-16/S02-S03-integration.rebased-580e24bb.patch`) →
    `S02R-pages-promote.patch` (the `rc` and `verify-rc` jobs) → this
    retirement patch. It
    changes `build.command`; drops Ruby from `deploy.yml` (and the `printf`

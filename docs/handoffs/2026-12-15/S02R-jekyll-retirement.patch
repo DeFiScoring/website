@@ -1,5 +1,5 @@
 diff --git a/.github/dependabot.yml b/.github/dependabot.yml
-index 8775b9e080cb3d89dcb4f17ce69a4bde497cff63..e709d7f19c7975e5fca5812af352d0084509a565 100644
+index 8775b9e0..e709d7f1 100644
 --- a/.github/dependabot.yml
 +++ b/.github/dependabot.yml
 @@ -12,7 +12,8 @@
@@ -35,7 +35,7 @@ index 8775b9e080cb3d89dcb4f17ce69a4bde497cff63..e709d7f19c7975e5fca5812af352d008
 -        patterns: ["*"]
 -        update-types: ["minor", "patch"]
 diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
-index 316c28d8be809d6912a84c2bf8a46b62cb17d0c9..03ad353cf7289699acc379e6b0f3fbec41b725de 100644
+index 316c28d8..03ad353c 100644
 --- a/.github/workflows/deploy.yml
 +++ b/.github/workflows/deploy.yml
 @@ -14,9 +14,10 @@ name: Deploy to Cloudflare
@@ -86,7 +86,7 @@ index 316c28d8be809d6912a84c2bf8a46b62cb17d0c9..03ad353cf7289699acc379e6b0f3fbec
          run: node scripts/check-dryrun.mjs --run --outdir "$RUNNER_TEMP/bundle" --summary
  
 diff --git a/.github/workflows/pages.yml b/.github/workflows/pages.yml
-index 7c63218b9ed2c648a6cee848b120eaf39be80564..cca4ce49e735088092c85321f993edff82cc1085 100644
+index 7c63218b..cca4ce49 100644
 --- a/.github/workflows/pages.yml
 +++ b/.github/workflows/pages.yml
 @@ -5,7 +5,7 @@ name: Pages
@@ -215,7 +215,7 @@ index 7c63218b9ed2c648a6cee848b120eaf39be80564..cca4ce49e735088092c85321f993edff
      runs-on: ubuntu-26.04
      timeout-minutes: 5
 diff --git a/.github/workflows/security-quality.yml b/.github/workflows/security-quality.yml
-index d97def2fc00ffaea00c8aae8c1eab06d201fdc5a..2f10f9b443867da2dcbd7c50ba6f2cb63b41e80d 100644
+index d97def2f..2f10f9b4 100644
 --- a/.github/workflows/security-quality.yml
 +++ b/.github/workflows/security-quality.yml
 @@ -3,7 +3,9 @@ name: Security and quality
@@ -239,7 +239,7 @@ index d97def2fc00ffaea00c8aae8c1eab06d201fdc5a..2f10f9b443867da2dcbd7c50ba6f2cb6
        - name: Lint workflow files
          # actionlint 1.7.12 from its release tarball, checked against the
 diff --git a/.github/workflows/tests.yml b/.github/workflows/tests.yml
-index bbe442009300779c253612374c197c1a7072ed5e..d21a219fbe32ec533b0f958bef34d4ec1f132c06 100644
+index bbe44200..d21a219f 100644
 --- a/.github/workflows/tests.yml
 +++ b/.github/workflows/tests.yml
 @@ -126,10 +126,11 @@ jobs:
@@ -311,7 +311,7 @@ index bbe442009300779c253612374c197c1a7072ed5e..d21a219fbe32ec533b0f958bef34d4ec
      runs-on: ubuntu-24.04
      timeout-minutes: 2
 diff --git a/.replit b/.replit
-index ddd2de9d778689e3cb8d469c28731c0a0a68269b..1b0989411c10a9cdef49813524eb504275730e1d 100644
+index ddd2de9d..1b098941 100644
 --- a/.replit
 +++ b/.replit
 @@ -1,4 +1,4 @@
@@ -342,14 +342,14 @@ index ddd2de9d778689e3cb8d469c28731c0a0a68269b..1b0989411c10a9cdef49813524eb5042
  
 diff --git a/.ruby-version b/.ruby-version
 deleted file mode 100644
-index fa7adc7ac72a28b18982dcdd7e284124f2a87b50..0000000000000000000000000000000000000000
+index fa7adc7a..00000000
 --- a/.ruby-version
 +++ /dev/null
 @@ -1 +0,0 @@
 -3.3.5
 diff --git a/Gemfile b/Gemfile
 deleted file mode 100644
-index 5a8c1618dd14b215152e37ceaa7ac6c94cf68d70..0000000000000000000000000000000000000000
+index 5a8c1618..00000000
 --- a/Gemfile
 +++ /dev/null
 @@ -1,17 +0,0 @@
@@ -372,7 +372,7 @@ index 5a8c1618dd14b215152e37ceaa7ac6c94cf68d70..00000000000000000000000000000000
 -gem "bigdecimal"
 diff --git a/Gemfile.lock b/Gemfile.lock
 deleted file mode 100644
-index d39d42e9b035d27523be8cf7fece519a61da5ada..0000000000000000000000000000000000000000
+index d39d42e9..00000000
 --- a/Gemfile.lock
 +++ /dev/null
 @@ -1,97 +0,0 @@
@@ -474,7 +474,7 @@ index d39d42e9b035d27523be8cf7fece519a61da5ada..00000000000000000000000000000000
 -BUNDLED WITH
 -   2.4.10
 diff --git a/SECRETS.md b/SECRETS.md
-index 4df9f1554a303426724b02e626330d85e39e5343..74b59a9e199d38c0c49ef823ea16f41924cc6470 100644
+index 0a02a565..c293a40c 100644
 --- a/SECRETS.md
 +++ b/SECRETS.md
 @@ -13,7 +13,7 @@ Single source of truth for every credential the project uses, where it lives, an
@@ -487,7 +487,7 @@ index 4df9f1554a303426724b02e626330d85e39e5343..74b59a9e199d38c0c49ef823ea16f419
  - **`scripts/refresh_scores.py`** is a local-dev helper that hits the deployed Worker. It only needs non-secret config (`WORKER_BASE_URL`, `REQUEST_TIMEOUT`).
  - **GitHub Actions** (added in `.github/workflows/deploy.yml`) needs exactly **one** secret to deploy: `CLOUDFLARE_API_TOKEN`.
 diff --git a/_config.yml b/_config.yml
-index a6a9909ec2e140ee52b4fc8f0ab13772ba8726ed..c91f094e918ccc744721ebe3c20db704880b9a8b 100644
+index 13859aa3..f0112601 100644
 --- a/_config.yml
 +++ b/_config.yml
 @@ -1,4 +1,6 @@
@@ -530,11 +530,11 @@ index a6a9909ec2e140ee52b4fc8f0ab13772ba8726ed..c91f094e918ccc744721ebe3c20db704
 +  # Build outputs and the Pages router source (bundled into dist/_worker.js,
 +  # never copied as a file).
    - dist
+   - "test-dist-*"
    - functions-src
-   - test-dist-build
 diff --git a/cloudflare.toml b/cloudflare.toml
 deleted file mode 100644
-index 5620cd2cb1ee3a52b6fc26992e8d87e8b16d7446..0000000000000000000000000000000000000000
+index 5620cd2c..00000000
 --- a/cloudflare.toml
 +++ /dev/null
 @@ -1,60 +0,0 @@
@@ -599,7 +599,7 @@ index 5620cd2cb1ee3a52b6fc26992e8d87e8b16d7446..00000000000000000000000000000000
 -  [headers.values]
 -    Cache-Control = "public, max-age=31536000, immutable"
 diff --git a/docs/DEPLOYMENT.md b/docs/DEPLOYMENT.md
-index 0c5f69606989d14e7922992e32f30652b1740949..0d6bda00b3a68e6d6a900b25efc53ceef5fb6450 100644
+index 12a9d378..94a2e132 100644
 --- a/docs/DEPLOYMENT.md
 +++ b/docs/DEPLOYMENT.md
 @@ -1,6 +1,6 @@
@@ -608,7 +608,7 @@ index 0c5f69606989d14e7922992e32f30652b1740949..0d6bda00b3a68e6d6a900b25efc53cee
 -Production is served by the Cloudflare Worker defined in [`wrangler.jsonc`](../wrangler.jsonc): the API routes and, as its static assets, the Jekyll `_site`, from one origin. The one publisher that should change it is [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) on a push to `main`: it tests, builds once, runs `wrangler deploy` with the release stamp, and verifies `/health` and `/release.json` ([`docs/release-publisher.md`](release-publisher.md)).
 +Production is served by the Cloudflare Worker defined in [`wrangler.jsonc`](../wrangler.jsonc): the API routes and, as its static assets, the Node build's `_site` (`scripts/build-site.mjs --target worker`), from one origin. The one publisher that should change it is [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) on a push to `main`: it tests, builds once, runs `wrangler deploy` with the release stamp, and verifies `/health` and `/release.json` ([`docs/release-publisher.md`](release-publisher.md)).
  
- That is the intended state, not yet the only one. Every path that can publish, its role, current state with dated evidence, retirement gate and rollback owner is in **[`docs/publishers.json`](publishers.json)** (#583, checked by `test/publishers.mjs`). On 2026-12-14 four paths were active: `deploy.yml`, Cloudflare Workers Builds (a second, unstamped publisher of the same Worker, to be removed under #548), `pages.yml` (Cloudflare Pages project `defiscoring-web` on `pages.dev`, not the apex yet) and the legacy GitHub Pages build. The dated record is [`docs/release-evidence-record-2026-12-14.md`](release-evidence-record-2026-12-14.md).
+ That is the intended state, not yet the only one. Every path that can publish, its role, current state with dated evidence, retirement gate and rollback owner is in **[`docs/publishers.json`](publishers.json)** (#583, checked by `test/publishers.mjs`, which is not yet in `test/run.mjs` or any workflow, so CI does not run it; its runner line is pending on #200). On 2026-12-14 four paths were active: `deploy.yml`, Cloudflare Workers Builds (a second, unstamped publisher of the same Worker, to be removed under #548), `pages.yml` (Cloudflare Pages project `defiscoring-web` on `pages.dev`, not the apex yet) and the legacy GitHub Pages build. The dated record is [`docs/release-evidence-record-2026-12-14.md`](release-evidence-record-2026-12-14.md).
  
 @@ -30,12 +30,12 @@ GitHub's built-in "pages build and deployment" still builds every push to `main`
  
@@ -641,7 +641,7 @@ index 0c5f69606989d14e7922992e32f30652b1740949..0d6bda00b3a68e6d6a900b25efc53cee
  ```
  
 diff --git a/docs/action-updates.md b/docs/action-updates.md
-index 6289f2b3a5b1c6d8826d9bd20d14b30b11ed8671..60916aa822678756f8482967679a9ad51e1ca208 100644
+index 6289f2b3..60916aa8 100644
 --- a/docs/action-updates.md
 +++ b/docs/action-updates.md
 @@ -52,7 +52,8 @@ commit. The test fails while a record has no matching pin.
@@ -681,7 +681,7 @@ index 6289f2b3a5b1c6d8826d9bd20d14b30b11ed8671..60916aa822678756f8482967679a9ad5
  `PENDING_MAJORS` is empty and job logs should have no Node 20 deprecation
  warning.
 diff --git a/docs/publishers.json b/docs/publishers.json
-index c47604c4440994c6bff05ab544c0bceb0f209e97..9b138a47db3a157b1a43202b142c9b7e14f449bd 100644
+index c47604c4..9b138a47 100644
 --- a/docs/publishers.json
 +++ b/docs/publishers.json
 @@ -25,7 +25,7 @@
@@ -712,10 +712,10 @@ index c47604c4440994c6bff05ab544c0bceb0f209e97..9b138a47db3a157b1a43202b142c9b7e
        "owner_action": "Rollback rehearsal on the staging pair (docs/pages-migration.md, not yet done)",
        "issues": [553, 570]
 diff --git a/docs/release-evidence.md b/docs/release-evidence.md
-index 78cb11df737fbb0968744020027b7cf9f541e790..afa06727075875d3afe49171d305f462b2e2e483 100644
+index 2a31ba0e..25280b61 100644
 --- a/docs/release-evidence.md
 +++ b/docs/release-evidence.md
-@@ -244,7 +244,7 @@ All six are reported in `evidence.json` and the job summary. The last two rows n
+@@ -245,7 +245,7 @@ All six are reported in `evidence.json` and the job summary. The last two rows n
  2. **No build while main moves.** `legacy_pages.retirement_evidence` is `met`: no `pages-build-deployment` run for 14 days, with at least one push to `main` in that window. Quiet without pushes is `quiet-without-pushes`, which is not evidence.
  3. **No GitHub Pages answer.** No hourly evidence for 7 days (168 runs) has `static_identity.served_by: github-pages`.
  4. **DNS (owner):** apex and `www` have no CNAME to `*.github.io`. The repository already has no `CNAME` file (docs/DEPLOYMENT.md).
@@ -725,7 +725,7 @@ index 78cb11df737fbb0968744020027b7cf9f541e790..afa06727075875d3afe49171d305f462
  ## Schema contract (Session 04, #468)
  
 diff --git a/docs/release-guards.md b/docs/release-guards.md
-index a46b3089316b1b72bda1e1757198ae43c0655519..2ae442b380994c0a9336b749419cee9b9dc4b77d 100644
+index d48f1ccd..7af0a19d 100644
 --- a/docs/release-guards.md
 +++ b/docs/release-guards.md
 @@ -180,8 +180,7 @@ evidence is:
@@ -739,7 +739,7 @@ index a46b3089316b1b72bda1e1757198ae43c0655519..2ae442b380994c0a9336b749419cee9b
    `pull_request_target`. attest.yml alone runs on `workflow_run`, as a
    read-only observer of "Deploy to Cloudflare" on `main`: no event field in a
 diff --git a/docs/release-promote.md b/docs/release-promote.md
-index 2401a2ea97650b004e15c4edf2b14334ca636e53..cea7608d771cd2a75f68829ed43cccdf8f785e3e 100644
+index 20ac138c..0f853001 100644
 --- a/docs/release-promote.md
 +++ b/docs/release-promote.md
 @@ -34,7 +34,7 @@ One build per push, one artifact (`dist`, digest `D`), two uploads of it:
@@ -760,7 +760,7 @@ index 2401a2ea97650b004e15c4edf2b14334ca636e53..cea7608d771cd2a75f68829ed43cccdf
  | `superseded` (green) | main moved before `rc`, or while `production` waited | no |
  | `outcome-uncertain`, `published-unverified` (red) | as before | maybe / yes |
  
-@@ -201,16 +201,16 @@ choice. Consequences for this change and the S02 patch:
+@@ -215,16 +215,16 @@ choice. Consequences for this change and the S02 patch:
    that they need every other job. Nobody adds them to branch protection.
  - **The Pages checks must feed `CI verdict`.** On #698's head,
    `.github/ci-verdict.json` lists `pages.yml` under `uncovered`, because Build
@@ -781,7 +781,7 @@ index 2401a2ea97650b004e15c4edf2b14334ca636e53..cea7608d771cd2a75f68829ed43cccdf
       workflow (for example `.github/workflows/pages-checks.yml`, `on:
       workflow_call`, outputs `revision`, `head_sha`, `merged_onto`, `digest`,
       `artifact_id`), and call it from `pages.yml` in their place, so the
-@@ -234,7 +234,7 @@ require the single status check **`CI verdict`**; do not require "Tests
+@@ -248,7 +248,7 @@ require the single status check **`CI verdict`**; do not require "Tests
  result" or "Pages result". Restrict the `production` and `pages-production`
  environments to `main`. Record the settings page state (names and dates
  only) on #78. Until S03 lands the `pages` prerequisite above, a Pages build
@@ -791,7 +791,7 @@ index 2401a2ea97650b004e15c4edf2b14334ca636e53..cea7608d771cd2a75f68829ed43cccdf
  from this session (`protected: false` on 2026-12-15 by the public API; the
  environments API was refused).
 diff --git a/docs/release-publisher.md b/docs/release-publisher.md
-index 542f3645d9788a822917428ca918ffd5ade42573..60b2ec2d81bb2a108ac5f4b558af92dba6199c19 100644
+index abde008d..61f28670 100644
 --- a/docs/release-publisher.md
 +++ b/docs/release-publisher.md
 @@ -6,7 +6,8 @@ audit of `.github/workflows/deploy.yml`, which built on #132 and #77.
@@ -804,7 +804,7 @@ index 542f3645d9788a822917428ca918ffd5ade42573..60b2ec2d81bb2a108ac5f4b558af92db
  
  ## 1. Publishers today, and only one should be authoritative
  
-@@ -203,7 +204,7 @@ candidate that passed every gate:
+@@ -204,7 +205,7 @@ candidate that passed every gate:
  
  1. **Gate.** `test` runs `npm test`, the toolchain test and the release
     fixtures. Then `build` runs the whole PR gate on the candidate itself: the
@@ -814,7 +814,7 @@ index 542f3645d9788a822917428ca918ffd5ade42573..60b2ec2d81bb2a108ac5f4b558af92db
     Playwright browser checks against the built `_site`. Any failure stops the
     run before the token is in scope.
 diff --git a/docs/release-toolchain.md b/docs/release-toolchain.md
-index c147d22255c8cc674f5f977cd39388146569a2d0..abfa64cdc100904d510cb104a03a3abb16f05ebf 100644
+index c147d222..abfa64cd 100644
 --- a/docs/release-toolchain.md
 +++ b/docs/release-toolchain.md
 @@ -84,7 +84,8 @@ This is the PR gate: it strips any Cloudflare credential from the environment,
@@ -829,7 +829,7 @@ index c147d22255c8cc674f5f977cd39388146569a2d0..abfa64cdc100904d510cb104a03a3abb
  (`PROFILE_CACHE`, `DEFI_CACHE`, `HEALTH_DB`, `AI`, `ASSETS`) and ends with
  `--dry-run: exiting now.` (exit 0).
 diff --git a/docs/research-journey.md b/docs/research-journey.md
-index ad31a5e08c84ec0a2cf3159b24796933dc075d07..be42b45ceffb440c895e55420c466f09af37a3f2 100644
+index ad31a5e0..be42b45c 100644
 --- a/docs/research-journey.md
 +++ b/docs/research-journey.md
 @@ -136,18 +136,19 @@ so the default `_site/` and every other browser step are unchanged:
@@ -856,7 +856,7 @@ index ad31a5e08c84ec0a2cf3159b24796933dc075d07..be42b45ceffb440c895e55420c466f09
  steps in `tests.yml`, or if any one of them is removed once present. A
  passing rehearsal does not turn the flag on.
 diff --git a/docs/workerd-runtime.md b/docs/workerd-runtime.md
-index 9662bf29e56aef0949cc10ed48ab1143a5c2fbeb..41b329af6cd36a6dc75e1fe033e2826793b7b4ac 100644
+index 9662bf29..41b329af 100644
 --- a/docs/workerd-runtime.md
 +++ b/docs/workerd-runtime.md
 @@ -30,7 +30,7 @@ node test/workerd-runtime.mjs --self-test         # the detectors and the report
@@ -870,7 +870,7 @@ index 9662bf29e56aef0949cc10ed48ab1143a5c2fbeb..41b329af6cd36a6dc75e1fe033e28267
  ```
 diff --git a/github.toml b/github.toml
 deleted file mode 100644
-index 211b82541ba7665217369709ead77a7f76f2c17f..0000000000000000000000000000000000000000
+index 211b8254..00000000
 --- a/github.toml
 +++ /dev/null
 @@ -1,79 +0,0 @@
@@ -954,7 +954,7 @@ index 211b82541ba7665217369709ead77a7f76f2c17f..00000000000000000000000000000000
 -[build.processing.html]
 -  pretty_urls = true
 diff --git a/scripts/action-compat.mjs b/scripts/action-compat.mjs
-index 4fef13325ad9552766a3ad91b4bfe5c0ac895d9c..5a4502a5da29be63268861ae3f6eb28063330135 100644
+index 4fef1332..5a4502a5 100644
 --- a/scripts/action-compat.mjs
 +++ b/scripts/action-compat.mjs
 @@ -41,6 +41,8 @@ export const MANIFESTS = "test/fixtures/action-manifests.json";
@@ -979,7 +979,7 @@ index 4fef13325ad9552766a3ad91b4bfe5c0ac895d9c..5a4502a5da29be63268861ae3f6eb280
  };
  
 diff --git a/scripts/changelog.mjs b/scripts/changelog.mjs
-index a39f9337fcc44e1d63c6658483fc03dbff34a126..eb4e60a8866cfddeb2387eeab1cc8a124ed24f88 100644
+index a39f9337..eb4e60a8 100644
 --- a/scripts/changelog.mjs
 +++ b/scripts/changelog.mjs
 @@ -12,8 +12,8 @@
@@ -994,7 +994,7 @@ index a39f9337fcc44e1d63c6658483fc03dbff34a126..eb4e60a8866cfddeb2387eeab1cc8a12
  //   node scripts/changelog.mjs --check [--base <ref>] [--expect <N>]... [--require-current] [--json]
  //       validate the notes and CHANGELOG.md; exit 1 on a problem.
 diff --git a/scripts/parity.mjs b/scripts/parity.mjs
-index 001440b71b39bcdba7b93528b32aa6ab6ac411e2..d49c507a7f00b78124e6afc405bfb9f4b88453fb 100644
+index 001440b7..d49c507a 100644
 --- a/scripts/parity.mjs
 +++ b/scripts/parity.mjs
 @@ -1,5 +1,7 @@
@@ -1006,7 +1006,7 @@ index 001440b71b39bcdba7b93528b32aa6ab6ac411e2..d49c507a7f00b78124e6afc405bfb9f4
  //   node scripts/parity.mjs [--old _site] [--new dist] [--json report.json]
  //
 diff --git a/scripts/publish-manifest.json b/scripts/publish-manifest.json
-index bc3176ffeeecec2ef5d35dc3b958907694971589..7b73dcc4a04057bfae0dde46c18c3ddbf894e4fa 100644
+index bc3176ff..7b73dcc4 100644
 --- a/scripts/publish-manifest.json
 +++ b/scripts/publish-manifest.json
 @@ -1,5 +1,5 @@
@@ -1017,7 +1017,7 @@ index bc3176ffeeecec2ef5d35dc3b958907694971589..7b73dcc4a04057bfae0dde46c18c3ddb
      "404.html", "_worker.js", "account", "admin", "api", "assets", "audits", "badge", "dashboard",
      "disclaimer", "feed.xml", "index.html", "methodology", "pricing", "privacy", "prototype", "release.json",
 diff --git a/scripts/publish-manifest.mjs b/scripts/publish-manifest.mjs
-index ab08785e2c451df3466333a02a4f56c4a20500e3..89dd303a92dc2a7f6aa7625e82e9c62eeac1b116 100644
+index ab08785e..89dd303a 100644
 --- a/scripts/publish-manifest.mjs
 +++ b/scripts/publish-manifest.mjs
 @@ -1,10 +1,11 @@
@@ -1036,23 +1036,8 @@ index ab08785e2c451df3466333a02a4f56c4a20500e3..89dd303a92dc2a7f6aa7625e82e9c62e
  //
  //   node scripts/publish-manifest.mjs --dir dist --target pages [--out files.json]
  //       refuses (exit 1) a tree with anything outside the manifest; otherwise
-diff --git a/scripts/refresh_scores.py b/scripts/refresh_scores.py
-index 258f902ad19b051f26399306e51697f323a739a7..fc1bd757c34e99a0b85d68c5aa79bccef614ad0a 100644
---- a/scripts/refresh_scores.py
-+++ b/scripts/refresh_scores.py
-@@ -4,8 +4,8 @@ Refresh _data/scores.yml from the live Cloudflare Worker.
- 
- Reads the protocol catalog from _data/protocols.yml, calls the deployed
- Worker's /api/score/:slug endpoint for each protocol, and writes the
--composite scores to _data/scores.yml. Jekyll picks up the file on next
--build, so the static site stays "static" but the content stays fresh.
-+composite scores to _data/scores.yml. The site build (scripts/build-site.mjs)
-+picks up the file on next build, so the static site stays "static" but the content stays fresh.
- 
- Run locally:  python scripts/refresh_scores.py
- No scheduler runs this, and no template reads _data/scores.yml (#84).
 diff --git a/scripts/release-assets.mjs b/scripts/release-assets.mjs
-index b7ee6a3dda16398792e302627410e9f5f6f0aea1..1b42cc1f25306c6baa79aaa468c867d5659a761f 100644
+index b7ee6a3d..1b42cc1f 100644
 --- a/scripts/release-assets.mjs
 +++ b/scripts/release-assets.mjs
 @@ -4,7 +4,7 @@
@@ -1065,7 +1050,7 @@ index b7ee6a3dda16398792e302627410e9f5f6f0aea1..1b42cc1f25306c6baa79aaa468c867d5
  // its environment, token included, and wrangler has no flag to skip it. So
  // the upload job deploys with a derived config that has no `build` key, and
 diff --git a/test/changelog.mjs b/test/changelog.mjs
-index 825f5bbea7665ab7ad8e7974a8490d26210d6533..9efcced4ce871bac86613296272961592f0785ef 100644
+index 825f5bbe..9efcced4 100644
 --- a/test/changelog.mjs
 +++ b/test/changelog.mjs
 @@ -7,7 +7,8 @@
@@ -1104,7 +1089,7 @@ index 825f5bbea7665ab7ad8e7974a8490d26210d6533..9efcced4ce871bac8661329627296159
  for (const out of ["_site", "dist"]) {
    const p = path.join(root, out);
 diff --git a/test/dryrun.mjs b/test/dryrun.mjs
-index dd2bfd9ffea0f80089230b37b4592b8566c86e3c..56c596d5504616d6e2065b255a37e570b010d0b6 100644
+index dd2bfd9f..56c596d5 100644
 --- a/test/dryrun.mjs
 +++ b/test/dryrun.mjs
 @@ -86,8 +86,50 @@ check("tests.yml: dry-run gate present", /node scripts\/check-dryrun\.mjs --run/
@@ -1161,7 +1146,7 @@ index dd2bfd9ffea0f80089230b37b4592b8566c86e3c..56c596d5504616d6e2065b255a37e570
  // ---- live: the lockfile CLI against negative config copies ----
  if (process.argv.includes("--live")) {
 diff --git a/test/fixtures/action-manifests.json b/test/fixtures/action-manifests.json
-index cf5f4ad6f616dfb4bdbe159f455809a27acde500..b11420b5ee65087fb23ed3eb84ea462a476fa752 100644
+index cf5f4ad6..b11420b5 100644
 --- a/test/fixtures/action-manifests.json
 +++ b/test/fixtures/action-manifests.json
 @@ -229,26 +229,6 @@
@@ -1192,7 +1177,7 @@ index cf5f4ad6f616dfb4bdbe159f455809a27acde500..b11420b5ee65087fb23ed3eb84ea462a
   }
  }
 diff --git a/test/pages-workflow.mjs b/test/pages-workflow.mjs
-index 69e9edb0cee82bec95c1ff1eab6a1bffde88ae20..134354f677a5a30311ad222c54d6101a0472a9b0 100644
+index 69e9edb0..134354f6 100644
 --- a/test/pages-workflow.mjs
 +++ b/test/pages-workflow.mjs
 @@ -24,8 +24,12 @@ const secretUsers = Object.keys(jobs).filter((j) => JSON.stringify(jobs[j]).incl
@@ -1271,7 +1256,7 @@ index 69e9edb0cee82bec95c1ff1eab6a1bffde88ae20..134354f677a5a30311ad222c54d6101a
  // Release-candidate upload: only this revision's rc-<sha12> (#81), refused
  // before Wrangler runs (no wrangler on PATH here: a refusal must not need one).
 diff --git a/test/release-record.mjs b/test/release-record.mjs
-index 145ba3151b4aeda118847d25e4126427bebfd0f9..d3531f7a334ec21fa959a57ae4319bcd2b50aa1a 100644
+index 145ba315..d3531f7a 100644
 --- a/test/release-record.mjs
 +++ b/test/release-record.mjs
 @@ -651,7 +651,12 @@ check("deploy.yml: build needs test, upload needs build (the test gate stays blo
@@ -1298,7 +1283,7 @@ index 145ba3151b4aeda118847d25e4126427bebfd0f9..d3531f7a334ec21fa959a57ae4319bcd
    /check-dryrun\.mjs --run/.test(build) && /test\/dryrun\.mjs --live/.test(build) && /scripts\/browser-install\.sh chromium/.test(build) && /test\/onboarding-a11y\.cjs/.test(build));
  check("deploy.yml: the build job proves the checks left the candidate unchanged, after the browser checks",
 diff --git a/test/workflow-guards.mjs b/test/workflow-guards.mjs
-index 53eae7a9057b33c36141c18099649fbba6269fb2..14f2453ba74cdddddfab3d284ba5cc3ef0e3a200 100644
+index 53eae7a9..14f2453b 100644
 --- a/test/workflow-guards.mjs
 +++ b/test/workflow-guards.mjs
 @@ -162,8 +162,8 @@ check("attest.yml uses only the external heartbeat secret in its completion step
@@ -1313,7 +1298,7 @@ index 53eae7a9057b33c36141c18099649fbba6269fb2..14f2453ba74cdddddfab3d284ba5cc3e
  // ---------------------------------------------------------------- 4. main-only production
  const ctx = (values, failed = false) => ({ failed, lookup: (p) => { if (p in values) return values[p]; if (/^(inputs|vars)\./.test(p)) return null; throw new Error(`no value for ${p}`); } });
 diff --git a/threat_model.md b/threat_model.md
-index 136ebfd4d557ec5e2aae5fc062dbae2268c12a19..a960740f0d4d46d590422aa7bf823b68d20f59c4 100644
+index 136ebfd4..a960740f 100644
 --- a/threat_model.md
 +++ b/threat_model.md
 @@ -6,7 +6,7 @@ DeFiScoring (`defiscoring.com`) is a two-tier system that produces an on-chain
@@ -1326,7 +1311,7 @@ index 136ebfd4d557ec5e2aae5fc062dbae2268c12a19..a960740f0d4d46d590422aa7bf823b68
    in HTTP-only cookies; nothing security-critical is held in `localStorage`.
  - **Backend**: a single Cloudflare Worker (`worker/index.js`) bound to D1
 diff --git a/wrangler.jsonc b/wrangler.jsonc
-index 62f828f0129f75ce9b476ac881731118fef9b114..79a14a84e1410fa522c4607647d2af3755437f7e 100644
+index 62f828f0..79a14a84 100644
 --- a/wrangler.jsonc
 +++ b/wrangler.jsonc
 @@ -33,9 +33,13 @@
