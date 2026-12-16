@@ -1,4 +1,4 @@
-## Unreleased — Wallet overview: stat cards say Partial, Unavailable or No holdings instead of $0 or a dash (#138)
+## Unreleased — Wallet overview: failed reads say Partial or Unavailable, never $0, a dash or "no activity" (#138)
 
 - When every chain fails, Portfolio Value, Open Positions and Active Alerts
   read "Unavailable" instead of "$0.00" and "0". With 2 of 5 chains failed the
@@ -13,3 +13,6 @@
 - The score trend note uses the shared Unavailable state when the chart
   cannot be drawn.
 - The pull-request template points contributors to `docs/state-vocabulary.md`.
+- When `/api/portfolio` fails, the on-chain fallback returns a snapshot marked
+  `partial` instead of throwing on an undefined variable, so the overview can
+  say the data is partial rather than show an error or an empty wallet.
