@@ -103,10 +103,26 @@ rule (no send without a claim) using its own claim row:
   `sending` with `error_message = outcome_unknown:…`, and its key prevents an
   automatic resend. A failed completion write also leaves the row in
   `sending`.
+- A fired rule that is deferred keeps its previous `last_value` reference,
+  so the next tick sees the same change and fires again; the event is not
+  lost. (Exception, not yet handled: `approval_change` rules read past a
+  per-wallet block cursor that has already advanced.)
+- **D1 call budget.** `scanAlertRules(env, ctx, { d1Budget })`, or the
+  optional `ALERT_SCAN_D1_BUDGET` variable (unset = unbounded, as before),
+  meters every D1 call in the tick. Each page is sized to the allowance left
+  after a reserve for the checkpoint write and the waiting-age read. A rule
+  starts only if there is room for it, its wallet state and one channel. A
+  further channel that cannot be afforded is deferred, unclaimed. The tick
+  reports `d1_calls`, `d1_budget`, `stopped_on: "d1_budget"` and `waiting`
+  (`{ not_evaluated_this_tick, oldest_waiting_ms }`, from `updated_at`).
+  Under a budget of 600 calls, a 1,099-rule burst stays within budget on every
+  tick. Every rule fires exactly once within the bound, and the cursor carries
+  the rest from tick to tick.
 - Not built yet: the reconciliation action (actor, reason, original event
-  link), the 1,099-rule burst under an explicit D1 call budget (to be
-  reconciled with #706), and the UI states. `test/alert-claim-cron.mjs` covers
-  the rest through the real entry point.
+  link), a large single digest on this path (the cron path sends no digests;
+  the pipeline's digest limits are #228's), the reconciliation with #706, and
+  the UI states. `test/alert-claim-cron.mjs` covers the rest through the real
+  entry point.
 
 ## Replay: `replayMessage(original, event, now, render)`
 

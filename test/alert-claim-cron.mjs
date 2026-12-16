@@ -7,7 +7,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1, KV } from "./d1.mjs";
-import { scanAlertRules, claimKey, knownRejection } from "../worker/handlers/cron.js";
+import { scanAlertRules, claimKey, knownRejection, d1Meter } from "../worker/handlers/cron.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -94,11 +94,17 @@ function failing(db, match) {
 // 2. failed claim insert: zero sends, no cooldown, the rule stays due
 {
   const { db, env } = await world();
+  const original = db.prepare.bind(db);
   failing(db, (sql) => /INSERT INTO alert_deliveries[\s\S]*'sending'/.test(sql));
   const t = transports();
   const scan = await tick(env, t);
   check("failed insert: zero sends on any channel", t.sent.webhook === 0 && t.sent.telegram === 0, t.sent);
   check("failed insert: no successful cooldown (last_fired_at stays null)", (await rule(db)).last_fired_at === null);
+  const ref = await db.prepare("SELECT last_value FROM alert_rules WHERE id = 'r1'").first();
+  check("failed insert: the rule's reference is not advanced (the event is not lost)", JSON.parse(ref.last_value).score === 700, ref);
+  db.prepare = original;
+  const retry = await tick(env, t);
+  check("failed insert: once D1 recovers, the next tick sends the deferred event", t.sent.webhook === 1 && t.sent.telegram === 1 && retry.deferred === 0, { retry, sent: t.sent });
   check("failed insert: the tick reports the rule as deferred", scan.deferred === 1, scan);
 }
 
@@ -210,7 +216,7 @@ function failing(db, match) {
 {
   const { db, env } = await world({ channels: ["webhook"] });
   const prepare = db.prepare.bind(db);
-  failing(db, (sql) => /UPDATE alert_rules SET last_fired_at/.test(sql));
+  failing(db, (sql) => /UPDATE alert_rules SET[^;]*last_fired_at = \?/.test(sql));
   const t = transports();
   await tick(env, t);
   check("lost cooldown write: the first tick sent once and the anchor did not move", t.sent.webhook === 1 && (await rule(db)).last_fired_at === null, t.sent);
@@ -220,6 +226,84 @@ function failing(db, match) {
   const scan = await tick(env, t);
   check("lost cooldown write: the next tick finds the finished claim and does not resend", t.sent.webhook === 1, t.sent);
   check("lost cooldown write: a finished claim is not a deferral; the cooldown now starts", scan.deferred === 0 && (await rule(db)).last_fired_at != null, scan);
+}
+
+// 12. a 1,099-rule burst under an explicit synthetic D1 call budget
+{
+  const DAY = 86400_000;
+  const db = new D1(path.join(root, "migrations"));
+  const env = { HEALTH_DB: db, DEFI_CACHE: new KV() };
+  await db.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u1', ?, ?, ?)").bind(WALLET, NOW, NOW).run();
+  await db.prepare(`INSERT INTO alert_channels (id, user_id, kind, destination, secret, is_verified, created_at)
+    VALUES ('ch_webhook', 'u1', 'webhook', ?, 'synthetic-signing-secret', 1, ?)`).bind(HOOK, NOW).run();
+  const RULES = 1099, WALLETS = 100;
+  const wallet = (i) => "0x" + (0xb000 + (i % WALLETS)).toString(16).padStart(40, "0");
+  for (let w = 0; w < WALLETS; w++) {
+    await db.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, 800, ?, ?)")
+      .bind(wallet(w), JSON.stringify({ model: "2026.12", coverage: 1 }), NOW - 60000).run();
+  }
+  for (let i = 0; i < RULES; i++) {
+    await db.prepare(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, cooldown_secs, last_value, created_at, updated_at)
+      VALUES (?, 'u1', ?, 'score_change', ?, '["webhook"]', 86400, ?, ?, ?)`)
+      .bind("r" + String(i).padStart(5, "0"), wallet(i), JSON.stringify({ delta: 50, direction: "either" }), JSON.stringify({ score: 700 }), NOW - DAY, NOW - DAY).run();
+  }
+  const BUDGET = 600;
+  const t = transports();
+  const ticks = [], cursors = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = t.fetch;
+  try {
+    for (let k = 0; k < 30; k++) {
+      const r = await scanAlertRules(env, { waitUntil() {} }, { d1Budget: BUDGET });
+      ticks.push(r);
+      const cp = await db.prepare("SELECT cursor FROM job_checkpoints WHERE job = 'alert-scan' AND partition_key = 'rules'").first();
+      cursors.push(cp ? cp.cursor : "");
+      const left = await db.prepare("SELECT COUNT(*) AS n FROM alert_rules WHERE last_fired_at IS NULL").first();
+      if (!r.capped || left.n === 0) break;
+    }
+  } finally { globalThis.fetch = real; }
+  const fired = await db.prepare("SELECT COUNT(*) AS n FROM alert_rules WHERE last_fired_at IS NOT NULL").first();
+  const claims = await db.prepare("SELECT COUNT(*) AS n, COUNT(DISTINCT rule_id) AS r FROM alert_deliveries WHERE status = 'sent'").first();
+  check("burst: every budgeted tick stays within its D1 budget", ticks.every((r) => r.d1_calls <= BUDGET && r.d1_budget === BUDGET),
+    ticks.map((r) => r.d1_calls));
+  check("burst: capped ticks stop on the D1 budget and carry work over", ticks.slice(0, -1).every((r) => r.capped && r.stopped_on === "d1_budget" && r.outcome === "aborted"),
+    ticks.map((r) => [r.capped, r.stopped_on]));
+  check("burst: the checkpoint write is reserved: every capped tick stores a cursor, advancing (one wrap at most)",
+    cursors.every((c) => c) && cursors.filter((c, i) => i > 0 && c <= cursors[i - 1]).length <= 1, cursors);
+  const maxTicks = Math.ceil(RULES * 8 / (BUDGET - 10)) + 1;
+  check(`burst: eventual coverage: all ${RULES} rules fired within ${maxTicks} ticks`, fired.n === RULES && ticks.length <= maxTicks, { fired: fired.n, ticks: ticks.length });
+  check("burst: each rule sent exactly once (no double send across ticks)", t.sent.webhook === RULES && claims.n === RULES && claims.r === RULES, { sent: t.sent.webhook, claims });
+  check("burst: the oldest waiting age is reported, ≥ 1 day while never-evaluated rules remain",
+    ticks.slice(0, -1).every((r) => r.waiting && r.waiting.not_evaluated_this_tick > 0 && r.waiting.oldest_waiting_ms >= DAY), ticks.map((r) => r.waiting));
+  check("burst: once every rule has been evaluated, the oldest waiting age drops below a day",
+    ticks.at(-1).waiting.oldest_waiting_ms < DAY, ticks.at(-1).waiting);
+  // A budget below one rule's allowance does nothing, within budget.
+  const tiny = await scanAlertRules(env, { waitUntil() {} }, { d1Budget: 8 });
+  check("burst: a budget too small for one rule makes no send and stays within budget", tiny.d1_calls <= 8 && tiny.capped && tiny.processed === 0, tiny);
+  const free = await scanAlertRules(env, { waitUntil() {} }, {});
+  check("unbudgeted tick: no d1_budget field, calls still counted", free.d1_budget === undefined && free.d1_calls > 0, free);
+  const m = d1Meter("not-a-number");
+  check("d1Meter: an unparsable budget is unbounded, not zero", m.limit === Infinity && d1Meter("0").limit === 0 && d1Meter(undefined).limit === Infinity);
+}
+
+// 13. budget runs out between channels: the rest are deferred, then finished once
+{
+  const { db, env } = await world();
+  await db.prepare(`INSERT INTO alert_channels (id, user_id, kind, destination, secret, is_verified, created_at)
+    VALUES ('ch_webhook2', 'u1', 'webhook', ?, 'synthetic-signing-secret-2', 1, ?)`).bind(HOOK + "/two", NOW).run();
+  const t = transports();
+  const real = globalThis.fetch;
+  globalThis.fetch = t.fetch;
+  let a, b;
+  try {
+    a = await scanAlertRules(env, { waitUntil() {} }, { d1Budget: 14 });
+    b = await scanAlertRules(env, { waitUntil() {} }, {});
+  } finally { globalThis.fetch = real; }
+  const total = t.sent.webhook + t.sent.telegram;
+  check("budget edge: the first tick stays within budget and defers the channel it cannot afford",
+    a.d1_calls <= 14 && a.deferred === 1 && total >= 1, { a, sent: t.sent });
+  check("budget edge: the next tick finishes the deferred channel; three channels, three sends, no repeat",
+    total === 3 && (await deliveries(db)).filter((r) => r.status === "sent").length === 3 && b.deferred === 0, { b, sent: t.sent });
 }
 
 const failed = results.filter((r) => !r.ok).length;

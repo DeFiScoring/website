@@ -30,6 +30,41 @@ import { sha256Hex } from "../lib/audit.js";
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 
 const RULE_BATCH = 100;          // process up to 100 rules per scan
+// D1 call accounting for an explicit per-tick budget (#757). Estimates of
+// the most each step can spend; test/alert-claim-cron.mjs checks that a
+// budgeted tick never exceeds its budget.
+const D1_RESERVE = 4;      // checkpoint write (up to 2) + oldest-waiting read + slack
+const RULE_MIN_D1 = 2;     // channel lookup, reference/cooldown write
+const STATE_MAX_D1 = 3;    // stored score read, approval cursor read + write
+const CHANNEL_MAX_D1 = 3;  // claim insert, held-claim check, completion write
+
+/** Counts D1 calls made through the wrapped binding against a budget. */
+export function d1Meter(budget) {
+  const n = Number(budget);
+  const limit = budget != null && budget !== "" && Number.isFinite(n) && n >= 0 ? n : Infinity;
+  let used = 0;
+  const count = (fn) => (...a) => { used++; return fn(...a); };
+  const stmt = (st) => ({
+    bind: (...a) => stmt(st.bind(...a)),
+    run: count((...a) => st.run(...a)),
+    all: count((...a) => st.all(...a)),
+    first: count((...a) => st.first(...a)),
+    raw: count((...a) => st.raw(...a)),
+  });
+  return {
+    limit,
+    used: () => used,
+    left: () => limit - used,
+    wrap: (db) => db && new Proxy(db, {
+      get(t, k) {
+        if (k === "prepare") return (sql) => stmt(t.prepare(sql));
+        if (k === "batch") return count((...a) => t.batch(...a));
+        const v = t[k];
+        return typeof v === "function" ? v.bind(t) : v;
+      },
+    }),
+  };
+}
 const MAX_RULES_PER_RUN = 1000;  // hard cap to bound CPU per cron tick
 
 const TIER1 = CHAINS.filter((c) => c.tier === 1);
@@ -72,9 +107,16 @@ function makeBudget(env) {
 const CURSOR_JOB = "alert-scan";
 const CURSOR_PARTITION = "rules";
 
-export async function scanAlertRules(env, ctx, opts = {}) {
-  if (!env.HEALTH_DB) return { ok: false, error: "db_unavailable" };
+export async function scanAlertRules(rawEnv, ctx, opts = {}) {
+  if (!rawEnv.HEALTH_DB) return { ok: false, error: "db_unavailable" };
   const maxRules = opts.maxRules ?? MAX_RULES_PER_RUN;
+  // #757: an explicit D1 call budget for the tick (opts.d1Budget, else the
+  // optional ALERT_SCAN_D1_BUDGET variable; unset = unbounded, as before).
+  // Every D1 call the scan makes is metered; pages are sized to what is
+  // left after the reserve, and a channel that would overrun is deferred.
+  const meter = d1Meter(opts.d1Budget ?? rawEnv.ALERT_SCAN_D1_BUDGET);
+  const env = { ...rawEnv, HEALTH_DB: meter.wrap(rawEnv.HEALTH_DB) };
+  const tickStart = Date.now();
 
   let processed = 0;
   let fired = 0;
@@ -91,44 +133,59 @@ export async function scanAlertRules(env, ctx, opts = {}) {
   // (prices are global, not per-wallet), one block-tip cache per chain.
   const shared = { budget: makeBudget(env), prices: {}, blockNums: new Map() };
 
+  let budgetStop = false;
   for (const pass of passes) {
     let cursor = pass.after;
     while (true) {
+      // Size the page to the allowance left after the reserve (#757).
+      const allowance = meter.left() - D1_RESERVE - 1;
+      if (allowance < RULE_MIN_D1 + CHANNEL_MAX_D1 + STATE_MAX_D1) { capped = true; budgetStop = true; break; }
+      const pageLimit = Math.max(1, Math.min(RULE_BATCH, Math.floor(allowance / RULE_MIN_D1)));
       const { results } = await env.HEALTH_DB.prepare(
         `SELECT id, user_id, wallet_address, kind, params_json, channels_json,
                 cooldown_secs, last_fired_at, last_value
          FROM alert_rules WHERE is_active = 1 AND id > ? AND (? IS NULL OR id <= ?)
          ORDER BY id ASC LIMIT ?`
-      ).bind(String(cursor), pass.upTo, pass.upTo, RULE_BATCH).all();
+      ).bind(String(cursor), pass.upTo, pass.upTo, pageLimit).all();
 
       const rows = results || [];
       if (!rows.length) break;
       // Cap reached with rules still waiting: stop before this batch.
       if (processed >= maxRules) { capped = true; break; }
       cursor = rows[rows.length - 1].id;
-      lastId = cursor;
 
       await prefetchPrices(env, rows, shared);
 
-      // Group by wallet to amortize state-fetch cost
-      const byWallet = new Map();
+      // Rules are handled in id order so a budget stop leaves a clean
+      // prefix for the cursor; wallet state is still fetched once per
+      // wallet per page (kinds = every kind that wallet's rules need here).
+      const kindsByWallet = new Map();
       for (const r of rows) {
-        const list = byWallet.get(r.wallet_address) || [];
-        list.push(r);
-        byWallet.set(r.wallet_address, list);
+        const k = kindsByWallet.get(r.wallet_address) || new Set();
+        k.add(r.kind);
+        kindsByWallet.set(r.wallet_address, k);
       }
+      const stateByWallet = new Map();
 
-      for (const [wallet, walletRules] of byWallet) {
-        const kinds = new Set(walletRules.map((r) => r.kind));
-        let state;
-        try {
-          state = await fetchWalletState(env, wallet, kinds, shared);
-        } catch (e) {
-          // can't fetch state — skip this wallet's rules this tick
-          console.warn(`[cron] state fetch failed for ${wallet}:`, e.message);
-          continue;
+      for (const row of rows) {
+        const wallet = row.wallet_address;
+        // Room for the rule, its wallet state if not fetched yet, and one
+        // channel, so a firing rule is not routinely deferred at the edge.
+        const need = RULE_MIN_D1 + CHANNEL_MAX_D1 + (stateByWallet.has(wallet) ? 0 : STATE_MAX_D1);
+        if (meter.left() < D1_RESERVE + need) { capped = true; budgetStop = true; break; }
+        lastId = row.id;
+        if (!stateByWallet.has(wallet)) {
+          try {
+            stateByWallet.set(wallet, await fetchWalletState(env, wallet, kindsByWallet.get(wallet), shared));
+          } catch (e) {
+            // can't fetch state — skip this wallet's rules this tick
+            console.warn(`[cron] state fetch failed for ${wallet}:`, e.message);
+            stateByWallet.set(wallet, null);
+          }
         }
-        for (const row of walletRules) {
+        const state = stateByWallet.get(wallet);
+        if (state == null) continue;
+        {
           processed++;
           try {
             const rule = {
@@ -138,21 +195,26 @@ export async function scanAlertRules(env, ctx, opts = {}) {
               last_value: row.last_value,
             };
             const evalRes = evaluateRule(rule, state);
-            // Always update last_value so next tick has reference
-            await env.HEALTH_DB.prepare(
+            const snapshot = JSON.stringify(evalRes.snapshot || null);
+            // Update last_value so the next tick has a reference — except
+            // for a fired rule that ends up deferred (below): its reference
+            // must stay where it was, or the next tick would see no change
+            // and the event would be lost (#757).
+            const writeReference = () => env.HEALTH_DB.prepare(
               "UPDATE alert_rules SET last_value = ?, updated_at = ? WHERE id = ?"
-            ).bind(JSON.stringify(evalRes.snapshot || null), Date.now(), row.id).run().catch(() => {});
+            ).bind(snapshot, Date.now(), row.id).run().catch(() => {});
 
-            if (!evalRes.fire) continue;
+            if (!evalRes.fire) { await writeReference(); continue; }
 
             // Cooldown
             const now = Date.now();
             if (row.last_fired_at && now - row.last_fired_at < (row.cooldown_secs || 3600) * 1000) {
+              await writeReference();
               continue;
             }
 
             fired++;
-            const dispatch = await dispatchRule(env, rule, evalRes);
+            const dispatch = await dispatchRule(env, rule, evalRes, meter);
 
             // #757: the cooldown starts only when every eligible channel
             // reached a durable claim. An unclaimed channel (failed insert,
@@ -166,15 +228,15 @@ export async function scanAlertRules(env, ctx, opts = {}) {
               continue;
             }
             await env.HEALTH_DB.prepare(
-              "UPDATE alert_rules SET last_fired_at = ? WHERE id = ?"
-            ).bind(now, row.id).run().catch(() => {});
+              "UPDATE alert_rules SET last_value = ?, updated_at = ?, last_fired_at = ? WHERE id = ?"
+            ).bind(snapshot, Date.now(), now, row.id).run().catch(() => {});
           } catch (e) {
             console.warn(`[cron] rule ${row.id} failed:`, e.message);
           }
         }
       }
 
-      if (rows.length < RULE_BATCH) break;
+      if (rows.length < pageLimit) break;
     }
     if (capped) break;
   }
@@ -195,10 +257,25 @@ export async function scanAlertRules(env, ctx, opts = {}) {
     }
   }
 
+  // Oldest waiting rule (#757): active rules this tick did not evaluate,
+  // by the time they were last evaluated or edited (updated_at).
+  let waiting = null;
+  try {
+    const w = await env.HEALTH_DB.prepare(
+      "SELECT COUNT(*) AS n, MIN(updated_at) AS t FROM alert_rules WHERE is_active = 1 AND updated_at < ?"
+    ).bind(tickStart).first();
+    waiting = { not_evaluated_this_tick: Number(w?.n || 0), oldest_waiting_ms: w?.t != null ? Math.max(0, Date.now() - Number(w.t)) : null };
+  } catch (e) {
+    console.warn("[cron] could not read the waiting backlog:", e.message);
+  }
+
   // A capped tick reports `aborted` (budget exhausted, carried to the next
   // tick) so the lag view shows `capped` instead of a silent success.
   return {
     ok: true, processed, fired, deferred: deferredRules, capped,
+    ...(budgetStop ? { stopped_on: "d1_budget" } : {}),
+    d1_calls: meter.used(), ...(Number.isFinite(meter.limit) ? { d1_budget: meter.limit } : {}),
+    waiting,
     outcome: capped ? "aborted" : "ok",
     attempted: processed, succeeded: processed,
     ...(capped ? { resume_after: lastId } : {}),
@@ -218,7 +295,7 @@ export async function scanAlertRules(env, ctx, opts = {}) {
  * rejected claim defers the channel: zero sends, and the caller keeps the
  * rule's cooldown where it was.
  */
-async function dispatchRule(env, rule, evalRes) {
+async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
   const out = { sent: [], rejected: [], unknown: [], deferred: [], skipped: [] };
   // Load this user's verified channels matching the rule's channel kinds
   const placeholders = rule.channels.map(() => "?").join(",");
@@ -241,6 +318,13 @@ async function dispatchRule(env, rule, evalRes) {
   for (const ch of results) {
     let delivery;
     let deliveryId = null;
+    // #757: a channel costs up to CHANNEL_MAX_D1 calls (claim, claim check,
+    // completion) plus the rule's cooldown write. Without that allowance it
+    // is deferred, unclaimed, rather than overrunning the reserve.
+    if (meter.left() < D1_RESERVE + CHANNEL_MAX_D1 + 1) {
+      out.deferred.push({ channel: ch.id, reason: "d1_budget" });
+      continue;
+    }
     try {
       if (ch.kind === "email") {
         if (!emailConfigured(env)) {
