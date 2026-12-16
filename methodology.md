@@ -10,7 +10,7 @@ description: "How DeFi Scoring computes the 300–850 wallet score from five on-
 
 # DeFi Scoring Methodology
 
-<div class="legal-meta">Version 2.0 · Last Updated: August 20, 2026</div>
+<div class="legal-meta">Wallet score model {{ site.defi.model_version }} · <a href="#model-versioning">version history</a></div>
 
 DeFi Scoring publishes **two separate scores**. They answer different questions, run on different data, and are never mixed:
 

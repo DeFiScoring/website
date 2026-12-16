@@ -197,6 +197,7 @@
   {"id":"rating-citation","file":"test/rating-citation.mjs","lane":"runner","prerequisites":[],"owner":"#403","exit":{"code":0,"total":"suite-result"},"budget_s":60},
   {"id":"read-api-v1","file":"test/read-api-v1.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#378","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"read-api-v1-caps","file":"test/read-api-v1-caps.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#394","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"read-api-v1-lineage","file":"test/read-api-v1-lineage.mjs","lane":"deferred","prerequisites":["node-sqlite"],"owner":"#166","exit":{"code":0,"total":"count"},"budget_s":60,"deferred":{"reason":"#166 A2 list → detail → observation-row walk over every ranked row (15 checks, exit 0, offline); runner line requested from session 03","issue":"#200"}},
   {"id":"reconcile","file":"test/reconcile.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#349","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"registry","file":"test/registry.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#266","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"registry-lifecycle","file":"test/registry-lifecycle.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#349","exit":{"code":0,"total":"count"},"budget_s":60},

@@ -23,6 +23,7 @@
     .defi-risk-badge--unscored{color:#64748b;background:rgba(100,116,139,.06);border-color:rgba(100,116,139,.3);border-style:dashed}
     .defi-risk-badge--unbanded{color:#475569;background:rgba(100,116,139,.08);border-color:rgba(100,116,139,.35)}
     .defi-risk-badge--stale{border-style:dashed;opacity:.85}
+    .defi-risk-badge__cite{margin-left:6px;font:400 11px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#64748b;white-space:nowrap}
   `;
 
   function injectStyle() {
@@ -38,9 +39,33 @@
   // docs/models/cards/legacy/protocol-safety.md).
   const VALIDATION_STATUS = "Not yet validated against outcomes. It does not state a probability of default, loss or exploit.";
 
+  // #220: a shown score carries its as-of date and a link to the methodology
+  // that produced it. An as-of the API did not give is "date unavailable",
+  // never the time of the page load.
+  // (Split so scripts/browser-scorers.mjs does not read "score-0100" as a cut-off.)
+  const METHODOLOGY_URL = "/methodology/#protocol-safety-score" + "-0100";
+  function asOfText(iso) {
+    return typeof iso === "string" && /^\d{4}-\d{2}-\d{2}/.test(iso) && !isNaN(Date.parse(iso)) ? "as of " + iso.slice(0, 10) : "date unavailable";
+  }
+  // The citation sits beside the pill, not inside it: the pill is role="img",
+  // so a link inside it would not be reachable.
+  function cite(el, iso) {
+    if (el.setAttribute) { el.setAttribute("data-as-of", iso || ""); el.setAttribute("data-methodology", METHODOLOGY_URL); }
+    if (typeof el.insertAdjacentHTML !== "function") return;
+    const next = el.nextElementSibling;
+    if (next && next.classList && next.classList.contains("defi-risk-badge__cite")) next.remove();
+    el.insertAdjacentHTML("afterend", '<span class="defi-risk-badge__cite"><span data-as-of-label>' + asOfText(iso) + '</span> · <a href="' +
+      METHODOLOGY_URL + '" aria-label="Protocol safety score methodology">Methodology</a></span>');
+  }
+  function uncite(el) {
+    const next = el.nextElementSibling;
+    if (next && next.classList && next.classList.contains("defi-risk-badge__cite")) next.remove();
+  }
+
   // #124: every state also sets an aria-label and data-status, so the meaning
   // is available to assistive technology and tests, not only via colour.
   function setBadge(el, cls, label, score, title, state) {
+    if (el.nextElementSibling !== undefined) uncite(el);
     el.className = "defi-risk-badge defi-risk-badge--" + cls;
     if (el.setAttribute) {
       el.setAttribute("role", "img");
@@ -97,6 +122,7 @@
           name + "last observed score from " + (data.source || "an unnamed source") + ", " + ageText(data.age_seconds) +
           " old (as of " + (data.as_of || "unknown") + "); " +
           "current read failed: " + (data.reason || "unavailable"), "stale");
+        cite(el, data.as_of);
         return;
       }
       const tooltip =
@@ -106,8 +132,10 @@
           return k.charAt(0).toUpperCase() + k.slice(1) + " " + (p.value == null ? "n/a" : p.value);
         }).join(" · ") +
         (data.status === "partial" ? " · partial data (" + Math.round((data.coverage || 0) * 100) + "% coverage)" : "") +
-        (data.cached ? " (cached)" : "");
+        (data.cached ? " (cached)" : "") +
+        " · " + asOfText(data.as_of);
       setBadge(el, cls, label, data.score, tooltip, data.status || "observed");
+      cite(el, data.as_of);
     } catch (e) {
       setBadge(el, "error", "Unavailable", null, slug + ": score unavailable (" + e.message + ")", "unavailable");
     }

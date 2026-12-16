@@ -162,6 +162,12 @@
   font-size: 13px;
   line-height: 1.7;
 }
+.defi-breakdown-modal__cite {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: #9fb0c4;
+}
+.defi-breakdown-modal__cite a { color: inherit; text-decoration: underline; }
 
 @media (max-width: 600px) {
   .defi-breakdown-modal__cols { grid-template-columns: 1fr; }

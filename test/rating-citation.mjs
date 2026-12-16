@@ -2,8 +2,11 @@
 // fixtures. Covers:
 //   - DefiCitation: rated, partially assessed, withheld (no number), missing
 //     model version, older-than-snapshot flag, escaping, permalink encoding;
-//   - lint: every rating in every fixture carries the fields a citation needs,
-//     and every research page script that prints a severity cites it;
+//   - lint: every rating in every fixture carries the fields a citation needs;
+//     an explicit list of rating renderers either cites through DefiCitation
+//     or renders an as-of (or "date unavailable") and a /methodology/ link;
+//   - the citation and the permalink page link the methodology; the
+//     methodology page has no hand-typed version or date (#220 A3, A5);
 //   - every model version in use has a changelog entry dated on or before its
 //     first snapshot; changelog ids, anchors and types are well formed;
 //   - the JSON feed is valid JSON Feed 1.1 and matches the changelog;
@@ -15,6 +18,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { suiteResult } from "./lib/suite-result.mjs";
+import { functionSource } from "../scripts/browser-scorers.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FIX = path.join(root, "assets/fixtures/research");
@@ -40,13 +44,23 @@ const SRC = sandbox.window.DefiResearchSource, C = sandbox.window.DefiCitation;
 const base = { subject_type: "asset", asset_id: "ast_x", snapshot_id: "ds-demo-2026-12-01", as_of: "2026-12-01T00:00:00Z", horizon: "P30D" };
 const rated = { ...base, value: 35, band: "moderate", status: "rated", model_version: "asset-2026.12-demo" };
 const t1 = C.text(rated, { name: "Aurelia" });
-check("rated text: subject, value, band, as-of, model, horizon, link",
-  /^asset rating of Aurelia: 35\/100 severity, Moderate risk; as of 2026-12-01; model asset-2026\.12-demo; 30-day horizon; \/research\/rating\/\?id=ast_x&snapshot=ds-demo-2026-12-01$/.test(t1), t1);
+check("rated text: subject, value, band, as-of, model, horizon, link, methodology",
+  /^asset rating of Aurelia: 35\/100 severity, Moderate risk; as of 2026-12-01; model asset-2026\.12-demo; 30-day horizon; \/research\/rating\/\?id=ast_x&snapshot=ds-demo-2026-12-01; methodology \/methodology\/#asset-risk$/.test(t1), t1);
 const h1 = C.html(rated, { name: "Aurelia" });
 check("rated html: data-citation with subject, as-of, model attributes",
   /data-citation data-subject="asset" data-as-of="2026-12-01T00:00:00Z" data-model="asset-2026.12-demo"/.test(h1), h1);
 check("rated html: summary is subject · band · date (the 390px form)", /<summary>.*asset<\/span> · Moderate risk · <time datetime="2026-12-01T00:00:00Z">2026-12-01<\/time>/.test(h1), h1);
 check("rated html: record link is outside <details>, always visible", /<\/details> <a class="defi-cite__link" href="\/research\/rating\/\?id=ast_x&amp;snapshot=ds-demo-2026-12-01">/.test(h1), h1);
+check("#220 A3: rated html links the methodology beside the record link, outside <details>",
+  /<\/details> <a class="defi-cite__link"[^>]*>.*?<\/a> · <a class="defi-cite__method" data-methodology href="\/methodology\/#asset-risk">Methodology/.test(h1), h1);
+check("#220 A3: methodology_url is honoured when it is a /methodology/ path, and ignored otherwise",
+  C.methodology({ ...rated, methodology_url: "/methodology/#ranking" }) === "/methodology/#ranking" &&
+  C.methodology({ ...rated, methodology_url: "javascript:alert(1)" }) === "/methodology/#asset-risk" &&
+  C.methodology({ ...rated, subject_type: "collection" }) === "/methodology/", null);
+const nodate = { ...rated, as_of: null };
+check("#220 A3: an unknown as-of is stated, never replaced by today's date",
+  /as of date not recorded/.test(C.text(nodate)) && /date not recorded<\/time>/.test(C.html(nodate)) &&
+  !(C.text(nodate) + C.html(nodate)).includes(new Date().toISOString().slice(0, 10)), C.text(nodate));
 const wh = { ...base, value: null, band: null, status: "withheld", withheld_reason: "override_withholding", model_version: "asset-2026.12-demo" };
 check("withheld: no number, says why", !/\/100|\b\d+ severity/.test(C.html(wh) + C.text(wh)) && /not scored: withheld by a reviewer/.test(C.text(wh)), C.text(wh));
 const pa = { ...base, value: null, band: null, status: "partially_assessed", withheld_reason: "required_dimension_insufficient", model_version: "m" };
@@ -88,12 +102,141 @@ for (const f of fs.readdirSync(FIX).filter((f) => /^rankings-.*\.json$/.test(f))
 check(`every fixture rating is citable (${assetFiles.length} assets + rankings)`, !uncited.length, uncited.slice(0, 5));
 check("lint catches an uncited rating (mutation)", citable({ ...rated, model_version: undefined }) !== "" && citable((({ as_of, ...x }) => x)(rated)) !== "", null);
 
-// Every script that renders a severity number on a research page cites it.
-const pageScripts = fs.readdirSync(path.join(root, "assets/js")).filter((f) => /^research-(index|compare|asset|rating)\.js$/.test(f));
-const bare = pageScripts.filter((f) => /\/100/.test(js(f)) && !/DefiCitation/.test(js(f)));
-check(`research page scripts that print /100 also call DefiCitation (${pageScripts.join(", ")})`, pageScripts.length === 4 && !bare.length, bare);
+// ── Lint: an explicit list of rating renderers (#220 A3) ─────────────────
+// Every script that shows a rating, score or severity is listed here, by
+// how it cites: "citation" renders through DefiCitation; "dated" renders an
+// as-of (data-as-of, and "date unavailable" when there is none) and a
+// /methodology/ link itself; "export" carries as_of and a /methodology/ URL
+// in its records. Adding a rating renderer means adding it here.
+const RENDERERS = {
+  "research-index.js": "citation", "research-compare.js": "citation", "research-asset.js": "citation", "research-rating.js": "citation",
+  "asset-watchlist.js": "citation",
+  "risk-badge.js": "dated", "rwa-asset-score.js": "dated", "dashboard-score.js": "dated", "score-breakdown.js": "dated", "reviewer-report.js": "dated",
+  "research-export.js": "export",
+};
+// Known gaps, each with its follow-up. dashboard-watchlist.js shows each
+// watched wallet's latest score; it is being edited in open PR #917, so its
+// citation is a follow-up after that lands.
+const KNOWN_GAPS = { "dashboard-watchlist.js": "follow-up after PR #917: as-of label and /methodology/ link on the latest-score column" };
+// Checked and not a rating renderer: lists watched items, shows no score.
+const NOT_RENDERERS = { "watchlist.js": /\bscore\b|\/100|as_of/i };
+const cites = {
+  citation: (src) => /DefiCitation/.test(src),
+  dated: (src) => /\/methodology\//.test(src) && /data-as-of/.test(src) && /date unavailable/.test(src),
+  export: (src) => /\bas_of\b/.test(src) && /\/methodology\//.test(src),
+};
+const listed = Object.keys(RENDERERS);
+check("renderer list: every listed renderer exists", listed.concat(Object.keys(KNOWN_GAPS), Object.keys(NOT_RENDERERS)).every((f) => fs.existsSync(path.join(root, "assets/js", f))));
+const uncitedRenderers = listed.filter((f) => !cites[RENDERERS[f]](js(f)));
+check(`renderer list: each of the ${listed.length} rating renderers cites its rating (${listed.join(", ")})`, !uncitedRenderers.length, uncitedRenderers);
+const research = listed.filter((f) => /^research-(index|compare|asset|rating)\.js$/.test(f));
+check("research page scripts that print /100 also call DefiCitation", research.length === 4 && research.every((f) => !/\/100/.test(js(f)) || /DefiCitation/.test(js(f))), research);
+const callers = fs.readdirSync(path.join(root, "assets/js")).filter((f) => f !== "rating-citation.js" && /\.js$/.test(f) && /DefiCitation\.(html|text)\b|\bC\.(html|text)\(/.test(js(f)) && /DefiCitation/.test(js(f)));
+check("renderer list: every script that calls DefiCitation is listed", callers.every((f) => f in RENDERERS), callers.filter((f) => !(f in RENDERERS)));
+check("renderer list: the known gaps are still gaps (remove an entry once it cites)", Object.keys(KNOWN_GAPS).every((f) => !cites.dated(js(f)) && !cites.citation(js(f))), KNOWN_GAPS);
+check("renderer list: the scripts recorded as not rendering a rating still show none", Object.entries(NOT_RENDERERS).every(([f, re]) => !re.test(js(f))), Object.keys(NOT_RENDERERS));
+check("lint catches an uncited renderer (mutation)", !cites.dated(js("risk-badge.js").replace(/\/methodology\//g, "/x/")) && !cites.dated(js("dashboard-score.js").replace(/date unavailable/g, "")));
 for (const f of ["research/index.html", "research/compare/index.html", "research/asset/index.html", "research/rating/index.html"]) {
   check(`${f} loads rating-citation.js before its page script`, /rating-citation\.js[\s\S]*research-(index|compare|asset|rating)\.js/.test(fs.readFileSync(path.join(root, f), "utf8")), f);
+}
+
+// ── Each dated renderer, run (#220 A3) ───────────────────────────────────
+const TODAY = new Date().toISOString().slice(0, 10);
+const noToday = (h) => !h.includes(TODAY);
+// risk-badge.js under vm: the pill plus the citation inserted beside it.
+async function badge(body) {
+  const el = { attrs: { "data-protocol": "x" }, className: "", innerHTML: "", title: "", after: "", nextElementSibling: null,
+    getAttribute(k) { return this.attrs[k]; }, setAttribute(k, v) { this.attrs[k] = v; }, hasAttribute() { return true; },
+    insertAdjacentHTML(where, html) { if (where === "afterend") this.after = html; } };
+  const document = { readyState: "complete", head: { appendChild() {} }, body: {}, createElement() { return {}; }, getElementById() { return null; }, querySelectorAll() { return [el]; } };
+  const sb = { document, fetch: async () => ({ status: 200, json: async () => body }) };
+  sb.window = sb;
+  vm.runInNewContext(js("risk-badge.js"), sb);
+  await new Promise((r) => setTimeout(r, 5));
+  return el;
+}
+const scoreBody = { success: true, status: "observed", score: 72, band: "yellow", protocol: { name: "Demo" }, pillars: {}, coverage: 1 };
+const bObs = await badge({ ...scoreBody, as_of: "2026-12-09T12:00:00.000Z" });
+check("risk-badge: an observed score states its as-of in the accessible name and beside the pill, with a methodology link",
+  /as of 2026-12-09/.test(bObs.attrs["aria-label"]) && bObs.attrs["data-as-of"] === "2026-12-09T12:00:00.000Z" &&
+  /as of 2026-12-09/.test(bObs.after) && /href="\/methodology\/#protocol-safety-score-0100"/.test(bObs.after), { aria: bObs.attrs["aria-label"], after: bObs.after });
+const bNo = await badge({ ...scoreBody, as_of: null });
+check("risk-badge: a score without an as-of says 'date unavailable', never today's date",
+  /date unavailable/.test(bNo.attrs["aria-label"]) && /date unavailable/.test(bNo.after) && noToday(bNo.attrs["aria-label"] + bNo.after), { aria: bNo.attrs["aria-label"], after: bNo.after });
+const bStale = await badge({ ...scoreBody, status: "stale", age_seconds: 7 * 3600, as_of: "2026-12-09T12:00:00.000Z", reason: "upstream_http_503", source: "demo" });
+check("risk-badge: a stale score keeps its as-of and the methodology link", /as of 2026-12-09/.test(bStale.after) && /\/methodology\//.test(bStale.after), bStale.after);
+const bNone = await badge({ success: true, status: "insufficient", score: null });
+check("risk-badge: no citation is added where no score is shown", bNone.after === "", bNone.after);
+// methodology.md must hold the anchor the badge links to (kramdown auto id
+// of "## 3. Protocol Safety Score (0–100)").
+check("risk-badge: methodology.md has the Protocol Safety Score section the link names", /^## 3\. Protocol Safety Score \(0–100\)$/m.test(fs.readFileSync(path.join(root, "methodology.md"), "utf8")));
+
+// rwa-asset-score.js headline citation.
+const rwaSrc = js("rwa-asset-score.js");
+const rwaCite = new Function("MODEL_VERSION", `${functionSource(rwaSrc, "esc")}; const METHODOLOGY_URL = "/methodology/"; ${functionSource(rwaSrc, "citeHtml")}; return citeHtml;`)("rwa-asset-2");
+const rwaHead = functionSource(rwaSrc, "headlineHtml");
+const rDated = rwaCite({ as_of: "2026-11-30", model_version: "rwa-asset-2" }), rNo = rwaCite({ as_of: null, model_version: "rwa-asset-2" });
+check("rwa-asset-score: the observed headline carries the citation", /\$\{citeHtml\(scored\)\}/.test(rwaHead), null);
+check("rwa-asset-score: the headline states the evidence as-of, the model and a methodology link",
+  /As of <time datetime="2026-11-30">2026-11-30<\/time> · model rwa-asset-2 · <a href="\/methodology\/" data-methodology>Methodology<\/a>/.test(rDated), rDated);
+check("rwa-asset-score: an unknown as-of reads 'date unavailable', never today's date", /As of: date unavailable/.test(rNo) && noToday(rNo), rNo);
+
+// dashboard-score.js "Last updated" line (functions run against a stub DOM).
+const dsSrc = js("dashboard-score.js");
+function stubNode() {
+  return { textContent: "", attrs: {}, children: [], setAttribute(k, v) { this.attrs[k] = v; },
+    appendChild(n) { this.children.push(n); return n; }, get text() { return this.textContent + this.children.map((c) => c.textContent).join(""); } };
+}
+const drawUpdatedFor = (node) => new Function("el", "document", `var METHODOLOGY_URL = "/methodology/#model-versioning"; ${functionSource(dsSrc, "dateText")}; ${functionSource(dsSrc, "drawUpdated")}; return drawUpdated;`)(
+  () => node, { createTextNode: (t) => ({ textContent: t }), createElement: () => ({ textContent: "", attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } }) });
+const n1 = stubNode(); drawUpdatedFor(n1)({ updated_at: "2026-12-09T12:00:00.000Z", model: "2026.11" }, true);
+const link1 = n1.children.find((c) => c.href);
+check("dashboard-score: a shown score states when it was computed, its model and links the methodology",
+  /^Last updated .+ · model 2026\.11 · Methodology$/.test(n1.text) && link1 && link1.href === "/methodology/#model-versioning" && n1.attrs["data-as-of"] === "2026-12-09T12:00:00.000Z", n1.text);
+const n2 = stubNode(); drawUpdatedFor(n2)({ updated_at: null, model: "2026.11" }, true);
+check("dashboard-score: a score without updated_at says 'date unavailable', never today's date", /^Last updated: date unavailable · model 2026\.11 · Methodology$/.test(n2.text) && noToday(n2.text), n2.text);
+const n3 = stubNode(); drawUpdatedFor(n3)({ updated_at: "garbage" }, true);
+check("dashboard-score: an unreadable updated_at is 'date unavailable', not 'Invalid Date'", /date unavailable/.test(n3.text) && !/Invalid/.test(n3.text), n3.text);
+const n4 = stubNode(); drawUpdatedFor(n4)({ updated_at: null }, false);
+check("dashboard-score: no score shown, no citation", n4.text === "", n4.text);
+check("dashboard-score: the breakdown rows carry the score's as-of and model for the modal", /data-factor-as-of/.test(dsSrc) && /drawFactors\(data\.factors, data\)/.test(dsSrc));
+
+// score-breakdown.js modal citation.
+const sbBox = { window: {}, document: { addEventListener() {} } };
+vm.createContext(sbBox);
+vm.runInContext(js("score-breakdown.js"), sbBox);
+const sbCite = sbBox.window.DefiScoreBreakdown.citeHtml;
+const sb1 = sbCite({ asOf: "2026-12-09T12:00:00.000Z", model: "2026.11" }), sb2 = sbCite({ asOf: "", model: "" });
+check("score-breakdown: the modal states the score's as-of and model and links the methodology",
+  /Score as of <time datetime="2026-12-09T12:00:00.000Z">2026-12-09<\/time> · model 2026\.11 · <a href="\/methodology\/#model-versioning" data-methodology>/.test(sb1), sb1);
+check("score-breakdown: without a date it says 'date unavailable' and 'model version not recorded', never today's date",
+  /date unavailable/.test(sb2) && /model version not recorded/.test(sb2) && noToday(sb2), sb2);
+
+// reviewer-report.js inputs list.
+const rrBox = { window: {} };
+vm.createContext(rrBox);
+vm.runInContext(js("reviewer-report.js"), rrBox);
+const RR = rrBox.window.DefiReviewerReport;
+const rpt = (snapshot) => ({ report: { id: "rpt_x", content_hash: "sha256:" + "0".repeat(64), inputs: { model_versions: ["custody-1"] }, snapshot }, verification: { matches: true, content_hash: "sha256:" + "0".repeat(64) }, status: { status: "current", can_regenerate: true } });
+const rr1 = RR.view(rpt({ as_of: "2026-12-01T09:00:00Z", generated_at: "2026-12-01T10:00:00Z" })), rr2 = RR.view(rpt({ generated_at: "2026-12-01T10:00:00Z" })), rr3 = RR.view(rpt({}));
+check("reviewer-report: inputs state the content's as-of and link the methodology beside the models",
+  /As of: <time datetime="2026-12-01T09:00:00Z" data-as-of>2026-12-01 09:00 UTC<\/time>/.test(rr1) && /Models: custody-1 · <a href="\/methodology\/#model-versioning" data-methodology>/.test(rr1), rr1);
+check("reviewer-report: without an as_of it names the generation time as such", /2026-12-01 10:00 UTC<\/time> \(when the snapshot was generated\)/.test(rr2), rr2);
+check("reviewer-report: with no date at all it says 'date unavailable', never today's date", /As of: <span data-as-of="">date unavailable<\/span>/.test(rr3) && noToday(rr3.replace(/rpt_x|sha256:0+/g, "")), rr3);
+
+// The permalink page links the methodology (#220 A3).
+const rrSrc = js("research-rating.js");
+check("research-rating.js: the permalink page links the methodology beside the model version", /\["Model version",[^\n]*data-methodology>Methodology<\/a>/.test(rrSrc) && /C\.methodology/.test(rrSrc));
+
+// ── Methodology page: no hand-typed version or date (#220 A5) ────────────
+{
+  const meth = fs.readFileSync(path.join(root, "methodology.md"), "utf8");
+  const meta = (meth.match(/<div class="legal-meta">(.*?)<\/div>/) || [])[1] || "";
+  check("methodology.md: the header version comes from _config.yml (site.defi.model_version), pinned to SCORE_MODEL_VERSION by test/facts.mjs",
+    /\{\{\s*site\.defi\.model_version\s*\}\}/.test(meta), meta);
+  const typed = meta.replace(/\{\{[^}]*\}\}/g, "").replace(/<[^>]*>/g, "");
+  check("methodology.md: the header has no hand-typed version number or date", !/\d/.test(typed) && !/last updated/i.test(typed), typed);
+  check("methodology.md: the version-history link resolves to the Model versioning section", /href="#model-versioning"/.test(meta) && /^### 1\.9 Model versioning$/m.test(meth));
 }
 
 // ── Changelog ────────────────────────────────────────────────────────────

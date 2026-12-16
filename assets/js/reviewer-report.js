@@ -40,6 +40,18 @@
   var TYPE = { portfolio_exposure: "Portfolio exposure" };
   var ROW_STATUS = { observed: "Priced", unpriced: "No price; left out of the total", stale: "Stale price", unavailable: "Read failed: no value, not zero" };
 
+  // #220: the content's date and the methodology travel with the report. The
+  // snapshot's own as_of when it has one, else the time it was generated
+  // (labelled as such); with neither, "date unavailable", never today.
+  var METHODOLOGY_URL = "/methodology/#model-versioning";
+  function okDate(iso) { return typeof iso === "string" && /^\d{4}-\d{2}-\d{2}/.test(iso) && !isNaN(Date.parse(iso)); }
+  function asOf(snap) {
+    snap = snap || {};
+    if (okDate(snap.as_of)) return '<time datetime="' + esc(snap.as_of) + '" data-as-of>' + esc(when(snap.as_of)) + "</time>";
+    if (okDate(snap.generated_at)) return '<time datetime="' + esc(snap.generated_at) + '" data-as-of>' + esc(when(snap.generated_at)) + "</time> (when the snapshot was generated)";
+    return '<span data-as-of="">date unavailable</span>';
+  }
+
   function banner(st) {
     if (!st) return "";
     var h = "";
@@ -89,7 +101,8 @@
       "<div><dt>Status</dt><dd data-report-status=\"" + esc(b.status && b.status.status) + "\">" + esc(((b.status && b.status.status) || "unknown").replace(/_/g, " ")) + "</dd></div></dl>";
     h += '<section aria-labelledby="rr-in-h" data-section="inputs"><h2 id="rr-in-h">Inputs it was built from</h2><ul class="pf-unc">' +
       "<li>Snapshots: " + esc((i.snapshot_ids || []).join(", ") || "none listed") + "</li>" +
-      "<li>Models: " + esc((i.model_versions || []).join(", ") || "none listed") + "</li>" +
+      "<li>As of: " + asOf(r.snapshot) + "</li>" +
+      "<li>Models: " + esc((i.model_versions || []).join(", ") || "none listed") + ' · <a href="' + METHODOLOGY_URL + '" data-methodology>Methodology</a></li>' +
       "<li>Registry: " + esc(i.registry_version || "not listed") + "</li></ul></section>";
     h += '<section aria-labelledby="rr-snap-h" data-section="content"><h2 id="rr-snap-h">Report as issued</h2>' + holdings(r.snapshot) + "</section>";
     h += '<section aria-labelledby="rr-ver-h" data-section="verify"><h2 id="rr-ver-h">Verify and download</h2>' +
