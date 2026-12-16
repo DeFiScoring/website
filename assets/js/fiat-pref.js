@@ -46,7 +46,9 @@
       "background:rgba(255,255,255,0.06);color:var(--defi-text,#e7e7ee);" +
       "border:1px solid rgba(255,255,255,0.12);border-radius:6px;" +
       "padding:4px 8px;font-size:12px;font-weight:600;cursor:pointer;" +
-      "appearance:none;-webkit-appearance:none;outline:none";
+      "appearance:none;-webkit-appearance:none";
+    // #139: no outline:none here. The browser's own focus ring is the visible
+    // indicator; an inline style cannot carry a :focus-visible replacement.
 
     OPTIONS.forEach(function (o) {
       var opt = document.createElement("option");

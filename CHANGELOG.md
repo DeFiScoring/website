@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — NFT indicative value under its own key (#172)
+
+Owner decision (15 Dec 2026): the NFT cohort is never served as a capitalization.
+
+- `worker/handlers/v1/rankings.js` serves the `nft` cohort's value as `indicative_value`, with `measure: "indicative"` and the label "Indicative (floor × eligible supply), not market cap". This applies to every ranked row, collection capitalization detail, history point and the snapshot meta.
+- Licence withholding by name covers `indicative_value`.
+- The fungible and RWA cohorts are unchanged.
+- `test/cap-scenarios-api.mjs`: two #172 gaps become checks, and five more checks are added (detail, history, meta, withholding, and fungible unchanged). Result: 34/34.
+- Docs: `docs/data-contracts/read-api-v1.md`.
+- The closed `rankingRow` schema in #691 must add `indicative_value` for the `nft` cohort when it merges.
+
+No migration, no change to `test/run.mjs` or `worker/index.js`, and no pinned payload change.
+
 ## Unreleased — S07 registry acceptance gaps (#159, #153, #149)
 
 Library and test changes only; no migration, `test/run.mjs`, `worker/index.js`

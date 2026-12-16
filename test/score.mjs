@@ -409,6 +409,55 @@ async function call(path) {
     persistedCov.pillars.loan_reliability?.real === false,
     persistedCov.pillars && Object.keys(persistedCov.pillars));
 
+  // ---- cross-surface parity (#83) ----------------------------------------
+  // One stored score must read the same everywhere it is shown: the API
+  // payload that produced it, /history, the badge and the share card/page.
+  // Each surface is read through worker.fetch against the same D1 row.
+  {
+    const api = { score: s.json.score, band: s.json.score_band, model: s.json.model, coverage: s.json.coverage };
+    const bandLabel = BANDS.find((b) => b.key === api.band)?.label;
+    const pct = Math.round(api.coverage * 100);
+    const get = (p) => worker.fetch(new Request(ORIGIN + p, { headers: { origin: ORIGIN } }), env, { waitUntil() {} });
+    const hist = await (await get(`/api/health-score/${WALLET}/history?days=1`)).json();
+    const last = hist.history?.[hist.history.length - 1];
+    const badgeSvg = await (await get(`/badge/${WALLET}.svg`)).text();
+    const cardSvgText = await (await get(`/card/${WALLET}.svg`)).text();
+    const page = await (await get(`/share/${WALLET}`)).text();
+    const surfaces = {
+      api,
+      history: last && { score: last.score, band: bandForScore(last.score), model: last.model },
+      badge: { score: badgeSvg.includes(`>${api.score}<`), band: badgeSvg.includes(bandLabel), coverage: badgeSvg.includes(`${pct}% data`) },
+      card: { score: cardSvgText.includes(`>${api.score}<`), band: cardSvgText.includes(`>${bandLabel}<`), model: cardSvgText.includes(`Model ${api.model}`), coverage: cardSvgText.includes(`Coverage ${pct}%`) },
+      share: { title: page.includes(`DeFi credit score ${api.score} · ${bandLabel}`), coverage: page.includes(`on ${pct}% live on-chain data`) },
+    };
+    check("parity: the API payload carries score, band, model and partial coverage",
+      Number.isInteger(api.score) && bandLabel && api.model === SCORE_MODEL_VERSION && api.coverage > 0 && api.coverage < 1, api);
+    check("parity: API, history, badge and share card show the same score, band, model and coverage",
+      surfaces.history?.score === api.score && surfaces.history.band === api.band && surfaces.history.model === api.model &&
+      Object.values(surfaces.badge).every(Boolean) && Object.values(surfaces.card).every(Boolean) && Object.values(surfaces.share).every(Boolean),
+      surfaces);
+
+    // Negative: a newer stored row from another model is what every stored
+    // surface shows, under its own model id. Today's model is never stamped
+    // on it, and its band follows its own score.
+    const OTHER = "0x00000000000000000000000000000000000000a7";
+    const t0 = Date.now() - 60_000;
+    await env.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)")
+      .bind(OTHER, 735, JSON.stringify({ model: SCORE_MODEL_VERSION, coverage: 1, score_band: "excellent" }), t0).run();
+    await env.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)")
+      .bind(OTHER, 610, JSON.stringify({ model: "2026.05", coverage: 0.8, score_band: "excellent" }), t0 + 1000).run();
+    const oh = await (await get(`/api/health-score/${OTHER}/history?days=1`)).json();
+    const ol = oh.history?.[oh.history.length - 1];
+    const ob = await (await get(`/badge/${OTHER}.svg`)).text();
+    const oc = await (await get(`/card/${OTHER}.svg`)).text();
+    check("parity: a newer row from another model shows as that model on history and the card, never as the current one",
+      ol?.score === 610 && ol.model === "2026.05" && oc.includes("Model 2026.05") && !oc.includes(`Model ${SCORE_MODEL_VERSION}`),
+      { last: ol, card: oc.match(/Model [0-9.]+/g) });
+    check("parity: its band is derived from its score (Fair), not read back from a stale stored score_band",
+      ob.includes("Fair") && !ob.includes("Excellent") && oc.includes(">Fair<") && bandForScore(610) === "fair" && ob.includes("80% data"),
+      ob.match(/<text[^>]*>[^<]*<\/text>/g));
+  }
+
   // A row written before coverage existed (no key) must render the plain
   // band label — unknown coverage is not zero coverage.
   const LEGACY = "0x00000000000000000000000000000000000000f0";
