@@ -156,10 +156,9 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     linkCount++;
     if (!pathResolves(h, f) && !deadAll.has(h)) deadAll.set(h, f);
   }
-  // Known broken on main before this change, recorded rather than hidden:
-  // fixing it empties the list and the exact-equality check then fails
-  // until it is emptied here too.
-  const KNOWN_DEAD = ["/dashboard/watchlist.html"];
+  // Empty since /research/watchlists/ links /dashboard/watchlist/ (was the
+  // unbuilt /dashboard/watchlist.html). A new dead link fails this check.
+  const KNOWN_DEAD = [];
   check("every internal href/src on every page resolves to a built file, apart from the recorded dead links",
     JSON.stringify([...deadAll.keys()].sort()) === JSON.stringify([...KNOWN_DEAD].sort()) && linkCount > 100,
     { linkCount, dead: [...deadAll] });

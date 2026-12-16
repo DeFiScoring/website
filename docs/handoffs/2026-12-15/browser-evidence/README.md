@@ -111,6 +111,14 @@ from this session (`/home/user/website`, the scratch `vendor/` jsPDF tarballs)
 and are kept as a record, not as suites. `run-browser.sh` is the order the
 repository's browser suites were run in.
 
+## Fixed on this branch
+
+F1, F2 and F3 are fixed on `claude/dreamy-sagan-udye7x` (see `_changelog/138-watched-wallets-unavailable.md`).
+`test/canvas-inventory.mjs` had the same `dist/` leak as F1 and is fixed with it.
+With `dist/` present, `npm test` gives 251/251 suites and 14,139/14,139 checks.
+`test/states-a11y.cjs` gives 105/105 on the fix, and 75/105 on the previous
+watchlist page.
+
 ## Where each failure was filed
 
 | Finding | Issue comment |

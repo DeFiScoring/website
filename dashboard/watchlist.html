@@ -13,6 +13,12 @@ sitemap: false
   <p style="color:var(--defi-text-dim)">Connect a wallet to follow other addresses and track their scores over time.</p>
 </div>
 
+<!-- A failed list read is its own state (#138): never the empty list. -->
+<div id="wl-unavailable" class="defi-empty" role="alert" style="display:none" data-state="unavailable">
+  <h3 style="margin:0 0 8px"><span aria-hidden="true">✕</span> Unavailable · Watched wallets</h3>
+  <p style="color:var(--defi-text-dim)">Your watchlist could not be loaded just now. This is not an empty list: the wallets you watch are unchanged. <button type="button" class="defi-btn defi-btn--ghost" id="wl-retry">Try again</button></p>
+</div>
+
 <div id="wl-main" style="display:none">
   <div class="defi-card" style="margin-bottom:18px">
     <form id="wl-add-form" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">

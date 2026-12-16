@@ -308,8 +308,12 @@ check("_config.yml worker_url is empty for same-origin API calls",
 const JS_DIR = path.join(root, "assets/js");
 
 /** assets/js files loaded only from admin/ pages, directly or through imports. */
+// Source only: the build outputs (_site/ from Jekyll, dist/ from
+// `npm run build`) hold copies of admin/ pages under another top-level
+// folder, which would count as non-admin loaders and end the exemption.
+const ADMIN_WALK_SKIP = new Set(["node_modules", "_site", "dist", "test", "docs", "worker", "scripts", ".git", "vendor"]);
 function adminOnlyScripts() {
-  const SKIP = new Set(["node_modules", "_site", "test", "docs", "worker", "scripts", ".git", "vendor"]);
+  const SKIP = ADMIN_WALK_SKIP;
   const pages = [];
   (function walk(dir) {
     for (const d of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
@@ -501,6 +505,8 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   // is an admin page or another admin-only script; a script loaded by any
   // other page or layout, or by nothing at all, stays in scope.
   const adminOnly = adminOnlyScripts();
+  check("the admin-only walk reads source only: both build outputs (_site, dist) are skipped",
+    ["_site", "dist"].every((d) => ADMIN_WALK_SKIP.has(d)), [...ADMIN_WALK_SKIP]);
   const selling = surfaces.filter((f) => !adminOnly.has(f)).filter((f) => {
     let s = read(f);
     if (f.endsWith(".js")) s = stripCode(s);

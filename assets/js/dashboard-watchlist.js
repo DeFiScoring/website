@@ -43,13 +43,24 @@
   }
 
   async function render() {
-    var list = await api("/api/watched-wallets");
+    var list;
+    try { list = await api("/api/watched-wallets"); }
+    catch (e) { list = { success: false, error: "network_error", __status: 0 }; }
     if (list.__status === 401) {
       $("#wl-signin-required").style.display = "";
+      $("#wl-unavailable").style.display = "none";
       $("#wl-main").style.display = "none";
       return;
     }
     $("#wl-signin-required").style.display = "none";
+    // A failed read is "unavailable", never the empty list (#138): only a
+    // successful answer that carries an entries array may say "no wallets".
+    if (!(list.__status >= 200 && list.__status < 300) || list.success === false || !Array.isArray(list.entries)) {
+      $("#wl-main").style.display = "none";
+      $("#wl-unavailable").style.display = "";
+      return;
+    }
+    $("#wl-unavailable").style.display = "none";
     $("#wl-main").style.display = "";
     var entries = list.entries || [];
     $("#wl-empty").style.display = entries.length ? "none" : "";
@@ -104,6 +115,8 @@
   document.addEventListener("DOMContentLoaded", function () {
     var form = $("#wl-add-form");
     if (form) form.addEventListener("submit", onAdd);
+    var retry = $("#wl-retry");
+    if (retry) retry.addEventListener("click", function () { render(); });
     render();
   });
 })();

@@ -42,7 +42,8 @@ const PENDING = {
   "assets/js/yield-risk-adjusted.js": 2,
 };
 
-const SKIP = new Set(["_site", "node_modules", "vendor", ".git", ".bundle", "test", "docs"]);
+// Source only: _site/ (Jekyll) and dist/ (npm run build) hold copies of assets/js.
+const SKIP = new Set(["_site", "dist", "node_modules", "vendor", ".git", ".bundle", "test", "docs"]);
 function walk(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (SKIP.has(e.name)) continue;

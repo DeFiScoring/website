@@ -9,7 +9,7 @@ sitemap: false
 {%- comment -%}
   Asset watchlists (#226). Personal and signed-in: lists live only on the
   server (/api/v1/watchlists/assets…, contract in #226). Separate from the
-  wallet watchlist at /dashboard/watchlist.html; neither page lists the
+  wallet watchlist at /dashboard/watchlist/; neither page lists the
   other's items. Route under /research/ until #216/#157 settle it; the nav
   entry is a shared edit registered on #200.
 {%- endcomment -%}
@@ -19,7 +19,7 @@ sitemap: false
 <div class="rs-page" data-defi-view id="asset-watchlists">
   <p class="rs-crumbs"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/research/">Research</a> <span aria-hidden="true">›</span> Asset watchlists</p>
   <h1>Asset watchlists</h1>
-  <p class="rs-lede">Assets you follow, with their dated ratings and what changed since you added them. These are assets, not wallets: wallets you watch are under <a href="/dashboard/watchlist.html">Watched wallets</a>.</p>
+  <p class="rs-lede">Assets you follow, with their dated ratings and what changed since you added them. These are assets, not wallets: wallets you watch are under <a href="/dashboard/watchlist/">Watched wallets</a>.</p>
   <div id="aw-banners"></div>
   <div id="aw-body" aria-busy="true"></div>
 </div>

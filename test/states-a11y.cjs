@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Shared data states (#138) in a real Chromium: the gallery page
-// /dashboard/states-gallery/ at 390px and 1280px, and at 200% zoom.
+// /dashboard/states-gallery/ at 390px and 1280px, and at 200% zoom, and the
+// watched-wallets list (/dashboard/watchlist/), where a failed read must say
+// "unavailable" and never "No watched wallets yet".
 //
 // Not part of `npm test` (needs _site/ and a browser). CI runs it in the
 // "Jekyll site build" job of .github/workflows/tests.yml. Locally:
@@ -91,6 +93,54 @@ async function gallery(browser, base, vp) {
   await ctx.close();
 }
 
+// Watched wallets (/dashboard/watchlist/): a failed list read is
+// "unavailable", never "No watched wallets yet" (an outage is not an empty
+// list); a real empty list, a never-scanned wallet and 401 keep their own
+// states. The onboarding dialog is skipped as a returning visitor.
+const WL_PATH = "/dashboard/watchlist/";
+const WL_W = "0x1111111111111111111111111111111111111111";
+const WL_CASES = [
+  { name: "500", status: 500, body: { success: false, error: "internal_error" }, want: "unavailable" },
+  { name: "503", status: 503, body: { success: false, error: "unavailable" }, want: "unavailable" },
+  { name: "200 without entries", status: 200, body: "<html>", want: "unavailable" },
+  { name: "network error", status: 0, want: "unavailable" },
+  { name: "empty list", status: 200, body: { success: true, entries: [], count: 0 }, want: "empty" },
+  { name: "never scanned", status: 200, body: { success: true, count: 1, entries: [{ id: 1, wallet: WL_W, label: "x", score: null, scored_at: null }] }, want: "no-scan-yet" },
+  { name: "signed out", status: 401, body: { success: false, error: "unauthorized" }, want: "signin" },
+];
+async function watchedWallets(browser, base, vp) {
+  for (const c of WL_CASES) {
+    let calls = 0;
+    const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: (u, route) => {
+      if (u.pathname !== "/api/watched-wallets") return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
+      calls++;
+      if (c.status === 0) return route.abort();
+      return route.fulfill({ status: c.status, contentType: "application/json", body: typeof c.body === "string" ? c.body : JSON.stringify(c.body) });
+    } });
+    await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped" })); } catch (_) {} });
+    await page.goto(base + WL_PATH);
+    await page.waitForFunction(() => ["#wl-main", "#wl-unavailable", "#wl-signin-required"].some((s) => { const e = document.querySelector(s); return e && e.style.display !== "none"; }), null, { timeout: 5000 }).catch(() => {});
+    const shown = await page.evaluate(() => Object.fromEntries(["#wl-main", "#wl-unavailable", "#wl-signin-required", "#wl-empty"].map((s) => { const e = document.querySelector(s); return [s, !!e && e.style.display !== "none" && (s !== "#wl-empty" || document.querySelector("#wl-main").style.display !== "none")]; })));
+    const table = await page.textContent("#wl-table");
+    const got = shown["#wl-unavailable"] ? "unavailable" : shown["#wl-signin-required"] ? "signin"
+      : shown["#wl-empty"] ? "empty" : /no scan yet/.test(table) ? "no-scan-yet" : "other";
+    ok(`${vp.name}: watched wallets, ${c.name} → ${c.want}`, got === c.want, { got, shown });
+    if (c.want === "unavailable") {
+      ok(`${vp.name}: watched wallets, ${c.name}: the unavailable block is an alert and says it is not an empty list`,
+        await page.$eval("#wl-unavailable", (e) => e.getAttribute("role") === "alert" && /not an empty list/.test(e.textContent)).catch(() => false) && !shown["#wl-empty"]);
+      if (c.name === "500") {
+        const before = calls;
+        const hasRetry = !!(await page.$("#wl-retry"));
+        if (hasRetry) { await page.focus("#wl-retry"); await page.keyboard.press("Enter"); }
+        await page.waitForTimeout(200);
+        ok(`${vp.name}: watched wallets, Try again by keyboard reads the list again`, hasRetry && calls === before + 1, { hasRetry, before, after: calls });
+      }
+    }
+    ok(`${vp.name}: watched wallets, ${c.name}: no page errors`, errors.length === 0, errors);
+    await ctx.close();
+  }
+}
+
 (async () => {
   H.requireBuilt("dashboard/states-gallery/index.html");
   const server = await H.serve();
@@ -106,6 +156,7 @@ async function gallery(browser, base, vp) {
     ]) {
       console.log(`\n${vp.name}`);
       await gallery(browser, base, vp);
+      await watchedWallets(browser, base, vp);
     }
   } finally {
     await browser.close();
