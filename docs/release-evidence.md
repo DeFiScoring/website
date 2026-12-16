@@ -65,7 +65,7 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
     - `served-run-other-host` (#585): the run ended verified, and the check behind that (`verified_base`: the run's own smoke check, or the latest passing `verify_only` check) was made against another host than the attested one. It is `attention` when both hosts are on record and differ, and `unknown` when the record or the attestation names none. Hosts compare without trailing slashes and without regard to case. A later passing check against another host therefore reads as not verified here until one passes against the attested host.
     - Limits: in a `mixed` state only the Worker's run is examined (the verdict is `attention` already); a `verify_only` run that left no smoke record names no check and marks nothing.
   - **Serving version (#585).** `/health` and `/release.json` name a commit and never a Worker version id, so the report cannot read which version serves. The serving run is the newest ledger entry for the served commit. `serving_version` and the summary's "Serving version" row say what is on record:
-    - `version_identity: unverified` always, with `version_identity_reason`: production names no Worker version id, and the owner decision below is not recorded. Nothing reads a version id, so none is compared with the record's.
+    - Without a version id from production (until the decision-A binding is deployed, see below): `version_identity: unverified`, with `version_identity_reason`.
     - `identity: by-commit`: the ledger holds one published version of the served commit. Its version id and run are shown as known by commit, not as read from production. The summary row starts with "version identity unverified", and `served-version-identity-unverified` (`info`) says the same in the findings. Being `info`, it neither blocks `verified` nor gives it: the verdict is what it would be under option C below.
     - `identity: unverified`: the ledger holds more than one published version of the served commit (`candidates`). `served-version-unverified` lists them. It is `unknown` unless every one of them is verified; then whichever serves is a verified version and the finding is `info`, which does not block `verified`. A later verified version does not settle it: nothing read from production tells the versions apart, and it clears when the served commit changes.
     - `served-commit-run-unrecorded` (`unknown`): a run for the served commit left no record (`absent` or `expired`) and was still active after the serving upload finished, by its `updated_at` or `created_at`. It may have published another version of that commit. A run that ended before the serving upload finished stays a known gap. The finding clears when the run's record job is re-run and writes a record, or when the served commit changes.
@@ -126,15 +126,26 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
   - failing-suite frequency, from the "── suite" and "FAIL" lines of `test/run.mjs` in failed job logs;
   - verified releases from release records. With no records, the count is *unknown*, not zero.
 
-## Open decision (#585): which version is serving
+## Decision (#585): which version is serving
 
-Not decided here. The report learns the served commit from production and the version from the ledger. The owner's choice is between:
+**Owner decision (2026-12-16): option A.** The Worker reports its own version id on `/health` as `version`, from Wrangler's version-metadata binding. The other options were B (the attestation job asks Cloudflare, which needs a credential) and C (commit-level identity only).
 
-- **A.** The Worker reports its own version id on `/health` (a Wrangler version-metadata binding and one field in a public response; takes effect with the next deploy).
-- **B.** The attestation job asks Cloudflare for the active deployment (a read-only credential in a workflow that holds no secret today; `test/release-evidence.mjs` asserts that it holds none).
-- **C.** Neither: identity stays at commit level, and the report keeps saying so.
+The reading side is implemented:
 
-What is implemented is the part that is true under all three until A or B exists: the report states what the ledger has on record for the served commit and that the version was not read from production (`version_identity: unverified`, the "version identity unverified" row, and the `info` finding `served-version-identity-unverified`). It shows no served version id, compares none with `upload.version_id`, changes no Worker response and adds no credential. The note is `info`, which is option C's reading; if the owner wants commit-level identity to block `verified`, it becomes `unknown`. Under A or B, the "Serving version" row and both version findings would give way to a comparison of the served version id with the record's.
+- `scripts/attest.mjs` `readWorker` reads `version` as `version_id`. A value that is not a version id is kept as `version_invalid` and never used. Absent or `null` means the binding is not deployed.
+- `identifyPublisher` (`scripts/release-ledger.mjs`) matches the ledger by version id first, then by commit, and returns `served_version_id` and `version_match`:
+  - `matched`: a record of the served commit carries that version, and that entry is the serving run, even when it is not the newest for the commit;
+  - `other-commit`: the version is recorded for a different commit;
+  - `unrecorded`: no record names it;
+  - `null`: production named no version id.
+- The report:
+  - **`matched`**: `serving_version.identity: by-version` and `version_identity: verified`, with no identity note and no `served-version-unverified`, because production says which version serves. A newer run for the commit without a record cannot be the source, so `served-commit-run-unrecorded` does not apply. The summary row names the version and run, "named by production on /health".
+  - **`unrecorded`**: `served-version-unrecorded` (`attention`), with the versions on record for the commit. Never `verified`.
+  - **`other-commit`**: `served-version-commit-mismatch` (`attention`).
+  - **`worker-version-changed`** (`attention`): `/health` named one version to the attestation and another to the report's own read.
+  - **No version id**: everything in "Serving version" above applies unchanged, with the reason "not deployed yet".
+
+**Still to do, for S03 and the owner:** the binding in `wrangler.jsonc` (`"version_metadata": { "binding": "CF_VERSION_METADATA" }`) and the field on `/health` in `worker/index.js` (`version: env.CF_VERSION_METADATA?.id ?? null`). Both are shared files. The change takes effect with the next deploy. Until then every report reads as "no version id".
 
 Also left as it is: a mismatched record of the serving run leaves the ledger without that commit, as any unread record of the serving run does. The ledger step is given the fetch report (`--fetch-report`), so it does not call that commit "never published by the deploy workflow": the publisher is `unknown` and names the runs whose record could not be read, the report adds `publisher-unknown` (`unknown`) in place of `publisher-unidentified`, and the ledger step prints no error line for it. This happens while a re-run of the serving run is in progress, and until its record job has written a record. A deploy-run list that could not be read at all, and a run for the served commit that left no record (`absent`, `expired`), still read as `publisher-unidentified`.
 
