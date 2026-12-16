@@ -44,6 +44,23 @@ check('the status tool is denied too, with no private content', JSON.stringify(S
 const naive = S.restore(snap, []);
 check('control: a restore without the revocation log would wrongly re-admit the client', !S.render(naive, 'api_v2', { client: 'c2', subject: 'w1', scenario: 'baseline' }).denied);
 
+{
+  // #807 residual: compare against the version captured before the outage.
+  const st2 = S.createStore();
+  S.publish(st2, { subject: 'w1', scenario: 'baseline', as_of: '2026-12-01T00:00Z', branch: 'b1', values: { health: { value: 1.42 }, note: { value: 'a;missing=x' }, debt: { missing: 'debt_unread' } } });
+  const early = S.snapshot(st2);
+  S.replaceBranch(st2, { dropped: 'b1', at: '2026-12-03T00:00Z', recompute: () => ({ branch: 'b2', values: { health: { value: 1.4 }, note: { value: 'a;missing=x' }, debt: { missing: 'debt_unread' } } }) });
+  const expected = S.expectedVersion(st2, 'w1', 'baseline');
+  const r2 = S.restore(early, []);
+  const outs = S.SURFACES.map((s) => S.render(r2, s, { client: 'c1', subject: 'w1', scenario: 'baseline' }));
+  check('control: surfaces agree with each other on the stale restored version', S.compare(outs).discrepancy_count === 0);
+  const cmp = S.compare(outs, { expected_version: expected });
+  check('a restore that lost a correction is a mismatch against the expected version (#807 residual)', cmp.discrepancy_count === 3 && cmp.mismatches.every((x) => x.field === 'expected_version') && S.goNoGo({ discrepancy_count: cmp.discrepancy_count, signoff: { reviewer: 'r' } }).decision === 'no_go');
+  const live = S.SURFACES.map((s) => S.render(st2, s, { client: 'c1', subject: 'w1', scenario: 'baseline' }));
+  check('numbers keep their type and a value cannot forge the MCP delimiter (#807 residual)', S.compare(live, { expected_version: expected }).discrepancy_count === 0 && S.readBack(live[2]).fields.note.value === 'a;missing=x' && S.readBack(live[2]).fields.health.value === 1.4);
+  check('an unavailable surface is a mismatch, not a crash (#807 residual)', S.compare([{ surface: 'pro_file', unavailable: true }, ...live.slice(1)]).mismatches.some((x) => x.field === 'unavailable'));
+}
+
 const m = S.metrics({ probes: [{ ok: true }, { ok: true }, { ok: false }, { ok: true }], fresh_checks: [{ fresh: true }, { fresh: false }], outage_start: '2026-12-02T00:00:00Z', recovered_at: '2026-12-02T00:20:00Z', last_durable_write: '2026-12-01T23:55:00Z' });
 check('uptime, fresh availability, recovery time and data-loss window are separate', m.api_uptime === 0.75 && m.fresh_result_availability === 0.5 && m.recovery_time_s === 1200 && m.data_loss_window_s === 300 && !('score' in m));
 

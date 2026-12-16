@@ -35,6 +35,7 @@ export function replayNotifications(records, file) {
   const cur = {}, hist = {}, dead = {};
   for (const r of records) { cur[r.record] = r.revision; hist[r.record] = new Set([r.revision]); dead[r.record] = new Set(); }
   const done = new Set(), acked = new Set(), acks = [];
+  lines.sort((p, q) => Date.parse(p.at) - Date.parse(q.at) || (p.event > q.event) - (p.event < q.event));
   for (const ev of lines) {
     if (done.has(ev.event) || !(ev.record in cur)) continue;
     done.add(ev.event);
@@ -42,7 +43,7 @@ export function replayNotifications(records, file) {
     if (ev.kind === "withdrawal") {
       dead[ev.record].add(ev.revision);
       cur[ev.record] = Math.max(...[...hist[ev.record]].filter((v) => !dead[ev.record].has(v)));
-    } else if (ev.revision >= cur[ev.record] && !acked.has(ev.record + "#" + ev.revision)) {
+    } else if (!dead[ev.record].has(ev.revision) && ev.revision >= cur[ev.record] && !acked.has(ev.record + "#" + ev.revision)) {
       acked.add(ev.record + "#" + ev.revision); acks.push([ev.record, ev.revision]); cur[ev.record] = ev.revision;
     }
   }

@@ -90,19 +90,55 @@ export function accepted(result, kase) {
   return !result.blocked && result.coverage === 1 && !result.empty;
 }
 
-/** Two raters disagreeing on a claim need an adjudicator who is neither rater. */
-export function adjudicate(ratings, adjudication) {
-  const disagreements = [];
+/**
+ * Reviewer blinding (#804 residual). Raters receive only claim text and the
+ * cited passages under opaque, shuffled item ids; the arm, model, provider,
+ * cost and latency stay in the coordinator's key and are joined back only
+ * after ratings close.
+ */
+export const UNBLINDING_FIELDS = Object.freeze(["arm", "model", "provider", "cost", "latency_ms", "prompt", "template"]);
+export function raterPacket(draftsByArm, { seed }) {
+  if (!seed) throw new Error("seed required: the item order must be reproducible by the coordinator");
+  const items = [], key = {};
+  for (const [arm, drafts] of Object.entries(draftsByArm)) for (const d of drafts) for (const c of d.claims ?? []) {
+    const item = "item_" + hash([seed, arm, d.case, c.id]).slice(7, 23);
+    key[item] = { arm, case: d.case, claim: c.id };
+    items.push({ item, case: d.case, text: c.text ?? null, cites: [...(c.cites ?? [])], caveats: [...(c.caveats ?? [])] });
+  }
+  items.sort((a, b) => (a.item < b.item ? -1 : 1));
+  return { items, key, packet_hash: hash(items) };
+}
+
+/**
+ * Disagreement handling (#804 residual): every claim needs two distinct
+ * raters; a rating that carries an unblinding field is refused; a repeated
+ * rating by the same rater counts once. Two raters disagreeing on a claim
+ * need an adjudicator who is neither rater.
+ */
+export function adjudicate(ratings, adjudication, { min_raters = 2 } = {}) {
+  const refused = [];
   const byClaim = new Map();
-  for (const r of ratings) { if (!byClaim.has(r.claim)) byClaim.set(r.claim, []); byClaim.get(r.claim).push(r); }
-  for (const [claim, rs] of byClaim) if (new Set(rs.map((r) => r.label)).size > 1) disagreements.push({ claim, raters: rs.map((r) => r.rater) });
+  for (const r of ratings) {
+    const leak = UNBLINDING_FIELDS.filter((f) => r[f] !== undefined);
+    if (leak.length) { refused.push({ claim: r.claim, rater: r.rater, reason: "unblinded_rating", fields: leak }); continue; }
+    if (!byClaim.has(r.claim)) byClaim.set(r.claim, []);
+    const rs = byClaim.get(r.claim);
+    if (rs.some((x) => x.rater === r.rater)) { refused.push({ claim: r.claim, rater: r.rater, reason: "duplicate_rating" }); continue; }
+    rs.push(r);
+  }
+  const disagreements = [], under_rated = [];
+  for (const [claim, rs] of byClaim) {
+    if (rs.length < min_raters) under_rated.push({ claim, raters: rs.map((r) => r.rater), status: "pending_second_rating" });
+    else if (new Set(rs.map((r) => r.label)).size > 1) disagreements.push({ claim, raters: rs.map((r) => r.rater) });
+  }
   const resolved = disagreements.map((d) => {
     const a = adjudication?.find((x) => x.claim === d.claim);
     if (!a) return { ...d, status: "pending_adjudication" };
     if (d.raters.includes(a.adjudicator)) return { ...d, status: "rejected_adjudicator_not_independent" };
     return { ...d, status: "adjudicated", label: a.label };
   });
-  return { disagreements: resolved.length, pending: resolved.filter((r) => r.status !== "adjudicated").length, resolved };
+  const open = new Set([...under_rated.map((u) => u.claim), ...resolved.filter((r) => r.status !== "adjudicated").map((r) => r.claim)]);
+  return { disagreements: resolved.length, pending: resolved.filter((r) => r.status !== "adjudicated").length + under_rated.length, resolved, under_rated, refused, settled: [...byClaim.keys()].filter((c) => !open.has(c)) };
 }
 
 /** Append-only attempt log: rejected attempts and repeated samples are kept. */

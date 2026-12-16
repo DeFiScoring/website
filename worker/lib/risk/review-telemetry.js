@@ -26,6 +26,12 @@ export const EVENT_TYPES = Object.freeze(["scope_selected", "change_observed", "
 const ALLOWED = new Set(["event_id", "type", "workspace", "review", "decision", "revises", "manifest", "manifest_permitted", "manifest_items", "scope_hash", "at", "disposition", "tenant"]);
 const OPAQUE = /^[a-z]{2,6}_[A-Za-z0-9]{4,40}$/;
 const ADDRESS = /0x[0-9a-fA-F]{40}/;
+// Other holding identifiers (#802 residual): ENS names, Bitcoin and
+// base58 (Solana-style) addresses.
+const OTHER_ADDRESS = [/\b[a-z0-9-]+\.eth\b/i, /\b(bc1|tb1)[02-9ac-hj-np-z]{11,71}\b/i, /\b[13][1-9A-HJ-NP-Za-km-z]{25,34}\b/, /\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/];
+const SCOPE_HASH = /^(sha256:[0-9a-f]{64}|[a-z]{2,6}_[A-Za-z0-9]{1,40})$/;
+const EVENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
 
 /** Validate one telemetry event: allow-listed fields, opaque ids, no address-like or free text. */
 export function validateEvent(e) {
@@ -34,6 +40,12 @@ export function validateEvent(e) {
   if (!EVENT_TYPES.includes(e.type)) return { ok: false, error: "unknown_type" };
   for (const k of ["workspace", "review", "decision", "manifest", "revises", "tenant"]) if (e[k] != null && !OPAQUE.test(e[k])) return { ok: false, error: "not_opaque", field: k };
   if (ADDRESS.test(JSON.stringify(e))) return { ok: false, error: "address_like_value" };
+  for (const [k, v] of Object.entries(e)) if (typeof v === "string" && OTHER_ADDRESS.some((re) => re.test(v))) return { ok: false, error: "address_like_value", field: k };
+  if (typeof e.event_id !== "string" || !EVENT_ID.test(e.event_id)) return { ok: false, error: "bad_event_id" };
+  if (typeof e.at !== "string" || !ISO.test(e.at) || Number.isNaN(Date.parse(e.at))) return { ok: false, error: "bad_at" };
+  if (e.scope_hash != null && !SCOPE_HASH.test(e.scope_hash)) return { ok: false, error: "scope_hash_not_opaque" };
+  if (e.manifest_items != null && !(Number.isInteger(e.manifest_items) && e.manifest_items >= 0 && e.manifest_items <= 10000)) return { ok: false, error: "manifest_items_not_a_count" };
+  if (e.manifest_permitted != null && typeof e.manifest_permitted !== "boolean") return { ok: false, error: "manifest_permitted_not_boolean" };
   if (e.disposition != null && !["no_change", "action_taken", "escalated", "deferred"].includes(e.disposition)) return { ok: false, error: "free_text_disposition" };
   return { ok: true };
 }
@@ -54,7 +66,9 @@ export function weekOf(iso) {
  */
 export function project(events, { tenant } = {}) {
   const seen = new Set();
-  const evs = events.filter((e) => (!tenant || e.tenant === tenant) && !seen.has(e.event_id) && seen.add(e.event_id))
+  // Only contract-valid events are folded (#802 residual); the rest are counted, never stored.
+  const rejected = events.filter((e) => !validateEvent(e).ok).length;
+  const evs = events.filter((e) => validateEvent(e).ok && (!tenant || e.tenant === tenant) && !seen.has(e.event_id) && seen.add(e.event_id))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || (a.event_id < b.event_id ? -1 : 1));
   const decisions = new Map(); // decision id → state
   const retrieved = new Set();
@@ -78,6 +92,7 @@ export function project(events, { tenant } = {}) {
     retrievable: all.filter((d) => d.valid && !d.withdrawn && retrieved.has(d.manifest)),
     withdrawn: all.filter((d) => d.withdrawn),
     invalid: all.filter((d) => !d.valid),
+    rejected_events: rejected,
   };
 }
 

@@ -5,6 +5,6 @@
 - `buildAnnex` keeps missing and conflicting attributes explicit. It rejects text that implies enforceability, bankruptcy remoteness, investor protection, legal immunity or accounting treatment unless a reviewed legal statement backs it. It suppresses unreviewed jurisdictional interpretations and rule mappings past their recheck date. Restricted raw material is replaced by a stated limitation.
 - The model inventory distinguishes deterministic reconciliation, statistical models and AI explanations. Each entry needs a version, validation state, approved use and owner.
 - `renderPdfModel` and `renderPackage` render the same annex; `exportParity` compares them cell by cell.
-- `present` rejects a superseded revision shown as current. `externalUse` stays disabled until scope review, source rights, intended-use review and an independent sign-off have all passed. `buildReport` works without the annex.
+- `present` rejects a superseded revision shown as current. `externalUse` stays disabled until scope review, source rights, intended-use review and an independent sign-off have all passed. `buildReport` works without the annex and never changes the core: `core_digest` is the same with or without it. An annex that would overwrite a core field, is dated after the report's `as_of`, or covers a subject outside the report's `subjects` is withheld with `annex_reason`.
 
 Prototype: `prototype/risk-pro/annex.html`.

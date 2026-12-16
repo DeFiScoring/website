@@ -8,7 +8,7 @@ function check(name, cond, detail) {
 }
 const T = (d, h = 0) => new Date(Date.UTC(2026, 11, d, h)).toISOString();
 const base = { tenant: "ten_AAAA", workspace: "ws_AAAA1", review: "rv_0001" };
-const disp = (id, decision, at, extra = {}) => ({ ...base, event_id: id, type: "disposition", decision, at, scope_hash: "sh1", manifest: "mf_0001", manifest_permitted: true, manifest_items: 3, disposition: "action_taken", ...extra });
+const disp = (id, decision, at, extra = {}) => ({ ...base, event_id: id, type: "disposition", decision, at, scope_hash: "sh_0001", manifest: "mf_0001", manifest_permitted: true, manifest_items: 3, disposition: "action_taken", ...extra });
 const events = [
   { ...base, event_id: "e1", type: "scope_selected", at: T(7, 9) },
   { ...base, event_id: "e2", type: "change_observed", at: T(7, 10) },
@@ -24,7 +24,7 @@ const events = [
   { ...base, event_id: "e10", type: "correction", decision: "dc_0003", revises: "dc_0001", at: T(9, 9) },
   disp("e11", "dc_0004", T(9, 12), { manifest: "mf_0004" }),
   { ...base, event_id: "e12", type: "withdrawn", decision: "dc_0004", at: T(10, 9) },
-  { tenant: "ten_BBBB", workspace: "ws_BBBB1", review: "rv_0009", event_id: "b1", type: "disposition", decision: "dc_0009", at: T(7, 12), scope_hash: "sh9", manifest: "mf_0009", manifest_permitted: true, manifest_items: 2, disposition: "no_change" },
+  { tenant: "ten_BBBB", workspace: "ws_BBBB1", review: "rv_0009", event_id: "b1", type: "disposition", decision: "dc_0009", at: T(7, 12), scope_hash: "sh_0009", manifest: "mf_0009", manifest_permitted: true, manifest_items: 2, disposition: "no_change" },
 ];
 {
   check("every synthetic event passes the privacy-minimised contract", events.every((e) => validateEvent(e).ok), events.map(validateEvent).filter((x) => !x.ok));
@@ -32,6 +32,13 @@ const events = [
     validateEvent({ ...base, event_id: "x", type: "export", at: T(1), wallet: "0x" + "a".repeat(40) }).error === "field_not_allowed"
     && validateEvent({ ...base, event_id: "x", type: "export", at: T(1), review: "0x" + "a".repeat(40) }).ok === false
     && validateEvent({ ...base, event_id: "x", type: "disposition", at: T(1), disposition: "Client Alice holds 40 ETH" }).error === "free_text_disposition");
+  const bad = (o) => validateEvent({ ...base, event_id: "x1", type: "disposition", decision: "dc_0001", at: T(1), manifest: "mf_0001", manifest_permitted: true, manifest_items: 3, disposition: "no_change", scope_hash: "sh_0001", ...o });
+  check("holdings cannot ride in scope_hash, manifest_items or at (#802 residual)",
+    bad({ scope_hash: "1500000 USDC @ aave" }).ok === false && bad({ manifest_items: 1500000.37 }).ok === false && bad({ at: "holdings: 3 ETH" }).ok === false && bad({}).ok === true);
+  check("ENS, Bitcoin and base58 addresses are refused (#802 residual)",
+    ["vitalik.eth", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin"].every((a) => bad({ scope_hash: a }).ok === false));
+  const leaky = project([...events, { ...events[3], event_id: "e99", decision: "dc_0099", secret_balance: "1500000" }], { tenant: "ten_AAAA" });
+  check("the projection folds only contract-valid events (#802 residual)", leaky.rejected_events === 1 && !leaky.decisions.some((d) => d.decision === "dc_0099") && !JSON.stringify(leaky).includes("1500000"));
   const p = project(events, { tenant: "ten_AAAA" });
   check("one valid scoped disposition with a retrievable manifest counts once (duplicates, retries, acks, visits ignored)", p.completed.length === 1 && p.completed[0].decision === "dc_0001");
   check("a blank export never counts", p.invalid.some((d) => d.decision === "dc_0002"));

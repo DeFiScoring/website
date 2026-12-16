@@ -39,6 +39,20 @@ const norm = (r) => Object.fromEntries(FIELDS.map((f) => [f, r[f] ?? null]));
   check("duplicate events: each consumer acknowledges the same successors once", JSON.stringify(na.acks) === JSON.stringify(key.acks) && JSON.stringify(nb.acks) === JSON.stringify(key.acks), { na: na.acks, nb: nb.acks });
   check("an older revision after a correction is history, not current", na.current.r5 === 2 && nb.current.r5 === 2 && na.history.r5.includes(1));
   check("a withdrawn revision restores the previous one and history is preserved", na.current.r2 === key.current_revision.r2 && nb.current.r2 === key.current_revision.r2 && JSON.stringify(na.history.r2) === JSON.stringify(key.history.r2) && JSON.stringify(nb.history.r2) === JSON.stringify(key.history.r2));
+  // #803 residual: delivery order must not change the reconstruction.
+  const os = await import("node:os");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "recon-"));
+  let differ = 0, orders = 0;
+  const perm = (xs) => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perm([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])));
+  for (const order of perm(lines)) {
+    orders++;
+    const f = path.join(tmp, "n.jsonl");
+    fs.writeFileSync(f, order.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    const oa = A.applyNotifications(a.records, order), ob = B.replayNotifications(b, f);
+    if (JSON.stringify(oa.current) !== JSON.stringify(na.current) || JSON.stringify(ob.current) !== JSON.stringify(na.current)) differ++;
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+  check(`both consumers reconstruct the same current revisions in every delivery order (${orders} orders, #803 residual)`, differ === 0 && na.current.r2 === key.current_revision.r2, { differ });
 }
 {
   const snaps = JSON.parse(fs.readFileSync(path.join(dir, "snapshots.json"), "utf8"));

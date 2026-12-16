@@ -21,9 +21,29 @@ export const RATING_STABILITY_VERSION = '0.1.0';
 export const KNOWN_621 = Object.freeze(['sc.redemption.future_invisible', 'sc.freeze.future_invisible', 'sc.prices.redelivery', 'sc.collateral.order',
   'rwa.evidence.order', 'rwa.review.future_invisible', 'rwa.evidence.redelivery', 'cd.observation.future_invisible', 'cd.topn.address_case']);
 
-export function registerStudy({ families, baseline_model, thresholds, discontinuities = [], registered_at }) {
+export const MAX_SENSITIVITY_POINTS = 200;
+
+/**
+ * The registration states its data cutoff and, per threshold, a sensitivity
+ * range { low, high, step } around the threshold (#824 residual). A positive
+ * epsilon, a registered family and a cutoff no later than the registration
+ * are required.
+ */
+export function registerStudy({ families, baseline_model, thresholds, discontinuities = [], registered_at, data_cutoff }) {
   for (const t of thresholds) if (!['hard_contractual', 'inferred_band'].includes(t.kind)) throw new RangeError(`threshold ${t.id}: kind must be hard_contractual or inferred_band`);
-  const body = { version: RATING_STABILITY_VERSION, families, baseline_model, thresholds, discontinuities, registered_at };
+  if (!registered_at || Number.isNaN(Date.parse(registered_at))) throw new RangeError('registered_at is required');
+  if (!data_cutoff || Number.isNaN(Date.parse(data_cutoff))) throw new RangeError('data_cutoff must be stated');
+  if (Date.parse(data_cutoff) > Date.parse(registered_at)) throw new RangeError('data_cutoff is after registration');
+  for (const t of thresholds) {
+    if (!families?.[t.family]) throw new RangeError(`threshold ${t.id}: family ${t.family} is not registered`);
+    if (!(Q.of(t.epsilon ?? '0').cmp(0) > 0)) throw new RangeError(`threshold ${t.id}: epsilon must be positive`);
+    const r = t.range;
+    if (!r || r.low == null || r.high == null || r.step == null) throw new RangeError(`threshold ${t.id}: a sensitivity range { low, high, step } must be stated`);
+    const lo = Q.of(r.low), hi = Q.of(r.high), st = Q.of(r.step), v = Q.of(t.value);
+    if (!(lo.cmp(v) <= 0 && v.cmp(hi) <= 0 && st.cmp(0) > 0)) throw new RangeError(`threshold ${t.id}: the range must contain the threshold and the step must be positive`);
+    if (hi.sub(lo).div(st).cmp(MAX_SENSITIVITY_POINTS) > 0) throw new RangeError(`threshold ${t.id}: more than ${MAX_SENSITIVITY_POINTS} sensitivity points`);
+  }
+  const body = { version: RATING_STABILITY_VERSION, families, baseline_model, thresholds, discontinuities, registered_at, data_cutoff };
   return Object.freeze({ ...body, registration_hash: sha256(body) });
 }
 
@@ -47,7 +67,16 @@ export function thresholdSweep(model, base, reg, { peers = [] } = {}) {
     const registered = reg.discontinuities.find((d) => d.threshold === t.id);
     const fam = reg.families[t.family] ?? { tolerance: 0 };
     const discontinuous = jumpBA > fam.tolerance;
-    out.push({ threshold: t.id, kind: t.kind, below, at, above,
+    const sensitivity = [];
+    if (t.range) for (let x = Q.of(t.range.low); x.cmp(Q.of(t.range.high)) <= 0; x = x.add(Q.of(t.range.step))) {
+      const r = probe(x.toString());
+      sensitivity.push({ value: r.value, score: r.score, review_action: r.review_action, abstain: r.abstain });
+    }
+    const scores = sensitivity.map((r) => r.score);
+    out.push({ threshold: t.id, kind: t.kind, data_cutoff: reg.data_cutoff ?? null, below, at, above,
+      sensitivity_range: t.range ?? null,
+      sensitivity: { points: sensitivity.length, score_min: scores.length ? Math.min(...scores) : null, score_max: scores.length ? Math.max(...scores) : null,
+        review_actions: [...new Set(sensitivity.map((r) => r.review_action))], rows: sensitivity },
       changes: { score: above.score - below.score, rank: above.rank - below.rank, review_action: below.review_action !== above.review_action, abstention: below.abstain !== above.abstain },
       discontinuous, discontinuity_registered: !!registered, rationale: registered?.rationale ?? null,
       ok: !discontinuous || !!registered });

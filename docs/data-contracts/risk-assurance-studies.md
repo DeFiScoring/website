@@ -1,7 +1,7 @@
 # Assurance studies: rating stability, as-known replay, rank stability (X4 #824, X6 #826, X8 #828)
 
 ## `scripts/validation/rating-stability.mjs` (#824)
-- `registerStudy` freezes per-family tolerances, materiality, the baseline model, thresholds (`hard_contractual` or `inferred_band`) and registered discontinuities with their rationale.
+- `registerStudy` freezes per-family tolerances, materiality, the baseline model, thresholds (`hard_contractual` or `inferred_band`) and registered discontinuities with their rationale. It also requires the `data_cutoff` (no later than `registered_at`) and, per threshold, a positive epsilon, a registered family and a sensitivity range `{ low, high, step }` containing the threshold (at most 200 points). `thresholdSweep` reports the cutoff and the score range and review actions across that range.
 - `thresholdSweep` probes below, at and above each threshold and reports changes in score, rank, review action and abstention. An unregistered jump above tolerance is flagged.
 - `invariance` checks repeated equivalents, reordering, relabelling and unit conversion. `missingEvidence` requires availability to change explicitly.
 - `known621` runs the nine #621 class-robustness cases individually. `correctionComparison` compares frozen held-out cases before and after a correction; the accept, revise or withhold decision is left to an independent reviewer.

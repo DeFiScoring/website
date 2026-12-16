@@ -26,19 +26,26 @@ const reg = registerStudy({
   families: { concentration: { tolerance: 1, materiality: 5 }, history: { tolerance: 1, materiality: 5 } },
   baseline_model: "class_baseline_test_1",
   thresholds: [
-    { id: "conc_gt_80", kind: "hard_contractual", family: "concentration", field: "holding", value: "80000", epsilon: "1" },
-    { id: "age_ge_30", kind: "inferred_band", family: "history", field: "age_days", value: "30", epsilon: "1" },
+    { id: "conc_gt_80", kind: "hard_contractual", family: "concentration", field: "holding", value: "80000", epsilon: "1", range: { low: "60000", high: "100000", step: "5000" } },
+    { id: "age_ge_30", kind: "inferred_band", family: "history", field: "age_days", value: "30", epsilon: "1", range: { low: "0", high: "90", step: "10" } },
   ],
   discontinuities: [{ threshold: "conc_gt_80", rationale: "Mandate limit is contractual: a breach must change the review action at the exact boundary." }],
   registered_at: "2026-12-01T00:00:00Z",
+  data_cutoff: "2026-11-30T00:00:00Z",
 });
 const base = { holding: "70000", total: "100000", age_days: "45", custody: "segregated" };
 {
   check("registry is frozen and separates hard thresholds from inferred bands", Object.isFrozen(reg) && reg.thresholds.map((t) => t.kind).join() === "hard_contractual,inferred_band");
   let bad = false; try { registerStudy({ families: {}, thresholds: [{ id: "x", kind: "vibes" }] }); } catch { bad = true; }
   check("an unclassified threshold is refused", bad);
+  const refuse = (o) => { try { registerStudy({ families: { f: { tolerance: 1 } }, baseline_model: "m", registered_at: "2026-12-01T00:00:00Z", data_cutoff: "2026-11-30T00:00:00Z", thresholds: [{ id: "t", kind: "inferred_band", family: "f", field: "x", value: "1", epsilon: "0.1", range: { low: "0", high: "2", step: "0.5" } }], ...o }); return false; } catch { return true; } };
+  const tt = { id: "t", kind: "inferred_band", family: "f", field: "x", value: "1", epsilon: "0.1", range: { low: "0", high: "2", step: "0.5" } };
+  check("the registration must state its data cutoff and sensitivity ranges (#824 residual)", !refuse({}) && refuse({ data_cutoff: undefined }) && refuse({ data_cutoff: "2026-12-02T00:00:00Z" })
+    && refuse({ thresholds: [{ ...tt, range: undefined }] }) && refuse({ thresholds: [{ ...tt, epsilon: "0" }] }) && refuse({ thresholds: [{ ...tt, family: "nope" }] }) && refuse({ thresholds: [{ ...tt, range: { low: "2", high: "3", step: "1" } }] }));
   const sw = thresholdSweep(model, base, reg, { peers: [{ ...base, holding: "50000" }, { ...base, custody: "omnibus" }] });
   const c = sw.find((s) => s.threshold === "conc_gt_80");
+  const c0 = () => c;
+  check("each sweep reports its cutoff and the score range across the registered sensitivity range (#824 residual)", c0().data_cutoff === "2026-11-30T00:00:00Z" && c0().sensitivity.points === 9 && c0().sensitivity.score_min === 45 && c0().sensitivity.score_max === 75 && c0().sensitivity.review_actions.join() === "none,review", c0().sensitivity);
   check("both sides and the exact point are probed (79,999 / 80,000 / 80,001)", c.below.value === "79999" && c.at.value === "80000" && c.above.value === "80001");
   check("exact 80% does not trigger; just above does", c.at.review_action === "none" && c.above.review_action === "review");
   check("score, rank, review action and abstention changes are reported", c.changes.score === -30 && c.changes.rank > 0 && c.changes.review_action === true && c.changes.abstention === false, c.changes);

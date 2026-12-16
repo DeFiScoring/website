@@ -51,8 +51,17 @@ export function labelObservation(o, { cutoff }) {
  * folds: [{ id, train: [obs], test: [obs], cutoff }]; tuning_log: [{ fold, used: [fold ids] }]
  * universe: { [decision_time]: [subject ids] }; evaluated: Set of subject ids per fold.
  */
-export function leakageChecks({ folds, tuning_log = [], holdout, universe_by_fold = {}, evaluated_by_fold = {} }) {
+export function leakageChecks({ folds, tuning_log = [], holdout, universe_by_fold = null, evaluated_by_fold = {} }) {
   const problems = [];
+  // Survivorship (#772 residual): without the decision-time universe the
+  // check cannot run, so its absence is a problem, not a silent pass.
+  if (!universe_by_fold) problems.push({ kind: 'survivorship_unchecked' });
+  // Prediction-time features (#772 residual): every feature must have been
+  // known at or before the observation's prediction time.
+  for (const f of folds) for (const o of [...f.train, ...f.test]) for (const ft of o.features ?? []) {
+    if (!ft.known_at || !o.predicted_at) problems.push({ kind: 'feature_time_unknown', id: o.id, feature: ft.name });
+    else if (ms(ft.known_at) > ms(o.predicted_at)) problems.push({ kind: 'feature_after_prediction', id: o.id, feature: ft.name, fold: f.id });
+  }
   const groupFold = new Map();
   for (const f of folds) for (const o of [...f.train, ...f.test]) {
     const prev = groupFold.get(o.group);
@@ -60,7 +69,7 @@ export function leakageChecks({ folds, tuning_log = [], holdout, universe_by_fol
     groupFold.set(o.group, f.id);
   }
   for (const f of folds) for (const o of f.train) if (o.label_revised_at && ms(o.label_revised_at) > ms(f.cutoff)) problems.push({ kind: 'post_cutoff_revision', id: o.id, fold: f.id });
-  for (const [fold, subs] of Object.entries(universe_by_fold)) {
+  for (const [fold, subs] of Object.entries(universe_by_fold ?? {})) {
     const ev = new Set(evaluated_by_fold[fold] ?? []);
     for (const s of subs) if (!ev.has(s)) problems.push({ kind: 'disappearing_asset', subject: s, fold });
   }
@@ -112,17 +121,29 @@ export function calibration(rows, bins = 5) {
 
 /**
  * Alerting at a fixed review budget: the top `budget` scored rows are
- * reviewed. Lead time is days between alert and event for caught events.
+ * reviewed. Denominators (#772 residual) are fixed: the miss rate is over
+ * every event in the cohort (an abstained event is a miss, never dropped),
+ * the false-alarm rate is over alerts. A score made at or after its event is
+ * not a warning: it counts as a miss and never contributes a lead time.
  * rows: [{ id, p, y, abstain?, event_at?, scored_at }]
  */
 export function budgetMetrics(rows, { budget }) {
   const scored = rows.filter((r) => !r.abstain);
   const alerted = new Set([...scored].sort((a, b) => b.p - a.p || (a.id < b.id ? -1 : 1)).slice(0, budget).map((r) => r.id));
-  const caught = scored.filter((r) => r.y && alerted.has(r.id));
+  const inTime = (r) => r.scored_at && r.event_at && ms(r.scored_at) < ms(r.event_at);
+  const events = rows.filter((r) => r.y);
+  const caught = scored.filter((r) => r.y && alerted.has(r.id) && inTime(r));
+  const false_alarms = scored.filter((r) => !r.y && alerted.has(r.id)).length;
+  const misses = events.length - caught.length;
   return {
-    budget, alerts: alerted.size, false_alarms: scored.filter((r) => !r.y && alerted.has(r.id)).length,
-    misses: scored.filter((r) => r.y && !alerted.has(r.id)).length, abstentions: rows.length - scored.length,
+    budget, alerts: alerted.size, false_alarms,
+    misses, abstentions: rows.length - scored.length,
+    abstained_events: events.filter((r) => r.abstain).length,
+    post_event_scores: events.filter((r) => !r.abstain && !inTime(r)).length,
     coverage: scored.length / rows.length,
+    denominators: { events: events.length, non_events: rows.length - events.length, alerts: alerted.size },
+    miss_rate: events.length ? misses / events.length : null,
+    false_alarm_rate: alerted.size ? false_alarms / alerted.size : null,
     lead_time_days: caught.map((r) => (ms(r.event_at) - ms(r.scored_at)) / 864e5),
   };
 }
@@ -154,8 +175,16 @@ export function robustRanking(a, b) {
 
 /* ---------- pre-registration and decision record ---------- */
 
-export function preRegister({ endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at }) {
-  const body = { endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at, version: RARE_EVENT_VERSION };
+/** Digest of the frozen validation cohort: the sorted observation ids. */
+export function cohortDigest(ids) {
+  return sha256([...new Set(ids)].sort());
+}
+
+export function preRegister({ endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at, cohort_ids }) {
+  // The cohort is frozen with the registration (#772 residual): challengers
+  // are compared only on exactly this set of observations.
+  if (!Array.isArray(cohort_ids) || !cohort_ids.length) throw new RangeError('cohort_ids must freeze the validation cohort before any comparison');
+  const body = { endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at, cohort_digest: cohortDigest(cohort_ids), cohort_size: new Set(cohort_ids).size, version: RARE_EVENT_VERSION };
   return Object.freeze({ ...body, registration_hash: sha256(body) });
 }
 
@@ -163,11 +192,12 @@ export function preRegister({ endpoint, baseline, challengers, eligibility_versi
  * Decision record: retain, reject or collect_more_evidence. The signature
  * is the owner's act and is left blank (blocked_for_owner) by this code.
  */
-export function decisionRecord({ registration, results, replay_hash, decision, rationale }) {
+export function decisionRecord({ registration, results, replay_hash, decision, rationale, cohort_ids }) {
+  if (!registration?.cohort_digest || cohortDigest(cohort_ids ?? []) !== registration.cohort_digest) throw new Error('results were computed on a cohort other than the frozen registration (cohort_changed_after_registration)');
   if (!['retain', 'reject', 'collect_more_evidence'].includes(decision)) throw new RangeError('decision must be retain, reject or collect_more_evidence');
   const lint = lintReportText([rationale]);
   if (lint.length) throw new Error('rationale uses forward-looking or guarantee language');
-  const body = { registration_hash: registration.registration_hash, results_hash: sha256(results), replay_hash, decision, rationale };
+  const body = { registration_hash: registration.registration_hash, cohort_digest: registration.cohort_digest, results_hash: sha256(results), replay_hash, decision, rationale };
   return { ...body, record_hash: sha256(body), signature: { state: 'blocked_for_owner', signer: null } };
 }
 

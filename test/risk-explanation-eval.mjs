@@ -73,6 +73,15 @@ const adj = E.adjudicate([{ claim: 'c1', rater: 'R1', label: 'supported' }, { cl
 check('a rater cannot adjudicate their own disagreement', adj.disagreements === 1 && adj.resolved[0].status === 'rejected_adjudicator_not_independent' && adj.pending === 1);
 const adj2 = E.adjudicate([{ claim: 'c1', rater: 'R1', label: 'a' }, { claim: 'c1', rater: 'R2', label: 'b' }], [{ claim: 'c1', adjudicator: 'R3', label: 'a' }]);
 check('an independent adjudicator resolves it', adj2.pending === 0 && adj2.resolved[0].label === 'a');
+{
+  const one = E.adjudicate([{ claim: 'c1', rater: 'R1', label: 'supported' }, { claim: 'c1', rater: 'R1', label: 'supported' }], []);
+  check('one rater twice is not two raters; the claim waits for a second rating (#804 residual)', one.pending === 1 && one.under_rated[0].status === 'pending_second_rating' && one.refused[0].reason === 'duplicate_rating' && one.settled.length === 0);
+  const leak = E.adjudicate([{ claim: 'c1', rater: 'R1', label: 'supported', arm: 'model' }, { claim: 'c1', rater: 'R2', label: 'supported' }], []);
+  check('a rating that carries the arm is refused as unblinded (#804 residual)', leak.refused[0].reason === 'unblinded_rating' && leak.pending === 1);
+  const pk = E.raterPacket({ template: [{ case: 'K1', claims: [{ id: 'a', text: 'x', cites: ['p1'] }] }], model: [{ case: 'K1', claims: [{ id: 'a', text: 'y', cites: ['p1'], provider: 'p', cost: 3 }] }] }, { seed: 's1' });
+  check('the rater packet hides arm, provider and cost under opaque ids (#804 residual)', pk.items.length === 2 && !/template|model|provider|cost/.test(JSON.stringify(pk.items)) && Object.values(pk.key).map((k) => k.arm).sort().join() === 'model,template'
+    && JSON.stringify(E.raterPacket({ template: [{ case: 'K1', claims: [{ id: 'a', text: 'x', cites: ['p1'] }] }], model: [{ case: 'K1', claims: [{ id: 'a', text: 'y', cites: ['p1'] }] }] }, { seed: 's1' }).items) === JSON.stringify(pk.items));
+}
 let log = E.logAttempt([], { arm: 'scripted', case: 'PG-A01', accepted: false });
 log = E.logAttempt(log, { arm: 'scripted', case: 'PG-A01', accepted: false, sample: 2 });
 check('rejected attempts and repeated samples are preserved', log.length === 2 && Object.isFrozen(log) && log[1].seq === 2);

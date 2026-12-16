@@ -46,20 +46,26 @@ check('an incomplete sample is inconclusive', W.gate(four.slice(0, 5)).result ==
 const responses = [
   { capability: 'pro_report', needed: true, stage_reached: 'stated_willingness', share_with: ['client'], blockers: ['no budget line'] },
   { capability: 'team_workflow', needed: true, stage_reached: 'accepted_scope', share_with: ['committee'], blockers: [] },
-  { capability: 'team_workflow', needed: true, stage_reached: 'payment', share_with: ['committee'], blockers: [] },
+  { capability: 'team_workflow', needed: true, stage_reached: 'payment', share_with: ['committee'], blockers: [], behaviour_evidence: { payment: { ref: 'inv-synthetic-1', at: '2026-11-20' } } },
   { capability: 'machine_feed', needed: false, blockers: ['source rights'] },
 ];
 const cmp = W.capabilityComparison(responses);
 check('the three capabilities are compared on the same decision', cmp.map((c) => c.capability).join() === W.CAPABILITIES.join());
 const tw = cmp.find((c) => c.capability === 'team_workflow');
 check('stated willingness, accepted scope, payment and renewal stay distinct', tw.stages.stated_willingness === 2 && tw.stages.accepted_scope === 2 && tw.stages.payment === 1 && tw.stages.renewal === 0);
+{
+  const claimed = W.capabilityComparison([{ capability: 'pro_report', needed: true, stage_reached: 'payment' }, { capability: 'pro_report', needed: true, stage_reached: 'stated_willingness' }])[0];
+  check('a claimed payment without a dated record counts as intent, not behaviour (#801 residual)', claimed.completed_behaviour.payment === 0 && claimed.intent.accepted_scope === 1 && claimed.unevidenced_claims === 1, claimed);
+  const intentOnly = W.decide({ status: { status: 'authorized' }, gateResult: { result: 'pass' }, comparison: W.capabilityComparison([{ capability: 'pro_report', needed: true, stage_reached: 'accepted_scope' }]) });
+  check('a proceed decision on intent alone says so (#801 residual)', intentOnly.basis === 'stated_intent_only' && intentOnly.completed_behaviour.payment === 0 && /no completed payment/.test(intentOnly.note));
+}
 check('blockers and sharing are recorded', cmp[0].blockers[0] === 'no budget line' && cmp[2].blockers[0] === 'source rights');
 
 check('deferred study → deferred decision', W.decide({ status: none, gateResult: g, comparison: cmp }).decision === 'deferred');
 check('inconclusive → narrow, never proceed', W.decide({ status: contactOnly, gateResult: W.gate(four.slice(0, 5)), comparison: cmp }).decision === 'narrow');
 check('failed gate → stop', W.decide({ status: contactOnly, gateResult: g3, comparison: cmp }).decision === 'stop');
 const d = W.decide({ status: contactOnly, gateResult: g, comparison: cmp });
-check('passing gate → proceed with the capability that reached accepted scope', d.decision === 'proceed' && d.capability === 'team_workflow');
+check('passing gate → proceed with the capability that reached accepted scope', d.decision === 'proceed' && d.capability === 'team_workflow' && d.basis === 'completed_payment');
 const { summary, lint } = W.researchSummary({ protocol, status: contactOnly, interviews, gateResult: g, comparison: cmp, decision: d });
 check('summary is anonymized and pricing is unchanged', !JSON.stringify(summary).includes('org1') && summary.gate.rows[0].org === 'O1' && summary.pricing_changed === false && lint.length === 0);
 

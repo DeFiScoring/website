@@ -67,7 +67,8 @@ export function render(store, surface, { client, subject, scenario, historical =
   const label = historical && store.stalled.has(subject) ? `historical as of ${v.as_of}` : null;
   if (surface === "pro_file") return { surface, rows: fields.map((f) => [f.k, f.value ?? "", f.missing ?? ""]), header: { version: v.id, as_of: v.as_of, label } };
   if (surface === "api_v2") return { surface, body: { version: v.id, as_of: v.as_of, label, data: Object.fromEntries(fields.map((f) => [f.k, { value: f.value, missing_reason: f.missing }])) } };
-  if (surface === "mcp") return { surface, content: [{ type: "text", text: `version=${v.id} as_of=${v.as_of}${label ? " label=" + label : ""}` }, ...fields.map((f) => ({ type: "text", text: `${f.k}=${f.value ?? "-"};missing=${f.missing ?? "-"}` }))] };
+  // Values are JSON-encoded so numbers keep their type and a value cannot forge the delimiter (#807 residual).
+  if (surface === "mcp") return { surface, content: [{ type: "text", text: `version=${v.id} as_of=${v.as_of}${label ? " label=" + label : ""}` }, ...fields.map((f) => ({ type: "text", text: `${f.k}=${JSON.stringify(f.value)};missing=${JSON.stringify(f.missing)}` }))] };
   throw new Error("unknown surface");
 }
 
@@ -80,21 +81,33 @@ export function statusTool(store, { client, subject }) {
 /** Independent read-back of each surface into { version, as_of, label, fields }. */
 export function readBack(out) {
   if (out.denied) return { denied: true };
+  if (out.unavailable) return { unavailable: true };
   if (out.surface === "pro_file") return { version: out.header.version, as_of: out.header.as_of, label: out.header.label, fields: Object.fromEntries(out.rows.map(([k, v, m]) => [k, { value: v === "" ? null : v, missing: m === "" ? null : m }])) };
   if (out.surface === "api_v2") return { version: out.body.version, as_of: out.body.as_of, label: out.body.label, fields: Object.fromEntries(Object.entries(out.body.data).map(([k, x]) => [k, { value: x.value, missing: x.missing_reason }])) };
   const [head, ...rest] = out.content.map((c) => c.text);
   const h = Object.fromEntries(head.split(" ").map((p) => p.split("=")));
   const label = /label=(.*)$/.exec(head)?.[1] ?? null;
-  return { version: h.version, as_of: h.as_of, label, fields: Object.fromEntries(rest.map((t) => { const [kv, m] = t.split(";missing="); const i = kv.indexOf("="); const v = kv.slice(i + 1); return [kv.slice(0, i), { value: v === "-" ? null : v, missing: m === "-" ? null : m }]; })) };
+  return { version: h.version, as_of: h.as_of, label, fields: Object.fromEntries(rest.map((t) => { const m = /^([^=]+)=(.*);missing=(null|"(?:[^"\\]|\\.)*")$/s.exec(t); return [m[1], { value: JSON.parse(m[2]), missing: JSON.parse(m[3]) }]; })) };
 }
 
-export function compare(outs) {
+/** The version every surface must serve: capture it from the durable log before the outage. */
+export function expectedVersion(store, subject, scenario) { return current(store, subject, scenario)?.id ?? null; }
+
+/**
+ * Field-by-field comparison. After a recovery pass `expected_version` (#807
+ * residual): surfaces that agree with each other on an older version (a
+ * restore that lost a later correction) are still a mismatch.
+ */
+export function compare(outs, { expected_version = null } = {}) {
   const rb = outs.map((o) => ({ surface: o.surface, ...readBack(o) }));
   const mismatches = [];
   const ref = rb[0];
+  if (expected_version) for (const r of rb) if (!r.denied && r.version !== expected_version) mismatches.push({ surface: r.surface, field: "expected_version", a: expected_version, b: r.version ?? null });
   for (const r of rb.slice(1)) {
     if (!!r.denied !== !!ref.denied) { mismatches.push({ surface: r.surface, field: "denied" }); continue; }
     if (r.denied) continue;
+    if (!!r.unavailable !== !!ref.unavailable) { mismatches.push({ surface: r.surface, field: "unavailable" }); continue; }
+    if (r.unavailable) continue;
     for (const k of ["version", "as_of", "label"]) if (r[k] !== ref[k]) mismatches.push({ surface: r.surface, field: k, a: ref[k], b: r[k] });
     const keys = new Set([...Object.keys(ref.fields), ...Object.keys(r.fields)]);
     for (const k of keys) for (const p of ["value", "missing"]) if (ref.fields[k]?.[p] !== r.fields[k]?.[p]) mismatches.push({ surface: r.surface, field: `${k}.${p}`, a: ref.fields[k]?.[p], b: r.fields[k]?.[p] });

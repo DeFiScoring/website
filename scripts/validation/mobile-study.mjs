@@ -61,15 +61,36 @@ export function comprehensionGate(obs, { planned = 8, min_orgs = 4, min_correct 
   return { result, missing, ...record };
 }
 
+/**
+ * Handoff outcomes (#805 residual): each pair is a distinct analyst and
+ * reviewer, a repeated pair id counts once, records stay de-identified, and
+ * every item keeps its outcome (correct / incorrect / not_attempted), so a
+ * wrong reconstruction is never confused with a skipped one.
+ */
+export const ITEM_OUTCOMES = Object.freeze(['correct', 'incorrect', 'not_attempted']);
 export function handoffGate(pairs, { planned = 4 } = {}) {
-  const rows = pairs.map((p) => ({
-    pair: p.pair,
-    reconstructed: HANDOFF_ITEMS.filter((i) => p.items?.[i] === 'correct'),
-    blockers: (p.blockers ?? []).filter((b) => HANDOFF_BLOCKERS.includes(b)),
-  }));
-  if (rows.some((r) => r.blockers.length)) return { result: 'block_distribution', rows };
-  if (rows.length < planned || rows.some((r) => r.reconstructed.length < HANDOFF_ITEMS.length)) return { result: 'incomplete', rows };
-  return { result: 'pass', rows };
+  if (!deidentified(pairs)) return { result: 'rejected', reason: 'identifying_data', rows: [] };
+  const seen = new Set(), duplicates = [], invalid = [];
+  const rows = [];
+  for (const p of pairs) {
+    if (seen.has(p.pair)) { duplicates.push(p.pair); continue; }
+    seen.add(p.pair);
+    if (!p.analyst || !p.reviewer || p.analyst === p.reviewer) invalid.push({ pair: p.pair, reason: 'analyst_and_reviewer_must_be_two_people' });
+    const outcomes = Object.fromEntries(HANDOFF_ITEMS.map((i) => [i, ITEM_OUTCOMES.includes(p.items?.[i]) ? p.items[i] : 'not_attempted']));
+    rows.push({
+      pair: p.pair, analyst: p.analyst ?? null, reviewer: p.reviewer ?? null,
+      outcomes,
+      reconstructed: HANDOFF_ITEMS.filter((i) => outcomes[i] === 'correct'),
+      incorrect: HANDOFF_ITEMS.filter((i) => outcomes[i] === 'incorrect'),
+      not_attempted: HANDOFF_ITEMS.filter((i) => outcomes[i] === 'not_attempted'),
+      blockers: (p.blockers ?? []).filter((b) => HANDOFF_BLOCKERS.includes(b)),
+    });
+  }
+  const meta = { duplicates, invalid, counted: rows.length - invalid.length };
+  if (rows.some((r) => r.blockers.length)) return { result: 'block_distribution', rows, ...meta };
+  if (invalid.length || meta.counted < planned || rows.some((r) => r.not_attempted.length)) return { result: 'incomplete', rows, ...meta };
+  if (rows.some((r) => r.incorrect.length)) return { result: 'iterate', rows, ...meta };
+  return { result: 'pass', rows, ...meta };
 }
 
 export function privacyGate(obs, { planned = 6, min_orgs = 3 } = {}) {

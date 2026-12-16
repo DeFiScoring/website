@@ -20,6 +20,16 @@ export const WTP_VERSION = '0.1.0';
 export const CRITERIA = Object.freeze(['recent_artifact', 'recurring_pain', 'accountable_decision_maker', 'budget_route']);
 export const CAPABILITIES = Object.freeze(['pro_report', 'team_workflow', 'machine_feed']);
 export const STAGES = Object.freeze(['stated_willingness', 'accepted_scope', 'payment', 'renewal']);
+/** Stages that are completed behaviour, not intent: each needs a dated record (#801 residual). */
+export const BEHAVIOUR_STAGES = Object.freeze(['payment', 'renewal']);
+
+/** The highest stage a response supports: a behaviour stage counts only with its dated evidence. */
+export function evidencedStage(x) {
+  if (!x.stage_reached || !STAGES.includes(x.stage_reached)) return null;
+  let i = STAGES.indexOf(x.stage_reached);
+  while (i >= 0 && BEHAVIOUR_STAGES.includes(STAGES[i]) && !(x.behaviour_evidence?.[STAGES[i]]?.ref && x.behaviour_evidence[STAGES[i]].at)) i--;
+  return i >= 0 ? STAGES[i] : null;
+}
 export const OUTCOMES = Object.freeze(['completed', 'declined', 'incomplete', 'negative']);
 export const TARGET = Object.freeze({ participants: 12, organizations: 6, gate_sample: 6, gate_pass: 4 });
 
@@ -81,13 +91,17 @@ export function gate(orgs) {
 export function capabilityComparison(responses) {
   return CAPABILITIES.map((cap) => {
     const r = responses.filter((x) => x.capability === cap);
-    const stage = Object.fromEntries(STAGES.map((s) => [s, r.filter((x) => x.stage_reached && STAGES.indexOf(x.stage_reached) >= STAGES.indexOf(s)).length]));
+    const reached = r.map(evidencedStage);
+    const stage = Object.fromEntries(STAGES.map((s) => [s, reached.filter((x) => x && STAGES.indexOf(x) >= STAGES.indexOf(s)).length]));
     return {
       capability: cap,
       needed_by: r.filter((x) => x.needed).length,
       share_with: [...new Set(r.flatMap((x) => x.share_with ?? []))].sort(),
       blockers: [...new Set(r.flatMap((x) => x.blockers ?? []))].sort(),
       stages: stage,
+      intent: { stated_willingness: stage.stated_willingness, accepted_scope: stage.accepted_scope },
+      completed_behaviour: { payment: stage.payment, renewal: stage.renewal },
+      unevidenced_claims: r.filter((x, i) => x.stage_reached && x.stage_reached !== reached[i]).length,
     };
   });
 }
@@ -97,7 +111,13 @@ export function decide({ status, gateResult, comparison }) {
   if (gateResult.result === 'inconclusive') return { decision: 'narrow', note: 'incomplete sample remains inconclusive; no proceed claim' };
   if (gateResult.result === 'fail') return { decision: 'stop', note: 'gate failed' };
   const strongest = [...comparison].sort((a, b) => b.stages.accepted_scope - a.stages.accepted_scope || b.needed_by - a.needed_by)[0];
-  return { decision: 'proceed', capability: strongest.capability, note: 'live pricing and the approved product ladder are unchanged' };
+  const paid = comparison.reduce((a, c) => a + (c.completed_behaviour?.payment ?? 0), 0);
+  return {
+    decision: 'proceed', capability: strongest.capability,
+    basis: paid ? 'completed_payment' : 'stated_intent_only',
+    completed_behaviour: { payment: paid, renewal: comparison.reduce((a, c) => a + (c.completed_behaviour?.renewal ?? 0), 0) },
+    note: (paid ? '' : 'stated intent only; no completed payment observed. ') + 'live pricing and the approved product ladder are unchanged',
+  };
 }
 
 /** Anonymized research summary: organizations become O1…, participants are counted, never named. */

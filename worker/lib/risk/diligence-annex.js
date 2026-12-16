@@ -113,7 +113,24 @@ export function externalUse(gates = {}) {
   return { enabled: missing.length === 0, missing };
 }
 
-/** The core report is built without the annex; the annex is appended only when present and entitled. */
+/**
+ * The core report is built without the annex; the annex is appended only
+ * when present and entitled (#808 residual). The core is never changed: its
+ * fields are copied unaltered and `core_digest` is identical with or without
+ * the annex. An annex that would overwrite a core field, is dated after the
+ * report's cutoff, or covers a subject outside the report's scope is withheld
+ * with a reason instead of appended.
+ */
+const digest = (v) => JSON.stringify(v, Object.keys(v ?? {}).sort());
 export function buildReport(core, { annex = null, entitled = false } = {}) {
-  return { ...core, appendix: annex && entitled ? renderPdfModel(annex) : null };
+  const base = { ...core, core_digest: digest(core) };
+  if (!annex || !entitled) return { ...base, appendix: "appendix" in core ? core.appendix : null, annex_status: annex ? "not_entitled" : "absent" };
+  const withheld = (reason) => ({ ...base, appendix: "appendix" in core ? core.appendix : null, annex_status: "withheld", annex_reason: reason });
+  if ("appendix" in core) return withheld("core_field_conflict");
+  if (!core.as_of) return withheld("report_cutoff_unknown");
+  if (annex.as_of > core.as_of) return withheld("annex_after_report_cutoff");
+  if (!Array.isArray(core.subjects)) return withheld("report_scope_unknown");
+  const outside = annex.sections.map((x) => x.subject).filter((x) => !core.subjects.includes(x));
+  if (outside.length) return withheld("annex_subject_outside_report_scope");
+  return { ...base, appendix: renderPdfModel(annex), annex_status: "appended" };
 }

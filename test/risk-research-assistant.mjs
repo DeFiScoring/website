@@ -47,6 +47,12 @@ check('unavailable AI falls back without failing the report', down.fallback_reas
 const corrected = await A.assist({ tenant, consent: granted, ai_enabled: true, kase: K['PG-A10'], provider: echo(), revisions: { model: 'candidate-m1', evidence: 'ev-8' }, previous: normal });
 check('a correction is tied to its model and evidence revision and links the previous version', corrected.evidence_revision === 'ev-8' && corrected.supersedes === normal.id && corrected.n === 2);
 check('approval needs a named human reviewer', A.approve(normal, 'system').status === 'draft_for_review' && A.approve(normal, 'reviewer:R1').status === 'approved');
+check('assistant, bot, model and blank reviewers are refused (#806 residual)', ['assistant', 'bot:reviewer', 'Claude', 'gpt-4o', 'workers-ai', '  ', 'reviewer:claude', 'user:assistant'].every((r) => A.approve(normal, r).status === 'draft_for_review')
+  && A.approve(normal, 'reviewer:R2', { roster: ['reviewer:R1'] }).status === 'draft_for_review');
+{
+  const hung = await A.assist({ tenant, consent: granted, ai_enabled: true, kase: K['PG-A10'], provider: () => new Promise(() => {}), revisions: rev, timeout_ms: 50 });
+  check('a provider that never answers falls back to the template after the timeout (#806 residual)', hung.fallback_reason === 'provider_timeout' && hung.source === 'approved_template' && hung.draft.claims.length > 0);
+}
 const offSection = A.reportSection(K['PG-A10'], await A.assist({ tenant, consent: granted, ai_enabled: false, kase: K['PG-A10'], provider: echo(), revisions: rev }));
 check('Pro reporting stays functional with AI disabled', offSection.facts.claims.length === 1 && offSection.narrative === null);
 check('an unapproved draft never reaches the report narrative', A.reportSection(K['PG-A10'], normal).narrative === null && A.reportSection(K['PG-A10'], A.approve(normal, 'reviewer:R1')).narrative !== null);

@@ -24,7 +24,8 @@ export function readEnvelope(path) {
 export function applyNotifications(records, lines) {
   const state = new Map(records.map((r) => [r.record, { current: r.revision, history: [r.revision], withdrawn: new Set() }]));
   const seen = new Set(), acks = [];
-  for (const n of lines) {
+  const ordered = [...lines].sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : x.event < y.event ? -1 : x.event > y.event ? 1 : 0));
+  for (const n of ordered) {
     if (seen.has(n.event)) continue;
     seen.add(n.event);
     const s = state.get(n.record);
@@ -37,6 +38,7 @@ export function applyNotifications(records, lines) {
       s.current = live.length ? live[live.length - 1] : null;
       continue;
     }
+    if (s.withdrawn.has(n.revision)) continue;
     if (n.revision > s.current || (n.revision === s.current && !acks.some(([r, v]) => r === n.record && v === n.revision))) {
       if (n.revision >= s.current) { s.current = n.revision; acks.push([n.record, n.revision]); }
     }

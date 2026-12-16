@@ -10,4 +10,6 @@ The only document a consumer implementer receives, together with the fixtures in
   - A consumer acknowledges each (record, revision) successor once and ignores duplicates.
   - A revision older than the one it holds is kept as history and never made current.
   - A withdrawal marks the revision withdrawn; the most recent non-withdrawn revision becomes current again.
+  - Notifications may arrive repeated and in any order. A consumer applies them in `(at, event)` order, whatever order they were delivered in, so two consumers given the same set reach the same state.
+  - A withdrawal is final: a correction for a withdrawn revision, however late it arrives, is kept as history and never made current.
 - **Snapshots** (`snapshots.json`). Each case says which inputs are still retained. A consumer classifies it as `full_replay` only when every input is retained, as `reference_only` when the snapshot is retained but a source is missing, and otherwise as `unavailable`.

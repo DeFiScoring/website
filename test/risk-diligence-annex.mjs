@@ -59,7 +59,17 @@ check('a correction is a linked version', corrected.supersedes === 1 && correcte
 check('a historical annex presented as current is rejected', D.present(annex, { chain: [annex, corrected], as_current: true }).reason === 'historical_annex_presented_as_current');
 check('a historical annex may be shown labelled historical', D.present(annex, { chain: [annex, corrected], as_current: false }).label.startsWith('historical'));
 check('external use is disabled until scope, rights, intended use and independent sign-off pass', !D.externalUse({ scope_review: 'passed', source_rights: 'passed', intended_use_review: 'passed' }).enabled && D.externalUse({ scope_review: 'passed', source_rights: 'passed', intended_use_review: 'passed', independent_signoff: 'passed' }).enabled);
-check('core Pro report is usable without the module', D.buildReport({ id: 'rep1', positions: 3 }).appendix === null && D.buildReport({ id: 'rep1' }, { annex, entitled: false }).appendix === null && D.buildReport({ id: 'rep1' }, { annex, entitled: true }).appendix.title.startsWith('Institutional'));
+const core = { id: 'rep1', as_of: '2026-12-15', subjects: subjects.map((x) => x.id), claims: [{ id: 'c1', text: 'Health factor 1.42 as of the cutoff' }] };
+check('core Pro report is usable without the module', D.buildReport({ id: 'rep1', positions: 3 }).appendix === null && D.buildReport(core, { annex, entitled: false }).appendix === null && D.buildReport(core, { annex, entitled: true }).appendix.title.startsWith('Institutional'));
+{
+  const before = JSON.stringify(core);
+  const w = D.buildReport(core, { annex, entitled: true }), wo = D.buildReport(core);
+  const strip = ({ appendix, annex_status, ...r }) => JSON.stringify(r);
+  check('the annex never changes the base report claims (#808 residual)', JSON.stringify(core) === before && strip(w) === strip(wo) && w.core_digest === wo.core_digest && w.annex_status === 'appended');
+  check('an annex cannot overwrite a core field (#808 residual)', D.buildReport({ ...core, appendix: 'core-owned' }, { annex, entitled: true }).appendix === 'core-owned');
+  check('an annex dated after the report cutoff is withheld (#808 residual)', D.buildReport({ ...core, as_of: '2026-12-10' }, { annex, entitled: true }).annex_reason === 'annex_after_report_cutoff');
+  check('an annex covering a subject outside the report scope is withheld (#808 residual)', D.buildReport({ ...core, subjects: ['NAT'] }, { annex, entitled: true }).annex_reason === 'annex_subject_outside_report_scope');
+}
 
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

@@ -22,10 +22,18 @@ check('color cues invalidate the run', M.comprehensionGate(six.map((o, i) => (i 
 check('identifying data is rejected', M.comprehensionGate([...six.slice(0, 7), mk(8, { note: 'email: a@b.c' })]).result === 'rejected');
 
 const items = Object.fromEntries(M.HANDOFF_ITEMS.map((i) => [i, 'correct']));
-const pairs = [1, 2, 3, 4].map((i) => ({ pair: 'H' + i, items }));
+const pairs = [1, 2, 3, 4].map((i) => ({ pair: 'H' + i, analyst: 'P' + i + 'a', reviewer: 'P' + i + 'r', items }));
 check('four pairs reconstructing all six items pass', M.handoffGate(pairs).result === 'pass');
 for (const b of M.HANDOFF_BLOCKERS) check(`handoff ${b} blocks distribution`, M.handoffGate(pairs.map((p, i) => (i === 1 ? { ...p, blockers: [b] } : p))).result === 'block_distribution');
 check('three pairs is incomplete', M.handoffGate(pairs.slice(0, 3)).result === 'incomplete');
+check('the same person as analyst and reviewer does not count (#805 residual)', M.handoffGate(pairs.map((p, i) => (i === 0 ? { ...p, reviewer: p.analyst } : p))).result === 'incomplete');
+check('a repeated pair id counts once (#805 residual)', (() => { const g2 = M.handoffGate([...pairs.slice(0, 3), pairs[0]]); return g2.result === 'incomplete' && g2.duplicates[0] === 'H1' && g2.counted === 3; })());
+check('identifying handoff records are rejected (#805 residual)', M.handoffGate([...pairs.slice(0, 3), { ...pairs[3], note: 'email: x@y.z' }]).result === 'rejected');
+{
+  const h = M.handoffGate(pairs.map((p, i) => (i === 0 ? { ...p, items: { ...items, change: 'incorrect', evidence: undefined } } : p)));
+  check('item outcomes keep incorrect apart from not attempted (#805 residual)', h.rows[0].incorrect[0] === 'change' && h.rows[0].not_attempted[0] === 'evidence' && h.result === 'incomplete');
+  check('an incorrect reconstruction with nothing skipped is iterate, not pass (#805 residual)', M.handoffGate(pairs.map((p, i) => (i === 0 ? { ...p, items: { ...items, change: 'incorrect' } } : p))).result === 'iterate');
+}
 
 const priv = [1, 2, 3, 4, 5, 6].map((i) => ({ participant: 'Q' + i, org: 'O' + (i % 3), sample_vs_private: 'correct', redaction_preview: 'correct' }));
 check('privacy explanation: 6 participants from 3 orgs', M.privacyGate(priv).result === 'pass' && M.privacyGate(priv.slice(0, 5)).result === 'incomplete');
