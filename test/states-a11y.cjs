@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Shared data states (#138) in a real Chromium: the gallery page
-// /dashboard/states-gallery/ at 390px and 1280px, and at 200% zoom.
+// /dashboard/states-gallery/ and the wallet overview /dashboard/ with the four
+// stubbed fixtures, at 390px and 1280px, and at 200% zoom.
 //
 // Not part of `npm test` (needs _site/ and a browser). CI runs it in the
 // "Jekyll site build" job of .github/workflows/tests.yml. Locally:
@@ -91,6 +92,99 @@ async function gallery(browser, base, vp) {
   await ctx.close();
 }
 
+// The wallet overview itself (/dashboard/), with the four #138 fixtures served
+// as stubbed API answers: slow, 2 of 5 chains failed, all chains failed, and a
+// verified empty wallet. Each stat card ends on a figure or a state in words,
+// never the placeholder dash, and an outage never prints $0 or a score.
+const OV_WALLET = "0x2222222222222222222222222222222222222222";
+const CHAINS = ["Ethereum", "Arbitrum", "Polygon", "Base", "Optimism"];
+function overviewApi(fixture) {
+  return async (u, route) => {
+    const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    const p = u.pathname;
+    if (p === "/api/auth/me") return json({ success: true, user: { id: 1, primary_wallet: OV_WALLET }, subscription: { tier: "pro" } });
+    if (p === "/api/wallets") return json({ success: true, wallets: [{ wallet_address: OV_WALLET, is_primary: 1 }] });
+    if (p === "/api/quota") return json({ tier: "pro", quotas: { "watchlist.size": { used: 2, limit: 25 } } });
+    if (p === "/api/wallet-score") {
+      if (fixture === "unavailable") return json({ success: false, error: "upstream" }, 503);
+      if (fixture === "empty") return json({ success: true, wallet: OV_WALLET, scored: false, score: null, factors: {} });
+      return json({ success: true, wallet: OV_WALLET, scored: true, score: 701, factors: {}, coverage: 0.6 });
+    }
+    if (p === "/api/portfolio") {
+      if (fixture === "slow") await new Promise((r) => setTimeout(r, 1500));
+      const failed = fixture === "partial" ? 2 : fixture === "unavailable" ? 5 : 0;
+      const chains = CHAINS.map((name, i) => (i < failed
+        ? { chainName: name, error: "rpc timeout", tokens: [] }
+        : { chainName: name, tokens: fixture === "empty" ? [] : [{}], total_value_usd: fixture === "empty" ? 0 : 500 }));
+      const positions = fixture === "empty" || fixture === "unavailable" ? [] : [{ name: "Aave V3", chain: "ethereum", value_usd: 1500 }];
+      return json({ wallet: OV_WALLET, fiat: "USD", portfolioFiat: fixture === "empty" || fixture === "unavailable" ? 0 : 1500,
+        positions, chains });
+    }
+    if (p === "/api/alerts") {
+      if (fixture === "unavailable") return json({ success: false }, 503);
+      return json({ wallet: OV_WALLET, items: [] });
+    }
+    return json({ success: false, error: "stubbed" }, 404);
+  };
+}
+
+async function overview(browser, base, vp) {
+  for (const fixture of ["slow", "partial", "unavailable", "empty"]) {
+    const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: overviewApi(fixture) });
+    await ctx.addInitScript((wallet) => {
+      localStorage.setItem("defi.wallet", wallet);
+      localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped", step: 1 }));
+      window.__busy = [];
+      new MutationObserver((ms) => {
+        for (const m of ms) if (m.target.id === "home-stats") window.__busy.push(m.target.getAttribute("aria-busy"));
+      }).observe(document, { attributes: true, attributeFilter: ["aria-busy"], subtree: true });
+    }, OV_WALLET);
+    await page.goto(base + "/dashboard/");
+    await page.waitForFunction(() => {
+      const g = document.getElementById("home-stats");
+      return g && window.__busy.includes("true") && g.getAttribute("aria-busy") == null &&
+        document.getElementById("stat-value").getAttribute("data-state") !== "loading";
+    }, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(400);
+    const r = await page.evaluate(() => {
+      const card = (id) => { const el = document.getElementById(id); return { text: el.textContent.trim(), state: el.getAttribute("data-state") }; };
+      const ids = ["stat-value", "stat-positions", "stat-alerts", "stat-watched"];
+      return {
+        busy: window.__busy.slice(), busyNow: document.getElementById("home-stats") ? document.getElementById("home-stats").getAttribute("aria-busy") : "missing",
+        cards: Object.fromEntries(ids.map((id) => [id, card(id)])),
+        grid: document.getElementById("defi-home-grid").innerText,
+        head: (document.getElementById("score-headline") || {}).textContent || "",
+        band: (document.getElementById("stat-band") || {}).textContent || "",
+        gaugeValue: (document.querySelector("#score-mini-circle .defi-cred__score") || {}).textContent || "",
+      };
+    });
+    const c = r.cards;
+    const dash = Object.entries(c).filter(([, v]) => v.text === "—" || v.text === "");
+    ok(`${vp.name} overview ${fixture}: stats region is aria-busy while loading, then cleared`,
+      r.busy[0] === "true" && r.busyNow == null, r.busy);
+    ok(`${vp.name} overview ${fixture}: no stat card is left on a bare dash`, dash.length === 0, c);
+    if (fixture === "partial") {
+      ok(`${vp.name} overview partial: value reads Partial with '2 of 5 chains unavailable'`,
+        c["stat-value"].state === "partial" && /2 of 5 chains unavailable/.test(c["stat-value"].text), c["stat-value"]);
+    }
+    if (fixture === "unavailable") {
+      ok(`${vp.name} overview unavailable: value, positions and alerts read Unavailable`,
+        ["stat-value", "stat-positions", "stat-alerts"].every((k) => c[k].state === "unavailable" && /Unavailable/.test(c[k].text)), c);
+      ok(`${vp.name} overview unavailable: no $ amount on the stat cards`,
+        !/\$\s?\d/.test(Object.values(c).map((v) => v.text).join(" ")), c);
+      ok(`${vp.name} overview unavailable: the credential says Unavailable, not 'no activity', and shows no score`,
+        /Score unavailable/.test(r.head) && /Unavailable/.test(r.band) && !/no on-chain activity/i.test(r.grid) && !/\d/.test(r.gaugeValue),
+        { head: r.head, band: r.band, gauge: r.gaugeValue });
+    }
+    if (fixture === "empty") {
+      ok(`${vp.name} overview verified empty: value reads No holdings`,
+        c["stat-value"].state === "no-holdings" && /No holdings/.test(c["stat-value"].text), c["stat-value"]);
+    }
+    ok(`${vp.name} overview ${fixture}: no page errors`, errors.length === 0, errors);
+    await ctx.close();
+  }
+}
+
 (async () => {
   H.requireBuilt("dashboard/states-gallery/index.html");
   const server = await H.serve();
@@ -106,6 +200,7 @@ async function gallery(browser, base, vp) {
     ]) {
       console.log(`\n${vp.name}`);
       await gallery(browser, base, vp);
+      await overview(browser, base, vp);
     }
   } finally {
     await browser.close();
