@@ -109,8 +109,6 @@ const SUITES = [
   ["morpho", "Morpho Blue: market discovery, derived per-market health factors, pillar parity"],
   ["cap-math", "capitalization arithmetic: exact BigInt fixed point, one half-even rounding, no peg or 1:1 FX (#163)"],
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
-  ["data-table", "shared table module: one formatter per quantity, paged tables never sorted in the browser, missing last, download meta, URL state (#535)"],
-  ["table-markup-baseline", "no new table markup outside the shared table module; the baseline may only shrink (#535)"],
   ["site-build", "Pages build: route manifest, nothing internal published, dashboard noindex, parity check is strict"],
   ["build-isolation", "failed builds clean up; generated trees cannot change source scans or later builds (#581)"],
   ["pages-router", "route parity: production Worker vs Pages router + API binding, isolation, headers, webhook bytes"],

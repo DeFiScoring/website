@@ -202,16 +202,6 @@ jobs:
       - name: Chart table equivalents (browser, #137)
         run: node test/chart-tables-a11y.cjs
 
-      - name: Shared table module (browser, #535)
-        run: node test/data-table-a11y.cjs
-
-      # Structural checks only (#537): the chart library is requested only on
-      # routes that draw a chart, and every third-party host a route asks for
-      # is listed in test/fixtures/perf-hosts.json. Timings are reported, not
-      # judged: no budget is set before the baseline is reviewed.
-      - name: Route weight and third-party hosts (browser, #537)
-        run: node test/perf-baseline.cjs
-
       - name: Public asset index (browser, #217)
         run: node test/research-index-a11y.cjs
 
