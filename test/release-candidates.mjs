@@ -56,13 +56,13 @@
 // Fixture-only: no network (fetch is replaced by a stub that fails or answers
 // from the case), no credentials, no production data.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { evaluate, contentHash, valueObjectProblems, STATUSES, CONTRACTS, WAIVER_ROLES } from "../scripts/release-gates.mjs";
+import { evaluate, contentHash, valueObjectProblems, withheldProblems, STATUSES, CONTRACTS, WAIVER_ROLES } from "../scripts/release-gates.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const git = (...a) => execFileSync("git", a, { cwd: repoRoot, encoding: "utf8", maxBuffer: 256 << 20 }).trim();
@@ -334,7 +334,8 @@ const PRODUCERS = [
           if (g.value == null) {
             withheldSeen++;
             produced.push({ section: "contracts.withheld", item: { label: `#387 ${fx.asset.symbol} ${snapId} withheld rating`,
-              output: { score: null, status: g.status, reason: (g.reason_codes || [])[0], band: g.band, stored: false } },
+              output: { score: null, status: g.status, reason: (g.reason_codes || [])[0], band: g.band, stored: false,
+                ...(g.coverage && g.coverage.value != null ? { coverage: Number(g.coverage.value) } : {}) } },
               meta: { route, snapshot_id: snapId, expected: "withheld rating: reason code, no band, no placeholder number" } });
             if (!Array.isArray(g.missing_inputs)) extra.push({ route, snapshot_id: snapId, expected: "a withheld rating lists its missing inputs", actual: "missing_inputs absent" });
           }
@@ -706,6 +707,13 @@ async function selfTest() {
     ok(classify("x: status conflicting carries value \"1\" (must be null)").ruling === "conflicting-headline-null", "conflicting-with-value is a defect under ruling 2");
     ok(classify("x: withheld with status partially_assessed").ruling === "rating-status-mapping", "an unmapped rating word is a defect under ruling 3");
     ok(classify("x: partial without coverage").ruling === "partial-requires-coverage", "partial without coverage is a defect under ruling 1");
+    // #554 / ruling 3: a partially assessed rating is `partial` with coverage in [0, 1); a withheld one is non-usable.
+    const wh = (o) => withheldProblems([{ label: "w", output: { score: null, reason: "r", band: null, stored: false, ...o } }]);
+    ok(wh({ status: "partial", coverage: 0.62 }).length === 0, "withheld gate: partial with coverage 0.62 passes (ruling 3)");
+    ok(/partial without coverage/.test(wh({ status: "partial" }).join()), "withheld gate: partial without coverage fails");
+    ok(/partial without coverage/.test(wh({ status: "partial", coverage: 1 }).join()), "withheld gate: partial with coverage 1 fails (must be below 1)");
+    ok(wh({ status: "unavailable" }).length === 0 && /withheld with status observed/.test(wh({ status: "observed", coverage: 0.5 }).join()),
+      "withheld gate: unavailable passes; another usable status fails even with a coverage figure");
     ok(classify("wallet/timeout: an unreadable source produced score 650").kind === "defect", "anything else is a defect");
 
     // ── enforcement (#554): what the suite path exits with ──
@@ -964,6 +972,6 @@ async function candidateReport(argv, { root = repoRoot, fixtures = FIXTURES, che
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.exitCode = await main(process.argv.slice(2));
 }

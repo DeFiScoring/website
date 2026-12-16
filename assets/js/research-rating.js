@@ -133,5 +133,5 @@
     body.innerHTML = record(ans) + corrections(ans) + changes(ans);
     S.announce(view, name + " loaded" + (ans.superseded_by ? "; superseded" : "") + ".");
   }
-  load();
+  load().then(function () { SRC.focusHeading(); });
 })();

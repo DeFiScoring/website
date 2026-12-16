@@ -1,8 +1,9 @@
 # Legacy catalog readers: deprecation plan (#159)
 
-The registry (#150) is seeded from the lists below by `scripts/seed-registry.mjs`. The seed report is `registry-seed-report.md`. Until each reader below switches to the registry, its legacy list stays authoritative for that reader. `test/registry-parity.mjs` enforces two things meanwhile:
+The registry (#150) is seeded from the lists below by `scripts/seed-registry.mjs`. The seed report is `registry-seed-report.md`. Until each reader below switches to the registry, its legacy list stays authoritative for that reader. `test/registry-parity.mjs` enforces three things meanwhile:
 - the protocol YAML and its hand-mirrored module agree entry by entry;
-- the committed seed report matches the lists.
+- the committed seed report matches the lists;
+- the seeded registry matches the lists field by field (`registryFieldParity` in `worker/lib/registry-seed.js`). For each token it checks the chain reference, contract, decimals, ticker, display name, issuer and that no underlying link was made. Decimals must be null, because the lists carry none. Issuer means one `issued_by` link, or none when the issuer string names several parties. Underlying is never linked from a ticker. For each protocol it checks the display name and the exact set of contract mappings. One mutation per list (chains, protocols, yield tokens, RWA tokens) and two registry-side mutations (an invented decimals value, a closed contract mapping) must each be reported as drift naming the list, key and field.
 
 No reader is switched by #159. Each switch is its own change, owned by the epic below. The owner epics and milestones are proposals: the epic owners confirm or move them.
 

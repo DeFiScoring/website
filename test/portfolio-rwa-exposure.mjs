@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = fs.readFileSync(path.join(root, "assets/js/portfolio-rwa-exposure.js"), "utf8");
 const LIB = fs.readFileSync(path.join(root, "assets/js/rwa-report-snapshot.js"), "utf8");
+const GRADES = fs.readFileSync(path.join(root, "assets/js/rwa-grade-bands.js"), "utf8");   // #523: shared grade/tier table
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
@@ -29,6 +30,7 @@ async function run({ wallet, walletAssets, walletScan }) {
   window.window = window;
   if (wallet) window.DefiWallet = { address: wallet };
   if (walletAssets !== undefined || walletScan !== undefined) window.DefiRWAScore = { walletAssets, walletScan };
+  vm.runInNewContext(GRADES, window);
   vm.runInNewContext(LIB, window);
   vm.runInNewContext(SRC, window);
   await window.DefiPortfolioRWA.refresh();
@@ -75,7 +77,7 @@ const noScore = (html) => !/data-portfolio-score>/.test(html) && !/\b(A\+|A-|B-|
   check("mixed: published partial with coverage", snap.modules.portfolioAggregate.status === "partial" &&
     snap.modules.portfolioAggregate.value === r.score && snap.modules.portfolioAggregate.coverage === 0.6667, snap.modules.portfolioAggregate);
   // S02-39: the export carries the partial warning, not just the in-page chip.
-  const mod = { exports: {} }; vm.runInNewContext(LIB, { module: mod });
+  const mod = { exports: {} }; const mctx = { module: mod }; vm.runInNewContext(GRADES, mctx); vm.runInNewContext(LIB, mctx);
   const R = mod.exports, csv = R.toCsv(snap), json = JSON.parse(R.toJson(snap)), html2 = R.toHtmlSummary(snap);
   const row = csv.split("\n").find((l) => /portfolioAggregate/.test(l)) || "";
   check("mixed: CSV export marks the portfolio aggregate partial with its coverage (S02-39)",

@@ -49,7 +49,10 @@ For each event and each verified channel:
 
 With no verified channel, the event gets one `suppressed:
 no_verified_channel` row. Deferred rows whose `until` has passed go out as
-**one digest per channel**, each item keeping its original `occurred_at`.
+**digests per channel**, each item keeping its original `occurred_at`. A digest
+holds at most `digest_max_items` (default 50, provisional); a longer backlog is
+split into several digests in `occurred_at` order, each marked
+`digest_part: { index, of }`, each with its own message id and its own claim.
 Queued rows with the same subject and channel inside `group_window_ms`
 (default 10 minutes, provisional) are **one message**.
 
