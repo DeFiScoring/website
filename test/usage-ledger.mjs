@@ -79,6 +79,33 @@ console.log("#859 settlement");
   const st = L.statement();
   check("rounding happens only at the statement: 0.0135125 → 0.01", st.exact_nano === 13_512_500n && st.total_usd === "0.01", st);
 }
+{
+  // An early callback is refused without consuming its id; the redelivery after dispatch settles.
+  const L = mk();
+  L.reserve({ key: "k", scope: scope(), now: NOW }); L.allocate("k", [{ task: "all", max_nano: 22_950_000n }]);
+  const early = L.settle("k", { nano: priced.nano, accepted_digest: "sha256:out", callback_id: "cb9" }, NOW + 1);
+  check("a callback before dispatch is refused", early.ok === false && early.code === "cannot_settle_reserved", early);
+  L.dispatch("k");
+  const late = L.settle("k", { nano: priced.nano, accepted_digest: "sha256:out", callback_id: "cb9" }, NOW + 2);
+  check("the redelivered callback settles the job (not swallowed as a duplicate)", late.ok && !late.duplicate && L.jobs.get("k").state === "settled" && L.journal.filter((e) => e.kind === "capture").length === 1, late);
+  check("a third delivery is then a duplicate with no second charge", L.settle("k", { nano: priced.nano, accepted_digest: "sha256:out", callback_id: "cb9" }, NOW + 3).duplicate === true && L.journal.filter((e) => e.kind === "capture").length === 1, null);
+  check("journal reconciles after the early-callback sequence", L.reconcile().ok, L.reconcile());
+}
+{
+  // A callback id already used by one job cannot settle (or be reported as a duplicate for) another job.
+  const L = mk();
+  for (const k of ["a", "b"]) { L.reserve({ key: k, scope: scope(), now: NOW }); L.allocate(k, [{ task: "all", max_nano: 22_950_000n }]); L.dispatch(k); }
+  L.settle("a", { nano: priced.nano, accepted_digest: "d", callback_id: "cbX" }, NOW + 1);
+  const other = L.settle("b", { nano: priced.nano, accepted_digest: "d", callback_id: "cbX" }, NOW + 2);
+  check("a callback id reused on another job is refused and leaves that job open", other.code === "callback_conflict" && L.jobs.get("b").state === "dispatched", other);
+}
+{
+  // A no-charge release also consumes the id, so redelivery cannot later capture.
+  const L = mk();
+  L.reserve({ key: "k", scope: scope(), now: NOW }); L.allocate("k", [{ task: "all", max_nano: 1n }]); L.dispatch("k");
+  L.settle("k", { nano: 100n, accepted_digest: null, callback_id: "cbR" }, NOW + 1);
+  check("redelivery after a no-charge release is a duplicate, not a capture", L.settle("k", { nano: 100n, accepted_digest: "d", callback_id: "cbR" }, NOW + 2).duplicate === true && L.journal.filter((e) => e.kind === "capture").length === 0, null);
+}
 for (const [name, priced2] of [["missing counters", { nano: null, accepted_digest: "d" }], ["calculation above the cap", { nano: 10_000_000n, accepted_digest: "d" }], ["no accepted output", { nano: 100n, accepted_digest: null }], ["permission lost", { nano: 100n, accepted_digest: "d", permission_ok: false }]]) {
   const L = mk();
   L.reserve({ key: "k", scope: scope(), now: NOW }); L.allocate("k", [{ task: "all", max_nano: 1n }]); L.dispatch("k");

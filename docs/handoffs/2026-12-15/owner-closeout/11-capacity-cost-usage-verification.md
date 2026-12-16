@@ -22,12 +22,12 @@ Verdicts: **Met**, **Partial** (part of the requirement is shown), **Gap** (not 
 | 10 | #528 outside-compute questions | Met on PR #704 (not merged) | PR #704 `outside-compute.md` |
 | 11 | No outside compute treated as approved | Met on `main` and PR #704 | grep and register |
 | 12 | #786 terms reconciled with the strict source policy | Partial: three open points | PR #884; Cloudflare docs |
-| 13 | #793 36-month projection states retention and growth | **Defect** (storage pricing) and **Gap** (retention) | PR #884 `cost-model.js` |
+| 13 | #793 36-month projection states retention and growth | **Defect** (storage pricing; fix prepared, not yet on PR #884) and **Gap** (retention) | PR #884 `cost-model.js` |
 | 14 | Storage / replay / inference / API / report drivers separated | Partial | PR #884 `METERED_UNITS` |
 | 15 | #856 membership vs metered AI | **Absent**, plus a contradiction in `tiers.js` | `worker/lib/tiers.js` |
 | 16 | #857 price-book version on each receipt | Partial, **Defect** at settlement | `usage-pricebook.js`, `usage-ledger.js` |
 | 17 | #858 reservation atomic under concurrency | Partial: serialized proof only | `usage-ledger.js`; test output |
-| 18 | #859 settles accepted usage only; idempotent reversal | Partial, **Defect** (callback id) | `usage-ledger.js` |
+| 18 | #859 settles accepted usage only; idempotent reversal | Partial; callback-id defect **fixed 2026-12-16** | `usage-ledger.js` |
 | 19 | #860 estimate, maximum, receipt reconcile | **Absent** | — |
 | 20 | #861 recurring ceiling vs retries and fan-out | **Absent** | — |
 
@@ -113,7 +113,7 @@ Public documentation read 2026-12-16 (developers.cloudflare.com/web3):
 |---|---|
 | Growth | Stated per profile: `monthly_growth` compounding from `ramp_start_month`, four profiles (development, initial, medium, high) |
 | Retention | **Gap.** No retention input. Stored volumes (`d1_storage_gb`, `r2_storage_gb`) are modelled with the same compounding as traffic, not as accumulated writes minus deletions under a retention rule. Example: 100 GB at 10% monthly growth becomes 2,810 GB by month 36 whatever the retention policy |
-| **Defect: storage price units** | `monthCost` divides every price by 1,000,000 (`usd_per_million`), including storage, although the comment says "(or per unit for storage)". Reproduction: 100 GB at a synthetic 0.015 USD per GB-month gives **0.000002 USD, expected 1.5**. Tests price only `worker_requests`. Fix: a `per_unit` price kind for storage, plus a storage test |
+| **Defect: storage price units** | `monthCost` divides every price by 1,000,000 (`usd_per_million`), including storage, although the comment says "(or per unit for storage)". Reproduction: 100 GB at a synthetic 0.015 USD per GB-month gives **0.000002 USD, expected 1.5**. Tests price only `worker_requests`. Fix: a `per_unit` price kind for storage, plus a storage test. **Update 2026-12-16:** fix prepared and tested against PR #884 head `534c3e9`: `PER_UNIT_METERS` (`d1_storage_gb`, `r2_storage_gb`, `bandwidth_gb`) are priced with `usd_per_unit`, and a `usd_per_million` on them leaves the meter unpriced. 4 new checks; 35/35 `cost-model` and 252/252 suites pass. It waits on the owner's permission to push to that PR's branch |
 | 14 Drivers | Units cover storage (`d1_storage_gb`, `r2_storage_gb`, R2 class A/B), inference (`ai_neurons`), API (`worker_requests`, `bandwidth_gb`), compute (`worker_cpu_ms`, `batch_compute_s`), and report rendering (`browser_seconds`). Unit costs exist for 1,000 wallet scores, a protocol assessment, a monitored wallet-month and a completed Pro report. **Missing:** a **replay** driver (replay is costed only as `storageWorkload` operation counts, not in the 36-month totals) and output grouped by driver (lines are per meter, not per driver) |
 
 ## 15–20. Paid usage (#856–#861)
@@ -125,7 +125,7 @@ Run on `main`: `node test/usage-ledger.mjs` gives 45 passed, 0 failed (#857–#8
 | 15 | #856 | **Absent:** no plan-rights reconciliation code. **Contradiction found:** the `tiers.js` header says only `plus` has the "AI explainer", but its entitlements give `pro` `ai.explain.day: 20` (free 0, plus 200, enterprise 100,000). #856 requires that "existing daily explanation entitlements are not silently rebilled", so the owner must first say which is true. Quota windows are rolling 30-day periods, not calendar months, which matters for a monthly ceiling (#861) |
 | 16 | #857 | Each receipt carries `rate_revision`; `classifyReceipt` refuses a mismatch with the book in use (`revision: synthetic-2026-12-15`, every route `qualified: false`). The journal records `rate_revision` per entry. **Defect:** `PayerLedger.settle()` takes `priced.nano` without a revision and never compares it with the job's `rate_revision`. Reproduction: usage priced as "SOME-OTHER-BOOK" settles and is journaled under `synthetic-2026-12-15`. Also, `priceRun` lines do not record the revision used |
 | 17 | #858 | Check and write are synchronous with no `await` between them, which is correct for one Durable Object per payer. Two 6M reservations against a 10M cap on one instance: the first `ok`, the second `over_payer_cap`. **Not shown:** true concurrency across isolates. No Durable Object class or binding exists in `wrangler.jsonc`, and the contract says "Serialized evidence only". Until the DO is wired and tested in workerd, atomicity holds only by design |
-| 18 | #859 | Settles only with `accepted_digest`; missing counters, over-cap, no accepted output and lost permission release the hold with no charge and keep the vendor cost; refunds are idempotent per `refund_id` and capped at the capture; statement rounding happens only at the end. **Defect:** `settle()` records `callback_id` **before** validating state. Reproduction: an early callback on a `reserved` job is refused, then the real redelivery after dispatch returns `{ok: true, duplicate: true}`, the job stays `dispatched` with its hold open, and `reconcile()` reports OK, so the stuck hold is invisible. Also, `callbacks` and `refunds` are in-memory sets; callback ids are not journaled, so their survival across a restore is unspecified |
+| 18 | #859 | Settles only with `accepted_digest`; missing counters, over-cap, no accepted output and lost permission release the hold with no charge and keep the vendor cost; refunds are idempotent per `refund_id` and capped at the capture; statement rounding happens only at the end. **Defect:** `settle()` records `callback_id` **before** validating state. Reproduction: an early callback on a `reserved` job is refused, then the real redelivery after dispatch returns `{ok: true, duplicate: true}`, the job stays `dispatched` with its hold open, and `reconcile()` reports OK, so the stuck hold is invisible. **Fixed 2026-12-16 on this branch:** `callback_id` is recorded only after the job settles or releases, and an id already used by another job returns `callback_conflict`. 6 new checks in `test/usage-ledger.mjs` (3 fail on the old code); 51/51 pass. Also, `callbacks` and `refunds` are in-memory sets; callback ids are not journaled, so their survival across a restore is unspecified |
 | 19 | #860 | **Absent:** no estimate, maximum, receipt or statement UI or route |
 | 20 | #861 | **Absent:** no recurring-review authorisation, period lock or catch-up guard |
 
@@ -141,8 +141,8 @@ Run on `main`: `node test/usage-ledger.mjs` gives 45 passed, 0 failed (#857–#8
 
 ## Repository follow-ups (maintainer, no owner decision)
 
-1. `cost-model.js`: add a per-unit storage price kind and a storage test; add retention-driven storage stock; add a replay driver.
-2. `usage-ledger.js`: validate state before recording `callback_id`; require and compare `priced.rate_revision` with `job.rate_revision`; journal callback ids.
+1. `cost-model.js`: per-unit storage pricing (fix prepared, see item 13); add retention-driven storage stock; add a replay driver.
+2. `usage-ledger.js`: ~~validate state before recording `callback_id`~~ (fixed); require and compare `priced.rate_revision` with `job.rate_revision`; journal callback ids.
 3. `usage-pricebook.js`: include `revision` on every `priceRun` line.
 4. `scripts/loadtest`: retries block, per-job cost, dataset size, environment-differences section.
 5. `objectives.json` (PR #909): add latency entries per public surface; add a rollback consequence.

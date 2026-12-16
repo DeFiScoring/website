@@ -35,7 +35,7 @@ export class PayerLedger {
     this.frozen = null;          // reason, when frozen
     this.authority_available = true;
     this.refunds = new Set();
-    this.callbacks = new Set();
+    this.callbacks = new Map(); // callback_id -> job key, recorded only once the job reaches a terminal outcome
   }
 
   // ── spend accounting (from this object's own state only) ─────────────────
@@ -112,8 +112,14 @@ export class PayerLedger {
   settle(key, priced, now) {
     const j = this.jobs.get(key);
     if (!j) return { ok: false, code: 'no_reservation' };
-    if (priced.callback_id && this.callbacks.has(priced.callback_id)) return { ok: true, duplicate: true, job: j };
-    if (priced.callback_id) this.callbacks.add(priced.callback_id);
+    // A callback id counts as consumed only after it settled or released this
+    // job. A refused callback (e.g. one that arrives before dispatch) leaves the
+    // id free, so the provider's redelivery is processed rather than swallowed
+    // as a duplicate. An id already used by another job is refused.
+    const cb = priced.callback_id;
+    if (cb && this.callbacks.has(cb)) {
+      return this.callbacks.get(cb) === key ? { ok: true, duplicate: true, job: j } : { ok: false, code: 'callback_conflict' };
+    }
     if (!['dispatched', 'uncertain'].includes(j.state)) return { ok: false, code: `cannot_settle_${j.state}` };
     const charge = priced.nano === null || priced.nano === undefined ? null : BigInt(priced.nano) * this.tariff_multiplier;
     let reason = null;
@@ -123,11 +129,13 @@ export class PayerLedger {
     else if (priced.permission_ok === false) reason = 'permission lost';
     if (reason) {
       j.state = 'released'; j.no_charge_reason = reason;
+      if (cb) this.callbacks.set(cb, key);
       this.post('usage', j, 0n, now, { vendor_nano: priced.nano ?? null, reason });
       this.post('release', j, -j.max_nano, now);
       return { ok: true, charged_nano: 0n, released_nano: j.max_nano, reason };
     }
     j.state = 'settled'; j.captured_nano = charge; j.accepted_digest = priced.accepted_digest;
+    if (cb) this.callbacks.set(cb, key);
     this.post('usage', j, 0n, now, { vendor_nano: priced.nano });
     this.post('capture', j, charge, now);
     this.post('release', j, -(j.max_nano - charge), now);
