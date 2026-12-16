@@ -291,10 +291,10 @@ index 44b71b72..7c63218b 100644
      runs-on: ubuntu-26.04
      timeout-minutes: 5
 diff --git a/SECRETS.md b/SECRETS.md
-index 7d130e71..4df9f155 100644
+index b2e797f4..0a02a565 100644
 --- a/SECRETS.md
 +++ b/SECRETS.md
-@@ -129,7 +129,7 @@ To rotate: create the new token with the same scope, replace it in **both** envi
+@@ -143,7 +143,7 @@ To rotate: create the new token with the same scope, replace it in **both** envi
  
  Owner setup (Settings → Environments), done **after** the workflow's guard has merged:
  
@@ -322,7 +322,7 @@ index 577a3399..c47604c4 100644
        "role": "candidate",
        "role_decision": "becomes the static publisher for the apex at the cutover in docs/pages-migration.md; no custom domain until then",
 diff --git a/docs/release-guards.md b/docs/release-guards.md
-index 279af804..a46b3089 100644
+index 9e751d2c..d48f1ccd 100644
 --- a/docs/release-guards.md
 +++ b/docs/release-guards.md
 @@ -25,15 +25,40 @@ re-checks consent with `scripts/preview-consent.mjs`.
@@ -405,10 +405,10 @@ index 279af804..a46b3089 100644
  
    One non-publisher secret: `ATTEST_HEARTBEAT_URL` (#573), read only by the
 diff --git a/test/pages-pipeline.mjs b/test/pages-pipeline.mjs
-index bb880f6c..a63a46b0 100644
+index 436982d5..84b39ef5 100644
 --- a/test/pages-pipeline.mjs
 +++ b/test/pages-pipeline.mjs
-@@ -565,6 +565,51 @@ check("smoke matrix CLI refuses a host outside the matrix (exit 2)", refusedCli.
+@@ -569,6 +569,51 @@ check("smoke matrix CLI refuses a host outside the matrix (exit 2)", refusedCli.
    check("promote: an unknown subcommand is a usage error (exit 2)", usage.status === 2, usage);
  }
  
