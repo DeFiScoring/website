@@ -22,6 +22,7 @@ export const CHECKS = Object.freeze([
   "credential_rerevoked", "account_redeleted", "billing_not_reapplied",
 ]);
 
+export const CONFIG_TABLES = Object.freeze(["alert_rules", "watchlists"]);
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 export function tableHash(db, table) {
   const rows = db.prepare(`SELECT * FROM ${table} ORDER BY 1`).all();
@@ -63,6 +64,10 @@ export function rehearse({ fixture, manifest, target = "local", clock = () => pe
   const checks = [];
   const add = (name, ok, detail) => checks.push({ name, ok, ...(detail ? { detail } : {}) });
 
+  // Immutable tables against the trusted manifest, checked on the restored dump
+  // before the ledger runs: rows re-appended from the outbox extend a table, they
+  // do not change what was restored.
+  const bad = fixture.immutable_tables.filter((t) => tableHash(db, t) !== manifest[t]);
   // Corrective ledger: what happened after the restore point, re-applied.
   const ledger = fixture.ledger_after_restore_point ?? [];
   for (const e of ledger) {
@@ -73,10 +78,18 @@ export function rehearse({ fixture, manifest, target = "local", clock = () => pe
     } else if (e.kind === "session_revoked") db.prepare("UPDATE sessions SET revoked_at = ? WHERE id = ?").run(e.at, e.id);
     else if (e.kind === "api_key_revoked") db.prepare("UPDATE api_keys SET revoked_at = ? WHERE id = ?").run(e.at, e.id);
     else if (e.kind === "billing_processed") db.prepare("UPDATE billing_events SET processed_at = ? WHERE event_id = ? AND processed_at IS NULL").run(e.at, e.id);
+    // Configuration (alert rules, watchlists): deletions and edits after the restore point.
+    else if (e.kind === "config_deleted" && CONFIG_TABLES.includes(e.table)) db.prepare(`DELETE FROM ${e.table} WHERE id = ?`).run(e.id);
+    else if (e.kind === "config_updated" && CONFIG_TABLES.includes(e.table) && /^[a-z_]+$/.test(e.column)) db.prepare(`UPDATE ${e.table} SET ${e.column} = ? WHERE id = ?`).run(e.value, e.id);
+    // Registry lifecycle events are append-only: re-append the event, then project the status.
+    else if (e.kind === "registry_event") {
+      db.prepare("INSERT OR IGNORE INTO registry_events (event_id, asset_id, event, at) VALUES (?, ?, ?, ?)").run(e.id, e.asset, e.event, e.at);
+      db.prepare("UPDATE registry SET status = ? WHERE id = ?").run(e.event, e.asset);
+    }
+    // Audit rows written after the restore point come back from the outbox, never invented.
+    else if (e.kind === "audit_outbox") db.prepare("INSERT OR IGNORE INTO audit_log (seq, at, action) VALUES (?, ?, ?)").run(e.seq, e.at, e.action);
   }
 
-  // Immutable tables against the trusted manifest.
-  const bad = fixture.immutable_tables.filter((t) => tableHash(db, t) !== manifest[t]);
   add("immutable_hash_mismatch", bad.length === 0, bad.length ? { tables: bad } : null);
   // Append-only triggers still enforced.
   let enforced = true;
@@ -105,6 +118,40 @@ export function rehearse({ fixture, manifest, target = "local", clock = () => pe
   const reapplied = replay.filter((id) => ledger.some((e) => e.kind === "billing_processed" && e.id === id));
   add("billing_not_reapplied", reapplied.length === 0, reapplied.length ? { reapplied } : null);
 
+  // Coordinated classes (#531): only when the fixture carries them, so older fixtures keep their seven checks.
+  const has = (t) => !!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
+  if (CONFIG_TABLES.some(has)) {
+    const bad = [];
+    for (const e of ledger) {
+      if (e.kind === "config_deleted" && db.prepare(`SELECT 1 FROM ${e.table} WHERE id = ?`).get(e.id)) bad.push(`${e.table}:${e.id} still present`);
+      if (e.kind === "config_updated") { const r = db.prepare(`SELECT ${e.column} AS v FROM ${e.table} WHERE id = ?`).get(e.id); if (!r || r.v !== e.value) bad.push(`${e.table}:${e.id} not updated`); }
+    }
+    add("config_reapplied", bad.length === 0, bad.length ? { problems: bad } : null);
+  }
+  if (has("registry") && has("registry_events")) {
+    const evs = ledger.filter((e) => e.kind === "registry_event");
+    const bad = [];
+    for (const e of evs) if (!db.prepare("SELECT 1 FROM registry_events WHERE event_id = ?").get(e.id)) bad.push(`event ${e.id} missing`);
+    const last = new Map();
+    for (const r of db.prepare("SELECT asset_id, event FROM registry_events ORDER BY at, event_id").all()) last.set(r.asset_id, r.event);
+    for (const [asset, ev] of last) { const row = db.prepare("SELECT status FROM registry WHERE id = ?").get(asset); if (!row || row.status !== ev) bad.push(`registry ${asset} status ${row?.status} ≠ last event ${ev}`); }
+    add("registry_reconciled", bad.length === 0, bad.length ? { problems: bad } : null);
+  }
+  if (fixture.restore_points) {
+    // Every table of a coordinated group must come from the same restore point.
+    const rc = JSON.parse(fs.readFileSync(path.join(root, "docs/architecture/recovery-classes.json"), "utf8"));
+    const mixed = [];
+    for (const [gid, g] of Object.entries(rc.groups)) {
+      const tables = rc.classes.filter((c) => g.classes.includes(c.id)).flatMap((c) => c.tables).filter((t) => t in fixture.restore_points);
+      const points = [...new Set(tables.map((t) => fixture.restore_points[t]))];
+      if (points.length > 1) mixed.push({ group: gid, points: Object.fromEntries(tables.map((t) => [t, fixture.restore_points[t]])) });
+    }
+    add("coordinated_restore_point", mixed.length === 0, mixed.length ? { mixed } : null);
+  }
+  if (ledger.some((e) => e.kind === "audit_outbox")) {
+    const missingSeq = ledger.filter((e) => e.kind === "audit_outbox").filter((e) => !db.prepare("SELECT 1 FROM audit_log WHERE seq = ? AND action = ?").get(e.seq, e.action)).map((e) => e.seq);
+    add("audit_outbox_reappended", missingSeq.length === 0, missingSeq.length ? { missing: missingSeq } : null);
+  }
   const failed = checks.filter((c) => !c.ok).map((c) => c.name);
   return { status: failed.length ? "failed" : "passed", failed, target, restore_point: fixture.restore_point, checks, duration_ms: Math.round((clock() - t0) * 1000) / 1000 };
 }

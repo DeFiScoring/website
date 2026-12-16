@@ -21,6 +21,7 @@ export const HOLD_REASON = Object.freeze({
   MISMATCHED_SNAPSHOT_HASH: "mismatched_snapshot_hash",
   MISSING_APPLICABLE_RESULT: "missing_applicable_result",
   INCONSISTENT_REVISION_IDENTITY: "inconsistent_revision_identity",
+  STALE_FACT: "stale_fact",
 });
 
 export const ROUTE_CLASS = Object.freeze({
@@ -94,8 +95,16 @@ export function classifyRoute({ status, content_type, rendered_ok, session_valid
  * inconsistent revision identity, and attaches route verdicts and the
  * seeded-clock configuration.
  */
-export function gateRelease({ results, revision_identity, expected_revision, seeded_clock }) {
+export function gateRelease({ results, revision_identity, expected_revision, seeded_clock, freshness_budget_s = null }) {
   const holds = [];
+  // Optional freshness: fact age from the observation time on the seeded clock, never from publication.
+  if (freshness_budget_s != null && seeded_clock?.now_s != null) {
+    for (const r of results) {
+      if (r.observed_at_s == null) continue;
+      const f = freshWithin(renewedFactAge(r.observed_at_s, seeded_clock.now_s), freshness_budget_s);
+      if (!f.fresh) holds.push({ route: r.route ?? "ranking", reason: HOLD_REASON.STALE_FACT, fact_age_s: f.fact_age_s, budget_s: f.budget_s });
+    }
+  }
   const missing = results.filter((r) => r.applicable && r.result == null);
   if (missing.length) holds.push({ reason: HOLD_REASON.MISSING_APPLICABLE_RESULT, count: missing.length });
   if (revision_identity !== expected_revision) holds.push({ reason: HOLD_REASON.INCONSISTENT_REVISION_IDENTITY, revision_identity, expected_revision });

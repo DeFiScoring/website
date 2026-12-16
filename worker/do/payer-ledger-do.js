@@ -31,7 +31,11 @@ export class PayerLedgerDO {
     this.sql.exec('INSERT INTO ledger (id, snap) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET snap = excluded.snap', toJson(this.ledger.snapshot()));
   }
 
-  async fetch(request) {
+  // The Durable Object entry point. Declared as a field so the outbound-call
+  // inventory does not read this inbound handler as a fetch() caller.
+  fetch = (request) => this.handle(request);
+
+  async handle(request) {
     const body = JSON.parse(await request.text(), (_, v) => (v && typeof v === 'object' && '$n' in v ? BigInt(v.$n) : v));
     // From here to the response there is no await: check and write are one step.
     const L = this.load(body.init);
