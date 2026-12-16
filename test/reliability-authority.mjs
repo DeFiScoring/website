@@ -91,6 +91,8 @@ const PKG = {
   check("E2/7: a redelivered cache warmer for A after B's promotion is discarded; B comes from origin", warmer.verdict === VERDICT.SERVE_CURRENT && warmer.package_id === "B" && warmer.source === "origin" && warmer.discarded === "cache_not_selected_package", warmer);
   const neg = decideCachedRead(authority, { package_id: null, etag: null, negative: true }, { now: "2026-12-11T00:00:00Z" });
   check("E2/7: a stale negative cache entry cannot hide promoted B", neg.verdict === VERDICT.SERVE_CURRENT && neg.package_id === "B" && neg.discarded === "stale_negative_cache", neg);
+  const negB = decideCachedRead(authority, { package_id: "B", etag: "e-b1", negative: true }, { now: "2026-12-11T00:00:00Z" });
+  check("E2/7: a negative entry keyed to B itself is never served as B's answer", negB.source === "origin" && negB.discarded === "stale_negative_cache", negB);
   const hit = decideCachedRead(authority, { package_id: "B", etag: "e-b1" }, { now: "2026-12-11T00:00:00Z" });
   check("E2/7: B's own cached bytes are served from cache", hit.source === "cache" && !hit.discarded, hit);
   const none = decideCachedRead({ selected: null }, { package_id: "A", etag: "e-a1" }, {});
