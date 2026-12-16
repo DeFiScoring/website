@@ -217,3 +217,71 @@ export async function publishWithEvidence(store, envelope, input, { now }) {
     evidence: r,
   };
 }
+
+/* ---------- replay-dataset manifests (#196 task 11) ----------
+ * A frozen replay dataset is a list of exact evidence/ objects. The manifest
+ * is itself a content-addressed, create-only object under replay/:
+ *   { format, id, description, objects: [{ref, size, evidence_type,
+ *     source_id, observed_at}] sorted by ref, objects_hash }
+ * objects_hash is the sha256 of the canonical JSON of `objects`. No time is
+ * part of the bytes, so freezing the same set again (in any order, at any
+ * time) gives the same ref and is a duplicate no-op. Freezing refuses unless
+ * every member reads back verified (not tampered, missing or expired).
+ */
+export const REPLAY_MANIFEST_FORMAT = "replay-manifest/1";
+
+function memberEntry(row) {
+  return { ref: row.ref, size: row.size, evidence_type: row.evidence_type ?? null, source_id: row.source_id ?? null, observed_at: row.observed_at ?? null };
+}
+
+async function objectsHash(objects) {
+  return "sha256:" + (await sha256Hex(new TextEncoder().encode(JSON.stringify(objects))));
+}
+
+/**
+ * Freeze a replay dataset. input: { id, description?, evidence_refs }.
+ * Returns { state: stored|duplicate, ref, key, objects_hash, count } or
+ * { state: rejected, reason, problems?: [{ref, state}] }.
+ */
+export async function freezeReplayManifest(store, { id, description = "", evidence_refs } = {}, { now }) {
+  if (typeof id !== "string" || !id) return { state: OBJECT_STATE.REJECTED, reason: "id_required" };
+  if (!Array.isArray(evidence_refs) || !evidence_refs.length) return { state: OBJECT_STATE.REJECTED, reason: "no_members" };
+  const refs = [...new Set(evidence_refs)].sort();
+  const problems = [];
+  const objects = [];
+  for (const ref of refs) {
+    if (typeof ref !== "string" || !/^sha256:[0-9a-f]{64}$/.test(ref)) { problems.push({ ref, state: "bad_ref" }); continue; }
+    const r = await readObject(store, ref);
+    if (r.state !== READ_STATE.OK) { problems.push({ ref, state: r.state }); continue; }
+    if (r.row.cls !== "evidence") { problems.push({ ref, state: "not_evidence" }); continue; }
+    objects.push(memberEntry(r.row));
+  }
+  if (problems.length) return { state: OBJECT_STATE.REJECTED, reason: "members_unverified", problems };
+  const body = { format: REPLAY_MANIFEST_FORMAT, id, description, objects, objects_hash: await objectsHash(objects) };
+  const put = await putObject(store, { cls: "replay", body: JSON.stringify(body) }, { now });
+  if (put.state !== OBJECT_STATE.STORED && put.state !== OBJECT_STATE.DUPLICATE) return put;
+  return { ...put, objects_hash: body.objects_hash, count: objects.length };
+}
+
+/**
+ * Re-verify a frozen manifest and every member. Returns
+ * { ok, state, ref, id?, objects_hash?, count?, problems: [{ref, state}] }.
+ * A member is reported "changed" when its manifest row no longer matches
+ * the frozen entry, and by its read state when tampered, missing or expired.
+ */
+export async function verifyReplayManifest(store, ref) {
+  const m = await readObject(store, ref);
+  if (m.state !== READ_STATE.OK) return { ok: false, state: "manifest_" + m.state, ref, problems: [] };
+  if (m.row.cls !== "replay") return { ok: false, state: "not_a_replay_manifest", ref, problems: [] };
+  let body;
+  try { body = JSON.parse(new TextDecoder().decode(m.bytes)); } catch { return { ok: false, state: "manifest_unparseable", ref, problems: [] }; }
+  if (body?.format !== REPLAY_MANIFEST_FORMAT || !Array.isArray(body.objects)) return { ok: false, state: "manifest_bad_format", ref, problems: [] };
+  if ((await objectsHash(body.objects)) !== body.objects_hash) return { ok: false, state: "objects_hash_mismatch", ref, problems: [] };
+  const problems = [];
+  for (const o of body.objects) {
+    const r = await readObject(store, o.ref);
+    if (r.state !== READ_STATE.OK) { problems.push({ ref: o.ref, state: r.state }); continue; }
+    if (JSON.stringify(memberEntry(r.row)) !== JSON.stringify(o)) problems.push({ ref: o.ref, state: "changed" });
+  }
+  return { ok: problems.length === 0, state: problems.length ? "members_unverified" : "ok", ref, id: body.id, objects_hash: body.objects_hash, count: body.objects.length, problems };
+}
