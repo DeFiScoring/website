@@ -282,20 +282,6 @@
       "expires": "2027-02-15"
     },
     {
-      "id": "legal-compliance-grade",
-      "class": "compliance",
-      "phrase": "compliance (grade|score)",
-      "surfaces": [
-        "assets/js/legal-compliance.js",
-        "dashboard/legal-compliance/index.html"
-      ],
-      "status": "exception",
-      "reason": "The legal-compliance dashboard renders a 'compliance grade' / 'Compliance score'. #544 rule: control facets are evidence, never a compliance score. Highest-priority remediation in this register.",
-      "owner_issue": "#544",
-      "review_by": "2027-01-31",
-      "expires": "2027-01-31"
-    },
-    {
       "id": "third-party-soc2-source",
       "class": "certification",
       "phrase": "SOC ?2",

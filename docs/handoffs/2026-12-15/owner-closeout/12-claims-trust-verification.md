@@ -16,7 +16,7 @@ Verdicts: **Met**: the evidence in the repository satisfies the item. **Partial*
 | 4 | No probability language where no probability is estimated | **Met** | §4 |
 | 5 | Credit-rating language follows the owner's recorded decision | **Met for now**: the decision is unrecorded, and the exceptions expire 2027-01-31 | §5 |
 | 6 | AI claims separate deterministic output from generated commentary | **Partial**: disclaimer fixed 2026-12-16; dashboard badge remains | §6 |
-| 7 | Compliance wording implies no compliance score | **Not met** | §7 |
+| 7 | Compliance wording implies no compliance score | **Partial**: grade and score labels fixed 2026-12-16; issuer "SEC-compliant" / "MiCA compliant" text remains | §7 |
 | 8 | Coverage claims state their cohort and denominator | **Partial** | §8 |
 | 9 | Marketing copy does not imply missing inputs are zero risk | **Met** | §9 |
 | 10 | #541 data-flow description matches routes and storage | **Not met** (no page; the privacy text is out of date) | §10 |
@@ -139,7 +139,9 @@ Live under exceptions owned by #544:
 - **Chart label.** `assets/js/legal-compliance.js:331` labels a chart series "Compliance score".
 - **Issuer text.** `assets/js/legal-compliance.js:40` and `assets/js/issuer-due-diligence.js:40` show "SEC-compliant" and "MiCA compliant" issuer text.
 
-These contradict the rule in `docs/decisions/regulatory-perimeter.md` that no compliance score, grade or determination is published. The exceptions expire 2027-01-31 (grade) and 2027-02-15 (issuer text). #128 owns the module wording. The records gate in `legal-compliance.js:18` (no default issuer, dated records only) limits what renders, but the labels remain.
+**Update 2026-12-16:** the module subtitle, chart label and header comment are reworded on this branch: "a research score from public filings and registers (not a compliance determination)", "research review trend" and "Research score (public filings)". The `legal-compliance-grade` exception is removed. The issuer text (`rwa-issuer-compliance-text`, #128) is unchanged, and its proposed rewording is in `docs/claims-register.json` CR-015 and CR-016.
+
+Before the update, these contradicted the rule in `docs/decisions/regulatory-perimeter.md` that no compliance score, grade or determination is published. The exceptions expire 2027-01-31 (grade) and 2027-02-15 (issuer text). #128 owns the module wording. The records gate in `legal-compliance.js:18` (no default issuer, dated records only) limits what renders, but the labels remain.
 
 ## 8. Coverage claims: Partial
 
