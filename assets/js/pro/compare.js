@@ -4,7 +4,7 @@
 // attributed to market (price), holdings (quantity / membership), evidence
 // coverage and model revisions. A trend percentage is shown only when both
 // periods measure the same thing: same denominator set, same model, same
-// currency, full coverage on both sides. Otherwise it is suppressed with the
+// currency, every row assessed on both sides. Otherwise it is suppressed with the
 // reasons, never silently computed.
 //
 //   comparePeriods(a, b) → { pinned, attribution[], totals, trend, unresolved[], exclusions }
