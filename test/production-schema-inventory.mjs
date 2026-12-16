@@ -56,6 +56,35 @@ check("stripe_events in production matches 0014_stripe_events.sql column for col
 check("with 0014 recorded the same physical schema would be pending, not drift (so the gap is the ledger, not the schema)",
   (await readiness(root, { ...dump, migrations: [...dump.migrations.slice(0, 13), "0014_stripe_events.sql", dump.migrations[13]] })).state === "pending", null);
 
+// Owner decision 2026-12-16: record 0014 by hand. d1_migrations gives it the next id, so it is recorded AFTER 0015.
+const afterInsert = { ...dump, migrations: [...dump.migrations, "0014_stripe_events.sql"] };
+const ri = await readiness(root, afterInsert);
+check("after the owner's ledger insert (0014 recorded after 0015) the same schema reads pending with no drift, 0016 first",
+  ri.state === "pending" && ri.drift.length === 0 && ri.pending[0] === "0016_job_state.sql" && !ri.pending.includes("0014_stripe_events.sql"), ri);
+check("the runbook's INSERT is guarded (WHERE NOT EXISTS) so re-running it records 0014 once",
+  /INSERT INTO d1_migrations \(name\) SELECT '0014_stripe_events\.sql' WHERE NOT EXISTS/.test(fs.readFileSync(path.join(root, "docs/production-schema-inventory-2026-12-16.md"), "utf8")), null);
+
+// Indexes and triggers (a separate read-only query, kept in its own fixture
+// so the column fixture above stays the readiness dump). D1 refuses
+// pragma_index_list() on its internal _cf_KV table, so the query skips _cf_*.
+const OBJECTS_SQL = "SELECT 'index' AS kind, m.name AS tbl, il.name AS name, il.\"unique\" AS uniq, il.origin AS origin, il.partial AS partial, (SELECT group_concat(ii.name, ',') FROM pragma_index_info(il.name) ii) AS cols FROM sqlite_master m JOIN pragma_index_list(m.name) il WHERE m.type = 'table' AND substr(m.name, 1, 4) <> '_cf_' UNION ALL SELECT 'trigger', tbl_name, name, NULL, NULL, NULL, NULL FROM sqlite_master WHERE type = 'trigger' AND substr(tbl_name, 1, 4) <> '_cf_' ORDER BY 1, 2, 3";
+const prodObjects = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/migrations/production-objects-2026-12-16.json"), "utf8")).objects
+  .filter((o) => o.tbl !== "d1_migrations");
+{
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(":memory:");
+  for (const f of [...dump.migrations.slice(0, 13), "0014_stripe_events.sql", dump.migrations[13]]) db.exec(fs.readFileSync(path.join(root, "migrations", f), "utf8"));
+  const local = db.prepare(OBJECTS_SQL).all().map((r) => ({ ...r }));
+  db.close();
+  const key = (o) => JSON.stringify([o.kind, o.tbl, o.name, o.uniq, o.origin, o.partial, o.cols]);
+  const a = prodObjects.map(key).sort(), b = local.map(key).sort();
+  const onlyProd = a.filter((k) => !b.includes(k)), onlyLocal = b.filter((k) => !a.includes(k));
+  check("objects fixture: schema only (kind, table, name, unique, origin, partial, key columns)",
+    prodObjects.every((o) => Object.keys(o).sort().join() === "cols,kind,name,origin,partial,tbl,uniq"), null);
+  check("indexes and triggers in production equal the recorded migrations plus 0014 (59 indexes incl. automatic ones, 1 trigger)",
+    onlyProd.length === 0 && onlyLocal.length === 0 && prodObjects.filter((o) => o.kind === "trigger").length === 1, { onlyProd, onlyLocal });
+}
+
 // The deploy gate's suggestion from this record attests only what is recorded.
 const sug = suggestFromDump(raw, files);
 check("release gate: the attestation suggested for this record is 0001-0013,0015 (0014 not attested)",
