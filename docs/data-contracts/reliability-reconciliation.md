@@ -89,6 +89,34 @@ candidates are preserved for review. A reused identity with changed bytes is
 a conflict, never a silent overwrite. A retry after a lost acknowledgement
 applies exactly once.
 
+Version 1.1.0 (2026-12-16) adds the scope items that 1.0.0 left out:
+
+- **Outbox envelope** (`makeEnvelope`, schema `outbox-envelope/1`). It carries:
+  - the stable logical event id, job and writer version;
+  - sequence, predecessor or source revision;
+  - the transport attempt, expiry and recovery generation;
+  - the reader range and a payload digest (FNV-1a 64 over canonical JSON).
+
+  `envelopeProblem` refuses a bad shape (`malformed_record`) or a payload that no longer matches its digest (`payload_digest_mismatch`).
+- **Attempt ids are per event.** 1.0.0 kept one set of attempt ids for all messages, so a different event reusing an attempt id was taken as a duplicate and dropped. `attemptKey` is now `<id>#<attempt>`.
+- **Consumer** (`makeConsumer`). It applies or holds each envelope in this order:
+  1. validation;
+  2. writer/reader compatibility;
+  3. expiry (`expired`);
+  4. older recovery generation (`old_recovery_generation`);
+  5. the redrive window, measured from first sight against `dedup_retention_ms` (`beyond_redrive_window`, with a redacted operator procedure: ids, digest and steps, no payload);
+  6. exactly-once and the conflict rules.
+
+  Quarantined envelopes go to a dead-letter list; `redrive(fix)` sends them back through the same path once. Only applied envelopes are published.
+- **`convergeStream`** runs a stream through the consumer and converges from what was applied or held. The suite runs all six permutations of 1.00 / 1.25 / duplicate original, the duplicate on a fresh attempt id.
+- **Deploy and rollback rules.**
+  - `compatibilityTable(writers, readers)` lists every writer/reader cell.
+  - `writerDeployAllowed` refuses a writer that any running reader cannot read.
+  - `rollbackAllowed` refuses a rollback while work the old reader cannot read is outstanding.
+  - `redriveWindowFits` checks retry + redrive + skew < dedup retention.
+
+Not covered: wiring into `ingest-contract.js` and a real queue, and the Design frames.
+
 ## E5 · Durable claim in the alert scanner (#757)
 
 Suite `test/reliability-alert-claim.mjs`, driving the real
