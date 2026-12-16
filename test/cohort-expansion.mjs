@@ -12,7 +12,7 @@ import { buildSnapshot, persistSnapshot as persistChecked } from "../worker/lib/
 // explicitly. test/rank-snapshot.mjs section "publication reconciles" covers it.
 const persistSnapshot = (db, b, o = {}) => persistChecked(db, b, { reconcile: false, ...o });
 import { computeCoverage, persistCoverage, coverageSeries } from "../worker/lib/coverage.js";
-import { evaluateGates, withheldRate, cohortMarkers, coverageMovement, UNSET_GATES, GATES } from "../worker/lib/cohort-expansion.js";
+import { evaluateGates, withheldRate, cohortMarkers, coverageMovement, UNSET_GATES, GATES, RECORDED_STEPS, RECORDED_MIN_PERIODS, PERIOD, nextStep, evaluateStep } from "../worker/lib/cohort-expansion.js";
 import { handleV1Rankings } from "../worker/handlers/v1/rankings.js";
 import { mintId } from "../worker/lib/ids.js";
 
@@ -85,6 +85,29 @@ const before = await get(`/api/v1/rankings/fungible?snapshot=${encodeURIComponen
   check("an unmeasured metric refuses, never passes", missing.status === "refused" && missing.failing[0].gate === "subrequests" && missing.failing[0].reason === "not-measured");
   let threw = false; try { evaluateGates({ from: 100, to: 25, measured: [], gates }); } catch { threw = true; }
   check("a step must grow the cohort", threw);
+}
+
+/* ---- recorded steps and period (owner, 15 Dec 2026) ---- */
+{
+  check("recorded steps are 25 -> 50 -> 100, period 7 daily snapshots", JSON.stringify(RECORDED_STEPS) === "[25,50,100]" && RECORDED_MIN_PERIODS === 7 && PERIOD === "daily-snapshot");
+  check("nextStep: 25 -> 50, 50 -> 100, 100 -> none, 30 -> none", nextStep(25) === 50 && nextStep(50) === 100 && nextStep(100) === null && nextStep(30) === null);
+  const gates = { freshness_p95_s: 7200, withheld_rate: "0.100000", unexplained_rank_changes: 0, d1_rows_read: 5000, d1_rows_written: 500, subrequests: 50 };
+  const day = (n, o = {}) => ({ period_end: new Date(Date.UTC(2027, 0, n, 1)).toISOString(), freshness_p95_s: 3600, withheld_rate: "0.050000", unexplained_rank_changes: 0, d1_rows_read: 1000, d1_rows_written: 200, subrequests: 10, ...o });
+  const week = [1, 2, 3, 4, 5, 6, 7].map((n) => day(n));
+  const ok = evaluateStep({ from: 25, measured: week, gates });
+  check("evaluateStep: 7 consecutive daily snapshots meeting every gate allow 25 -> 50", ok.status === "gates-met" && ok.to === 50 && ok.min_periods === 7, ok);
+  check("evaluateStep: from 50 the next step is 100", evaluateStep({ from: 50, measured: week, gates }).to === 100);
+  const six = evaluateStep({ from: 25, measured: week.slice(1), gates });
+  check("evaluateStep: 6 days are not enough", six.status === "refused" && six.failing.some((f) => f.reason === "not-enough-measured-periods" && f.need === 7));
+  const gap = evaluateStep({ from: 25, measured: [1, 2, 3, 5, 6, 7, 8].map((n) => day(n)), gates });
+  check("evaluateStep: a missing day refuses as periods-not-consecutive", gap.status === "refused" && gap.failing.some((f) => f.reason === "periods-not-consecutive"), gap.failing);
+  const old = evaluateStep({ from: 25, measured: [day(1, { withheld_rate: "0.500000" }), ...[2, 3, 4, 5, 6, 7, 8].map((n) => day(n))], gates });
+  check("evaluateStep: only the latest 7 days are consulted (an older failing day does not block)", old.status === "gates-met", old.failing);
+  const bad = evaluateStep({ from: 25, measured: [...week.slice(0, 6), day(7, { withheld_rate: "0.200000" })], gates });
+  check("evaluateStep: one failing day in the window refuses with the gate named", bad.status === "refused" && bad.failing.some((f) => f.gate === "withheld_rate" && f.reason === "above-threshold"));
+  check("evaluateStep: unset thresholds still refuse with gate-not-set", evaluateStep({ from: 25, measured: week }).failing.some((f) => f.reason === "gate-not-set"));
+  check("evaluateStep: 100 has no further recorded step", evaluateStep({ from: 100, measured: week, gates }).failing[0].reason === "no-further-step");
+  check("evaluateStep: an unrecorded size (25 -> 100 jump, or 30) is refused", evaluateStep({ from: 30, measured: week, gates }).failing[0].reason === "step-not-recorded");
 }
 
 /* ---- step 2: 100 ---- */
