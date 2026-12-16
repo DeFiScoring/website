@@ -70,6 +70,30 @@ EX-104 (12,500 collateral at LT 0.8, 8,000 debt):
 
 These sections are `wallet`, `protocol`, `collateral`, `stablecoin`, `lending`, `vault`, `rwa` and `nft`. Each defines `required` fields, checked for assessed rows, and `optional` dimensions, which may be absent with a reason in `optional_absent`. Eligible units (`quantity` with `unit_scale`), grouped exposure (`subtotals`) and net ownership (look-through, `assets/js/pro/exposure.js`) are kept separate.
 
+### Accounts, sources, flows and commentary (#844–#852, #871)
+
+These fields are optional. They are added to the digest only when present, so revisions made without them keep their digest.
+
+- **Accounts.** A position may carry `account_id`, an opaque ref matching `OPAQUE`, and `account_label`, an alias.
+  - `lendingMetrics` groups by `account_id|market`, so two accounts are never netted into one health factor.
+  - A scenario with `accounts: [...]` shocks only those accounts.
+  - `content.account_subtotals` lists, per account: `holdings_value_assessed`, `debt_value_assessed`, `coverage` and `position_ids`.
+- **Sources.** `content.sources` holds `membership_version`, `snapshot_hash`, `view_hash`, `job_id`, `cutoff`, `policy_revision`, `view_status` and `missing_partitions`. It describes one sealed `portfolio-view/1`.
+  - Any field missing gives `source_basis_incomplete`.
+  - `comparePeriods` attributes a change of `membership_version` or `snapshot_hash` to `membership_revision` and suppresses the trend (`membership_changed`).
+- **Flows.** `content.flows.economic` records what the member gave and received, per transaction: `{id, kind, gave, received, hops}`.
+  - `venue_detail.pool_leg_inputs_total` is labelled "venue activity, not member volume" and is never a total of the member's trades.
+  - `counts`, `unresolved`, `quarantine`, `manifest_hash` and `branch` come from `worker/lib/flow-reconcile.js`.
+- **Commentary.** Commentary is not part of the revision. The preview includes it only when all of these hold:
+  - the owner left it on;
+  - it is `authorized`;
+  - it is bound to this `revision_digest`;
+  - it has text, `evidence_ids` and a `method`.
+
+  Otherwise the reason is given in `commentary_omitted`: `turned_off`, `different_revision`, `not_authorized` or `incomplete`. Spend and grant fields are dropped. Removing the commentary leaves `computedFacts` unchanged.
+
+The bridge `worker/lib/pro/portfolio-report.js` (`reportInputFromPortfolio`, `portfolio-report/1`) builds these inputs from a sealed view and refuses mixed bases. Its refusals are listed in `docs/handoffs/2026-12-16/pro-acceptance.md`.
+
 ### Field-to-evidence map
 
 | Output field | Evidence |

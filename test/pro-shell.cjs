@@ -140,6 +140,87 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
         await r.page.locator("#pr-handoff-missing").isVisible() && (await r.page.locator("#pr-comp-h").count()) === 0);
       await r.ctx.close();
     }
+    // ---- Risk inbox (#810–#812) ----
+    {
+      const r = await open("/dashboard/inbox/", 390, 844);
+      const P = r.page;
+      ok("inbox: sample label and partial summary", /Sample data/.test(await P.locator("#pi-root, #defi-main").first().innerText()) && /2 of 4 assessed — not a complete book/.test(await P.locator("#pi-summary").innerText()));
+      ok("inbox: no-debt row shows No debt, never infinity", /No debt/.test(await P.locator("#pi-rows").innerText()) && !/Infinity|∞/.test(await P.locator("#pi-rows").innerText()));
+      await P.locator("[data-open]").first().click();
+      ok("inbox: −15% on Main wallet loan gives HF 1.0625, buffer 500", /HF 1\.0625/.test(await P.locator("#pi-result").innerText()) && /buffer 500\.00/.test(await P.locator("#pi-result").innerText()));
+      await P.locator('#pi-detail [data-shock="-0.20"]').click();
+      ok("inbox: −20% reaches the threshold (HF 1.0000) and keeps focus on the button", /HF 1\.0000/.test(await P.locator("#pi-result").innerText()) && (await P.evaluate(() => document.activeElement?.dataset?.shock)) === "-0.20");
+      await P.fill("#pi-custom", "abc"); await P.locator("#pi-custom").dispatchEvent("change");
+      ok("inbox: a bad custom change is explained, not applied", (await P.locator("#pi-custom-err").innerText()).length > 0 && /HF 1\.0000/.test(await P.locator("#pi-result").innerText()));
+      await P.locator('#pi-detail [data-shock="-0.15"]').click();
+      await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=inbox/), P.locator("#pi-to-report").click()]);
+      await P.waitForSelector("#pr-comp-h", { timeout: 5000 }).catch(() => null);
+      ok("inbox → reports: comparison arrives as a draft, ?from= dropped", (await P.locator("#pr-comp-h").count()) === 1 && !/from=/.test(P.url()), P.url());
+      await r.ctx.close();
+    }
+    {
+      const r = await open("/dashboard/inbox/#cases", 390, 844);
+      const P = r.page;
+      ok("inbox: hash opens the Alert cases tab", (await P.locator("#tab-cases").getAttribute("aria-selected")) === "true" && await P.locator("#panel-cases").isVisible());
+      await P.locator("#tab-cases").focus(); await P.keyboard.press("ArrowRight");
+      ok("inbox: arrow key moves to Coverage", (await P.locator("#tab-coverage").getAttribute("aria-selected")) === "true" && (await P.evaluate(() => document.activeElement.id)) === "tab-coverage");
+      await P.keyboard.press("Home");
+      ok("inbox: Home returns to the first tab", (await P.locator("#tab-risk").getAttribute("aria-selected")) === "true");
+      await P.locator("#tab-cases").click();
+      await P.locator("[data-case]").first().click();
+      const before = await P.locator("#pc-detail").innerText();
+      ok("cases: deliveries list a blocked destination", /blocked/i.test(before), before.slice(0, 300));
+      await P.locator("#pc-ack").click();
+      ok("cases: acknowledging records who and when, button disabled", /you at 2026-12-10/.test(await P.locator("#pc-detail").innerText()) && await P.locator("#pc-ack").isDisabled());
+      await P.locator("#tab-coverage").click();
+      const cov = await P.locator("#panel-coverage").innerText();
+      ok("coverage: LP-heavy reads 1 known active, 19 unknown, with unassessed reasons", /1 known active/.test(cov) && /19 unknown/.test(cov), cov.slice(0, 400));
+      await r.ctx.close();
+    }
+    // ---- Workspace (#816–#820) ----
+    {
+      const r = await open("/dashboard/workspace/", 390, 844);
+      const P = r.page;
+      const sc = await P.locator("#panel-scope").innerText();
+      ok("workspace: return restored only after the access check", /interrupted, then completed: restored/.test(sc) && /role removed meanwhile: not restored/.test(sc) && /another workspace: not restored/.test(sc));
+      await P.locator('[data-withdraw="ai"]').click();
+      const sc2 = await P.locator("#panel-scope").innerText();
+      ok("workspace: withdrawing the assistant leaves sharing on and shows a receipt with retention", /wd_ai/.test(sc2) && /Send book data to the assistant: Off/.test(sc2) && /Share reports with recipients: On/.test(sc2) && /No further book data is sent/.test(sc2));
+      await P.locator("#tab-plan").click();
+      await P.selectOption("#pp-fixture", { label: "Free" });
+      ok("plan: Free account sees a disabled New report with the reason", await P.locator("#pp-new").isDisabled() && (await P.locator("#pp-why").innerText()).length > 0 && /they agree/.test(await P.locator("#panel-plan").innerText()));
+      await P.selectOption("#pp-fixture", { label: "Solo Pro" });
+      await P.locator("#pp-new").click(); await P.locator("#pp-new").click();
+      ok("plan: a double click starts one request", /Requests started: 1 /.test(await P.locator("#pp-ran").innerText()));
+      await P.selectOption("#pp-fixture", { label: "Pro, invoice status unknown" });
+      ok("plan: unknown invoice is shown as unknown, local exports kept", /Unknown — we could not read/.test(await P.locator("#panel-plan").innerText()) && /Still available/.test(await P.locator("#panel-plan").innerText()));
+      await P.locator("#tab-admin").click();
+      const adm = await P.locator("#panel-admin").innerText();
+      ok("admin: controls are off and the operator is denied model approval", /Production controls are off/.test(adm) && /U189 Approval and rollback\s+No access/.test(adm) && /U029 Queues and dead letters\s+Can open/.test(adm));
+      await P.check("#pa-reauth");
+      ok("admin: an old session must sign in again", /U029 Queues and dead letters\s+Sign in again first/.test(await P.locator("#panel-admin").innerText()));
+      await P.locator('[data-act="freeze"]').click();
+      ok("admin: freeze refused while elevation has expired", /refused \(elevation expired\)/.test(await P.locator("#pa-log").innerText()));
+      await P.locator('[data-act="enable"]').click();
+      ok("admin: enabling a network is refused for every role", /Enable “base” as operator: refused/.test(await P.locator("#pa-log").innerText()));
+      await P.selectOption("#pa-role", "research_lead");
+      await P.locator('[data-act="promote"]').click();
+      ok("admin: promoting your own model is refused", /refused \(self promotion\)/.test(await P.locator("#pa-log").innerText()));
+      await P.selectOption("#pa-role", "support");
+      await P.locator('[data-act="support"]').click();
+      ok("admin: support sees a masked scope", /scope shown as 0x12…ef/.test(await P.locator("#pa-log").innerText()));
+      await P.locator("#tab-recovery").click();
+      const rec = await P.locator("#panel-recovery").innerText();
+      ok("recovery: nine states, trust link, outside return ignored", (await P.locator("#panel-recovery li").count()) === 9 && (await P.locator('#panel-recovery a[href="/trust/"]').count()) === 1 && /falls back to the dashboard \(\/dashboard\/\)/.test(rec));
+      await r.ctx.close();
+    }
+    for (const u of ["/dashboard/inbox/#coverage", "/dashboard/workspace/#admin"]) for (const w of [320, 390, 1440]) {
+      const r = await open(u, w, 900);
+      await r.page.waitForTimeout(150);
+      const ov = await H.horizontalOverflow(r.page);
+      ok(`${u} at ${w}: no horizontal overflow`, ov <= 0, ov);
+      await r.ctx.close();
+    }
     const s = await open("/dashboard/", 320, 568);
     const first = await s.page.evaluate(() => {
       const el = [...document.querySelectorAll("#defi-main a, #defi-main button")].find((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).visibility !== "hidden"; });
@@ -154,6 +235,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
     const { ctx, page } = await open("/dashboard/", 390, 844);
     ok("flag off: no shell bar, legacy layout unchanged", (await page.locator(".pro-shell").count()) === 0);
     ok("flag off: no report link on the portfolio page", await (async () => { const p = await open("/dashboard/portfolio/", 390, 844); const n = await p.page.locator("#port-report").count(); await p.ctx.close(); return n === 0; })());
+    ok("flag off: no Inbox or Workspace item in the sidebar", (await page.locator('.defi-sidebar a[href="/dashboard/inbox/"], .defi-sidebar a[href="/dashboard/workspace/"]').count()) === 0);
     ok("flag off: no Reports item in the sidebar", (await page.locator('.defi-sidebar a[href="/dashboard/reports/"]').count()) === 0);
     const pr = await open("/pricing/", 390, 844);
     ok("flag off: pricing page keeps today's rows, no reports comparison", (await pr.page.locator("#pr-reports-table").count()) === 0 && /PDF report export/.test(await pr.page.locator(".pr-compare__table").innerText()));

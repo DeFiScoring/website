@@ -10,11 +10,11 @@
   <ul>
     <li><a href="/dashboard/" {% if page.dashboard_section == 'home' %}aria-current="page"{% endif %}><i data-lucide="layout-dashboard" aria-hidden="true"></i><span>Overview</span></a></li>
     <li><a href="/dashboard/portfolio/" {% if page.dashboard_section == 'portfolio' %}aria-current="page"{% endif %}><i data-lucide="grid-2x2" aria-hidden="true"></i><span>Positions</span></a></li>
-    <li><a href="/dashboard/alerts/" {% if page.dashboard_section == 'alerts' %}aria-current="page"{% endif %}><i data-lucide="bell" aria-hidden="true"></i><span>Alerts</span></a></li>
+    <li><a href="/dashboard/inbox/" {% if page.dashboard_section == 'inbox' or page.dashboard_section == 'alerts' %}aria-current="page"{% endif %}><i data-lucide="bell" aria-hidden="true"></i><span>Alerts</span></a></li>
     {%- if site.pro_reports %}
     <li><a href="/dashboard/reports/" {% if page.dashboard_section == 'reports' %}aria-current="page"{% endif %}><i data-lucide="file-text" aria-hidden="true"></i><span>Reports</span></a></li>
     {%- endif %}
-    <li><a href="/dashboard/settings/" {% if page.dashboard_section == 'settings' %}aria-current="page"{% endif %}><i data-lucide="menu" aria-hidden="true"></i><span>More</span></a></li>
+    <li><a href="/dashboard/settings/" {% if page.dashboard_section == 'settings' or page.dashboard_section == 'workspace' %}aria-current="page"{% endif %}><i data-lucide="menu" aria-hidden="true"></i><span>More</span></a></li>
   </ul>
 </nav>
 <style>

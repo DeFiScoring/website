@@ -103,3 +103,5 @@ Another page starts a report by writing `sessionStorage["defiscoring.pro.handoff
 ```
 
 The Reports page reads the key once and removes it, then drops `?from=` from the address. A missing or malformed hand-off shows a notice; it never falls back to sample data. `assets/js/pro/handoff.js` (`portfolioHandoff`) builds one from the `/api/portfolio` response. Its rules are in the handoff record of 2026-12-15.
+
+Screens that hand off: the portfolio page (`?from=portfolio`) and the risk inbox's loan comparison (`?from=inbox&template=lending_stress`, built by `comparisonDraft` in `assets/js/pro/inbox.js`).

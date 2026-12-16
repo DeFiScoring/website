@@ -24,3 +24,14 @@ unset. Turning either on is the owner's decision.
   report from this portfolio". Unpriced holdings stay unvalued, failed chain
   scans are listed as exceptions, and the wallet address is in no id (#743).
 - Pricing: the feature grid no longer overflows at 320px.
+- Risk inbox `/dashboard/inbox/` and workspace `/dashboard/workspace/`
+  (noindex, `pro_shell` only, labelled sample data). The inbox has loan
+  stress with hand-off to Reports, alert cases with delivery outcomes and
+  corrections, and the coverage ledger. The workspace covers return paths,
+  per-permission consent withdrawal, plan entitlements, admin access by role
+  with controls off, and recovery states (#810–#812, #816–#820).
+- Reports built from a portfolio name one membership revision and one
+  observation cutoff. Health factors are per account and never pooled, flows
+  show what you gave and received rather than venue legs, and an accepted
+  explanation can be removed without changing any figure (#844–#852, #871).
+

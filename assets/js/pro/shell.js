@@ -15,7 +15,7 @@
 export const PRIMARY = Object.freeze([
   { id: "overview",  label: "Overview",  path: "/dashboard/",          icon: "layout-dashboard" },
   { id: "positions", label: "Positions", path: "/dashboard/portfolio/", icon: "grid-2x2" },
-  { id: "alerts",    label: "Alerts",    path: "/dashboard/alerts/",    icon: "bell" },
+  { id: "alerts",    label: "Alerts",    path: "/dashboard/inbox/",     icon: "bell" }, // risk inbox (#810); legacy /dashboard/alerts/ stays in the rail
   { id: "reports",   label: "Reports",   path: "/dashboard/reports/",   icon: "file-text", flag: "pro_reports" },
   { id: "more",      label: "More",      path: "/dashboard/settings/",  icon: "menu" },
 ]);
@@ -25,7 +25,7 @@ export const RETAINED = Object.freeze([
   "/dashboard/rwa-asset-score/", "/dashboard/issuer-due-diligence/", "/dashboard/custody-por/", "/dashboard/oracle-integrity/",
   "/dashboard/liquidity-redemption/", "/dashboard/legal-compliance/", "/dashboard/yield-risk-adjusted/", "/dashboard/portfolio-rwa-exposure/",
   "/dashboard/audit-toolkit/", "/dashboard/rwa-chatbot/",
-  "/dashboard/scanner/", "/dashboard/approvals/", "/dashboard/watchlist/", "/dashboard/score/", "/methodology/",
+  "/dashboard/alerts/", "/dashboard/workspace/", "/dashboard/scanner/", "/dashboard/approvals/", "/dashboard/watchlist/", "/dashboard/score/", "/methodology/",
 ]);
 
 export function navFor({ signedIn = false, role = "member", flags = {} } = {}) {
