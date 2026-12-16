@@ -445,7 +445,9 @@ async function workflowRun(browser, base, vp, steps, done) {
             const afterBack = await settle(() => heading(page), (h) => h === r.heading);
             record(engine, v.path, vp.name, "back restores the view", afterBack === r.heading, `${afterBack}`);
             await page.goForward({ waitUntil: "load" }); await page.goBack({ waitUntil: "load" });
-            r.focusHeading = await focusIsHeading(page);
+            // The view renders after its data loads, as the heading checks above
+            // allow for; focus moves once it has rendered (#136).
+            r.focusHeading = await settle(() => focusIsHeading(page), (x) => x === true, 5000);
             record(engine, v.path, vp.name, "focus lands on the heading after navigation", r.focusHeading, "focus not on h1", "focus_heading");
           }
           if (v.demo_label && vp.name === "390") {
