@@ -121,7 +121,12 @@ export function overrideDatesInvalid(o) {
 }
 const hex = (s) => bytesToHex(sha256(new TextEncoder().encode(s)));
 
-/** Problems with a proposed override; empty means storable. `max_seconds` is the governance bound (#117). */
+/** Governance maximum for how long one override may stay in force: 90 days.
+ * Owner decision 2026-12-16 (#184, #117). Callers pass it as `max_seconds`;
+ * it is never applied implicitly, so a caller that passes nothing stores nothing. */
+export const OVERRIDE_MAX_SECONDS = 90 * 24 * 60 * 60;
+
+/** Problems with a proposed override; empty means storable. `max_seconds` is the governance bound (#117); the owner's value is OVERRIDE_MAX_SECONDS. */
 export function overrideProblems(o, { max_seconds }) {
   const p = [];
   if (!Number.isFinite(max_seconds) || max_seconds <= 0) p.push('max_duration_unset');

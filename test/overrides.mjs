@@ -13,7 +13,7 @@ import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, getSnapshot, reconstruct } from "../worker/lib/snapshot.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
 import { overrideExpiryRequests } from "../worker/lib/review-queue.js";
-import { RISK_OVERRIDE_AUDIT, composeAudit, toReviewQueueOverrides, storedEvidence, overrideState, overrideDatesInvalid } from "../worker/lib/overrides.js";
+import { RISK_OVERRIDE_AUDIT, composeAudit, toReviewQueueOverrides, storedEvidence, overrideState, overrideDatesInvalid, OVERRIDE_MAX_SECONDS } from "../worker/lib/overrides.js";
 import { createOverride, revokeOverride, overrideProblems, listOverrides, overrideHistory, activeOverrides, applyOverrides, OVERRIDE_KINDS,
   CONDITION_CODES, CRITICAL_CONDITIONS, CONDITIONS_VERSION, CONDITION_STATES, conditionSummary, conditionState, conditionAbsentText, overrideExportFields } from "../worker/lib/overrides.js";
 import { TYPE_NAMES } from "../worker/lib/evidence.js";
@@ -86,6 +86,10 @@ check("an override without evidence or reason is rejected", (() => {
 })());
 check("an expiry beyond the governance maximum is rejected", overrideProblems(base({ expires_at: T(40) }), { max_seconds: MAX }).includes("expiry_beyond_maximum"));
 check("with no governance maximum set, nothing can be stored", overrideProblems(base(), { max_seconds: undefined }).includes("max_duration_unset"));
+check("the owner's governance maximum is 90 days (2026-12-16)", OVERRIDE_MAX_SECONDS === 90 * DAY, OVERRIDE_MAX_SECONDS);
+check("under the owner's maximum, a 90-day override is storable and 90 days + 1 hour is not",
+  !overrideProblems(base({ expires_at: T(90) }), { max_seconds: OVERRIDE_MAX_SECONDS }).includes("expiry_beyond_maximum") &&
+  overrideProblems(base({ expires_at: T(90, 1) }), { max_seconds: OVERRIDE_MAX_SECONDS }).includes("expiry_beyond_maximum"));
 check("an override that would improve a rating cannot be expressed", overrideProblems(base({ kind: "improve" }), { max_seconds: MAX }).some((p) => p.startsWith("kind_not_allowed")) &&
   OVERRIDE_KINDS.length === 2);
 const raw = (cols, d = db) => { try { d.db.prepare(`INSERT INTO risk_overrides (override_id, subject_type, subject_id, kind, dimension_key, min_severity, reason_code, reason_text, evidence_refs_json, actor_role, approval_ref, starts_at, expires_at, review_by, created_at)

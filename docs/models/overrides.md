@@ -21,7 +21,7 @@ Each override must have:
 - an approval reference;
 - `starts_at`, an `expires_at` after the start, and a `review_by` date within that term.
 
-The database enforces these fields. The library also enforces the governance maximum duration, which is an argument set under #117. With no maximum set, nothing can be stored.
+The database enforces these fields. The library also enforces the governance maximum duration, an argument set under #117. The owner set it to **90 days** on 2026-12-16; it is exported as `OVERRIDE_MAX_SECONDS`, and callers pass it explicitly. A caller that passes no maximum stores nothing.
 
 **Dates must parse (#184 A1).** `createOverride` refuses a `starts_at`, `expires_at` or `review_by` that is not an ISO 8601 date or instant (`starts_at_required`, `expiry_required`, `review_by_required`), and an expiry not after the start (`expiry_not_after_start`). The reason must be non-blank text (`reason_text_required`).
 
