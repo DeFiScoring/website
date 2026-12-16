@@ -450,7 +450,7 @@
    "status": "main",
    "owner_issue": 235,
    "pr": 956,
-   "note": "allocated by session 03 for the #235 review-queue producers (first after 0052); review_queue_items with one active item per cause, and the append-only hash-chained review_queue_history; the #200 ledger post is pending",
+   "note": "allocated by session 03 for the #235 review-queue producers (first after 0052); review_queue_items with one active item per cause, and the append-only hash-chained review_queue_history; posted on the #200 ledger (issuecomment-7788127142)",
    "sha256": "4dca3de83252a3a25fa195c912e1187dde9d1acdddb228bd7174c363735fbe4e"
   }
  ],
@@ -4024,6 +4024,14 @@
    "test": "test/review-queue-producers.mjs",
    "status": "main",
    "note": "session 03: daily review-queue producers and migration 0053 (#235), lands with PR 956",
+   "pr": 956
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "market-data-verification",
+   "test": "test/market-data-verification.mjs",
+   "status": "main",
+   "note": "session 03: market-data residual checks across #153-#172 and #512, lands with PR 956",
    "pr": 956
   },
   {

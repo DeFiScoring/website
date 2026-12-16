@@ -67,7 +67,7 @@ None of these were done in this session, and none can be done from fixtures.
    all.
 2. **Review-queue producers (#235).** These are now wired (see the
    addendum). What remains for the owner: apply migration 0053 to the deployed
-   database, post the 0053 slot on the #200 ledger, and add the evidence-items
+   database (the 0053 slot is on the #200 ledger, issuecomment-7788127142), and add the evidence-items
    (0049) and loss-event (0052) feeds once their tables land.
 3. **Health warnings (#148).** The non-job warnings in `admin/health.js`
    (alert channel credentials, sanctions feed freshness, rescore silence) are
