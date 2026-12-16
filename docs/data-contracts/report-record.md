@@ -3,9 +3,11 @@
 Module: `worker/lib/report-record.js` (pure). Tests: `test/report-record.mjs`.
 Record schema `report-record/1`.
 
-**Status: record, hash, verification and rendering logic.** The renderers
-are `worker/lib/report-render.js` (tests: `test/report-render.mjs`, see
-"Rendering"). The `reports` table, the `/api/v1/reports*` routes, the
+**Status: record, hash, verification, rendering and regeneration logic.** The
+renderers are `worker/lib/report-render.js` (tests: `test/report-render.mjs`,
+see "Rendering"). Regeneration from stored inputs is
+`worker/lib/report-regenerate.js` (tests: `test/report-regenerate.mjs`, see
+"Regenerating from stored inputs"). The `reports` table, the `/api/v1/reports*` routes, the
 exports page, and retention and storage (#114) are not part of this slice.
 
 ## What a record is
@@ -115,3 +117,55 @@ Checks:
 - `parseRendered(format, body)` reads the identity block and field table back
   out of any format, and `formatParity(record)` requires all four to agree
   with the record, value for value.
+
+## Regenerating from stored inputs (`worker/lib/report-regenerate.js`)
+
+`regenerateSnapshot(record, deps)` rebuilds the typed snapshot from the
+record's stored `inputs` only, through the same producer that generated it.
+Generation calls it too (with `{ type, inputs, created_at }`), so the stored
+snapshot and every later regeneration come from one code path. Pure: every
+lookup goes through `deps`, and no clock, fetch or storage is read.
+
+| `deps` | what it returns |
+|---|---|
+| `loadSnapshot(id)` | the stored published snapshot with that id, or `null`. Asset: the research-source answer `{ asset, snapshot, superseded_by }`. Portfolio: `{ kind: "holdings", wallet, holdings }` or `{ kind: "module", key, result }` |
+| `loadRegister(version)` | the licence register stored under that `register_version`, or `null` |
+| `exportBuilder` | research-export (`assets/js/research-export.js`), whose `build(answer, register)` makes the asset snapshot |
+| `portfolioBuilder` | the #120 RWA report library (`assets/js/rwa-report-snapshot.js`), whose `buildSnapshot` makes the portfolio snapshot |
+
+| `type` | producer | snapshot schema |
+|---|---|---|
+| `asset` | `build(loadSnapshot(snapshot_ids[0]), loadRegister(registry_version))`; exactly one snapshot id | `research-export/1` (research-export's object with `schema_version` added) |
+| `portfolio_exposure` | `buildSnapshot({ wallet, generated_at: created_at, modules, holdings })` from the cited holdings and module snapshots | `rwa-report/1` |
+| anything else | none yet | answers `unsupported_kind` |
+
+Typed answers instead of a snapshot (`{ ok: false, error, … }`):
+- `input_missing` with `input` (`snapshot_ids`, `model_versions` or
+  `registry_version`) and the `id` or `version` that is gone. A pruned input
+  is never replaced by current data.
+- `input_mismatch`: the store answered with a different snapshot id, register
+  version or model version than the record names. The answer is not used.
+- `demo_not_recorded`: the stored snapshot is demo data, or a portfolio has
+  no wallet (the producer would build the demo portfolio).
+- `producer_missing`, `unsupported_kind`, `regeneration_failed` (the producer
+  threw).
+
+`regenerateAndVerify(record, deps, { artifacts, formats, status })`:
+- recomputes the content hash of the record as rebuilt (same id, inputs and
+  `created_at`; regenerated snapshot) and compares it with the stored hash.
+  `content_hash { stored, recomputed, regenerated, stored_intact, matches }`
+  uses `verifyStored`, and `snapshot { matches, differences[] }` uses
+  `verifyRegeneration`;
+- re-renders every format (`report-render/1`) from the rebuilt record and
+  compares it byte for byte with the stored artifact in `artifacts[format]`,
+  or with what the stored record renders to when no artifact is given.
+  Per format: `matches`, `artifact_matches_record` (`verifyArtifact` against
+  the stored record), both artifact hashes, `first_difference` and
+  `differences[]` (identity block as `report/<key>`, values as JSON pointers,
+  each with the stored and regenerated value; capped at 100);
+- `matches` is true only when the snapshot and every checked format match.
+
+This is the computation behind `POST /api/v1/reports/{id}/verify` →
+`{ matches, regenerated_hash, differences[] }`. The route, the `reports`
+table that holds the record and its artifacts, and the stores behind `deps`
+are not part of this slice.
