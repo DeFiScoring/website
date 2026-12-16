@@ -79,6 +79,35 @@ returns `tz_fallback: true`.
   `sending_lease_ms` has passed. **They are never resent automatically**;
   operator replay is the way to resend.
 
+## The scheduled scanner's claim (#757)
+
+The live cron path (`worker/handlers/cron.js`, `scanAlertRules` →
+`dispatchRule`) does not yet go through `dispatch` above. It enforces the same
+rule (no send without a claim) using its own claim row:
+
+- Before each channel's network call it inserts an `alert_deliveries` row in
+  `sending`, with `claimed_at` and `event_id = <rule>:<cooldown anchor>`. The
+  primary key is `claimKey(rule, channel)`: `alc_` + sha256 of (rule id, channel
+  id, the `last_fired_at` the tick read). Overlapping ticks and retries compute
+  the same key, so only one INSERT can win.
+- When the insert fails, or the key is held by a claim in `sending`, that
+  channel is **deferred**. Nothing is sent, and the rule's `last_fired_at`
+  (its cooldown) does not advance, so the rule stays due. Other channels and
+  other rules carry on.
+- When the key is held by a finished claim (`sent` or `failed`), the event
+  already has its outcome on that channel. Nothing is resent, and the claim is
+  not a deferral.
+- A transport result with an HTTP status, a provider error or a pre-send
+  refusal is a **known** outcome, recorded as `sent` or `failed`. A timeout,
+  reset or thrown send after the claim is **outcome unknown**: the row stays in
+  `sending` with `error_message = outcome_unknown:…`, and its key prevents an
+  automatic resend. A failed completion write also leaves the row in
+  `sending`.
+- Not built yet: the reconciliation action (actor, reason, original event
+  link), the 1,099-rule burst under an explicit D1 call budget (to be
+  reconciled with #706), and the UI states. `test/alert-claim-cron.mjs` covers
+  the rest through the real entry point.
+
 ## Replay: `replayMessage(original, event, now, render)`
 
 A replay creates a new row with `replayed_from`. The original row is
