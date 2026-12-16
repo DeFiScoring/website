@@ -1,4 +1,4 @@
-## Unreleased — Scheduled alerts need a claim and run under a D1 budget; duplicate evidence is revalidated; disabled jobs; inclusive freshness budget (#757, #755, #753, #759)
+## Unreleased — Scheduled alerts need a claim and run under a D1 budget; duplicate evidence is revalidated; disabled jobs; inclusive freshness budget; recovery fence (#757, #755, #753, #759)
 
 - The cron alert scanner sends nothing without a durable claim. Each
   channel's delivery row is inserted in `sending` under a key derived from
@@ -25,3 +25,10 @@
 - Freshness budgets are inclusive (owner decision on #759): a value exactly at
   `stale_after` is fresh. `FRESHNESS_REGISTRY_VERSION` is now 2, with a new pinned
   boundary table. The withhold limit is unchanged.
+- A recovery fence for D1 restores (#755), fixture-only. Write authority lives
+  in a control record outside D1, and recovery runs quiesce → drain → rotate →
+  reconcile → reopen. Paused writers, stale leases, queued work, delayed
+  callbacks and cache entries are fenced by generation. A row a stale writer
+  slips in is stamped and quarantined. Reopening needs approval evidence that
+  names the reconciliation digest. The drill was run twice locally; the record
+  is in `docs/rehearsals/`.
