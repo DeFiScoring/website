@@ -73,6 +73,10 @@ State as of 2026-12-16 00:45Z, `main` `580e24b`. Since the owner's instruction a
 | R33 | #831 renewal economics | 9.7b | (a) defer until #830 | Record the deferral on #831 |
 | R34 | #801 discovery authorisation | 9.7 | (a) defer, evidence uncollected | Same as R28 |
 
+## Added from packet 11 (capacity, cost, paid usage)
+
+R35–R39 are in [packet 11](11-capacity-cost-usage-verification.md#owner-decisions-surfaced-none-taken): Pro's AI explanation allowance (#856), calendar vs rolling monthly ceiling (#861), Gateway upstream evidence (#786), the isolated environment (#80, #203) and retention durations (#193, #793).
+
 ## Owner decisions not prepared in this pack
 
 #193 (Cloudflare architecture and cost ceiling), #202 (later-infrastructure register), #223 (access classes and paid-tier fixtures), #528 (compute outside Cloudflare), #530 (offline model toolchain). Their issue bodies hold the options.
