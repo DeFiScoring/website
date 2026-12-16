@@ -97,15 +97,25 @@ export function envelope({ data, status, asOf, knownAt, now, policyVersion = nul
 }
 
 /** A JSON Response with ETag and as-of cache semantics. */
-export async function respond(body, { httpStatus = 200, explicitAsOf = false, request } = {}) {
+//
+// `authority` (optional, #754): the publication-authority verdict for the
+// package this body carries. When given and it does not allow a current
+// answer, the response is never a 304 and never shared-cacheable, so a
+// conditional read cannot endorse a withdrawn or superseded package. Callers
+// that pass nothing keep the previous behaviour.
+export async function respond(body, { httpStatus = 200, explicitAsOf = false, request, authority = null } = {}) {
   const { generated_at, ...metaRest } = body.meta;
   const etag = `"${(await sha256Hex(canonicalJson({ ...body, meta: metaRest }))).slice(0, 32)}"`;
+  const endorses = authority == null || authority.verdict === 'serve_current' || authority.verdict === 'revalidate';
   // A past as-of with a pinned known-at never changes: cache it long.
   // A current read is a hot read: short, revalidated by ETag.
-  const cache = httpStatus >= 500 ? 'no-store'
+  // A private (per-tenant) variant never goes to a shared cache.
+  const cache = httpStatus >= 500 || !endorses ? 'no-store'
+    : authority?.private === true ? 'private, max-age=0, must-revalidate'
     : explicitAsOf ? 'public, max-age=86400' : 'public, max-age=60, must-revalidate';
   const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, etag, 'x-content-type-options': 'nosniff' };
-  if (request && httpStatus === 200 && request.headers.get('if-none-match') === etag) {
+  if (authority?.private === true) headers.vary = 'Authorization, Cookie';
+  if (request && httpStatus === 200 && endorses && request.headers.get('if-none-match') === etag) {
     return new Response(null, { status: 304, headers });
   }
   return new Response(JSON.stringify(body), { status: httpStatus, headers });

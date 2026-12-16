@@ -58,6 +58,21 @@ permission fails closed. A permitted historical view identifies supersession
 or withdrawal, the original observation time and the successor where one
 exists. A private report variant is never stored in a shared cache.
 
+Version 1.1.0 (2026-12-16):
+
+- `decide()` also denies current use for a selector from an older recovery generation (`restored_older_selector`) and for a historical view whose permission is not resolved (`historical_permission_unresolved`). A historical view now needs `historical_permitted: true`.
+- `decide()` treats a package as withdrawn from its `expires_at` (inclusive) against the request clock.
+- `decideCachedRead(authority, cached, req)`: the authority record picks the package, and cached bytes are served only when they are that package's bytes. A redelivered warmer for A after B's promotion (`cache_not_selected_package`) or a stale negative entry (`stale_negative_cache`) is discarded, so neither can replace or hide B.
+- `withdrawalObservation` lists what later requests observe and the time an overlapping in-flight read was decided as of. It still never promises recall.
+- `httpFor(verdict)` maps a verdict to HTTP. Anything that is not current or a labelled historical view is an explicit unavailability: HTTP 200 with `no-store` (#591).
+- **Worker path.** `worker/lib/read-envelope.js` `respond()` takes an optional `authority` verdict.
+  - When the verdict does not endorse the package, the response is never a 304 and is `no-store`.
+  - A private variant is sent `private, max-age=0, must-revalidate` with `Vary: Authorization, Cookie`.
+  - Callers that pass nothing behave exactly as before. No v1 handler passes it yet: the asset-rating and report handlers still need an authority record (#179, #198).
+- `test/fixtures/publication-authority/verdicts.json` is the redacted table for P01–P10: route, method, conditional, HTTP status, cache header, body status, package and verdict. It is regenerated with `node test/reliability-authority.mjs --write`. P01–P10 are synthetic stand-ins for the F01–F10 serving fixtures, which wait on #179/#198.
+
+Not covered: Pages routing (the site is static, and no Pages function serves these reads), the handlers passing an authority record, and the Design frames.
+
 ## E3 · Restore fencing (#755)
 
 `worker/lib/reliability/restore-fencing.js`; suite
