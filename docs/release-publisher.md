@@ -646,7 +646,12 @@ again:
      added, and their values.
 
    The per-file outcomes are pinned in `test/migration-ledger.mjs`
-   (`REFUSED`, `NOT_REPLAY_SAFE`).
+   (`REFUSED`, `NOT_REPLAY_SAFE`). Owner decision of 2026-12-16 (#595, A + C):
+   0017 stays unchanged and listed. From migration 0043 on, a seed statement
+   that selects from a table must name that table's keys literally, so a
+   second execution cannot write rows for keys added later.
+   `test/migration-seed-keys.mjs` enforces this. An intended exception needs
+   `-- seed-keys: exempt #<issue> <reason>` on the line before the statement.
 5. **`ready`**: nothing to do. Record the attestation as in step 3 above.
 
 Never apply a migration file with `wrangler d1 execute --file`. It writes no

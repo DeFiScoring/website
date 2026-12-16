@@ -40,12 +40,12 @@ export const REFUSED = new Set([
   "0038_endpoint_hosting.sql",    // ALTER TABLE provider_endpoints ADD COLUMN hosting: duplicate column
 ]);
 // Files that replay without error AND write rows on an evolved registry.
-// 0017: the owner's choice in #595 (A keep and list, B amend the seed to
-// literal ids, C a rule for new migrations) is not recorded yet. Until it is,
-// the applied bytes stay as they are (#472, #575 pin them), the file is
-// listed here as not safe to execute twice, and the retry procedure in
-// docs/release-publisher.md § 7 forbids executing a migration whose objects
-// exist without its ledger row. Option B would empty this entry.
+// 0017: owner decision of 2026-12-16 in #595 is A + C. The applied bytes stay
+// as they are (#472, #575 pin them), the file is listed here as not safe to
+// execute twice, and the retry procedure in docs/release-publisher.md § 7
+// forbids executing a migration whose objects exist without its ledger row.
+// From migration 0043 on, test/migration-seed-keys.mjs requires a seed that
+// selects from a table to name that table's keys literally (option C).
 export const NOT_REPLAY_SAFE = {
   "0017_provider_registry.sql": {
     issue: "#595",
