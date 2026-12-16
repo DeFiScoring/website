@@ -3,7 +3,7 @@
 // record for #140). Not part of `npm test` or any workflow: wiring it into
 // the browser job belongs to the #139/#267 owners (session 06) and session 03.
 //
-//   bundle exec jekyll build            # _site/ (or SITE_DIR=dist after #86)
+//   npm run build                       # dist/ (or SITE_DIR=<dir>; test/lib/site-dir.cjs)
 //   node test/acceptance/browser-matrix.cjs [--json report.json] [--views table.json]
 //        [--engines chromium,firefox,webkit] [--require-engines chromium]
 //
@@ -54,7 +54,7 @@ let pw = null;
 try { pw = require("playwright"); } catch { /* every engine is then "not tested", which fails the run */ }
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const SITE = path.resolve(ROOT, process.env.SITE_DIR || "_site");
+const SITE = require("../lib/site-dir.cjs").siteDir();
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
 // --views selects another table, e.g. views-research.json for a research build.
@@ -347,7 +347,7 @@ async function workflowRun(browser, base, vp, steps, done) {
 // ── run ──────────────────────────────────────────────────────────────────
 (async () => {
   if (!fs.existsSync(path.join(SITE, "index.html"))) {
-    console.error(`No ${path.relative(ROOT, SITE)}/index.html: build the site first (bundle exec jekyll build).`);
+    console.error(`No ${path.relative(ROOT, SITE)}/index.html: build the site first (npm run build).`);
     process.exit(2);
   }
   const server = await serve();
