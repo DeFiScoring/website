@@ -21,3 +21,8 @@
   and this Worker on the pre-upgrade schema, route by route.
 - Workflow wiring for S03: `docs/handoffs/2026-12-16/S03-readiness-deploy.patch`,
   stacked on `docs/handoffs/2026-12-14/S03-550-deploy.patch`.
+- `DUMP_SQL.objects` skips D1's internal `_cf_*` tables: D1 refuses
+  `pragma_index_list()` on `_cf_KV` (`SQLITE_AUTH`, code 7500), which failed
+  the whole query on production. With the filter the query ran read-only on
+  `defi_health` on 2026-12-16 (`rows_written: 0`): 59 indexes and 1 trigger,
+  all equal to the recorded migrations plus `0014_stripe_events.sql`.

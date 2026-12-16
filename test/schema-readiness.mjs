@@ -375,6 +375,18 @@ try {
   await attempt("dump: the queries are read-only (SELECT only, no PRAGMA statement)", async () =>
     [Object.values(DUMP_SQL).every((q) => /^SELECT /.test(q) && !/\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE)\b/i.test(q))]);
 
+  // D1 refuses pragma_index_list() on its internal _cf_KV table with
+  // SQLITE_AUTH (production, 2026-12-16), which fails the whole objects
+  // query: the query must never call it for a _cf_* table.
+  await attempt("dump: the objects query skips D1's internal _cf_* tables (D1 refuses pragma_index_list on them)", async () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE _cf_KV (key TEXT PRIMARY KEY, value BLOB); CREATE TABLE t (id TEXT PRIMARY KEY); CREATE TRIGGER _cf_trg AFTER INSERT ON _cf_KV BEGIN SELECT 1; END;");
+    const rows = db.prepare(DUMP_SQL.objects).all();
+    db.close();
+    const guarded = /pragma_index_list\(m\.name\)[^]*substr\(m\.name, 1, 4\) <> '_cf_'/.test(DUMP_SQL.objects);
+    return [guarded && rows.length === 1 && rows[0].tbl === "t", { guarded, rows }];
+  });
+
   await attempt("summary: drift says nothing was changed and names each difference", async () => {
     const md = summaryMarkdown(await run({ apply: upTo("0014"), record: upTo("0009") }));
     return [/schema drift/.test(md) && /Nothing was changed/.test(md) && /unexpected-table/.test(md), md];
