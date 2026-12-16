@@ -5,12 +5,13 @@ import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
-import { registerFamily, registerVersion, transition, paramsHash } from "../worker/lib/model-registry.js";
+import { registerFamily, registerVersion, transition, paramsHash, canonicalJson } from "../worker/lib/model-registry.js";
 import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS } from "../worker/lib/class-gate.js";
-import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature } from "../worker/lib/lineage.js";
+import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature, lineageChain, resolvedWeightsFor, recordEvaluation } from "../worker/lib/lineage.js";
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, publishCohort, currentSnapshot, getSnapshot, getItem, reconstruct, repointCurrent, verifySnapshot } from "../worker/lib/snapshot.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
+import { SNAPSHOT_EVALUATORS } from "../worker/lib/risk-cohort.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, inputsFor, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -138,12 +139,30 @@ check("(d) a revision of a snapshot that is no longer current is readable but do
 // ── (e) reconstruct every item ──────────────────────────────────────────────
 for (const [label, snap] of [["A", a], ["B", b], ["revision", d]]) {
   const s = await getSnapshot(db, snap.snapshot_id);
-  const bad = [];
+  const bad = [], badHash = [];
+  const content_hash = db.db.prepare("SELECT content_hash FROM risk_snapshots WHERE snapshot_id = ?").get(snap.snapshot_id).content_hash;
   for (const it of s.items) {
     const r = await reconstruct(db, snap.snapshot_id, it.subject.type, it.subject.id, EVAL);
     if (!r.equal) bad.push({ id: it.subject.id, r: { published: r.published, recomputed: r.recomputed, reason: r.reason } });
+    if (!(r.item_hash === it.item_hash && r.content_hash === content_hash && r.integrity === "verified" && r.recomputed_item_hash === it.item_hash && r.hash_equal === true)) {
+      badHash.push({ id: it.subject.id, item_hash: r.item_hash, published: it.item_hash, recomputed_item_hash: r.recomputed_item_hash, content_hash: r.content_hash });
+    }
   }
   check(`(e) snapshot ${label}: reconstruction equals the published values for all ${s.items.length} items`, bad.length === 0, bad[0]);
+  check(`(e) snapshot ${label}: reconstruct echoes item and content hash; the recomputed item hash equals item_hash for all ${s.items.length} items`, badHash.length === 0, badHash[0]);
+}
+{
+  // A tampered input (the concentration feature read as 0.99) recomputes a different item, so its hash differs from the published one.
+  const tamperedEval = { "stablecoin-risk": (p, fs) => evaluator(p, fs.map((f) => (f.feature_key === "top10_share" ? { ...f, value_text: "0.99" } : f))) };
+  const rt = await reconstruct(db, a.snapshot_id, "asset", SUBJECTS[0].subject_id, tamperedEval);
+  const pubHash = db.db.prepare("SELECT item_hash FROM risk_snapshot_items WHERE snapshot_id = ? AND subject_id = ?").get(a.snapshot_id, SUBJECTS[0].subject_id).item_hash;
+  check("(e) a tampered input gives equal false and hash_equal false, and still echoes the published item_hash",
+    rt.status === "ok" && rt.equal === false && rt.hash_equal === false && rt.item_hash === pubHash && rt.recomputed_item_hash !== pubHash, { equal: rt.equal, hash_equal: rt.hash_equal });
+  const ru = await reconstruct(db, a.snapshot_id, "asset", SUBJECTS[0].subject_id, {});
+  check("(e) an unknown model family answers evaluator_unavailable, naming the family, never a thrown TypeError",
+    ru.status === "evaluator_unavailable" && ru.family_id === "stablecoin-risk" && !("equal" in ru), ru);
+  check("(e) the default evaluator registry is keyed by family id and holds functions only (protocol-token-risk today)",
+    Object.isFrozen(SNAPSHOT_EVALUATORS) && typeof SNAPSHOT_EVALUATORS["protocol-token-risk"] === "function" && Object.values(SNAPSHOT_EVALUATORS).every((f) => typeof f === "function"));
 }
 const rc = await reconstruct(db, a.snapshot_id, "asset", SUBJECTS[0].subject_id, EVAL);
 check("(e) reconstruction returns the observation → feature → evaluation chain",
@@ -220,6 +239,22 @@ check("handler: malformed id → 400", r.status === 400);
 r = await get(`/api/v1/snapshots/${b.snapshot_id}/items/asset/${encodeURIComponent(SUBJECTS[0].subject_id)}/reconstruct`);
 body = await r.json();
 check("handler: reconstruct returns equal:true and the chain", r.status === 200 && body.equal === true && body.chain.features.length === 2);
+check("handler: the reconstruct body carries item_hash, content_hash, recomputed_item_hash and hash_equal:true",
+  /^[0-9a-f]{64}$/.test(body.item_hash) && /^[0-9a-f]{64}$/.test(body.content_hash) && body.recomputed_item_hash === body.item_hash && body.hash_equal === true && body.integrity === "verified", body);
+{
+  const p = `/api/v1/snapshots/${b.snapshot_id}/items/asset/${encodeURIComponent(SUBJECTS[0].subject_id)}/reconstruct`;
+  const viaDefault = await handleSnapshots(new Request("https://defiscoring.com" + p), env, { now: () => T(3, 13) });
+  const vb = await viaDefault.json();
+  check("handler: with the default registry (no stablecoin evaluator), reconstruct answers 503 evaluator_unavailable, no-store",
+    viaDefault.status === 503 && vb.status === "evaluator_unavailable" && vb.family_id === "stablecoin-risk" && vb.snapshot_id === b.snapshot_id && viaDefault.headers.get("cache-control") === "no-store", { status: viaDefault.status, vb });
+  const viaEmpty = await handleSnapshots(new Request("https://defiscoring.com" + p), env, { evaluators: {}, now: () => T(3, 13) });
+  check("handler: an empty registry also answers 503, not an uncaught 500", viaEmpty.status === 503);
+  check("handler: a path it does not own is null (dispatcher-ready), a snapshot path is never null",
+    (await handleSnapshots(new Request("https://defiscoring.com/api/v1/rankings/fungible"), env, {})) === null &&
+    (await handleSnapshots(new Request("https://defiscoring.com/api/v1/snapshotsx"), env, {})) === null && (await get(`/api/v1/snapshots/not-an-id`)) !== null);
+  const anon = await handleSnapshots(new Request("https://defiscoring.com" + p, { headers: {} }), { DB: db }, { evaluators: EVAL, now: () => T(3, 13) });
+  check("handler: signed-out read (no cookie, no key) succeeds and sets no cookie", anon.status === 200 && !anon.headers.get("set-cookie"));
+}
 // No response carrying an overall rating lacks snapshot id and as-of.
 const responses = [];
 for (const p of [`/api/v1/snapshots/latest?cohort=${COHORT}`, `/api/v1/snapshots/${b.snapshot_id}`, `/api/v1/snapshots/${a.snapshot_id}`]) responses.push(await (await get(p)).json());
@@ -292,6 +327,8 @@ check("no response returns a rating without snapshot id and as-of", orphan.lengt
   const rw = await reconstruct(db, w.snapshot_id, "asset", SUBJECTS[0].subject_id, EVAL);
   check("withheld before evaluation: reconstruct re-derives the reason from the registry as of the as-of, and only then says equal",
     rw.equal === true && rw.basis === "registry_as_of" && rw.rederived.reason === "class_model_not_ready" && rw.rederived.active_version_id === null && rw.chain === null, rw);
+  check("withheld before evaluation: the item rebuilt from the re-derived withholding hashes to the published item_hash",
+    rw.hash_equal === true && rw.recomputed_item_hash === rw.item_hash && /^[0-9a-f]{64}$/.test(rw.content_hash), rw);
 }
 
 // ── explicit repoint (rollback) and compare-and-swap ───────────────────────
@@ -434,6 +471,63 @@ check("no response returns a rating without snapshot id and as-of", orphan.lengt
     SUBJECTS.slice(3).every((S) => JSON.stringify(JSON.parse(baseline[S.subject_id])) === JSON.stringify(rows[S.subject_id])));
   const rx = await reconstruct(db, x.snapshot_id, "asset", SUBJECTS[0].subject_id, EVAL);
   check("#186 wiring: the excluded item reconstructs equal from its stored decision inputs", rx.equal === true, rx);
+}
+
+// ── #175: one value followed from its observations to the published item ───
+{
+  // Two sources disagree beyond tolerance (resolved by the higher-rank rule), a third is
+  // unavailable, the window has a sampling gap, and the feature is an hour old at computation.
+  const S = { subject_type: "asset", subject_id: "asset:synthetic/lineage-e2e" };
+  const AT = T(4, 12), OBS = T(4, 10), COMP = T(4, 11);
+  for (const [src, val] of [["feed_a", "1.0001"], ["feed_b", "1.0050"], ["feed_c", null]]) {
+    await recordObservation(db, { ...S, metric_key: "price_usd", unit: "USD", source_id: src, source_class: "market_feed", evidence: syntheticEvidence("market_feed"),
+      value_text: val, status: val == null ? "unavailable" : "observed", observed_at: OBS, ingested_at: OBS });
+  }
+  await recordObservation(db, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer", evidence: syntheticEvidence("indexer"),
+    value_text: "0.30", status: "observed", observed_at: OBS, ingested_at: OBS });
+  const sampling = { interval_seconds: 3600, expected: 4, present: 3, gaps: [{ start: T(4, 8), end: T(4, 9) }] };
+  const priceObs = await observationsAsOf(db, { ...S, metric_key: "price_usd" }, AT);
+  const built = buildCrossSourceFeature({ ...S, feature_key: "price_consensus", definition_version: "1", unit: "USD", window_start: T(4, 7), window_end: OBS, computed_at: COMP,
+    required_sources: ["feed_a", "feed_b", "feed_c"], min_sources: 2, tolerance: 0.001, on_disagreement: "flag_and_use_higher_rank", sampling }, priceObs);
+  await recordFeature(db, built.feature, built.input_observation_ids);
+  const shareObs = await observationsAsOf(db, { ...S, metric_key: "top10_share" }, AT);
+  const share = buildCrossSourceFeature({ ...S, feature_key: "top10_share", definition_version: "1", unit: "ratio", window_start: OBS, window_end: OBS, computed_at: COMP,
+    required_sources: ["indexer_a"], min_sources: 1, tolerance: 0.01 }, shareObs);
+  await recordFeature(db, share.feature, share.input_observation_ids);
+  const pub = await runPublicationJob(db, { cohort_id: "lineage-e2e", family_id: "stablecoin-risk", class_label: "stablecoin", subjects: [S], as_of: AT, published_at: AT,
+    evaluators: EVAL, contextFor: async () => ({ class: "stablecoin", coverage: 1, sources: 2, history_days: 60 }) });
+  const rc = await reconstruct(db, pub.snapshot_id, S.subject_type, S.subject_id, EVAL);
+  const f = rc.chain?.features.find((x) => x.feature_key === "price_consensus");
+  const row = db.db.prepare("SELECT evidence_json, item_json, version_id FROM risk_snapshot_items WHERE snapshot_id = ?").get(pub.snapshot_id);
+  const links = JSON.parse(row.evidence_json).filter((l) => l.rel === "observation");
+  const ids = priceObs.map((o) => o.observation_id).sort();
+  check("#175 source: the feature's three observations name feed_a, feed_b and feed_c with source class and ingestion time, and the item's evidence links name the same observations",
+    pub.state === "published" && f && JSON.stringify(f.observations.map((o) => o.source_id).sort()) === '["feed_a","feed_b","feed_c"]' &&
+    f.observations.every((o) => o.source_class === "market_feed" && o.ingested_at === OBS) &&
+    JSON.stringify(links.filter((l) => l.feature_key === "price_consensus").map((l) => l.observation_id).sort()) === JSON.stringify(ids) &&
+    JSON.stringify(f.observations.map((o) => o.observation_id).sort()) === JSON.stringify(ids), { f: f?.observations, links });
+  check("#175 age: age_seconds is 3600 (newest valued input at 10:00, computed at 11:00)", f?.age_seconds === 3600, f?.age_seconds);
+  check("#175 window: start and end are the inputs' and the sampling gap is recorded",
+    f?.window.start === T(4, 7) && f?.window.end === OBS && canonicalJson(f?.window.sampling) === canonicalJson(sampling), f?.window);
+  check("#175 disagreement: the spread and the higher-rank rule are recorded, and the value is feed_a's exact input string",
+    f?.disagreement?.rule === "flag_and_use_higher_rank" && f.disagreement.resolution === "resolved" && f.disagreement.spread > 0.001 && f.value_text === "1.0001" &&
+    f.disagreement.values.map((v) => v.source_id).join() === "feed_a,feed_b", f?.disagreement);
+  check("#175 missingness: the unavailable source is named, and the feature is partial, not observed",
+    JSON.stringify(f?.missingness) === '[{"source_id":"feed_c","status":"unavailable"}]' && f.status === "partial", f?.missingness);
+  check("#175 weights: the evaluation's resolved weights equal the registered version's",
+    JSON.stringify(rc.chain.resolved_weights) === JSON.stringify(resolvedWeightsFor(PARAMS)), rc.chain?.resolved_weights);
+  check("#175 the peg dimension's top features name price_consensus",
+    rc.chain.dimensions.find((x) => x.dimension_key === "peg")?.top_features.join() === "price_consensus", rc.chain?.dimensions);
+  check("#175 the item reconstructs equal and hash-equal from this lineage", rc.equal === true && rc.hash_equal === true, { equal: rc.equal, hash_equal: rc.hash_equal });
+  // An evaluation recorded but never published (what a shadow run leaves) is refused to the published-only reader.
+  const shadow = await recordEvaluation(db, { ...S, version_id: row.version_id, params_hash: paramsHash(PARAMS), as_of: T(4, 13), status: "complete", abstention_reason: null,
+    resolved_weights: resolvedWeightsFor(PARAMS), evaluated_at: T(4, 13), confidence_level: null, coverage: { value: 1, sources: 2 },
+    feature_ids: rc.chain.features.map((x) => x.feature_id),
+    dimensions: rc.chain.dimensions.map((x) => ({ key: x.dimension_key, state: x.state, severity: x.severity, direction: x.direction, horizon: x.horizon, top_features: x.top_features })),
+    overall: null }).catch((e) => ({ error: e.code || e.message }));
+  let refusal = null;
+  if (shadow?.evaluation_id) { try { await lineageChain(db, shadow.evaluation_id, { published_only: true }); } catch (e) { refusal = e.code; } }
+  check("#175 an evaluation in no published snapshot (a shadow run) is refused to the published-only reader (evaluation_not_published)", refusal === "evaluation_not_published", { shadow, refusal });
 }
 
 // ── methodology separates request-time and snapshot publication ────────────
