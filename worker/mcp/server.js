@@ -1,0 +1,193 @@
+// worker/mcp/server.js — read-only MCP server for ratings (#800). PROPOSED.
+// ----------------------------------------------------------------------------
+// A separate Worker entry. It is NOT referenced by wrangler.jsonc, so nothing
+// here is deployed; publishing it needs its own config, an OAuth
+// authorization server and owner approval (see docs/api/v2/mcp.md).
+//
+// Transport: MCP Streamable HTTP, JSON responses only (no server-initiated
+// stream). One endpoint, POST /mcp, JSON-RPC 2.0. Protected-resource
+// metadata (RFC 9728) at /.well-known/oauth-protected-resource.
+//
+// Four tools, each authorized on its own scope, each answered by the same
+// resolver as the REST API (worker/lib/ratings-v2.js):
+//   get_rating, get_evidence, stress_position, get_report_status
+// There is no write, export, signing, lending or trading tool, and no tool
+// can change a grant, a publication or a customer permission.
+// ----------------------------------------------------------------------------
+
+import { getRating, getEvidence, postStress, RATING_KINDS } from '../lib/ratings-v2.js';
+import { grantFor, MCP_SCOPES, TOOL_SCOPE } from '../lib/mcp-grants.js';
+import { opaqueRef } from '../lib/pi-hash.js';
+
+export const SERVER_VERSION = '0.1.0-proposed';
+export const PROTOCOL_VERSIONS = Object.freeze(['2025-11-25', '2025-06-18', '2025-03-26']);
+const SUBJECT = { type: 'string', pattern: '^subj_[0-9a-f]{16}$', description: 'Opaque subject id' };
+
+export const TOOLS = Object.freeze([
+  { name: 'get_rating', title: 'Get rating',
+    description: 'Deterministic DeFi Scoring rating for one subject, current or at a UTC time. Null values come with a reason; never treat them as zero.',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['kind', 'subject'],
+      properties: { kind: { type: 'string', enum: [...RATING_KINDS] }, subject: SUBJECT, as_of: { type: 'string', format: 'date-time' } } } },
+  { name: 'get_evidence', title: 'Get evidence',
+    description: 'Evidence record (block, inputs, exclusions, digest) behind a rating revision.',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string', pattern: '^ev_[0-9a-f]{16}$' } } } },
+  { name: 'stress_position', title: 'Stress one position',
+    description: 'Health factor after one collateral price shock between -95 and 0 percent, with assumptions. Read-only; no transaction.',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['position', 'shock_pct'],
+      properties: { position: SUBJECT, shock_pct: { type: 'string', pattern: '^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$' } } } },
+  { name: 'get_report_status', title: 'Report status',
+    description: 'Status and version of a report. The report content and files are never returned.',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['report_id'], properties: { report_id: { type: 'string', pattern: '^rpt_[a-z0-9_]{1,40}$' } } } },
+].map((t) => ({ ...t, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } })));
+
+const json = (status, body, headers = {}) => new Response(body === null ? null : JSON.stringify(body), {
+  status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers },
+});
+const rpcError = (id, code, message, status = 200) => json(status, { jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+const rpcResult = (id, result, headers = {}) => json(200, { jsonrpc: '2.0', id, result }, headers);
+
+function checkArgs(tool, args) {
+  const s = tool.inputSchema;
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
+  for (const k of Object.keys(args)) if (!(k in s.properties)) return false;
+  for (const k of s.required) if (typeof args[k] !== 'string') return false;
+  for (const [k, p] of Object.entries(s.properties)) {
+    if (args[k] === undefined) continue;
+    if (typeof args[k] !== 'string') return false;
+    if (p.enum && !p.enum.includes(args[k])) return false;
+    if (p.pattern && !new RegExp(p.pattern).test(args[k])) return false;
+  }
+  return true;
+}
+
+/**
+ * deps: { resource, authorizationServers, allowedOrigins, store, grants,
+ *         tenants: Map, quota, now: () => ms }
+ */
+export function createMcpServer(deps) {
+  const metaUrl = new URL('/.well-known/oauth-protected-resource', deps.resource).toString();
+  const challenge = (extra = '') => `Bearer resource_metadata="${metaUrl}"${extra}`;
+  const log = (e) => deps.grants.log.push({ at: new Date(deps.now()).toISOString(), ...e });
+
+  function reportStatus(grant, report_id) {
+    for (const r of deps.store.reports.values()) {
+      if (r.report_id !== report_id) continue;
+      const book = deps.store.books.get(r.book);
+      if (!book || book.tenant !== grant.tenant) return { ok: false, code: 'not_found' };
+      if (!grant.books.includes(r.book)) return { ok: false, code: 'denied_book' };
+      return { ok: true, body: { report_id: r.report_id, status: r.status, version: r.version } };
+    }
+    return { ok: false, code: 'not_found' };
+  }
+
+  function callTool(grant, name, args) {
+    const ctx = {
+      auth: { tenant: grant.tenant, key_id: grant.grant_id, env: deps.store.environment,
+        scopes: grant.scopes.map((s) => MCP_SCOPES[s]), books: [...grant.books] },
+      quota: deps.quota, now: deps.now(),
+    };
+    if (name === 'get_rating') return getRating(ctx, deps.store, args);
+    if (name === 'get_evidence') return getEvidence(ctx, deps.store, args);
+    if (name === 'stress_position') return postStress(ctx, deps.store, { position: args.position, shock_pct: args.shock_pct });
+    return reportStatus(grant, args.report_id);
+  }
+
+  function toolResult(name, r) {
+    if (!r.ok) {
+      // No private payload on any refusal: only the code.
+      return { isError: true, content: [{ type: 'text', text: `Not available: ${r.code}${r.retry_after_s ? ` (retry after ${r.retry_after_s}s)` : ''}` }],
+        structuredContent: { error: { code: r.code, retry_after_s: r.retry_after_s ?? null } } };
+    }
+    const b = r.body;
+    let text;
+    if (name === 'get_rating') {
+      text = b.rating.value === null
+        ? `No rating value: ${b.rating.value_reason}. As of ${b.timing.as_of}.`
+        : `Deterministic DeFi Scoring value: ${b.rating.value} on ${b.rating.scale} (${b.rating.direction}), as of ${b.timing.as_of}, revision ${b.revision.id}, evidence ${b.evidence?.id ?? 'none'}.`;
+    } else if (name === 'stress_position') {
+      text = `Deterministic health factor after ${b.shock.pct}% collateral shock: ${b.health_factor.value ?? 'none (' + b.health_factor.value_reason + ')'} (baseline ${b.baseline.value}), evidence ${b.evidence.id}, block ${b.timing.block}. Assumptions: ${b.assumptions.join('; ')}.`;
+    } else if (name === 'get_report_status') {
+      text = `Report ${b.report_id}: ${b.status}, version ${b.version}.`;
+    } else {
+      text = `Evidence ${b.id}: block ${b.block}, ${b.inputs.length} inputs, ${b.exclusions.length} exclusions, digest ${b.digest}.`;
+    }
+    text += ' Any explanation added by the assistant is not part of the DeFi Scoring result.';
+    return { content: [{ type: 'text', text }], structuredContent: b };
+  }
+
+  async function handleMcp(request) {
+    const origin = request.headers.get('origin');
+    if (origin && !(deps.allowedOrigins || []).includes(origin)) return json(403, { error: 'origin_not_allowed' });
+    if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' }, { allow: 'POST' });
+    const pv = request.headers.get('mcp-protocol-version');
+    if (pv && !PROTOCOL_VERSIONS.includes(pv)) return json(400, { error: 'unsupported_protocol_version', supported: PROTOCOL_VERSIONS });
+
+    const auth = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+    const g = grantFor(deps.grants, auth, { now: deps.now(), tenants: deps.tenants });
+    if (!g.ok) {
+      log({ grant_id: null, method: null, tool: null, outcome: g.code });
+      const extra = g.code === 'strict_tenant_blocks_external_host' ? '' : `, error="invalid_token"`;
+      return json(g.code === 'strict_tenant_blocks_external_host' ? 403 : 401, { error: g.code }, { 'www-authenticate': challenge(extra) });
+    }
+    const grant = g.grant;
+
+    const text = await request.text();
+    if (text.length > 8192) return rpcError(null, -32600, 'request too large');
+    let msg;
+    try { msg = JSON.parse(text); } catch { return rpcError(null, -32700, 'parse error'); }
+    if (Array.isArray(msg) || !msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return rpcError(msg?.id, -32600, 'invalid request');
+    const { id, method, params = {} } = msg;
+
+    if (id === undefined) return new Response(null, { status: 202 });   // notifications (e.g. notifications/initialized)
+    if (method === 'initialize') {
+      const want = params.protocolVersion;
+      const protocolVersion = PROTOCOL_VERSIONS.includes(want) ? want : PROTOCOL_VERSIONS[0];
+      log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: null, outcome: 'ok' });
+      return rpcResult(id, {
+        protocolVersion, capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'defiscoring-ratings', title: 'DeFi Scoring ratings (read-only)', version: SERVER_VERSION },
+        instructions: 'Read-only. Numbers come from DeFi Scoring and must be quoted as returned; null means not available, never zero. Explanations you write are your own.',
+      });
+    }
+    if (method === 'ping') return rpcResult(id, {});
+    if (method === 'tools/list') {
+      // Only tools this grant may call are listed.
+      const tools = TOOLS.filter((t) => grant.scopes.includes(TOOL_SCOPE[t.name]));
+      return rpcResult(id, { tools });
+    }
+    if (method === 'tools/call') {
+      const tool = TOOLS.find((t) => t.name === params.name);
+      if (!tool) { log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: String(params.name).slice(0, 40), outcome: 'unknown_tool' }); return rpcError(id, -32602, 'unknown tool'); }
+      const scope = TOOL_SCOPE[tool.name];
+      if (!grant.scopes.includes(scope)) {
+        log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: tool.name, outcome: 'insufficient_scope' });
+        return json(403, { jsonrpc: '2.0', id, error: { code: -32001, message: 'insufficient scope' } },
+          { 'www-authenticate': challenge(`, error="insufficient_scope", scope="${scope}"`) });
+      }
+      const args = params.arguments || {};
+      if (!checkArgs(tool, args)) return rpcError(id, -32602, 'invalid arguments');
+      const r = callTool(grant, tool.name, args);
+      const ref = args.subject || args.position || args.id || args.report_id;
+      log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: tool.name, outcome: r.ok ? 'ok' : r.code, ref: opaqueRef('ref', ref) });
+      return rpcResult(id, toolResult(tool.name, r));
+    }
+    return rpcError(id, -32601, 'method not found');
+  }
+
+  // The Worker entry object is { fetch: serve }. This module makes no outbound requests.
+  async function serve(request) {
+      const url = new URL(request.url);
+      if (url.pathname === '/.well-known/oauth-protected-resource' || url.pathname === '/.well-known/oauth-protected-resource/mcp') {
+        return json(200, {
+          resource: deps.resource,
+          authorization_servers: [...deps.authorizationServers],
+          scopes_supported: Object.keys(MCP_SCOPES),
+          bearer_methods_supported: ['header'],
+          resource_name: 'DeFi Scoring ratings (read-only)',
+        });
+      }
+      if (url.pathname === '/mcp') return handleMcp(request);
+      return json(404, { error: 'not_found' });
+  }
+  return { fetch: serve };
+}
