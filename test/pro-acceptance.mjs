@@ -25,7 +25,7 @@ import { reportInputFromPortfolio } from "../worker/lib/pro/portfolio-report.js"
 import { buildRevision, verifyRevision } from "../assets/js/pro/revision.js";
 import { createLibrary, memoryStorage, draftFromView, switchBook } from "../assets/js/pro/library.js";
 import { defaultLayout, moveSection, setNotes, previewModel, computedFacts } from "../assets/js/pro/composer.js";
-import { toJSON, toCSV, parseCSV, toPrintHTML, deliver, filenameFor } from "../assets/js/pro/export.js";
+import { toJSON, toCSV, parseCSV, toPrintHTML, deliver, filenameFor, verifyExport } from "../assets/js/pro/export.js";
 import { resolveCapabilities, can, PERSONAL_ACTIONS, RESTRICTED_ACTIONS } from "../assets/js/pro/capabilities.js";
 import { comparePeriods } from "../assets/js/pro/compare.js";
 import { availability } from "../assets/js/pro/exposure.js";
@@ -415,6 +415,20 @@ check("AC2 399.50 is never published as trade volume: only as labelled venue det
 check("AC2 all formats agree on revision, coverage, units, assumptions and missing observations",
   J.unit === owner.unit && C.every((r) => r.unit === owner.unit) && OUT.pdf.includes(owner.coverage.label) && J.exclusions.length === C.filter((r) => r.record_type === "exclusion").length &&
   J.exclusions.every((x) => OUT.pdf.includes(x.position_id)) && OUT.pdf.includes("Scenarios (assumption"));
+{
+  // Check 42 (#870): a portable copy detects modification and truncation offline.
+  const vj = verifyExport(OUT.json), vc = verifyExport(OUT.csv);
+  check("#870 untouched JSON and CSV exports verify and name their revision", vj.ok && vc.ok && vj.revision_digest === REV.digest && vc.revision_digest === REV.digest && vc.rows === C.length - 1, { vj, vc });
+  const someValue = J.positions.find((p) => p.value?.value)?.value.value;
+  const editedJ = OUT.json.replace(`"value": "${someValue}"`, `"value": "${someValue}1"`);
+  const editedC = OUT.csv.replace(`,${someValue},`, `,${someValue}1,`);
+  check("#870 one changed figure is reported as modified in JSON and CSV", editedJ !== OUT.json && editedC !== OUT.csv && verifyExport(editedJ).reason === "modified" && verifyExport(editedC).reason === "modified", { j: verifyExport(editedJ), c: verifyExport(editedC) });
+  const lines = OUT.csv.split("\r\n");
+  const droppedRow = [...lines.slice(0, 5), ...lines.slice(6)].join("\r\n");
+  check("#870 a CSV missing a row or its closing seal is detected", verifyExport(droppedRow).reason === "modified" && verifyExport(lines.slice(0, -3).join("\r\n") + "\r\n").reason === "truncated" && verifyExport(OUT.csv.slice(0, -40)).reason === "truncated", null);
+  check("#870 a JSON export cut short is reported as truncated", verifyExport(OUT.json.slice(0, Math.floor(OUT.json.length / 2))).reason === "truncated" && verifyExport(JSON.stringify({ ...J, integrity: undefined })).reason === "truncated", null);
+  check("#870 the seal is inside the file: no network, key or account is needed to verify", networkCalls === 0 && C.at(-1).record_type === "integrity" && J.integrity?.schema === "export-integrity/1", C.at(-1));
+}
 check("AC3 an accepted, authorized explanation appears with its evidence and method",
   J.commentary?.method === FX.commentary.method && J.commentary.evidence_ids.length > 0 && C.some((r) => r.record_type === "commentary" && r.kind === FX.commentary.method) && OUT.pdf.includes("Explanation — not a computed figure"));
 const off = previewModel(REV, layout, { audience: "owner", commentary: commentary(REV), include_commentary: false });

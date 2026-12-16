@@ -120,5 +120,55 @@ console.log("#858 seeded sequences (serialized evidence)");
   console.log("  – distributed concurrency (two isolates racing one Durable Object) is NOT exercised here: no workerd DO harness for it yet");
 }
 
+console.log("checks 28-33: plan changes, receipts, concurrency, exactly once, fan-out, consent (#856-#861)");
+{
+  const run = (L, key, sc = scope(), t = NOW) => { L.reserve({ key, scope: sc, now: t }); L.allocate(key, [{ task: "portfolio", max_nano: sc.max_nano }]); return L.dispatch(key); };
+  const priced = { nano: 2_902_500n, accepted_digest: "sha256:out", rate_revision: REV };
+  // 28 (#856)
+  const L = mk();
+  run(L, "a"); const sa = L.settle("a", { ...priced, callback_id: "cbA" }, NOW + 1);
+  run(L, "b");
+  L.changePlan({ policy_version: "pol-4", tariff_multiplier: 9n, caps: { payer: 20_000_000n } });
+  const sb = L.settle("b", { ...priced, callback_id: "cbB" }, NOW + 2);
+  check("28: a plan change leaves settled usage and the statement unchanged", sa.charged_nano === 14_512_500n && L.jobs.get("a").captured_nano === 14_512_500n, sa);
+  check("28: a job reserved before the change settles at its quoted multiplier", sb.charged_nano === 14_512_500n, sb);
+  check("28: the new terms apply to the next reservation only", L.reserve({ key: "c", scope: scope(), now: NOW }).code === "stale_policy" && L.reserve({ key: "c", scope: scope({ policy_version: "pol-4" }), now: NOW }).code === "over_payer_cap", null);
+  check("28: the plan history keeps both terms; the journal still reconciles", L.plan_history.length === 2 && L.reconcile().ok, L.reconcile());
+  // 29 (#857)
+  const pr = P.priceRun([rc("r1", M20, 2000, 350), rc("r1", M20, 2000, 350), rc("r2", M20, 10, 10, { status: "canceled" })], P.PRICE_BOOK, Q);
+  check("29: every receipt line and the run total name the price-book revision", pr.price_book_revision === REV && pr.lines.every((l) => l.price_book_revision === REV), pr.lines);
+  check("29: the usage journal entry names the price-book revision", L.journal.filter((e) => e.kind === "usage").every((e) => e.price_book_revision === REV), null);
+  const L2 = mk(); run(L2, "x");
+  const wrong = L2.settle("x", { ...priced, rate_revision: "synthetic-other" }, NOW + 1);
+  check("29: usage priced on another price-book revision is not charged", wrong.charged_nano === 0n && wrong.reason === "rate revision mismatch", wrong);
+  // 30 (#858)
+  const L3 = mk();
+  const results = await Promise.all(Array.from({ length: 12 }, (_, i) => Promise.resolve().then(() => L3.reserve({ key: `c${i}`, scope: scope({ member_id: i % 2 ? "m1" : "m2", max_nano: 22_950_000n }), now: NOW }))));
+  check("30: twelve concurrent reservations never hold more than the payer ceiling", L3.committed() <= 100_000_000n && results.filter((r) => r.ok).length === 4 && results.filter((r) => !r.ok).every((r) => /^over_/.test(r.code)), { held: String(L3.committed()), ok: results.filter((r) => r.ok).length });
+  // 31 (#859)
+  const L4 = mk();
+  L4.reserve({ key: "e", scope: scope(), now: NOW });
+  const early = L4.settle("e", { ...priced, callback_id: "cbE" }, NOW);
+  L4.allocate("e", [{ task: "portfolio", max_nano: 22_950_000n }]); L4.dispatch("e");
+  const real = L4.settle("e", { ...priced, callback_id: "cbE" }, NOW + 1);
+  check("31: a callback that arrives before dispatch does not use up its id; the real one settles once", early.code === "cannot_settle_reserved" && real.charged_nano === 14_512_500n && !real.duplicate, { early, real });
+  check("31: replaying it is a duplicate with no second charge", L4.settle("e", { ...priced, callback_id: "cbE" }, NOW + 2).duplicate === true && L4.journal.filter((x) => x.kind === "capture").length === 1, null);
+  run(L4, "f");
+  check("31: the same callback id on another job is a conflict, not a silent duplicate", L4.settle("f", { ...priced, callback_id: "cbE" }, NOW + 3).code === "callback_conflict" && L4.jobs.get("f").state === "dispatched", null);
+  check("31: a reversal id applies once and cannot be reused for another amount or job", L4.refund("e", "rv1", 1_000_000n, NOW + 4).ok && L4.refund("e", "rv1", 2_000_000n, NOW + 5).code === "refund_id_conflict" && L4.refund("f", "rv1", 1_000_000n, NOW + 5).code === "refund_id_conflict" && L4.journal.filter((x) => x.kind === "reversal").length === 1, null);
+  check("31: the journal reconciles after retries and reversals", L4.reconcile().ok, L4.reconcile());
+  // 32 (#860)
+  const L5 = mk(); L5.reserve({ key: "g", scope: scope(), now: NOW });
+  check("32: a negative allocation cannot lift another task above the maximum", L5.allocate("g", [{ task: "portfolio", max_nano: 30_000_000n }, { task: "editor", max_nano: -10_000_000n }]).code === "invalid_allocation", null);
+  check("32: a duplicated task cannot split the ceiling twice", L5.allocate("g", [{ task: "portfolio", max_nano: 10_000_000n }, { task: "portfolio", max_nano: 10_000_000n }]).code === "duplicate_task", null);
+  check("32: fan-out within the maximum is accepted; a charge above it is never captured", L5.allocate("g", [{ task: "portfolio", max_nano: 12_000_000n }, { task: "trade_flow", max_nano: 10_000_000n }]).ok && L5.dispatch("g").ok && L5.settle("g", { ...priced, nano: 5_000_000n }, NOW + 1).reason === "calculation above the cap", null);
+  // 33 (#861)
+  const L6 = mk(); L6.reserve({ key: "h", scope: scope(), now: NOW });
+  const w = L6.withdrawConsent("m1", NOW + 1);
+  check("33: withdrawing consent releases the reserved next run before it dispatches", w.released.length === 1 && L6.dispatch("h").code === "released" && L6.jobs.get("h").no_charge_reason === "consent_withdrawn", w);
+  check("33: no new run reserves until consent is granted again", L6.reserve({ key: "i", scope: scope(), now: NOW }).code === "consent_withdrawn" && L6.grantConsent("m1").ok && L6.reserve({ key: "i", scope: scope(), now: NOW }).ok, null);
+  check("33: the released hold leaves nothing committed for it and the journal reconciles", L6.committed((j) => j.key === "h") === 0n && L6.reconcile().ok, L6.reconcile());
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -11,9 +11,13 @@
 //   parseCSV(text)               independent re-import used by tests and the UI check
 //   toPrintHTML(model)           self-contained document; @page A4/Letter; repeating headers
 //   deliver(env, { name, mime, text })  → { outcome: downloaded|cancelled|blocked|unsupported }
+//   verifyExport(text)           portable check (#870): JSON and CSV carry a seal over their own
+//                                content, so an edit or a cut-off file is detected offline
 // ----------------------------------------------------------------------------
 
-import { isDecimal } from "./canon.js";
+import { isDecimal, canonicalJson, sha256Hex } from "./canon.js";
+
+export const INTEGRITY_SCHEMA = "export-integrity/1";
 
 export const EXPORT_SCHEMA = "report-export/1";
 export const CSV_COLUMNS = Object.freeze([
@@ -54,6 +58,8 @@ export function toJSON(model) {
   if (model.sources) out.sources = model.sources;
   if (model.flows) out.flows = model.flows;
   if (model.commentary) out.commentary = model.commentary;
+  // Seal over the whole export (#870), written last so a truncated file loses it.
+  out.integrity = { schema: INTEGRITY_SCHEMA, content_digest: "sha256:" + sha256Hex(canonicalJson(out)) };
   return JSON.stringify(out, null, 2) + "\n";
 }
 
@@ -115,7 +121,10 @@ export function toCSV(model) {
   for (const n of model.notes) R({ ...base, record_type: "note", id: n.id, detail: n.text });
   if (model.commentary) R({ ...base, record_type: "commentary", id: model.commentary.id, kind: model.commentary.method, detail: model.commentary.text, reason: `evidence=${model.commentary.evidence_ids.join(" ")};accepted=${model.commentary.accepted_receipt}` });
   for (const d of model.disclosures) R({ ...base, record_type: "disclosure", id: d.id, detail: d.text });
-  return "﻿" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+  const body = rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+  // Closing seal row (#870): row count and digest of every line above it. A cut-off file has no seal.
+  const seal = CSV_COLUMNS.map((c) => (c === "record_type" ? "integrity" : c === "id" ? "end" : c === "detail" ? `rows=${rows.length - 1};sha256=${sha256Hex(body)}` : c === "revision_digest" ? model.revision_digest : c === "currency" ? model.currency : c === "unit" ? model.unit : null));
+  return "\ufeff" + body + seal.map(csvCell).join(",") + "\r\n";
 }
 
 /** RFC 4180 parser, written independently of toCSV. Strips a BOM; undoes the formula guard. */
@@ -137,6 +146,35 @@ export function parseCSV(text) {
   if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
   const [head, ...body] = rows;
   return body.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] === "" ? null : (r[i] ?? null)])));
+}
+
+/**
+ * Verify a JSON or CSV export offline (#870). Returns { ok, kind, reason? }:
+ * reason is "truncated" when the seal or the file end is missing, and
+ * "modified" when the content no longer matches its seal.
+ */
+export function verifyExport(text) {
+  if (typeof text !== "string" || !text.length) return { ok: false, kind: null, reason: "empty" };
+  const src = text.replace(/^\ufeff/, "");
+  if (src.trimStart().startsWith("{")) {
+    let doc;
+    try { doc = JSON.parse(src); } catch { return { ok: false, kind: "json", reason: "truncated" }; }
+    const { integrity, ...content } = doc || {};
+    if (!integrity || integrity.schema !== INTEGRITY_SCHEMA) return { ok: false, kind: "json", reason: "truncated" };
+    let digest;
+    try { digest = "sha256:" + sha256Hex(canonicalJson(content)); } catch { return { ok: false, kind: "json", reason: "modified" }; }
+    return digest === integrity.content_digest ? { ok: true, kind: "json", revision_digest: content.revision_digest } : { ok: false, kind: "json", reason: "modified" };
+  }
+  if (!src.endsWith("\r\n")) return { ok: false, kind: "csv", reason: "truncated" };
+  const cut = src.lastIndexOf("\r\n", src.length - 3);
+  if (cut < 0) return { ok: false, kind: "csv", reason: "truncated" };
+  const body = src.slice(0, cut + 2), last = src.slice(cut + 2);
+  const sealRow = parseCSV(CSV_COLUMNS.join(",") + "\r\n" + last)[0] || {};
+  const m = /^rows=(\d+);sha256=([0-9a-f]{64})$/.exec(sealRow.detail || "");
+  if (sealRow.record_type !== "integrity" || !m) return { ok: false, kind: "csv", reason: "truncated" };
+  const dataRows = parseCSV(body).length;
+  if (sha256Hex(body) !== m[2] || dataRows !== Number(m[1])) return { ok: false, kind: "csv", reason: "modified" };
+  return { ok: true, kind: "csv", rows: dataRows, revision_digest: sealRow.revision_digest };
 }
 
 /* ---------------- print ---------------- */

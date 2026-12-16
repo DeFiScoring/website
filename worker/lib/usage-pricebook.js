@@ -44,7 +44,8 @@ export const RECEIPT_STATUSES = Object.freeze(['complete', 'truncated', 'cancele
  *            reasoning_included?, cache_hit?, rate_revision, finish_reason? }
  */
 export function classifyReceipt(r, book = PRICE_BOOK, { qualified_override = false } = {}) {
-  const no = (reason) => ({ billable: false, nano: 0n, reason, vendor_cost_record: vendorRecord(r) });
+  // Every classification names the price-book revision it was priced against (#857).
+  const no = (reason) => ({ billable: false, nano: 0n, reason, price_book_revision: book.revision, receipt_rate_revision: r.rate_revision ?? null, vendor_cost_record: vendorRecord(r) });
   if (!RECEIPT_STATUSES.includes(r.status)) return no('unknown status');
   const rate = rateFor(book, r.model);
   if (!rate) return no('model not in price book');
@@ -58,7 +59,7 @@ export function classifyReceipt(r, book = PRICE_BOOK, { qualified_override = fal
   const pin = r.usage.prompt_tokens, out = r.usage.completion_tokens;
   if (!Number.isInteger(pin) || !Number.isInteger(out) || pin < 0 || out < 0) return no('invalid usage counters');
   const nano = BigInt(pin) * rate.input + BigInt(out) * rate.output;
-  return { billable: true, nano, reason: r.status === 'truncated' ? 'truncated: billable only if the output is accepted' : 'complete', accept_required: r.status === 'truncated', vendor_cost_record: vendorRecord(r) };
+  return { billable: true, nano, reason: r.status === 'truncated' ? 'truncated: billable only if the output is accepted' : 'complete', accept_required: r.status === 'truncated', price_book_revision: book.revision, receipt_rate_revision: r.rate_revision, vendor_cost_record: vendorRecord(r) };
 }
 
 function vendorRecord(r) {
@@ -71,13 +72,13 @@ export function priceRun(receipts, book = PRICE_BOOK, opts) {
   let nano = 0n;
   const lines = [];
   for (const r of receipts) {
-    if (seen.has(r.request_id)) { lines.push({ request_id: r.request_id, billable: false, nano: 0n, reason: 'duplicate receipt' }); continue; }
+    if (seen.has(r.request_id)) { lines.push({ request_id: r.request_id, billable: false, nano: 0n, reason: 'duplicate receipt', price_book_revision: book.revision }); continue; }
     seen.add(r.request_id);
     const c = classifyReceipt(r, book, opts);
     lines.push({ request_id: r.request_id, ...c });
     if (c.billable) nano += c.nano;
   }
-  return { nano, lines };
+  return { nano, lines, price_book_revision: book.revision };
 }
 
 /** Exact USD string from nano-USD (no rounding: 9 decimal places trimmed). */
