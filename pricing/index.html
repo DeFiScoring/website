@@ -146,7 +146,11 @@ keywords: "DeFi scoring pricing, on-chain credit score plans, Pro Plus Enterpris
         <tr><th>Webhook delivery</th><td data-tier-label="Free">—</td><td data-tier-label="Pro">—</td><td data-tier-label="Plus">✓</td><td data-tier-label="Enterprise">✓</td></tr>
         <tr><th>AI Risk Profiler</th><td data-tier-label="Free">—</td><td data-tier-label="Pro">—</td><td data-tier-label="Plus">✓</td><td data-tier-label="Enterprise">✓</td></tr>
         <tr><th>RWA research suite <small>(open beta — free to all tiers)</small></th><td data-tier-label="Free">✓</td><td data-tier-label="Pro">✓</td><td data-tier-label="Plus">✓</td><td data-tier-label="Enterprise">✓</td></tr>
+{%- if site.pro_reports %}
+        <tr><th>Personal reports: create, save, PDF, CSV and JSON export <small>(on your device)</small></th><td data-tier-label="Free">—</td><td data-tier-label="Pro">✓</td><td data-tier-label="Plus">✓</td><td data-tier-label="Enterprise">✓</td></tr>
+{%- else %}
         <tr><th>PDF report export</th><td data-tier-label="Free">—</td><td data-tier-label="Pro">—</td><td data-tier-label="Plus">✓</td><td data-tier-label="Enterprise">✓</td></tr>
+{%- endif %}
         <tr><th>OFAC screening API</th><td data-tier-label="Free">—</td><td data-tier-label="Pro">—</td><td data-tier-label="Plus">—</td><td data-tier-label="Enterprise" class="is-soon-cell">◷</td></tr>
         <tr><th>Custom scoring weights</th><td data-tier-label="Free">—</td><td data-tier-label="Pro">—</td><td data-tier-label="Plus">—</td><td data-tier-label="Enterprise" class="is-soon-cell">◷</td></tr>
         <tr><th>SSO &amp; user roles</th><td data-tier-label="Free">—</td><td data-tier-label="Pro">—</td><td data-tier-label="Plus">—</td><td data-tier-label="Enterprise" class="is-soon-cell">◷</td></tr>
@@ -157,6 +161,24 @@ keywords: "DeFi scoring pricing, on-chain credit score plans, Pro Plus Enterpris
     <p class="pr-table__legend"><span aria-hidden="true">◷</span> Planned — scoped per contract, not yet shipped. We list it so you know it is on the roadmap, not so you assume it is live today.</p>
   </div>
 </section>
+
+{%- if site.pro_reports %}
+<section class="pr-compare" id="reports" aria-labelledby="pr-reports-h">
+  <h2 class="pr-h2" id="pr-reports-h">Reports by plan</h2>
+  <p class="pr-table__legend">Generated from the same permission rules the app and server use. “Separate permission” features need their own agreement and are never enabled by buying a plan. No prices are shown or changed here.</p>
+  <div class="pr-compare__scroll" id="pr-reports-table"><p>Loading…</p></div>
+  <noscript><p>Pro, Plus and Enterprise include creating, saving and exporting personal reports (PDF, CSV, JSON) on your device. Client review, signed copies, archiving and sharing are separate permissions.</p></noscript>
+</section>
+<script type="module">
+  import { comparisonRows } from "{{ '/assets/js/pro/plans.js' | relative_url }}";
+  const c = comparisonRows();
+  const cell = (v) => v === "included" ? "✓ Included" : v === "separate" ? "Separate permission" : "—";
+  document.getElementById("pr-reports-table").innerHTML =
+    `<table class="pr-compare__table"><caption style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap">What each plan can create, save, export, archive and share</caption><thead><tr><th scope="col">&nbsp;</th>${c.plans.map((p) => `<th scope="col">${p.label}</th>`).join("")}</tr></thead><tbody>` +
+    c.rows.map((r) => `<tr><th scope="row">${r.label}</th>${c.plans.map((p) => `<td data-tier-label="${p.label}">${cell(r.cells[p.id])}</td>`).join("")}</tr>`).join("") +
+    `</tbody></table><p class="pr-table__legend">${c.note}</p>`;
+</script>
+{%- endif %}
 
 <section class="pr-faq">
   <h2 class="pr-h2">Frequently asked</h2>

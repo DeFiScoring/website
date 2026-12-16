@@ -1,0 +1,32 @@
+---
+layout: dashboard
+title: Risk inbox – DeFi Scoring
+permalink: /dashboard/inbox/
+dashboard_section: inbox
+dashboard_title: Risk inbox
+dashboard_subtitle: What changed, what is unknown, and what to do next. Loans, alert cases and coverage in one place.
+description: "Risk inbox, alert cases and wallet coverage (Pro preview)."
+sitemap: false
+noindex: true
+---
+<!-- Pro risk inbox (#810), alert cases (#811) and coverage ledger (#812).
+     Behind the `pro_shell` flag: linked only from the Pro shell. It runs on
+     synthetic sample data until the inbox service exists, and says so. -->
+{% include dashboard/pro-styles.html %}
+<div id="pro-live" class="sr-only" aria-live="polite"></div>
+<div class="pw" id="pi-root">
+  <section class="pr-card" aria-labelledby="pi-h">
+    <h2 class="pr-h" id="pi-h">Risk inbox <span class="pr-sample">Sample</span></h2>
+    <p class="pr-muted" id="pi-notice"></p>
+    <div class="pr-tabs" role="tablist" aria-label="Inbox views">
+      <button class="pr-btn pr-tab" role="tab" id="tab-risk" aria-controls="panel-risk" aria-selected="true">Loans and holdings</button>
+      <button class="pr-btn pr-tab" role="tab" id="tab-cases" aria-controls="panel-cases" aria-selected="false" tabindex="-1">Alert cases</button>
+      <button class="pr-btn pr-tab" role="tab" id="tab-coverage" aria-controls="panel-coverage" aria-selected="false" tabindex="-1">Coverage</button>
+    </div>
+  </section>
+  <section class="pr-card" role="tabpanel" id="panel-risk" aria-labelledby="tab-risk" tabindex="0"></section>
+  <section class="pr-card" role="tabpanel" id="panel-cases" aria-labelledby="tab-cases" tabindex="0" hidden></section>
+  <section class="pr-card" role="tabpanel" id="panel-coverage" aria-labelledby="tab-coverage" tabindex="0" hidden></section>
+</div>
+<noscript><p>The inbox is built in your browser and needs JavaScript.</p></noscript>
+<script type="module" src="{{ '/assets/js/pro/inbox-app.js' | relative_url }}"></script>
