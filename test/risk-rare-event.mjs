@@ -1,5 +1,5 @@
 // Risk R13 (#772): rare-event validation harness. Synthetic frozen cohort.
-import { cumulativeIncidence, labelObservation, leakageChecks, pairedScores, calibration, budgetMetrics, zeroEventStatement, gate, robustRanking, preRegister, decisionRecord, promotionAllowed, cohortDigest } from "../scripts/validation/rare-event.mjs";
+import { cumulativeIncidence, labelObservation, leakageChecks, pairedScores, calibration, budgetMetrics, zeroEventStatement, gate, robustRanking, preRegister, decisionRecord, promotionAllowed, cohortDigest, registeredCalibration } from "../scripts/validation/rare-event.mjs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -77,7 +77,7 @@ function check(name, cond, detail) {
 {
   check("A=[10,20], B=[15,25]: order preserved despite overlapping ranges", robustRanking([10, 20], [15, 25]).robust && robustRanking([10, 20], [15, 25]).higher === "B");
   check("A=[10,30], B=[15,20]: order flips, no robust ranking", robustRanking([10, 30], [15, 20]).robust === false);
-  const reg = preRegister({ endpoint: "liquidation_within_30d", baseline: "health_factor_rule", challengers: ["survival_cox_test"], eligibility_version: "elig_test_1", horizon_days: 30, decision_costs: { miss: 10, false_alarm: 1 }, registered_at: "2026-12-01T00:00:00Z", cohort_ids: ["o1", "o2", "o3"] });
+  const reg = preRegister({ endpoint: "liquidation_within_30d", baseline: "health_factor_rule", challengers: ["survival_cox_test"], eligibility_version: "elig_test_1", horizon_days: 30, decision_costs: { miss: 10, false_alarm: 1 }, registered_at: "2026-12-01T00:00:00Z", cohort_ids: ["o1", "o2", "o3"], calibration_rule: { method: "equal_width_bins", bins: 5 } });
   check("pre-registration is frozen and hashed", Object.isFrozen(reg) && /^sha256:/.test(reg.registration_hash));
   const dr = decisionRecord({ registration: reg, results: { brier_diff: -0.01 }, replay_hash: "sha256:replay", decision: "collect_more_evidence", rationale: "Too few independent episodes for a comparison.", cohort_ids: ["o3", "o1", "o2"] });
   check("decision record: collect more evidence, signature blocked for the owner", dr.decision === "collect_more_evidence" && dr.signature.state === "blocked_for_owner" && /^sha256:/.test(dr.record_hash));
@@ -85,8 +85,23 @@ function check(name, cond, detail) {
   check("forward-looking rationale language is refused", threw);
   let trimmed = ""; try { decisionRecord({ registration: reg, results: {}, replay_hash: "x", decision: "collect_more_evidence", rationale: "Paired scores on the cohort.", cohort_ids: ["o1", "o2"] }); } catch (e) { trimmed = e.message; }
   check("results from a trimmed cohort are refused against the frozen registration (#772 residual)", /cohort_changed_after_registration/.test(trimmed) && reg.cohort_size === 3 && reg.cohort_digest === cohortDigest(["o2", "o3", "o1"]));
-  let unfrozen = false; try { preRegister({ endpoint: "x", baseline: "b", challengers: [], eligibility_version: "e", horizon_days: 30, decision_costs: {}, registered_at: "2026-12-01T00:00:00Z" }); } catch { unfrozen = true; }
-  check("a registration without a frozen cohort is refused (#772 residual)", unfrozen);
+  let unfrozen = ""; try { preRegister({ endpoint: "x", baseline: "b", challengers: [], eligibility_version: "e", horizon_days: 30, decision_costs: {}, registered_at: "2026-12-01T00:00:00Z", calibration_rule: { method: "equal_width_bins", bins: 5 } }); } catch (e) { unfrozen = e.message; }
+  check("a registration without a frozen cohort is refused (#772 residual)", /cohort_ids/.test(unfrozen), unfrozen);
+  // Calibration rules are fixed in the registration before any challenger is compared.
+  let noRule = ""; try { preRegister({ endpoint: "x", baseline: "b", challengers: ["c"], eligibility_version: "e", horizon_days: 30, decision_costs: {}, registered_at: "2026-12-01T00:00:00Z", cohort_ids: ["o1"] }); } catch (e) { noRule = e.message; }
+  check("a registration without a calibration rule is refused", /calibration_rule_missing/.test(noRule), noRule);
+  let badBins = ""; try { preRegister({ endpoint: "x", baseline: "b", challengers: ["c"], eligibility_version: "e", horizon_days: 30, decision_costs: {}, registered_at: "2026-12-01T00:00:00Z", cohort_ids: ["o1"], calibration_rule: { method: "equal_width_bins", bins: 1 } }); } catch (e) { badBins = e.message; }
+  check("a degenerate calibration rule (one bin) is refused", /calibration_bins_invalid/.test(badBins), badBins);
+  check("the registration hash covers the calibration rule", reg.calibration_rule.bins === 5 &&
+    preRegister({ endpoint: "liquidation_within_30d", baseline: "health_factor_rule", challengers: ["survival_cox_test"], eligibility_version: "elig_test_1", horizon_days: 30, decision_costs: { miss: 10, false_alarm: 1 }, registered_at: "2026-12-01T00:00:00Z", cohort_ids: ["o1", "o2", "o3"], calibration_rule: { method: "equal_width_bins", bins: 10 } }).registration_hash !== reg.registration_hash);
+  const calRows = [{ p: 0.1, y: 0 }, { p: 0.15, y: 0 }, { p: 0.9, y: 1 }];
+  const regCal = registeredCalibration(reg, calRows);
+  check("calibration under the registered rule uses its bins and carries its hash", regCal.bins.length === 5 && /^sha256:/.test(regCal.rule_hash));
+  const okRec = decisionRecord({ registration: reg, results: { calibration: regCal }, replay_hash: "x", decision: "collect_more_evidence", rationale: "Paired scores on the cohort.", cohort_ids: ["o1", "o2", "o3"] });
+  check("a decision on results calibrated under the registered rule is recorded", okRec.decision === "collect_more_evidence");
+  const swapped = { ...regCal, rule: { method: "equal_width_bins", bins: 10 }, rule_hash: "sha256:other", bins: calibration(calRows, 10) };
+  let changed = ""; try { decisionRecord({ registration: reg, results: { calibration: swapped }, replay_hash: "x", decision: "collect_more_evidence", rationale: "Paired scores on the cohort.", cohort_ids: ["o1", "o2", "o3"] }); } catch (e) { changed = e.message; }
+  check("results calibrated under a rule chosen after registration are refused", /calibration_rule_changed_after_registration/.test(changed), changed);
   check("an uncalibrated wallet probability is never promoted", !promotionAllowed({ calibrated: false, gate_state: "reportable" }));
 }
 const failed = results.filter((r) => !r.ok).length;

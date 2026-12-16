@@ -180,11 +180,33 @@ export function cohortDigest(ids) {
   return sha256([...new Set(ids)].sort());
 }
 
-export function preRegister({ endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at, cohort_ids }) {
+/**
+ * Calibration rules are part of the registration (#772, #248): the binning
+ * is chosen before any challenger is compared, and a result computed under
+ * another rule is refused by decisionRecord().
+ */
+export const CALIBRATION_METHODS = Object.freeze(['equal_width_bins']);
+export function calibrationRuleProblems(rule) {
+  if (!rule || typeof rule !== 'object') return ['calibration_rule_missing'];
+  const p = [];
+  if (!CALIBRATION_METHODS.includes(rule.method)) p.push('calibration_method_unknown');
+  if (!Number.isInteger(rule.bins) || rule.bins < 2 || rule.bins > 100) p.push('calibration_bins_invalid');
+  return p;
+}
+/** Calibration under the registered rule, carrying the rule's hash. */
+export function registeredCalibration(registration, rows) {
+  const rule = registration?.calibration_rule;
+  if (calibrationRuleProblems(rule).length) throw new RangeError('the registration carries no valid calibration rule');
+  return { rule, rule_hash: sha256(rule), bins: calibration(rows, rule.bins) };
+}
+
+export function preRegister({ endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at, cohort_ids, calibration_rule }) {
+  const calProblems = calibrationRuleProblems(calibration_rule);
+  if (calProblems.length) throw new RangeError(`calibration_rule must be fixed before any comparison (${calProblems.join(', ')})`);
   // The cohort is frozen with the registration (#772 residual): challengers
   // are compared only on exactly this set of observations.
   if (!Array.isArray(cohort_ids) || !cohort_ids.length) throw new RangeError('cohort_ids must freeze the validation cohort before any comparison');
-  const body = { endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at, cohort_digest: cohortDigest(cohort_ids), cohort_size: new Set(cohort_ids).size, version: RARE_EVENT_VERSION };
+  const body = { endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at, cohort_digest: cohortDigest(cohort_ids), cohort_size: new Set(cohort_ids).size, calibration_rule: { method: calibration_rule.method, bins: calibration_rule.bins }, version: RARE_EVENT_VERSION };
   return Object.freeze({ ...body, registration_hash: sha256(body) });
 }
 
@@ -194,6 +216,8 @@ export function preRegister({ endpoint, baseline, challengers, eligibility_versi
  */
 export function decisionRecord({ registration, results, replay_hash, decision, rationale, cohort_ids }) {
   if (!registration?.cohort_digest || cohortDigest(cohort_ids ?? []) !== registration.cohort_digest) throw new Error('results were computed on a cohort other than the frozen registration (cohort_changed_after_registration)');
+  // A calibration computed under any other rule than the registered one is refused.
+  if (results?.calibration && results.calibration.rule_hash !== sha256(registration.calibration_rule ?? null)) throw new Error('calibration was computed under a rule other than the registered one (calibration_rule_changed_after_registration)');
   if (!['retain', 'reject', 'collect_more_evidence'].includes(decision)) throw new RangeError('decision must be retain, reject or collect_more_evidence');
   const lint = lintReportText([rationale]);
   if (lint.length) throw new Error('rationale uses forward-looking or guarantee language');
