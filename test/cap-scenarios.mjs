@@ -33,7 +33,7 @@ export const STAGES = {
   inclusion:     { mode: "fixture-only", blocker: "reference model; real: worker/lib/inclusion.js (#153), integrated in cap-scenarios-api.mjs" },
   nftCohort:     { mode: "real", module: "worker/lib/cohort-transforms.js nftIndicativeCohort (#172)" },
   snapshot:      { mode: "fixture-only", blocker: "reference model; real: worker/lib/rank-snapshot.js (#165), integrated in cap-scenarios-api.mjs" },
-  api:           { mode: "skipped", blocker: "/api/v1 responses (#157, #166), checked integrated in cap-scenarios-api.mjs; the NFT indicative measure key and label are a registered #172 gap there" },
+  api:           { mode: "skipped", blocker: "/api/v1 responses (#157, #166) and the NFT indicative measure (#172), checked integrated in cap-scenarios-api.mjs" },
 };
 for (const s of Object.values(STAGES)) if (s.probe) s.present = exists(s.probe);
 

@@ -6,6 +6,12 @@ import * as D from "../worker/lib/decimal.js";
 import {
   TEMPLATES, SCENARIO_DISCLAIMER, SCENARIOS_CONTRACT_VERSION, BREACH_RULE, listTemplates, runScenario, canonicalJson,
 } from "../worker/lib/scenarios.js";
+import {
+  SHOCK_TEMPLATES, SHOCKS_CONTRACT_VERSION, listShockTemplates, runShockScenario, runComposite, breachSearch,
+  evaluationBound, assumptionsDocument,
+} from "../worker/lib/scenario-shocks.js";
+import { graphAsOf } from "../worker/lib/dependency-graph.js";
+import { readFileSync } from "node:fs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -326,6 +332,235 @@ const metric = (run, m) => run.results.find((r) => r.metric === m);
   const lowEdge = runScenario(base("oracle_interruption", { feed_id: FEED, deviation: { value: "0.1", low: "0.1", high: "0.1" } }),
     { ...INPUTS, legs: [loan("pos_edge", "1250", "900.00036")] }).run;
   check("with the range collapsed to 0.1, low, value and high all count the exact breach", eq(["low", "value", "high"].map((k) => metric(lowEdge, "positions_breaching")[k]), ["1", "1", "1"]));
+}
+
+/* ========================================================================= */
+/* #519: dependency-failure and price-shock templates, composite, breach     */
+/* search. Every id, edge and value below is invented.                       */
+/* ========================================================================= */
+{
+  // Ids follow the registry's canonical alphabet (no i, l, o, u after the prefix).
+  const CANON = "ast_c1", BRIDGED = "ast_b1", STB = "ast_s1", STB2 = "ast_s2", R2 = "ast_r2", VOL = "ast_v1";
+  const BRIDGE = "ent_br1", BRIDGE2 = "ent_br2", ISSUER = "ent_ssr1", CUST = "ent_cst1", NET1 = "col_n1", NET2 = "col_n2";
+  const T0 = 1_700_000_000_000;
+  const prov = { source_ref: "src:fixture-edges-1", observed_at: T0, recorded_at: T0 + 1, recorded_by: "steward:fixture", evidence_locator: "fixture://edges/1" };
+  let seq = 0;
+  const dep = (kind, from_id, to_id, extra = {}) => ({ id: ++seq, kind, from_id, to_id, state: "current", valid_from: T0, valid_to: null, basis: "source_declared", ...prov, ...extra });
+  const rel = (kind, from_id, to_id) => ({ id: 1000 + ++seq, kind, from_id, to_id, ratio: null, state: "current", valid_from: T0, valid_to: null, ...prov });
+  const RELS = [rel("bridged_from", BRIDGED, CANON), rel("issued_by", STB, ISSUER), rel("custodied_by", STB, CUST), rel("custodied_by", STB2, CUST)];
+  const DEPS = [
+    dep("depends_on", BRIDGED, BRIDGE, { dependency_type: "bridge" }),
+    dep("settles_on", R2, NET2), dep("settles_on", CANON, NET1),
+    dep("depends_on", VOL, BRIDGE2, { dependency_type: "bridge", state: "closed", valid_to: T0 + 5 }),   // closed: never followed
+  ];
+  const VIEW = graphAsOf({ relationships: RELS, dependencies: DEPS }, T0 + 1000).view;
+  const L = (position_id, path, value, status = "observed") => ({ position_id, path, underlying_id: path[path.length - 1], direct: path.length === 1, value, status });
+  const SLEGS = [
+    L("p_bridged", [BRIDGED, CANON], "400"),     // a bridged holding …
+    L("p_canon", [CANON], "600"),                // … and its canonical form
+    L("p_s1", [STB], "1000"),                    // two holdings on one custodian
+    L("p_s2", [STB2], "500"),
+    L("p_r2", [R2], "300"),                      // a holding on a second network
+    L("p_vol", [VOL], "1200"),
+    L("p_unpriced", [STB2], null, "unpriced"),
+  ];
+  const META = { [CANON]: { class: "native", pegged: false }, [BRIDGED]: { class: "native", pegged: false },
+    [STB]: { class: "stablecoin", pegged: true }, [STB2]: { class: "stablecoin", pegged: true },
+    [R2]: { class: "volatile", pegged: false }, [VOL]: { class: "volatile", pegged: false } };
+  const SIN = { snapshot_ids: ["snap_b", "snap_a"], registry_version: "reg-fixture-2", legs: SLEGS, dependency_view: VIEW, asset_meta: META };
+  const req = (template_id, parameters, extra = {}) => ({ template_id, template_version: 1, subject: { type: "portfolio", id: "pf_fixture" },
+    as_of: "2026-01-01T00:00:00Z", parameters, ...extra });
+  const m = (run, k) => run.results.find((r) => r.metric === k);
+  const trio = (r) => r && [r.value, r.low, r.high];
+  const allRuns = [];
+  const keep = (r) => { if (r?.ok) allRuns.push(r.run ?? r.search); return r; };
+
+  // Template listing and the unchanged #231 templates.
+  check("#519: four new templates, each versioned with horizon, edge requirement, parameter classes and not_modelled",
+    eq(listShockTemplates().map((t) => `${t.id}@${t.version}`), ["bridge_failure@1", "issuer_unavailability@1", "network_halt@1", "price_shock@1"]) &&
+    listShockTemplates().every((t) => t.horizon.min && t.horizon.max && t.not_modelled.length && t.parameters.every((p) => ["mechanics", "behaviour"].includes(p.class))));
+  check("#519: no new template sets a shock size (every size parameter has no default)",
+    SHOCK_TEMPLATES.every((t) => t.parameters.filter((p) => p.kind === "decimal").every((p) => p.default == null && p.range == null)));
+  check("#519: the three #231 templates are unchanged", eq(listTemplates().map((t) => `${t.id}@${t.version}`), ["peg_loss@1", "liquidity_withdrawal@1", "oracle_interruption@1"]) &&
+    SCENARIOS_CONTRACT_VERSION === "2.0.0" && SHOCKS_CONTRACT_VERSION === "2.1.0");
+
+  // Bridge failure: markdown.
+  {
+    const r = keep(runShockScenario(req("bridge_failure", { bridge_id: BRIDGE, mode: "markdown", markdown: { value: "0.5", low: "0.4", high: "0.6" } }), SIN));
+    check("bridge failure runs", r.ok, r);
+    const run = r.run;
+    check("bridge failure: only the bridged representation is affected (400), not its canonical form",
+      m(run, "affected_exposure").value === "400" && eq(run.affected.map((a) => a.position_id), ["p_bridged"]), run.affected);
+    check("bridge failure: value change −400 × 0.5 = −200, range −240 … −160",
+      eq(trio(m(run, "value_change")), ["-200", "-240", "-160"]) && m(run, "value_change").range_basis === "markdown 0.4–0.6 (stated parameter range)", m(run, "value_change"));
+    check("bridge failure: total 4000 before, 3800 after (3760 … 3840)",
+      m(run, "total_exposure_before").value === "4000" && eq(trio(m(run, "total_exposure_after")), ["3800", "3760", "3840"]), run.results);
+    check("bridge failure: the affected node is resolved from the recorded edge, with its source",
+      eq(run.affected_nodes.map((n) => [n.node, n.edge.kind, n.edge.dependency_type, n.edge.to, n.edge.source_ref]), [[BRIDGED, "depends_on", "bridge", BRIDGE, "src:fixture-edges-1"]]));
+    check("bridge failure: assumptions split into mechanics and behaviour; recovery none assumed",
+      run.assumptions.every((a) => ["mechanics", "behaviour"].includes(a.class)) &&
+      run.assumptions.find((a) => a.key === "markdown").class === "behaviour" && run.assumptions.find((a) => a.key === `rests_on:${BRIDGED}`).class === "mechanics" &&
+      run.recovery === "none assumed", run.assumptions);
+    check("bridge failure: horizon, inputs (with the dependency-view version), not_modelled and the disclaimer",
+      eq(run.horizon, { value: "7", unit: "days" }) && eq(run.inputs.snapshot_ids, ["snap_a", "snap_b"]) && run.inputs.dependency_view === VIEW.version &&
+      run.not_modelled.length >= 3 && run.disclaimer === SCENARIO_DISCLAIMER && run.contract_version === "2.1.0");
+    const rec = keep(runShockScenario(req("bridge_failure", { bridge_id: BRIDGE, mode: "markdown", markdown: "0.5", recovery: "0.25" }), SIN)).run;
+    check("bridge failure with a stated recovery 0.25: −400 × 0.5 × 0.75 = −150, recovery named with its source",
+      eq(trio(m(rec, "value_change")), ["-150", "-150", "-150"]) && rec.recovery.value === "0.25" && rec.recovery.source === "request", [m(rec, "value_change"), rec.recovery]);
+    const nt = keep(runShockScenario(req("bridge_failure", { bridge_id: BRIDGE, mode: "non_transferable" }), SIN)).run;
+    check("bridge failure non-transferable: 400 cannot move; value change not modelled, no number",
+      m(nt, "non_transferable_exposure").value === "400" && m(nt, "value_change").status === "range_not_available" && m(nt, "value_change").value === null, nt.results);
+    const bad = runShockScenario(req("bridge_failure", { bridge_id: BRIDGE, mode: "non_transferable", markdown: "0.5" }), SIN);
+    const miss = runShockScenario(req("bridge_failure", { bridge_id: BRIDGE, mode: "markdown" }), SIN);
+    check("bridge failure: markdown is refused in non-transferable mode and required in markdown mode",
+      bad.error === "invalid_request" && bad.field === "parameters.markdown" && miss.error === "invalid_request" && /required/.test(miss.reason), [bad, miss]);
+    const other = keep(runShockScenario(req("bridge_failure", { bridge_id: "ent_nthr", mode: "markdown", markdown: "0.5" }), SIN)).run;
+    check("bridge failure on a bridge nothing rests on: not_applicable, change 0", other.status === "not_applicable" && m(other, "value_change").value === "0", other);
+    const oob = runShockScenario(req("bridge_failure", { bridge_id: BRIDGE, mode: "markdown", markdown: "1.5" }), SIN);
+    check("bridge failure: a markdown above 1 is out of bounds", oob.error === "parameter_out_of_bounds" && oob.parameter === "markdown", oob);
+  }
+
+  // Template not available.
+  {
+    const noBridge = { ...SIN, dependency_view: graphAsOf({ relationships: RELS, dependencies: DEPS.filter((d) => d.dependency_type !== "bridge") }, T0 + 1000).view };
+    const r = runShockScenario(req("bridge_failure", { bridge_id: BRIDGE, mode: "markdown", markdown: "0.5" }), noBridge);
+    check("no recorded bridge edge → typed template_not_available naming the missing kind, no numbers",
+      !r.ok && r.error === "template_not_available" && r.http === 422 && eq(r.missing_edge_kind, ["depends_on:bridge"]) && !("results" in r) && !("run" in r), r);
+    const closedOnly = runShockScenario(req("bridge_failure", { bridge_id: BRIDGE2, mode: "markdown", markdown: "0.5" }), { ...SIN, legs: [SLEGS[5]] });
+    check("a closed bridge edge is not followed: the subject has no current bridge edge → template_not_available", closedOnly.error === "template_not_available", closedOnly);
+    const noView = runShockScenario(req("network_halt", { network_id: NET2, halt_hours: "48" }), { ...SIN, dependency_view: undefined });
+    check("no dependency view → insufficient_inputs naming it", noView.error === "insufficient_inputs" && noView.missing[0].evidence === "dependency_view", noView);
+    const noCust = runShockScenario(req("issuer_unavailability", { entity_id: CUST, role: "custodian" }), { ...SIN, legs: SLEGS.filter((l) => ![STB, STB2].includes(l.path[0])) });
+    check("custodian role with no custody edge → template_not_available [custodied_by, depends_on:custodian]",
+      noCust.error === "template_not_available" && eq(noCust.missing_edge_kind, ["custodied_by", "depends_on:custodian"]), noCust);
+  }
+
+  // Issuer or custodian unavailability.
+  {
+    const r = keep(runShockScenario(req("issuer_unavailability", { entity_id: CUST, role: "custodian", discount: "0.1" }), SIN));
+    const run = r.run;
+    check("custodian unavailable: both holdings on the custodian (1000 + 500) are non-redeemable; the unpriced one is listed, never valued",
+      r.ok && m(run, "non_redeemable_exposure").value === "1500" && eq(run.affected.map((a) => a.position_id), ["p_s1", "p_s2"]) &&
+      eq(run.excluded.map((x) => [x.position_id, x.reason]), [["p_unpriced", "no_value"]]) && run.status === "partial", run);
+    check("custodian unavailable with discount 0.1: change −150", eq(trio(m(run, "value_change")), ["-150", "-150", "-150"]), m(run, "value_change"));
+    const nd = keep(runShockScenario(req("issuer_unavailability", { entity_id: ISSUER, role: "issuer" }), SIN)).run;
+    check("issuer unavailable without a discount: 1000 non-redeemable, value change not modelled",
+      m(nd, "non_redeemable_exposure").value === "1000" && m(nd, "value_change").status === "range_not_available" && nd.affected_nodes[0].edge.kind === "issued_by", nd.results);
+  }
+
+  // Network halt.
+  {
+    const run = keep(runShockScenario(req("network_halt", { network_id: NET2, halt_hours: "48" }), SIN)).run;
+    check("network halt on the second network: only the 300 settling there is immobile; value change not modelled",
+      m(run, "immobile_exposure").value === "300" && eq(run.affected.map((a) => a.position_id), ["p_r2"]) &&
+      m(run, "value_change").status === "range_not_available" && run.assumptions.find((a) => a.key === "halt_hours").value === "48", run);
+  }
+
+  // Broad price shock.
+  {
+    const run = keep(runShockScenario(req("price_shock", { direction: "down", magnitude: { value: "0.3", low: "0.2", high: "0.4" }, classes: ["native", "volatile"] }), SIN)).run;
+    check("price shock −30% on native and volatile: 400 + 600 + 300 + 1200 = 2500 affected, change −750 (−1000 … −500)",
+      m(run, "affected_exposure").value === "2500" && eq(trio(m(run, "value_change")), ["-750", "-1000", "-500"]), run.results);
+    const peg = keep(runShockScenario(req("price_shock", { direction: "down", magnitude: "0.1", classes: ["stablecoin", "volatile"], asset_ids: [STB] }), SIN)).run;
+    check("price shock: a pegged asset is excluded unless named (s1 named, s2 excluded with the reason)",
+      eq(peg.affected.map((a) => a.position_id), ["p_r2", "p_s1", "p_vol"]) && m(peg, "affected_exposure").value === "2500" &&
+      eq(peg.excluded.map((x) => [x.position_id, x.reason]), [["p_s2", "pegged_not_named"], ["p_unpriced", "pegged_not_named"]]), [peg.affected, peg.excluded]);
+    const up = keep(runShockScenario(req("price_shock", { direction: "up", magnitude: "0.1", asset_ids: [VOL] }), SIN)).run;
+    check("price shock up 10% on one named asset: +120", eq(trio(m(up, "value_change")), ["120", "120", "120"]), m(up, "value_change"));
+    const none = runShockScenario(req("price_shock", { direction: "down", magnitude: "0.1" }), SIN);
+    check("price shock naming no class and no asset is refused", none.error === "invalid_request", none);
+  }
+
+  // Composite: a shared leg affected once; conservation.
+  {
+    const shocks = [
+      { template_id: "bridge_failure", template_version: 1, parameters: { bridge_id: BRIDGE, mode: "markdown", markdown: { value: "0.5", low: "0.4", high: "0.6" } } },
+      { template_id: "price_shock", template_version: 1, parameters: { direction: "down", magnitude: { value: "0.3", low: "0.2", high: "0.4" }, classes: ["native", "volatile"] } },
+    ];
+    const r = keep(runComposite({ subject: { type: "portfolio", id: "pf_fixture" }, as_of: "2026-01-01T00:00:00Z", shocks }, SIN));
+    check("composite runs", r.ok, r);
+    const run = r.run;
+    const att = Object.fromEntries(run.attribution.map((a) => [a.position_id, [a.affected_by, a.also_touched_by]]));
+    check("composite: the shared bridged leg is affected once, by the bridge shock; the price shock is listed as also touching it",
+      eq(att.p_bridged, [0, [1]]) && eq(att.p_canon, [1, []]) && eq(att.p_vol, [1, []]) && eq(att.p_r2, [1, []]) && run.attribution.length === 4, att);
+    check("composite: value change −200 + −630 = −830 (low −240 − 840 = −1080, high −160 − 420 = −580)",
+      eq(trio(m(run, "value_change")), ["-830", "-1080", "-580"]) && eq(run.shocks.map((s) => s.value_change), ["-200", "-630"]), [m(run, "value_change"), run.shocks]);
+    check("composite: affected 2500 counted once (not 400 + 2500), unaffected 1500, conservation holds",
+      m(run, "affected_exposure").value === "2500" && m(run, "unaffected_exposure").value === "1500" &&
+      run.conservation.holds && eq(trio(m(run, "total_exposure_after")), ["3170", "2920", "3420"]), run.conservation);
+    check("composite: per-shock legs and already-affected counts", eq(run.shocks.map((s) => [s.status, s.legs_affected, s.legs_already_affected]), [["applied", 1, 0], ["applied", 3, 1]]));
+    const swapped = keep(runComposite({ subject: { type: "portfolio", id: "pf_fixture" }, as_of: "2026-01-01T00:00:00Z", shocks: [shocks[1], shocks[0]] }, SIN)).run;
+    check("composite order matters and is stated: price first takes the shared leg (−750), the bridge then changes nothing",
+      m(swapped, "value_change").value === "-750" && eq(swapped.shocks.map((s) => [s.legs_affected, s.legs_already_affected, s.value_change]), [[4, 0, "-750"], [0, 1, "0"]]) &&
+      swapped.not_modelled.some((x) => /affected once, by the first in order/.test(x)), swapped.shocks);
+    const depeg = keep(runComposite({ subject: { type: "portfolio", id: "pf_fixture" }, as_of: "2026-01-01T00:00:00Z", shocks: [
+      { template_id: "issuer_unavailability", template_version: 1, parameters: { entity_id: CUST, role: "custodian" } },
+      { template_id: "peg_loss", template_version: 1, parameters: { asset_id: STB, discount: "0.2" } },
+      { template_id: "network_halt", template_version: 1, parameters: { network_id: NET2, halt_hours: "24" } },
+    ] }, SIN)).run;
+    check("composite with the depeg leg: s1 is already non-redeemable, so the depeg changes nothing; frozen value is reported apart",
+      eq(depeg.shocks.map((s) => [s.status, s.legs_affected, s.legs_already_affected, s.value_change]), [["applied", 2, 0, null], ["applied", 0, 1, "0"], ["applied", 1, 0, null]]) &&
+      m(depeg, "affected_without_value_change").value === "1800" && m(depeg, "value_change").value === "0" && depeg.conservation.holds, [depeg.shocks, depeg.results]);
+    const partial = keep(runComposite({ subject: { type: "portfolio", id: "pf_fixture" }, as_of: "2026-01-01T00:00:00Z", shocks }, {
+      ...SIN, dependency_view: graphAsOf({ relationships: RELS, dependencies: DEPS.filter((d) => d.dependency_type !== "bridge") }, T0 + 1000).view })).run;
+    check("composite partially applicable: the bridge shock is typed template_not_available with its missing kind; the price shock still runs",
+      partial.status === "partially_applicable" && partial.shocks[0].status === "template_not_available" && eq(partial.shocks[0].missing_edge_kind, ["depends_on:bridge"]) &&
+      !("value_change" in partial.shocks[0] && partial.shocks[0].value_change !== null) && m(partial, "value_change").value === "-750", partial.shocks);
+    const one = runComposite({ subject: { type: "portfolio", id: "pf_fixture" }, as_of: "2026-01-01T00:00:00Z", shocks: [shocks[0]] }, SIN);
+    check("composite needs at least two shocks", one.error === "invalid_request" && one.field === "shocks", one);
+  }
+
+  // Determinism and leg order.
+  {
+    const q = req("price_shock", { direction: "down", magnitude: "0.3", classes: ["native", "volatile"] });
+    const a = runShockScenario(q, SIN).run, b = runShockScenario(q, { ...SIN, legs: [...SLEGS].reverse() }).run;
+    check("same shock request twice (legs in any order) → identical run and run_id", canonicalJson(a) === canonicalJson(b) && /^scn_[0-9a-f]{32}$/.test(a.run_id), [a.run_id, b.run_id]);
+  }
+
+  // Breach search.
+  {
+    const q = req("price_shock", { direction: "down", magnitude: "0.3", classes: ["native", "volatile"] });
+    const s1 = keep(breachSearch(q, SIN, { parameter: "magnitude", metric: "value_change", comparator: "lte", limit: "-500", tolerance: "0.001" })).search;
+    // Hand value: 2500 × x ≥ 500 ⇔ x ≥ 0.2.
+    check("breach search: loss of 500 on 2500 → smallest magnitude 0.2, found within tolerance 0.001",
+      s1.status === "breach_found" && D.cmp(s1.value, "0.2") >= 0 && D.cmp(D.sub(s1.value, "0.2"), "0.001") <= 0 && D.cmp(s1.bracket.not_breached, "0.2") < 0, s1);
+    check("breach search: evaluation bound for [0, 1] at tolerance 0.001 is 2 + 10 = 12, and the search stays within it",
+      evaluationBound("0", "1", "0.001") === 12 && s1.evaluation_bound === 12 && s1.evaluations <= 12, s1);
+    const s2 = keep(breachSearch(q, SIN, { parameter: "magnitude", metric: "value_change", comparator: "lte", limit: "-625", tolerance: "0.001" })).search;
+    check("breach search: a dyadic boundary (625 / 2500 = 0.25) is returned exactly", s2.status === "breach_found" && s2.value === "0.25", s2);
+    const s2b = breachSearch(q, SIN, { parameter: "magnitude", metric: "value_change", comparator: "lt", limit: "-625", tolerance: "0.001" }).search;
+    check("breach search: with a strict comparator the boundary itself does not breach (value just above 0.25)", D.cmp(s2b.value, "0.25") > 0 && D.cmp(s2b.bracket.not_breached, "0.25") >= 0, s2b);
+    check("breach search is deterministic", canonicalJson(breachSearch(q, SIN, { parameter: "magnitude", metric: "value_change", comparator: "lte", limit: "-500", tolerance: "0.001" })) ===
+      canonicalJson(breachSearch(q, SIN, { parameter: "magnitude", metric: "value_change", comparator: "lte", limit: "-500", tolerance: "0.001" })));
+    const s3 = keep(breachSearch(q, SIN, { parameter: "magnitude", metric: "value_change", comparator: "lte", limit: "-3000", tolerance: "0.001" })).search;
+    check("breach search: a loss larger than the whole affected exposure → not breached within bounds", s3.status === "not_breached_within_bounds" && s3.evaluations === 2, s3);
+    const s4 = breachSearch(req("bridge_failure", { bridge_id: BRIDGE, mode: "markdown", markdown: "0.5" }), SIN,
+      { parameter: "recovery", metric: "value_change", comparator: "lte", limit: "-100", tolerance: "0.01" }).search;
+    check("breach search refused for a parameter not declared monotone", s4.status === "search_refused" && s4.reason === "parameter_not_monotone" && s4.evaluations === 0, s4);
+    const s5 = breachSearch(q, SIN, { parameter: "magnitude", metric: "value_change", comparator: "lte", limit: "-500", tolerance: "0.0000000000000000001" }).search;
+    check("breach search refused when the tolerance needs more evaluations than allowed", s5.status === "search_refused" && s5.reason === "tolerance_too_fine", s5);
+    // On a #231 template: oracle deviation at which pos_loan breaches (3000 × (1 − d) × 0.8 < 2000 ⇔ d > 1/6).
+    const s6 = keep(breachSearch(base("oracle_interruption", { feed_id: FEED }), INPUTS,
+      { parameter: "deviation", metric: "positions_breaching", comparator: "gte", limit: "1", tolerance: "0.0001" })).search;
+    check("breach search on oracle_interruption@1: smallest deviation breaching the loan is just above 1/6 (within 0.0001)",
+      s6.status === "breach_found" && D.cmp(s6.value, D.div("1", "6", 12)) > 0 && D.cmp(D.sub(s6.value, D.div("1", "6", 12)), "0.0001") <= 0 &&
+      s6.evaluations <= evaluationBound("0", "0.9", "0.0001"), s6);
+    const nb = breachSearch(req("bridge_failure", { bridge_id: BRIDGE, mode: "markdown", markdown: "0.5" }),
+      { ...SIN, dependency_view: graphAsOf({ relationships: RELS, dependencies: [] }, T0 + 1000).view },
+      { parameter: "markdown", metric: "value_change", comparator: "lte", limit: "-100", tolerance: "0.01" });
+    check("breach search passes a template_not_available through, with no number", nb.error === "template_not_available", nb);
+  }
+
+  // Copy and the assumptions page.
+  {
+    const text = allRuns.map((x) => JSON.stringify(x).split(SCENARIO_DISCLAIMER).join("")).join("\n");
+    check("#519 copy: no forecast, prediction, expected loss or probability outside the disclaimer, in " + allRuns.length + " outputs",
+      allRuns.length >= 15 && !/forecast|predict|expected[ _]loss|probabilit|likelihood of/i.test(text.replace(/not a likelihood/g, "")) &&
+      allRuns.every((x) => x.disclaimer === SCENARIO_DISCLAIMER), text.match(/forecast|predict|expected[ _]loss|probabilit/i));
+    const doc = readFileSync(new URL("../docs/data-contracts/scenario-assumptions.md", import.meta.url), "utf8");
+    check("the assumptions page for each template version is generated from the engine's template data (file matches the generator)",
+      doc === assumptionsDocument() && SHOCK_TEMPLATES.every((t) => doc.includes(`\`${t.id}@${t.version}\``)));
+  }
 }
 
 const failed = results.filter((r) => !r.ok).length;
