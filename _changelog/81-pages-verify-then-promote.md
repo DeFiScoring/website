@@ -2,11 +2,11 @@
 
 Scripts and tests only on this branch; the workflow change is
 `docs/handoffs/2026-12-15/S02R-pages-promote.patch` (sha256
-`49e48a8386c4f056b81c38ed8c072778f81491cde3fd9f08cd6a87eb65b8b24a`), for
+`71fdafe85197d9364bb0fc4c8c6ff567303ac7da8ec27cf29f6bdc064aad4a63`), for
 session 03 (#200). It applies on top of
-`docs/handoffs/2026-12-15/S02-S03-integration.rebased-cabd152a.patch`
-(sha256 `9b15d0aed5e4d82544c5c8969dee647879520ab0c547a8e2277671409b3dd5c6`,
-the S02→S03 patch rebuilt on main `cabd152a`). Model and owner steps:
+`docs/handoffs/2026-12-16/S02-S03-integration.rebased-580e24bb.patch`
+(sha256 `a606f264785f7a6917121a81556b18af01ca68abb4c199450778a631cbdc6641`,
+the S02→S03 patch rebuilt on main `580e24bb`). Model and owner steps:
 `docs/release-promote.md`.
 
 - `scripts/pages-promote.mjs`: the release-candidate branch `rc-<sha12>`,

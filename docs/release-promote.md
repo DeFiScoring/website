@@ -93,26 +93,40 @@ production deployment's commit message in the Pages dashboard.
 
 ## 3. Applying it (S03, #200)
 
-Order, on main `cabd152a` or later:
+Order, on main `580e24bb` or later:
 
 1. This branch (scripts and tests; they pass on main with or without the
    workflow change).
-2. `docs/handoffs/2026-12-15/S02-S03-integration.rebased-cabd152a.patch`
-   (sha256 `9b15d0aed5e4d82544c5c8969dee647879520ab0c547a8e2277671409b3dd5c6`).
+2. `docs/handoffs/2026-12-16/S02-S03-integration.rebased-580e24bb.patch`
+   (sha256 `a606f264785f7a6917121a81556b18af01ca68abb4c199450778a631cbdc6641`).
 3. `docs/handoffs/2026-12-15/S02R-pages-promote.patch` (sha256
-   `49e48a8386c4f056b81c38ed8c072778f81491cde3fd9f08cd6a87eb65b8b24a`). It edits `pages.yml`,
+   `71fdafe85197d9364bb0fc4c8c6ff567303ac7da8ec27cf29f6bdc064aad4a63`, rebuilt
+   in place on 2026-12-16 after step 2). It edits `pages.yml`,
    `SECRETS.md`, `docs/publishers.json`, `docs/release-guards.md`,
    `test/pages-pipeline.mjs`, `test/pages-workflow.mjs`,
    `test/publishers.mjs` and `test/workflow-guards.mjs`.
 
 ```bash
-git apply --check docs/handoffs/2026-12-15/S02-S03-integration.rebased-cabd152a.patch
-git apply docs/handoffs/2026-12-15/S02-S03-integration.rebased-cabd152a.patch
+git apply --check docs/handoffs/2026-12-16/S02-S03-integration.rebased-580e24bb.patch
+git apply docs/handoffs/2026-12-16/S02-S03-integration.rebased-580e24bb.patch
 git apply --check docs/handoffs/2026-12-15/S02R-pages-promote.patch
 git apply docs/handoffs/2026-12-15/S02R-pages-promote.patch
 ```
 
-### The rebuilt S02→S03 patch
+### Rebuilt on main `580e24bb` (2026-12-16)
+
+`docs/handoffs/2026-12-15/S02-S03-integration.rebased-cabd152a.patch`
+(sha256 `9b15d0ae…b3dd5c6`) no longer applies to main `580e24bb`:
+`git apply --check` rejects `test/manifest.json:294` (main reclassified
+`workerd-flow-util`, the hunk's context line). The 2026-12-16 copy
+re-applies the same hunks with `git apply --3way`; its only content
+difference is that context line (the new `worker-internal-paths` deferred
+entry now sits before `worker-release-contract`/`workerd-flow`). Every
+other hunk is unchanged apart from index lines and offsets. The
+`S02R-pages-promote.patch` rebuild changes only index lines and one
+`SECRETS.md` hunk offset (main grew `SECRETS.md`).
+
+### The cabd152a rebuild (2026-12-15)
 
 The 2026-12-15 copy (`S02-S03-integration.patch`, sha256 `d3d74041…bfd95`)
 no longer applies to main `cabd152a`: `git apply --check` rejects
