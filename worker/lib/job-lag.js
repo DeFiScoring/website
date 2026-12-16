@@ -5,6 +5,8 @@
 // parked, when the job last fired and last succeeded, how recent runs went,
 // and which ONE state that adds up to:
 //
+//   disabled — switched off on purpose (#753); due work is still reported
+//              and never reads as stalled, not_firing or healthy
 //   unknown  — no run recorded yet (never reads as healthy)
 //   not_firing — runs recorded, but no invocation within N × schedule
 //   stalled  — invocations, but none completed within N × schedule
@@ -49,7 +51,10 @@ const n = (v) => Number(v || 0);
 // A job whose queue is not work_items (ingestion keeps per-partition state in
 // job_checkpoints) passes `queue`: async (env, now) → { depth, oldest_due_at,
 // in_progress, parked, total, detail? } | null. null falls back to work_items.
-export async function jobLag(env, job, { now = Date.now(), thresholds = {}, intervalMs, queue: queueOf } = {}) {
+//
+// `disabled`: { reason, since? } when the job is intentionally off (see
+// parseDisabledJobs). A disabled job is distinguishable from a stalled one.
+export async function jobLag(env, job, { now = Date.now(), thresholds = {}, intervalMs, queue: queueOf, disabled = null } = {}) {
   const t = { ...DEFAULT_THRESHOLDS, ...thresholds };
   const interval = intervalMs ?? JOB_CATALOG[job]?.interval_ms ?? DAY;
   const db = env.HEALTH_DB;
@@ -105,7 +110,13 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
 
   const limit = t.missed_intervals * interval;
   let state, warning = null;
-  if (!runs.length) {
+  if (disabled) {
+    state = "disabled";
+    const since = disabled.since != null ? Number(disabled.since) : null;
+    const invokedSince = since != null && lastInvocation != null && lastInvocation > since;
+    warning = `${job}: disabled (${disabled.reason || "no reason recorded"}); ${depth} due item(s) are not being processed`
+      + (invokedSince ? " — yet invocations are still being recorded." : ".");
+  } else if (!runs.length) {
     state = "unknown";
     warning = `${job}: no run has been recorded — cannot tell whether the cron fires.`;
   } else if (now - lastInvocation > limit) {
@@ -134,6 +145,7 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
     available: true,
     state,
     warning,
+    ...(disabled ? { disabled: { reason: disabled.reason || null, since: disabled.since ?? null } } : {}),
     schedule_interval_ms: interval,
     depth,
     oldest_due_age_ms: oldestDueAge,
@@ -159,11 +171,71 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
 }
 
 // opts.queues: { [job]: queue reader } for jobs whose queue is not work_items.
+// opts.disabled: { [job]: { reason, since? } } (parseDisabledJobs).
 export async function allJobLag(env, opts = {}) {
-  const { queues = {}, ...rest } = opts;
+  const { queues = {}, disabled = {}, ...rest } = opts;
   const out = [];
-  for (const job of Object.keys(JOB_CATALOG)) out.push(await jobLag(env, job, { ...rest, queue: queues[job] }));
+  for (const job of Object.keys(JOB_CATALOG)) out.push(await jobLag(env, job, { ...rest, queue: queues[job], disabled: disabled[job] || null }));
   return out;
+}
+
+/**
+ * Parse the optional DISABLED_JOBS variable: "job=reason;job2=reason2".
+ * Unknown job names and malformed entries are ignored (and returned in
+ * `ignored`) so a typo cannot hide a real job. Unset → {}. Setting it is an
+ * operator decision; nothing in the repository sets it.
+ */
+export function parseDisabledJobs(value) {
+  const out = {};
+  const ignored = [];
+  for (const part of String(value || "").split(";").map((x) => x.trim()).filter(Boolean)) {
+    const m = /^([a-z0-9-]+)=(.{1,120})$/.exec(part);
+    if (!m || !JOB_CATALOG[m[1]]) { ignored.push(part.slice(0, 40)); continue; }
+    out[m[1]] = { reason: m[2].trim() };
+  }
+  return Object.defineProperty(out, "ignored", { value: ignored, enumerable: false });
+}
+
+/**
+ * Expected-slot ledger (#753). Given the job's interval and the runs it
+ * recorded (scheduled_at, outcome), list every UTC slot in [from, to) and
+ * its status:
+ *   satisfied — at least one run in the slot finished 'ok'
+ *   failed    — runs in the slot, none ok (still due)
+ *   missing   — no run in a slot that has ended (still due)
+ *   open      — the current slot, not ended yet
+ * A duplicate run fills only its own slot; it never satisfies a neighbour,
+ * so a dropped run stays due however many extra runs land elsewhere.
+ */
+export function slotLedger({ intervalMs, from, to, runs = [] }) {
+  if (!(intervalMs > 0) || !(to > from)) throw new TypeError("slotLedger: interval and a non-empty range required");
+  const first = Math.floor(from / intervalMs) * intervalMs;
+  const bySlot = new Map();
+  for (const r of runs) {
+    if (r.scheduled_at == null) continue;
+    const slot = Math.floor(Number(r.scheduled_at) / intervalMs) * intervalMs;
+    if (slot < first || slot >= to) continue;
+    const list = bySlot.get(slot) || [];
+    list.push(r);
+    bySlot.set(slot, list);
+  }
+  const slots = [];
+  let duplicates = 0;
+  for (let slot = first; slot < to; slot += intervalMs) {
+    const list = bySlot.get(slot) || [];
+    duplicates += Math.max(0, list.length - 1);
+    const status = list.some((r) => r.outcome === "ok") ? "satisfied"
+      : list.length ? "failed"
+      : slot + intervalMs > to ? "open" : "missing";
+    slots.push({ slot, runs: list.length, status });
+  }
+  const due = slots.filter((x) => x.status === "missing" || x.status === "failed");
+  return {
+    slots, duplicates,
+    due: due.map((x) => x.slot),
+    oldest_due_slot: due.length ? due[0].slot : null,
+    counts: slots.reduce((c, x) => ({ ...c, [x.status]: (c[x.status] || 0) + 1 }), {}),
+  };
 }
 
 // One structured log line per run, for Workers logs queries. No subject ids.
