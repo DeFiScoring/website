@@ -776,7 +776,7 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
   // never a Worker version id, so the serving run above is the ledger's
   // reading of that commit: its newest published entry. Nothing read from
   // production tells two versions of one commit apart. Until something does
-  // (the open decision in #585), the report states what is on record and
+  // (decision A in #585: the /health `version` field, once deployed), the report states what is on record and
   // never calls the release verified on the commit alone:
   //   - more than one published version of the served commit: identity is
   //     unverified. `unknown` unless every one of them is verified, in which
