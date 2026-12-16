@@ -46,7 +46,7 @@ it; the suite is not yet in `test/run.mjs` or any workflow, so CI does not run i
 | Worker `defiscoring` via `.github/workflows/deploy.yml` | API **and** the Jekyll `_site` (assets binding, SPA fallback) on `defiscoring.com/*` and `www.defiscoring.com/*`, stamped | push to main | primary | live: `2bef7707` published-verified (run 49277670545), attestation `match` at 17:43:57Z; `df2de95d` verified at 21:40:55Z (run 49398245653) |
 | Workers Builds (Cloudflare Git integration, check run "Workers Builds: defiscoring") | the same Worker, again, with no `RELEASE_SHA` and no `release.json`; preview builds of other branches with production bindings | push to main, every branch head | second publisher, to be removed (#548) | live: production build on `df2de95d` finished at 21:41:30Z, about 49 s after the Actions deploy |
 | Cloudflare Pages `defiscoring-web` via `.github/workflows/pages.yml` | Node `dist/` + `_worker.js` router | push to main; labelled same-repo PR (preview) | candidate | live on `pages.dev` only: production upload and verify green on `2bef7707` and `df2de95d` |
-| GitHub Pages (`pages-build-deployment`) | Jekyll build of the repository to the `github.io` project address | push to main | legacy; role undecided (#583) | building: deployment for `df2de95d` at 21:33:46Z; not seen answering the apex |
+| GitHub Pages (`pages-build-deployment`) | Jekyll build of the repository to the `github.io` project address | push to main | legacy; unused, to be unpublished (#583, owner decision 2026-12-16) | building: deployment for `df2de95d` at 21:33:46Z; not seen answering the apex |
 
 After the cutover, ownership by path is what `routeFor()` in
 `functions-src/pages-router.js` decides, and what every row's `owner` in
@@ -192,8 +192,9 @@ pages.dev host. What stands behind it:
   The `http://` to `https://` upgrade is zone configuration, not this code,
   and was not checked: a plain-http `www` request may take two hops.
 
-**Owner decision — where the `www` redirect lives.** Not taken here; the code
-and the checks hold under either.
+**Owner decision — where the `www` redirect lives: (a), the Pages router
+(recorded 2026-12-16 on #570).** The code and the checks hold under either;
+the cutover below is written for (a), so it needs no change.
 
 - **(a) In the Pages router.** `www` becomes a Pages custom domain, as the
   cutover below is written. Nothing more to configure.
@@ -202,7 +203,7 @@ and the checks hold under either.
   3 only the apex route is removed, and in step 4 only the apex is added to
   `defiscoring-web`. The router's check is then never reached.
 
-Record the choice here before cutover step 2. Step 5 checks `www` the same
+The choice is recorded above (a); option (b) is kept for reference. Step 5 checks `www` the same
 way under both.
 
 - [ ] (a) the Pages router
