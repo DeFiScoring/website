@@ -116,7 +116,8 @@
       total_unique_tokens: totalUniqueTokens,
       wallet_age_days: walletAgeDays,
       has_history: !!(history && history.chains),
-      prices,
+      // A worker snapshot that failed is partial, not an empty wallet (#138).
+      partial: !!snap.partial,
     };
   }
 
