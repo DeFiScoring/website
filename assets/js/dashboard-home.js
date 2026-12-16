@@ -280,14 +280,48 @@
     const d = new Date(raw);
     return isNaN(d.getTime()) ? null : d;
   }
+  // Missing time intervals (#534). The trend's x axis is a list of snapshots,
+  // not a time scale, so a stretch of days with no snapshot would be drawn as
+  // one ordinary step and the line would bridge it. Where the spacing between
+  // two snapshots is more than twice the usual spacing (and over two days),
+  // a gap entry is inserted: it plots as a break in the line, appears in the
+  // table as a row of its own, and the summary counts it.
+  const DAY_MS = 86400000;
+  function withGaps(history) {
+    const h = Array.isArray(history) ? history.filter((p) => !(p && p.gap)) : [];
+    if (h.length < 3) return h;
+    const times = h.map(pointTime);
+    if (times.some((t) => !t)) return h;
+    const deltas = [];
+    for (let i = 1; i < times.length; i++) deltas.push(times[i] - times[i - 1]);
+    const sorted = deltas.slice().sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    const limit = Math.max(2 * median, 2 * DAY_MS);
+    const out = [h[0]];
+    for (let i = 1; i < h.length; i++) {
+      const d = deltas[i - 1];
+      if (d > limit) {
+        out.push({ gap: true, score: null, model: null,
+          from: times[i - 1].toISOString().slice(0, 10), to: times[i].toISOString().slice(0, 10),
+          days: Math.round(d / DAY_MS), computed_at: times[i - 1].getTime() + d / 2 });
+      }
+      out.push(h[i]);
+    }
+    return out;
+  }
+
   function trendTable(canvas, history, expanded) {
     if (!window.DefiChartTable) return;
-    const rows = (history || []).map((p) => {
+    const all = (history || []).map((p) => {
+      if (p && p.gap) return { gap: true, date: "No snapshot, " + p.from + " to " + p.to, score: null, model: "no snapshot for " + p.days + " days", days: p.days };
       const t = pointTime(p);
       return { date: t ? t.toISOString().slice(0, 10) : (p.month || null), score: typeof p.score === "number" ? p.score : null, model: p.model || null };
     });
+    const rows = all.filter((r) => !r.gap);
+    const gaps = all.filter((r) => r.gap);
     const vals = rows.map((r) => r.score).filter((v) => typeof v === "number");
-    const last = (history || []).length ? pointTime(history[history.length - 1]) : null;
+    const real = (history || []).filter((p) => !(p && p.gap));
+    const last = real.length ? pointTime(real[real.length - 1]) : null;
     let summary;
     if (!rows.length) summary = "No score snapshots yet for this wallet.";
     else if (!vals.length) summary = rows.length + " snapshots, none with a score value.";
@@ -296,7 +330,9 @@
         (rows[0].date ? " from " + rows[0].date + " to " + rows[rows.length - 1].date : "") +
         ". Latest score " + (rows[rows.length - 1].score == null ? "unavailable" : rows[rows.length - 1].score) +
         "; lowest " + Math.min.apply(null, vals) + ", highest " + Math.max.apply(null, vals) + " on a 300–850 scale." +
-        (rows.length - vals.length ? " " + (rows.length - vals.length) + " snapshot(s) have no value." : "");
+        (rows.length - vals.length ? " " + (rows.length - vals.length) + " snapshot(s) have no value." : "") +
+        (gaps.length ? " " + gaps.length + " interval(s) with no snapshot, the longest " +
+          Math.max.apply(null, gaps.map((g) => g.days)) + " days, shown as a break in the line." : "");
     }
     window.DefiChartTable.attach(canvas, {
       title: "Score trend", unit: "score, 300–850", asOf: last, summary: summary, expanded: expanded,
@@ -306,7 +342,8 @@
         { key: "score", label: "Score", numeric: true },
         { key: "model", label: "Model version", format: (v) => v },
       ],
-      rows: rows.map((r) => Object.assign({}, r, { model: r.model || "not recorded" })),
+      // Gap rows sit in date order, so the table lists what the chart plots.
+      rows: all.map((r) => Object.assign({}, r, { model: r.model || "not recorded" })),
     });
   }
 
@@ -332,6 +369,7 @@
     const canvas = document.getElementById("score-trend");
     const note = document.getElementById("score-trend-note");
     if (!canvas) return;
+    history = withGaps(history);
     if (window._trendChart) { window._trendChart.destroy(); window._trendChart = null; }
     const hasChart = typeof Chart !== "undefined";
     trendTable(canvas, history, !hasChart && !!(history && history.length));
@@ -364,6 +402,7 @@
     // Build sensible date labels — the history endpoint returns `computed_at`
     // (ms epoch); legacy callers use `date` / `captured_at` / `month`.
     const labels = history.map((p) => {
+      if (p.gap) return "no snapshot (" + p.days + " days)";
       const raw = p.computed_at || p.date || p.captured_at;
       if (raw) {
         try { return new Date(raw).toLocaleDateString(undefined, { month: "short", day: "numeric" }); } catch (e) {}
@@ -376,10 +415,13 @@
     // the model actually changed there, only that we started recording it.
     // Drawing a marker for that would assert a discontinuity we can't confirm.
     const modelMarkers = [];
-    for (let i = 1; i < history.length; i++) {
-      const prev = history[i - 1] && history[i - 1].model;
-      const cur = history[i] && history[i].model;
-      if (prev && cur && prev !== cur) modelMarkers.push({ index: i, label: cur });
+    // Gap entries carry no model: compare with the last real snapshot.
+    let prev = null;
+    for (let i = 0; i < history.length; i++) {
+      if (!history[i] || history[i].gap) continue;
+      const cur = history[i].model;
+      if (i > 0 && prev && cur && prev !== cur) modelMarkers.push({ index: i, label: cur });
+      prev = cur || null;
     }
     const modelChangePlugin = {
       id: "modelChange",
