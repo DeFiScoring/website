@@ -140,6 +140,51 @@ check("the lint pattern catches the identifiers it is meant to",
   ["STALE_AFTER_MS", "staleAfter", "withholdAfter", "stale_after_ms", "WITHHOLD_AFTER_MS"].every((w) => THRESHOLD_RE.test(w))
   && !THRESHOLD_RE.test("stale") && !THRESHOLD_RE.test("withheld_after"));
 
+/* ---------- registry completeness: every dataset a handler names has a row (#146) ---------- */
+// Literal dataset names passed to freshness()/budgetFor()/withholdSeconds(),
+// keys of freshnessReport({...}) and values of a FRESHNESS_DATASET map must
+// all be DATASETS keys. A call with a non-literal dataset must be listed
+// below with how its value is bounded, so a new dynamic call cannot slip by.
+function datasetRefs(code) {
+  const src = code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const lit = [], dynamic = [];
+  for (const m of src.matchAll(/\b(freshness|budgetFor|withholdSeconds)\(\s*([^,)]+)/g)) {
+    const arg = m[2].trim();
+    const q = /^(["'`])([A-Za-z0-9_]+)\1$/.exec(arg);
+    if (q) lit.push(q[2]);
+    else dynamic.push(`${m[1]}(${arg})`);
+  }
+  for (const m of src.matchAll(/freshnessReport\(\s*\{([^}]*)\}/g)) for (const k of m[1].matchAll(/([A-Za-z0-9_]+)\s*:/g)) lit.push(k[1]);
+  for (const m of src.matchAll(/FRESHNESS_DATASET\s*=\s*\{([^}]*)\}/g)) for (const v of m[1].matchAll(/:\s*["']([A-Za-z0-9_]+)["']/g)) lit.push(v[1]);
+  for (const m of src.matchAll(/\bageCheck\([^,]+,\s*["']([A-Za-z0-9_]+)["']/g)) lit.push(m[1]);
+  return { lit, dynamic };
+}
+const DYNAMIC_ALLOWLIST = new Map([
+  [path.join("worker", "handlers", "ingest-market.js") + "|freshness(FRESHNESS_DATASET[kind])", "values of the FRESHNESS_DATASET literal map, checked above"],
+  [path.join("worker", "lib", "source-policy.js") + "|freshness(dataset)", "ageCheck's argument; every ageCheck call passes a literal, checked above"],
+  [path.join("worker", "lib", "source-monitor.js") + "|freshness(last.freshness_dataset)", "probe data_time.dataset; freshness() throws budget-unset for an unknown name, and probe definitions are not in the repository yet (#195, #201)"],
+]);
+{
+  const sites = [];
+  const unknown = [];
+  for (const f of walk("worker").filter((f) => f !== path.join("worker", "lib", "freshness.js") && f !== path.join("worker", "lib", "chain", "health.js"))) {
+    const src = fs.readFileSync(path.join(root, f), "utf8");
+    if (!/freshness|budgetFor|withholdSeconds/.test(src)) continue;
+    const { lit, dynamic } = datasetRefs(src);
+    for (const d of lit) { sites.push(`${f}:${d}`); if (!(d in DATASETS)) unknown.push(`${f}:${d}`); }
+    for (const d of dynamic) if (!DYNAMIC_ALLOWLIST.has(`${f}|${d}`) && !/^freshness\(\{/.test(d)) unknown.push(`${f}:dynamic ${d}`);
+  }
+  check("every dataset name a worker file passes to the freshness registry has a registry row (#146)", unknown.length === 0 && sites.length >= 6, { unknown, sites });
+  const used = new Set(sites.map((x) => x.split(":").pop()));
+  check("the scan finds the known users (price, supply, protocol catalog, sanctions)",
+    ["price_observation", "supply_observation", "protocol_catalog", "sanctions_list"].every((d) => used.has(d)), [...used]);
+  const probe = datasetRefs(`freshness("token_prices", t); freshnessReport({ wallet_scores: x }); const FRESHNESS_DATASET = { a: "nope" }; freshness(someVar, t);`);
+  check("the scan catches an unregistered literal, report key and map value, and reports a dynamic call",
+    ["token_prices", "wallet_scores", "nope"].every((d) => probe.lit.includes(d) && !(d in DATASETS)) && probe.dynamic.includes("freshness(someVar)"), probe);
+  const staleDyn = [...DYNAMIC_ALLOWLIST.keys()].filter((k) => { const [f, d] = k.split("|"); return !fs.existsSync(path.join(root, f)) || !datasetRefs(fs.readFileSync(path.join(root, f), "utf8")).dynamic.includes(d); });
+  check("the dynamic allowlist holds only calls that still exist", staleDyn.length === 0, staleDyn);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} freshness checks passed`);
 process.exit(failed.length ? 1 : 0);

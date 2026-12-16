@@ -1,7 +1,9 @@
 # Outbound node connector: design (#207)
 
-**Status:** proposed. Review by someone other than the author is still pending
-(see §10).
+**Status:** limits in §1 were read from Cloudflare's documentation on
+2026-12-16 (Europe/Istanbul). Review by someone other than the author is
+still pending (see §10). The design is not accepted until that review is
+recorded.
 
 **Reference implementation:** #213 (`worker/lib/chain/connector/protocol.js`,
 `worker/lib/chain/adapters/connector.js`, `tools/connector/reference.mjs`,
@@ -18,12 +20,25 @@ with a generic JSON-RPC body and no identity check
 
 ## 1. Topology and transport options
 
-**Platform limits are not confirmed yet.** Every Cloudflare limit this design
-depends on must be confirmed against current documentation, and recorded with
-the date it was read, before the design is accepted. The documentation host
-could not be reached from the authoring environment on 2026-12-10, so no
-platform limit is stated here from memory. The values in the "to confirm"
-column are questions, not numbers.
+**Platform limits read 2026-12-16 (Europe/Istanbul)** from the pages linked
+below. These are the published limits on that date, not a capacity plan.
+Where a figure will be needed for a real deployment it still reads "to be
+set after baseline measurement" (#202).
+
+| Limit | Published value | Source |
+|---|---|---|
+| WebSocket message size (received) | 32 MiB | [Durable Object limits](https://developers.cloudflare.com/durable-objects/platform/limits/) |
+| Durable Object CPU per request | 30 seconds default, configurable to 5 minutes of active CPU | same |
+| Simultaneous outgoing connections per request | 6 | same |
+| Durable Object storage (SQLite, per object) | 10 GB on Workers Paid | same |
+| Workers CPU per HTTP request | 10 ms (Free); 5 minutes, default 30 seconds (Paid) | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) |
+| Subrequests per invocation | 50 (Free); 10,000, configurable up to 10,000,000 (Paid) | same |
+| WebSocket hibernation | Hibernation API is the recommended Durable Object WebSocket API; idle objects can sleep without disconnecting clients | [Durable Object WebSockets](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) |
+| Plan | Durable Objects are on Workers Free (SQLite backend only) and Workers Paid | Durable Object limits |
+
+A hard cap on concurrent WebSockets per Durable Object is not stated on the
+limits page read above. The WebSocket guide says one object can connect
+thousands of clients. That is not a budget for this design.
 
 ### Option A: connector-initiated long-lived session (selected)
 
@@ -265,9 +280,11 @@ Limits are also tested: back-pressure, timeout, drain and session duration.
 
 ## 10. Open items
 
-- Confirm every Cloudflare limit in §1 against the documentation, and record
-  links and read dates (blocked here: the docs host was unreachable).
-- A security review by someone other than the author.
+- Cloudflare limits for option A are recorded in §1 (read 2026-12-16).
+  Queues limits for option B were not re-read; option B was not selected.
+- A security review by someone other than the author. This is still open.
+  The author of the design cannot close it. Sensitive findings, if any,
+  belong in private security advisory, not in this file.
 - **Platform wiring in a later slice** (through #200 and #193):
   - the Worker route and Durable Object binding, in non-production
     configuration first;
