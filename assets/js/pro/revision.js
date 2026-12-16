@@ -63,11 +63,13 @@ export function coverageOf(rows) {
  * Debt 0 → HF is null with `no_debt` (never Infinity). Any unassessed leg in
  * the market withholds that market's metrics.
  */
-export function lendingMetrics(positions, { shock = "0" } = {}) {
+export function lendingMetrics(positions, { shock = "0", accounts = null } = {}) {
   const markets = new Map();
   for (const p of positions) {
     if (p.kind !== "collateral" && p.kind !== "debt") continue;
-    const m = p.market_id || "default";
+    // Accounts are never netted against each other (#850): the group is the
+    // account's collateral scope in a market, not the market.
+    const m = p.account_id ? `${p.account_id}|${p.market_id || "default"}` : (p.market_id || "default");
     if (!markets.has(m)) markets.set(m, []);
     markets.get(m).push(p);
   }
@@ -75,7 +77,8 @@ export function lendingMetrics(positions, { shock = "0" } = {}) {
   const out = [];
   for (const [market, rows] of [...markets.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const cov = coverageOf(rows.map((r) => ({ status: r.status })));
-    const base = { market, shock, coverage: cov };
+    const [acct, mkt] = market.includes("|") ? market.split("|") : [null, market];
+    const base = acct ? { market: mkt, account_id: acct, shock, coverage: cov } : { market, shock, coverage: cov };
     const blocked = rows.filter((r) => r.status !== "assessed");
     if (blocked.length) {
       out.push({ ...base, status: "withheld", reason: blocked.some((r) => r.status === "missing") ? "missing_input" : "leg_not_assessed",
@@ -91,7 +94,8 @@ export function lendingMetrics(positions, { shock = "0" } = {}) {
     for (const r of rows) {
       const v = valueOf(r);
       if (r.kind === "collateral") {
-        const shocked = dec.mul(v, factor);
+        // A scoped scenario shocks only the named accounts' collateral.
+        const shocked = !accounts || accounts.includes(r.account_id) ? dec.mul(v, factor) : v;
         collateral = dec.add(collateral, shocked);
         adjusted = dec.add(adjusted, dec.mul(shocked, r.liquidation_threshold));
       } else debt = dec.add(debt, v);
@@ -167,7 +171,10 @@ export function buildRevision(input) {
       liquidation_threshold: p.liquidation_threshold ?? null, status: p.status, reason: p.reason || null,
       evidence_ids: [...(p.evidence_ids || [])].sort(), observed_at: p.observed_at || input.observed_at,
       extension: p.extension || null, optional_absent: p.optional_absent || null,
+      // Present only for multi-account books, so single-book revisions keep their digests.
+      ...(p.account_id ? { account_id: String(p.account_id), account_label: p.account_label ? String(p.account_label) : null } : {}),
     });
+    if (p.account_id && !OPAQUE.test(String(p.account_id))) return fail("account_id_not_opaque", `positions.${p.id}`);
   }
   positions.sort(byId);
 
@@ -175,12 +182,12 @@ export function buildRevision(input) {
   const notes = [...(input.notes || [])].map((n) => ({ id: n.id, text: String(n.text), visibility: n.visibility === "recipient" ? "recipient" : "owner" })).sort(byId);
   const scenarios = [...(input.scenarios || [])].map((s) => {
     if (!isDecimal(s.shock)) throw new TypeError(`scenario ${s.id} shock must be a decimal string`);
-    return { id: s.id, shock: dec.norm(s.shock), label: s.label || null };
+    return { id: s.id, shock: dec.norm(s.shock), label: s.label || null, ...(Array.isArray(s.accounts) ? { accounts: [...s.accounts].map(String).sort() } : {}) };
   }).sort(byId);
 
   const qualifications = qualify(input, positions, evidence);
   const lending = { baseline: lendingMetrics(positions) };
-  for (const s of scenarios) lending[s.id] = lendingMetrics(positions, { shock: s.shock });
+  for (const s of scenarios) lending[s.id] = lendingMetrics(positions, { shock: s.shock, accounts: s.accounts || null });
 
   const subtotals = subtotalsOf(positions);
   const content = {
@@ -207,6 +214,18 @@ export function buildRevision(input) {
     coverage: coverageOf(positions),
     lending,
   };
+  // Optional, digest-bound extensions. Absent fields are left out entirely.
+  if (positions.some((p) => p.account_id)) content.account_subtotals = accountSubtotalsOf(positions);
+  if (input.sources) {
+    const src = sourcesOf(input.sources);
+    if (!src.ok) return fail(src.error, "sources");
+    content.sources = src.sources;
+  }
+  if (input.flows) {
+    const fl = flowsOf(input.flows);
+    if (!fl.ok) return fail(fl.error, "flows");
+    content.flows = fl.flows;
+  }
   const digest = "sha256:" + sha256Hex(canonicalJson(content));
   const revision = freezeCopy({ ...content, digest, revision_id: "rev_" + digest.slice(7, 31) });
   return { ok: true, revision };
@@ -217,6 +236,64 @@ export function verifyRevision(revision) {
   const { digest, revision_id, ...content } = revision;
   const expected = "sha256:" + sha256Hex(canonicalJson(content));
   return { ok: expected === digest && revision_id === "rev_" + expected.slice(7, 31), digest, expected };
+}
+
+/** Per-account subtotals: every account's assessed value and coverage, summing to the book. */
+function accountSubtotalsOf(positions) {
+  const groups = new Map();
+  for (const p of positions) {
+    const k = p.account_id || "unassigned";
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(p);
+  }
+  return [...groups.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([account_id, rows]) => ({
+    account_id,
+    account_label: rows.find((r) => r.account_label)?.account_label || null,
+    holdings_value_assessed: dec.round(dec.sum(rows.filter((r) => r.status === "assessed" && r.kind !== "debt").map((r) => r.value)), VALUE_SCALE),
+    debt_value_assessed: dec.round(dec.sum(rows.filter((r) => r.status === "assessed" && r.kind === "debt").map((r) => r.value)), VALUE_SCALE),
+    coverage: coverageOf(rows),
+    position_ids: rows.map((r) => r.id),
+  }));
+}
+
+/**
+ * Source basis (#844/#847): the one membership revision and sealed view every
+ * row was read from. A report cannot mix bases; the bridge refuses before here.
+ */
+export const SOURCE_FIELDS = Object.freeze(["membership_version", "snapshot_hash", "view_hash", "job_id", "cutoff", "policy_revision", "view_status"]);
+function sourcesOf(src) {
+  for (const f of SOURCE_FIELDS) if (src[f] == null) return { ok: false, error: "source_basis_incomplete" };
+  if (!Number.isInteger(src.membership_version) || src.membership_version < 1) return { ok: false, error: "source_basis_incomplete" };
+  if (!ISO.test(src.cutoff)) return { ok: false, error: "invalid_time" };
+  const out = {};
+  for (const f of SOURCE_FIELDS) out[f] = src[f];
+  out.missing_partitions = [...(src.missing_partitions || [])].map((m) => ({ kind: String(m.kind), ref: String(m.ref), reason: String(m.reason) }))
+    .sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
+  return { ok: true, sources: out };
+}
+
+/**
+ * Flows (#849): economic transactions as the member gave and received them.
+ * Venue (pool-leg) totals are kept as detail and are never a volume.
+ */
+function flowsOf(f) {
+  const tx = [];
+  for (const e of f.economic || []) {
+    if (!OPAQUE.test(e.id || "")) return { ok: false, error: "invalid_flow_id" };
+    if (!isDecimal(e.gave?.amount) || !isDecimal(e.received?.amount)) return { ok: false, error: "flow_amount_not_decimal" };
+    tx.push({ id: e.id, kind: e.kind || "swap", gave: { asset: String(e.gave.asset), amount: dec.norm(e.gave.amount) },
+      received: { asset: String(e.received.asset), amount: dec.norm(e.received.amount) }, hops: e.hops ?? null,
+      venue_detail: e.pool_leg_inputs_total == null ? null : { pool_leg_inputs_total: dec.norm(e.pool_leg_inputs_total), note: "venue activity, not member volume" } });
+  }
+  tx.sort(byId);
+  const count = (k) => (f[k] || []).length;
+  return { ok: true, flows: {
+    manifest_hash: f.manifest_hash || null, branch: f.branch || null,
+    economic: tx,
+    counts: { internal: count("internal"), contributions: count("contributions"), withdrawals: count("withdrawals"), unresolved: count("unresolved"), quarantined: count("quarantine"), duplicates: count("duplicates") },
+    unresolved: (f.unresolved || []).map((u) => ({ ref: String(u.ref), reason: String(u.reason) })).sort((a, b) => (a.ref < b.ref ? -1 : 1)),
+    quarantine: (f.quarantine || []).map((u) => ({ ref: String(u.ref), reason: String(u.reason) })).sort((a, b) => (a.ref < b.ref ? -1 : 1)),
+  } };
 }
 
 function subtotalsOf(positions) {

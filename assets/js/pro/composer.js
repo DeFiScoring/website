@@ -109,6 +109,7 @@ export function previewModel(revision, layout, opts = {}) {
       id: p.id, kind: p.kind, section: p.section, chain: p.chain, asset: p.asset, status: p.status, reason: p.reason,
       value: revision.state === "withheld" ? null : money(p.value, unit, ccy, cs.rate),
       quantity: p.quantity, unit_scale: p.unit_scale, observed_at: p.observed_at, evidence_ids: p.evidence_ids,
+      ...(p.account_id ? { account: p.account_label || p.account_id } : {}),
     };
     for (const f of restricted) if (f in row && row[f] != null) { row[f] = null; redactions.push(`${p.id}.${f}`); }
     return row;
@@ -130,10 +131,33 @@ export function previewModel(revision, layout, opts = {}) {
     id, label: SECTION_LABELS[id], kind: id === "notes" ? "commentary" : "computed", optional: OPTIONAL_SECTIONS.has(id),
   }));
 
+  const accountLabel = new Map(revision.positions.filter((p) => p.account_id).map((p) => [p.account_id, p.account_label || p.account_id]));
+  const withheldFigures = revision.state === "withheld";
+  const account_subtotals = (revision.account_subtotals || []).map((a) => ({
+    account: a.account_label || a.account_id, coverage: a.coverage.label,
+    holdings: withheldFigures ? null : money(a.holdings_value_assessed, unit, ccy, cs.rate),
+    debt: withheldFigures ? null : money(a.debt_value_assessed, unit, ccy, cs.rate),
+  }));
+  // Flows: what the member gave and received. Venue totals stay detail.
+  const flows = revision.flows ? {
+    economic: revision.flows.economic.map((e) => ({ id: e.id, kind: e.kind, gave: e.gave, received: e.received, hops: e.hops, venue_detail: e.venue_detail })),
+    counts: revision.flows.counts, unresolved: revision.flows.unresolved, quarantine: revision.flows.quarantine,
+  } : null;
+  // Optional accepted explanation (#871). It is never a computed figure, it
+  // must have been accepted for this exact revision, and it carries no cost,
+  // spend or grant fields into the output. Turning it off changes nothing else.
+  const c = opts.commentary;
+  const commentary = c && opts.include_commentary !== false && c.authorized === true && c.revision_digest === revision.digest
+    && typeof c.text === "string" && Array.isArray(c.evidence_ids) && c.evidence_ids.length && c.method
+    ? { id: String(c.id), text: c.text, method: String(c.method), evidence_ids: [...c.evidence_ids].map(String).sort(), accepted_receipt: String(c.accepted_receipt || ""), revision_digest: c.revision_digest }
+    : null;
+  const commentary_omitted = c ? (commentary ? null : opts.include_commentary === false ? "turned_off" : c.revision_digest !== revision.digest ? "different_revision" : c.authorized !== true ? "not_authorized" : "incomplete") : null;
+
   const scenarios = revision.state === "withheld" ? [] : Object.entries(revision.lending).map(([id, markets]) => ({
     id, shock: id === "baseline" ? "0" : revision.scenarios.find((s) => s.id === id)?.shock,
     label: id === "baseline" ? "Baseline" : revision.scenarios.find((s) => s.id === id)?.label || id,
     markets: markets.map((m) => ({
+      ...(m.account_id ? { account: accountLabel.get(m.account_id) || m.account_id } : {}),
       market: m.market, status: m.status, reason: m.reason || null, coverage: m.coverage.label,
       ltv: m.ltv, health_factor: m.health_factor, health_factor_display: m.health_factor == null ? (m.status === "no_debt" ? "No debt" : "Withheld") : fixed(m.health_factor, 4),
       buffer: m.buffer == null ? null : money(m.buffer, unit, ccy, cs.rate),
@@ -154,6 +178,7 @@ export function previewModel(revision, layout, opts = {}) {
     model: revision.model, methods: revision.methods, policy_versions: revision.policy_versions,
     qualifications: revision.qualifications, coverage: revision.coverage,
     sections, positions, subtotals, scenarios, exclusions: revision.exclusions,
+    account_subtotals, sources: revision.sources || null, flows, commentary, commentary_omitted,
     notes, hidden_notes: hiddenNotes, redactions,
     disclosures: MANDATORY_DISCLOSURES.map((d) => ({ ...d, locked: true })),
   };
@@ -161,5 +186,7 @@ export function previewModel(revision, layout, opts = {}) {
 
 /** Facts that must be identical whatever the layout: used by tests and the UI's "data unchanged" check. */
 export function computedFacts(model) {
-  return JSON.stringify({ p: model.positions, s: model.subtotals, sc: model.scenarios, x: model.exclusions, c: model.coverage, d: model.revision_digest });
+  // Commentary is deliberately not a fact: turning it off must leave this unchanged.
+  return JSON.stringify({ p: model.positions, s: model.subtotals, sc: model.scenarios, x: model.exclusions, c: model.coverage, d: model.revision_digest,
+    a: model.account_subtotals || [], f: model.flows || null, src: model.sources || null });
 }

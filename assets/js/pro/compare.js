@@ -40,7 +40,14 @@ export function comparePeriods(a, b) {
   const modelChanged = older.model.id !== newer.model.id || older.model.version !== newer.model.version;
   if (modelChanged) attribution.push({ id: "*", cause: "model_revision", from: `${older.model.id}@${older.model.version}`, to: `${newer.model.id}@${newer.model.version}` });
 
+  // Different book membership (#844): the change is who is in the book, not
+  // performance. Attributed and suppressed; never shown as a return.
+  const membershipChanged = !!(older.sources && newer.sources) &&
+    (older.sources.membership_version !== newer.sources.membership_version || older.sources.snapshot_hash !== newer.sources.snapshot_hash);
+  if (membershipChanged) attribution.push({ id: "*", cause: "membership_revision", from: older.sources.membership_version, to: newer.sources.membership_version });
+
   const suppress = [];
+  if (membershipChanged) suppress.push("membership_changed");
   const assessedA = older.positions.filter((p) => p.status === "assessed").map((p) => p.id).sort().join();
   const assessedB = newer.positions.filter((p) => p.status === "assessed").map((p) => p.id).sort().join();
   if (assessedA !== assessedB) suppress.push("different_denominators");
