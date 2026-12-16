@@ -19,6 +19,7 @@
 // pass-through.
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import crypto from "node:crypto";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
@@ -31,8 +32,10 @@ import { eip191Digest } from "../worker/lib/auth.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 
 const ORIGIN = "https://defiscoring.com";
-const DIST = path.resolve("test-dist-pages");
-process.env.SITE_OUT = "test-dist-pages";
+const DIST = fs.mkdtempSync(path.join(os.tmpdir(), "pages-router-"));
+const cleanup = () => fs.rmSync(DIST, { recursive: true, force: true });
+process.once("exit", cleanup);
+process.env.SITE_OUT = DIST;
 process.env.SITE_TIME = "2026-12-08T00:00:00Z";
 
 const results = [];
@@ -83,6 +86,7 @@ async function answer(res, method) {
 }
 
 (async () => {
+  try {
   await build();
   const router = (await import(path.join(DIST, "_worker.js") + "?" + Date.now())).default;
   const { routeFor, DEVIATIONS } = await import("../functions-src/pages-router.js");
@@ -359,4 +363,5 @@ async function answer(res, method) {
   const failed = results.filter((x) => !x.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   if (failed.length) process.exitCode = 1;
+  } finally { cleanup(); globalThis.fetch = realFetch; }
 })().catch((e) => { console.error("HARNESS ERROR", e); process.exitCode = 2; });

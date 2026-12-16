@@ -102,6 +102,24 @@ async function rated(browser, base, vp) {
   await ctx.close();
 }
 
+const focusOnH1 = (page) => page.waitForFunction(() => document.activeElement && document.activeElement.tagName === "H1", null, { timeout: 5000 }).then(() => true, () => false);
+
+// #136/#139: focus lands on the view's heading after a cold deep link and after
+// back/forward; an in-page as-of change keeps focus on its own control.
+async function focus(browser, base, vp) {
+  const { ctx, page } = await H.newPage(browser, base, { width: vp.width, height: vp.height });
+  await page.goto(base + `/research/asset/?id=${ID.AUR}&as_of=2026-11-24`);
+  await settled(page);
+  ok(`${vp.name} deep link: focus on the heading`, await focusOnH1(page));
+  ok(`${vp.name} focused heading is the view's title`, /Aurelia/.test(await page.evaluate(() => document.activeElement.textContent)));
+  await page.goto(base + `/research/asset/?id=${ID.FLX}`);
+  await settled(page);
+  await page.goBack();
+  await settled(page);
+  ok(`${vp.name} back: focus on the restored view's heading`, await focusOnH1(page) && /Aurelia/.test(await page.evaluate(() => document.activeElement.textContent)));
+  await ctx.close();
+}
+
 async function cases(browser, base, vp) {
   let o = await open(browser, base, vp, `/research/asset/?id=${ID.KEL}`);
   await settled(o.page);
@@ -176,6 +194,15 @@ async function cases(browser, base, vp) {
   o = await open(browser, base, vp, "/research/asset/?id=ast_00000000000000000000000000");
   await settled(o.page);
   ok(`${vp.name} not found: labelled, link back to the index, no rating`, /Asset not found/.test(await o.page.title()) && !!(await o.page.$('#ra-body a[href="/research/"]')) && !(await o.page.$(".ra-rating")));
+  await o.ctx.close();
+
+  // #139: under the Pages SPA fallback a missing fixture answers HTTP 200
+  // with the home page. That is not-found, not an outage.
+  o = await open(browser, base, vp, "/research/asset/?id=ast_000000000000000000000000zz", (r) =>
+    /ast_000000000000000000000000zz/.test(r.request().url()) ? r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: "<!doctype html><title>Home</title>" }) : r.continue());
+  await settled(o.page);
+  ok(`${vp.name} unknown id served as HTML 200 (SPA fallback): not found, not unavailable`,
+    /Asset not found/.test(await o.page.title()) && !(await o.page.$('#ra-body [data-state="unavailable"]')) && !(await o.page.$(".ra-rating")));
   await o.ctx.close();
 
   o = await open(browser, base, vp, `/research/asset/?id=${tomb.asset.asset_id}`);
@@ -264,6 +291,7 @@ async function peers(browser, base, vp) {
       await rated(browser, base, vp);
       await cases(browser, base, vp);
       await peers(browser, base, vp);
+      await focus(browser, base, vp);
     }
   } finally {
     await browser.close();

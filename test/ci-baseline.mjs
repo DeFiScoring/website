@@ -1,6 +1,10 @@
 // CI baseline (#133 follow-up): failing-suite frequency, elapsed time,
 // cancellation, deploy skips and verified releases. Offline fixtures.
-import { quantile, summarizeRuns, parseSuiteFailures, suiteFrequency, deploySkips, pagesOutcomes, releaseCounts, buildBaseline, summaryMarkdown }
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { quantile, runRows, jobTiming, firstAttempt, sampleFailures, failureLogs, summarizeRuns, parseSuiteFailures, suiteFrequency, deploySkips, pagesOutcomes, releaseCounts, buildBaseline, summaryMarkdown }
   from "../scripts/ci-baseline.mjs";
 
 const results = [];
@@ -31,10 +35,10 @@ check("runs: failure and cancellation rates over completed runs", S.failure_rate
   check("S08-44: failed, skipped and cancelled are separate counts", K.failed === 2 && K.skipped === 2 && K.cancelled === 1 && K.ran === 3, K);
   check("S08-44: skip rate is its own rate; failure rate over runs that ran excludes skipped and cancelled",
     K.skip_rate === 0.333 && K.failure_rate === 0.333 && K.failure_rate_of_ran === 0.667, K);
-  check("S08-44: skipped runs do not shorten elapsed time", K.elapsed_s.median === S.elapsed_s.median && K.elapsed_s.max === S.elapsed_s.max, K.elapsed_s);
+  check("S08-44: skipped runs do not shorten elapsed time", JSON.stringify(K.elapsed_s) === JSON.stringify(S.elapsed_s), K.elapsed_s);
 }
-check("runs: elapsed from run_started_at (queue time excluded), median/p90/max", S.elapsed_s.median === 75 && S.elapsed_s.max === 120 && S.elapsed_s.p90 === 111, S.elapsed_s);
-check("runs: an in-progress run's partial time is not counted", S.elapsed_s.max === 120);
+check("runs: success, failure and cancellation times stay separate, queue excluded", S.elapsed_s.success.median === 60 && S.elapsed_s.success.max === 60 && S.elapsed_s.success.p90 === 60 && S.elapsed_s.failure.median === 105 && S.elapsed_s.cancelled.median === 10 && S.cancelled_seconds === 10, S.elapsed_s);
+check("runs: an in-progress run's partial time is not counted", S.elapsed_s.failure.max === 120 && S.elapsed_s.success.max === 60);
 
 // Lines as they appear in an Actions log of test/run.mjs.
 const log = [
@@ -185,7 +189,7 @@ check("releases: a verify-only dispatch counts at the time of its check", Rvo.la
 const B = buildBaseline({ repo: "o/n", branch: "main", workflows: { "deploy.yml": S }, deploy: D, suites: { logs_read: 2, frequency: freq }, records: R, at: "2026-12-10T12:00:00Z" });
 const md = summaryMarkdown(B);
 check("summary: workflow table, deploy skips, failing suites and verified releases",
-  /\| deploy\.yml \| 4\/5 \| 0\.5 \| 0\.25 \| 0 \| 75 \| 111 \|/.test(md) && /2 of 6 run\(s\) skipped publishing, 2 ran, 1 cancelled before any job, 1 unread/.test(md) && /`coverage-inventory`: 2 run/.test(md) && /Verified releases:\*\* 2/.test(md), md);
+  /\| deploy\.yml \| 4\/5 \| 0\.5 \| 0\.25 \| 0 \| 60 \| 60 \| 10 \| 0.333 \|/.test(md) && /2 of 6 run\(s\) skipped publishing, 2 ran, 1 cancelled before any job, 1 unread/.test(md) && /`coverage-inventory`: 2 run/.test(md) && /Verified releases:\*\* 2/.test(md), md);
 
 {
   const BP = buildBaseline({ repo: "o/n", branch: "main", workflows: {}, deploy: null, pages: PG, suites: null, records: R0, at: "2026-12-14T12:00:00Z" });
@@ -193,6 +197,65 @@ check("summary: workflow table, deploy skips, failing suites and verified releas
   check("summary: one Pages line with published, superseded, not published and failed", BP.pages === PG &&
     /\*\*Pages \(push\):\*\* 2 published, 5 superseded, 5 not published, 3 failed of 17 run\(s\), 1 pending, 1 unread\./.test(mdp), mdp);
   check("summary: no Pages line and no pages key when Pages was not read", !("pages" in B) && !/Pages \(push\)/.test(md));
+}
+
+// #576: retries, overlapping jobs, workflow-local sampling and real CLI wiring.
+{
+  const rerun = { ...runs[0], run_attempt: 2, head_branch: "feature", event: "pull_request", head_sha: "abc" };
+  const first = { 1: { ...runs[0], conclusion: "failure" } };
+  check("first attempt: a success on attempt 2 retains its first failure", firstAttempt([rerun], first).success_rate === 0);
+  check("first attempt: an unreadable attempt 1 is unknown", firstAttempt([rerun]).success_rate === null && firstAttempt([rerun]).unknown === 1);
+  const jobs = [
+    { conclusion: "success", started_at: t(5), completed_at: t(20) },
+    { conclusion: "success", started_at: t(10), completed_at: t(30) },
+    { conclusion: "success", started_at: t(40), completed_at: t(50) },
+    { conclusion: "skipped", started_at: t(100), completed_at: t(-5885) },
+    { conclusion: "failure", started_at: t(55), completed_at: t(54) },
+  ];
+  const timing = jobTiming(jobs, rerun);
+  check("timing: union of parallel jobs, gaps separate, skipped negative duration ignored", timing.execution_s === 35 && timing.wait_s === 25, timing);
+  check("timing: unreadable jobs give unknown time", jobTiming(null, rerun).execution_s === null);
+  const rows = runRows("tests.yml", [rerun], { 1: jobs }, first);
+  check("rows: workflow, branch, event, SHA, id, attempt and timing kept", rows[0].workflow === "tests.yml" && rows[0].head_sha === "abc" && rows[0].branch === "feature" && rows[0].event === "pull_request" && rows[0].run_id === 1 && rows[0].run_attempt === 2 && rows[0].first_attempt_conclusion === "failure" && rows[0].wait_s === 25, rows);
+  const failures = (count, offset) => Array.from({ length: count }, (_, i) => ({ ...runs[1], id: offset + i, created_at: t(i) }));
+  const runsBy = { "deploy.yml": failures(12, 100), "tests.yml": failures(4, 200) };
+  const sampled = sampleFailures(runsBy, 10);
+  check("sampling: 12 deploy failures never starve 4 test failures; newest first", sampled.selected.length === 14 && sampled.selected[0].run.id === 111 && sampled.selected[10].run.id === 203 && sampled.not_sampled.map((r) => r.run_id).join() === "101,100", sampled);
+  const jobsBy = Object.fromEntries(Object.values(runsBy).flat().map((r) => [r.id, [{ id: r.id, conclusion: "failure" }]]));
+  const requested = [];
+  const report = await failureLogs(runsBy, 10, jobsBy, async (url) => {
+    requested.push(url);
+    if (url.includes("/203/")) throw new Error("HTTP 410: expired");
+    return url.includes("/2") ? "── site-build  build\nFAIL  route manifest" : "unrelated failure";
+  });
+  check("logs: sampled test failure reaches failing-suite frequency", report.frequency[0]?.suite === "site-build" && report.frequency[0].runs === 3, report);
+  check("logs: requested/read, unsampled and expired run ids explicit", report.requested === 14 && report.read === 13 && report.unreadable[0].run_id === 203 && /410/.test(report.unreadable[0].reason) && report.not_sampled.length === 2 && requested.length === 14, report);
+  const markdown = summaryMarkdown(buildBaseline({ repo: "o/n", branch: "feature", event: "pull_request", workflows: { "tests.yml": summarizeRuns([rerun], first) }, runs: rows, suites: report }));
+  check("markdown names coverage, run identity, successful duration and gaps", /branch feature, event pull_request, workflows tests.yml/.test(markdown) && /abc \| 1 \| 2/.test(markdown) && /Not sampled: deploy.yml run 101/.test(markdown) && /Unreadable: tests.yml run 203/.test(markdown) && /Success median/.test(markdown), markdown);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ci-baseline-"));
+  try {
+    const stub = path.join(tmp, "api.mjs"), output = path.join(tmp, "out.json");
+    fs.writeFileSync(stub, `const run = ${JSON.stringify(rerun)}; const jobs = ${JSON.stringify(jobs)};
+      globalThis.fetch = async (url) => {
+        const u = new URL(url);
+        let body;
+        if (u.pathname.endsWith('/runs')) {
+          if (u.searchParams.get('branch') !== 'feature' || u.searchParams.get('event') !== 'pull_request') throw new Error('selection lost');
+          body = { workflow_runs: [run] };
+        } else if (u.pathname.endsWith('/jobs')) body = { jobs };
+        else if (u.pathname.endsWith('/attempts/1')) body = { ...run, status: 'completed', conclusion: 'failure' };
+        else throw new Error('unexpected ' + url);
+        return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+      };`);
+    const cli = spawnSync(process.execPath, ["--import", stub, "scripts/ci-baseline.mjs", "--repo", "o/n", "--branch", "feature", "--event", "pull_request", "--out", output], { encoding: "utf8" });
+    const out = fs.existsSync(output) ? JSON.parse(fs.readFileSync(output)) : {};
+    check("CLI: schema 2 includes Pages/security by default, PR selection, retry and job timing", cli.status === 0 && out.schema === 2 && Object.keys(out.workflows).length === 4 && out.workflows["security-quality.yml"]?.first_attempt.success_rate === 0 && out.workflows["pages.yml"] && Object.keys(out.groups).includes("tests.yml (feature, pull_request)") && out.runs.every((r) => r.wait_s === 25), { stderr: cli.stderr, out });
+    for (const args of [["--limit", "0"], ["--limit", "101"], ["--logs", "-1"], ["--logs", "abc"]]) {
+      const bad = spawnSync(process.execPath, ["scripts/ci-baseline.mjs", "--repo", "o/n", ...args], { encoding: "utf8" });
+      check(`CLI: rejects invalid sample budget ${args.join(" ")}`, bad.status === 2 && /usage:/.test(bad.stderr), bad.stderr);
+    }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
 const failed = results.filter((r) => !r.ok).length;

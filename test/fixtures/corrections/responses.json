@@ -1,0 +1,140 @@
+{
+ "$comment": "Synthetic reviewer responses (#750). Hand counts: evidence_correction\u2192evidence_correction 3; new_observation\u2192evidence_correction 1; material disagreements 2 (rv_b new borrow, rv_b method revision; no_judgment is an abstention, not a disagreement); reversal 1 (rv_b case_missing_debt no_judgment \u2192 insufficient_evidence); no_judgment 1; insufficient_evidence 2; minutes 70 + 58 + 7 + 17 = 152; pending 1 (rv_b sponsor request incomplete); held-out 2.",
+ "responses": [
+  {
+   "reviewer": "rv_a",
+   "case_id": "case_corrected_debt",
+   "judgment": "evidence_correction",
+   "minutes": 10,
+   "round": 1,
+   "set": "calibration",
+   "complete": true
+  },
+  {
+   "reviewer": "rv_a",
+   "case_id": "case_new_borrow",
+   "judgment": "new_observation",
+   "minutes": 12,
+   "round": 1,
+   "set": "calibration",
+   "complete": true
+  },
+  {
+   "reviewer": "rv_a",
+   "case_id": "case_method_revision",
+   "judgment": "methodology_restatement",
+   "minutes": 20,
+   "round": 1,
+   "set": "calibration",
+   "complete": true
+  },
+  {
+   "reviewer": "rv_a",
+   "case_id": "case_missing_debt",
+   "judgment": "insufficient_evidence",
+   "minutes": 8,
+   "round": 1,
+   "set": "calibration",
+   "complete": true
+  },
+  {
+   "reviewer": "rv_a",
+   "case_id": "case_sponsor_request",
+   "judgment": "unresolved_dispute",
+   "minutes": 15,
+   "round": 1,
+   "set": "calibration",
+   "complete": true
+  },
+  {
+   "reviewer": "rv_a",
+   "case_id": "case_restricted_distribution",
+   "judgment": "distribution_restriction",
+   "minutes": 5,
+   "round": 1,
+   "set": "calibration",
+   "complete": true
+  },
+  {
+   "reviewer": "rv_b",
+   "case_id": "case_corrected_debt",
+   "judgment": "evidence_correction",
+   "minutes": 14,
+   "round": 1,
+   "set": "calibration",
+   "complete": true
+  },
+  {
+   "reviewer": "rv_b",
+   "case_id": "case_new_borrow",
+   "judgment": "evidence_correction",
+   "minutes": 9,
+   "round": 1,
+   "set": "calibration",
+   "complete": true
+  },
+  {
+   "reviewer": "rv_b",
+   "case_id": "case_method_revision",
+   "judgment": "calculation_defect",
+   "minutes": 25,
+   "round": 1,
+   "set": "calibration",
+   "complete": true
+  },
+  {
+   "reviewer": "rv_b",
+   "case_id": "case_missing_debt",
+   "judgment": "no_judgment",
+   "minutes": 6,
+   "round": 1,
+   "set": "calibration",
+   "complete": true
+  },
+  {
+   "reviewer": "rv_b",
+   "case_id": "case_sponsor_request",
+   "judgment": "unresolved_dispute",
+   "minutes": 0,
+   "round": 1,
+   "set": "calibration",
+   "complete": false
+  },
+  {
+   "reviewer": "rv_b",
+   "case_id": "case_restricted_distribution",
+   "judgment": "distribution_restriction",
+   "minutes": 4,
+   "round": 1,
+   "set": "calibration",
+   "complete": true
+  },
+  {
+   "reviewer": "rv_b",
+   "case_id": "case_missing_debt",
+   "judgment": "insufficient_evidence",
+   "minutes": 7,
+   "round": 2,
+   "set": "calibration",
+   "complete": true
+  },
+  {
+   "reviewer": "rv_a",
+   "case_id": "case_ho_1",
+   "judgment": "evidence_correction",
+   "minutes": 11,
+   "round": 1,
+   "set": "held_out",
+   "complete": true
+  },
+  {
+   "reviewer": "rv_b",
+   "case_id": "case_ho_2",
+   "judgment": "distribution_restriction",
+   "minutes": 6,
+   "round": 1,
+   "set": "held_out",
+   "complete": true
+  }
+ ]
+}

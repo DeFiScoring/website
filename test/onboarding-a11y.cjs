@@ -2,6 +2,10 @@
 // Keyboard and focus behaviour of the first-run onboarding dialog (#defi-ob,
 // assets/js/onboarding.js) and the mobile sidebar drawer, in a real Chromium.
 //
+// These are the #94 focus assertions. #139's matrix extends them and must not
+// weaken them: do not remove, relax or skip a check here to make another
+// suite pass; fix the page instead.
+//
 // Not part of `npm test`: that suite runs on a CI job with no browser, and
 // this one needs a built site and Playwright's Chromium. CI runs it in the
 // site build job of .github/workflows/tests.yml, right after the build.
