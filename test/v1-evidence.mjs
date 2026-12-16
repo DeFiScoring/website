@@ -25,7 +25,8 @@ import { runPublicationJob } from "../worker/lib/snapshot.js";
 import { createOverride } from "../worker/lib/overrides.js";
 import { recordEvidenceItem, reviewEvidenceItem } from "../worker/lib/evidence.js";
 import { DATA_STATUS } from "../worker/lib/read-envelope.js";
-import { handleV1Evidence } from "../worker/handlers/v1/evidence.js";
+import { handleV1Evidence, resolveRegister } from "../worker/handlers/v1/evidence.js";
+import { sourceRegisterFor } from "../worker/lib/licence-register.js";
 import { handleV1, V1_ROUTES } from "../worker/handlers/v1/index.js";
 import { setupRegistry, FAMILY, SYNTHETIC_RUN, T0 } from "./fixtures/risk-cohort/setup.mjs";
 import { collectCohort } from "./fixtures/risk-evidence/pages.mjs";
@@ -115,8 +116,9 @@ globalThis.fetch = async (input) => { calls.push(String(input?.url ?? input)); t
 
 const NOW = Date.parse(at(AS_OF_2, 1));
 const env = { HEALTH_DB: guarded };
-const get = async (p, { register = REG, headers = {}, method = "GET", e = env } = {}) => {
-  const res = await handleV1Evidence(new Request("https://x.test" + p, { method, headers }), e, { now: () => NOW, register });
+// opts, when given, replaces { register } (the default-register path passes no register at all).
+const get = async (p, { register = REG, headers = {}, method = "GET", e = env, opts = null } = {}) => {
+  const res = await handleV1Evidence(new Request("https://x.test" + p, { method, headers }), e, { now: () => NOW, ...(opts ?? { register }) });
   const text = res.status === 304 ? "" : await res.text();
   let body = null;
   try { body = JSON.parse(text); } catch { /* csv */ }
@@ -176,6 +178,44 @@ const noReg = (await get(path_("tok_full"), { register: null })).body.data;
 check("licence: without a register nothing is cleared (fail closed): every value withheld and named",
   feats({ data: noReg }).filter((f) => f.feature_status !== "insufficient").every((f) => f.value === null && f.withheld_under_licence) && noReg.licence_register === null);
 
+// ── 2b. default register: the channel register (owner decision 2026-12-16, #222/#195) ──
+// What the router passes (no register): docs/data-contracts/source-licences.json, bundled,
+// read for the api channel. Every row there is under_review today, and the fixture's sources
+// are not in it, so every value is withheld and named; nothing is fetched or written.
+const CHANNEL = JSON.parse(fs.readFileSync(path.join(root, "docs/data-contracts/source-licences.json"), "utf8"));
+const chanSources = sourceRegisterFor(CHANNEL, "api", NOW);
+check("default register: the channel register converts for the api channel; an under_review source is forbidden with its licence id and reason",
+  chanSources && chanSources.register_version === `source-licences/1@${CHANNEL.reviewed_at}:api` &&
+  chanSources.sources.coingecko?.redistribution === "forbidden" && chanSources.sources.coingecko.licence === "lic-coingecko-public-api (licence_under_review)" &&
+  Object.values(chanSources.sources).every((x) => x.redistribution === "forbidden"), chanSources);
+const defBody = (await get(path_("tok_full"), { opts: {} })).body.data;
+check("default register (no opts.register): the endpoint uses the channel register, named in licence_register",
+  defBody.licence_register === chanSources.register_version && JSON.stringify(resolveRegister({}, NOW)) === JSON.stringify(chanSources), defBody.licence_register);
+check("default register: a source absent from the channel register is withheld (fail closed) with marker {withheld_under_licence, source, licence}",
+  feats({ data: defBody }).filter((f) => f.feature_status !== "insufficient").every((f) => f.value === null && f.withheld_under_licence === true &&
+    typeof f.source === "string" && f.licence === "not in the licence register" && f.observations.every((o) => o.value === null && o.withheld_under_licence)));
+// The same conversion with a source-licences/1 document that grants rights (synthetic, injected).
+const LIC = (id, source, redistribution, extra = {}) => ({ licence_id: id, source, state: "active", redistribution, attribution: null, upstreams: [source],
+  effective: "2026-01-01", expires: null, decision_ref: "test-222-owner-decision", reviewer: "test", ...extra });
+const GRANT = { schema: "source-licences/1", reviewed_at: "2026-12-16", licences: [
+  LIC("lic-synth-a", "synthetic_indexer_a", "api"), LIC("lic-synth-b", "synthetic_indexer_b", "api"), LIC("lic-synth-curated", "synthetic_curated", "api"),
+  LIC("lic-synth-market", "synthetic_market", "display_only")] };
+const granted = (await get(path_("tok_full"), { opts: { licenceRegister: GRANT } })).body.data;
+const gLiq = granted.snapshot.dimensions.find((x) => x.key === "realizable_liquidity").features;
+const gAllowed = feats({ data: granted }).filter((f) => f.feature_status !== "insufficient" && !f.sources.includes("synthetic_market"));
+check("default-path conversion: a source the register permits on the api channel shows its value",
+  gAllowed.length > 0 && gAllowed.every((f) => f.value !== null && !f.withheld_under_licence), gAllowed.filter((f) => f.value === null).map((f) => f.key));
+check("default-path conversion: a display-only source is withheld on the api channel with marker {withheld_under_licence, source, licence}",
+  gLiq.filter((f) => f.sources.includes("synthetic_market")).length === 3 && gLiq.filter((f) => f.sources.includes("synthetic_market")).every((f) => f.value === null &&
+    f.withheld_under_licence === true && f.source === "synthetic_market" && f.licence === "lic-synth-market (licence_display_only_excludes_api)"), gLiq);
+const broken = [null, { schema: "nope" }, { ...GRANT, licences: [...GRANT.licences, LIC("lic-x", "synthetic_indexer_a", "api", { decision_ref: null })] }, "not json"];
+const brokenBodies = await Promise.all(broken.map((doc) => get(path_("tok_full"), { opts: { licenceRegister: doc } })));
+check("missing or broken channel register (null, wrong schema, active row without decision_ref, not an object): every value withheld, licence_register null",
+  brokenBodies.every((b) => b.res.status === 200 && b.body.data.licence_register === null &&
+    feats(b.body).filter((f) => f.feature_status !== "insufficient").every((f) => f.value === null && f.withheld_under_licence && f.licence === "not in the licence register")),
+  brokenBodies.map((b) => b.body?.data?.licence_register));
+check("explicit register injection still wins over the channel register", (await get(path_("tok_full"), { opts: { register: REG, licenceRegister: GRANT } })).body.data.licence_register === "test-222");
+
 // ── 3. endpoint, JSON export and CSV export describe the same snapshot ──────
 function parseCSV(text) {
   const out = []; let row = [], cell = "", q = false;
@@ -191,11 +231,12 @@ function parseCSV(text) {
   return out;
 }
 const neutral = (v) => (/^[=+\-@\t\r]/.test(v) && !/^-\d+(\.\d+)?$/.test(v) ? "'" + v : v);
-async function parity(id, q, register, tag) {
-  const ep = (await get(path_(id, q), { register })).body;
-  const j = await get(path_(id, (q ? q + "&" : "?") + "format=json"), { register });
-  const c = await get(path_(id, (q ? q + "&" : "?") + "format=csv"), { register });
-  const client = X.build(JSON.parse(JSON.stringify(ep.data)), register);
+async function parity(id, q, register, tag, opts = null) {
+  const ep = (await get(path_(id, q), { register, opts })).body;
+  const j = await get(path_(id, (q ? q + "&" : "?") + "format=json"), { register, opts });
+  const c = await get(path_(id, (q ? q + "&" : "?") + "format=csv"), { register, opts });
+  // The page builds from the register the endpoint resolved (default path: the channel register for the api channel).
+  const client = X.build(JSON.parse(JSON.stringify(ep.data)), opts ? resolveRegister(opts, NOW) : register);
   const jx = JSON.parse(j.text);
   const rows = parseCSV(c.text);
   const col = (n) => X.COLUMNS.indexOf(n);
@@ -241,6 +282,13 @@ const pStale = await parity("tok_stale", "", OPEN, "tok_stale (register open)");
 check("tok_stale: stale survives into both formats per row", pStale.rows.filter((r) => r[0] === "input" && r[1].startsWith("realizable_liquidity/")).every((r) => r[5] === "stale") &&
   pStale.jx.dimensions.find((x) => x.key === "realizable_liquidity").inputs.every((f) => f.status === "stale"));
 await parity("stb_1", "", REG, "stb_1 (withheld before evaluation)");
+await parity("tok_full", "", null, "tok_full default (channel register)", {});
+await parity("tok_missing", "", null, "tok_missing default (channel register)", {});
+const pGrant = await parity("tok_full", "", null, "tok_full default path, granting source-licences/1 document", { licenceRegister: GRANT });
+check("default path: permitted values reach JSON and CSV, the display-only market values do not",
+  pGrant.rows.some((r) => r[0] === "input" && r[3] !== "") && !pGrant.rows.some((r) => r[0] === "input" && /liq_(ref_cost_bps|venue_coverage)$/.test(r[1]) && r[3] !== ""));
+check("tok_missing (partially assessed, no score): envelope status stays partial on the default path",
+  (await get(path_("tok_missing"), { opts: {} })).body.status === "partial" && (await get(path_("tok_full"), { opts: {} })).body.status === "populated");
 check("licence: the withheld market values appear in no format (cost 20 bps, 3 venues)",
   !pFull.rows.some((r) => r[0] === "input" && /liq_(ref_cost_bps|venue_coverage)$/.test(r[1]) && r[3] !== "") &&
   !/"pt\.liq_ref_cost_bps: 20/.test(pFull.j.text) && !/pt\.liq_venue_coverage: 3/.test(pFull.c.text) && !/liq_ref_cost_bps: 20/.test(JSON.stringify(pFull.ep)));
@@ -335,6 +383,8 @@ check("the route is declared in V1_ROUTES and the dispatcher answers it",
   V1_ROUTES.some((r) => r.method === "GET" && r.path === "/api/v1/assets/{id}/evidence" && r.handler === "handleV1Evidence") && viaDispatch.status === 200 &&
   JSON.parse(await viaDispatch.text()).data.snapshot.snapshot_id === S2.snapshot_id);
 check("…and through the dispatcher still no outbound request", calls.length === 0, calls);
+check("the dispatcher passes no register, so the endpoint reads the channel register",
+  (await (await handleV1(new Request("https://x.test" + path_("tok_full")), { HEALTH_DB: db }, { now: () => NOW })).json()).data.licence_register === chanSources.register_version);
 globalThis.fetch = realFetch;
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall v1 evidence checks passed");

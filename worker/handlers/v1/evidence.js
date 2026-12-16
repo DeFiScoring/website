@@ -4,11 +4,17 @@
 //
 //   GET /api/v1/assets/{id}/evidence[?as_of=|?snapshot=][&format=json|csv]
 //
-// Returns null for any other path. opts: { now, register }
-//   register  the licence register in the shape the browser export reads
-//             ({ register_version, sources: { <source_id>: { redistribution, licence } } }).
-//             Absent: nothing is cleared for redistribution (fail closed), so
-//             every value is withheld under licence and named as such.
+// Returns null for any other path. opts: { now, register, licenceRegister }
+//   register         a licence register already in the shape the browser export reads
+//                    ({ register_version, sources: { <source_id>: { redistribution, licence } } }).
+//                    Explicit injection (tests); null means "no register": nothing is
+//                    cleared, every value is withheld under licence and named as such.
+//   licenceRegister  a source-licences/1 document to use in place of the channel register.
+//   Neither (what the router passes): the channel register (owner decision 2026-12-16,
+//   #222/#195), docs/data-contracts/source-licences.json bundled into the Worker, read for
+//   the `api` channel by sourceRegisterFor() in worker/lib/licence-register.js. No fetch,
+//   no KV. An invalid register clears nothing (fail closed); a source absent from it is
+//   withheld with licence "not in the licence register".
 //
 // Everything is read from a published risk snapshot (#179) and the lineage
 // chain its item references (#175): the item, the features behind each driver
@@ -39,6 +45,9 @@ import { evidenceExport } from '../../lib/risk-cohort.js';
 import { FEATURE_CONTRACTS } from '../../lib/risk-features.js';
 import { assetEvidencePayload, evidenceItemsFor, redistributable } from '../../lib/evidence.js';
 import { listOverrides, overrideState } from '../../lib/overrides.js';
+import { sourceRegisterFor } from '../../lib/licence-register.js';
+// The channel register (#195), bundled: the endpoint never fetches or caches it.
+import CHANNEL_REGISTER from '../../../docs/data-contracts/source-licences.json' with { type: 'json' };
 // The browser export module, so the server download and the page download share one builder
 // (format parity, CSV injection rules, licence markers). It registers globalThis.DefiResearchExport.
 import '../../../assets/js/research-export.js';
@@ -58,6 +67,13 @@ const dimStatus = (state) => DIM_STATUS[state] || 'unavailable';
 
 const ms = (s) => (s == null ? null : Date.parse(s));
 const ageSeconds = (at, asOf) => (at == null ? null : Math.max(0, Math.round((ms(asOf) - ms(at)) / 1000)));
+/** The register this request is checked against (see opts above); null clears nothing. */
+export function resolveRegister(opts, now) {
+  if (opts.register !== undefined) return opts.register || null;
+  const doc = opts.licenceRegister !== undefined ? opts.licenceRegister : CHANNEL_REGISTER;
+  try { return sourceRegisterFor(doc, 'api', now); } catch { return null; }
+}
+
 const label = (k) => k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 async function sha256Hex(s) {
@@ -106,7 +122,7 @@ export async function handleV1Evidence(request, env, opts = {}) {
     const got = await getItem(db, pick.snapshot_id, SUBJECT_TYPE, id);
     if (got.status === 'integrity_error') return fail('registry_unavailable', 'the snapshot failed its integrity check; no item is served', { reason: 'integrity_error' });
     if (got.status !== 'ok' && got.status !== 'item_withheld') return fail('not_found', `asset ${id} is not in snapshot ${pick.snapshot_id}`, { reason: got.status });
-    const register = opts.register || null;
+    const register = resolveRegister(opts, now);
     const data = await evidenceBody(db, got, { id, register, now });
     const body = envelope({
       data, status: data.snapshot.rating.status === 'partially_assessed' ? 'partial' : 'populated',
