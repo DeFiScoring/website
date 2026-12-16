@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased — NFT indicative value under its own key (#172)
+
+Owner decision (15 Dec 2026): the NFT cohort is never served as a capitalization.
+
+- `worker/handlers/v1/rankings.js` serves the `nft` cohort's value as `indicative_value`, with `measure: "indicative"` and the label "Indicative (floor × eligible supply), not market cap". This applies to every ranked row, collection capitalization detail, history point and the snapshot meta.
+- Licence withholding by name covers `indicative_value`.
+- The fungible and RWA cohorts are unchanged.
+- `test/cap-scenarios-api.mjs`: two #172 gaps become checks, and five more checks are added (detail, history, meta, withholding, and fungible unchanged). Result: 34/34.
+- Docs: `docs/data-contracts/read-api-v1.md`.
+- The closed `rankingRow` schema in #691 must add `indicative_value` for the `nft` cohort when it merges.
+
+No migration, no change to `test/run.mjs` or `worker/index.js`, and no pinned payload change.
+
+## Unreleased — S07 registry acceptance gaps (#159, #153, #149)
+
+Library and test changes only; no migration, `test/run.mjs`, `worker/index.js`
+or workflow change.
+
+- **Field-level seed parity (#159):** `registryFieldParity()` in
+  `worker/lib/registry-seed.js` compares the seeded registry with the
+  in-repo lists, field by field. `test/registry-parity.mjs` requires it to
+  be in sync and requires one mutation per list, plus two registry-side
+  mutations, to be reported as drift.
+- **Independent catalogued count (#153):** `test/inclusion.mjs` checks
+  `inclusionCounts().catalogued` against a distinct count of registry assets
+  plus decided subjects, and that no subject has two current decisions.
+- **Collision vs redenomination (#149):** `test/registry-lifecycle.mjs`
+  contrasts the two cases. A shared ticker leaves both ids resolved and
+  infers no succession edge; only an explicit redenomination tombstones the
+  old id with its successor.
+
 ## Unreleased — stored score continuity (#590, #591)
 
 - Current-score readers withhold unversioned legacy rows whose four source flags are explicitly `real:false`; history remains intact and a later versioned scan restores display. Explanations, watched wallets and alerts follow the same rule.

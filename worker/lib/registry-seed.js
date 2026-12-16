@@ -248,3 +248,90 @@ export async function crosswalkLegacy(db, item, { chains = [] } = {}) {
   if (prt) return { status: 'resolved', kind: 'protocol', id: prt, item: s };
   return { status: 'legacy-unknown', item: s };
 }
+
+// ---- field-level parity (#159) ------------------------------------------------------
+
+/**
+ * Compare what the registry holds after a seed with the source lists, field
+ * by field. Expected values are read from the lists themselves, not from the
+ * plan, so a planner bug and a write bug both surface here.
+ *
+ *   tokens:    chain_reference, asset_reference, decimals (the lists carry
+ *              none, so it must be null, never invented), ticker,
+ *              display_name, issuer (one issued_by link to an entity whose
+ *              legal_name is the issuer, or none when the string names
+ *              several parties), underlying (never linked from a ticker)
+ *   protocols: display_name and the exact set of contract mappings
+ *   chains:    each token's chain_reference comes from its chain's chainId,
+ *              so a changed chain id shows up on every token of that chain
+ *
+ * Rows the plan reports unmapped or skipped-duplicate are not expected in
+ * the registry. Returns { status: 'in-sync' | 'drift', checked, differences }.
+ */
+export async function registryFieldParity(db, lists, plan) {
+  const { chains = [], protocols = [], yieldTokens = {}, rwaTokens = {} } = lists;
+  const chainById = new Map(chains.map((c) => [c.id, c]));
+  const seeded = new Set(plan.rows.filter((r) => r.writes && r.outcome.startsWith('mapped')).map((r) => `${r.list}:${r.key}`));
+  const differences = [];
+  let checked = 0;
+  const cmp = (list, key, field, expected, actual) => {
+    checked++;
+    const e = JSON.stringify(expected), a = JSON.stringify(actual);
+    if (e !== a) differences.push({ list, key, field, expected, actual });
+  };
+  const names = async (id, kind) => (await db.prepare(
+    `SELECT value FROM registry_names WHERE subject_id = ? AND name_kind = ? AND state = 'current' AND valid_to IS NULL ORDER BY value`,
+  ).bind(id, kind).all()).results.map((r) => r.value);
+  const mapped = async (provider, kind, providerId) => (await db.prepare(
+    `SELECT subject_id FROM registry_identifier_mappings WHERE provider = ? AND provider_id_kind = ? AND provider_id = ? AND state = 'current' AND valid_to IS NULL`,
+  ).bind(provider, kind, providerId).all()).results.map((r) => r.subject_id);
+
+  const tokens = [];
+  for (const [chain, list] of Object.entries(yieldTokens)) for (const t of list) tokens.push({ list: 'yield_tokens', chain, address: t.contract, symbol: t.symbol, name: t.name, underlying: t.underlying ?? null, issuer: null });
+  for (const [address, t] of Object.entries(rwaTokens)) tokens.push({ list: 'rwa_tokens', chain: t.chain, address, symbol: t.symbol, name: t.name, underlying: null, issuer: t.issuer ?? null });
+
+  for (const t of tokens) {
+    const key = `${t.chain}:${String(t.address).toLowerCase()}`;
+    if (!seeded.has(`${t.list}:${key}`)) continue;
+    const deps = await mapped(PROVIDER[t.list], 'deployment', key);
+    cmp(t.list, key, 'mapping', 1, deps.length);
+    if (deps.length !== 1) continue;
+    const d = await db.prepare(`SELECT * FROM registry_deployments WHERE id = ?`).bind(deps[0]).first();
+    const chain = chainById.get(t.chain);
+    cmp(t.list, key, 'chain_reference', chain ? `eip155:${chain.chainId}` : null, d ? `${d.chain_namespace}:${d.chain_reference}` : null);
+    cmp(t.list, key, 'asset_reference', String(t.address).toLowerCase(), d?.asset_reference ?? null);
+    cmp(t.list, key, 'decimals', null, d ? d.decimals : 'missing');
+    const assetId = d?.asset_id;
+    cmp(t.list, key, 'ticker', [t.symbol], assetId ? await names(assetId, 'ticker') : []);
+    cmp(t.list, key, 'display_name', [t.name], assetId ? await names(assetId, 'display_name') : []);
+    const issuers = assetId ? (await db.prepare(
+      `SELECT n.value FROM registry_relationships r JOIN registry_names n ON n.subject_id = r.to_id AND n.name_kind = 'legal_name' AND n.state = 'current'
+        WHERE r.kind = 'issued_by' AND r.from_id = ? AND r.state = 'current' AND r.valid_to IS NULL ORDER BY n.value`,
+    ).bind(assetId).all()).results.map((r) => r.value) : [];
+    const single = t.issuer && !/\s\/\s|,|\s&\s|\band\b/.test(t.issuer);
+    cmp(t.list, key, 'issuer', single ? [t.issuer] : [], issuers);
+    const under = assetId ? (await db.prepare(
+      `SELECT COUNT(*) AS n FROM registry_relationships WHERE kind = 'underlying_of' AND (from_id = ? OR to_id = ?) AND state = 'current'`,
+    ).bind(assetId, assetId).first()).n : 0;
+    cmp(t.list, key, 'underlying', 0, under);
+  }
+
+  for (const p of protocols) {
+    if (!seeded.has(`protocols:${p.slug}`)) continue;
+    const ids = await mapped(PROVIDER.protocols, 'protocol', p.slug);
+    cmp('protocols', p.slug, 'mapping', 1, ids.length);
+    if (ids.length !== 1) continue;
+    cmp('protocols', p.slug, 'display_name', [p.name], await names(ids[0], 'display_name'));
+    const expected = [...new Set((p.contracts || []).map((c) => normalizeDeployment(evmParts(c.chain_id, c.address)))
+      .filter((n) => n.status === PARSE_STATUS.valid).map((n) => `eip155:${n.parts.chainReference}:${n.parts.assetReference}`))].sort();
+    const actual = (await db.prepare(
+      `SELECT provider_id FROM registry_identifier_mappings WHERE provider = ? AND provider_id_kind = 'protocol' AND subject_id = ? AND provider_id GLOB 'eip155:*' AND state = 'current' ORDER BY provider_id`,
+    ).bind(PROVIDER.protocols, ids[0]).all()).results.map((r) => r.provider_id);
+    // A contract listed under two slugs is mapped to the first only (reported
+    // as a warning on the second), so compare against the contracts this
+    // slug owns.
+    const owned = expected.filter((ref) => !plan.rows.some((r) => r.list === 'protocols' && r.key === p.slug && r.warnings.some((w) => w.endsWith(`:${ref}`) && w.startsWith('contract-listed-under-'))));
+    cmp('protocols', p.slug, 'contracts', owned, actual);
+  }
+  return { status: differences.length ? 'drift' : 'in-sync', checked, differences };
+}

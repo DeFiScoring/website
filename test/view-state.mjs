@@ -65,6 +65,57 @@ check("open: a newer schema than the client is said, not guessed", V.migrate("in
 let threw = false; try { V.canonical("nope", {}); } catch (e) { threw = true; }
 check("unknown kind throws (no silent default screen)", threw, null);
 
+// The other screens (#233): portfolio exposure, watchlist, and the proposed
+// schemas for screens not built yet.
+{
+  const { TEMPLATES } = await import("../worker/lib/scenarios.js");
+  const { DIMENSIONS } = await import("../worker/lib/lookthrough.js");
+  const S = V.SCHEMAS, P = V.PROPOSED_SCHEMAS;
+  check("kinds: index, compare, portfolio_exposure and watchlist open screens; concentration and incident_queue are proposed",
+    JSON.stringify(Object.keys(S)) === JSON.stringify(["index", "compare", "portfolio_exposure", "watchlist"]) &&
+    JSON.stringify(Object.keys(P)) === JSON.stringify(["concentration", "incident_queue"]) &&
+    Object.values(P).every((s) => s.path === null && /not built/.test(s.screen)));
+  const listKinds = [...js("views-list.js").matchAll(/(\w+): "[^"]+"/g)].map((m) => m[1]);
+  check("every kind the views list names has a schema", ["index", "compare", "watchlist", "portfolio_exposure", "concentration", "incident_queue"]
+    .every((k) => listKinds.includes(k) && (S[k] || P[k])), listKinds);
+
+  const pa = js("portfolio-analysis.js");
+  const passed = JSON.parse((pa.match(/\[("scenario"[^\]]*)\]\.forEach/) || [, "null"])[0].replace(/\.forEach$/, ""));
+  check("portfolio_exposure keys are what portfolio-analysis.js reads from the URL", JSON.stringify(["id", ...passed]) === JSON.stringify(Object.keys(S.portfolio_exposure.keys)), passed);
+  check("portfolio_exposure scenario values are the active scenario templates",
+    JSON.stringify(S.portfolio_exposure.keys.scenario.values) === JSON.stringify(TEMPLATES.filter((t) => t.status === "active").map((t) => t.id)));
+  check("concentration `by` values are the look-through dimensions", [...P.concentration.keys.by.values].sort().join() === [...DIMENSIONS].sort().join());
+
+  const pid = "prt_fixture1";
+  const c = V.canonical("portfolio_exposure", { discount: "0.05", view: "vw_1", id: pid, scenario: "peg_loss", junk: "x" });
+  check("portfolio: canonical order, transient view key gone, unknown key listed",
+    c.string === "id=prt_fixture1&scenario=peg_loss&discount=0.05" && c.dropped.length === 1 && c.dropped[0].key === "junk" && c.missing.length === 0, c);
+  const bad = V.canonical("portfolio_exposure", { id: pid, discount: "1.5", scenario: "meteor", asset_id: "ast_x" });
+  check("portfolio: discount above 1, unknown scenario and malformed asset id are dropped and listed",
+    bad.string === "id=prt_fixture1" && bad.dropped.map((d) => d.key).sort().join() === "asset_id,discount,scenario", bad);
+  const none = V.canonical("portfolio_exposure", { scenario: "peg_loss" });
+  check("portfolio: a view with no portfolio id reports it missing (the screen shows its own empty state)", JSON.stringify(none.missing) === '["id"]', none);
+  const pinned = V.open("portfolio_exposure", { params: { id: pid }, pin_mode: "pinned", pinned_as_of: "2026-11-24" });
+  check("portfolio: a pinned view opens live, with a notice, and never carries as_of",
+    pinned.href === "/research/portfolio/?id=prt_fixture1" && pinned.notes.some((n) => /no snapshot to pin/.test(n)), pinned);
+  const w = V.open("watchlist", { params: { sort: "name" }, pin_mode: "live" });
+  check("watchlist: the screen reads no parameters, so a view is a named link and extra keys are listed",
+    w.href === "/research/watchlists/" && w.dropped.length === 1 && w.dropped[0].key === "sort", w);
+
+  const iq = V.canonical("incident_queue", { severity: "critical,warning", status: "open", sort: "-opened_at", cursor: "abc", limit: "10" });
+  check("incident_queue: lists kept in order, default sort and paging keys removed",
+    iq.string === "status=open&severity=critical,warning" && iq.dropped.length === 0, iq);
+  check("incident_queue: an invalid status value is dropped and listed",
+    V.canonical("incident_queue", { status: "closed,open" }).dropped.some((d) => d.key === "status" && d.value === "closed"));
+  const io = V.open("incident_queue", { params: { status: "open" }, pin_mode: "live" });
+  check("proposed screens: open() gives no link and says the screen is not available; href() is null",
+    io.href === null && io.notes.some((n) => /not available yet/.test(n)) && V.href("concentration", { id: pid }) === null, io);
+  check("concentration: default dimension is dropped, others kept", V.canonical("concentration", { id: pid, by: "underlying" }).string === "id=prt_fixture1" &&
+    V.canonical("concentration", { id: pid, by: "bridge" }).string === "id=prt_fixture1&by=bridge");
+  check("index and compare: pins still apply (pinnable by default)",
+    V.open("index", { params: { band: "low" }, pin_mode: "pinned", pinned_as_of: "2026-11-24" }).href === "/research/?as_of=2026-11-24&band=low");
+}
+
 // Fixtures and client rules.
 check("fixture: one view per state (live, pinned, old schema, not retained, compare)", ["vw_low", "vw_pinned", "vw_old", "vw_gone", "vw_cmp"].every((id) => F.views.some((v) => v.id === id)), null);
 check("fixture: views hold only names and parameters (no rows, ratings or personal data)", F.views.every((v) => !("rows" in v) && !("rating" in v) && !/@|0x[0-9a-f]{10}/i.test(JSON.stringify(v))), null);

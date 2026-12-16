@@ -3,6 +3,7 @@
  * Standalone: `node test/baseline-comparison.mjs`.
  */
 import fs from "node:fs";
+import { sourceFiles } from "./lib/source-files.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fromRanking, scorePanel, concordance, compareToBaselines, outperformanceClaimAllowed, COMPARISON_VERSION } from "../scripts/validation/baseline-comparison.mjs";
@@ -70,13 +71,8 @@ check("too few subjects gives insufficient", cmp("composite", { min_subjects: 50
 check("outperformance may be claimed only where the comparison shows it",
   outperformanceClaimAllowed(cComp, cap.id) === true && outperformanceClaimAllowed(cSize, cap.id) === false && outperformanceClaimAllowed(cmp("composite", { min_events: null }), cap.id) === false);
 
-const pages = [];
-const walk = (dir) => { for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
-  if (f.name.startsWith(".") || f.name.startsWith("_site") || ["node_modules", "docs", "test", "scripts", "worker", "migrations", "validation", "vendor"].includes(f.name)) continue;
-  const p = path.join(dir, f.name);
-  if (f.isDirectory()) walk(p); else if (/\.(md|html)$/.test(f.name)) pages.push(p);
-} };
-walk(root);
+const pages = sourceFiles(root, [".md", ".html"], ["docs", "test", "scripts", "worker", "migrations", "validation"])
+  .map((f) => path.join(root, f));
 const claimRe = /\b(outperform\w*|beats?|better than)\b[^.]{0,80}\b(baseline|market[- ]cap|volatility|liquidity)\b/i;
 const offenders = pages.filter((p) => claimRe.test(fs.readFileSync(p, "utf8")));
 check(`no public page claims the model outperforms a baseline (${pages.length} pages scanned; no comparison report on real data exists)`, pages.length > 10 && offenders.length === 0, offenders);
