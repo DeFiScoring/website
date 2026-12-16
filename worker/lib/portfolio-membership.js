@@ -131,6 +131,36 @@ export function generationOf(book, account_id) {
   return book.events.filter((e) => e.account_id === account_id).length;
 }
 
+/**
+ * Wallet-link removals, for the append-only log kept outside book backups.
+ * Each entry has what reconcileAfterRestore needs to re-apply it.
+ */
+export function removalsOf(book) {
+  return book.events.filter((e) => e.op === 'remove').map((e) => ({ book_id: book.book_id, account_id: e.account_id, effective_at: e.effective_at, known_at: e.known_at }));
+}
+
+/**
+ * After a restore from backup (#844, residual check 48): re-apply every
+ * removal from the outside log that the restored book does not already hold,
+ * so a revoked wallet link never comes back. Removals were authorized when
+ * they were made, so they go through the recovery path; the tenant check and
+ * version rules of applyChange still apply. Re-applying moves the account's
+ * generation, which invalidates any proof bound to the restored state (#846).
+ */
+export function reconcileAfterRestore(book, removals, { tenant_id } = {}) {
+  if (tenant_id !== book.tenant_id) return { ok: false, code: 'not_found' };
+  let cur = book, applied = 0;
+  for (const r of [...removals].sort((a, b) => a.known_at - b.known_at)) {
+    if (r.book_id !== book.book_id) continue;
+    const held = cur.events.some((e) => e.op === 'remove' && e.account_id === r.account_id && e.known_at >= r.known_at);
+    if (held || !currentMember(cur, r.account_id)) continue;
+    const res = applyChange(cur, { op: 'remove', account_id: r.account_id, effective_at: r.effective_at, known_at: r.known_at, actor: 'restore-reconcile' }, { tenant_id, expected_version: cur.version, recovery_path: true });
+    if (!res.ok) return { ok: false, code: res.code, applied };
+    cur = res.book; applied++;
+  }
+  return { ok: true, book: cur, applied };
+}
+
 /** The account's latest state in the log (included or not), or null if it is not a member. */
 function stateOf(book, account_id) {
   const last = book.events.filter((e) => e.account_id === account_id).sort((x, y) => x.effective_at - y.effective_at || x.seq - y.seq).pop();

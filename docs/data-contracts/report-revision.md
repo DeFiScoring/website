@@ -131,9 +131,10 @@ Preview as recipient removes owner-only notes and `restricted_fields` **before**
 | Format | Shape |
 |---|---|
 | JSON | the preview's figures, exclusions, coverage, model, methods, digest and disclosures |
-| CSV | UTF-8 with a BOM and CRLF, RFC 4180 quoting. Columns are `record_type, section, id, kind, chain, asset, status, reason, value, currency, unit, quantity, unit_scale, as_of, coverage, detail, revision_digest`. Record types are `meta`, `position`, `subtotal`, `scenario`, `exclusion`, `note` and `disclosure`. A text cell starting with `= + - @ \t \r` is prefixed with `'`; decimal values are not. An unvalued row has an empty `value`, never `0`. |
+| CSV | UTF-8 with a BOM and CRLF, RFC 4180 quoting. Columns are `record_type, section, id, kind, chain, asset, status, reason, value, currency, unit, quantity, unit_scale, as_of, coverage, detail, revision_digest`. Record types are `meta`, `position`, `subtotal`, `account_subtotal`, `source`, `flow`, `scenario`, `exclusion`, `note`, `commentary`, `disclosure` and a closing `integrity` row. Flow rows include economic transactions (with `evidence=` source receipts in `detail`) and `cost` rows for fees (#852). A text cell starting with `= + - @ \t \r` is prefixed with `'`; decimal values are not. An unvalued row has an empty `value`, never `0`. |
 | Print | a self-contained HTML document with `@page` A4 or Letter, repeating table headers and no remote fonts, images, scripts or styles. Disclosures sit in a footer that is never clipped. |
 | Filename | `defiscoring-<kind>-<cutoff day>-<digest 12 hex>.<ext>`, with no book, address or name |
+| Seal (#870) | JSON ends with `integrity: { schema: "export-integrity/1", content_digest }`, a SHA-256 over the canonical JSON of everything else. CSV ends with one `integrity` row whose `detail` is `rows=<n>;sha256=<hex>` over every line above it. `verifyExport(text)` returns `ok`, or `modified` or `truncated`, offline and with no key. |
 
 Delivery is recorded only for a saved download. Cancel, blocked or unsupported leaves the draft unchanged and offers the on-screen document. A print dialog never records delivery.
 

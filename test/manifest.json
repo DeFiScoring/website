@@ -219,6 +219,7 @@
   {"id":"pro-review","file":"test/pro-review.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#779","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"pro-shell","file":"test/pro-shell.cjs","lane":"workflow-step","workflows":[".github/workflows/tests.yml"],"prerequisites":["chromium","site-build"],"owner":"#809","exit":{"code":0,"total":"none"},"budget_s":180},
   {"id":"pro-ui","file":"test/pro-ui.cjs","lane":"workflow-step","workflows":[".github/workflows/tests.yml"],"prerequisites":["chromium","site-build"],"owner":"#743","exit":{"code":0,"total":"none"},"budget_s":180},
+  {"id":"connector-boundary","file":"test/connector-boundary.mjs","lane":"runner","prerequisites":[],"owner":"#867","exit":{"code":0,"total":"passed-failed"},"budget_s":30},
   {"id":"proof-binding","file":"test/proof-binding.mjs","lane":"runner","prerequisites":[],"owner":"#846","exit":{"code":0,"total":"passed-failed"},"budget_s":30},
   {"id":"protocol-score-status","file":"test/protocol-score-status.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#265","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"protocol-track","file":"test/protocol-track.mjs","lane":"runner","prerequisites":[],"owner":"#505","exit":{"code":0,"total":"count"},"budget_s":60},

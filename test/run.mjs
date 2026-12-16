@@ -333,6 +333,7 @@ const SUITES = [
   ["pro-reports", "personal Pro reports: capabilities, frozen revision, local library, composer/preview, local PDF/CSV/JSON export (#743, #774-#778)"],
   ["pro-review", "client books, approval, issuance, recipient access, corrections and recurring drafts on the D1 shim (#779-#782)"],
   ["pro-product", "Pro product contracts: shell, risk inbox, alerts, coverage ledger, dossiers, look-through, scope, plans, admin, trust center (#809-#820)"],
+  ["connector-boundary", "connector reads cannot reach the ledger, price book, plan compiler, fetch or an AI binding; assistant sees the browser projection (#843, #867, #869)"],
   ["proof-binding", "proof of control bound to account, network, purpose and membership generation; one use; withdrawal and relink invalidate (#846)"],
   ["pro-acceptance", "Pro acceptance over one frozen two-wallet fixture: reports, reconciliation, review and issuance end to end (#743-#782)"],
 ];

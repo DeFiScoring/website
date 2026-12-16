@@ -98,6 +98,8 @@ export async function correct(db, { correction_id, artifact_id, replacement_id =
     ...grants.map((g) => db.prepare(`INSERT OR IGNORE INTO pro_notices (notice_id, correction_id, grant_id, state) VALUES (?,?,?, 'pending')`).bind(`nt_${correction_id}_${g.grant_id}`, correction_id, g.grant_id)),
   ];
   if (kind === "withdrawal") stmts.push(db.prepare(`INSERT INTO pro_revocation_log (kind, ref_id, at) VALUES ('artifact', ?, ?)`).bind(artifact_id, now));
+  // A correction is logged too, so restoring an older backup cannot serve the corrected copy as current.
+  else stmts.push(db.prepare(`INSERT INTO pro_revocation_log (kind, ref_id, at, detail) VALUES ('correction', ?, ?, ?)`).bind(artifact_id, now, JSON.stringify({ correction_id, replacement_id, reason })));
   await db.batch(stmts);
   return { ok: true, notices: grants.length, limitation: DOWNLOADED_COPY_LIMITATION };
 }
@@ -134,6 +136,14 @@ export async function reconcileAfterRestore(db, revocations) {
     if (r.kind === "grant") res = await db.prepare(`UPDATE pro_access_grants SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL`).bind(r.at, r.ref_id).run();
     else if (r.kind === "artifact") res = await db.prepare(`UPDATE pro_issued SET status = 'withdrawn' WHERE artifact_id = ? AND status <> 'withdrawn'`).bind(r.ref_id).run();
     else if (r.kind === "mandate") res = await db.prepare(`UPDATE pro_mandates SET revoked_at = ? WHERE mandate_id = ? AND revoked_at IS NULL`).bind(r.at, r.ref_id).run();
+    else if (r.kind === "correction") {
+      let d; try { d = JSON.parse(r.detail || "null"); } catch { d = null; }
+      if (!d?.replacement_id || !d.correction_id) continue;
+      const rep = await db.prepare(`SELECT 1 FROM pro_issued WHERE artifact_id = ?`).bind(d.replacement_id).first();
+      // Status only moves forward: a withdrawn copy is never brought back as superseded.
+      res = await db.prepare(`UPDATE pro_issued SET status = 'superseded', replaced_by = ? WHERE artifact_id = ? AND status = 'issued'`).bind(rep ? d.replacement_id : null, r.ref_id).run();
+      if (rep) await db.prepare(`INSERT OR IGNORE INTO pro_corrections (correction_id, artifact_id, replacement_id, kind, reason, at) VALUES (?,?,?, 'correction', ?, ?)`).bind(d.correction_id, r.ref_id, d.replacement_id, String(d.reason ?? ""), r.at).run();
+    }
     applied += res?.meta.changes || 0;
   }
   return { applied };

@@ -89,5 +89,39 @@ console.log("account kinds and networks");
   check("a bad signature spends the challenge and verifies nothing", sig.ok && !sig.verified && sig.reason === "signature_invalid" && completeProof(s, bad.challenge_id, completionFor(bad), { now: T0 + 2, book }).reason === "already_used");
 }
 
+console.log("check 48: wallet-link revocation survives a restore");
+{
+  const AID = "eip155:1:" + A;
+  const store = createChallengeStore();
+  const { challenge: c } = issueChallenge(store, ctx, { now: T0, random });
+  const ok = completeProof(store, c.challenge_id, completionFor(c), { now: T0 + 1000, book });
+  const backup = book; // taken before the link was revoked
+  const live = M.applyChange(book, { op: "remove", account_id: AID, effective_at: T0 + 5000, known_at: T0 + 5000 }, { tenant_id: "t_1", expected_version: book.version }).book;
+  const log = M.removalsOf(live);
+  check("48: (fixture) restoring the old backup brings the revoked link and its proof back", M.membersAt(backup, T0 + 6000).some((m) => m.account_id === AID) && proofStatus(ok.proof, { now: T0 + 6000, book: backup }).valid, null);
+  const r = M.reconcileAfterRestore(backup, log, { tenant_id: "t_1" });
+  check("48: reconciling against the outside removal log revokes the link again", r.ok && r.applied === 1 && !M.membersAt(r.book, T0 + 6000).some((m) => m.account_id === AID), r);
+  check("48: the proof bound to the restored state is invalid again", proofStatus(ok.proof, { now: T0 + 6000, book: r.book }).reason === "membership_changed", proofStatus(ok.proof, { now: T0 + 6000, book: r.book }));
+  check("48: the other account is untouched and a second pass applies nothing", M.membersAt(r.book, T0 + 6000).some((m) => m.account_id === "eip155:1:" + B) && M.reconcileAfterRestore(r.book, log, { tenant_id: "t_1" }).applied === 0, null);
+  check("48: the re-applied removal is attributed to the restore, not to a user", r.book.events.at(-1).op === "remove" && typeof r.book.events.at(-1).actor === "string", r.book.events.at(-1));
+}
+
+console.log("check 49: recovery stays inside the tenant");
+{
+  const AID = "eip155:1:" + A;
+  let pb = M.applyChange(M.emptyBook("bk_p", "t_1"), { op: "join", chain: 1, address: A, source: "linked", role: "primary_login", effective_at: T0, known_at: T0 }, { tenant_id: "t_1", expected_version: 0 }).book;
+  const foreign = M.reconcileAfterRestore(pb, [{ book_id: "bk_p", account_id: AID, effective_at: T0 + 1, known_at: T0 + 1 }], { tenant_id: "t_2" });
+  check("49: another tenant cannot run restore reconciliation on the book (not_found, nothing applied)", !foreign.ok && foreign.code === "not_found" && !("book" in foreign), foreign);
+  check("49: the recovery path cannot remove another tenant's primary login", M.applyChange(pb, { op: "remove", account_id: AID, effective_at: T0 + 1, known_at: T0 + 1 }, { tenant_id: "t_2", expected_version: pb.version, recovery_path: true }).code === "not_found", null);
+  check("49: a recovery revert from another tenant is not_found", M.revertChange(pb, 1, { tenant_id: "t_2", expected_version: pb.version, effective_at: T0 + 1, known_at: T0 + 1, recovery_path: true }).code === "not_found", null);
+  const mixed = M.reconcileAfterRestore(pb, [{ book_id: "bk_other", account_id: AID, effective_at: T0 + 1, known_at: T0 + 1 }], { tenant_id: "t_1" });
+  check("49: removals logged for another book are ignored during recovery", mixed.ok && mixed.applied === 0 && mixed.book.version === pb.version, mixed);
+  const books = new Map([["bk_p", pb], ["bk_2", other]]);
+  check("49: after recovery a tenant resolves only its own books by id", M.bookForTenant(books, "t_1", "bk_p").ok && !M.bookForTenant(books, "t_2", "bk_p").ok, null);
+  const store = createChallengeStore();
+  const { challenge: c } = issueChallenge(store, { ...ctx, book: pb }, { now: T0, random });
+  check("49: a proof challenge from one tenant cannot be completed as another", completeProof(store, c.challenge_id, completionFor(c, { tenant_id: "t_2" }), { now: T0 + 10, book: pb }).reason === "mismatch:tenant_id", null);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

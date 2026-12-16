@@ -179,6 +179,28 @@ await db3.prepare("UPDATE pro_access_grants SET revoked_at = NULL WHERE grant_id
 await db3.prepare("UPDATE pro_issued SET status = 'superseded' WHERE artifact_id = ?").bind(art.artifact_id).run();
 const rec = await reconcileAfterRestore(db3, log);
 check("#781 restore from backup: revocations re-applied, access stays removed", rec.applied >= 2 && (await retrieve(db3, r2, { token: g3.token, format: "json", now: LATER })).status === 404 && (await retrieve(db3, r2, { token: g2.token, format: "csv", now: LATER })).status === 404);
+// Residual check 48: a correction made after the backup is still in force after a restore.
+{
+  const j48 = await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-key-0048", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["csv", "json"], archive: true, now: NOW });
+  await processIssueJob(db3, j48.job.id, deps);
+  const i48 = (await db3.prepare("SELECT * FROM pro_issued WHERE job_id = ?").bind(j48.job.id).all()).results;
+  const orig = i48.find((x) => x.format === "csv"), rep = i48.find((x) => x.format === "json");
+  const gp = await createGrant(db3, { artifact_id: orig.artifact_id, book_id: "bk_i", recipient_ref: "rcp_48", expires_at: "2026-12-20T00:00:00Z", now: NOW, random: rnd });
+  await correct(db3, { correction_id: "corr48", artifact_id: orig.artifact_id, replacement_id: rep.artifact_id, kind: "correction", reason: "fx basis fixed", now: LATER });
+  const log48 = (await db3.prepare("SELECT kind, ref_id, at, detail FROM pro_revocation_log ORDER BY seq").all()).results;
+  check("check 48: a correction is written to the revocation log with its replacement", log48.some((r) => r.kind === "correction" && r.ref_id === orig.artifact_id && JSON.parse(r.detail).replacement_id === rep.artifact_id), log48);
+  // Simulate restoring a backup taken before the correction.
+  await db3.prepare("DELETE FROM pro_notices WHERE correction_id = 'corr48'").run();
+  await db3.prepare("DELETE FROM pro_corrections WHERE correction_id = 'corr48'").run();
+  await db3.prepare("UPDATE pro_issued SET status = 'issued', replaced_by = NULL WHERE artifact_id = ?").bind(orig.artifact_id).run();
+  const before = await history(db3, { token: gp.token, now: LATER });
+  check("check 48: (fixture) the restored copy looks current before reconciliation", before.body.status === "issued" && before.body.replaced_by === null, before.body);
+  const rec48 = await reconcileAfterRestore(db3, log48);
+  const after = await history(db3, { token: gp.token, now: LATER });
+  check("check 48: after reconciliation the copy is superseded again, linked to its replacement and correction", rec48.applied >= 1 && after.body.status === "superseded" && after.body.replaced_by === rep.artifact_id && after.body.corrections.some((c) => c.reason === "fx basis fixed"), after.body);
+  const again = await reconcileAfterRestore(db3, log48);
+  check("check 48: replaying the log again changes nothing (idempotent) and never revives a withdrawn copy", again.applied === 0 && (await db3.prepare("SELECT status FROM pro_issued WHERE artifact_id = ?").bind(art.artifact_id).first()).status === "withdrawn", again);
+}
 check("#781 no direct public R2 exposure: object keys are never returned", !JSON.stringify(h.body).includes("issued/") && !JSON.stringify(sup.headers).includes("issued/"));
 
 /* ============ #782 recurring drafts and comparison ============ */
