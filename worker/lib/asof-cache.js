@@ -20,6 +20,7 @@ export const CACHE_OUTCOME = Object.freeze({
   SOFT_EXPIRED: "soft_expired",
   MISS: "miss",
   ERROR: "error",
+  NOT_CURRENT: "not_current",
 });
 
 // A failure marker lives at most this long, so a recovered provider is
@@ -93,9 +94,10 @@ export async function envelopePut(kv, key, env, { now, softTtlMs, hardTtlS }) {
  *   soft_expired  envelope past soft expiry, still stored (serve as stale or refresh)
  *   miss          nothing stored (or KV's hard TTL elapsed)
  *   error         KV threw, or the stored bytes are not a valid envelope
+ *   not_current   `expect` was given and the stored envelope is for another publication
  * Returns { outcome, envelope?, error? }.
  */
-export async function envelopeGet(kv, key, { now }) {
+export async function envelopeGet(kv, key, { now, expect = null }) {
   let raw;
   try {
     raw = await kv.get(key);
@@ -107,6 +109,12 @@ export async function envelopeGet(kv, key, { now }) {
   try { env = JSON.parse(raw); } catch { return { outcome: CACHE_OUTCOME.ERROR, error: "not_json" }; }
   if (!env || env.v !== ASOF_CACHE_VERSION || envelopeProblem(env)) {
     return { outcome: CACHE_OUTCOME.ERROR, error: "not_an_envelope" };
+  }
+  // `expect` (optional): the publication the authority record selects now,
+  // e.g. { cohort_id }. A stored envelope for any other publication is not
+  // returned: a superseded or withdrawn answer is never served from cache.
+  if (expect && Object.entries(expect).some(([k, v]) => env[k] !== v)) {
+    return { outcome: CACHE_OUTCOME.NOT_CURRENT, stored: Object.fromEntries(Object.keys(expect).map((k) => [k, env[k] ?? null])) };
   }
   const expired = Date.parse(now) >= Date.parse(env.soft_expires_at);
   return { outcome: expired ? CACHE_OUTCOME.SOFT_EXPIRED : CACHE_OUTCOME.HIT, envelope: env };

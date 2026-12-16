@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   COHORT_STATE, VIEW, REASON, newCohort, addItem, completeness, finalize, abandon,
-  emptyPointer, promote, selectServed, serializeCohort, deserializeCohort, cohortHash,
+  emptyPointer, promote, selectServed, serializeCohort, deserializeCohort, cohortHash, readCachedCohort,
 } from "../worker/lib/cohorts.js";
 import {
   CACHE_OUTCOME, FAILURE_MARKER_MAX_TTL_S, envelopeGet, envelopePut, envelopeProblem, failureMarker,
@@ -166,6 +166,46 @@ let failed;
   kv.set("cohort:synthetic_price:current", serializeCohort(rebuilt));
   const h2 = await cohortHash(deserializeCohort(kv.get("cohort:synthetic_price:current")));
   check("with KV emptied, the promoted cohort is rebuilt from D1 with identical bytes", h1 === h2 && serializeCohort(rebuilt) === serializeCohort(promoted), [h1, h2]);
+}
+
+/* ---------- a superseded or withdrawn cohort cached earlier is refused on read ---------- */
+{
+  const st = makeStore();
+  const c1 = finalize(crawl("sup-1", T0), SUBJECTS, { completed_at: plus(T0, MIN) }).cohort;
+  st.tryPromote(c1, st.pointer.version);
+  const kvKey = "cohort:synthetic_price:current";
+  const kv = new Map([[kvKey, serializeCohort(st.get("sup-1"))]]);
+  const c3 = finalize(crawl("sup-3", plus(T0, HOUR), { priceBump: 5 }), SUBJECTS, { completed_at: plus(T0, HOUR + MIN) }).cohort;
+  st.tryPromote(c3, st.pointer.version);
+  // The KV copy still holds sup-1 under the fixed key; the pointer says sup-3.
+  const r = readCachedCohort({ pointer: st.pointer, cachedText: kv.get(kvKey), getCohort: (id) => st.get(id) });
+  check("a cached copy of a superseded cohort is refused; the current cohort is read from the store",
+    r.refused === REASON.CACHED_NOT_CURRENT && r.source === "store" && r.cohort.cohort_id === "sup-3", { refused: r.refused, source: r.source });
+  // A late cache warmer writes sup-1 again, with its own state flipped back to promoted: still refused.
+  const forged = serializeCohort({ ...st.get("sup-1"), state: COHORT_STATE.PROMOTED });
+  const r2 = readCachedCohort({ pointer: st.pointer, cachedText: forged, getCohort: (id) => st.get(id) });
+  check("a cache warmer re-writing the old cohort cannot make it current", r2.refused === REASON.CACHED_NOT_CURRENT && r2.cohort.cohort_id === "sup-3", r2.refused);
+  const ok = readCachedCohort({ pointer: st.pointer, cachedText: serializeCohort(st.get("sup-3")), getCohort: () => { throw new Error("store must not be read"); } });
+  check("the current promoted cohort is served from the cache without a store read", ok.source === "cache" && ok.refused === null && ok.cohort.cohort_id === "sup-3", ok.source);
+  const notPromoted = readCachedCohort({ pointer: st.pointer, cachedText: serializeCohort({ ...st.get("sup-3"), state: COHORT_STATE.COMPLETE }), getCohort: (id) => st.get(id) });
+  check("a cached copy of the right id that is not promoted is refused", notPromoted.refused === REASON.CACHED_NOT_PROMOTED && notPromoted.source === "store", notPromoted.refused);
+  const junk = readCachedCohort({ pointer: st.pointer, cachedText: "[]x", getCohort: (id) => st.get(id) });
+  check("unreadable cache bytes are refused and the store answers", junk.refused === REASON.CACHED_UNREADABLE && junk.source === "store", junk.refused);
+  const withdrawn = (id) => id === "sup-3";
+  const w = readCachedCohort({ pointer: st.pointer, cachedText: serializeCohort(st.get("sup-3")), getCohort: (id) => st.get(id), withdrawn });
+  check("a withdrawn current cohort is not served from the cache or the store", w.cohort === null && w.refused === REASON.WITHDRAWN, w);
+  const sw = selectServed({ pointer: st.pointer, getCohort: (id) => st.get(id), evaluate: evaluator(plus(T0, HOUR + 2 * MIN)), withdrawn });
+  check("selectServed answers a withdrawn publication with explicit unavailability, no items",
+    sw.view === VIEW.UNAVAILABLE && sw.reason === REASON.WITHDRAWN && sw.items === null && sw.usable === false, sw);
+  // Envelope cache: an envelope for another publication is not returned.
+  const clock = { now: Date.parse(T0) };
+  const ekv = fakeKv(clock);
+  const env1 = { value: { usd: "1.0001" }, as_of: T0, ingested_at: T0, status: "observed", source: "synthetic_feed", cohort_id: "sup-1" };
+  await envelopePut(ekv, "e", env1, { now: T0, softTtlMs: 60_000, hardTtlS: 600 });
+  const nc = await envelopeGet(ekv, "e", { now: T0, expect: { cohort_id: "sup-3" } });
+  check("envelopeGet with an expected publication refuses a stored superseded envelope (not_current, no value)",
+    nc.outcome === CACHE_OUTCOME.NOT_CURRENT && nc.envelope === undefined && nc.stored.cohort_id === "sup-1", nc);
+  check("envelopeGet with the matching publication is a hit", (await envelopeGet(ekv, "e", { now: T0, expect: { cohort_id: "sup-1" } })).outcome === CACHE_OUTCOME.HIT, null);
 }
 
 /* ---------- partial allowed only by explicit policy ---------- */

@@ -48,6 +48,12 @@ and returns:
 | `malformed_body` | 2xx that is not JSON | no |
 | `schema_drift` | the body does not conform to the recorded `shape` | no |
 | `wrong_answer` | conforming, but `expect_value` does not hold (for example a chain id of `0x89` when `0x1` was asked) | no |
+| `not_read_only` | the probe's request is not a read; refused before any request is sent (`refused` gives the reason) | no |
+
+**Read-only by construction** (`readOnlyProblem`):
+- GET and HEAD are allowed, without a body.
+- POST is allowed only for a JSON-RPC 2.0 call or batch whose every method is in `READ_ONLY_RPC_METHODS` (`eth_chainId`, `net_version`, `eth_blockNumber`, `eth_getBlockByNumber`, `eth_getBlockByHash`, `eth_getBalance`, `eth_call`, `eth_getLogs`, `eth_getCode`, `eth_getStorageAt`, `eth_getTransactionCount`).
+- Anything else gets `not_read_only` with zero attempts. The refusal reasons are `method_not_allowed`, `body_on_read`, `post_not_json_rpc` and `rpc_method_not_read_only`.
 
 - An error envelope is checked **before** the shape, so an upstream saying no is never reported as schema drift.
 - `drift` lists `missing` and `wrong_type` field paths against the recorded `shape`. Extra fields are not drift.
