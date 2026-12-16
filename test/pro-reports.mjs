@@ -181,7 +181,7 @@ tricky.notes = [{ id: "n9", text: '=1+1, "quoted"\nline2 — ünïcödé 😀 ' 
 tricky.positions[2] = { ...tricky.positions[2], id: "h1-" + "a".repeat(110), quantity: "0.000000000000000001", price: "12500000000000.123456789" };
 const tm = previewModel(buildRevision(tricky).revision, defaultLayout(), { audience: "owner" });
 const trows = parseCSV(toCSV(tm));
-check("#778 CSV delimiter, quotes, newline, Unicode and long notes round-trip", trows.find((r) => r.record_type === "note").detail === tricky.notes[0].text.replace(/^=/, "=").replace(/^/, "'"));
+check("#778 CSV delimiter, quotes, newline, Unicode and long notes round-trip", trows.find((r) => r.record_type === "note").detail === "'" + tricky.notes[0].text);
 check("#778 long ids and precision round-trip exactly", trows.some((r) => r.id === tricky.positions[2].id && r.quantity === "0.000000000000000001"));
 const zeroDebt = clone(EX); zeroDebt.positions = zeroDebt.positions.map((p) => p.id === "d1" ? { ...p, quantity: "0" } : p);
 const zm = previewModel(buildRevision(zeroDebt).revision, defaultLayout(), { audience: "owner" });

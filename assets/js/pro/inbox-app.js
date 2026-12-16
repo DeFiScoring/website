@@ -198,8 +198,8 @@ function renderCoverage() {
   <dt>Account type history</dt><dd>${sm.contexts.length ? sm.contexts.map((c) => `${esc(c.context)}${c.version ? " " + esc(c.version) : ""} from ${esc(c.at)}`).join(" → ") : "Not observed"}</dd>
   <dt>Not assessed</dt><dd>${sm.omissions.length} market(s), listed above with the reason</dd></dl>
   <fieldset class="pr-card"><legend class="pr-h3">Can two dates be compared as one behaviour?</legend>
-    <label class="pr-label" for="pv-from">From</label><input id="pv-from" class="pr-input" type="date" value="${covState.from}">
-    <label class="pr-label" for="pv-to">To</label><input id="pv-to" class="pr-input" type="date" value="${covState.to}">
+    <label class="pr-label" for="pv-from">From</label><input id="pv-from" class="pr-input" type="date" value="${esc(covState.from)}">
+    <label class="pr-label" for="pv-to">To</label><input id="pv-to" class="pr-input" type="date" value="${esc(covState.to)}">
     <p role="status" class="${cmp.ok ? "pr-ok" : "pr-warn"}" id="pv-cmp">${cmp.ok ? "Yes: the account type did not change in this window." : `No: ${esc(cmp.reason || "the account type changed in this window")}.`}</p>
   </fieldset>`;
   $("#pv-fixture").onchange = (e) => { covState.fixture = e.target.value; renderCoverage(); $("#pv-fixture").focus(); };

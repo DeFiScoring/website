@@ -35,7 +35,7 @@ check("#809 safe return keeps route and filters", safeReturn("/dashboard/portfol
 check("#809 unsafe returns fall back", ["https://evil.test/", "//evil.test/x", "javascript:alert(1)", "/\\evil", "/admin/", "/api/v1/x"].every((x) => safeReturn(x) === "/dashboard/"));
 check("#809 sample portfolio is labelled simulated with coverage", SAMPLE_PORTFOLIO.simulated && /simulated/.test(SAMPLE_PORTFOLIO.label) && SAMPLE_PORTFOLIO.coverage === "1 of 3 assessed");
 check("#809 typed address watch is distinct from ownership", watchVsOwn({}).kind === "watch" && watchVsOwn({ verified_link: true }).kind === "linked");
-check("#809 ten RWA destinations retained", RETAINED.filter((p) => /rwa|issuer|custody|oracle|liquidity|legal|yield|audit-toolkit|portfolio-rwa/.test(p)).length === 10 && RETAINED.every((p) => fs.existsSync(new URL(`..${p === "/methodology/" ? "/methodology.md" : p.replace(/\/$/, ".html").replace("/dashboard/", "/dashboard/")}`, import.meta.url))));
+check("#809 ten RWA destinations retained", RETAINED.filter((p) => /rwa|issuer|custody|oracle|liquidity|legal|yield|audit-toolkit|portfolio-rwa/.test(p)).length === 10 && RETAINED.every((p) => fs.existsSync(new URL(`..${p === "/methodology/" ? "/methodology.md" : p.replace(/\/$/, ".html")}`, import.meta.url))));
 
 /* ============ #810 inbox and stress ============ */
 const legs = (c, d) => [
