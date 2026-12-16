@@ -81,6 +81,6 @@
     }
   });
   view.addEventListener("submit", function (e) { e.preventDefault(); });
-  window.addEventListener("popstate", load);
-  load();
+  window.addEventListener("popstate", function () { load().then(function () { SRC.focusHeading(true); }); });
+  load().then(function () { SRC.focusHeading(); });
 })();

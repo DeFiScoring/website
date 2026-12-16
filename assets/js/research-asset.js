@@ -421,6 +421,6 @@
   });
   if (window.DefiResearchExport) window.DefiResearchExport.wire(view);
   if (window.DefiWatch) window.DefiWatch.wire(view);
-  window.addEventListener("popstate", load);
-  load();
+  window.addEventListener("popstate", function () { load().then(function () { SRC.focusHeading(true); }); });
+  load().then(function () { SRC.focusHeading(); });
 })();
