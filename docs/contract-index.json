@@ -3880,7 +3880,8 @@
       "entry": "restore-rehearsal",
       "test": "test/restore-rehearsal.mjs",
       "status": "main",
-      "note": "requested on #200 (2026-12-16 comment, anchor after node-restore-credentials); registered by session 03 in the 2026-12-15 integration sweep"
+      "note": "requested on #200 (2026-12-16 comment, anchor after node-restore-credentials); registered by session 03 in the 2026-12-15 integration sweep",
+      "pr": 888
     },
     {
       "file": "test/run.mjs",
