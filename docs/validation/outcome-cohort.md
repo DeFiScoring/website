@@ -100,5 +100,6 @@ Revision check: the post-horizon confirmation of `ep_11` gives 5 events and 3 in
 
 - **No empirical sample is used.** None is permitted under the Cloudflare-only policy without the #746 and #747 gates. Record blocked access or insufficient coverage as a research outcome when a study is attempted.
 - **Fixture values are not proposals.** The support rule of 5, the 30-day horizon and the 1000 USD minimum debt are all fixture values.
+- **Owner decision (2026-12-16): no default support rule.** Each study must pre-register its own `min_precision.min_independent_events`; `preregister` refuses a plan without it. A default waits for real baselines.
 - **Qualified reviewers are an owner item.** Until two are named, adjudication stays pending.
 - **Redemption studies** need a separate population and contract.
