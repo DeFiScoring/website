@@ -26,6 +26,7 @@ import { createOverride } from "../worker/lib/overrides.js";
 import { recordEvidenceItem, reviewEvidenceItem } from "../worker/lib/evidence.js";
 import { DATA_STATUS } from "../worker/lib/read-envelope.js";
 import { handleV1Evidence } from "../worker/handlers/v1/evidence.js";
+import { handleV1, V1_ROUTES } from "../worker/handlers/v1/index.js";
 import { setupRegistry, FAMILY, SYNTHETIC_RUN, T0 } from "./fixtures/risk-cohort/setup.mjs";
 import { collectCohort } from "./fixtures/risk-evidence/pages.mjs";
 import { MEMBERS, FRESH, FRESH_2, AS_OF, AS_OF_2 } from "./fixtures/risk-cohort/cohort.mjs";
@@ -329,6 +330,11 @@ check("overrides: in the later snapshot the expired override is not applied (no 
 // ── 9. no writes, no outbound requests; routed through the dispatcher ───────
 check("no read wrote to the database", writes === 0, writes);
 check("no read made an outbound request", calls.length === 0, calls);
+const viaDispatch = await handleV1(new Request("https://x.test" + path_("tok_full")), { HEALTH_DB: db }, { now: () => NOW });
+check("the route is declared in V1_ROUTES and the dispatcher answers it",
+  V1_ROUTES.some((r) => r.method === "GET" && r.path === "/api/v1/assets/{id}/evidence" && r.handler === "handleV1Evidence") && viaDispatch.status === 200 &&
+  JSON.parse(await viaDispatch.text()).data.snapshot.snapshot_id === S2.snapshot_id);
+check("…and through the dispatcher still no outbound request", calls.length === 0, calls);
 globalThis.fetch = realFetch;
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall v1 evidence checks passed");

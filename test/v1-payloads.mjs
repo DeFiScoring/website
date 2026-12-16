@@ -142,6 +142,9 @@ function requests(w) {
     { ...g("capitalization-unavailable", `/api/v1/assets/${w.ranked}/capitalization`), broken: true },
     g("capitalization-history", `/api/v1/assets/${w.ranked}/capitalization/history`),
     g("coverage", "/api/v1/coverage?cohort=fungible"),
+    // #222: this world publishes no risk snapshot, so the evidence read is the typed not-found with the resolver hint.
+    g("asset-evidence-unknown", `/api/v1/assets/${w.ranked}/evidence`),
+    { ...g("asset-evidence-unavailable", `/api/v1/assets/${w.ranked}/evidence`), broken: true },
     g("unknown-route", "/api/v1/nothing"),
     { name: "correction-intake", method: "POST", url: "/api/v1/corrections",
       body: JSON.stringify({ subject_id: w.ranked, field: "ticker", claimed_value: "PLX", evidence_links: ["https://x.example.invalid/c"] }) },

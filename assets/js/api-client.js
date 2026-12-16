@@ -54,6 +54,7 @@
     "/api/v1/rankings/{cohort}/snapshots",
     "/api/v1/assets/{id}/capitalization",
     "/api/v1/assets/{id}/capitalization/history",
+    "/api/v1/assets/{id}/evidence",
     "/api/v1/coverage",
     "/api/v1/assets",
     "/api/v1/assets/{id}",
