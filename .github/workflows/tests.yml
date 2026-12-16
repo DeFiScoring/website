@@ -295,6 +295,19 @@ jobs:
       - name: Browser acceptance matrix, research views on the rehearsal copy (browser, #139)
         run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/acceptance/browser-matrix.cjs --views test/acceptance/views-research.json --engines chromium --require-engines chromium
 
+      - name: Pro reports page (browser, #743, #774-#778)
+        run: node test/pro-ui.cjs
+
+      # pro_shell and pro_reports stay off in _config.yml. A flag-on copy is
+      # built into its own directory; the suite also checks the default _site/.
+      - name: Build the Pro shell rehearsal copy (#809)
+        run: |
+          printf 'pro_shell: true\npro_reports: true\n' > "$RUNNER_TEMP/pro-flags.yml"
+          bundle exec jekyll build --config _config.yml,"$RUNNER_TEMP/pro-flags.yml" --destination "$RUNNER_TEMP/site-pro"
+
+      - name: Pro responsive shell, flag on and off (browser, #809)
+        run: PRO_SHELL_SITE="$RUNNER_TEMP/site-pro" node test/pro-shell.cjs
+
       - name: Upload first browser failure (#579)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
