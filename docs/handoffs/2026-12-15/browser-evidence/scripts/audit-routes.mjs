@@ -11,7 +11,9 @@ const files = listFiles(dist);
 const html = files.filter((f) => f.endsWith(".html"));
 const refused = checkPublishManifest(files, undefined, "pages");
 
-const routeOf = (f) => "/" + f.replace(/index\.html$/, "").replace(/\.html$/, ".html");
+// Compare parsed origins: a prefix test would accept https://defiscoring.com.example.
+const sameOrigin = (u) => { try { return new URL(u).origin === new URL(ORIGIN).origin; } catch { return false; } };
+const routeOf = (f) => "/" + f.replace(/index\.html$/, "");
 const exists = (p) => {
   const clean = decodeURIComponent(p.split("#")[0].split("?")[0]);
   const rel = clean.replace(/^\//, "");
@@ -36,8 +38,8 @@ for (const f of html) {
   routes.push({ file: f, route, title, canonical: canon, robots, inSitemap, redirect });
   if (!redirect && !f.startsWith("prototype/")) {
     if (!canon) canonProblems.push({ route, problem: "no canonical" });
-    else if (!canon.startsWith(ORIGIN)) canonProblems.push({ route, problem: "canonical not absolute on site origin", canon });
-    else if (canon.replace(ORIGIN, "") !== route && !noindex) canonProblems.push({ route, problem: "indexable page canonical points elsewhere", canon });
+    else if (!sameOrigin(canon)) canonProblems.push({ route, problem: "canonical not absolute on site origin", canon });
+    else if (new URL(canon).pathname !== route && !noindex) canonProblems.push({ route, problem: "indexable page canonical points elsewhere", canon });
   }
   if (noindex && inSitemap) canonProblems.push({ route, problem: "noindex page listed in sitemap" });
   for (const m of s.matchAll(/\s(?:href|src)=["']([^"']+)["']/g)) {
