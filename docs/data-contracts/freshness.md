@@ -8,12 +8,16 @@ Owner: #146 (parent #109). Module: `worker/lib/freshness.js` (registry version `
 
 | Result | Rule | #119 status | Usable in scores/ranks |
 |---|---|---|---|
-| `fresh` | age < `stale_after` | (value keeps its own status) | yes |
-| `stale` | `stale_after` ≤ age < `withhold_after` | `stale` | yes, labelled |
+| `fresh` | age ≤ `stale_after` | (value keeps its own status) | yes |
+| `stale` | `stale_after` < age < `withhold_after` | `stale` | yes, labelled |
 | `expired` | age ≥ `withhold_after` | `unavailable` | no; last as-of shown |
 | `unknown-age` | no parsable `as_of` | `unavailable` | no |
 | `invalid-age` | `as_of` more than 5 min in the future | `unavailable` | no |
 | *budget-unset* | dataset has no registry row | — | throws (fails CI) |
+
+The freshness budget is inclusive (owner decision on #759, 2026-12-16): a value
+exactly at `stale_after` is still fresh. The withhold limit is unchanged: at
+`withhold_after` a value is expired.
 
 `as_of` is accepted as unix ms, a `Date`, or an ISO-8601 string, and is returned as ISO-8601. A cached value is judged by the `as_of` it carries, not by the cache TTL.
 

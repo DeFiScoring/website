@@ -48,7 +48,7 @@ for (const [name, b] of Object.entries(DATASETS)) {
   table.push(
     [name, NOW, FRESHNESS.FRESH],
     [name, NOW - (b.stale_after_ms - 1), FRESHNESS.FRESH],
-    [name, NOW - b.stale_after_ms, FRESHNESS.STALE],
+    [name, NOW - b.stale_after_ms, FRESHNESS.FRESH], // inclusive budget (#759)
     [name, NOW - (b.stale_after_ms + 1), FRESHNESS.STALE],
     [name, NOW - (b.withhold_after_ms - 1), FRESHNESS.STALE],
     [name, NOW - b.withhold_after_ms, FRESHNESS.EXPIRED],
@@ -59,6 +59,19 @@ const wrong = table.map(([d, at, want]) => ({ d, at, want, got: freshness(d, at,
 check(`every dataset: inside / at / past both thresholds (${table.length} cases)`, wrong.length === 0, wrong.slice(0, 5));
 
 const iso = freshness("wallet_score", new Date(NOW - 3 * 86400_000).toISOString(), NOW);
+// #759 (owner decision 2026-12-16: budgets are inclusive). nft_floor's
+// stale_after is 3,600 s: a fact at exactly 3,600 s passes, 3,601 s fails.
+check("#759 inclusive 3,600 s budget: 3,600 s is fresh, 3,601 s is not",
+  freshness("nft_floor", NOW - 3600_000, NOW).freshness === FRESHNESS.FRESH
+    && freshness("nft_floor", NOW - 3601_000, NOW).freshness === FRESHNESS.STALE);
+// Republishing a seven-day-old observation one second ago does not renew it:
+// age is taken from the observation's as_of, never from publication time.
+{
+  const observed = NOW - 7 * 86400_000, published = NOW - 1000;
+  const r = freshness("nft_floor", observed, NOW);
+  check("#759 a 7-day-old fact republished 1 s ago keeps its 7-day age (expired)",
+    r.freshness === FRESHNESS.EXPIRED && r.age_ms === NOW - observed && r.age_ms !== NOW - published, r);
+}
 check("ISO-8601 as_of is accepted and echoed as ISO", iso.freshness === FRESHNESS.STALE && iso.as_of === new Date(NOW - 3 * 86400_000).toISOString(), iso);
 for (const missing of [null, undefined, "", "not a date", NaN]) {
   const r = freshness("wallet_score", missing, NOW);
