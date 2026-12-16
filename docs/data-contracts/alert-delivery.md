@@ -24,17 +24,21 @@ events routes, and the dashboard are not part of this slice.
 ## Statuses and reasons
 
 Statuses: `queued`, `sending`, `sent`, `retry_scheduled`, `failed`,
-`deferred`, `deduplicated`, `suppressed`. The current CHECK values are a
-subset, and the test reads them from migration 0011.
+`deferred`, `deduplicated`, `suppressed`. The 0011 CHECK values are a
+subset and the 0040 CHECK values are exactly this list; the test reads both.
 
 Reasons: `quiet_period`, `rate_limited`, `no_verified_channel`,
 `send_error`, `max_attempts`, `outcome_unknown`, `already_delivered`,
-`digest`, `grouped`.
+`digest`, `digest_overflow`, `grouped`.
 
 Every non-sent outcome is a row with a status and a reason. Nothing is
 silent. `userStatusView(status, reason)` gives the tone, label and
 human-readable reason for the user and operator lists. `sent` is success, and
-an unknown status throws.
+an unknown status throws. The dashboard's "Recent triggers" list
+(`window.DefiAlertDeliveryView` in `assets/js/dashboard-alerts.js`) uses the
+same labels, tones and reason texts, is tested against both CHECK lists, and
+builds its summary from the stored `{ kind, reason }`, never the raw snapshot.
+`GET /api/alerts/deliveries` returns the `reason` column for it.
 
 ## Planning: `plan({ events, channels, prefs, rows, now, policy })`
 
@@ -50,14 +54,36 @@ For each event and each verified channel:
 With no verified channel, the event gets one `suppressed:
 no_verified_channel` row. Deferred rows whose `until` has passed go out as
 **one digest per channel**, each item keeping its original `occurred_at`.
+Optional cap: with `policy.digest_max_items` set (default `null`, no cap), the
+digest lists the oldest `digest_max_items` items in full and adds
+`overflow: { count, first_at, last_at, by_subject, event_ids }` for the rest.
+Every row, the overflow ones included, is in the message's `delivery_ids`, so
+all are claimed, sent and recorded together; rows past the cap carry
+`reason: digest_overflow`.
 Queued rows with the same subject and channel inside `group_window_ms`
 (default 10 minutes, provisional) are **one message**.
 
 Quiet periods are `{ timezone, quiet_start, quiet_end, days?, bypass_severity?,
 channels?: { id: { quiet: false } | {quiet_start, quiet_end, days} } }`. A
-window may cross midnight. The end is found by walking minutes in the zone, so
-DST changes are handled by the zone data. An unknown zone falls back to UTC and
-returns `tz_fallback: true`.
+window may cross midnight. Windows are found from the zone data, not offset
+arithmetic:
+
+- A window **opens** when the local clock first reaches `quiet_start` on an
+  allowed day. A start inside a skipped hour (spring forward) opens at the
+  first minute after the jump: New York 02:30 on 2026-03-08 opens at 03:00 EDT.
+- It **closes** when the clock first reaches `quiet_end` after opening. An end
+  inside a repeated hour (fall back) closes at the first pass, and the repeat
+  is not quiet again: New York 22:00–01:30 on 2026-11-01 closes at 01:30 EDT
+  (05:30Z), and 01:00–01:29 EST is not quiet. Before #228's DST follow-up the
+  repeat was quiet again (06:00–06:30Z), with a second `until`.
+- A window that opened in the first pass of a repeated hour stays open through
+  the second pass: Europe/London 01:30–07:00 on 2026-10-25 opens at 01:30 BST
+  (00:30Z) and closes at 07:00 GMT; before, 01:00–01:29 GMT was not quiet and
+  `until` was 01:00Z.
+- With no offset change in the 26 hours before `at`, the wall clock alone
+  decides (the common case, no minute walk).
+
+An unknown zone falls back to UTC and returns `tz_fallback: true`.
 
 ## Dispatch: claim, send, finish (at most once)
 
