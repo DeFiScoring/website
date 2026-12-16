@@ -135,6 +135,17 @@ const PG = pagesOutcomes(pRuns, {
   // 1012: jobs unread
 });
 const prow = (id) => PG.rows.find((r) => r.run_id === id);
+// Runs after the Jekyll retirement (#79) have no parity job.
+{
+  const PG2 = pagesOutcomes([{ id: 2001, head_sha: "z", event: "push", status: "completed", conclusion: "success" },
+    { id: 2002, head_sha: "w", event: "push", status: "completed", conclusion: "failure" }], {
+    2001: pagesJobs({ parity: null }),
+    2002: pagesJobs({ parity: pj("Parity with Jekyll output", "failure"), production: pj("Production upload (credentialed)", "skipped"), verify: pj("Verify production", "skipped") }),
+  });
+  const r1 = PG2.rows.find((r) => r.run_id === 2001), r2 = PG2.rows.find((r) => r.run_id === 2002);
+  check("pages: a run with no parity job (Jekyll retired) is judged on build alone and is published", r1.outcome === "published", r1);
+  check("pages: a run whose parity job failed is still not-published", r2.outcome === "not-published" && /Parity/.test(r2.why), r2);
+}
 check("pages: run 49263820463 (upload and verify green) is published", prow(49263820463).outcome === "published", prow(49263820463));
 check("pages: runs 49277557274, 49266282015, 49263247562 (failed at \"Pre-upload — still the current main\") are superseded, marked legacy, not failed",
   [49277557274, 49266282015, 49263247562].every((id) => prow(id).outcome === "superseded" && prow(id).legacy === true), [49277557274, 49266282015, 49263247562].map(prow));

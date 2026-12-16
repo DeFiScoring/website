@@ -126,7 +126,9 @@ export function pagesOutcomes(runs, jobsByRun) {
     const c = (n) => job(n)?.conclusion ?? null;
     const failedStep = (n) => (job(n)?.steps || []).find((s) => s.conclusion === "failure")?.name ?? null;
     const step = (n, re) => (job(n)?.steps || []).find((s) => re.test(s.name));
-    const gate = [PAGES.build, PAGES.parity].find((n) => c(n) !== "success");
+    // The Jekyll parity job gates only the runs that have one: it goes with
+    // Jekyll (#79), and a run without it is not "parity absent".
+    const gate = [PAGES.build, ...(job(PAGES.parity) ? [PAGES.parity] : [])].find((n) => c(n) !== "success");
     if (gate) { row("not-published", `${gate} ${c(gate) ?? "absent"}`); continue; }
     if (c(PAGES.current) === "failure") { row("not-published", "main's head could not be read (early check)"); continue; }
     const prod = c(PAGES.production);
