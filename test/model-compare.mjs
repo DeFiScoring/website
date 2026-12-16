@@ -47,5 +47,29 @@ check("saving again creates version 2 linked to version 1", r2.versions.length =
 check("version 1 is unchanged and frozen", Object.isFrozen(r2.versions[0]) && r2.versions[0].hash === r1.versions[0].hash, null);
 check("unknown model refused", C.runModel("vibes", () => 1, base).ok === false, null);
 
+console.log("check 23: deterministic models compared on identical inputs (#851)");
+{
+  const inputs = { holdings: [{ asset: "ast_eth", qty: "2", px: "3000" }], debt: "1500" };
+  const lev = (ctx) => ({ value: (Number(ctx.inputs.holdings[0].qty) * Number(ctx.inputs.holdings[0].px) / Number(ctx.inputs.debt)).toFixed(4) });
+  const expo = (ctx) => ({ value: (Number(ctx.inputs.holdings[0].qty) * Number(ctx.inputs.holdings[0].px)).toFixed(2) });
+  const a = C.runModel("leverage", lev, { ...base, inputs });
+  const b = C.runModel("exposure", expo, { ...base, inputs });
+  const again = C.runModel("leverage", lev, { ...base, inputs: JSON.parse(JSON.stringify(inputs)) });
+  check("the same model on the same inputs gives the same run hash", a.run_hash === again.run_hash && a.input_hash === again.input_hash, null);
+  check("each run records the membership version and the hash of the inputs it read", a.membership_version === 4 && /^sha256:/.test(a.input_hash), a);
+  const ok = C.compareRuns(a, b);
+  check("two models on identical inputs are compared, each with its own result", ok.ok && ok.input_hash === a.input_hash && ok.runs[0].result.value === "4.0000" && ok.runs[1].result.value === "6000.00", ok);
+  const drift = C.runModel("exposure", expo, { ...base, inputs: { ...inputs, debt: "1600" } });
+  const r = C.compareRuns(a, drift);
+  check("same labels but different input content is refused, naming input_hash", !r.ok && r.problems.includes("input_hash differs"), r);
+  const blank = C.compareRuns({ metric: "leverage" }, { metric: "exposure" });
+  check("runs with no recorded basis are never treated as identical", !blank.ok && ["snapshot_hash missing", "membership_version missing", "cutoff missing", "price_basis missing"].every((x) => blank.problems.includes(x)), blank.problems);
+  const nov = C.runModel("exposure", expo, { snapshot_hash: base.snapshot_hash, cutoff: base.cutoff, price_basis: base.price_basis, inputs });
+  check("a run missing its membership version cannot be compared", !C.compareRuns(a, nov).ok, null);
+  const d30 = C.runModel("drawdown_hist", () => ({ value: "0.1" }), { ...base, inputs, horizon: "30d" });
+  const d90 = C.runModel("drawdown_hist", () => ({ value: "0.2" }), { ...base, inputs, horizon: "90d" });
+  check("one model at two horizons is refused as not like-for-like", C.compareRuns(d30, d90).problems?.includes("horizon differs for drawdown_hist"), null);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -283,13 +283,23 @@ function flowsOf(f) {
     if (!isDecimal(e.gave?.amount) || !isDecimal(e.received?.amount)) return { ok: false, error: "flow_amount_not_decimal" };
     tx.push({ id: e.id, kind: e.kind || "swap", gave: { asset: String(e.gave.asset), amount: dec.norm(e.gave.amount) },
       received: { asset: String(e.received.asset), amount: dec.norm(e.received.amount) }, hops: e.hops ?? null,
-      venue_detail: e.pool_leg_inputs_total == null ? null : { pool_leg_inputs_total: dec.norm(e.pool_leg_inputs_total), note: "venue activity, not member volume" } });
+      venue_detail: e.pool_leg_inputs_total == null ? null : { pool_leg_inputs_total: dec.norm(e.pool_leg_inputs_total), note: "venue activity, not member volume" },
+      // Source receipts the transaction was derived from (#852), kept in event order.
+      evidence: Array.isArray(e.evidence) ? e.evidence.map(String) : [] });
+    if (tx.at(-1).evidence.some((x) => !OPAQUE.test(x))) return { ok: false, error: "invalid_flow_evidence" };
   }
   tx.sort(byId);
+  const costs = [];
+  for (const c of f.costs || []) {
+    if (!OPAQUE.test(String(c.ref || "")) || !isDecimal(c.amount)) return { ok: false, error: "invalid_flow_cost" };
+    costs.push({ ref: String(c.ref), kind: String(c.kind || "fee"), asset: String(c.asset), amount: dec.norm(c.amount) });
+  }
+  costs.sort((a, b) => (a.ref < b.ref ? -1 : 1));
   const count = (k) => (f[k] || []).length;
   return { ok: true, flows: {
     manifest_hash: f.manifest_hash || null, branch: f.branch || null,
     economic: tx,
+    costs,
     counts: { internal: count("internal"), contributions: count("contributions"), withdrawals: count("withdrawals"), unresolved: count("unresolved"), quarantined: count("quarantine"), duplicates: count("duplicates") },
     unresolved: (f.unresolved || []).map((u) => ({ ref: String(u.ref), reason: String(u.reason) })).sort((a, b) => (a.ref < b.ref ? -1 : 1)),
     quarantine: (f.quarantine || []).map((u) => ({ ref: String(u.ref), reason: String(u.reason) })).sort((a, b) => (a.ref < b.ref ? -1 : 1)),

@@ -44,6 +44,7 @@ const norm = (x) => (typeof x === "string" && /^-?\d+(\.\d+)?$/.test(x) ? x : nu
 export function reportInputFromPortfolio(args) {
   const { book, snapshot, view } = args || {};
   if (!book || !snapshot || !view) return refuse("missing_basis");
+  if (view.ok === false) return refuse(view.code || "view_refused");
   if (view.status === "rejected") return refuse("mixed_branch_inputs", view.branch_problems);
   if (view.book_id !== snapshot.book_id || book.book_id !== view.book_id) return refuse("book_mismatch");
   if (view.snapshot_hash !== snapshot.snapshot_hash) return refuse("snapshot_mismatch");
@@ -170,7 +171,10 @@ export function reportInputFromPortfolio(args) {
     flows = {
       manifest_hash: r.manifest_hash, branch: r.branch ? ref("branch", r.branch) : null,
       economic: r.economic.map((e) => ({ id: ref("tx", e.route_id), kind: e.kind, gave: { asset: e.gave.asset_id, amount: e.gave.amount },
-        received: { asset: e.received.asset_id, amount: e.received.amount }, hops: e.hops, pool_leg_inputs_total: e.pool_leg_inputs_total })),
+        received: { asset: e.received.asset_id, amount: e.received.amount }, hops: e.hops, pool_leg_inputs_total: e.pool_leg_inputs_total,
+        // Same opaque form as the movement refs below, so each link resolves against the manifest (#852).
+        evidence: (e.evidence || []).map((x) => ref("mv", x)) })),
+      costs: (r.costs || []).map((c) => ({ ref: ref("mv", c.ref), kind: c.kind, asset: c.asset_id, amount: c.amount })),
       internal: r.internal, contributions: r.contributions, withdrawals: r.withdrawals, duplicates: r.duplicates,
       unresolved: r.unresolved.map((u) => ({ ref: ref("mv", u.ref), reason: u.reason })),
       quarantine: r.quarantine.map((q) => ({ ref: ref("mv", q.ref), reason: q.reason })),

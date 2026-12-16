@@ -173,7 +173,8 @@ export function previewModel(revision, layout, opts = {}) {
   }));
   // Flows: what the member gave and received. Venue totals stay detail.
   const flows = revision.flows ? {
-    economic: revision.flows.economic.map((e) => ({ id: e.id, kind: e.kind, gave: e.gave, received: e.received, hops: e.hops, venue_detail: e.venue_detail })),
+    economic: revision.flows.economic.map((e) => ({ id: e.id, kind: e.kind, gave: e.gave, received: e.received, hops: e.hops, venue_detail: e.venue_detail, evidence: e.evidence || [] })),
+    costs: revision.flows.costs || [],
     counts: revision.flows.counts, unresolved: revision.flows.unresolved, quarantine: revision.flows.quarantine,
   } : null;
   // Optional accepted explanation (#871). It is never a computed figure, it

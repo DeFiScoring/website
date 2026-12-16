@@ -161,8 +161,19 @@ export function membersAt(book, t, k = Infinity) {
 /** The as-operated book at t (what was in it), frozen as a snapshot with a hash. */
 export function snapshotAt(book, t, k = Infinity) {
   const members = membersAt(book, t, k).map((e) => ({ account_id: e.account_id, source: e.source, purpose: e.purpose, role: e.role, flags: e.flags }));
-  const body = { book_id: book.book_id, effective_at: t, known_at: k === Infinity ? null : k, members };
+  const body = { book_id: book.book_id, tenant_ref: opaqueRef('tref', book.tenant_id), effective_at: t, known_at: k === Infinity ? null : k, members };
   return Object.freeze({ ...body, snapshot_hash: hashOf(body) });
+}
+
+/**
+ * Scope a request for a book (#847 endpoints). A book of another tenant and a
+ * book that does not exist give the same answer, so an id never confirms
+ * that someone else's portfolio exists.
+ */
+export function bookForTenant(books, tenant_id, book_id) {
+  const b = typeof book_id === 'string' ? books.get(book_id) : undefined;
+  if (!b || typeof tenant_id !== 'string' || b.tenant_id !== tenant_id) return { ok: false, code: 'not_found' };
+  return { ok: true, book: b };
 }
 
 /** Accounts that were members throughout [t0, t1] as known at k: a constant cohort. */

@@ -65,5 +65,40 @@ console.log("edge cases");
   check("a route with no member output leaves a quarantined residual", bad.economic.length === 0 && bad.quarantine.some((q) => q.ref === "r5"), bad.quarantine);
 }
 
+console.log("check 21: fees and transfers stay distinct (#849)");
+{
+  const r = F.reconcile({ members, movements: [
+    mv({ kind: "fee", from: W1, to: P1, amount: "1.25", asset_id: "ast_eth" }),
+    mv({ kind: "fee", from: EXT, to: P1, amount: "0.40", asset_id: "ast_eth" }),
+    mv({ from: W1, to: W2, amount: "100", received_amount: "101" }),
+    mv({ from: W1, to: W2, amount: "50" }),
+  ] });
+  check("a member-paid fee is a cost, never an internal transfer or contribution", r.costs.length === 1 && r.costs[0].kind === "explicit_fee" && r.costs[0].amount === "1.25" && !r.internal.some((i) => i.amount === "1.25") && r.contributions.length === 0, r);
+  check("a fee paid by a non-member is not booked as this book's cost", r.unresolved.some((u) => u.amount === "0.40" && u.reason === "fee not paid by a member") && !r.costs.some((c) => c.amount === "0.40"), r.unresolved);
+  check("receiving more than was sent is quarantined, not netted as a negative fee", r.quarantine.some((q) => /does not reconcile/.test(q.reason)) && !r.internal.some((i) => i.received === "101"), r.quarantine);
+  check("a plain internal transfer carries no cost", r.internal.length === 1 && r.internal[0].received === "50" && r.costs.length === 1, r.internal);
+  const p = F.netPnl({ start: "1000", close: "998.75", contributions: [], withdrawals: [] });
+  check("fees reduce P&L through valuation only; they are never added as withdrawals", p.ok && p.pnl === "-1.25", p);
+}
+
+console.log("check 24: transaction links preserve source evidence (#852)");
+{
+  const legs = [
+    mv({ kind: "swap_leg", tx_hash: "0xev", event_index: 3, route_id: "rE", from: P2, to: W1, asset_id: "ast_eth", amount: "0.0655" }),
+    mv({ kind: "swap_leg", tx_hash: "0xev", event_index: 1, route_id: "rE", from: W1, to: P1, asset_id: "ast_usdc", amount: "200" }),
+    mv({ kind: "swap_leg", tx_hash: "0xev", event_index: 2, route_id: "rE", from: ROUTER, to: P2, asset_id: "ast_dai", amount: "199.50" }),
+    mv({ kind: "fee", tx_hash: "0xev", event_index: 4, from: W1, to: P1, asset_id: "ast_eth", amount: "0.002" }),
+  ];
+  const r = F.reconcile({ members, movements: legs });
+  const e = r.economic[0];
+  check("the swap links to every receipt it was derived from, in event order", e.evidence.join() === "eip155:1:0xev:1,eip155:1:0xev:2,eip155:1:0xev:3", e.evidence);
+  check("every evidence ref resolves to a listed venue leg", e.evidence.every((x) => r.legs.some((l) => l.ref === x)), null);
+  check("the fee in the same transaction keeps its own receipt", r.costs.some((c) => c.ref === "eip155:1:0xev:4" && c.kind === "explicit_fee"), r.costs);
+  const again = F.reconcile({ members, movements: [...legs].reverse() });
+  check("the evidence list does not depend on receipt arrival order", again.economic[0].evidence.join() === e.evidence.join(), again.economic[0].evidence);
+  const bad = F.reconcile({ members, movements: [legs[1], legs[2]] });
+  check("a quarantined route still names the receipts it holds", bad.quarantine.some((q) => q.ref === "rE" && q.evidence.length === 2), bad.quarantine);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -23,7 +23,17 @@ export const REGISTRY = Object.freeze({
 /** Incompatibilities between two runs; [] means they may be compared. */
 export function incompatibilities(a, b) {
   const p = [];
-  for (const k of ['snapshot_hash', 'membership_version', 'cutoff', 'price_basis']) if (a[k] !== b[k]) p.push(`${k} differs`);
+  const absent = (v) => v === undefined || v === null || v === '';
+  // A missing basis is never "equal" to another missing basis (#851): it is named.
+  for (const k of ['snapshot_hash', 'membership_version', 'cutoff', 'price_basis']) {
+    if (absent(a[k]) || absent(b[k])) p.push(`${k} missing`);
+    else if (a[k] !== b[k]) p.push(`${k} differs`);
+  }
+  // Runs carry the hash of the inputs they actually read; a run without one is compared on its labels only.
+  if ('input_hash' in a || 'input_hash' in b) {
+    if (absent(a.input_hash) || absent(b.input_hash)) p.push('input_hash missing');
+    else if (a.input_hash !== b.input_hash) p.push('input_hash differs');
+  }
   if (a.metric === b.metric) {
     for (const k of REGISTRY[a.metric]?.basis || []) if (k !== 'valuation' && a[k] !== b[k]) p.push(`${k} differs for ${a.metric}`);
   }
@@ -107,8 +117,19 @@ export function jointShock(positions, { price_shock = {}, depth = {} }) {
 export function runModel(metric, compute, ctx) {
   if (!REGISTRY[metric]) return { ok: false, reason: `unknown model ${metric}` };
   const result = compute(ctx);
-  const body = { metric, model_version: REGISTRY[metric].version, snapshot_hash: ctx.snapshot_hash, cutoff: ctx.cutoff, price_basis: ctx.price_basis, baseline: ctx.baseline ?? null, exclusions: ctx.exclusions ?? [], result };
+  const basis = Object.fromEntries((REGISTRY[metric].basis || []).filter((k) => k !== 'valuation').map((k) => [k, ctx[k] ?? null]));
+  const body = { metric, model_version: REGISTRY[metric].version, snapshot_hash: ctx.snapshot_hash, membership_version: ctx.membership_version ?? null, cutoff: ctx.cutoff, price_basis: ctx.price_basis, ...basis, input_hash: ctx.inputs === undefined ? null : hashOf(ctx.inputs), baseline: ctx.baseline ?? null, exclusions: ctx.exclusions ?? [], result };
   return { ok: true, ...body, inference_usage: { calls: 0, input_tokens: 0, output_tokens: 0 }, run_hash: hashOf(body) };
+}
+
+/**
+ * Compare two runs only when they read identical inputs. Refuses with the
+ * named incompatibilities otherwise; never returns a partial comparison.
+ */
+export function compareRuns(a, b) {
+  const problems = incompatibilities(a, b);
+  if (problems.length) return { ok: false, reason: 'inputs_not_identical', problems };
+  return { ok: true, input_hash: a.input_hash, snapshot_hash: a.snapshot_hash, runs: [{ metric: a.metric, model_version: a.model_version, run_hash: a.run_hash, result: a.result }, { metric: b.metric, model_version: b.model_version, run_hash: b.run_hash, result: b.result }] };
 }
 
 /** Save a comparison into a pinned report: a new version; earlier versions untouched. */

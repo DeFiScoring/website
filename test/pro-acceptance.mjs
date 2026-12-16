@@ -170,6 +170,19 @@ const runA = { metric: "leverage", snapshot_hash: REV.sources.snapshot_hash, mem
 check("#851 two model runs on this revision's basis are comparable; a run on the new membership is not, with the reason",
   incompatibilities(runA, { ...runA, metric: "exposure" }).length === 0 &&
   incompatibilities(runA, { ...runA, snapshot_hash: REV3.sources.snapshot_hash, membership_version: REV3.sources.membership_version }).includes("membership_version differs"));
+{
+  // Check 24 (#852): links from a transaction to its source receipts, and fees, survive into the revision and a local export.
+  const feeMv = { chain: "eip155:1", tx_hash: "0xswap", event_index: 9, kind: "fee", from: FX.accounts.A, to: "0x00000000000000000000000000000000000000f1", asset_id: "ast_eth", amount: "0.002" };
+  const fr = reconcile({ members, movements: [...FX.movements, feeMv], branch: { id: "main", head_hash: "0xh1" } });
+  const rv = buildRevision(bridge({ flows: { basis, result: fr } }).input).revision;
+  const tx = rv.flows.economic[0];
+  const csv = toCSV(previewModel(rv, defaultLayout(rv.sections), { audience: "owner" }));
+  check("#852 the swap keeps opaque links to each of its source receipts, matching the reconcile manifest",
+    tx.evidence.length === fr.economic[0].evidence.length && tx.evidence.length === 3 && tx.evidence.every((x) => /^mv_[0-9a-f]{16}$/.test(x)) && !JSON.stringify(rv.flows).includes("0xswap"));
+  check("#852 fees stay visible as their own rows in the revision and the CSV",
+    rv.flows.costs.length === 1 && rv.flows.costs[0].amount === "0.002" && csv.includes(",cost,") && csv.includes(tx.evidence[0]));
+  check("#852 the revision with links and fees has its own digest and still verifies", rv.digest !== REV.digest && verifyRevision(rv).ok);
+}
 check("#852 one-wallet view of the same revision does not mutate the membership or the revision",
   (() => { const before = REV.digest; const one = REV.positions.filter((p) => p.account_id === refOf("A")); return one.length > 0 && REV.digest === before && verifyRevision(REV).ok && M.snapshotAt(book, CUT).snapshot_hash === snapshot.snapshot_hash; })());
 

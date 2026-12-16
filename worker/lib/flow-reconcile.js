@@ -35,8 +35,14 @@ export function reconcile({ members, movements, branch }) {
       routes.get(m.route_id).push(m);
       continue;
     }
-    if (m.kind === 'fee') { out.costs.push({ ref: k, asset_id: m.asset_id, amount: m.amount, kind: 'explicit_fee' }); continue; }
     const f = inBook(m.from), t = inBook(m.to);
+    if (m.kind === 'fee') {
+      // A fee is a cost of the book only when a member paid it. A fee paid by
+      // anyone else is neither a book cost nor a transfer: it stays unresolved.
+      if (f) out.costs.push({ ref: k, asset_id: m.asset_id, amount: m.amount, kind: 'explicit_fee' });
+      else out.unresolved.push({ ref: k, direction: t ? 'in' : 'none', asset_id: m.asset_id, amount: m.amount, reason: 'fee not paid by a member' });
+      continue;
+    }
     if (m.on_behalf_of && inBook(m.on_behalf_of) && !f) {
       // A third party repaid a member's debt: an external contribution to the book, labelled as such.
       out.contributions.push({ ref: k, asset_id: m.asset_id, amount: m.amount, kind: 'delegated_repayment' });
@@ -44,7 +50,10 @@ export function reconcile({ members, movements, branch }) {
     }
     if (f && t) {
       const recv = m.received_amount ?? m.amount;
-      const lost = dec(m.amount) - dec(recv);
+      const sent = dec(m.amount), got = dec(recv);
+      // More received than sent is not a fee: it is unexplained value, quarantined.
+      if (sent === null || got === null || got > sent) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); continue; }
+      const lost = sent - got;
       out.internal.push({ ref: k, asset_id: m.asset_id, amount: m.amount, received: recv });
       if (lost > 0n) out.costs.push({ ref: k, asset_id: m.asset_id, amount: str(lost, 2), kind: 'fee_on_transfer' });
       continue;
@@ -57,11 +66,13 @@ export function reconcile({ members, movements, branch }) {
   for (const [route_id, legs] of [...routes.entries()].sort()) {
     const userIn = legs.filter((l) => inBook(l.from));
     const userOut = legs.filter((l) => inBook(l.to));
-    if (userIn.length !== 1 || userOut.length !== 1) { out.quarantine.push({ ref: route_id, reason: `route has ${userIn.length} member inputs and ${userOut.length} member outputs` }); continue; }
+    if (userIn.length !== 1 || userOut.length !== 1) { out.quarantine.push({ ref: route_id, reason: `route has ${userIn.length} member inputs and ${userOut.length} member outputs`, evidence: legs.map(key) }); continue; }
     const poolInputs = legs.filter((l) => !inBook(l.to) && l.asset_id).reduce((s, l) => s + (dec(l.amount) ?? 0n), 0n);
     out.economic.push({
       route_id, kind: 'swap', gave: { asset_id: userIn[0].asset_id, amount: userIn[0].amount }, received: { asset_id: userOut[0].asset_id, amount: userOut[0].amount },
       hops: legs.length, pool_leg_inputs_total: str(poolInputs, 2), note: 'pool-leg totals are venue activity, not member volume',
+      // Source evidence (#852): every receipt the transaction was derived from, in event order.
+      evidence: legs.slice().sort((x, y) => x.event_index - y.event_index).map(key),
     });
   }
   const body = { schema: 'flow-reconcile/1', branch: branch ?? null, ...out };

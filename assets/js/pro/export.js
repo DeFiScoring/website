@@ -98,8 +98,9 @@ export function toCSV(model) {
   if (model.flows) {
     for (const e of model.flows.economic) {
       R({ ...base, record_type: "flow", id: e.id, kind: e.kind, asset: e.gave.asset, quantity: e.gave.amount, status: "economic",
-        detail: `received=${e.received.amount} ${e.received.asset};hops=${e.hops ?? ""}${e.venue_detail ? `;venue_pool_leg_inputs=${e.venue_detail.pool_leg_inputs_total} (${e.venue_detail.note})` : ""}` });
+        detail: `received=${e.received.amount} ${e.received.asset};hops=${e.hops ?? ""}${e.venue_detail ? `;venue_pool_leg_inputs=${e.venue_detail.pool_leg_inputs_total} (${e.venue_detail.note})` : ""}${e.evidence?.length ? `;evidence=${e.evidence.join(" ")}` : ""}` });
     }
+    for (const c of model.flows.costs || []) R({ ...base, record_type: "flow", id: c.ref, kind: c.kind, asset: c.asset, quantity: c.amount, status: "cost" });
     for (const u of model.flows.unresolved) R({ ...base, record_type: "flow", id: u.ref, status: "unresolved", reason: u.reason });
     for (const q of model.flows.quarantine) R({ ...base, record_type: "flow", id: q.ref, status: "quarantined", reason: q.reason });
   }
