@@ -54,6 +54,22 @@ Five uses are evaluated separately; no use inherits another's permission: **priv
 - [ ] **G2.** Per use: permitted / not permitted / unknown, each with reviewer and expiry. A lapse is restrictive.
 - [ ] **G3.** A test-access decision separate from any commercial release. No purchase or activation from the ticket.
 
+## 4.3b Pinned reads and ingestion (#787 C3, #788 C4): questions before any live source
+
+Fixture work for both is in draft PR #884 (`test/strict-gateway.mjs` 57 checks, `test/ingest-outbox.mjs` 42 checks). In its method matrix, the test and mainnet columns are `unverified`. Nothing has touched a live endpoint or a production binding.
+
+| # | Question for the owner (or the vendor, through the owner) | Why it matters | Default until answered |
+|---|---|---|---|
+| Q1 | Does the Ethereum Gateway plan permit archival reads (state at old blocks) and `eth_getLogs` over the range sizes #787 tests (799/800/801-block splits)? | Decides whether history can come from the one admitted source, or stays a gap | history `unverified`; no backfill from another provider |
+| Q2 | Which methods are supported (`eth_getProof`, `debug_*`, `trace_*`), and at what rate limits? | Bounds the method matrix and the backoff settings | unsupported means not used, with no alternate provider |
+| Q3 | Does the plan's terms page permit **storing** raw responses (R2) and **republishing derived values** in each of the 5 uses (4.3)? | Raw-store and derived-data rights are separate from read rights | raw bytes stay private; derived values withheld outside private review |
+| Q4 | Is a separate proof or consensus source acceptable, given that a proof anchored to the same gateway is not independent consensus (#787)? | Only an independent source permits a finality claim | no "independently verified" or finality claim |
+| Q5 | Approve an **isolated** test namespace for C4: its own D1, R2 and queue, never the existing production bindings (#788)? | #788 forbids direct writes to production bindings | fixture-only |
+| Q6 | Starting settings for C4 (batch 10, 5 retries, dead-letter queue): accept them as test settings, with limits set only after measurement? | Avoids presenting unmeasured numbers as limits | `not_measured` |
+| Q7 | Who signs the C3 qualification record (reviewer role) and when does it expire? | #786 requires reviewer and expiry per gate | no qualification |
+
+Safe options for C3/C4: (a) continue fixture-only; (b) approve an isolated, metered test run with no production binding and no commercial use; (c) defer. Each needs the Q3 answer before any stored data can be published.
+
 ## 4.4 News and governance sources (#853 N1) and products by jurisdiction (#823 X3)
 
 - [ ] **P1.** For each news or governance source proposed for #853: permitted use (display, excerpt, summarise, store), attribution, takedown path. Until recorded, sources stay fixture-only.

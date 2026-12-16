@@ -89,6 +89,25 @@ Gateway permitted uses and cost (#786): no private worksheet, no quote → by th
 
 **Rule in #801:** "If deferred, record the decision and leave evidence uncollected."
 
+### 9.7b Evidence to collect before #830–#834 can be decided
+
+| Issue | Evidence item | Producer | Exists? | Blocked by |
+|---|---|---|---|---|
+| #830 | Rights matrix for every promised input and output | #195, packet 04 | 🟡 register drafted (#874), terms unread | L1–L2 |
+| #830 | Independently reviewed service boundary (privacy, tenant separation) | #822 X2 | ❌ | #527 validator, #127 |
+| #830 | Comparable scoped offers (unit, currency, duration, use, support) | owner | ❌ | #801 outcome; pricing is the owner's call |
+| #830 | Eligibility definition (material event or scheduled review) fixed **before** observation | product, reviewed | ❌ | — |
+| #830 | Per-team week log: eligible weeks, reviews, reminders, dispositions, failed attempts | pilot operator | ❌ | onboarding authorisation |
+| #831 | Cost ledger split into setup/R&D vs recurring (source, compute, storage, delivery, render, support, analyst) | ops; C9 model (#793, PR #884) | 🟡 model only, `not_measured` | metered run (Q5–Q6, packet 04) |
+| #831 | Continuation outcomes per eligible pilot (paid / pending / refused / unknown) | owner | ❌ | #830 |
+| #831 | 4 qualified integration interviews for an embedded API | discovery | ❌ | D1–D4 |
+| #831 | Frozen 4-question comparison against two permitted alternatives | #253 protocol | ❌ | access to the alternatives' terms |
+| #832 | 25-network table signed; C6 Aave V3 single-block reconstruction (#790) | C1–C12 | 🟡 / ❌ | N1, G1–G3 |
+| #833 | Real-device results (iOS Safari, Android Chrome), screen reader, failure register | QA | ❌ | devices; Pro report UI (#743) |
+| #834 | Per-product sign-off records; class gate events | owner, #527 validator | ❌ | all class gates `not_started` |
+
+Safe options for every pilot issue today: **record "not yet decidable" with the missing rows above**, or **narrow** to fixture-only work. Neither needs spend, contact or activation. "Go" is not supported by current evidence for any of #830–#834.
+
 ## 9.8 What the owner signs
 
 For each of #832, #833, #834, #871, #872, #873: decision (go / narrow / stop / not yet decidable), scope, reviewer role, re-evaluation trigger, stop condition, date. For #801: authorise discovery (with segment counts and spend ceiling) or record deferral.

@@ -46,6 +46,42 @@ Also to record: which use claims may be published now; what evidence would permi
 
 Evidence available: the model is not validated against outcomes (packet 07 §7.2); the regulatory perimeter is undecided (#544); the claims register and lint exist (`docs/claims-register.json`, draft #874 `docs/claims/`), with existing hits registered as dated exceptions, most expiring 2027-01-31.
 
+## 8.3b Questions the owner answers (#542 discovery, #544 perimeter, permitted use)
+
+Answer each in the issue's outcome table, with a date. "Not decided" is a valid answer and keeps the default.
+
+**Discovery (#542, #801)**
+
+| # | Question | Default if unanswered |
+|---|---|---|
+| D1 | Run discovery now (B or C), or defer until #169 and #183 exist (A)? | A, deferred |
+| D2 | Which segments, and how many sessions per segment (#801 proposes 12 participants across at least 6 organisations)? | none recruited |
+| D3 | Who conducts outreach (a role, kept private), and through which channels? | no contact |
+| D4 | Recruiting or incentive spend ceiling (#202 row)? | zero |
+| D5 | Which gate counts as success? #801: at least 4 of the first 6 eligible organisations show artifact, recurring pain, decision maker and budget route | gate as written |
+| D6 | May sessions show the live product, or simulated data only (#712)? | simulated only |
+| D7 | Consent and data handling: approve `docs/discovery/consent-and-data-handling.md` as written? | not approved, so no sessions |
+
+**Regulatory perimeter (#544)**
+
+| # | Question | Default |
+|---|---|---|
+| P1 | Target customer types (from the #542 candidates) | none: no targeted marketing copy |
+| P2 | Target jurisdictions | none: no jurisdiction-specific claims |
+| P3 | Commission legal review? Scope and spend kept private, #202 row | not commissioned; recorded as an accepted risk |
+| P4 | Option A (no regulatory content), B (internal research) or C (published control mapping after review) | A |
+| P5 | Revisit trigger (e.g. first paid customer in a named jurisdiction) | none set |
+
+**Permitted use (#545, #823, #834)**
+
+| # | Question | Default |
+|---|---|---|
+| U1 | May any surface say the wallet score supports lending or underwriting decisions? | no (the claims suite blocks new copy) |
+| U2 | Is automated credit decisioning by customers explicitly prohibited in terms and API docs (#823 fixture "prohibited automated credit decisions")? | not stated |
+| U3 | Personal-advice requests to assistants: refuse or route to a human (#738, #806)? | refuse |
+| U4 | Redistribution by API customers into their own products: permitted, and under which licence classes (packet 04)? | not permitted beyond `display_only` sources |
+| U5 | Which uses need a dated qualified review before external distribution (#823)? | all external distribution |
+
 ## 8.4 Order of decisions (dependency, not a recommendation)
 
 1. #544 regulatory perimeter (packet 07) constrains the naming options.

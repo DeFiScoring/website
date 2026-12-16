@@ -6,6 +6,23 @@ Others were merging while this was prepared (six PRs merged between 23:43Z and 2
 
 > **Update 2026-12-16 00:20Z (Cloudflare API, read-only).** Since 00:14:25Z, production has served a Workers Builds deployment of `9efbc17` (version `1ac8afdb…`, no release stamp). GitHub Actions refused to release that commit because its `test` job failed: the `claims` lint flags disclaimer text added by #887. The Workers Builds configuration is now recorded (checklist step A1), and the owner decision on what production should serve (A0) is in packet 02 §2.0b and §2.A. A read-only query of the production D1 migration ledger was attempted but **not run**: auto mode blocked it pending explicit approval.
 
+> **Update 2026-12-16 00:45Z.** On the owner's explicit approval, the Workers Builds `main` trigger was switched to upload-only at 00:36:53Z (packet 02 §2.0c; the undo path is there). A build already running under the old command activated once more, at 00:37:21Z. On the owner's later instruction, the session makes **no further change to any external system**. Everything below is evidence and decision preparation.
+
+**Where each request item is answered (request of 2026-12-16):**
+
+| Item | Issues | Packet |
+|---|---|---|
+| 1 Publishing and branch protection | #78, #548, #549 | 02 (§2.0–2.D), register R01–R07 |
+| 2 Revision, D1, smoke | #126, #550, #552 | 03 (§3.1–3.7, 3.6b), R08–R11 |
+| 3 Licensed sources and redistribution | #195, #785–#788 | 04 (§4.1–4.3b), R12–R16 |
+| 4 Billing, identity, provider verification | #543 | 06, R17 |
+| 5 Private security handoff | #127, #543 | 05, R18–R20 |
+| 6 Independent model review | #527 | 07 §7.1–7.1b, R21 |
+| 7 Positioning and wallet-score naming | #539, #545 | 08 §8.1, 8.3, R26–R27 |
+| 8 Discovery, perimeter, permitted use | #542, #544 | 08 §8.2, 8.3b; 07 §7.3–7.4; R24–R25, R28 |
+| 9 Pilot and expansion | #830–#834 | 09 (§9.1–9.3, 9.7–9.7b), R29–R34 |
+| 10 Every owner-only item | all | 10 |
+
 | # | Packet | For |
 |---|---|---|
 | 1 | [Reconciliation: issues, epics, PRs, blockers, uncovered acceptance](01-reconciliation.md) | everyone |
@@ -17,6 +34,7 @@ Others were merging while this was prepared (six PRs merged between 23:43Z and 2
 | 7 | [Independent model review, permitted use, regulatory](07-model-review-permitted-use-regulatory.md) | owner, risk |
 | 8 | [Positioning, customer discovery, score naming](08-positioning-discovery-naming.md) | owner, product |
 | 9 | [Go / narrow / stop decision packets](09-decision-packets.md) | owner, reviewers |
+| 10 | [Owner decision register: every owner-only item, with evidence, safe options and next action](10-owner-decision-register.md) | owner |
 
 ## 1. Verified PRs and checks
 

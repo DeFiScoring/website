@@ -12,6 +12,21 @@
 | Missing | Whether external quotes or legal advice were obtained (record "not obtained" as an accepted risk if so); the definition of "validated" a card can quote; the fallback when no validator is available |
 | Record must contain | option per tier, reason, date, deciding **role** (no personal identity); #202 row if spend; follow-ups for enforcement (e.g. `activationMissing` call in `model-change.js` `promote()`) |
 
+### 7.1b Choices and tradeoffs (#527)
+
+None is recommended. The owner may choose differently per tier (e.g. the lightest option for low materiality, a stronger one for anything publicly rated).
+
+| Option | What independence it gives | Cost and spend | Speed | Main risk | Needs before use |
+|---|---|---|---|---|---|
+| A. Second role, same team | Separation of duty only: the author cannot approve their own version (already enforced in code as "reviewer role other than the author's", `docs/models/signoff-checklist.md`) | none | fast | Shared assumptions; weakest claim. "Independently validated" wording would overstate it | Role definitions (#239); the definition of "validated" says "reviewed by a second role" |
+| B. Separate person, no authoring role | A person who did not build the model and does not report to its author | internal time | medium | Small-team availability; can lapse to A in practice | A named role (kept private), recusal rule, fallback |
+| C. External reviewer | Organisational independence; strongest public wording | spend: #202 row; quotes private | slow (procurement) | Cost per version; vendor scope may exclude data or code | Quotes (private), scope, NDA; "not obtained" is recorded as an accepted risk if skipped |
+| D. Standing review group | Repeatable panel with recorded minutes; mixes internal and external | ongoing time, possibly spend | medium, after set-up | Governance overhead at current size | Charter, quorum, conflict rule |
+
+Fallback when no validator is available (#527 requires one): (i) the version stays unpublished, or (ii) it publishes with a stated limit ("not independently validated"). Option (ii) interacts with #545 naming and #544 perimeter (8.3, 7.4).
+
+Evidence that would change the tradeoff: outcome data from #248 and #249 (walk-forward, calibration). Until it exists, every option validates method and implementation only, not predictive performance.
+
 ## 7.2 Live legacy models: validation status (#524, #526)
 
 | Model | State | Evidence |

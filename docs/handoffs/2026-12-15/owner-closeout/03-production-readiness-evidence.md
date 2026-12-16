@@ -96,9 +96,27 @@ This is the gap #573 (CI26) describes. GitHub throttles scheduled workflows; the
 | Worker secrets (provider keys, OAuth, billing) | `scripts/setup-worker-secrets.sh` | unknown; owner verifies under packet 06 |
 | Pending D1 migrations | 3.4 | unknown since 13 Dec |
 
+## 3.6b #552 (CI05): Pages verifier and smoke matrix, acceptance against `main`
+
+Run locally on the PR branch (`main` `580e24b` merged in): `node test/verify-pages.mjs` **82/82**; `node test/pages-pipeline.mjs` includes the `pages_bound` negatives.
+
+| #552 acceptance line | Evidence on `main` (test name, abridged) | State |
+|---|---|---|
+| `/pricing/` 404 with headers fails | "unbound/bound: /pricing/ answering 404 with the security headers fails the headers check" | covered |
+| bound `/api/auth/methods` as 404 HTML / 200 HTML / JSON without keys / without `no-store` | "…as 404 JSON … fails on the status alone"; "…without no-store fails"; 200-page rows in the smoke matrix | mostly covered; the 404 **HTML** and missing-keys cases were not seen by name. **Check** |
+| bound `/health` with a non-expected release | "a deployment reporting another revision fails (exit 1)"; "/health reporting no release fails" | covered |
+| unbound HEAD 503 without matching GET `api_not_bound` | "a HEAD 503 whose GET of the same path is not api_not_bound fails" | covered |
+| both positive controls exit 0 | "a healthy unbound / bound deployment verifies (exit 0)" | covered |
+| `pages_bound` fails on HTML, 3xx, 4xx, 5xx not listed | 404 page, 200 page and 301 redirect rows fail | 5xx row not seen by name. **Check** |
+| no probe targets a path the Worker does not route | not checked here | **Check** |
+| immutable URL and alias verified as two steps | `pages.yml` "Verify preview" and "Verify production" jobs | not re-read |
+| `npm test` includes the fixtures and passes | 252/252 suites on the PR branch | covered |
+
+**Decision needed (maintainer, not owner-only):** close #552 once the three "Check" rows are confirmed, or rebase PR #685 (fixes #551 and #552; conflicted) for the remainder. No owner setting is involved.
+
 ## 3.7 Still outstanding for #126 and #550
 
 - An **independent** read of `/health` and `/release.json` (not from the deploy job), dated, with reader role. This session could not reach the host; allowing it or running it from the owner's machine closes the gap.
 - The list of merged changes not in production at the time of that read.
 - The second dated record #126 asks for once M0 corrections are live.
-- The D1 steps in 3.4.
+- The D1 steps in 3.4. A read-only query of the production D1 migration ledger through the owner's Cloudflare connection was **attempted on 2026-12-16 and blocked by the session's auto-mode permission check**, so it was never sent. The owner can run the same read from the dashboard (D1 → `defi_health` → Console): `SELECT count(*), max(name), max(applied_at) FROM d1_migrations;` Post only the count and the last migration name on #550.

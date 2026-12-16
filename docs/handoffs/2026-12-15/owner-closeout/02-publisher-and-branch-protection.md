@@ -46,6 +46,32 @@ The `test` failures on `9efbc17` (250/252 suites):
 
 What this shows is the #548 risk actually happening: a commit that the repository's gate refused is serving 100% of production, with no release stamp. The scheduled attestation should report `unknown-release`.
 
+## 2.0c Change made 2026-12-16 00:36:53Z (owner-approved): Workers Builds on `main` set to upload-only
+
+On the owner's explicit instruction ("Switch to upload only"), one field was changed through the Cloudflare API. It is the only change to an external system in this pack. Since then the owner has instructed **no further external changes**, so nothing else was or will be changed by the session.
+
+| Field | Before | After |
+|---|---|---|
+| Trigger "Deploy default branch" (`main`) → deploy command | `npx wrangler deploy` | `npx wrangler versions upload` |
+| Build command, branches, paths, the non-production trigger | unchanged | unchanged |
+| Trigger `modified_on` | 2026-04-20 | 2026-12-16 00:36:53Z |
+
+Effect: a `main` build uploads a version but **does not activate it**. Only `deploy.yml` (GitHub Actions) activates production. **Undo:** set the same field back to `npx wrangler deploy` (Workers & Pages → `defiscoring` → Settings → Builds → the `main` trigger).
+
+**One race was observed.** The Workers Builds build of `580e24b` started at 00:26:49Z, under the old command, and activated version `7fa2e703…` at 00:37:21Z, 28 s after the change. That is the last activation expected from Workers Builds.
+
+| Time (UTC) | Active version | Origin |
+|---|---|---|
+| 00:14:25 | `1ac8afdb…` | Workers Builds `9efbc17` (Actions `test` failed) |
+| 00:27:27 | `e9099a72…` | Workers Builds `854c71d` |
+| 00:31:13 | `4926745d…` | Workers Builds `f9602b6` |
+| 00:37:21 | `7fa2e703…` (active at 00:40Z) | Workers Builds `580e24b`, started before the change |
+
+Still open (owner or anyone, read-only):
+- A4–A7: confirm the next Actions release ends `published-verified` and stays at 100%; confirm no "Workers Builds" activation happens on the next 5 `main` commits; 24 h of attestation `match`. At 00:40Z the Actions `test` job for `580e24b` was still running.
+- Branch previews ("Deploy non-production branches", upload-only, production bindings) are unchanged. That decision (A3 b) is still the owner's.
+- The deploy-token rotation (A8) is unchanged.
+
 ## 2.A Single production publisher (#548 CI01)
 
 - [x] **A1 (prepared 2026-12-16, see 2.0b; the owner still pastes it on #548).**
@@ -55,7 +81,7 @@ What this shows is the #548 risk actually happening: a commit that the repositor
   - (c) Do A3 first, then fix the `claims` failure on `main` so that Actions releases a verified version. This ends the gap for good.
 - [ ] **A1. Record (read-only), then paste on #548.** Cloudflare → Workers & Pages → `defiscoring` → Settings → Builds: connected repository, production branch, build command, deploy command, non-production branch builds (on/off and command), build variable **names** only. Deployments: active version id and its traffic percentage.
 - [ ] **A2. Note the rollback target**: the latest `published-verified` record. On 2026-12-15 that is `cabd152`, run 49660245281, version `f99a8a89…` (re-check: `main` has moved to `722ed63`).
-- [ ] **A3. Remove Workers Builds as a production publisher.** Choose one and record which on #548:
+- [x] **A3 (production part done 2026-12-16 00:36:53Z, see 2.0c: option (b) deploy command; the branch-preview half is still open).** ~~Remove Workers Builds as a production publisher.~~ Original wording: Choose one and record which on #548:
   - (a) Settings → Builds → **Disconnect** (also ends branch previews), or
   - (b) keep the connection, set the production deploy command to `npx wrangler versions upload`, **and** turn off non-production branch builds or record why they stay (they run with production bindings).
 - [ ] **A4. Release through Actions**: merge the next change, or Actions → "Deploy to Cloudflare" → Run workflow on `main`. End state must be `published-verified`.
@@ -103,6 +129,18 @@ Steps:
 
 Known caveat: a **skipped** job satisfies a required check; there is no always-running verdict job on `main` until #698 (CI25, #572) lands.
 
-## 2.D Not in this checklist
+## 2.D #78 (protect production publication): acceptance against `main`
+
+| #78 acceptance line | State at `580e24b` | Owner part |
+|---|---|---|
+| One stable aggregate check suitable for "required" | **Not on `main`.** `ci.yml` verdict job is in PR #698 (conflicted) | Choose whether to wait for #698 or require the two `tests.yml` checks now (2.C) |
+| Production deploy scoped to `main`: ref guard, one concurrency group, `environment: production` restricted to `main` | Ref guard and the `deploy-production` concurrency group are in `deploy.yml` (L78, L119, L276–L289). Whether the environment's branch policy is `main`-only is **not readable** from this session | Settings → Environments → `production` → deployment branches = `main` only (6.3 A5) |
+| PR checks credential-free; forks get no secrets | `tests.yml` builds and runs a dry run without credentials; Pages preview uploads use environment `pages-preview` | Confirm "Fork pull request workflows" does not send secrets (Settings → Actions → General) |
+| Branch dispatch or preview cannot select production bindings | Actions: guarded. **Workers Builds non-production trigger still uploads versions of the production Worker with production bindings** | A3 (b) decision |
+| Deploy token absent during build; publish verified output by hash | `build` job sets `CLOUDFLARE_API_TOKEN: ''`; upload uses the artifact digest (release record) | Token rotation A8 |
+| Actions pinned to SHAs; Node reconciled | Pins: #697 merged (whole-tree pins). Node 22 in `.node-version`, used by the deploy run | none |
+| No per-deploy manual approval unless the owner chooses | No required reviewers known | Decide: reviewers on `production`, yes or no |
+
+## 2.E Not in this checklist
 
 D1 readiness evidence (#550) is in packet [03](03-production-readiness-evidence.md). The `D1_SCHEMA_READY_THROUGH` variable is a repository setting but depends on a production migration, so it is listed there.
