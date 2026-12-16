@@ -3983,6 +3983,14 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "residual-verification",
+   "test": "test/residual-verification.mjs",
+   "status": "main",
+   "note": "session 03 residual verification of #222, #234, #746, #750 and #752 (2026-12-16); lands with the integration branch",
+   "pr": 919
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "licence-register",
    "test": "test/licence-register.mjs",
    "status": "main",

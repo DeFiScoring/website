@@ -267,6 +267,7 @@
   {"id":"research-rating-a11y","file":"test/research-rating-a11y.cjs","lane":"workflow-step","workflows":[".github/workflows/tests.yml"],"prerequisites":["chromium","site-build"],"owner":"#220","exit":{"code":0,"total":"none"},"budget_s":120},
   {"id":"reserve-ladder","file":"test/reserve-ladder.mjs","lane":"runner","prerequisites":[],"owner":"#515","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"restore-rehearsal","file":"test/restore-rehearsal.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#531","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"residual-verification","file":"test/residual-verification.mjs","lane":"runner","owner":"#200","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"return-series","file":"test/return-series.mjs","lane":"runner","prerequisites":[],"owner":"#512","exit":{"code":0,"total":"count"},"budget_s":30},
   {"id":"review-queue","file":"test/review-queue.mjs","lane":"runner","prerequisites":[],"owner":"#361","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"reviewer-api","file":"test/reviewer-api.mjs","lane":"runner","prerequisites":[],"owner":"#422","exit":{"code":0,"total":"count"},"budget_s":60},
