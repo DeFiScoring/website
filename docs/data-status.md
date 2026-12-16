@@ -83,7 +83,7 @@ The wallet score keeps its existing `scored` / `reason` fields;
 | `withheld` | `unavailable` | the snapshot's own reason code is kept |
 | `pending_review` | `unavailable` | reason code `pending_review` |
 
-**For review.** The ruling's example for `withheld` is a licence reason. None of the fixture ratings is withheld for licence: MIN's reason is `below_onboarding_threshold` and FLX's is `override_withholding`. The export keeps those reasons and does not relabel them, so a reviewer should confirm the mapping on #222. The release gate's `withheld` contract accepts `partial` only together with a coverage figure in [0, 1).
+**Owner decision (2026-12-16).** The ruling's example for `withheld` is a licence reason, but a withheld rating keeps its true reason. MIN stays `below_onboarding_threshold` and FLX stays `override_withholding`; the export does not relabel either as licence-withheld. The release gate's `withheld` contract accepts `partial` only together with a coverage figure in [0, 1).
 
 ## Consumers (to adopt this in their own issues)
 
