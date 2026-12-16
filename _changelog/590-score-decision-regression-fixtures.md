@@ -1,4 +1,4 @@
-## Unreleased — Regression fixtures for score, price and missing-data decisions (#590, #588, #587, #591, #73, #525, #592, #180)
+## Unreleased — Regression fixtures for score, price and missing-data decisions (#590, #588, #587, #591, #73, #525, #180)
 
 Tests and fixtures only, apart from one comment in `worker/handlers/v1/rankings.js`.
 
@@ -27,9 +27,6 @@ Tests and fixtures only, apart from one comment in `worker/handlers/v1/rankings.
   `reason_code` and stores nothing. A raw insert with an unknown code is refused
   by the schema CHECK. Before this change, deleting the `reason_code_required`
   check left the suite green.
-- **#592 / #760:** in `test/score-boundaries.mjs`, every composite case is
-  re-scored with its holdings and per-chain DeFi results reversed, and must give
-  an identical score, band, adjustments, coverage and pillars.
 - **#180:** `test/api-legacy-shapes.mjs` walks every pinned `/api/v1` payload
   (`test/fixtures/v1-payloads/*.json`). None may contain a `score_band`, a
   300–850 `score`, or a green/yellow/red band. This is the reverse of the
