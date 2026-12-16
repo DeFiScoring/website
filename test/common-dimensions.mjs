@@ -61,6 +61,14 @@ const close = (a, b, eps = 1e-12) => Math.abs(a - b) <= eps;
   check("top-1 share: 0.4 with the custodial exclusion, 0.5 without it (the exclusion is applied)",
     topNShare(F.HOLDERS, { n: 1, excluded: F.HOLDER_EXCLUSIONS, ...E }).share === 0.4 && topNShare(F.HOLDERS, { n: 1, ...E }).share === 0.5);
   check("exclusion without a reason is refused", topNShare(F.HOLDERS, { n: 2, excluded: [{ address: F.HOLDERS[1].address }], ...E }).reason === "exclusion_without_reason");
+  {
+    const lp = topNShare(F.LP_POSITIONS, { n: 2, excluded: F.LP_EXCLUSIONS, ...E });
+    check("#177 top-2 LP share 0.875 after excluding a router contract; 0.85 without the exclusion",
+      lp.state === "assessed" && lp.share === F.LP_EXPECT && lp.excluded[0].reason === "contract" && topNShare(F.LP_POSITIONS, { n: 2, ...E }).share === 0.85, lp);
+    const f = FEATURES.find((x) => x.key === "top_n_lp_share");
+    check("#177 top_n_lp_share is a concentration feature computed by topNShare, not collected (M2)",
+      f && f.dimension === "concentration" && /topNShare/.test(f.formula) && f.availability === "M2-external" && f.needs_own_node === false);
+  }
   check("fewer holders than n → insufficient", topNShare(F.HOLDERS.slice(0, 2), { n: 3, excluded: F.HOLDER_EXCLUSIONS, ...E }).state === "insufficient");
   // #621: an observation dated after as_of is not known yet; a negative age is not fresh.
   {
@@ -132,6 +140,7 @@ const close = (a, b, eps = 1e-12) => Math.abs(a - b) <= eps;
   }
   check("spec lists the five dimension states and says insufficient never defaults to a mid value",
     DIMENSION_STATES.every((x) => DOC.includes("`" + x + "`")) && /never defaults to a mid value/.test(DOC));
+  check("#177 spec states a horizon rule: backward-looking windows, no forecast", /\*\*Horizon\.\*\*/.test(DOC) && /never forward/.test(DOC) && /No dimension is a forecast/.test(DOC));
   check("spec claims no collection today", /No feature on this page is collected by a running job today/.test(DOC) && !/Collected today: yes/.test(DOC));
   const tracks = ["stablecoin", "rwa", "native_crypto", "protocol_token", "derivative_position", "nft_collection"];
   check("every class track has a mapping entry", tracks.every((t) => t in CLASS_MAPPINGS));

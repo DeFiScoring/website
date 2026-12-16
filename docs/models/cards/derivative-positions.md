@@ -62,7 +62,7 @@ Units are multiplied as exact rationals, so a weight such as 1.15 stays exactly 
 - **leverage:** stated leverage, or the geometric sum of a recursive loop at a loan-to-value below 1. Unknown leverage is `insufficient`, never 1×.
 - **slashing:** the largest operator share of the validator set against a limit, plus slashing history not covered by insurance.
 - **depeg:** the maximum discount and the longest run above the threshold, both exact on the observation grid. A single observation is not a series. A series older than its maximum age is `stale`.
-- **bridge:** the security model (native, light client, optimistic or multisig), a multisig threshold below the minimum, and a reviewed incident list. With no incident in the lookback window, the output is the dated statement "No bridge incident recorded as of <date>."
+- **bridge:** the security model (native, light client, optimistic or multisig), a multisig threshold below the minimum, and a reviewed incident list. A multisig bridge with no stated threshold is `insufficient` (`multisig_threshold_unknown`); an unknown threshold never counts as enough signers. With no incident in the lookback window, the output is the dated statement "No bridge incident recorded as of <date>."
 
 **Applicability matrix.** "yes" means required; "n/a" means `not_applicable`.
 

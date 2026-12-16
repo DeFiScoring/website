@@ -60,7 +60,7 @@ Each factor group is one dimension, mapped to the #177 common keys. The factor s
 
 **custody** (#177 `governance`). A protocol-level freeze or admin capability. "None" is recorded as observed, with a source and date, never assumed. A capability that has not been observed is `insufficient`.
 
-**market_liquidity** (#177 `liquidity`). Exit cost reported at every ladder size, each with its state; a size beyond depth is `insufficient_depth`. Severity uses the reference size, top-venue concentration and maximum drawdown. Capitalization is shown and never read: a large capitalization with a thin book is severe on liquidity.
+**market_liquidity** (#177 `liquidity`). Exit cost reported at every ladder size, each with its state; a size beyond depth is `insufficient_depth`. Severity uses the reference size, top-venue concentration and maximum drawdown. An unknown top-venue share adds no severity, so it lowers confidence one step and is named in `notes` as `venue_share_unknown`. It is never read as a spread market. Capitalization is shown and never read: a large capitalization with a thin book is severe on liquidity.
 
 ## Required and optional inputs
 **Required:** all five factor groups. These outcomes withhold the overall rating:

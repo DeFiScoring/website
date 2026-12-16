@@ -211,6 +211,8 @@ export function evaluateNative(d, P, { as_of }) {
     else {
       const costSev = ref.state === 'insufficient_depth' ? 100 : ref.best_cost_bps / P.liquidity.full_severity_bps * 100;
       const venueSev = fin(M.top_venue_share) && M.top_venue_share > P.liquidity.venue_share_limit ? P.liquidity.venue_severity : 0;
+      // An unknown venue share adds no severity, so it must lower confidence and be named (never read as a spread market).
+      if (!fin(M.top_venue_share)) { lower = Math.max(lower, 1); notes.push('venue_share_unknown'); }
       push('market_liquidity', 'assessed', Math.max(costSev, venueSev, M.max_drawdown / P.liquidity.full_severity_drawdown * 100),
         { reference_notional: ref.notional, reference_state: ref.state, top_venue_share: M.top_venue_share ?? null, max_drawdown: M.max_drawdown, ladder, as_of: M.as_of, source: M.source });
     }

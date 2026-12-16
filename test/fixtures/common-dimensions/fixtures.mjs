@@ -58,3 +58,11 @@ export const OBS_DISAGREE = [
   { source: "feed_b", value: 1.05, as_of: "2026-12-09T23:58:00.000Z" },
 ];
 export const OBS_PARAMS = { as_of: AS_OF, max_age_seconds: 600, max_spread: 0.02, min_sources: 2 };
+
+// #177: liquidity-provider concentration reuses topNShare over LP positions.
+// A router that holds positions for others is excluded with reason "contract".
+export const LP_POSITIONS = [
+  { address: addr("a"), amount: 600 }, { address: addr("2"), amount: 250 }, { address: addr("3"), amount: 100 }, { address: addr("4"), amount: 50 },
+];
+export const LP_EXCLUSIONS = [{ address: addr("a"), reason: "contract" }];
+export const LP_EXPECT = 0.875;
