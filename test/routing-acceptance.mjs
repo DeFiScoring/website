@@ -87,8 +87,8 @@ async function call(env, p, init = {}) {
   const addrFull = await call(env, "/api/wallet-score?wallet=" + ADDR.toUpperCase().replace("0X", "0x"), { headers: { "CF-Connecting-IP": OTHER } });
   check("rate limit: anonymous GET /api/wallet-score is refused at 10 per address per minute, whatever the address case (api.md)",
     addrFull.status === 429 && /for this address/.test(addrFull.body.error), [addrFull.status, addrFull.body]);
-  const separate = await call(env, "/api/score/aave", { headers: { "CF-Connecting-IP": IP } });
-  check("rate limit: a full wallet-score bucket does not limit another group (GET /api/score/{slug} has no per-request limit, api.md §3A)", separate.status !== 429, separate.status);
+  const separate = await call(env, "/api/profile", { method: "POST", headers: { "CF-Connecting-IP": IP, "content-type": "application/json" }, body: "{}" });
+  check("rate limit: a full wallet-score bucket does not limit another group (POST /api/profile answers its own 400)", separate.status === 400, separate.status);
   for (const p of ["/", "/profile", "/api/profile"]) {
     const e = baseEnv();
     await e.DEFI_CACHE.put("rl:" + p + ":ip:" + IP, "20");

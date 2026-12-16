@@ -280,6 +280,7 @@
   {"id":"risk-cohort-public-reads","file":"test/risk-cohort-public-reads.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#182","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"risk-cohort-reconstruction","file":"test/risk-cohort-reconstruction.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#447","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"risk-cohort-s04","file":"test/risk-cohort-s04.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#611","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"routing-acceptance","file":"test/routing-acceptance.mjs","lane":"deferred","prerequisites":[],"owner":"#80","exit":{"code":0,"total":"count"},"budget_s":60,"deferred":{"reason":"routing, forwarding and security acceptance (31 checks + 3 strict XFAIL, exit 0, offline under the net guard); runner line requested from session 03","issue":"#200"}},
   {"id":"routing-revisions","file":"test/routing-revisions.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#320","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"run","file":"test/run.mjs","lane":"helper","prerequisites":["node-sqlite","workerd"],"owner":"#199","role":"the runner itself; tests.yml runs it as npm test"},
   {"id":"run-summary","file":"test/run-summary.mjs","lane":"workflow-step","workflows":[".github/workflows/tests.yml"],"prerequisites":[],"owner":"unassigned","exit":{"code":0,"total":"none"},"budget_s":120},
