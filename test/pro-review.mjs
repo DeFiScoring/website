@@ -246,6 +246,77 @@ check("handler: responses are no-store", capFree.headers["cache-control"].includ
 check("handler: a book outside the membership is 404 (with client books on)", (await call("GET", "/capabilities?book=bk_c2", { flags: { client_books: true } })).status === 404);
 check("handler: issuance and sharing routes are off by default", (await call("POST", "", { body: {} })).body.error === "feature_disabled" && (await call("GET", "/art_x/files/csv")).status === 404);
 
+/* ============ PR #907 review findings (regressions) ============ */
+// Reviewer may retract an approval (listed transition must be reachable).
+const revW = buildRevision({ ...clone(EX), book_id: "bk_c1", audience: "client", cutoff: "2026-12-09T00:00:00Z" }).revision;
+const { review_id: rvw } = await B.openReview(db, { book_id: "bk_c1", revision_digest: revW.digest, manifest_digest: revW.digest, author: "analyst", now: NOW });
+await B.transition(db, { review_id: rvw, to: "submitted", actor: "analyst", now: NOW });
+await B.transition(db, { review_id: rvw, to: "approved", actor: "rev1", now: NOW });
+check("review: a client viewer cannot withdraw an approval", (await B.transition(db, { review_id: rvw, to: "withdrawn", actor: "client", now: NOW })).status === 403);
+const wd = await B.transition(db, { review_id: rvw, to: "withdrawn", actor: "rev2", now: NOW });
+check("review: a reviewer can withdraw an approved review (approved>withdrawn reachable)", wd.ok && wd.state === "withdrawn", wd);
+
+// Schedules: a failed draft creation is retried, and a stale claim is recovered.
+const db5 = freshDb();
+await createSchedule(db5, { schedule_id: "sr1", book_id: "bk_p", owner_user_id: "solo", cadence: "monthly", tz: "UTC", template_id: "personal_risk_review", now: NOW });
+const T1 = "2026-12-01T06:00:00Z";
+const f1 = await tick(db5, { now: T1, permitted: async () => ({ ok: true }), createDraft: async () => { throw new Error("draft store down"); } });
+const sf = await status(db5, { schedule_id: "sr1", owner_user_id: "solo", now: T1 });
+check("schedules: a draft-creation failure leaves no claimed period and is reported missed", f1.failed === 1 && sf.periods.length === 0 && sf.missed.includes("2026-11"), { f1, sf });
+const f2 = await tick(db5, { now: "2026-12-01T07:00:00Z", permitted: async () => ({ ok: true }), createDraft: async () => "dr_retry" });
+const sr = await status(db5, { schedule_id: "sr1", owner_user_id: "solo", now: "2026-12-01T07:00:00Z" });
+check("schedules: the next tick retries the period and records the draft", f2.created === 1 && sr.periods[0].draft_id === "dr_retry" && sr.missed.length === 0, { f2, sr });
+await createSchedule(db5, { schedule_id: "sr2", book_id: "bk_p", owner_user_id: "solo", cadence: "monthly", tz: "UTC", template_id: "personal_risk_review", now: NOW });
+await db5.prepare("UPDATE pro_schedules SET state = 'paused' WHERE schedule_id = 'sr1'").run();
+await db5.prepare("INSERT INTO pro_schedule_periods (schedule_id, schedule_version, book_id, period_key, cutoff, state, created_at) VALUES ('sr2', 1, 'bk_p', '2026-11', '2026-12-01T00:00:00.000Z', 'draft_created', '2026-12-01T06:00:00Z')").run();
+const fresh = await tick(db5, { now: "2026-12-01T06:05:00Z", permitted: async () => ({ ok: true }), createDraft: async () => "dr_dup" });
+const st5 = await status(db5, { schedule_id: "sr2", owner_user_id: "solo", now: "2026-12-01T06:05:00Z" });
+check("schedules: a recent claim without a draft is left to its run, but status does not call it done", fresh.existing === 1 && fresh.created === 0 && st5.missed.includes("2026-11"));
+const stale = await tick(db5, { now: "2026-12-01T06:30:00Z", permitted: async () => ({ ok: true }), createDraft: async () => "dr_recovered" });
+check("schedules: a stale claim (run died before recording its draft) is retried once", stale.created === 1 && (await status(db5, { schedule_id: "sr2", owner_user_id: "solo", now: "2026-12-01T06:30:00Z" })).periods[0].draft_id === "dr_recovered");
+
+// Handler: paid-period cutoff, issuance grant and archive consent come from the server.
+const dbG = freshDb();
+await dbG.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('solo', '0x00000000000000000000000000000000000000a1', 0, 0)").run();
+const NOWMS = Date.parse(NOW);
+const setSub = (status, end, cancel = 0) => dbG.prepare("INSERT OR REPLACE INTO subscriptions (user_id, tier, status, current_period_end, cancel_at_period_end, created_at, updated_at) VALUES ('solo','pro',?,?,?,0,0)").bind(status, end, cancel).run();
+const QUOTA = { "issued.reports": { remaining: 5 }, "archive.bytes": { remaining: 1e6 } };
+const callG = async (method, p, { body, flags, extra = {}, quota = QUOTA } = {}) => {
+  const e = { HEALTH_DB: dbG, PRO_REPORT_FLAGS: JSON.stringify(flags || {}), ...extra };
+  const res = await handleReportsV2(new Request(`https://x.test/api/v2/reports${p}`, { method, body: body ? JSON.stringify(body) : undefined }), e, { session: async () => ({ user: { id: "solo" } }), now: () => NOW, quota });
+  return { status: res.status, body: await res.json().catch(() => null) };
+};
+await setSub("past_due", NOWMS + 86400e3);
+const pdIn = await callG("GET", "/capabilities");
+await setSub("past_due", NOWMS - 1000);
+const pdOut = await callG("GET", "/capabilities");
+check("handler: past_due inside the paid period keeps Pro; after current_period_end it is lapsed", pdIn.body.allowed.includes("create") && !pdOut.body.allowed.includes("create") && pdOut.body.plan_state === "lapsed", { pdIn: pdIn.body.plan_state, pdOut: pdOut.body.plan_state });
+await setSub("active", NOWMS + 86400e3, 1);
+const capEnd = await callG("GET", "/capabilities");
+await setSub("active", NOWMS - 1000, 1);
+check("handler: cancel-at-period-end is lapsed once the period has passed", capEnd.body.allowed.includes("create") && !(await callG("GET", "/capabilities")).body.allowed.includes("create"));
+await setSub("active", NOWMS + 86400e3);
+await B.createBook(dbG, { book_id: "bk_g", org_id: "solo", owner_user_id: "solo", kind: "client", purpose: "client_review", now: NOW });
+await B.grantMandate(dbG, { mandate_id: "md_g", book_id: "bk_g", user_id: "rvg", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
+const revG = buildRevision({ ...clone(EX), book_id: "bk_g", audience: "client" }).revision;
+const { review_id: rvg } = await B.openReview(dbG, { book_id: "bk_g", revision_digest: revG.digest, manifest_digest: revG.digest, author: "solo", now: NOW });
+await B.transition(dbG, { review_id: rvg, to: "submitted", actor: "solo", now: NOW });
+await B.transition(dbG, { review_id: rvg, to: "approved", actor: "rvg", now: NOW });
+const issueBody = (k, archive) => ({ idempotency_key: "idem-test-" + k, book_id: "bk_g", review_id: rvg, formats: ["json"], archive });
+const fl = { report_issuance: true };
+const noGrant = await callG("POST", "", { body: issueBody("k1", false), flags: fl });
+check("handler: issuing without the account's issuance grant is refused (no request-side grant)", noGrant.status === 403 && noGrant.body.error === "grant_missing" && noGrant.body.action === "sign", noGrant);
+const withGrant = { PRO_ISSUANCE_ACCOUNTS: JSON.stringify(["solo"]) };
+const noConsent = await callG("POST", "", { body: issueBody("k2", true), flags: fl, extra: withGrant });
+check("handler: archive: true without an archive consent receipt is refused", noConsent.status === 403 && noConsent.body.error === "grant_missing" && noConsent.body.action === "archive", noConsent);
+const plain = await callG("POST", "", { body: issueBody("k3", false), flags: fl, extra: withGrant });
+check("handler: with the grant, an unarchived issue job is accepted", plain.status >= 200 && plain.status < 300, plain);
+await B.recordConsent(dbG, { receipt_id: "rc_arch", user_id: "solo", book_id: "bk_g", scope: "archive", now: NOW });
+const noArchQuota = await callG("POST", "", { body: issueBody("k5", true), flags: fl, extra: withGrant, quota: { ...QUOTA, "archive.bytes": { remaining: 0 } } });
+check("handler: archive quota exhausted refuses an archived job", noArchQuota.status === 403 && noArchQuota.body.error === "quota_exhausted" && noArchQuota.body.action === "archive", noArchQuota);
+const archived = await callG("POST", "", { body: issueBody("k4", true), flags: fl, extra: withGrant });
+check("handler: with a consent receipt the archived job is accepted", archived.status >= 200 && archived.status < 300, archived);
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\npro-review: ${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

@@ -51,6 +51,9 @@ async function accountId() {
 }
 const allowed = (a) => state.caps?.allowed.includes(a);
 const preservedLocal = () => state.revision && state.authorized.has(state.revision.digest);
+// A saved draft that was previewed or exported here keeps its local authorization after a reload,
+// but only for the identical revision: the rebuilt digest must equal the saved one.
+const savedAuthorized = () => !!(state.revision && state.draft?.revision_digest && ["previewed", "exported"].includes(state.draft.status) && state.revision.digest === state.draft.revision_digest);
 
 function renderCaps() {
   const el = $("#pro-caps");
@@ -161,8 +164,11 @@ function bindComposer() {
 }
 
 function doPreview(announce = true) {
-  if (!allowed("render_preview") && !preservedLocal()) { $("#pro-preview").innerHTML = `<p class="pr-warn" role="alert">${esc(DENIAL_REASONS[state.caps.denied.render_preview] || "Preview is not available.")}</p>`; return; }
-  if (!freeze()) return;
+  const deny = () => { $("#pro-preview").innerHTML = `<p class="pr-warn" role="alert">${esc(DENIAL_REASONS[state.caps.denied.render_preview] || "Preview is not available.")}</p>`; };
+  if (!allowed("render_preview") && !preservedLocal()) {
+    if (!freeze()) return;
+    if (!savedAuthorized()) { state.revision = null; return deny(); }
+  } else if (!freeze()) return;
   const m = previewModel(state.revision, state.layout, { audience: state.audience, mode: state.mode, currency: state.currency, restricted_fields: state.audience === "recipient" ? ["quantity"] : [] });
   state.model = m;
   if (m.status === "ready" || m.status === "withheld") state.authorized.add(state.revision.digest);

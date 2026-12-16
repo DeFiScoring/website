@@ -18,7 +18,7 @@
 // ----------------------------------------------------------------------------
 
 import { resolveCapabilities, can, DEFAULT_FLAGS, DENIAL_REASONS } from "../../assets/js/pro/capabilities.js";
-import { authorizeBook, transition } from "../lib/pro/books.js";
+import { authorizeBook, transition, activeConsent } from "../lib/pro/books.js";
 import { createIssueJob, publicJob } from "../lib/pro/issuance.js";
 import { retrieve, history } from "../lib/pro/distribution.js";
 
@@ -30,15 +30,36 @@ export function flagsOf(env) {
   catch { return { ...DEFAULT_FLAGS }; }
 }
 
-/** Plan and status straight from the subscription row; a read failure is "unknown", never "free". */
-export async function accountFor(env, user) {
+/**
+ * Plan and status from the subscription row; a read failure is "unknown", never "free".
+ * Same paid-period cutoff as getSubscription() in worker/lib/tiers.js: a past_due
+ * or cancel-at-period-end plan whose current_period_end (epoch ms) has passed is
+ * "expired" (lapsed: new work denied, local reopen/export of authorized work kept).
+ */
+export async function accountFor(env, user, nowMs = Date.now()) {
   try {
-    const row = await env.HEALTH_DB.prepare("SELECT tier, status FROM subscriptions WHERE user_id = ?").bind(user.id).first();
+    const row = await env.HEALTH_DB.prepare("SELECT tier, status, current_period_end, cancel_at_period_end FROM subscriptions WHERE user_id = ?").bind(user.id).first();
     if (!row) return { id: user.id, plan: "free", plan_status: "active" };
+    const ended = row.current_period_end != null && Number(row.current_period_end) < nowMs;
+    if (ended && (row.status === "past_due" || row.cancel_at_period_end)) return { id: user.id, plan: row.tier, plan_status: "expired" };
     return { id: user.id, plan: row.tier, plan_status: row.status };
   } catch {
     return { id: user.id, plan: null, plan_status: null };
   }
+}
+
+/**
+ * Restricted-action grants, from server-side records only; never from the request.
+ *   issuance        env.PRO_ISSUANCE_ACCOUNTS (JSON array of user ids; unset = nobody)
+ *   archive_consent an active `archive` consent receipt (book-scoped or account-wide)
+ * A read failure grants nothing.
+ */
+export async function grantsFor(env, user, book_id = null) {
+  let issuance = false;
+  try { issuance = JSON.parse(env.PRO_ISSUANCE_ACCOUNTS || "[]").includes(user.id); } catch { issuance = false; }
+  let archive_consent = false;
+  try { archive_consent = await activeConsent(env.HEALTH_DB, { user_id: user.id, scope: "archive", book_id }); } catch { archive_consent = false; }
+  return { issuance, archive_consent };
 }
 
 /**
@@ -68,7 +89,8 @@ export async function handleReportsV2(request, env, deps) {
 
   const s = await deps.session(request, env);
   if (s instanceof Response) return s;
-  const account = await accountFor(env, s.user);
+  const account = await accountFor(env, s.user, Date.parse(now));
+  const grants = await grantsFor(env, s.user);
 
   if (request.method === "GET" && parts[0] === "capabilities" && parts.length === 1) {
     const bookId = url.searchParams.get("book");
@@ -80,7 +102,7 @@ export async function handleReportsV2(request, env, deps) {
       if (!a.ok) return json({ error: a.reason === "not_found" ? "not_found" : a.reason }, a.status);
       book = { id: bookId, kind: "client", owner_id: null, purpose: "client_review" };
     }
-    const caps = resolveCapabilities({ account, book, flags, grants: {}, quota: {} });
+    const caps = resolveCapabilities({ account, book, flags, grants: bookId && bookId !== "personal" ? await grantsFor(env, s.user, bookId) : grants, quota: deps.quota || {} });
     return json({ ...caps, messages: Object.fromEntries(Object.entries(caps.denied).map(([k, v]) => [k, DENIAL_REASONS[v]])) });
   }
 
@@ -92,11 +114,15 @@ export async function handleReportsV2(request, env, deps) {
     const rv = await env.HEALTH_DB.prepare("SELECT * FROM pro_reviews WHERE review_id = ? AND book_id = ?").bind(body.review_id, body.book_id).first();
     if (!rv) return json({ error: "not_found" }, 404);
     if (rv.state !== "approved") return json({ error: "approval_required", state: rv.state }, 409);
-    const grants = { issuance: true, archive_consent: !!body.archive };
-    const c = can({ account, flags, grants, quota: deps.quota || {} }, "sign");
-    if (!c.ok) return json({ error: c.reason, message: DENIAL_REASONS[c.reason] }, 403);
+    // Grants come from server-side records; `archive: true` in the body is a request, not consent.
+    const g = await grantsFor(env, s.user, body.book_id);
+    const ctx = { account, flags, grants: g, quota: deps.quota || {} };
+    for (const action of body.archive ? ["sign", "archive"] : ["sign"]) {
+      const c = can(ctx, action);
+      if (!c.ok) return json({ error: c.reason, action, message: DENIAL_REASONS[c.reason] }, 403);
+    }
     const r = await createIssueJob(env.HEALTH_DB, { org_id: s.user.id, idempotency_key: body.idempotency_key, book_id: body.book_id, review_id: body.review_id,
-      revision_digest: rv.revision_digest, formats: body.formats, archive: body.archive, now });
+      revision_digest: rv.revision_digest, formats: body.formats, archive: !!body.archive, now });
     if (!r.ok) return json({ error: r.reason }, r.status);
     if (r.created && deps.queue) await deps.queue.send({ job_id: r.job.id });
     return json(r.job, r.status);

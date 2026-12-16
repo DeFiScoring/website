@@ -75,8 +75,10 @@ export async function createSchedule(db, { schedule_id, book_id, owner_user_id, 
 }
 
 /** One bounded pass over active schedules. */
+const CLAIM_TTL_MS = 10 * 60e3;
+
 export async function tick(db, { now, permitted, createDraft, limit = 50 }) {
-  const out = { created: 0, existing: 0, paused: 0 };
+  const out = { created: 0, existing: 0, paused: 0, failed: 0 };
   const rows = (await db.prepare(`SELECT * FROM pro_schedules WHERE state = 'active' ORDER BY schedule_id LIMIT ?`).bind(limit).all()).results;
   for (const s of rows) {
     const per = periodOf(now, s.cadence, s.tz);
@@ -89,8 +91,24 @@ export async function tick(db, { now, permitted, createDraft, limit = 50 }) {
     }
     const ins = await db.prepare(`INSERT OR IGNORE INTO pro_schedule_periods (schedule_id, schedule_version, book_id, period_key, cutoff, state, created_at) VALUES (?,?,?,?,?, 'draft_created', ?)`)
       .bind(s.schedule_id, s.version, s.book_id, per.key, per.cutoff, now).run();
-    if (ins.meta.changes !== 1) { out.existing++; continue; }
-    const draft_id = await createDraft(s, per);
+    if (ins.meta.changes !== 1) {
+      // A period claimed by a run that died before recording its draft is retried once the claim is stale.
+      const p = await db.prepare(`SELECT state, draft_id, created_at FROM pro_schedule_periods WHERE schedule_id = ? AND schedule_version = ? AND book_id = ? AND period_key = ?`)
+        .bind(s.schedule_id, s.version, s.book_id, per.key).first();
+      const stale = p && p.state === "draft_created" && p.draft_id == null && Date.parse(now) - Date.parse(p.created_at) > CLAIM_TTL_MS;
+      const reclaimed = stale && (await db.prepare(`UPDATE pro_schedule_periods SET created_at = ? WHERE schedule_id = ? AND schedule_version = ? AND book_id = ? AND period_key = ? AND draft_id IS NULL AND created_at = ?`)
+        .bind(now, s.schedule_id, s.version, s.book_id, per.key, p.created_at).run()).meta.changes === 1;
+      if (!reclaimed) { out.existing++; continue; }
+    }
+    let draft_id;
+    try { draft_id = await createDraft(s, per); }
+    catch {
+      // Release the claim so the next tick retries this period; status() reports it as missed meanwhile.
+      await db.prepare(`DELETE FROM pro_schedule_periods WHERE schedule_id = ? AND schedule_version = ? AND book_id = ? AND period_key = ? AND draft_id IS NULL`)
+        .bind(s.schedule_id, s.version, s.book_id, per.key).run();
+      out.failed++;
+      continue;
+    }
     await db.batch([
       db.prepare(`UPDATE pro_schedule_periods SET draft_id = ? WHERE schedule_id = ? AND schedule_version = ? AND book_id = ? AND period_key = ?`).bind(draft_id, s.schedule_id, s.version, s.book_id, per.key),
       db.prepare(`UPDATE pro_schedules SET last_success_cutoff = ?, updated_at = ? WHERE schedule_id = ?`).bind(per.cutoff, now, s.schedule_id),
@@ -123,7 +141,8 @@ export async function status(db, { schedule_id, owner_user_id, now }) {
   if (!s) return null;
   const periods = (await db.prepare(`SELECT period_key, state, cutoff, draft_id FROM pro_schedule_periods WHERE schedule_id = ? ORDER BY period_key`).bind(schedule_id).all()).results;
   const due = periodOf(now, s.cadence, s.tz);
-  const missed = s.state === "active" && !periods.some((p) => p.period_key === due.key) ? [due.key] : [];
+  const done = (p) => p.period_key === due.key && (p.state !== "draft_created" || p.draft_id != null);
+  const missed = s.state === "active" && !periods.some(done) ? [due.key] : [];
   return {
     schedule_id, state: s.state, paused_reason: s.paused_reason, cadence: s.cadence, tz: s.tz, version: s.version,
     last_success_cutoff: s.last_success_cutoff, missed, periods,

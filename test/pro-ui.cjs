@@ -154,6 +154,38 @@ H.requireBuilt("dashboard/reports/index.html");
     await u.ctx.close();
   }
 
+  // --- plan lapses after a preview: the saved, previewed draft still reopens locally (PR #907 review) ---
+  {
+    const { ctx, page, errors } = await open({ width: 1280, height: 900, api: api("pro") });
+    await page.getByRole("button", { name: "Lending stress" }).click();
+    await page.getByRole("button", { name: "Preview report" }).click();
+    await page.waitForSelector("#pr-doc");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await page.getByRole("button", { name: "Blank report" }).click().catch(() => null);
+    await ctx.route("**/api/v2/reports/capabilities", (r) => r.fulfill({ status: 200, contentType: "application/json",
+      body: JSON.stringify(caps.resolveCapabilities({ account: { id: "u1", plan: "pro", plan_status: "expired" } })) }));
+    await page.reload(); await page.waitForSelector("#pro-library h2");
+    await page.locator("[data-open]").first().click();
+    await page.waitForSelector("#pr-doc", { timeout: 5000 }).catch(() => null);
+    ok("lapsed plan: a previewed draft reopens after reload with its preview", (await page.locator("#pr-doc").count()) === 1 && /1\.0625/.test(await frameText(page)));
+    ok("lapsed plan: its local exports stay available", (await page.locator("[data-export=csv]").count()) === 1 && await page.locator("[data-export=csv]").isEnabled());
+    ok("no page errors (lapse reopen)", errors.length === 0, errors);
+    await ctx.close();
+  }
+  {
+    // Control: a draft that was never previewed gets no preview after the plan lapses.
+    const { ctx, page } = await open({ width: 1280, height: 900, api: api("pro") });
+    await page.getByRole("button", { name: "Lending stress" }).click();
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await ctx.route("**/api/v2/reports/capabilities", (r) => r.fulfill({ status: 200, contentType: "application/json",
+      body: JSON.stringify(caps.resolveCapabilities({ account: { id: "u1", plan: "pro", plan_status: "expired" } })) }));
+    await page.reload(); await page.waitForSelector("#pro-library h2");
+    await page.locator("[data-open]").first().click();
+    await page.waitForTimeout(300);
+    ok("lapsed plan: a never-previewed draft is not previewed", (await page.locator("#pr-doc").count()) === 0 && (await page.locator('#pro-preview [role="alert"]').count()) === 1);
+    await ctx.close();
+  }
+
   // --- account change ---
   {
     const { ctx, page } = await open({ width: 1280, height: 900, api: api("pro") });

@@ -79,6 +79,13 @@ Each transition checks the role. Two reviewers racing on one version get one acc
 
 Failures are recorded as recoverable job states: render failure, missing object, checksum mismatch, interrupted signing and unavailable renderer. Retries are bounded at 3 attempts. A withdrawal before finalization releases nothing. The signing key belongs to the issuance service alone. Without it, jobs are `unavailable`.
 
+Grants for the restricted actions come from server-side records only, never from the request body (`grantsFor` in `worker/handlers/reports-v2.js`):
+
+- **Issuance grant:** the account is listed in `env.PRO_ISSUANCE_ACCOUNTS`, a JSON array of user ids. It is unset by default, which means nobody has the grant. Setting it is an owner action.
+- **Archive consent:** an active `archive` receipt in `pro_consent_receipts`, scoped to the book or to the whole account.
+
+`archive: true` in the request asks for the `archive` action as well as `sign`. Both must pass: the grant, the flag and the metered allowance (`issued.reports`, `archive.bytes`). The plan's paid period follows `getSubscription()`: once `current_period_end` has passed, a `past_due` or cancel-at-period-end plan counts as `expired`.
+
 `verifyIssued` returns one of `verified`, `unknown_key`, `bad_signature` or `bytes_mismatch`. It also states the limited attestation: the issuer attests provenance, not correctness.
 
 ## Recurring drafts (#782)

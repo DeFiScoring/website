@@ -15,9 +15,9 @@ zero.
 |---|---|---|
 | `node test/pro-acceptance.mjs` | 100/100 | tasks 1–5, 7, 9, 10 against the fixture |
 | `node test/pro-reports.mjs` | 113/113 | #743, #774–#778 modules |
-| `node test/pro-review.mjs` | 56/56 | #779–#782 Worker modules on the D1 shim |
+| `node test/pro-review.mjs` | 69/69 | #779–#782 Worker modules on the D1 shim, plus the PR review regressions |
 | `node test/pro-product.mjs` | 107/107 | #809–#820 contracts |
-| `node test/pro-ui.cjs` | 30/30 | reports page in Chromium, flag-on and flag-off |
+| `node test/pro-ui.cjs` | 34/34 | reports page in Chromium, flag-on and flag-off, including reopening after a lapse |
 | `PRO_SHELL_SITE=… node test/pro-shell.cjs` | 63/63 | shell, inbox, workspace screens; 320/390/1440 reflow |
 
 ## The bridge from portfolio to report
@@ -122,6 +122,7 @@ These are not done, by design.
 
 - **Turning on `pro_reports` or `pro_shell`** in `_config.yml` is the owner's decision.
 - **Wiring `/api/v2/reports`** waits on S03: the routes go in `worker/index.js` and the pro suites go in `test/run.mjs`. That also needs the proposed `pro_reports` migration applied (`test/fixtures/pro-reports/proposed-pro-reports.sql`) and the migration slot agreed on #200.
+- **Issuance grant list** `PRO_ISSUANCE_ACCOUNTS` (Worker variable): nobody holds the issuance grant until the owner sets it.
 - **Issued-copy signing key and archive bucket:** production secret and R2 binding. The test signer and the in-memory store are fixtures only.
 - **Design frames and #833 evidence** for AC5 and for the screens; upstream design issues #719–#721, #728–#732, #735, #739, #740 and #744 are still open.
 - **Claims register:** main currently fails `claims-lint` on two "probability of default" negations (`dashboard-score.js:297`, `risk-badge.js:39`). Open PR #898 adds the register row. This branch adds no duplicate.

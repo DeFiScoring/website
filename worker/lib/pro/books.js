@@ -92,8 +92,12 @@ export async function openReview(db, { book_id, revision_digest, manifest_digest
 export async function transition(db, { review_id, to, actor, reason = null, expected_version, now }) {
   const rv = await db.prepare(`SELECT * FROM pro_reviews WHERE review_id = ?`).bind(review_id).first();
   if (!rv) return { ok: false, status: 404, reason: "not_found" };
-  const auth = await authorizeBook(db, { user_id: actor, book_id: rv.book_id, action: to === "approved" || to === "rejected" || to === "changes_requested" || (to === "draft" && rv.state === "submitted") ? "review" : to === "submitted" ? "submit" : "withdraw", now });
+  const auth = await authorizeBook(db, { user_id: actor, book_id: rv.book_id, action: "read", now });
   if (!auth.ok) return auth;
+  // A reviewer retracts an approval with the review permission; authors withdraw with theirs.
+  const action = to === "approved" || to === "rejected" || to === "changes_requested" || (to === "draft" && rv.state === "submitted") ? "review"
+    : to === "submitted" ? "submit" : to === "withdrawn" && auth.role === "reviewer" ? "review" : "withdraw";
+  if (!ROLE_ACTIONS[auth.role]?.includes(action)) return { ok: false, status: 403, reason: "role_not_permitted" };
   const key = `${rv.state}>${to}`;
   const roles = TRANSITIONS[key];
   if (!roles) return { ok: false, status: 409, reason: "transition_not_allowed", from: rv.state, to };
