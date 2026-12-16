@@ -1,0 +1,153 @@
+diff --git a/docs/data-contracts/risk-bridge-ledger.md b/docs/data-contracts/risk-bridge-ledger.md
+index 6886411a..4970c45a 100644
+--- a/docs/data-contracts/risk-bridge-ledger.md
++++ b/docs/data-contracts/risk-bridge-ledger.md
+@@ -16,3 +16,7 @@ Module `worker/lib/risk/bridge-ledger.js` (`bridge-ledger/1`); test `test/risk-b
+ - `bankCredit()` is its own observation; a token receipt never implies bank credit.
+ - `competingInstructions()`: proposals sharing a nonce are mutually exclusive. The branch bound is the largest proposal, and every obligation stays `open` until reconciled independently.
+ - Legacy routes: **none supported** (`LEGACY_ROUTES`). Any legacy event is an exception, and a receipt with no send is an `exceptions` entry.
++
++## Residual additions (S15 batch 2, 2026-12-16)
++
++A receipt counts as verified only when origin finality (`origin_finalized: true`), destination delivery (`destination_seen: true`), and a matching recipient and token are all shown. Absent finality gives `origin_not_final`; a receipt with no recipient or token gives `receipt_incomplete`. Either way the claim stays pending and nothing is credited.
+diff --git a/docs/data-contracts/risk-performance-ledger.md b/docs/data-contracts/risk-performance-ledger.md
+index 5a4406a6..972c4b65 100644
+--- a/docs/data-contracts/risk-performance-ledger.md
++++ b/docs/data-contracts/risk-performance-ledger.md
+@@ -16,3 +16,7 @@ Module `worker/lib/risk/performance-ledger.js` (`performance-ledger/1`); test `t
+ ## Residual additions (S15, 2026-12-16)
+ 
+ `flowMatchedBenchmark({ opening, basket, marks, flows_after })` invests the portfolio's external flows in the benchmark basket at the same marks. `comparePerformance(path, bench)` reports excess time-weighted return and excess P&L only when both sides have the same sub-periods and the same flows at the same marks; otherwise it is withheld with `flow_timing_mismatch`. Fixture: 100, +20%, +900, −10% against a basket at 1 → 1.1 → 1 gives the benchmark 10,100/11, time-weighted 0 and P&L −900/11; the excess is 2/25 and −2/11.
++
++## Residual additions (S15 batch 2, 2026-12-16)
++
++In `rollForward`, internal transfers must net to zero within the boundary, otherwise the comparison is blocked with `unmatched_internal_transfer`. Outflow kinds (cost, fee, withdrawal, trading_cost, management_fee) are stated as positive magnitudes. A negative outflow, the signed convention of `returns()`, blocks with `sign_convention` and is never turned into an inflow.
+diff --git a/docs/data-contracts/risk-staking-ledger.md b/docs/data-contracts/risk-staking-ledger.md
+index e300d855..ae55f280 100644
+--- a/docs/data-contracts/risk-staking-ledger.md
++++ b/docs/data-contracts/risk-staking-ledger.md
+@@ -11,3 +11,7 @@ Module `worker/lib/risk/staking-ledger.js` (`staking-ledger/1`); test `test/risk
+ - `exitAlternatives` gives a secondary sale (market discount) and a protocol redemption (time to cash) as mutually exclusive routes. `chooseExit` refuses to take both.
+ - `restakingAllocation` flags allocations to several operators that reuse the same underlying.
+ - `UNSUPPORTED_CASES` is published. No frequency estimate and no live product admission follow from fixtures.
++
++## Residual additions (S15 batch 2, 2026-12-16)
++
++`restakingAllocation` states `economic_exposure` equal to the underlying. The allocated total is slashing exposure, not additional capital.
+diff --git a/docs/data-contracts/risk-synthetic-leverage.md b/docs/data-contracts/risk-synthetic-leverage.md
+index 49149f3b..d4f4da6a 100644
+--- a/docs/data-contracts/risk-synthetic-leverage.md
++++ b/docs/data-contracts/risk-synthetic-leverage.md
+@@ -7,3 +7,7 @@ Module `worker/lib/risk/synthetic-leverage.js` (`synthetic-leverage/1`); test `t
+ - `stressMatched` covers adverse funding on a matched long/short and a custodian release delayed past settlement. It reports unavailable margin and missed settlement, counts the underlying once, and makes no default forecast.
+ - `tracePtLoop` traces PT units, maturity discount and debt. A repeated edge stops recursion with an `unresolved` amount. After expiry the value is at face only with conversion evidence; otherwise it is unresolved.
+ - `ADMISSION_REQUIREMENTS` lists what any later admission needs.
++
++## Residual additions (S15 batch 2, 2026-12-16)
++
++`stressMatched` returns its `assumptions` (quantity, price, funding rate, days, release delay, settlement due day). `custodian` carries `release_delay_days`, `settlement_due_days` and `days_late`, and the result carries the scenario `disclaimer`.
+diff --git a/worker/lib/risk/bridge-ledger.js b/worker/lib/risk/bridge-ledger.js
+index 18ae56bf..ce6de27e 100644
+--- a/worker/lib/risk/bridge-ledger.js
++++ b/worker/lib/risk/bridge-ledger.js
+@@ -26,6 +26,8 @@ export const EVIDENCE = Object.freeze({
+   RECIPIENT_MISMATCH: "recipient_mismatch",
+   WRONG_TOKEN: "wrong_token",
+   SOURCE_REVERTED: "source_reverted",
++  ORIGIN_NOT_FINAL: "origin_not_final",
++  RECEIPT_INCOMPLETE: "receipt_incomplete",
+   UNSUPPORTED_DESTINATION: "unsupported_destination_unverified",
+ });
+ 
+@@ -96,11 +98,15 @@ function classifyReceipt(L, c, e) {
+   const p = L.policy;
+   if (e.source_reverted) return EVIDENCE.SOURCE_REVERTED;
+   if (p.strict && !p.supported_destinations.includes(e.destination_chain ?? L.destination_chain)) return EVIDENCE.UNSUPPORTED_DESTINATION;
+-  if (e.origin_finalized && !e.destination_seen) return EVIDENCE.AWAITING_DESTINATION;
++  // Each criterion must be shown, not merely not contradicted (#765): origin
++  // finality, delivery at the destination, and a receipt naming recipient and token.
++  if (e.origin_finalized !== true) return EVIDENCE.ORIGIN_NOT_FINAL;
++  if (e.destination_seen !== true) return EVIDENCE.AWAITING_DESTINATION;
+   if (e.proof_replaced) return EVIDENCE.PROOF_REPLACED;
+   if (e.proof_at != null && e.boundary_at != null && Date.parse(e.proof_at) === Date.parse(e.boundary_at) && p.strict) return EVIDENCE.PROOF_AT_BOUNDARY;
+   if (e.recipient != null && e.recipient !== c.beneficiary) return EVIDENCE.RECIPIENT_MISMATCH;
+   if (e.token != null && e.token !== L.token) return EVIDENCE.WRONG_TOKEN;
++  if (e.recipient == null || e.token == null) return EVIDENCE.RECEIPT_INCOMPLETE;
+   return EVIDENCE.VERIFIED;
+ }
+ 
+diff --git a/worker/lib/risk/performance-ledger.js b/worker/lib/risk/performance-ledger.js
+index 5bb2068e..e7073829 100644
+--- a/worker/lib/risk/performance-ledger.js
++++ b/worker/lib/risk/performance-ledger.js
+@@ -120,6 +120,8 @@ export function rollForward({ boundary_version, opening, lines, observed_closing
+   if (q(opening).isZero()) blocked.push("zero_starting_capital");
+   let computed = q(opening);
+   const byKind = {};
++  let internal = ZERO;
++  const OUTFLOW = ["cost", "fee", "withdrawal", "trading_cost", "management_fee"];
+   for (const l of lines) {
+     if (l.amount == null) { blocked.push("missing_flow_mark"); continue; }
+     if (l.owner_resolved === false) { blocked.push("unresolved_ownership"); continue; }
+@@ -128,11 +130,18 @@ export function rollForward({ boundary_version, opening, lines, observed_closing
+       if (fx[l.ccy] == null) { blocked.push("missing_fx"); continue; }
+       amt = amt.mul(fx[l.ccy]);
+     }
+-    if (l.kind === "internal_transfer") continue; // matched internal transfers net to zero; costs are their own line
+-    const sign = ["cost", "fee", "withdrawal", "trading_cost", "management_fee"].includes(l.kind) ? -1 : 1;
++    // Internal transfers must net to zero within the boundary; an unmatched leg
++    // blocks the comparison instead of vanishing (#767).
++    if (l.kind === "internal_transfer") { internal = internal.add(amt); continue; }
++    // One sign convention: outflow kinds are stated as positive magnitudes. A
++    // negative outflow (the signed convention of returns()) blocks rather than
++    // being turned into an inflow.
++    if (OUTFLOW.includes(l.kind) && amt.cmp(0) < 0) { blocked.push("sign_convention"); continue; }
++    const sign = OUTFLOW.includes(l.kind) ? -1 : 1;
+     computed = sign > 0 ? computed.add(amt) : computed.sub(amt);
+     byKind[l.kind] = (byKind[l.kind] ?? ZERO).add(amt);
+   }
++  if (!internal.isZero()) blocked.push("unmatched_internal_transfer");
+   const closing = computed;
+   const diff = observed_closing != null ? q(observed_closing).sub(closing) : null;
+   if (diff && !diff.isZero()) blocked.push("closing_mismatch");
+diff --git a/worker/lib/risk/staking-ledger.js b/worker/lib/risk/staking-ledger.js
+index 998aa1ea..8e16ed93 100644
+--- a/worker/lib/risk/staking-ledger.js
++++ b/worker/lib/risk/staking-ledger.js
+@@ -86,7 +86,9 @@ export function chooseExit(alts, routes) {
+ /** Restaking adds operator (service) allocation; consensus penalties stay separate. */
+ export function restakingAllocation({ underlying, operators }) {
+   const total = operators.reduce((a, o) => a.add(o.allocated), q(0));
+-  return { underlying: q(underlying).toString(), allocated: total.toString(), over_allocated: total.cmp(underlying) > 0,
++  // One economic exposure: the underlying, however many operators it is
++  // allocated to; the allocation is slashing exposure, not capital (#769).
++  return { underlying: q(underlying).toString(), economic_exposure: q(underlying).toString(), allocated: total.toString(), over_allocated: total.cmp(underlying) > 0,
+     note: "Allocation to several operators reuses the same underlying; it is not additional capital." };
+ }
+ 
+diff --git a/worker/lib/risk/synthetic-leverage.js b/worker/lib/risk/synthetic-leverage.js
+index 99b2b73c..2a9ed16f 100644
+--- a/worker/lib/risk/synthetic-leverage.js
++++ b/worker/lib/risk/synthetic-leverage.js
+@@ -8,6 +8,7 @@
+ // Contract: docs/data-contracts/risk-synthetic-leverage.md.
+ // ----------------------------------------------------------------------------
+ 
++import { SCENARIO_DISCLAIMER } from "../scenarios.js";
+ import { Q } from "./liquidation-journal.js";
+ 
+ export const SYNTHETIC_LEVERAGE_VERSION = "synthetic-leverage/1";
+@@ -56,8 +57,12 @@ export function stressMatched({ underlying_qty, price, funding_rate_per_day, day
+     gross_exposure: notional.mul(2).toString(), net_directional: "0", underlying_counted_once: notional.toString(),
+     funding_cost: funding.toString(), margin_after_funding: marginAfter.toString(),
+     unavailable_margin: q(margin).sub(marginAfter.max(0)).toString(),
+-    custodian: { claim: q(custodian_claim).toString(), available_by_settlement: custodianAvailable.toString(), missed_settlement: release_delay_days > settlement_due_days },
++    custodian: { claim: q(custodian_claim).toString(), available_by_settlement: custodianAvailable.toString(), missed_settlement: release_delay_days > settlement_due_days,
++      release_delay_days, settlement_due_days, days_late: Math.max(0, release_delay_days - settlement_due_days) },
++    // The settlement assumptions the result depends on travel with it (#771).
++    assumptions: { underlying_qty: String(underlying_qty), price: String(price), funding_rate_per_day: String(funding_rate_per_day), days, release_delay_days, settlement_due_days },
+     default_forecast: null,
++    disclaimer: SCENARIO_DISCLAIMER,
+   };
+ }
+ 

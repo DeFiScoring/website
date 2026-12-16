@@ -229,7 +229,7 @@ A JavaScript `number` (or `bigint`) passed for any money or quantity is a progra
   - `exact`, the unrounded canonical decimal string;
   - `sortKey`, an order-preserving string built from the exact value: a 3-digit integer-part length, the integer digits, then the fraction padded to 96 places.
 
-  Two caps that are equal at 6 places still order deterministically. #165 owns the tie policy.
+  Two caps that are equal at 6 places still order deterministically. #165 owns the tie policy. Ranking compares the published value, not `sortKey` (owner decision, 2026-12-16).
 - Sums (`sumCaps`) add exact values, so they are exact and order-independent. A term that is not `computed` or `observed-zero` makes the whole sum `rejected-input`, so a total never silently drops a member. Mixed measures or currencies give `unit-mismatch`. A term without an `exact` string is `rejected-input` with reason `sum-term-not-exact`, so a published or formatted `value` never feeds back into a total. (Added 2026-12-16.)
 - No floating-point operation touches money or quantity. The test scans the module for `Number(`, `parseFloat`, `parseInt` and `Math.`.
 
@@ -291,7 +291,7 @@ Tombstoned rows are kept in later snapshots and counted with `n_excluded`.
 
 ### Tie policy (version 1.0.0)
 
-- **Comparison.** Caps are compared on the published value, rounded half-even to 6 decimal places.
+- **Comparison.** Caps are compared on the published value, rounded half-even to 6 decimal places. The owner confirmed this precision on 2026-12-16: two caps that differ only below the 6th place are a tie, even though their `exact` values differ. `test/cap-scenarios.mjs` uses the same rule in its reference ranking.
 - **Equal values.** They get distinct ranks: the tiebreak is `subject_id` ascending, in byte order.
 - **Result.** Ranks are dense, unique and form one total order. The order does not depend on member input order.
 
