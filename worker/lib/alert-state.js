@@ -53,13 +53,16 @@ export const GAP_STATUSES = Object.freeze([
   "stale", "unavailable", "insufficient", "unpriced", "demo", "conflicting",
 ]);
 
-export const THRESHOLD_KINDS = Object.freeze(["health_factor", "liquidation_risk", "price"]);
+// `metric` is the generic threshold kind for #227 subject rules (asset,
+// asset watchlist, portfolio): direction and trigger always come from the rule.
+export const THRESHOLD_KINDS = Object.freeze(["health_factor", "liquidation_risk", "price", "metric"]);
 export const DELTA_KINDS = Object.freeze(["score_change"]);
 
 const DEFAULTS = Object.freeze({
   health_factor:    { trigger: 1.5, direction: "below" },
   liquidation_risk: { trigger: 1.1, direction: "below" },
   price:            { trigger: null, direction: "below" },
+  metric:           { trigger: null, direction: null },
   score_change:     { delta: 50, direction: "either" },
 });
 

@@ -1,9 +1,10 @@
-// Golden-fixture review flag for dependency and runtime changes (#84).
-// Standalone; not in test/run.mjs while #200 holds that file's integration.
+// Golden-fixture review flag for dependency and runtime changes (#84), and
+// the integrity flag for packages behind sign-in, signatures and stored
+// hashes (#578). In test/run.mjs; tests.yml also prints the flag for each PR.
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { closure, lockedVersions, runtimeOf, reviewFlags, gitSnapshot, summaryMarkdown, FINANCIAL, FINANCIAL_PLANNED } from "../scripts/financial-deps.mjs";
+import { closure, lockedVersions, runtimeOf, reviewFlags, gitSnapshot, summaryMarkdown, FINANCIAL, FINANCIAL_PLANNED, INTEGRITY } from "../scripts/financial-deps.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -56,6 +57,20 @@ check("an edit to a financial module alone is listed for context, not flagged as
 r = reviewFlags(snap(), snap({ src: files({ "worker/lib/supply-netting.js": `import Big from "big.js";\nimport { q } from "./quantity.js";` }) }));
 check("a planned root landing with a package import → review (package-entered); absent before, so skipped, not an error",
   FINANCIAL_PLANNED.includes("worker/lib/supply-netting.js") && r.review_required && r.flags.some((f) => f.kind === "package-entered" && f.subject === "big.js"), r);
+// Integrity closure (#578): the hash library update of PR #478 (1.8.0 → 2.4.0)
+// returned no flag before INTEGRITY existed.
+const signIn = files({ "worker/lib/auth.js": `import { keccak_256 } from "@noble/hashes/sha3.js";\nimport { secp256k1 } from "@noble/curves/secp256k1";\nimport { x } from "./ids.js";`, "worker/lib/ids.js": `import { sha256 } from "@noble/hashes/sha2.js";\nexport const x = 1;` });
+const P = (h, c = "1.9.7") => ({ wrangler: "4.172.1", esbuild: "0.25.4", "@noble/hashes": h, "@noble/curves": c, "big.js": "6.2.1" });
+r = reviewFlags(snap({ src: signIn, pkgs: P("1.8.0") }), snap({ src: signIn, pkgs: P("2.4.0") }));
+check("integrity: @noble/hashes 1.8.0 → 2.4.0 behind sign-in is flagged (kind integrity), naming both versions",
+  r.review_required && r.flags.some((f) => f.kind === "integrity" && f.subject === "@noble/hashes" && /1\.8\.0 → 2\.4\.0/.test(f.reason)), r.flags);
+r = reviewFlags(snap({ src: signIn, pkgs: P("1.8.0") }), snap({ src: signIn, pkgs: P("1.8.0", "2.4.0") }));
+check("integrity: @noble/curves 1.9.7 → 2.4.0 (PR #480) is flagged", r.flags.some((f) => f.kind === "integrity" && f.subject === "@noble/curves"), r.flags);
+r = reviewFlags(snap({ src: signIn, pkgs: P("1.8.0") }), snap({ src: files({ ...signIn, "worker/lib/stripe.js": `import Big from "big.js";` }), pkgs: P("1.8.0") }));
+check("integrity: a package newly imported by the billing-signature module is flagged", r.flags.some((f) => f.kind === "integrity" && f.subject === "big.js" && /now imported/.test(f.reason)), r.flags);
+r = reviewFlags(snap({ src: signIn, pkgs: P("1.8.0") }), snap({ src: signIn, pkgs: P("1.8.0") }));
+check("integrity: no version change → no flag", !r.review_required, r.flags);
+check("integrity: the summary lists the integrity closure", /Integrity import closure/.test(summaryMarkdown(reviewFlags(snap({ src: signIn, pkgs: P("1.8.0") }), snap({ src: signIn, pkgs: P("2.4.0") })))));
 check("summary: names each flagged subject", /\*\*\.node-version\*\*/.test(summaryMarkdown(reviewFlags(snap(), snap({ node: "24" })))));
 
 // ---- the repository ----
@@ -64,6 +79,10 @@ const real = closure(main.read);
 const onMainRoots = FINANCIAL.filter((f) => !FINANCIAL_PLANNED.includes(f));
 check("repo: every financial root not marked planned exists at HEAD", onMainRoots.every((f) => main.read(f) != null), onMainRoots.filter((f) => main.read(f) == null));
 check("repo: the financial import closure imports no npm package today (so only the runtime can move the math)", real.packages.length === 0, real.packages);
+const realIntegrity = closure(main.read, INTEGRITY);
+check("repo: every integrity root exists at HEAD", INTEGRITY.every((f) => main.read(f) != null), INTEGRITY.filter((f) => main.read(f) == null));
+check("repo: the integrity closure imports @noble/hashes and @noble/curves (so their updates are flagged)",
+  realIntegrity.packages.includes("@noble/hashes") && realIntegrity.packages.includes("@noble/curves"), realIntegrity.packages);
 check("repo: HEAD against itself needs no review", !reviewFlags(main, main).review_required);
 const has = (ref) => { try { execFileSync("git", ["cat-file", "-e", `${ref}^{commit}`], { cwd: root, stdio: "ignore" }); return true; } catch { return false; } };
 if (has("fdea314") && has("fdea314^1")) {

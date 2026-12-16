@@ -8,6 +8,7 @@ import {
   isSanctioned, anySanctioned, refreshSanctionsList, sanctionsStatus,
   SEED_ADDRESSES, KV_KEY, _resetSanctionsCache,
 } from "../worker/lib/sanctions.js";
+import { freshness, DATASETS, FRESHNESS } from "../worker/lib/freshness.js";
 // Offline answers for the /api/wallet-score scan (#199): imported before the
 // worker so every upstream read is a fixture and the suite runs under the
 // enforcing net guard.
@@ -159,8 +160,36 @@ const realFetch = globalThis.fetch;
   st = await sanctionsStatus({ DEFI_CACHE: kvStale, OFAC_LIST_URL: "https://x" });
   check("a feed that stopped refreshing is reported stale", st.stale === true, st);
 
+  // Staleness comes from the #146 registry (sanctions_list), not a local
+  // constant: at the exact boundary the status agrees with freshness().
+  const HOUR_MS = 3600000;
+  const NOW_B = Date.UTC(2026, 0, 10);
+  const statusAt = async (ageMs) => {
+    _resetSanctionsCache();
+    const kv = new KV();
+    await kv.put(KV_KEY, JSON.stringify({ addresses: [OVERLAY_ONE], source: "b", updated_at: NOW_B - ageMs }));
+    return sanctionsStatus({ DEFI_CACHE: kv, OFAC_LIST_URL: "https://x" }, NOW_B);
+  };
+  const boundary = DATASETS.sanctions_list.stale_after_ms;
+  const atB = await statusAt(boundary);
+  const regB = freshness("sanctions_list", NOW_B - boundary, NOW_B);
+  check("at exactly the registry stale boundary, status agrees with freshness()",
+    atB.stale === (regB.freshness !== FRESHNESS.FRESH) && atB.freshness === regB.freshness && atB.stale === true,
+    { atB, regB: regB.freshness });
+  const at47 = await statusAt(47 * HOUR_MS);
+  check("a feed 47 h old is not stale", at47.stale === false && at47.freshness === FRESHNESS.FRESH, at47);
+  const at49 = await statusAt(49 * HOUR_MS);
+  check("a feed 49 h old is stale", at49.stale === true && at49.freshness === FRESHNESS.STALE, at49);
+  _resetSanctionsCache();
+  const kvNoTs = new KV();
+  await kvNoTs.put(KV_KEY, JSON.stringify({ addresses: [OVERLAY_ONE], source: "n" }));
+  const noTs = await sanctionsStatus({ DEFI_CACHE: kvNoTs, OFAC_LIST_URL: "https://x" }, NOW_B);
+  check("a configured feed with no updated_at is stale (unknown age)",
+    noTs.stale === true && noTs.freshness === FRESHNESS.UNKNOWN_AGE, noTs);
+
   _resetSanctionsCache();
   st = await sanctionsStatus({ DEFI_CACHE: new KV() });
+  check("an unconfigured feed is never stale", st.stale === false && st.freshness === null, st);
   check("with no overlay, status says screening is seed-only",
     st.seed_only === true && st.enforcing === true, st);
 
@@ -270,6 +299,18 @@ const realFetch = globalThis.fetch;
     check("active rules with no recent scores warns the rescore cron may be dead",
       h.jobs.active_alert_rules === 1 &&
       h.warnings.some((w) => /rescore/.test(w)), { jobs: h.jobs, warnings: h.warnings });
+    // #146: additive per-dataset freshness block, worst first.
+    const order = [FRESHNESS.INVALID_AGE, FRESHNESS.UNKNOWN_AGE, FRESHNESS.EXPIRED, FRESHNESS.STALE, FRESHNESS.FRESH];
+    const fr = h.freshness;
+    check("health carries a freshness array covering every registry dataset",
+      Array.isArray(fr) && fr.length === Object.keys(DATASETS).length
+      && fr.every((r) => typeof r.dataset === "string" && Object.values(FRESHNESS).includes(r.freshness)), fr);
+    check("...each row carries dataset and freshness, sorted worst first",
+      Array.isArray(fr) && fr.every((r, i) => i === 0 || order.indexOf(fr[i - 1].freshness) <= order.indexOf(r.freshness)), fr);
+    const sRow = Array.isArray(fr) && fr.find((r) => r.dataset === "sanctions_list");
+    check("...and the sanctions row is fed from the feed's updated_at",
+      sRow && sRow.as_of === (h.sanctions.updated_at ? new Date(h.sanctions.updated_at).toISOString() : null)
+      && sRow.freshness === FRESHNESS.FRESH, { sRow, updated_at: h.sanctions.updated_at });
   } else {
     // requireAdmin needs a real session; the handler's judgement is then
     // exercised through its pure helpers rather than the route.

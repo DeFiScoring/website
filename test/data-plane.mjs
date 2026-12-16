@@ -6,7 +6,11 @@
  *   - a component, phase, data class or retention row is missing;
  *   - a confirmed limit cell lacks a value, plan, Cloudflare docs link or
  *     date read;
- *   - the record says "accepted" while any limit cell is unconfirmed.
+ *   - the record says "accepted" while any limit cell is unconfirmed;
+ *   - an M1 component reads "unconfirmed", or reads "available" without
+ *     naming a confirmed limit id of its own component;
+ *   - the cost model's ceiling disagrees with load-prices.json;
+ *   - limits-confirmation stays open while every limit cell is confirmed.
  * While the record is "proposed", unconfirmed limit cells are reported but
  * do not fail.
  */
@@ -67,13 +71,37 @@ check("every binding type listed for any phase belongs to a component",
   PHASES.every((p) => (rec.binding_types_by_phase[p] || []).every((b) => owned.has(b))));
 check("phases only add binding types", PHASES.slice(1).every((p, i) => rec.binding_types_by_phase[PHASES[i]].every((b) => rec.binding_types_by_phase[p].includes(b))));
 
+// --- cron count (#82): the M0 schedule cell names every configured cron ------
+// The record said "Three crons" after #144 added the */30 ingest trigger.
+{
+  const crons = wrangler.triggers?.crons || [];
+  const WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+  const cell = String(rec.components.scheduled_triggers?.by_phase?.M0 || "");
+  const m = cell.match(/^(\w+) crons?\b/i);
+  const stated = m ? (/^\d+$/.test(m[1]) ? Number(m[1]) : WORDS.indexOf(m[1].toLowerCase())) : null;
+  check(`scheduled_triggers M0 states the number of crons in wrangler.jsonc (${crons.length})`, stated === crons.length, { stated: m?.[1], crons });
+  const cadence = { "17 3 * * *": /daily/i, "*/5 * * * *": /5-minute/, "*/15 * * * *": /15-minute/, "*/30 * * * *": /30-minute/ };
+  const unnamed = crons.filter((c) => !(cadence[c] && cadence[c].test(cell)));
+  check("scheduled_triggers M0 names each configured cron's cadence", unnamed.length === 0, unnamed);
+  check("the prose renders the same M0 schedule cell", md.includes(cell));
+}
+
 // --- M1 availability ---------------------------------------------------------
 const m1 = COMPONENTS.filter((c) => rec.components[c].introduced === "M1");
 check("every component introduced in M1 states plan availability and, unless available, an interim path on existing bindings",
   m1.length > 0 && m1.every((c) => {
     const x = rec.components[c];
-    return ["available", "owner action needed", "unconfirmed"].includes(x.m1_availability) && (x.m1_availability === "available" || String(x.m1_interim_path || "").length > 20);
+    return ["available", "owner action needed"].includes(x.m1_availability) && (x.m1_availability === "available" || String(x.m1_interim_path || "").length > 20);
   }), m1.map((c) => [c, rec.components[c].m1_availability]));
+check("no M1 component is left \"unconfirmed\" now that its limits have been read",
+  m1.every((c) => rec.components[c].m1_availability !== "unconfirmed"), m1.map((c) => [c, rec.components[c].m1_availability]));
+const badAvailable = m1.filter((c) => rec.components[c].m1_availability === "available").filter((c) => {
+  const cell = (rec.limits || []).find((l) => l.id === rec.components[c].m1_availability_limit);
+  return !(cell && cell.status === "confirmed" && cell.component === c);
+});
+check("an M1 component marked available cites a confirmed limit id of its own component (m1_availability_limit)",
+  badAvailable.length === 0, badAvailable.map((c) => [c, rec.components[c].m1_availability_limit]));
+check("the prose states each M1 component's availability", m1.every((c) => md.includes(`\`${c}\`: availability on the current plan is **${rec.components[c].m1_availability}**`)));
 
 // --- limits -----------------------------------------------------------------
 const limits = rec.limits || [];
@@ -86,6 +114,9 @@ check("limit status is confirmed, unconfirmed or not applicable", limits.every((
 check("no unconfirmed cell carries a value (nothing from memory or code comments)", limits.every((l) => l.status !== "unconfirmed" || l.value == null));
 const unconfirmed = limits.filter((l) => l.status === "unconfirmed").map((l) => l.id);
 check("an accepted record has no unconfirmed limit cell", rec.status !== "accepted" || unconfirmed.length === 0, unconfirmed);
+check("limits-confirmation is not open once every limit cell is confirmed",
+  unconfirmed.length > 0 || (rec.open_decisions || []).find((o) => o.id === "limits-confirmation")?.status !== "open",
+  (rec.open_decisions || []).find((o) => o.id === "limits-confirmation"));
 if (unconfirmed.length) console.log(`NOTE  ${unconfirmed.length}/${limits.length} limit cells unconfirmed; the record stays "proposed" until each is read from the linked page`);
 
 // --- data classes, retention, cost, nodes -----------------------------------
@@ -96,6 +127,13 @@ check("retention is stated for all seven data classes", RETENTION.every((k) => r
 const cm = rec.cost_model || {};
 check("the cost ceiling is owner-approved, or explicitly to be set after a linked baseline measurement",
   (cm.approved_by && cm.ceiling) || (cm.ceiling === "to be set after baseline measurement" && /^#\d+$/.test(cm.measurement_issue || "")));
+const prices = JSON.parse(read("docs/architecture/load-prices.json"));
+check("the cost model's ceiling equals the owner-approved ceiling in load-prices.json (value, date, approver)",
+  prices.ceiling?.approved_monthly_usd != null && cm.ceiling_monthly_usd === prices.ceiling.approved_monthly_usd
+    && cm.approved_on === prices.ceiling.decided_on && cm.approved_by === prices.ceiling.decided_by,
+  { record: [cm.ceiling_monthly_usd, cm.approved_on, cm.approved_by], prices: prices.ceiling });
+check("the prose states the approved ceiling and its date", md.includes(`$${cm.ceiling_monthly_usd} per month`) && md.includes(cm.approved_on || "no date"));
+check("the ceiling verdict stays not_computed until the #203 live run", cm.verdict === "not_computed");
 check("the cost model names its five inputs and the alarm action reduces crawl frequency before evidence",
   ["assets", "sources", "observations per day", "evidence bytes per observation", "reads per day"].every((i) => cm.inputs?.includes(i)) && /crawl frequency/.test(cm.alarm_action || ""));
 check("M0-M2 depend on no owner-operated node, and the later attachment point is #115",

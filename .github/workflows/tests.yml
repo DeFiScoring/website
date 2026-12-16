@@ -57,6 +57,17 @@ jobs:
           [ -n "$BASE_SHA" ] || { echo "::error title=contract-index::the pull_request event names no base commit"; exit 1; }
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
 
+      # Report only (#84, #578): a locked-version change of a package behind
+      # the financial modules, or behind sign-in, signatures and stored hashes
+      # (kind integrity), or of the runtime, is named in the job summary for
+      # a golden-fixture and known-answer review. npm test (below) runs those
+      # fixtures, api-legacy-shapes and crypto-known-answers, in this job.
+      - name: Dependency review flags (financial and integrity)
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/financial-deps.mjs --base "$BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+
       # The runner's own guarantees: every suite under the enforcing net
       # guard, failed suites named with counts. A separate step for the same
       # reason as the toolchain check below; its SUITES line is requested on #200.
@@ -138,7 +149,7 @@ jobs:
       - name: Browser failure directory
         run: echo "BROWSER_FAILURE_DIR=$RUNNER_TEMP/browser-failures" >> "$GITHUB_ENV"
 
-      - uses: ruby/setup-ruby@v1
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.3.14'   # ubuntu-latest is 26.04, which has no 3.3.5 build
           bundler-cache: true
@@ -243,6 +254,12 @@ jobs:
       - name: Registry record panel on the asset page (browser, read API v1)
         run: node test/registry-record-a11y.cjs
 
+      - name: Shared accessible table (browser, #535)
+        run: node test/data-table-a11y.cjs
+
+      - name: Performance baseline, structure only (browser, #537)
+        run: node test/perf-baseline.cjs
+
       - name: Admin Health tab job queues (browser, #148)
         run: node test/admin-health-ui.mjs
 
@@ -275,3 +292,20 @@ jobs:
           path: ${{ runner.temp }}/browser-failures
           if-no-files-found: ignore
           retention-days: 14
+
+  # The one stable check to require on main (#78): green only when every job
+  # above succeeded. Skipped or cancelled jobs count as failures here.
+  # test/workflow-guards.mjs fails if a job is added above and not listed.
+  required:
+    name: Tests result
+    needs: [worker-tests, jekyll-build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: All jobs succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for r in $RESULTS; do [ "$r" = success ] || { echo "::error::a required job ended $r ($RESULTS)"; exit 1; }; done
+          echo "### Tests: all jobs succeeded" >> "$GITHUB_STEP_SUMMARY"

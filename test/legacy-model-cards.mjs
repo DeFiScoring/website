@@ -38,8 +38,6 @@ const KNOWN_GAPS = {
   "surface:methodology-protocol": "shared methodology.md §3 hunk (#524)",
   "surface:api-protocol": "shared api.md §3A hunk (#524)",
   "surface:api-wallet": "shared api.md §3B hunk (#524)",
-  "surface:dashboard-score": "shared assets/js/dashboard-score.js hunk (#524)",
-  "surface:risk-badge": "shared assets/js/risk-badge.js hunk (#524)",
 };
 function knownGap(id, name, cond, detail) {
   const owner = KNOWN_GAPS[id];

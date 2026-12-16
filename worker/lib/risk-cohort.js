@@ -12,12 +12,20 @@
  *    (published item, input features, version parameters, card reference) and
  *    a recompute that needs only that export, no database.
  *
+ *  - coverageContext: the publication context built from a subject's
+ *    coverage record (#182, risk-features.js subjectCoverage), so the job
+ *    reads coverage instead of a caller-supplied constant.
+ *  - snapshotArchiveDeliveries: the inputs of a published snapshot as #245
+ *    archive deliveries, for the point-in-time archive from the first publication.
+ *
  * Feature keys are the collector outputs named in docs/models/evidence-manifest.json (#182).
  */
 import { evaluateProtocolToken } from './class-protocol-token.js';
 import { decide } from './asset-bands.js';
 import { canonicalJson, paramsHash } from './model-registry.js';
 import { lineageChain } from './lineage.js';
+import { applyOverrides, overrideExportFields } from './overrides.js';
+import { FEATURE_CONTRACTS } from './risk-features.js';
 
 /** Scalar features the protocol-token adapter reads. Absent feature → that input is missing. */
 export const PT_FEATURES = Object.freeze({
@@ -43,6 +51,25 @@ const DAY = 86400000;
 
 /** Evidence time of a stored feature row (DB row, lineage chain or export shape). */
 export const evidenceTime = (r) => r.window_end ?? r.window?.end ?? r.computed_at;
+
+/** Dossier sections each protocol-token factor fills. */
+const FACTOR_SECTIONS = Object.freeze({ supply_unlocks: [], governance_controls: ['controls'], treasury: ['treasury'], exploit_history: ['incidents'], realizable_liquidity: ['liquidity'] });
+
+/**
+ * Factors with a contracted feature row that carries no usable value, unless a
+ * sibling feature makes it not applicable (FEATURE_CONTRACTS required_unless).
+ * Reads only feature_key, value_text and status, which every reconstruction path keeps.
+ */
+export function uncoveredFactors(rows, values = {}) {
+  const out = new Set();
+  for (const r of rows) {
+    const k = FEATURE_CONTRACTS[r.feature_key];
+    if (!k || (r.value_text != null && r.status !== 'unavailable')) continue;
+    const excused = k.required_unless && Object.entries(k.required_unless).every(([key, v]) => values[key] === Number(v));
+    if (!excused) out.add(k.factor);
+  }
+  return [...out].sort();
+}
 
 /** Build the dossier the #188 evaluator reads from stored features. Missing features stay missing. */
 export function dossierFromFeatures(rows, { subject_id, protocol_id, reference_notional }) {
@@ -82,7 +109,14 @@ export function dossierFromFeatures(rows, { subject_id, protocol_id, reference_n
     const step = f['pt.liq_ref_insufficient_depth'] === 1 ? { notional: reference_notional, state: 'insufficient_depth' } : { notional: reference_notional, state: 'assessed', best_cost_bps: f['pt.liq_ref_cost_bps'] };
     d.liquidity = { source: 'feature:pt.liq', as_of: at['pt.liq_venue_coverage'], state: 'assessed', venue_coverage: f['pt.liq_venue_coverage'], protocol_owned_share: f['pt.liq_pol_share'], steps: [step] };
   }
-  return { dossier: d, as_of };
+  // Coverage gate (#182): a contracted feature stored without a value (the coverage
+  // rules did not count its input: missing, unavailable, licence_missing, budget_unset,
+  // stale, read_unpublished) removes its whole factor, so a partly covered factor is
+  // never assessed from the inputs that remain. Absent rows keep the earlier behaviour.
+  const uncovered = uncoveredFactors(rows, f);
+  for (const factor of uncovered) for (const k of FACTOR_SECTIONS[factor] || []) delete d[k];
+  if (uncovered.includes('supply_unlocks')) d.supply = {};
+  return { dossier: d, as_of, uncovered_factors: uncovered };
 }
 
 /**
@@ -131,14 +165,63 @@ export async function evidenceExport(db, snapshot_id, subject_type, subject_id) 
   if (!row) return null;
   const stored = JSON.parse(row.item_json);
   const v = await db.prepare('SELECT family_id, version, class_label, params_json, card_ref FROM model_versions WHERE version_id = ?').bind(row.version_id).first();
-  const chain = row.evaluation_id ? await lineageChain(db, row.evaluation_id) : null;
+  const chain = row.evaluation_id ? await lineageChain(db, row.evaluation_id, { published_only: true }) : null;
+  const overrides = stored.overrides || [];
   return {
     snapshot_id, subject_type, subject_id,
     published: { state: stored.state, reasons: stored.reasons, overall: stored.overall, dimensions: stored.dimensions },
     decision_inputs: stored.decision_inputs,
+    // Overrides in force at publication (#184, #525): the stored markers, which the recompute re-applies,
+    // and the marker, reason code, expiry and condition fields every export row carries.
+    overrides, ...overrideExportFields({ as_of: row.as_of, overrides }),
     model: { family_id: v.family_id, version: v.version, class_label: v.class_label, card_ref: v.card_ref, params: JSON.parse(v.params_json) },
-    features: chain ? chain.features.map((f) => ({ feature_key: f.feature_key, value_text: f.value_text, status: f.status, computed_at: f.computed_at, window_end: f.window.end, subject_id })) : [],
+    features: chain ? chain.features.map((f) => ({ feature_key: f.feature_key, value_text: f.value_text, status: f.status, computed_at: f.computed_at, window_end: f.window.end, subject_id,
+      // Evidence behind each value (#183): which observations, from which source, when, and why an input did not count.
+      feature_id: f.feature_id, unit: f.unit, definition_version: f.definition_version, window_start: f.window.start, missingness: f.missingness,
+      observations: f.observations.map((o) => ({ observation_id: o.observation_id, metric_key: o.metric_key, value_text: o.value_text, status: o.status, source_id: o.source_id,
+        source_class: o.source_class, observed_at: o.observed_at, ingested_at: o.ingested_at, raw_pointer: o.raw_pointer, raw_hash: o.raw_hash })) })) : [],
   };
+}
+
+/**
+ * Publication context from a coverage record (risk-features.js subjectCoverage):
+ * coverage is the share of the class's card factors whose inputs are all
+ * counted; sources is the number of distinct sources counted. `history_days`
+ * is not derived from evidence yet and must be supplied; null never passes the
+ * onboarding threshold. The record travels with the context for the packet.
+ */
+export function coverageContext(record, { class_label, history_days = null }) {
+  const states = Object.values(record?.factors || {});
+  const present = states.filter((x) => x === 'present').length;
+  return { class: class_label, coverage: states.length ? present / states.length : 0, sources: (record?.counted_sources || []).length, history_days,
+    coverage_record: record || null };
+}
+
+/**
+ * #245 deliveries for the inputs of one published snapshot: every observation
+ * behind every evaluated item, with its storage class from the licence class
+ * of its envelope (licenceClassFor(licence_id) → synthetic | … | unknown).
+ * Not-counted observations are delivered too (status and reason kept), so the
+ * archive shows what the run saw. Shape: validation/lib/pit-archive.js admitObservation.
+ */
+export async function snapshotArchiveDeliveries(db, snapshot_id, { storageClassFor }) {
+  const { results } = await db.prepare('SELECT evaluation_id FROM risk_snapshot_items WHERE snapshot_id = ? AND evaluation_id IS NOT NULL ORDER BY subject_type, subject_id').bind(snapshot_id).all();
+  const seen = new Set(), out = [];
+  for (const { evaluation_id } of results) {
+    const chain = await lineageChain(db, evaluation_id);
+    for (const f of chain?.features || []) for (const o of f.observations) {
+      if (seen.has(o.observation_id)) continue;
+      seen.add(o.observation_id);
+      const row = await db.prepare('SELECT subject_id, unit, envelope_json FROM observations WHERE observation_id = ?').bind(o.observation_id).first();
+      const env = JSON.parse(row.envelope_json);
+      const status = o.status === 'stale' ? 'observed' : o.status;
+      out.push({ kind: 'observation', subject_id: row.subject_id.replace(/^[a-z_]+:/, ''), source: o.source_id, dataset: o.metric_key, observed_at: o.observed_at,
+        effective_date: o.observed_at.slice(0, 10), unit: row.unit, value: o.value_text, status,
+        ...(status === 'observed' || status === 'observed_zero' ? {} : { reason: `collector_${status}` }),
+        storage_class: storageClassFor(env.licence_id), ingested_at: o.ingested_at });
+    }
+  }
+  return out.sort((a, b) => (a.subject_id + a.dataset + a.source + a.observed_at + a.ingested_at < b.subject_id + b.dataset + b.source + b.observed_at + b.ingested_at ? -1 : 1));
 }
 
 /** Recompute from the export alone (no database). Returns { equal, recomputed, missing_inputs }. */
@@ -146,7 +229,8 @@ export function recomputeFromExport(exp, evaluator) {
   if (!exp.decision_inputs) {
     return { equal: true, reason: 'withheld_before_evaluation', missing_inputs: [], recomputed: { state: exp.published.state, reasons: exp.published.reasons } };
   }
-  const dims = evaluator(exp.model.params, exp.features);
+  // A cap_dimension override in force at publication is re-applied from its marker, as reconstruct() does.
+  const dims = applyOverrides(evaluator(exp.model.params, exp.features), (exp.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims;
   const inputs = { ...exp.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || exp.decision_inputs.now })) };
   const r = decide(inputs, exp.model.params);
   const rec = { state: r.state, overall: r.overall, dimensions: r.dimensions, reasons: r.reasons };

@@ -58,9 +58,28 @@ for (const c of cases) {
   const labelOk = c.label ? label === c.label : (label || "").toLowerCase().includes(c.label_contains);
   check(`${c.id}: the worker answers HTTP 200 with the fixture's label, cache and status marker`,
     r.res.status === 200 && labelOk && cache === c.cache && marker === c.marker, { status: r.res.status, label, cache, marker });
+  for (const route of [`/card/${ADDR}.svg`, `/share/${ADDR}`]) {
+    const res = await worker.fetch(new Request(BASE + route), env, { waitUntil() {} });
+    const body = await res.text();
+    const unavailable = c.marker === "unavailable";
+    check(`${c.id}: ${route.split('/')[1]} agrees on availability and never caches an invalid/failed read`,
+      res.status === 200 && (unavailable
+        ? res.headers.get("cache-control") === "no-store" && res.headers.get(STATUS_HEADER) === "unavailable" &&
+          !/not scored|has not been scored yet/i.test(body) && !body.includes(`credit score ${c.stored}`)
+        : res.headers.get(STATUS_HEADER) === null && res.headers.get("cache-control").includes("public")), body.slice(0, 200));
+  }
   let verdict;
   try { await badgeCheck.run({ get: fetchBadge, settle: 0, wait: async () => {} }); verdict = "pass"; } catch { verdict = "fail"; }
   check(`${c.id}: the smoke check's verdict is ${c.smoke}`, verdict === c.smoke, verdict);
+  if (c.read !== "ok") {
+    env.HEALTH_DB = db;
+    for (const route of [`/badge/${ADDR}.svg`, `/card/${ADDR}.svg`, `/share/${ADDR}`]) {
+      const res = await worker.fetch(new Request(BASE + route), env, { waitUntil() {} });
+      const body = await res.text();
+      check(`${c.id}: ${route.split('/')[1]} recovers immediately to 712 with normal caching`,
+        res.status === 200 && body.includes("712") && !body.includes("unavailable") && res.headers.get("cache-control").includes("max-age=300"));
+    }
+  }
 }
 check("the fixture covers every #591 table row (no row, 712, 851, 299, 7120, -712, 850.5, 712.9, 0.712, throws, rejects, unbound)",
   ["no_row", "in_scale_712", "above_851", "below_299", "large_7120", "negative_712", "fraction_850_5", "fraction_712_9", "fraction_0_712", "read_throws", "read_rejects", "binding_absent"]

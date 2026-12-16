@@ -68,6 +68,7 @@ async function runScenario(sc, kind) {
   const refs = {};
   const revokedAt = new Map();
   const accepted = [];
+  const outcomes = [];   // every read/deliver result, accepted or refused
   const trace = [];
   let ok = true;
   const fail = (i, step, detail) => { ok = false; check(`[${kind}] ${sc.name} step ${i + 1} (${step.do || Object.keys(step)[0]})`, false, detail); };
@@ -112,6 +113,7 @@ async function runScenario(sc, kind) {
       default: fail(i, step, "unknown verb " + step.do);
     }
     if (r && r.ok && (step.do === "read" || step.do === "deliver")) accepted.push(r);
+    if (step.do === "read" || step.do === "deliver") outcomes.push({ step: i, verb: step.do, r });
     trace.push({ step: i, ok: r ? !!r.ok : null, reason: r && !r.ok ? r.reason : undefined, serving: co.route.serving });
     if (step.expect && !subset(step.expect, r)) fail(i, step, { expect: step.expect, got: r });
     if (step.expect_route && co.route.serving !== step.expect_route.serving) fail(i, step, { expect: step.expect_route, serving: co.route.serving });
@@ -144,6 +146,15 @@ async function runScenario(sc, kind) {
     check(`[live] ${sc.name}: nothing accepted from an instance after its credential was revoked`, late.length === 0, late);
     const fb = co.events.filter((e) => e.type === "failback");
     check(`[live] ${sc.name}: every failback carries same-checkpoint evidence`, fb.every((e) => e.evidence && e.evidence.hash === chain.blockByNumber(e.evidence.checkpoint).hash), fb);
+    // #259 no gap in replay: nothing is lost silently, nothing accepted goes unrecorded,
+    // and a key never moves back to an older checkpoint across failover or failback.
+    const silent = outcomes.filter((o) => !o.r || (!o.r.ok && !(typeof o.r.reason === "string" && o.r.reason)));
+    check(`[live] ${sc.name}: every read and delivery ends accepted or with a typed refusal, never silently`, silent.length === 0, silent);
+    const unrecorded = accepted.filter((a) => { const o = co.observations.get(`${a.key}@${a.checkpoint}`); return !o || o.value !== a.value || o.instance !== a.instance; });
+    check(`[live] ${sc.name}: every accepted result is in the observation record with the same value and instance`, unrecorded.length === 0, unrecorded);
+    const lastCp = new Map(), backwards = [];
+    for (const a of accepted) { if (lastCp.has(a.key) && a.checkpoint < lastCp.get(a.key)) backwards.push(a); lastCp.set(a.key, a.checkpoint); }
+    check(`[live] ${sc.name}: per key, accepted checkpoints never move backwards`, backwards.length === 0, backwards);
     const epochs = co.events.filter((e) => ["promoted", "failback", "no_eligible_instance"].includes(e.type)).map((e) => e.epoch);
     check(`[live] ${sc.name}: each route change raises the fencing epoch`, epochs.every((x, k) => k === 0 || x > epochs[k - 1]), epochs);
   }

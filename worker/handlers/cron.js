@@ -12,6 +12,7 @@
  * catch and log per-rule errors and continue.
  */
 
+import { holdBackCurrentScore, scoreInScale } from "../lib/legacy-row-class.js";
 import {
   evaluateRule, formatAlertHtml, formatAlertText, formatAlertTelegram, formatAlertWebhook,
 } from "../lib/alerts.js";
@@ -568,8 +569,9 @@ async function fetchWalletState(env, wallet, kinds, shared) {
     `SELECT score, source_json FROM health_scores
      WHERE wallet = ? ORDER BY computed_at DESC LIMIT 1`
   ).bind(wallet.toLowerCase()).first();
-  const src = row ? safeJson(row.source_json) || {} : {};
-  if (row) state.score = { value: row.score };
+  const usable = row && !holdBackCurrentScore(row) && scoreInScale(row.score);
+  const src = usable ? safeJson(row.source_json) || {} : {};
+  if (usable) state.score = { value: row.score };
 
   if (kinds.has("health_factor") || kinds.has("liquidation_risk")) {
     const live = await liveLendingHealth(env, wallet, shared.budget);

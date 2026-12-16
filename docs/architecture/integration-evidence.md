@@ -34,3 +34,37 @@ node scripts/integration-evidence.mjs --base 727df06 \
 ```
 
 The branch heads move as PRs are updated. To pin a run, pass commit SHAs instead of branch names.
+
+## Changelog notes (trial, #598)
+
+Every PR that adds a section directly under the title of `CHANGELOG.md` conflicts with every other PR that does the same, so most stacked runs above needed `--union CHANGELOG.md`. #598 trials option A: one note file per PR, assembled in a fixed order and checked. It is a trial. Adopting it, and the open choices listed below, are the designated owner's decision.
+
+**Writing a note.** Add one file, `_changelog/<issue-or-pr-number>-<slug>.md`. The file stem is the note's ID, and there is one note per number. Line 1 is the heading used today, `## Unreleased — <title> (#N)`, where the first reference is the file's number; more references may follow (`(#N, #M)`). Then a blank line and the body. A note has no front matter and no second heading. Do not edit `CHANGELOG.md` for a note. Two PRs that each add their own note merge cleanly. Two PRs that pick the same file name conflict on that file, which is how a duplicate shows up in Git.
+
+**Checking.** `node scripts/changelog.mjs --check --base origin/main` fails (exit 1) on any of these:
+
+| Code | Meaning |
+|---|---|
+| `bad-name` | the file is not `<N>-<slug>.md` |
+| `front-matter`, `no-heading`, `bad-heading` | line 1 is not the `## Unreleased — <title> (#N)` heading |
+| `id-mismatch` | the heading's first `#N` is not the file's number (conflicting key) |
+| `empty-body`, `extra-section` | nothing under the heading, or a second `#`/`##` heading in one note |
+| `duplicate-id`, `duplicate-heading` | two notes for one number, or two notes with one heading |
+| `conflict-marker` | a `<<<<<<<`, `=======`, `>>>>>>>` or `\|\|\|\|\|\|\|` line in a note or in `CHANGELOG.md` |
+| `duplicate-in-changelog`, `conflicts-with-changelog` | `CHANGELOG.md` already has a section with the note's heading, with the same body or a different one |
+| `lost-entry` (with `--base`) | a note at the base is neither a note now nor a heading in `CHANGELOG.md` |
+| `missing-note` (with `--expect N`, opt-in) | no note for #N |
+| `markers`, `no-title` | the two marker comments are malformed, or the file does not start with `# Changelog` |
+| `stale` (with `--require-current`) | the assembled block is not what `--write` produces |
+
+With `--base`, a section added directly to `CHANGELOG.md` is reported as the warning `direct-section`. `--report` prints the same output and always exits 0. `--json` prints the result as JSON. An unreadable `--base` exits 2; it is never treated as a pass.
+
+**Assembling.** `--print` writes the assembled file to stdout, and `--write` writes it to `CHANGELOG.md`. The notes go between two marker comments directly under `# Changelog`, highest number first and then by slug. The output depends only on the set of notes: the suite shuffles the input 200 times and compares bytes. Text outside the markers is never changed. With no notes and no markers, the file is returned unchanged, so this trial does not touch `CHANGELOG.md`. `--release` turns the notes into ordinary sections above the existing ones and deletes the note files. After that, `--base` does not report them as lost, because their headings are now in `CHANGELOG.md`.
+
+**Publication.** The leading `_` keeps `_changelog/` out of both builds: `scripts/build-site.mjs` `ignored()` skips the directory for `dist/`, and Jekyll skips it for `_site/` because it is not a collection. `test/changelog.mjs` asserts this against `_config.yml` and against the publish manifest for both targets. `test/site-build.mjs` lists `_changelog` as never published, and `scripts/verify-pages.mjs` expects the trial note's path to return 404.
+
+**What the suite covers.** `test/changelog.mjs` runs in `npm test`. It covers one fixture per failure under `test/fixtures/changelog/` and the determinism and byte-equality checks. It also uses a temporary Git repository: two branches that each add a note merge cleanly and assemble in order, and a third branch that reuses a file name conflicts on exactly that file. The CLI is exercised end to end. The suite checks the tool and the notes on the checkout. No CI step runs `--check --base` against a pull request's base yet; adding one is an owner decision.
+
+**When `--union CHANGELOG.md` is still needed.** It is still needed when a merged branch adds a section to `CHANGELOG.md` directly. This applies to every branch opened before the trial, including #300, #308, #498, #499 and #500 until they move their sections into notes. It also applies to a release that runs `--write` or `--release` on more than one branch. Branches whose only changelog change is a new note never need it. If a union-resolved `CHANGELOG.md` stays in the result, run `node scripts/changelog.mjs --check` on it afterwards. A union merge can drop the blank line before a heading, interleave sections and keep two accounts of one change, and the check catches conflict markers and contradicting notes but not those side effects.
+
+**Open for the owner (#598):** whether to adopt notes (A), union merging (B) or neither (C). If A: the order rule (number, as here, or merge order), and whether the assembled `CHANGELOG.md` is committed per PR or written at release. Committing it per PR brings the single insertion point back. Also whether a note is required per PR (`--expect`), and whether `--check --base` becomes a CI step that warns or one that blocks. The real trial also needs two PRs opened from the same main, each with one note, merged without updating either for the changelog.

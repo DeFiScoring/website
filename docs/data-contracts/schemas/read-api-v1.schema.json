@@ -104,27 +104,52 @@
         "cap_status": { "type": ["string", "null"], "enum": ["computed", "observed-zero", "rejected-input", "unit-mismatch", "missing-fx", null] }
       }
     },
+    "indicativeValue": {
+      "description": "NFT floor × eligible supply (#172). Not a capitalization. cap_status is present on ranking rows and capitalization detail, and absent on history points.",
+      "type": "object", "required": ["value", "unit", "reason", "measure", "label"], "additionalProperties": false,
+      "properties": {
+        "value": { "type": ["string", "null"], "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$" },
+        "unit": { "type": "string", "enum": ["USD"] },
+        "reason": { "type": ["string", "null"] },
+        "cap_status": { "type": ["string", "null"], "enum": ["computed", "observed-zero", "rejected-input", "unit-mismatch", "missing-fx", null] },
+        "measure": { "type": "string", "enum": ["indicative"] },
+        "label": { "type": "string", "enum": ["Indicative (floor × eligible supply), not market cap"] }
+      }
+    },
+    "capOrIndicative": {
+      "description": "Exactly one measure key (#172): circulating_market_cap, or indicative_value for the nft cohort.",
+      "oneOf": [
+        { "required": ["circulating_market_cap"], "not": { "required": ["indicative_value"] } },
+        { "required": ["indicative_value"], "not": { "required": ["circulating_market_cap"] } }
+      ]
+    },
     "rankStatus": { "type": "string", "enum": ["ranked", "withheld", "excluded", "tombstoned", "pending", "not-catalogued"] },
     "rankingRow": {
-      "description": "One row of GET /api/v1/rankings (#165, #166). A ranked row has an integer rank; any other status has rank null and a reason.",
-      "type": "object", "additionalProperties": false,
-      "required": ["subject", "canonical_path", "rank", "rank_status", "tie", "previous_rank", "reason", "circulating_market_cap", "inputs"],
-      "properties": {
-        "subject": { "$ref": "#/$defs/subject" },
-        "canonical_path": { "type": "string", "pattern": "^/api/v1/(assets|collections)/" },
-        "rank": { "type": ["integer", "null"] },
-        "rank_status": { "$ref": "#/$defs/rankStatus" },
-        "tie": { "type": "boolean" },
-        "previous_rank": { "type": ["integer", "null"] },
-        "reason": { "type": ["string", "null"] },
-        "circulating_market_cap": { "$ref": "#/$defs/capValue" },
-        "inputs": {
+      "description": "One row of GET /api/v1/rankings (#165, #166). A ranked row has an integer rank; any other status has rank null and a reason. The nft cohort carries indicative_value instead of circulating_market_cap (#172).",
+      "allOf": [
+        { "$ref": "#/$defs/capOrIndicative" },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["subject", "canonical_path", "rank", "rank_status", "tie", "previous_rank", "reason", "inputs"],
+          "properties": {
+            "subject": { "$ref": "#/$defs/subject" },
+            "canonical_path": { "type": "string", "pattern": "^/api/v1/(assets|collections)/" },
+            "rank": { "type": ["integer", "null"] },
+            "rank_status": { "$ref": "#/$defs/rankStatus" },
+            "tie": { "type": "boolean" },
+            "previous_rank": { "type": ["integer", "null"] },
+            "reason": { "type": ["string", "null"] },
+            "circulating_market_cap": { "$ref": "#/$defs/capValue" },
+            "indicative_value": { "$ref": "#/$defs/indicativeValue" },
+            "inputs": {
           "type": "object", "additionalProperties": false, "required": ["price_obs_id", "supply_obs_id", "fx_obs_id"],
           "properties": {
-            "price_obs_id": { "type": ["string", "null"] }, "supply_obs_id": { "type": ["string", "null"] }, "fx_obs_id": { "type": ["string", "null"] }
+            "price_obs_id": { "type": ["string", "null"] }, "supply_obs_id": { "type": ["string", "null"] },             "fx_obs_id": { "type": ["string", "null"] }
           }
         }
-      }
+          }
+        }
+      ]
     },
     "observationSummary": {
       "description": "A price, supply or FX observation cited by a capitalization read. A licence-restricted value is null with null_reasons.value = licence.",
@@ -138,9 +163,12 @@
       }
     },
     "capitalizationDetail": {
-      "description": "data of GET /api/v1/assets/{id}/capitalization (#166). FDV and protocol TVL are separate measures, never under circulating_market_cap.",
+      "description": "data of GET /api/v1/assets/{id}/capitalization (#166). FDV and protocol TVL are separate measures, never under circulating_market_cap. The nft cohort carries indicative_value instead of circulating_market_cap (#172).",
+      "allOf": [
+        { "$ref": "#/$defs/capOrIndicative" },
+        {
       "type": "object", "additionalProperties": false,
-      "required": ["subject", "canonical_path", "snapshot_id", "effective_at", "status", "rank", "rank_status", "reason", "circulating_market_cap",
+      "required": ["subject", "canonical_path", "snapshot_id", "effective_at", "status", "rank", "rank_status", "reason",
         "price", "supply", "fx", "staleness", "source_verdict", "source_policy_version", "divergent_definitions", "representations_netted",
         "netting_policy_version", "fully_diluted_valuation", "protocol_tvl", "null_reasons"],
       "properties": {
@@ -153,6 +181,7 @@
         "rank_status": { "$ref": "#/$defs/rankStatus" },
         "reason": { "type": ["string", "null"] },
         "circulating_market_cap": { "$ref": "#/$defs/capValue" },
+        "indicative_value": { "$ref": "#/$defs/indicativeValue" },
         "price": { "$ref": "#/$defs/observationSummary" },
         "supply": { "$ref": "#/$defs/observationSummary" },
         "fx": { "$ref": "#/$defs/observationSummary" },
@@ -172,19 +201,27 @@
         "protocol_tvl": { "type": "null" },
         "null_reasons": { "type": "object", "additionalProperties": { "type": "string" } }
       }
+        }
+      ]
     },
     "historyPoint": {
-      "description": "One point of GET /api/v1/assets/{id}/capitalization/history (#166): the asset in one published snapshot revision.",
-      "type": "object", "additionalProperties": false,
-      "required": ["snapshot_id", "snapshot_at", "revision", "rank", "rank_status", "circulating_market_cap"],
-      "properties": {
-        "snapshot_id": { "type": "string", "pattern": "^rsn:" },
-        "snapshot_at": { "$ref": "#/$defs/iso" },
-        "revision": { "type": "integer" },
-        "rank": { "type": ["integer", "null"] },
-        "rank_status": { "$ref": "#/$defs/rankStatus" },
-        "circulating_market_cap": { "$ref": "#/$defs/capValue" }
-      }
+      "description": "One point of GET /api/v1/assets/{id}/capitalization/history (#166): the asset in one published snapshot revision. The nft cohort carries indicative_value instead of circulating_market_cap (#172).",
+      "allOf": [
+        { "$ref": "#/$defs/capOrIndicative" },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["snapshot_id", "snapshot_at", "revision", "rank", "rank_status"],
+          "properties": {
+            "snapshot_id": { "type": "string", "pattern": "^rsn:" },
+            "snapshot_at": { "$ref": "#/$defs/iso" },
+            "revision": { "type": "integer" },
+            "rank": { "type": ["integer", "null"] },
+            "rank_status": { "$ref": "#/$defs/rankStatus" },
+            "circulating_market_cap": { "$ref": "#/$defs/capValue" },
+            "indicative_value": { "$ref": "#/$defs/indicativeValue" }
+          }
+        }
+      ]
     },
     "correctionEntry": {
       "description": "One decided correction in GET /api/v1/corrections and an asset's corrections (#158). Reporter contact and steward notes are never published.",

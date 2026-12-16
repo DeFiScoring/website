@@ -42,7 +42,7 @@ On the #251 baselines:
 
 The cases live in `validation/fixtures/class-robustness/cases.mjs`. They use their own invented dossiers and fixture-only parameters. They do not reuse the drafts' fixtures, and the draft modules are not changed. `test/validation-class-robustness.mjs` first checks each relation on toy functions: one that must pass and one that must be caught. It then runs the case set for each module it finds, either in `worker/lib/` or in a directory named by `CLASS_ROBUSTNESS_MODULES`. The directory form is for pinned runs against unmerged drafts. Failures listed in `known-findings.json` print as `KNOWN`. Any other failure fails the suite. Once a known finding passes, the suite tells you to remove it from the list.
 
-Pinned run (module blobs from PR heads 59737dd, 526a921 and 30e372b): 28 relations; 19 hold; 9 are known findings (6 substantive, 1 metadata, 1 display, 1 possibly by design). See the findings file for each one. These are harness findings on invented fixtures, not ratings.
+Status on `main` after the #621 repairs: all 28 relations hold against `worker/lib/`. The KNOWN register is empty. The nine former findings are kept in `known-findings.json` under `resolved_regressions`, each with its fix, and run as named regressions. The suite also fails when a KNOWN entry passes but is still listed, so no finding can stay in the register silently. Direct behaviour checks for the same nine are in `test/class-stablecoin.mjs`, `test/class-rwa.mjs` and `test/common-dimensions.mjs`. All results come from invented fixtures, not ratings.
 
 ## Boundaries with other work
 

@@ -1,7 +1,7 @@
 // A validator for the JSON Schema subset docs/data-contracts/schemas/*.json
 // use: type, required, properties, additionalProperties, enum, items,
-// pattern, $defs and $ref (local only). Annotations such as description are
-// ignored. Returns a list of errors; empty means valid.
+// pattern, allOf, oneOf, not, $defs and $ref (local only). Annotations such
+// as description are ignored. Returns a list of errors; empty means valid.
 export function makeValidator(schemaDoc) {
   const defs = schemaDoc.$defs || {};
   function validate(schema, v, at = "$", errs = []) {
@@ -10,6 +10,13 @@ export function makeValidator(schemaDoc) {
       if (!defs[name]) { errs.push(`${at}: unknown $ref ${schema.$ref}`); return errs; }
       return validate(defs[name], v, at, errs);
     }
+    if (schema.allOf) for (const s of schema.allOf) validate(s, v, at, errs);
+    if (schema.oneOf) {
+      const passes = schema.oneOf.map((s) => validate(s, v, at, []));
+      const matched = passes.filter((e) => e.length === 0).length;
+      if (matched !== 1) errs.push(`${at}: ${matched} of ${schema.oneOf.length} oneOf schemas matched`);
+    }
+    if (schema.not && validate(schema.not, v, at, []).length === 0) errs.push(`${at}: matched not`);
     if (schema.type) {
       const types = [].concat(schema.type);
       const t = v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v;

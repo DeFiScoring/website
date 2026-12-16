@@ -346,6 +346,23 @@ for (const [name, p] of Object.entries(A)) {
     ["correctionEntry", KINDS.correctionEntry[0], (y) => { y.state = "approved"; }, "unknown state"],
   ];
   for (const [def, base, f, label] of M) check(`schema (#166): ${def} refuses ${label}`, !!base && v(def, mut(base, f)).length > 0);
+  // #172: the nft cohort uses indicative_value and never circulating_market_cap.
+  const NFT_LABEL = "Indicative (floor × eligible supply), not market cap";
+  const indicativeOf = (cap, { capStatus = true } = {}) => {
+    const y = { value: cap.value, unit: cap.unit, reason: cap.reason, measure: "indicative", label: NFT_LABEL };
+    if (capStatus) y.cap_status = cap.cap_status ?? null;
+    return y;
+  };
+  const nftRow = mut(KINDS.rankingRow[0], (y) => { y.indicative_value = indicativeOf(y.circulating_market_cap); delete y.circulating_market_cap; });
+  check("schema (#172): an nft ranking row validates under indicative_value", v("rankingRow", nftRow).length === 0, v("rankingRow", nftRow));
+  check("schema (#172): a ranking row with both measure keys is refused",
+    v("rankingRow", { ...KINDS.rankingRow[0], indicative_value: indicativeOf(KINDS.rankingRow[0].circulating_market_cap) }).length > 0);
+  check("schema (#172): a ranking row with neither measure key is refused",
+    v("rankingRow", mut(KINDS.rankingRow[0], (y) => { delete y.circulating_market_cap; })).length > 0);
+  const nftPoint = mut(KINDS.historyPoint[0], (y) => { y.indicative_value = indicativeOf(y.circulating_market_cap, { capStatus: false }); delete y.circulating_market_cap; });
+  check("schema (#172): an nft history point validates without cap_status", v("historyPoint", nftPoint).length === 0, v("historyPoint", nftPoint));
+  const nftDetail = mut(KINDS.capitalizationDetail[0], (y) => { y.indicative_value = indicativeOf(y.circulating_market_cap); delete y.circulating_market_cap; });
+  check("schema (#172): an nft capitalization detail validates under indicative_value", v("capitalizationDetail", nftDetail).length === 0, v("capitalizationDetail", nftDetail));
   // Enums agree with the code.
   const en = (def, prop) => (D[def]?.properties?.[prop]?.enum || D[def]?.enum || []).filter((x) => x !== null).slice().sort();
   const same = (a, b) => JSON.stringify(a) === JSON.stringify([...b].sort());
