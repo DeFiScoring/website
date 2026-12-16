@@ -5,10 +5,10 @@
 // releases were verified. Read-only over the Actions API; every function
 // takes its data injected, so test/ci-baseline.mjs runs offline.
 //
-//   node scripts/ci-baseline.mjs --repo o/n [--branch main] [--workflows deploy.yml,tests.yml,pages.yml]
+//   node scripts/ci-baseline.mjs --repo o/n [--branch main] [--event pull_request] [--workflows deploy.yml,tests.yml,pages.yml,security-quality.yml]
 //        [--limit 50] [--logs 20] [--records <dir of release-record.json>] [--out baseline.json]
 //
-// --logs N reads the logs of the last N failed test jobs to count which suite
+// --logs N reads failed-job logs for the newest N failed runs per workflow to count which suite
 // failed (test/run.mjs prints "── <suite>" then PASS/FAIL lines).
 import fs from "node:fs";
 import path from "node:path";
@@ -17,22 +17,93 @@ import { publicationOrder, recordKey } from "./release-record.mjs";
 
 const VERIFIED = new Set(["published-verified", "verify-rerun-passed"]);
 
-const seconds = (a, b) => (a && b ? Math.max(0, (Date.parse(b) - Date.parse(a)) / 1000) : null);
+const seconds = (a, b) => {
+  const n = (Date.parse(b) - Date.parse(a)) / 1000;
+  return a && b && Number.isFinite(n) && n >= 0 ? n : null;
+};
+const duration = (xs) => ({ n: xs.filter(Number.isFinite).length, median: quantile(xs, .5), p90: quantile(xs, .9), max: quantile(xs, 1) });
+
+// Parallel jobs contribute their union, not their sum. Skipped jobs and bad
+// timestamps (including negative durations on reruns) contribute nothing.
+export function jobTiming(jobs, run) {
+  if (!jobs) return { execution_s: null, wait_s: null };
+  const start = Date.parse(run.run_started_at ?? run.created_at), end = Date.parse(run.updated_at);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || run.status !== "completed") return { execution_s: null, wait_s: null };
+  const spans = jobs.filter((j) => j.conclusion !== "skipped")
+    .map((j) => [Date.parse(j.started_at), Date.parse(j.completed_at)])
+    .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b >= a)
+    .map(([a, b]) => [Math.max(start, a), Math.min(end, b)]).filter(([a, b]) => b >= a).sort((a, b) => a[0] - b[0]);
+  let execution = 0, until = start;
+  for (const [a, b] of spans) { execution += Math.max(0, b - Math.max(until, a)); until = Math.max(until, b); }
+  return { execution_s: execution / 1000, wait_s: (end - start - execution) / 1000 };
+}
+
+export function firstAttempt(runs, attemptOneByRun = {}) {
+  const ran = runs.filter((r) => r.status === "completed" && !["skipped", "cancelled"].includes(r.conclusion));
+  let success = 0, unknown = 0;
+  for (const r of ran) {
+    const first = (r.run_attempt ?? 1) > 1 ? attemptOneByRun[r.id] : r;
+    if (!first || first.status !== "completed") unknown++;
+    else if (first.conclusion === "success") success++;
+  }
+  return { runs: ran.length, success, unknown, success_rate: ran.length && !unknown ? Math.round(success / ran.length * 1000) / 1000 : null };
+}
+
+export function runRows(workflow, runs, jobsByRun = {}, attemptOneByRun = {}) {
+  return runs.map((r) => ({ workflow, branch: r.head_branch ?? null, event: r.event ?? null,
+    head_sha: r.head_sha ?? null, run_id: r.id, run_attempt: r.run_attempt ?? 1, conclusion: r.conclusion ?? null,
+    first_attempt_conclusion: (r.run_attempt ?? 1) > 1 ? attemptOneByRun[r.id]?.conclusion ?? null : r.conclusion ?? null,
+    queue_s: seconds(r.created_at, r.run_started_at),
+    elapsed_s: r.status === "completed" ? seconds(r.run_started_at ?? r.created_at, r.updated_at) : null,
+    ...jobTiming(jobsByRun[r.id], r) }));
+}
+
+// Budget is per workflow, newest failed runs first; gaps retain run identities.
+export function sampleFailures(runsBy, n) {
+  const selected = [], not_sampled = [];
+  for (const [workflow, runs] of Object.entries(runsBy)) {
+    const failed = runs.filter((r) => r.conclusion === "failure").sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
+    selected.push(...failed.slice(0, n).map((run) => ({ workflow, run })));
+    not_sampled.push(...failed.slice(n).map((r) => ({ workflow, run_id: r.id })));
+  }
+  return { selected, not_sampled };
+}
+
+export async function failureLogs(runsBy, n, jobsByRun, get) {
+  const { selected, not_sampled } = sampleFailures(runsBy, n);
+  const perRun = [], unreadable = [];
+  let requested = 0, read = 0;
+  for (const { workflow, run } of selected) {
+    const jobs = jobsByRun[run.id];
+    if (!jobs) { unreadable.push({ workflow, run_id: run.id, reason: "jobs unreadable" }); continue; }
+    const failed = jobs.filter((j) => j.conclusion === "failure"), failures = [];
+    if (!failed.length) unreadable.push({ workflow, run_id: run.id, reason: "no failed jobs available" });
+    for (const j of failed) {
+      requested++;
+      try { failures.push(...parseSuiteFailures(await get(`/actions/jobs/${j.id}/logs`, true))); read++; }
+      catch (e) { unreadable.push({ workflow, run_id: run.id, job_id: j.id, reason: e.message }); }
+    }
+    perRun.push({ run_id: run.id, failures });
+  }
+  return { requested, read, logs_read: read, sampled_runs: selected.length, not_sampled, unreadable, frequency: suiteFrequency(perRun) };
+}
 export function quantile(xs, q) {
-  const v = xs.filter((x) => x != null).sort((a, b) => a - b);
+  const v = xs.filter(Number.isFinite).sort((a, b) => a - b);
   if (!v.length) return null;
   const i = (v.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
   return Math.round(v[lo] + (v[hi] - v[lo]) * (i - lo));
 }
 
 // One workflow's runs → counts, rates and elapsed time (run_started_at → updated_at).
-export function summarizeRuns(runs) {
+export function summarizeRuns(runs, attemptOneByRun = {}) {
   const done = runs.filter((r) => r.status === "completed");
   const by = {};
   for (const r of done) by[r.conclusion ?? "none"] = (by[r.conclusion ?? "none"] ?? 0) + 1;
   // A skipped run did no work: it is counted and rated on its own, and kept out
   // of elapsed time and of the failure rate over runs that actually ran.
-  const el = done.filter((r) => r.conclusion !== "skipped").map((r) => seconds(r.run_started_at ?? r.created_at, r.updated_at));
+  const elapsed = Object.fromEntries(["success", "failure", "cancelled"].map((c) => [c,
+    duration(done.filter((r) => r.conclusion === c).map((r) => seconds(r.run_started_at ?? r.created_at, r.updated_at)))]));
+  const cancelledSeconds = done.filter((r) => r.conclusion === "cancelled").map((r) => seconds(r.run_started_at ?? r.created_at, r.updated_at)).filter(Number.isFinite);
   const rate = (n, d = done.length) => (d ? Math.round((n / d) * 1000) / 1000 : null);
   const ran = done.length - (by.skipped ?? 0) - (by.cancelled ?? 0);
   return {
@@ -40,7 +111,9 @@ export function summarizeRuns(runs) {
     failed: by.failure ?? 0, skipped: by.skipped ?? 0, cancelled: by.cancelled ?? 0, ran,
     failure_rate: rate(by.failure ?? 0), cancellation_rate: rate(by.cancelled ?? 0), skip_rate: rate(by.skipped ?? 0),
     failure_rate_of_ran: rate(by.failure ?? 0, ran),
-    elapsed_s: { median: quantile(el, 0.5), p90: quantile(el, 0.9), max: quantile(el, 1) },
+    elapsed_s: elapsed,
+    cancelled_seconds: cancelledSeconds.reduce((a, b) => a + b, 0),
+    first_attempt: firstAttempt(runs, attemptOneByRun),
     first: runs.map((r) => r.created_at).sort()[0] ?? null, last: runs.map((r) => r.created_at).sort().pop() ?? null,
   };
 }
@@ -168,15 +241,28 @@ export function releaseCounts(records) {
            basis: records.length ? "release-record artifacts" : "no release-record artifacts read: verified releases are unknown, not zero" };
 }
 
-export function buildBaseline({ repo, branch, workflows, deploy, pages = null, suites, records, at = new Date().toISOString() }) {
-  return { schema: 1, repo, branch, generated_at: at, workflows, deploy, ...(pages ? { pages } : {}), failing_suites: suites, releases: records };
+export function buildBaseline({ repo, branch, event = null, workflows, groups = null, runs = [], gaps = [], deploy, pages = null, suites, records, at = new Date().toISOString() }) {
+  return { schema: 2, repo, branch, event, generated_at: at, workflows, groups, runs, gaps, deploy, ...(pages ? { pages } : {}), failing_suites: suites, releases: records };
 }
 
 export function summaryMarkdown(b) {
-  const lines = [`## CI baseline (${b.branch}, generated ${b.generated_at})`, "",
-    "| Workflow | Runs | Failure | Cancelled | Skipped | Median s | p90 s |", "|---|---|---|---|---|---|---|"];
-  for (const [name, w] of Object.entries(b.workflows)) {
-    lines.push(`| ${name} | ${w.completed}/${w.runs} | ${w.failure_rate ?? "—"} | ${w.cancellation_rate ?? "—"} | ${w.skip_rate ?? "—"} | ${w.elapsed_s.median ?? "—"} | ${w.elapsed_s.p90 ?? "—"} |`);
+  const lines = [`## CI baseline (branch ${b.branch}, event ${b.event ?? "all"}, workflows ${Object.keys(b.workflows).join(", ")}; generated ${b.generated_at})`, "",
+    "| Workflow | Runs | Failure | Cancelled | Skipped | Success median s | Success p90 s | Cancelled s | First-attempt success |", "|---|---|---|---|---|---|---|---|---|"];
+  const summaries = b.groups ?? b.workflows;
+  for (const [name, w] of Object.entries(summaries)) {
+    lines.push(`| ${name} | ${w.completed}/${w.runs} | ${w.failure_rate ?? "—"} | ${w.cancellation_rate ?? "—"} | ${w.skip_rate ?? "—"} | ${w.elapsed_s.success.median ?? "—"} | ${w.elapsed_s.success.p90 ?? "—"} | ${w.cancelled_seconds} | ${w.first_attempt.success_rate ?? "unknown"} |`);
+  }
+  for (const [name, w] of Object.entries(summaries)) for (const c of ["success", "failure", "cancelled"]) {
+    const d = w.elapsed_s[c];
+    lines.push(`- ${name} ${c}: ${w.conclusions[c] ?? 0} run(s), ${d.n} timed; median ${d.median ?? "unknown"} s, p90 ${d.p90 ?? "unknown"} s, max ${d.max ?? "unknown"} s.`);
+  }
+  if (b.runs.length) lines.push("", "| Workflow | Branch | Event | SHA | Run | Attempt | Conclusion | Queue s | Execution s | Wait s |", "|---|---|---|---|---|---|---|---|---|---|",
+    ...b.runs.map((r) => `| ${r.workflow} | ${r.branch} | ${r.event} | ${r.head_sha} | ${r.run_id} | ${r.run_attempt} | ${r.conclusion} | ${r.queue_s ?? "unknown"} | ${r.execution_s ?? "unknown"} | ${r.wait_s ?? "unknown"} |`));
+  for (const g of b.gaps) lines.push(`- Gap: run ${g.run_id} ${g.kind}: ${g.reason}`);
+  if (b.failing_suites) {
+    lines.push("", `Failure log requests: ${b.failing_suites.requested ?? "unknown"}; read: ${b.failing_suites.read ?? b.failing_suites.logs_read}.`);
+    for (const g of b.failing_suites.not_sampled ?? []) lines.push(`- Not sampled: ${g.workflow} run ${g.run_id}`);
+    for (const g of b.failing_suites.unreadable ?? []) lines.push(`- Unreadable: ${g.workflow} run ${g.run_id}, job ${g.job_id ?? "unknown"}: ${g.reason}`);
   }
   if (b.deploy) lines.push("", `**Deploy:** ${b.deploy.skipped} of ${b.deploy.runs} run(s) skipped publishing, ${b.deploy.ran} ran${b.deploy.no_jobs ? `, ${b.deploy.no_jobs} cancelled before any job` : ""}${b.deploy.unread ? `, ${b.deploy.unread} unread` : ""}.`);
   if (b.pages) lines.push("", `**Pages (push):** ${b.pages.published} published, ${b.pages.superseded} superseded, ${b.pages.not_published} not published, ${b.pages.failed} failed of ${b.pages.runs} run(s)${b.pages.pending ? `, ${b.pages.pending} pending` : ""}${b.pages.unread ? `, ${b.pages.unread} unread` : ""}.`);
@@ -190,49 +276,51 @@ export function summaryMarkdown(b) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const arg = (k, d = null) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : d; };
   const repo = arg("--repo"), branch = arg("--branch", "main"), limit = Number(arg("--limit", "50"));
-  if (!repo) { console.error("usage: ci-baseline.mjs --repo <o/n> [--branch main] [--workflows a.yml,b.yml] [--logs N] [--out f]"); process.exit(2); }
+  const nLogs = Number(arg("--logs", "0"));
+  if (!repo || !Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(nLogs) || nLogs < 0) { console.error("usage: ci-baseline.mjs --repo <o/n> [--branch main] [--event pull_request] [--workflows a.yml,b.yml] [--limit 1..100] [--logs N-per-workflow] [--out f]"); process.exit(2); }
   const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
   const get = async (p, text = false) => {
     const res = await fetch(`https://api.github.com${p}`, { headers: { accept: "application/vnd.github+json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, signal: AbortSignal.timeout(30000) });
     if (!res.ok) throw new Error(`${p}: HTTP ${res.status}`);
     return text ? res.text() : res.json();
   };
-  const names = arg("--workflows", "deploy.yml,tests.yml,pages.yml").split(",").filter(Boolean);
-  const workflows = {}, runsBy = {};
+  const names = arg("--workflows", "deploy.yml,tests.yml,pages.yml,security-quality.yml").split(",").filter(Boolean);
+  const event = arg("--event"), workflows = {}, runsBy = {}, jobsByRun = {}, attemptOneByRun = {}, gaps = [];
+  const repoGet = (p, text = false) => get(`/repos/${repo}${p}`, text);
   for (const w of names) {
-    runsBy[w] = (await get(`/repos/${repo}/actions/workflows/${w}/runs?branch=${branch}&per_page=${limit}`)).workflow_runs;
-    workflows[w] = summarizeRuns(runsBy[w]);
-  }
-  let deploy = null;
-  if (runsBy["deploy.yml"]) {
-    const jobsByRun = {};
-    for (const r of runsBy["deploy.yml"]) { try { jobsByRun[r.id] = (await get(`/repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`)).jobs; } catch { /* unread */ } }
-    deploy = deploySkips(runsBy["deploy.yml"], jobsByRun);
-  }
-  let pages = null;
-  if (runsBy["pages.yml"]) {
-    const push = runsBy["pages.yml"].filter((r) => r.event === "push"), jobsByRun = {};
-    for (const r of push) { try { jobsByRun[r.id] = (await get(`/repos/${repo}/actions/runs/${r.id}/jobs?per_page=100&filter=latest`)).jobs; } catch { /* unread */ } }
-    pages = pagesOutcomes(push, jobsByRun);
-  }
-  let suites = null;
-  const nLogs = Number(arg("--logs", "0"));
-  if (nLogs > 0) {
-    const perRun = [];
-    const failedRuns = Object.values(runsBy).flat().filter((r) => r.conclusion === "failure").slice(0, nLogs);
-    for (const r of failedRuns) {
+    const params = new URLSearchParams({ branch, per_page: String(limit), ...(event ? { event } : {}) });
+    runsBy[w] = (await repoGet(`/actions/workflows/${encodeURIComponent(w)}/runs?${params}`)).workflow_runs;
+    for (const r of runsBy[w]) {
       try {
-        const jobs = (await get(`/repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`)).jobs.filter((j) => j.conclusion === "failure");
-        const failures = [];
-        for (const j of jobs) failures.push(...parseSuiteFailures(await get(`/repos/${repo}/actions/jobs/${j.id}/logs`, true)));
-        perRun.push({ run_id: r.id, failures });
-      } catch { /* log expired or unreadable: not counted */ }
+        const jobs = [];
+        for (let page = 1; ; page++) {
+          const batch = (await repoGet(`/actions/runs/${r.id}/attempts/${r.run_attempt ?? 1}/jobs?per_page=100&page=${page}`)).jobs;
+          jobs.push(...batch); if (batch.length < 100) break;
+        }
+        jobsByRun[r.id] = jobs;
+      } catch (e) { gaps.push({ run_id: r.id, kind: "jobs", reason: e.message }); }
+      if ((r.run_attempt ?? 1) > 1) {
+        try { attemptOneByRun[r.id] = await repoGet(`/actions/runs/${r.id}/attempts/1`); }
+        catch (e) { gaps.push({ run_id: r.id, kind: "first-attempt", reason: e.message }); }
+      }
     }
-    suites = { logs_read: perRun.length, frequency: suiteFrequency(perRun) };
+    workflows[w] = summarizeRuns(runsBy[w], attemptOneByRun);
   }
+  const groups = {};
+  for (const [w, rs] of Object.entries(runsBy)) {
+    const comparable = Map.groupBy(rs, (r) => JSON.stringify([r.head_branch ?? branch, r.event ?? "unknown"]));
+    for (const [key, subset] of comparable) {
+      const [b, e] = JSON.parse(key);
+      groups[`${w} (${b}, ${e})`] = summarizeRuns(subset, attemptOneByRun);
+    }
+  }
+  const runs = Object.entries(runsBy).flatMap(([w, rs]) => runRows(w, rs, jobsByRun, attemptOneByRun));
+  const deploy = runsBy["deploy.yml"] ? deploySkips(runsBy["deploy.yml"], jobsByRun) : null;
+  const pages = runsBy["pages.yml"] ? pagesOutcomes(runsBy["pages.yml"].filter((r) => r.event === "push"), jobsByRun) : null;
+  const suites = await failureLogs(runsBy, nLogs, jobsByRun, repoGet);
   const recDir = arg("--records");
   const recs = recDir && fs.existsSync(recDir) ? fs.readdirSync(recDir).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(recDir, f), "utf8"))) : [];
-  const b = buildBaseline({ repo, branch, workflows, deploy, pages, suites, records: releaseCounts(recs) });
+  const b = buildBaseline({ repo, branch, event, workflows, groups, runs, gaps, deploy, pages, suites, records: releaseCounts(recs) });
   if (arg("--out")) fs.writeFileSync(arg("--out"), JSON.stringify(b, null, 2) + "\n");
   const md = summaryMarkdown(b);
   console.log(md);
