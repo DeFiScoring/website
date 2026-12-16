@@ -97,8 +97,15 @@ check("tests.yml and ci.yml: no job or step is conditioned on the actor, Dependa
   const pages = fs.readFileSync(path.join(root, ".github/workflows/pages.yml"), "utf8");
   const job = (id) => (pages.split(/^jobs:\s*$/m)[1] || "").split(/^  (?=[a-z-]+:\s*$)/m).find((x) => x.startsWith(id + ":")) || "";
   const build = job("build"), parity = job("parity");
-  check("pages.yml: the Pages bundle (dist/_worker.js) build, suites and parity run on every pull_request, forks included, with no secret or environment",
-    /^on:\n  pull_request:/m.test(pages) && build && parity && ![build, parity].some((j) => /secrets\.|^    environment:|^    if:/m.test(code(j))) && /npm run build/.test(build), { build: build.slice(0, 80) });
+  // A closed pull request is withdrawn and builds nothing (#569). That is the
+  // only condition on the secretless build; parity has none. Forks and open
+  // pull requests still build, with no secret and no environment.
+  const closedSkip = /^    if: github\.event\.action != 'closed'\s*$/m;
+  const gated = /secrets\.|^    environment:|^    if:/m;
+  check("pages.yml: the Pages bundle (dist/_worker.js) build, suites and parity run on every open pull_request, forks included, with no secret or environment; a closed PR skips the build",
+    /^on:\n  pull_request:/m.test(pages) && build && parity &&
+    closedSkip.test(code(build)) && !/secrets\.|^    environment:/m.test(code(build)) && !forkOrBot.test(code(build)) &&
+    !gated.test(code(parity)) && !forkOrBot.test(code(parity)) && /npm run build/.test(build), { build: build.slice(0, 120) });
 }
 check("tests.yml: dry-run gate present", /node scripts\/check-dryrun\.mjs --run/.test(tests));
 const iPre = tests.indexOf("scripts/toolchain-check.mjs"), iDry = tests.indexOf("scripts/check-dryrun.mjs --run"), iA11y = tests.indexOf("test/onboarding-a11y.cjs");
