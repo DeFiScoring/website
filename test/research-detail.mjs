@@ -8,6 +8,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { suiteResult } from "./lib/suite-result.mjs";
+import { REASON_CODES } from "../worker/lib/asset-bands.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FIX = path.join(root, "assets/fixtures/research");
@@ -139,6 +140,21 @@ check("bySymbol lists both KEL assets and does not choose", syms.length === 2 &&
 const page = fs.readFileSync(path.join(root, "assets/js/research-asset.js"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 check("research-asset.js reads data only through DefiResearchSource", !/fetch\(/.test(page));
 check("research-asset.js sets the title from the name only", /document\.title = t \+/.test(page) && !/document\.title[^;]*value/.test(page));
+
+// #178: every abstention reason code has a plain-language label on the pages that show a withheld rating.
+for (const f of ["assets/js/research-asset.js", "assets/js/research-compare.js"]) {
+  const src = fs.readFileSync(path.join(root, f), "utf8");
+  const m = /var REASON = \{([\s\S]*?)\n  \};/.exec(src);
+  const keys = m ? [...m[1].matchAll(/^\s+(\w+):/gm)].map((x) => x[1]) : [];
+  const missing = REASON_CODES.filter((c) => !keys.includes(c));
+  check(`${f}: every abstention reason code has a label (no raw code shown)`, m && missing.length === 0, missing);
+}
+{
+  const snap = fs.readFileSync(path.join(root, "docs/models/snapshots.md"), "utf8");
+  const listed = [...snap.matchAll(/^\| `(\w+)` \| /gm)].map((x) => x[1]).filter((c) => REASON_CODES.includes(c) || /^[a-z_]+$/.test(c));
+  check("docs/models/snapshots.md lists exactly the abstention reason codes the v1 item read can return (#178)",
+    REASON_CODES.every((c) => listed.includes(c)) && listed.filter((c) => !REASON_CODES.includes(c)).length === 0, { missing: REASON_CODES.filter((c) => !listed.includes(c)), extra: listed.filter((c) => !REASON_CODES.includes(c)) });
+}
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall research detail checks passed");
 suiteResult(checked - failed, failed);

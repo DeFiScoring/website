@@ -30,6 +30,8 @@
   var STATUS_LABEL = { rated: "Rated", partially_assessed: "Partially assessed", withheld: "Withheld", pending_review: "Pending review" };
   var REASON = {
     subject_tombstoned: "Asset merged, migrated or removed",
+    subject_excluded: "Outside what the class model covers",
+    subject_model_mismatch: "The model does not cover this kind of asset",
     override_withholding: "Withheld by a reviewer while evidence is checked; dimensions are not shown while it is in force",
     class_model_not_ready: "No approved model for this class yet",
     below_onboarding_threshold: "Below the evidence threshold to be rated",
