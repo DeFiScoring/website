@@ -10,6 +10,7 @@ import { handleV1Corrections } from "../worker/handlers/v1/corrections.js";
 import { handleV1Rankings } from "../worker/handlers/v1/rankings.js";
 import { handleV1Coverage } from "../worker/handlers/v1/coverage.js";
 import { handleV1Directory } from "../worker/handlers/v1/assets.js";
+import { handleSnapshots } from "../worker/handlers/snapshots.js";
 import { mintId } from "../worker/lib/ids.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -20,8 +21,12 @@ function check(name, cond, detail) {
 }
 const db = new D1(path.join(root, "migrations"));
 const A = mintId("asset"), E = mintId("entity");
-const fill = (p) => p.replace("{id}", A).replace("{cohort}", "fungible").replace("/entities/" + A, "/entities/" + E);
-const HANDLERS = { handleV1Corrections, handleV1Rankings, handleV1Coverage, handleV1Directory };
+// Snapshot paths (#179) take a 64-hex snapshot id; the rest take registry ids.
+const SNAP_ID = "0".repeat(64);
+const fill = (p) => p.startsWith("/api/v1/snapshots/")
+  ? p.replace("{id}", SNAP_ID).replace("{subject_type}", "asset").replace("{subject_id}", A)
+  : p.replace("{id}", A).replace("{cohort}", "fungible").replace("/entities/" + A, "/entities/" + E);
+const HANDLERS = { handleV1Corrections, handleV1Rankings, handleV1Coverage, handleV1Directory, handleSnapshots };
 const KV = { get: async () => null, put: async () => {} };
 
 // Write guard: a read must not issue any INSERT/UPDATE/DELETE.
@@ -29,7 +34,7 @@ let writes = 0;
 const guarded = { prepare(sql) { if (/^\s*(INSERT|UPDATE|DELETE)/i.test(sql)) writes++; return db.prepare(sql); }, batch: (s) => db.batch(s) };
 
 for (const r of V1_ROUTES) {
-  const url = "https://x.test" + fill(r.path) + (r.path === "/api/v1/coverage" ? "?cohort=fungible" : r.path === "/api/v1/resolve" ? "?ticker=ZZZ" : "");
+  const url = "https://x.test" + fill(r.path) + (r.path === "/api/v1/coverage" || r.path === "/api/v1/snapshots/latest" ? "?cohort=fungible" : r.path === "/api/v1/resolve" ? "?ticker=ZZZ" : "");
   const owners = [];
   for (const [name, h] of Object.entries(HANDLERS)) {
     const res = await h(new Request(url, { method: r.method, body: r.method === "POST" ? "{}" : undefined }), { HEALTH_DB: db, DEFI_CACHE: KV }, { now: () => Date.now(), rateLimit: async () => null });

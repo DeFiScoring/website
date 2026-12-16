@@ -210,8 +210,8 @@ check("after suspension, 100% of the cohort is withheld with class_model_not_rea
 check("…and earlier snapshots are untouched", (await getSnapshot(db, a.snapshot_id)).items.length === 25 &&
   db.db.prepare("SELECT content_hash FROM risk_snapshots WHERE snapshot_id = ?").get(a.snapshot_id).content_hash === hashA);
 
-// ── read handler (not routed yet) ───────────────────────────────────────────
-const env = { DB: db };
+// ── read handler (routed via the v1 dispatcher; called directly here) ──
+const env = { HEALTH_DB: db };
 const get = (p) => handleSnapshots(new Request("https://defiscoring.com" + p), env, { evaluators: EVAL, now: () => T(3, 13) });
 let r = await get(`/api/v1/snapshots/latest?cohort=${COHORT}`);
 let body = await r.json();
@@ -252,7 +252,7 @@ check("handler: the reconstruct body carries item_hash, content_hash, recomputed
   check("handler: a path it does not own is null (dispatcher-ready), a snapshot path is never null",
     (await handleSnapshots(new Request("https://defiscoring.com/api/v1/rankings/fungible"), env, {})) === null &&
     (await handleSnapshots(new Request("https://defiscoring.com/api/v1/snapshotsx"), env, {})) === null && (await get(`/api/v1/snapshots/not-an-id`)) !== null);
-  const anon = await handleSnapshots(new Request("https://defiscoring.com" + p, { headers: {} }), { DB: db }, { evaluators: EVAL, now: () => T(3, 13) });
+  const anon = await handleSnapshots(new Request("https://defiscoring.com" + p, { headers: {} }), { HEALTH_DB: db }, { evaluators: EVAL, now: () => T(3, 13) });
   check("handler: signed-out read (no cookie, no key) succeeds and sets no cookie", anon.status === 200 && !anon.headers.get("set-cookie"));
 }
 // No response carrying an overall rating lacks snapshot id and as-of.

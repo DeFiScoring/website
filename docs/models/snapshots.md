@@ -1,6 +1,6 @@
 # Published risk snapshots and reconstruction
 
-Status: draft (#179). Schema: [`migrations/0021_risk_snapshots.sql`](../../migrations/0021_risk_snapshots.sql) (slot requested on #200). Library: [`worker/lib/snapshot.js`](../../worker/lib/snapshot.js). Read handlers: [`worker/handlers/snapshots.js`](../../worker/handlers/snapshots.js) (not routed yet). Tests: [`test/snapshot.mjs`](../../test/snapshot.mjs) on a synthetic 25-subject cohort.
+Status: draft (#179). Schema: [`migrations/0021_risk_snapshots.sql`](../../migrations/0021_risk_snapshots.sql) (slot requested on #200). Library: [`worker/lib/snapshot.js`](../../worker/lib/snapshot.js). Read handlers: [`worker/handlers/snapshots.js`](../../worker/handlers/snapshots.js), routed through the `/api/v1` dispatcher. Tests: [`test/snapshot.mjs`](../../test/snapshot.mjs) on a synthetic 25-subject cohort.
 
 ## Publication job
 
@@ -26,15 +26,15 @@ A run that fails validation is recorded as `failed`. It is never readable as a s
 
 Snapshots, items and pointer events refuse `UPDATE` and `DELETE`. Readers also check what they read. `currentSnapshot`, `getSnapshot`, `getItem` and `reconstruct` recompute each item hash from its stored item and the content hash from the item hashes in publication order. They also compare the item count with the recorded `coverage.subjects`. On a mismatch they answer `integrity_error` (HTTP 500, `no-store`) and serve no item. This covers rows the 0021 schema still accepts from raw SQL: an item appended to a published snapshot, or a partial snapshot made current. The schema-level fix is proposed in [`test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql`](../../test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql) and is waiting for a migration slot. A correction is a new snapshot with `revision_of` and a `revision_reason`. The original stays readable as published, and readers see `superseded: true` with the revision's id. Ids are content hashes, so rerunning the same inputs yields the same snapshot and adds no rows. A corrected issuer or class mapping is such a revision (`revision_reason: issuer_mapping_corrected`): the revised item carries the corrected class and that class's model, and the original item still reconstructs from its own lineage.
 
-## Readers (planned `/api/v1` routes)
+## Readers (`/api/v1` routes)
 
-`worker/handlers/snapshots.js` implements these and answers `null` for any other path, like the other `/api/v1` handlers. They are **not routed yet**: the `V1_ROUTES` entry, its `docs/contract-index.json` facts, the client route list and the D1 binding the handler reads (`env.DB`, where the other `/api/v1` reads use `HEALTH_DB`) are requested from session 03 on #200. Reads are signed-out: no cookie, session or key is read.
+`worker/handlers/snapshots.js` implements these and answers `null` for any other path, like the other `/api/v1` handlers. They are routed: the four rows are in `V1_ROUTES` and the dispatcher order (`worker/handlers/v1/index.js`) and in the client route list (`assets/js/api-client.js`). The handler reads `env.HEALTH_DB`, like the other `/api/v1` reads (owner decision 2026-12-16 on #179; earlier drafts read `env.DB`). The promotion of their four `docs/contract-index.json` rows (planned → implemented) is handed to session 03 as `docs/handoffs/2026-12-16/S11R-snapshots-contract-index.patch`. The bodies keep this handler's own shape, not the `/api/v1` read envelope; that ruling stays with session 03 ([`read-api-v1.md`](../data-contracts/read-api-v1.md#risk-snapshot-reads-179)). Reads are signed-out: no cookie, session or key is read.
 
 | Route | Returns |
 | :--- | :--- |
 | `GET /api/v1/snapshots/latest?cohort=…` | Current snapshot: `current`, `current_but_aged` or `no_snapshot_yet`, with age |
 | `GET /api/v1/snapshots/{id}` | Snapshot and items as published, plus the superseded marker; `unknown_id` |
-| `GET /api/v1/snapshots/{id}/items/{type}/{subject}` | One item: snapshot id, as-of, published-at, model version, class label, coverage (value, sources, history days; null if withheld before evaluation), dimensions, reasons, evidence links, stable URL; `item_withheld`, `subject_not_in_cohort` |
+| `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}` | One item: snapshot id, as-of, published-at, model version, class label, coverage (value, sources, history days; null if withheld before evaluation), dimensions, reasons, evidence links, stable URL; `item_withheld`, `subject_not_in_cohort` |
 | `GET …/reconstruct` | The observation → feature → evaluation chain, recomputed values, `equal`, the published `item_hash` and `content_hash`, `recomputed_item_hash` and `hash_equal`; `evaluator_unavailable` (503, `no-store`) |
 
 Any of these answers `integrity_error` (500, `no-store`) when the stored snapshot fails the read checks above.

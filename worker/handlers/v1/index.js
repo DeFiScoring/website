@@ -22,6 +22,7 @@ import { handleV1Corrections } from './corrections.js';
 import { handleV1Rankings } from './rankings.js';
 import { handleV1Coverage } from './coverage.js';
 import { handleV1Directory } from './assets.js';
+import { handleSnapshots } from '../snapshots.js';
 import { respond, errorBody, ERROR_CODES } from '../../lib/read-envelope.js';
 
 export const V1_ROUTES = Object.freeze([
@@ -39,6 +40,12 @@ export const V1_ROUTES = Object.freeze([
   { method: 'GET', path: '/api/v1/excluded', handler: 'handleV1Directory' },
   { method: 'GET', path: '/api/v1/entities/{id}', handler: 'handleV1Directory' },
   { method: 'GET', path: '/api/v1/registry/changes', handler: 'handleV1Directory' },
+  // Snapshot reads (#179, owner decision 2026-12-16). They keep the
+  // handler's own body shape, not the read envelope; that ruling is S03's.
+  { method: 'GET', path: '/api/v1/snapshots/latest', handler: 'handleSnapshots' },
+  { method: 'GET', path: '/api/v1/snapshots/{id}', handler: 'handleSnapshots' },
+  { method: 'GET', path: '/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}', handler: 'handleSnapshots' },
+  { method: 'GET', path: '/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct', handler: 'handleSnapshots' },
 ]);
 
 const ORDER = [
@@ -46,6 +53,7 @@ const ORDER = [
   ['handleV1Rankings', handleV1Rankings],
   ['handleV1Coverage', handleV1Coverage],
   ['handleV1Directory', handleV1Directory],
+  ['handleSnapshots', handleSnapshots],
 ];
 
 export async function handleV1(request, env, opts = {}) {

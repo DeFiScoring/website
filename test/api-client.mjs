@@ -42,8 +42,20 @@ const dir = path.join(root, "test/fixtures/v1-payloads");
 const pinned = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => ({ f, ...JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) }));
 check("pinned payloads present", pinned.length >= 20, pinned.length);
 const hdrs = (h) => ({ get: (n) => (h || {})[n.toLowerCase()] ?? null });
+// Snapshot reads (#179) are routed but keep their own body shape until S03
+// rules on the envelope: the client must not read them as envelope payloads.
+// Their errors are plain HTTP errors (no typed code), and a 2xx snapshot body
+// is a schema error, never silently accepted.
+const ownShape = pinned.filter((p) => p.handler === "handleSnapshots");
+check(`snapshot payloads (${ownShape.length}) fail closed in the client: HTTP error, no typed code`,
+  ownShape.length === 5 && ownShape.every((p) => { const a = Api.interpret(p.status, p.body, hdrs(p.headers)); return !a.ok && a.error.kind === "http" && a.error.code === null && a.error.httpStatus === p.status; }),
+  ownShape.map((p) => [p.f, Api.interpret(p.status, p.body, hdrs(p.headers)).error]));
+{
+  const a = Api.interpret(200, { snapshot: { snapshot_id: "0".repeat(64), as_of: "2026-12-01T00:00:00Z" }, items: [] }, hdrs({}));
+  check("a 2xx snapshot body (own shape) is a schema error in the client, not accepted", !a.ok && a.error.kind === "schema", a);
+}
 for (const p of pinned) {
-  if (p.request.method !== "GET") continue;
+  if (p.request.method !== "GET" || p.handler === "handleSnapshots") continue;
   const a = Api.interpret(p.status, p.body, hdrs(p.headers));
   if (p.status >= 200 && p.status < 300) {
     check(`${p.f}: 2xx envelope accepted`, a.ok && a.status === p.body.status && a.etag === (p.headers.etag ?? null), a.error || a);

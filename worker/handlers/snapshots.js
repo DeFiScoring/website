@@ -1,9 +1,9 @@
-/* /api/v1 snapshot read handlers (#179). NOT ROUTED YET: the V1_ROUTES entry
- * (worker/handlers/v1/index.js), its contract-index facts and the D1 binding
- * this handler reads (`env.DB`, where the other /api/v1 reads use HEALTH_DB)
- * are requested from session 03 on #200. test/snapshot.mjs calls the handler
- * directly. Like the other /api/v1 handlers it answers null for a path it does
- * not own, so the dispatcher can list it once routed.
+/* /api/v1 snapshot read handlers (#179). Routed through the /api/v1
+ * dispatcher (worker/handlers/v1/index.js, V1_ROUTES) and, like the other
+ * /api/v1 reads, they read the HEALTH_DB binding (owner decision 2026-12-16
+ * on #179; earlier drafts read `env.DB`). Like the other /api/v1 handlers it
+ * answers null for a path it does not own. The body keeps this handler's own
+ * shape, not the read envelope: the envelope ruling stays with session 03.
  *
  *   GET /api/v1/snapshots/latest?cohort=<id>
  *   GET /api/v1/snapshots/<snapshot_id>
@@ -50,7 +50,7 @@ export async function handleSnapshots(request, env, { evaluators = SNAPSHOT_EVAL
   if (url.pathname !== '/api/v1/snapshots' && !url.pathname.startsWith('/api/v1/snapshots/')) return null;
   if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405, NO_STORE);
   const parts = url.pathname.replace(/^\/api\/v1\/snapshots\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
-  const db = env.DB;
+  const db = env.HEALTH_DB;
 
   if (parts[0] === 'latest' && parts.length === 1) {
     const cohort = url.searchParams.get('cohort');
