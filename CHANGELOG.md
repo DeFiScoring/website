@@ -1,5 +1,144 @@
 # Changelog
 
+<!-- changelog-notes:start (assembled by scripts/changelog.mjs from _changelog/; edit the note files, not this block) -->
+
+## Unreleased — Recovery classes, offline restore rehearsal and data-plane test gaps (#531, #144, #146, #196, #199)
+
+- #531: `docs/architecture/recovery.md` lists ten data classes. For each it gives:
+  - the system of record;
+  - what is immutable and how it is restored;
+  - what a code rollback leaves unchanged;
+  - an objective that is still to be set after a baseline measurement.
+
+  The platform features it relies on are cited with links and read dates.
+- #531: `node scripts/restore-rehearsal.mjs` restores a synthetic dump into an in-memory database and re-applies the corrective ledger.
+  - It checks immutable-table hashes, append-only triggers, snapshot evidence, audit continuity, re-revocation, re-deletion and billing that is not re-applied.
+  - Production targets are refused. Isolated targets are refused until the register approves them.
+  - The test is `test/restore-rehearsal.mjs`. A dated record is in `docs/rehearsals/`.
+- #144: a wallet scan writes to none of the observation tables.
+- #196: preflight refuses an isolated environment that reuses the production R2 bucket.
+- #199: the replay Queue shim drives `applyBatch` through retry and dead-letter.
+- #146: every dataset passed to the freshness registry must have a row.
+
+## Unreleased — Heartbeat secret in the dated prerequisites inventory (#126)
+
+- `docs/release-evidence-record-2026-12-14.md` §3.1 lists `ATTEST_HEARTBEAT_URL`
+  (repository secret, owner-provisioned, not yet set), the external completion
+  heartbeat for the scheduled attestation that #681 added to `attest.yml`.
+  `test/publishers.mjs` is back to 108/108.
+- The Ruby row now records that `.ruby-version` (3.3.5) and the CI
+  workflows (`ruby-version: '3.3.14'`) disagree, and that CI builds on 3.3.14.
+
+## Unreleased — Smoke streak in the evidence report; no stale automation claims (#84)
+
+- `scripts/release-evidence.mjs` `report`: `smoke.consecutive_unverified`
+  (from `consecutiveUnverified()`, which nothing called before), a "Smoke
+  streak" summary row, and `smoke-unverified-repeated` (`attention`) at two
+  in a row. Kept apart from the attestation streak and from score freshness.
+- `scripts/refresh_scores.py`: the docstring no longer says the content
+  "stays fresh"; `test/toolchain.mjs` refuses that claim.
+- Docs that said `test/publishers.mjs`, `test/workflow-guards.mjs` or
+  `test/access-refusals-worker.mjs` "fails when …" now say that no runner
+  line or workflow runs them yet (#200).
+
+## Unreleased — Score parity across surfaces; entitlement edges (#83)
+
+- `test/score.mjs`: one stored wallet score (partial coverage 0.65) reads the
+  same score, band, model and coverage through `GET /api/wallet-score`,
+  `/api/health-score/:addr/history`, `/badge/:addr.svg`, `/card/:addr.svg`
+  and `/share/:addr`. A newer row from another model shows under its own
+  model id with its band derived from its score, never today's model or a
+  stale stored band. `/history` exposes score and model only; its band is
+  derived from the score, and it carries no coverage field.
+- `test/billing-webhook.mjs`: entitlement edges through real webhook
+  deliveries and `worker/lib/tiers.js`: `cancel_at_period_end` keeps Pro until
+  Stripe's deleted event; `past_due` keeps Pro inside the paid period and is
+  free after it; checkout to Pro, an upgrade to Plus and a downgrade back each
+  take effect on the next request.
+- `worker/lib/tiers.js` (owner decision 2026-12-15): an `active` subscription
+  with `cancel_at_period_end` reads as free once `current_period_end` has
+  passed, even if Stripe's `customer.subscription.deleted` never arrives. A
+  missed webhook can no longer keep a paid tier past the paid period.
+
+## Unreleased — No automation writes remote D1; later tables seeded; four crons (#82)
+
+- `test/toolchain.mjs`: no workflow step, no package script other than the
+  owner-run `migrate:remote`, and no script under `scripts/`, `test/` or
+  `tools/` writes remote D1 (`d1 migrations apply`/`d1 execute` without
+  `--local`, D1 `--remote`, running `migrate:remote`, D1 HTTP write
+  endpoints); `deploy.yml` contains no migration command; no `pre`/`post`
+  lifecycle hook. Negative fixtures name the refused step.
+- `test/migrations-order.mjs`: a migration that alters, drops, guards
+  (trigger, unique index) or rewrites an existing table with no seeded rows
+  now fails, named. New seeds: model registry rows in `populated-0021.sql`
+  (before 0025's trigger changes) and a `populated-0027.sql` stage with
+  observation and cap/fdv rows (before 0042's derived-row guards). 55 tables
+  no later migration touches are still listed as not compared.
+- `docs/architecture/data-plane.{json,md}`: "Three crons" now reads four
+  (`17 3`, `*/5`, `*/15`, `*/30`); `test/data-plane.mjs` pins the count and
+  cadences against `wrangler.jsonc`.
+
+## Unreleased — The wallet breakdown and protocol badge state the validation status (#524)
+
+- Wherever the wallet score breakdown or a protocol score badge shows a
+  number, it now says: "Not yet validated against outcomes. It does not
+  state a probability of default, loss or exploit." This is the sentence
+  each legacy model card states. On the badge it is in the tooltip and in
+  the accessible name, after the score.
+
+## Unreleased — One shared RWA grade and tier table; no typed wallet or protocol cut-offs (#523)
+
+- `assets/js/rwa-grade-bands.js` is the one 300–850 grade and tier table
+  (`rwa-asset-heuristic@browser-2026`). The ten RWA modules that kept a
+  private copy now call it. No displayed grade, tier or colour changes for
+  any score.
+- The dashboard headline reads the Excellent floor from the shared wallet
+  band table. Onboarding no longer says "ahead of most wallets we score",
+  a claim with no measured basis.
+- The wallet scanner takes each exposure's band and high-risk flag from
+  `/api/exposure`.
+- `test/browser-scorers.mjs` also fails on an unlisted band table.
+
+## Unreleased — Alert digests: bounded size, cross-runtime limit checks, subject-rule library (#228, #227)
+
+- Quiet-period digests are split at `digest_max_items` (default 50, provisional),
+  oldest first. Each part is its own message and claim, and every event keeps its
+  original time.
+- `test/alert-store-d1-limits.mjs` checks the D1 alert store under D1's
+  100-parameter limit on the node shim and, with `--workerd`, on local workerd D1:
+  claims of 48 and 150 ids, 101-item reads and inserts, and a 120-event digest
+  through the pipeline. Both runtimes must give identical results.
+- The D1 alert store suite now checks that a send with an unknown outcome is never
+  resent across restarts, and that a durable retry is sent once.
+- `worker/lib/alert-rules-v1.js` (#227) adds a library, with no route yet, for
+  rules on assets, watchlists and portfolios. It offers only metrics whose data
+  source can produce events, and refuses the rest with a reason. It validates
+  rules, labels dry runs as replays of past data, and provides a CRUD service with
+  quota and version checks. Legacy wallet rules are unchanged.
+
+## Unreleased — Changelog notes trial: one file per PR, assembled and checked (#598)
+
+Option A of #598. Owner decision (2026-12-16): adopt it, list notes in merge order, keep the assembled `CHANGELOG.md` committed. A PR adds its note file only; the committed region is refreshed on `main` with `node scripts/changelog.mjs --write` (full history needed), so PRs never touch it and cannot conflict there.
+
+- A PR adds its release note as `_changelog/<issue-or-pr-number>-<slug>.md`
+  instead of a section under the title of `CHANGELOG.md`, so two PRs no
+  longer conflict there.
+- `scripts/changelog.mjs` checks the notes (duplicate number or heading, bad
+  name, heading or front matter, empty body, conflict markers, a note that
+  repeats or contradicts a `CHANGELOG.md` section, a lost entry against
+  `--base`) and assembles them between two marker comments in merge order:
+  most recently landed on the first-parent history first, notes not yet
+  landed above them (`--order number` keeps the old rule). A shallow clone
+  cannot see landing order and is refused for `--write` and
+  `--require-current`. Text outside the markers is never changed.
+- `test/changelog.mjs`: fixture cases for each failure, shuffled-input
+  determinism, byte equality outside the markers, a two-branch Git merge,
+  merge order on a temporary repository, the shallow-clone refusal, and
+  publication guards for `dist/` and `_site/`.
+- Existing `CHANGELOG.md` sections are unchanged.
+
+<!-- changelog-notes:end -->
+
 ## Unreleased — S07 registry acceptance gaps (#159, #153, #149)
 
 Library and test changes only; no migration, `test/run.mjs`, `worker/index.js`
