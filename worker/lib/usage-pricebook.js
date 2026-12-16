@@ -15,6 +15,7 @@ export const NANO_PER_USD = 1_000_000_000n;
 
 export const PRICE_BOOK = Object.freeze({
   revision: 'synthetic-2026-12-15',
+  effective_from: '2026-12-15T00:00:00Z',
   note: 'Synthetic list rates for arithmetic tests only (#857). Not a published price.',
   models: Object.freeze({
     '@cf/openai/gpt-oss-20b': Object.freeze({ input_usd_per_m: '0.20', output_usd_per_m: '0.30', qualified: false }),
@@ -85,4 +86,35 @@ export function usd(nano) {
   const neg = nano < 0n; const a = neg ? -nano : nano;
   const s = (a / NANO_PER_USD).toString() + '.' + (a % NANO_PER_USD).toString().padStart(9, '0');
   return (neg ? '-' : '') + s.replace(/0+$/, '').replace(/\.$/, '.0');
+}
+
+/**
+ * Effective-dated price books (#857). Each book names `effective_from`; the
+ * book in force at an instant is the one with the latest effective_from at or
+ * before it. A revision published for a later date applies to nothing before
+ * that date, and a new revision never reprices work requested earlier.
+ * Two books with the same effective_from, or a book without one, are refused.
+ */
+export function bookAt(books, at) {
+  const ts = books.map((b) => Date.parse(b.effective_from));
+  if (ts.some((t) => !Number.isFinite(t))) throw new Error('price book without a valid effective_from');
+  if (new Set(ts).size !== ts.length) throw new Error('two price books share an effective_from');
+  let best = null, bestT = -Infinity;
+  books.forEach((b, i) => { if (ts[i] <= at && ts[i] > bestT) { best = b; bestT = ts[i]; } });
+  return best;
+}
+
+/**
+ * Classify a receipt against the book in force when its request started
+ * (`requested_at`, ISO). A receipt quoting any other revision, earlier or
+ * later, is nonbillable; it is never silently repriced.
+ */
+export function classifyReceiptAt(r, books, opts) {
+  const no = (reason) => ({ billable: false, nano: 0n, reason, vendor_cost_record: vendorRecord(r) });
+  const at = Date.parse(r.requested_at);
+  if (!Number.isFinite(at)) return no('request time missing');
+  const book = bookAt(books, at);
+  if (!book) return no('no price book in force at request time');
+  if (r.rate_revision !== book.revision) return no('rate revision not in force at request time');
+  return { ...classifyReceipt(r, book, opts), revision: book.revision };
 }

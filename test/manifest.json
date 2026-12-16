@@ -210,6 +210,7 @@
   {"id":"portfolio-rwa-exposure","file":"test/portfolio-rwa-exposure.mjs","lane":"runner","prerequisites":[],"owner":"#265","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"portfolio-sources","file":"test/portfolio-sources.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#229","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"portfolio-store-d1","file":"test/portfolio-store-d1.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#624","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"portfolio-usage-residual","file":"test/portfolio-usage-residual.mjs","lane":"deferred","prerequisites":[],"owner":"#200","exit":{"code":0,"total":"count"},"budget_s":60,"deferred":{"reason":"residual verification of #844-#866 on fixture accounts (80 checks on main; 133 with PU_S15_ROOT and PU_LEDGER_ROOT); no runner request on #200 yet, so it is not in npm test","issue":"#200"}},
   {"id":"prerequisites","file":"test/prerequisites.mjs","lane":"runner","prerequisites":[],"owner":"#353","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"preview-consent","file":"test/preview-consent.mjs","lane":"runner","prerequisites":[],"owner":"#569","exit":{"code":0,"total":"count"},"budget_s":30},
   {"id":"price-identity","file":"test/price-identity.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#260","exit":{"code":0,"total":"count"},"budget_s":60},

@@ -64,6 +64,10 @@ export function reconcile({ members, movements, branch }) {
       hops: legs.length, pool_leg_inputs_total: str(poolInputs, 2), note: 'pool-leg totals are venue activity, not member volume',
     });
   }
+  // Canonical order (#852): the manifest, and every chart point built from
+  // it, must not depend on the order the movements arrived in.
+  const byRef = (a, b) => (String(a.ref ?? a.route_id ?? a) < String(b.ref ?? b.route_id ?? b) ? -1 : String(a.ref ?? a.route_id ?? a) > String(b.ref ?? b.route_id ?? b) ? 1 : 0);
+  for (const k of Object.keys(out)) out[k].sort(byRef);
   const body = { schema: 'flow-reconcile/1', branch: branch ?? null, ...out };
   return { ...body, manifest_hash: hashOf(body) };
 }
