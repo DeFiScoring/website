@@ -24,11 +24,28 @@ export const METERED_UNITS = Object.freeze([
   "batch_compute_s", "logs_events", "analytics_events", "bandwidth_gb", "ai_neurons", "browser_seconds", "rpc_calls",
 ]);
 
-/** Price of one unit per million (or per unit for storage), or null when undated or missing. */
+/**
+ * Meters billed per whole unit (GB-month of storage, GB of transfer) rather
+ * than per million operations. Their price is `usd_per_unit`; a
+ * `usd_per_million` on one of them is ambiguous and leaves the meter unpriced.
+ */
+export const PER_UNIT_METERS = Object.freeze(["d1_storage_gb", "r2_storage_gb", "bandwidth_gb"]);
+
+/**
+ * Dated price of a meter, or null when undated or missing. `per` is the
+ * divisor that turns usage × price into USD: "1000000" for operation meters
+ * priced per million, "1" for per-unit meters.
+ */
 export function priceOf(prices, unit) {
   const p = prices.units?.[unit];
-  if (!p || p.usd_per_million == null || !p.read_on || !p.source_url) return null;
-  return { per_million: String(p.usd_per_million), included: String(p.included_per_month ?? 0) };
+  if (!p || !p.read_on || !p.source_url) return null;
+  const included = String(p.included_per_month ?? 0);
+  if (PER_UNIT_METERS.includes(unit)) {
+    if (p.usd_per_unit == null) return null;
+    return { price: String(p.usd_per_unit), per: "1", included };
+  }
+  if (p.usd_per_million == null) return null;
+  return { price: String(p.usd_per_million), per: "1000000", included };
 }
 
 /** Usage for one profile and month (1-based): base × (1 + growth)^(month − start), zero before the ramp starts. */
@@ -53,7 +70,7 @@ export function monthCost({ prices, profile, month }) {
     const p = priceOf(prices, unit);
     if (!p) { unknown.push(unit); lines[unit] = { usage, cost: null }; continue; }
     const billable = cmp(usage, p.included) > 0 ? sub(usage, p.included) : "0";
-    const cost = div(mul(billable, p.per_million), "1000000", 6);
+    const cost = div(mul(billable, p.price), p.per, 6);
     lines[unit] = { usage, cost };
     gross = add(gross, cost);
   }
@@ -107,7 +124,7 @@ export function unitCost(prices, vector) {
   for (const [unit, qty] of Object.entries(vector)) {
     const p = priceOf(prices, unit);
     if (!p) { unknown.push(unit); continue; }
-    cost = add(cost, div(mul(String(qty), p.per_million), "1000000", 9));
+    cost = add(cost, div(mul(String(qty), p.price), p.per, 9));
   }
   return unknown.length ? { status: "unknown", known_part: cost, unknown_units: unknown.sort() } : { status: "priced", usd: cost };
 }

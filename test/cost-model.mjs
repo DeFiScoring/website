@@ -54,6 +54,19 @@ check("the profile file holds synthetic usage only (no amount, account or bill f
   check("no float creeps in: every amount is a decimal string", g.months.every((m) => typeof m.gross === "string" && typeof m.net === "string"));
 }
 
+// ---- per-unit meters (storage GB-month, transfer GB) ----
+{
+  const sheet = { units: { r2_storage_gb: { usd_per_unit: "0.015", included_per_month: 10, source_url: "synthetic", read_on: "2026-12-16" } } };
+  const store = { id: "initial", monthly_growth: "0", usage: { r2_storage_gb: "110" } };
+  const m = monthCost({ prices: sheet, profile: store, month: 1 });
+  check("storage is priced per GB-month: (110 − 10 included) × $0.015 = 1.5 (not divided by a million)", m.lines.r2_storage_gb.cost === "1.5" && m.gross === "1.5", m.lines.r2_storage_gb);
+  check("a per-unit meter's unit cost is per unit: 100 GB × $0.015 = 1.5", unitCost(sheet, { r2_storage_gb: 100 }).usd === "1.5", unitCost(sheet, { r2_storage_gb: 100 }));
+  const ambiguous = { units: { r2_storage_gb: { usd_per_million: "0.015", source_url: "synthetic", read_on: "2026-12-16" } } };
+  const a = monthCost({ prices: ambiguous, profile: store, month: 1 });
+  check("a storage meter given only usd_per_million is unpriced (lower bound), never silently ÷1e6", a.lines.r2_storage_gb.cost === null && a.unknown.includes("r2_storage_gb") && a.gross_is_lower_bound, a);
+  check("operation meters still price per million", monthCost({ prices: synthetic, profile: simple, month: 1 }).lines.worker_requests.cost === "2");
+}
+
 // ---- currency ----
 {
   const p = projection({ prices: synthetic, profile: simple, fx: { usd_chf: "0.9", read_on: "2026-12-16", source: "synthetic" } });
