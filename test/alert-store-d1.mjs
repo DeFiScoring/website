@@ -185,6 +185,55 @@ async function scenario(store) {
   check("delivery ids are the contract's dlv_ ids", /^dlv_[0-9a-f]{32}$/.test(id));
 }
 
+/* ---------- durable outcomes across a restart (#228) ---------- */
+// A fresh D1AlertStore on the same database stands for a new Worker
+// invocation: no cache, only what D1 holds. The fake sender counts sends.
+{
+  const db = await freshDb();
+  let tok = 0;
+  const open = (hooks) => new D1AlertStore(db, { clock: () => T0, token: () => "dur" + (++tok), hooks });
+  const rule = RULE("rul_test_unk");
+  const sender = new FakeSender();
+  const t = (store, i, v) => runTick(store, { rule, observation: { at: T0 + i * 5 * MIN, status: "observed", value: v }, now: T0 + i * 5 * MIN, channels: MAIL, sender });
+  const a = open({ failFinish: () => true });
+  await t(a, 0, 2);
+  const b = await t(a, 1, 1);
+  check("durable: send ok + failed bookkeeping is reported sent_unrecorded", b.dispatch?.[0]?.outcome === "sent_unrecorded", b.dispatch);
+  const id = deliveryId(b.events[0], "chn_mail");
+  const raw = () => db.db.prepare("SELECT status, reason FROM alert_deliveries WHERE id = ?").get(id);
+  check("durable: the row stays sending in D1 (not queued, so not claimable again)", raw().status === "sending", raw());
+  // Restart before the lease: a sweep must neither resend nor fail it yet.
+  const s1 = await sweep(open(), { user_id: "usr_test_1", channels: MAIL, now: T0 + 5 * MIN + 2 * MIN, sender });
+  check("durable: inside the lease a restarted sweep leaves it sending and sends nothing", raw().status === "sending" && sender.sent.length === 1, { s1, row: raw() });
+  // Restart after the lease: recorded as failed outcome_unknown, never resent.
+  const s2 = await sweep(open(), { user_id: "usr_test_1", channels: MAIL, now: T0 + 5 * MIN + 11 * MIN, sender });
+  check("durable: after the lease it becomes failed: outcome_unknown", raw().status === STATUS.FAILED && raw().reason === REASON.OUTCOME_UNKNOWN, { s2, row: raw() });
+  for (let k = 1; k <= 3; k++) await sweep(open(), { user_id: "usr_test_1", channels: MAIL, now: T0 + k * DAY, sender });
+  check("durable: later sweeps on fresh instances never resend it", sender.sent.length === 1, sender.sent);
+  // The same transition replayed by an overlapping worker maps to the same row.
+  const again = await runTick(open(), { rule, observation: { at: T0 + 5 * MIN, status: "observed", value: 1 }, now: T0 + 6 * MIN, channels: MAIL, sender });
+  check("durable: a replayed tick of the same observation sends nothing", sender.sent.length === 1 &&
+    db.db.prepare("SELECT COUNT(*) n FROM alert_deliveries WHERE rule_id = 'rul_test_unk'").get().n === 1, again);
+}
+{
+  // A failed send schedules a retry that survives a restart and is sent once.
+  const db = await freshDb();
+  let tok = 0;
+  const open = () => new D1AlertStore(db, { clock: () => T0, token: () => "rty" + (++tok) });
+  const rule = RULE("rul_test_fail");
+  const sender = new FakeSender();
+  await runTick(open(), { rule, observation: { at: T0, status: "observed", value: 2 }, now: T0, channels: MAIL, sender });
+  sender.failNext = 1;
+  const b = await runTick(open(), { rule, observation: { at: T0 + 5 * MIN, status: "observed", value: 1 }, now: T0 + 5 * MIN, channels: MAIL, sender });
+  const id = deliveryId(b.events[0], "chn_mail");
+  const row = () => db.db.prepare("SELECT status, attempt, next_at FROM alert_deliveries WHERE id = ?").get(id);
+  check("durable retry: a failed send is retry_scheduled with attempt 1 and a due time", row().status === STATUS.RETRY_SCHEDULED && row().attempt === 1 && row().next_at > T0 + 5 * MIN, row());
+  await sweep(open(), { user_id: "usr_test_1", channels: MAIL, now: T0 + 5 * MIN + 1000, sender });
+  check("durable retry: not retried before it is due", sender.sent.length === 0, row());
+  await sweep(open(), { user_id: "usr_test_1", channels: MAIL, now: T0 + 2 * 3600_000, sender });
+  await sweep(open(), { user_id: "usr_test_1", channels: MAIL, now: T0 + 3 * 3600_000, sender });
+  check("durable retry: sent exactly once after restarts", sender.sent.length === 1 && row().status === STATUS.SENT, { sent: sender.sent, row: row() });
+}
 /* ---------- large batches stay under D1's 100-bound-parameter limit (#228) ---------- */
 {
   // A digest over a long quiet window claims every deferred row for a channel at once. With

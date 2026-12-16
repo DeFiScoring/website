@@ -27,7 +27,8 @@ export const MAPPINGS = Object.freeze({
  *   budgets { stale_after_s }: the freshness budget is an argument, pending baseline measurement.
  * data_state:
  *   failed   non-2xx, success: false, or an unparseable body
- *   partial  2xx, but some catalog items carry no upstream data (defillama null)
+ *   partial  2xx, but some catalog items carry no upstream data (defillama null),
+ *            or an upstream answer lacks a required input (defillama.missing non-empty, #580)
  *   stale    complete, but served_at − observed_at > stale_after_s
  *   fresh    complete, and within the budget
  *   null     2xx with no stated observation time (a measurement gap, never fresh)
@@ -41,7 +42,7 @@ export function toRequestRecord(sample, { stale_after_s }) {
   const ok2xx = sample.http_status >= 200 && sample.http_status < 300;
   let data_state;
   if (!ok2xx || !b || b.success !== true) data_state = "failed";
-  else if (Array.isArray(b.protocols) && b.enriched !== false && b.protocols.some((p) => p.defillama == null)) data_state = "partial";
+  else if (Array.isArray(b.protocols) && b.enriched !== false && b.protocols.some((p) => p.defillama == null || (Array.isArray(p.defillama.missing) && p.defillama.missing.length > 0))) data_state = "partial";
   else if (!observed_at) data_state = null;
   else data_state = (Date.parse(served_at) - Date.parse(observed_at)) / 1000 > stale_after_s ? "stale" : "fresh";
   const record = {

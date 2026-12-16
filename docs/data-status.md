@@ -69,30 +69,21 @@ and carry no `status`. An upstream that cannot be read answers 502 with
 | wallet score `scored: false`, `reason: "no_onchain_history"` | `insufficient` |
 | wallet score `coverage < 1` | `partial` |
 | protocol score `score: null` | `insufficient` (thin evidence) or `unavailable` (upstream unreadable) |
-| research export `rating.status` `rated` (with a score) | `observed` |
-| research export `rating.status` `partially_assessed` with a score | `partial`, coverage from `rating.coverage` |
-| research export `rating.status` `partially_assessed` without a score | `insufficient`, reason the rating's withheld reason |
-| research export `rating.status` `withheld` or any other word | `unavailable`, reason the rating's withheld reason (else the word itself) |
 
 The wallet score keeps its existing `scored` / `reason` fields;
 `fromWalletReason()` maps them.
 
-The research export (#222, `assets/js/research-export.js`) keeps the rating
-lifecycle word in `rating.status` and puts the v1 word beside it in
-`rating.data_status`, with `rating.data_status_reason` (`null` when
-`observed`). This follows the 10 December 2026 ruling on #119 (rule 3: the
-lifecycle word stays its own field; the vocabulary stays at v1) and the owner's
-15 December 2026 decision on #222 to carry both words. In the CSV the
-`rating/overall/status` row keeps the lifecycle word as its value and the v1
-word in its `status` column, and a `rating/overall/data_status` row carries the
-v1 word, so both formats hold both words. A `partially_assessed` rating with no
-score is `insufficient`, not `partial`: rule 3 maps it to `partial`, but a
-`partial` value needs a number and coverage (rule 1), and an unscored rating has
-neither. The withheld reason exported is the rating's own (for example
-`override_withholding`, `below_onboarding_threshold`), not a licence reason,
-because these ratings are not withheld for licence. `test/release-candidates.mjs`
-judges the withheld contract on `rating.data_status`; the five dated exceptions
-it held for this (expiring 12 January 2027) are removed.
+**Research rating lifecycle in the export (#119 ruling of 2026-12-10, rule 3; #554).**
+`assets/js/research-export.js` writes `rating.status` as a v1 word and keeps the lifecycle word in its own field, `rating.lifecycle`. The CSV has a `rating/overall/lifecycle` row.
+
+| lifecycle | status | notes |
+|---|---|---|
+| `rated` | `observed` | |
+| `partially_assessed` | `partial` | `rating.coverage` in [0, 1), and no overall number |
+| `withheld` | `unavailable` | the snapshot's own reason code is kept |
+| `pending_review` | `unavailable` | reason code `pending_review` |
+
+**For review.** The ruling's example for `withheld` is a licence reason. None of the fixture ratings is withheld for licence: MIN's reason is `below_onboarding_threshold` and FLX's is `override_withholding`. The export keeps those reasons and does not relabel them, so a reviewer should confirm the mapping on #222. The release gate's `withheld` contract accepts `partial` only together with a coverage figure in [0, 1).
 
 ## Consumers (to adopt this in their own issues)
 

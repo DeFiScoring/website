@@ -84,7 +84,7 @@ for (const f of files) {
       if (!x.dimensions.every((d) => Math.abs(Number(d.weight.value) * Number(d.severity.value) - Number(d.contribution.value)) < 0.05))
         check(`${tag}: contribution = weight × severity`, false);
     } else {
-      if (!(x.rating.reason_codes.length || x.rating.status === "partially_assessed") || !x.rating.missing_inputs.length || "value" in x.rating)
+      if (!(x.rating.reason_codes.length || x.rating.lifecycle === "partially_assessed") || !x.rating.missing_inputs.length || "value" in x.rating)
         check(`${tag}: no rating exports reasons and missing inputs, no value field`, false, x.rating);
     }
     if (x.snapshot.snapshot_id !== ans.snapshot.snapshot_id) check(`${tag}: the export is of the requested snapshot`, false);
@@ -102,41 +102,21 @@ check("FLX withheld: reason code override_withholding, every input listed missin
   x.dimensions.every((d) => d.severity.value === null && d.contribution.value === null));
 check("FLX withheld: no severity number anywhere in the CSV", !X.rows(x).some((r) => /severity|contribution|value/.test(r.field) && r.section !== "capitalization" && isNum(r.value)));
 
-// #119 rule 3 / #222 owner decision (2026-12-15): rating.status keeps the
-// lifecycle word; rating.data_status carries the v1 word beside it, in both formats.
-const V1 = ["observed", "observed_zero", "stale", "partial", "unavailable", "insufficient", "unpriced", "demo", "conflicting"];
-const ratingRows = (x) => X.rows(x).filter((r) => r.section === "rating" && r.item === "overall");
-const bothWords = (x, life, word, reason) => {
-  const rs = ratingRows(x), st = rs.find((r) => r.field === "status"), ds = rs.find((r) => r.field === "data_status");
-  return x.rating.status === life && x.rating.data_status === word && x.rating.data_status_reason === reason &&
-    st && st.value === life && st.status === word && st.reason === (reason || "") &&
-    ds && ds.value === word && ds.status === word && ds.reason === (reason || "");
-};
-check("FLX withheld: rating.status stays 'withheld', data_status 'unavailable' with its reason, in JSON and CSV",
-  bothWords(x, "withheld", "unavailable", "override_withholding"));
-check("MIN withheld: data_status 'unavailable', reason below_onboarding_threshold",
-  bothWords(await ex(symId("MIN")), "withheld", "unavailable", "below_onboarding_threshold"));
-check("TBL26 partially assessed with no score: data_status 'insufficient', never partial without a value",
-  bothWords(await ex(symId("TBL26")), "partially_assessed", "insufficient", "required_dimension_insufficient"));
-check("a rated asset: lifecycle 'rated', data_status 'observed', no reason", bothWords(await ex(symId("AUR")), "rated", "observed", null));
-{
-  const g0 = { snapshot: { snapshot_id: "s", as_of: "2026-12-01T00:00:00Z", model_version: "m", rating: {} }, asset: { asset_id: "a", symbol: "A" } };
-  const mk = (rating) => X.build({ ...g0, snapshot: { ...g0.snapshot, rating } }, register).rating;
-  const pa = mk({ status: "partially_assessed", value: 40, coverage: 0.6 });
-  const pr = mk({ status: "pending_review" });
-  check("synthetic: partially assessed with a score is 'partial' and its coverage is in [0, 1); an unknown lifecycle word is 'unavailable' naming it",
-    pa.data_status === "partial" && Number(pa.coverage.value) >= 0 && Number(pa.coverage.value) < 1 &&
-    pr.status === "pending_review" && pr.data_status === "unavailable" && pr.data_status_reason === "pending_review");
-}
-let everyV1 = true;
-for (const f of fs.readdirSync(path.join(FIX, "assets")).filter((n) => n.endsWith(".json"))) {
-  const fx = JSON.parse(fs.readFileSync(path.join(FIX, "assets", f), "utf8"));
-  for (const d of Object.keys(fx.snapshots || {})) {
-    const r = X.build({ ok: true, asset: fx.asset, snapshot: fx.snapshots[d] }, register).rating;
-    if (!V1.includes(r.data_status) || (r.data_status !== "observed" && !r.data_status_reason)) everyV1 = false;
-  }
-}
-check("every fixture rating carries a v1 data_status, with a reason whenever it is not observed", everyV1);
+// #119 rule 3 (#554): the rating status is a v1 word; the lifecycle word is its own field.
+const { STATUSES } = await import("../worker/lib/data-status.js");
+check("rating status map: every lifecycle word maps onto a v1 status",
+  Object.entries(X.RATING_STATUS).every(([, v]) => STATUSES.includes(v)) && JSON.stringify(X.RATING_STATUS) === '{"rated":"observed","partially_assessed":"partial","withheld":"unavailable","pending_review":"unavailable"}', X.RATING_STATUS);
+check("FLX withheld: status unavailable, lifecycle withheld, its own reason kept (not relabelled as a licence reason)",
+  x.rating.status === "unavailable" && x.rating.lifecycle === "withheld" && x.rating.reason_codes[0] === "override_withholding" && !x.rating.band &&
+  X.rows(x).some((r) => r.section === "rating" && r.field === "status" && r.value === "unavailable") && X.rows(x).some((r) => r.section === "rating" && r.field === "lifecycle" && r.value === "withheld"));
+x = await ex(symId("MIN"));
+check("MIN withheld: status unavailable with reason below_onboarding_threshold, no band, no value",
+  x.rating.status === "unavailable" && x.rating.lifecycle === "withheld" && x.rating.reason_codes[0] === "below_onboarding_threshold" && !x.rating.band && !("value" in x.rating));
+x = await ex(symId("TBL26"));
+check("TBL26 partially assessed: status partial with coverage in [0, 1)",
+  x.rating.status === "partial" && x.rating.lifecycle === "partially_assessed" && Number(x.rating.coverage.value) >= 0 && Number(x.rating.coverage.value) < 1, x.rating.coverage);
+x = await ex(symId("AUR"));
+check("a rated asset exports status observed and lifecycle rated", x.rating.status === "observed" && x.rating.lifecycle === "rated");
 
 // Licence-restricted source: values absent, marker present, decided by the register.
 x = await ex(symId("CVO"));

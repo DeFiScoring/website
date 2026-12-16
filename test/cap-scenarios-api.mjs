@@ -263,10 +263,25 @@ console.log("\n── 4-stale-floor and 5-spam-collection");
   check("integrated", "API (5): the spam collection is excluded with its reason and absent from ranked rows", sp && sp.rank_status === "excluded" && sp.reason === "excluded-spam");
   await publish(db, "nft", T2, [fresh], { maxAge: 3 * DAY });
   const r2 = await api(db, "/api/v1/rankings/nft");
-  gap("#172: NFT indicative value is never published under a capitalization key",
-    !(r2.text.includes(MEASURE_KEY) || r2.text.includes("circulating_market_cap")),
-    "worker/lib/rank-snapshot.js measure is fixed to circulating_market_cap (#165); worker/handlers/v1/rankings.js serves every cohort under MEASURE_KEY (#166)", rowOf(r2.body, col));
-  gap("#172: the NFT row is labelled 'indicative'", /indicative/.test(r2.text), "worker/handlers/v1/rankings.js (#166) / #172");
+  // #172 (owner decision, 15 Dec): own key `indicative_value`, labelled on every row.
+  check("integrated", "API (#172): NFT indicative value is never published under a capitalization key",
+    !(r2.text.includes(MEASURE_KEY) || r2.text.includes("circulating_market_cap")), rowOf(r2.body, col));
+  const nr = rowOf(r2.body, col);
+  check("integrated", "API (#172): the ranked NFT row carries indicative_value, measure 'indicative' and its label",
+    nr && nr.indicative_value?.value != null && nr.indicative_value.measure === "indicative" && /not market cap/.test(nr.indicative_value.label), nr);
+  check("integrated", "API (#172): snapshot meta names the NFT measure and label", r2.body.meta.coverage?.snapshot?.measure === "indicative_value" && /not market cap/.test(r2.body.meta.coverage.snapshot.label), r2.body.meta);
+  const cd = await api(db, `/api/v1/assets/${col}/capitalization`);
+  check("integrated", "API (#172): collection capitalization detail uses indicative_value, never the cap key",
+    cd?.status === 200 && cd.body.data.indicative_value?.measure === "indicative" && !cd.text.includes("circulating_market_cap"), cd?.body);
+  const ch = await api(db, `/api/v1/assets/${col}/capitalization/history`);
+  check("integrated", "API (#172): collection history points use indicative_value with the label",
+    ch?.status === 200 && ch.body.data.length > 0 && ch.body.data.every((x) => x.indicative_value?.measure === "indicative") && !ch.text.includes("circulating_market_cap"), ch?.body);
+  const wd = await handleV1Rankings(new Request(`https://defiscoring.test/api/v1/assets/${col}/capitalization`), { HEALTH_DB: db }, { now: () => NOW, withheldFields: ["indicative_value"] });
+  const wb = JSON.parse(await wd.text());
+  check("integrated", "API (#172): licence withholding by name applies to indicative_value", wb.data.indicative_value.value === null && wb.data.indicative_value.reason === "licence", wb.data);
+  const fx = await api(db, "/api/v1/rankings/fungible");
+  check("integrated", "API (#172): the fungible cohort still uses circulating_market_cap with no indicative label",
+    fx.status === 200 && !fx.text.includes("indicative_value"), fx.body?.meta);
   let recErr = null;
   try {
     await recordDecision(db, { subject: S(spam, "nft_collection"), result: evaluate({ identity: "unresolved", class: "nft_collection", independent_sources: 0, supply_attributable: false, data_age_s: 3600, duplicate_of: null, licence_restricted: false, symbol: "SPAM", name: "Spam collection" }), decided_at: T1 - DAY, decided_by: "job:fixture", class: "nft_collection", chains: ["eip155:1"] });

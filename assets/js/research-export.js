@@ -49,26 +49,12 @@
     return m;
   }
 
-  // #119 ruling of 10 December 2026, rule 3, and the owner's #222 decision
-  // of 15 December 2026: `rating.status` keeps the rating lifecycle word and
-  // `rating.data_status` carries the #119 v1 word next to it, with its reason.
-  //   rated                        -> observed
-  //   partially_assessed, scored   -> partial (coverage from rating.coverage)
-  //   partially_assessed, no score -> insufficient (a required dimension is
-  //                                   not assessed, so there is no partial
-  //                                   aggregate to show)
-  //   withheld and any other word  -> unavailable
-  // A non-usable word always names a reason: the rating's own withheld reason,
-  // else the lifecycle word itself. The vocabulary stays at v1.
-  function ratingDataStatus(g) {
-    var scored = g.value != null;
-    if (g.status === "rated" && scored) return { status: "observed", reason: null };
-    if (g.status === "partially_assessed") {
-      return scored ? { status: "partial", reason: g.withheld_reason || "partially_assessed" }
-        : { status: "insufficient", reason: g.withheld_reason || "partially_assessed" };
-    }
-    return { status: "unavailable", reason: g.withheld_reason || g.status || "rating_unavailable" };
-  }
+  // #119 ruling of 10 December 2026, rule 3 (#554): the rating's status uses the
+  // v1 data-status vocabulary; the lifecycle word is kept as its own field.
+  // A withheld rating keeps its own reason code: it is not relabelled as a
+  // licence reason when the snapshot gives another one.
+  var RATING_STATUS = { rated: "observed", partially_assessed: "partial", withheld: "unavailable", pending_review: "unavailable" };
+  function ratingStatus(lifecycle) { return RATING_STATUS[lifecycle] || "unavailable"; }
 
   function build(ans, register) {
     var a = ans.asset, s = ans.snapshot, g = s.rating || {};
@@ -112,12 +98,11 @@
       return Object.assign(base, { summary: e.summary });
     });
     var rated = g.value != null;
-    var ds = ratingDataStatus(g);
     var rating = {
-      subject_type: a.subject_type || "asset", status: g.status, data_status: ds.status, data_status_reason: ds.reason, direction: g.direction, horizon: g.horizon, as_of: g.as_of,
+      subject_type: a.subject_type || "asset", status: ratingStatus(g.status), lifecycle: g.status || null, direction: g.direction, horizon: g.horizon, as_of: g.as_of,
       band: rated ? g.band : null, confidence: g.confidence || null,
       coverage: measure(g.coverage, "share of rating weight backed by usable inputs", derived("observed")),
-      reason_codes: g.withheld_reason ? [g.withheld_reason] : [],
+      reason_codes: g.withheld_reason ? [g.withheld_reason] : g.status === "pending_review" ? ["pending_review"] : [],
     };
     if (rated) rating.value = measure(g.value, SEV, derived("observed"));
     if (!rated) rating.missing_inputs = missing;
@@ -167,10 +152,8 @@
     push("capitalization", "cap", "price", x.capitalization.price);
     push("capitalization", "cap", "circulating_supply", x.capitalization.circulating_supply);
     push("capitalization", "cap", "rank", x.capitalization.rank);
-    // The lifecycle word is the value; its status column holds the #119 word,
-    // which also has a row of its own so the CSV carries both fields.
-    R.push(row("rating", "overall", "status", x.rating.status, "", x.rating.data_status, x.rating.data_status_reason, "", ""));
-    R.push(row("rating", "overall", "data_status", x.rating.data_status, "", x.rating.data_status, x.rating.data_status_reason, "", ""));
+    push("rating", "overall", "status", x.rating.status);
+    push("rating", "overall", "lifecycle", x.rating.lifecycle || "");
     if (x.rating.value) push("rating", "overall", "value", x.rating.value);
     push("rating", "overall", "band", x.rating.band || "");
     push("rating", "overall", "coverage", x.rating.coverage);
@@ -259,6 +242,6 @@
     });
   }
 
-  root.DefiResearchExport = { EXPORT_VERSION: EXPORT_VERSION, COLUMNS: COLUMNS, build: build, rows: rows, toCSV: toCSV, toJSON: toJSON,
+  root.DefiResearchExport = { EXPORT_VERSION: EXPORT_VERSION, COLUMNS: COLUMNS, RATING_STATUS: RATING_STATUS, build: build, rows: rows, toCSV: toCSV, toJSON: toJSON,
     csvCell: csvCell, fileName: fileName, section: section, wire: wire };
 })(typeof window !== "undefined" ? window : globalThis);

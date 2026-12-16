@@ -5,6 +5,7 @@
 // a chart can no longer be added as a picture only. The PENDING list is the
 // #137 follow-up checklist; it may only shrink. When it is empty, delete it.
 import fs from "node:fs";
+import { sourceFiles } from "./lib/source-files.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { suiteResult } from "./lib/suite-result.mjs";
@@ -42,18 +43,8 @@ const PENDING = {
   "assets/js/yield-risk-adjusted.js": 2,
 };
 
-const SKIP = new Set(["_site", "node_modules", "vendor", ".git", ".bundle", "test", "docs"]);
-function walk(dir, out = []) {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (SKIP.has(e.name)) continue;
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) walk(p, out);
-    else if (/\.(html|md|js)$/.test(e.name)) out.push(p);
-  }
-  return out;
-}
 const found = {};
-for (const f of walk(root)) {
+for (const f of sourceFiles(root, [".html", ".md", ".js"], ["test", "docs"]).map((f) => path.join(root, f))) {
   const rel = path.relative(root, f).split(path.sep).join("/");
   if (rel === "assets/js/chart-table.js") continue;
   const s = fs.readFileSync(f, "utf8");

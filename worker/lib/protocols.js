@@ -15,6 +15,12 @@ import { cacheGet, cacheSet } from './cache.js';
 const DEFILLAMA_PROTOCOL = 'https://api.llama.fi/protocol/';
 const CATALOG_CACHE_TTL = 3600; // 1h
 
+export function tvlOrNull(v) {
+  if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 async function fetchDefillamaTvl(slug) {
   try {
     const r = await fetch(DEFILLAMA_PROTOCOL + encodeURIComponent(slug), {
@@ -22,8 +28,12 @@ async function fetchDefillamaTvl(slug) {
     });
     if (!r.ok) return null;
     const j = await r.json();
+    // A missing or non-numeric upstream tvl is unknown, not zero (#580).
+    // An observed 0 stays 0; `missing` names every required input that was absent.
+    const tvlUsd = tvlOrNull(j.tvl);
     return {
-      tvlUsd:      Number(j.tvl ?? 0),
+      tvlUsd,
+      missing:     tvlUsd === null ? ['tvl'] : [],
       chainTvls:   j.chainTvls || {},
       audits:      Number(j.audits ?? 0),
       auditLinks:  j.audit_links || [],

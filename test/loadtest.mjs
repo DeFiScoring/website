@@ -2,7 +2,11 @@
 // against the in-process Worker, abort rules, limit marking and cost model.
 // Every outbound request is answered by the replay upstream; nothing leaves
 // the process.
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, symlinkSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { checkIsolation, loadProductionIdentity, parseJsonc, productionIdentity } from "../scripts/loadtest/guard.mjs";
@@ -323,6 +327,21 @@ check("percentile: nearest-rank", percentile([5, 1, 3, 2, 4], 50) === 3 && perce
     counts.d1_statements === 6 && counts.d1_rows_unreported === 6 && counts.d1_rows_read === 0 && counts.d1_rows_written === 0, counts);
 }
 check("run states: vocabulary from #203", RUN_STATES.join() === "planned,running,completed,aborted,invalid");
+
+// The user's checkout can contain spaces and macOS temp paths can be
+// symlinked. Preserve the main module's alias so its URL really contains %20;
+// the filesystem reads and the entry-point guard must both handle it.
+{
+  const tmp = mkdtempSync(path.join(tmpdir(), "loadtest-cli-"));
+  try {
+    const alias = path.join(tmp, "checkout with spaces"), out = path.join(tmp, "results.json");
+    symlinkSync(fileURLToPath(new URL("..", import.meta.url)), alias, "dir");
+    const r = spawnSync(process.execPath, ["--preserve-symlinks-main", "--import", path.join(alias, "test/lib/net-guard.mjs"),
+      path.join(alias, "scripts/loadtest/run.mjs"), "--dry-run", "--out", out], { encoding: "utf8", timeout: 30000 });
+    const report = existsSync(out) ? JSON.parse(readFileSync(out)) : null;
+    check("#577 CLI: dry-run executes from a symlinked checkout with spaces", r.status === 0 && report?.state === "completed" && report.schema === "defiscoring.loadtest.results/2" && Number.isInteger(report.usage.d1_statements), { status: r.status, stderr: r.stderr });
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
