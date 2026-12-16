@@ -84,7 +84,7 @@ A denial carries only the code, the policy version and the channel, plus the cha
 - Any other stage and purpose combination permits nothing, with no retention.
 - `downstream_action` permits nothing for any purpose.
 - No purpose permits a sensitive-inference field (`SENSITIVE_FIELDS`): name, email, phone, IP, geolocation, nationality, age, gender, religion, health, political view, sexual orientation, income, creditworthiness or ethnicity.
-- The retention figures are proposals for the owner. They are not settings.
+- **Owner decision (2026-12-16):** the retention figures above are approved as the product's retention. They are recorded here, not yet enforced, because no handler or storage job uses them.
 
 ## Synthetic purpose-by-action matrix
 
@@ -129,7 +129,7 @@ The test renders this table from its own run, and it fails if the table drifts. 
 These stay open. Nothing here is a ruling.
 
 1. **Jurisdiction (#544).** For each jurisdiction, does a portfolio assessment of a pseudonymous wallet count as profiling of a natural person once it is `verified_for_use`? This decides whether `customer_portfolio_analysis` needs a stated lawful basis per region beyond the grant's `basis`.
-2. **Jurisdiction (#544).** What is the minimum and maximum retention for each stage? The figures in the table above are placeholders.
+2. **Jurisdiction (#544).** Does any jurisdiction require a shorter maximum, or a minimum, for any stage? The owner-approved figures apply unless legal review under #544 says otherwise.
 3. **Jurisdiction (#544).** Does a challenge route have a statutory response time? `challenge_route` is an identifier only.
 4. **Product (#545).** Should counterparty diligence ever be offered, and for which entity types only (no natural persons)? It needs the separate qualified review before any grant can enable it.
 5. **Product (#545).** Natural-person credit and marketing are disabled. Should they become permanently excluded, or stay pending review?
@@ -140,4 +140,4 @@ These stay open. Nothing here is a ruling.
 
 - No compliance claim and no predictive-credit claim follows from a passing test.
 - No live profiling, external RPC or production data is used.
-- Not wired into handlers. Integration waits on #239 (roles) and #156 (subject binding), which are both still open, and on owner sign-off of the retention proposals.
+- Not wired into handlers. Integration waits on #239 (roles) and #156 (subject binding), which are both still open. The retention figures are owner-approved (2026-12-16).
