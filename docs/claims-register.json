@@ -33,7 +33,7 @@
       "evidence_needed": "a test that pins the claimed set to the code's list (as test/facts.mjs does for chains)"
     },
     "customer_count": {
-      "pattern": "\\b\\d[\\d,]*\\+? (?:customers|clients|institutions|funds)\\b|\\btrusted by\\b",
+      "pattern": "\\b\\d[\\d,]*\\+? (?:customers|clients|institutions|funds)\\b(?!\\s*:)|\\btrusted by\\b",
       "evidence_needed": "a dated count from the account store and the customers' consent"
     },
     "uptime": {
@@ -837,6 +837,377 @@
       "proposed": "Connect any wallet on the dashboard and you get a free score without an account.",
       "added": "2026-12-15",
       "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-053",
+      "class": "credit_rating",
+      "file": "prototype/713/pass2/ConnectionsChat.html",
+      "match": "credit score",
+      "count": 1,
+      "lines_at_registration": [
+        54
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-054",
+      "class": "uptime",
+      "file": "prototype/713/pass3/A23Desk.html",
+      "match": "SLA",
+      "count": 2,
+      "lines_at_registration": [
+        147,
+        194
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-055",
+      "class": "uptime",
+      "file": "prototype/713/pass3/A23Phone.html",
+      "match": "SLA",
+      "count": 1,
+      "lines_at_registration": [
+        122
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-056",
+      "class": "uptime",
+      "file": "prototype/713/pass3/B21Desk.html",
+      "match": "SLA",
+      "count": 5,
+      "lines_at_registration": [
+        59,
+        100,
+        106,
+        106,
+        143
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-057",
+      "class": "uptime",
+      "file": "prototype/713/pass3/B21Phone.html",
+      "match": "SLA",
+      "count": 3,
+      "lines_at_registration": [
+        47,
+        58,
+        59
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-058",
+      "class": "immediacy",
+      "file": "prototype/713/pass3/C16Depeg.html",
+      "match": "instant",
+      "count": 1,
+      "lines_at_registration": [
+        101
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-059",
+      "class": "immediacy",
+      "file": "prototype/713/pass3/C16Desk.html",
+      "match": "Live price",
+      "count": 2,
+      "lines_at_registration": [
+        56,
+        111
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-060",
+      "class": "immediacy",
+      "file": "prototype/713/pass3/C16Phone.html",
+      "match": "Live price",
+      "count": 1,
+      "lines_at_registration": [
+        55
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-061",
+      "class": "immediacy",
+      "file": "prototype/713/pass3/Coverage3.html",
+      "match": "live prices",
+      "count": 1,
+      "lines_at_registration": [
+        42
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-062",
+      "class": "immediacy",
+      "file": "prototype/713/pass3/Coverage3.html",
+      "match": "live price",
+      "count": 1,
+      "lines_at_registration": [
+        42
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-063",
+      "class": "immediacy",
+      "file": "prototype/713/pass3/Coverage3.html",
+      "match": "Instant",
+      "count": 1,
+      "lines_at_registration": [
+        42
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-064",
+      "class": "uptime",
+      "file": "prototype/713/pass3/Coverage3.html",
+      "match": "SLA",
+      "count": 5,
+      "lines_at_registration": [
+        42,
+        42,
+        42,
+        42,
+        42
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-065",
+      "class": "credit_rating",
+      "file": "prototype/713/pass3/G22Desk.html",
+      "match": "credit score",
+      "count": 1,
+      "lines_at_registration": [
+        56
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-066",
+      "class": "uptime",
+      "file": "prototype/713/pass3/I20Desk.html",
+      "match": "SLA",
+      "count": 1,
+      "lines_at_registration": [
+        130
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-067",
+      "class": "coverage",
+      "file": "prototype/713/pass3/P15Desk.html",
+      "match": "all protocols",
+      "count": 1,
+      "lines_at_registration": [
+        174
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-068",
+      "class": "coverage",
+      "file": "prototype/713/pass3/P15Desk.html",
+      "match": "all protocol",
+      "count": 1,
+      "lines_at_registration": [
+        180
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-069",
+      "class": "coverage",
+      "file": "prototype/713/pass3/P15Phone.html",
+      "match": "All protocol",
+      "count": 1,
+      "lines_at_registration": [
+        153
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-070",
+      "class": "uptime",
+      "file": "prototype/713/pass3/Q12Handoff.html",
+      "match": "SLA",
+      "count": 1,
+      "lines_at_registration": [
+        95
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-071",
+      "class": "immediacy",
+      "file": "prototype/713/pass3/R13Desk.html",
+      "match": "Live prices",
+      "count": 2,
+      "lines_at_registration": [
+        158,
+        249
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-072",
+      "class": "immediacy",
+      "file": "prototype/713/pass3/R13Phone.html",
+      "match": "Live prices",
+      "count": 1,
+      "lines_at_registration": [
+        155
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-073",
+      "class": "immediacy",
+      "file": "prototype/713/pass3/S17Nft.html",
+      "match": "live price",
+      "count": 1,
+      "lines_at_registration": [
+        49
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-074",
+      "class": "uptime",
+      "file": "prototype/713/pass3/T26Help.html",
+      "match": "SLA",
+      "count": 2,
+      "lines_at_registration": [
+        62,
+        88
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-075",
+      "class": "uptime",
+      "file": "prototype/713/pass3/T26Phone.html",
+      "match": "SLA",
+      "count": 2,
+      "lines_at_registration": [
+        72,
+        105
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-076",
+      "class": "uptime",
+      "file": "prototype/713/pass3/T26Status.html",
+      "match": "SLA",
+      "count": 1,
+      "lines_at_registration": [
+        86
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-077",
+      "class": "uptime",
+      "file": "prototype/713/pass3/V19Desk.html",
+      "match": "SLA",
+      "count": 2,
+      "lines_at_registration": [
+        99,
+        146
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-078",
+      "class": "credit_rating",
+      "file": "prototype/713/pass3/W14Desk.html",
+      "match": "credit score",
+      "count": 3,
+      "lines_at_registration": [
+        57,
+        87,
+        117
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-079",
+      "class": "credit_rating",
+      "file": "prototype/713/pass3/W14Phone.html",
+      "match": "credit score",
+      "count": 3,
+      "lines_at_registration": [
+        56,
+        86,
+        113
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
     }
   ]
 }

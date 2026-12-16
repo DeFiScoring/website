@@ -72,6 +72,12 @@ const fixtureLint = (files, entries = [], today = "2026-12-15") =>
   const s = fixtureLint({ "assets/js/badge.js": script });
   check("fixture: a script string is linted", s.problems.length === 2 && s.problems.every((p) => p.includes("customer_count")), s.problems);
 
+  // A number before an object key is code, not a count of customers (#713
+  // board data such as `at: 40, clients: 2`); the same words in copy still fail.
+  const key = fixtureLint({ "board.js": "{ rank: 2, at: 40, clients: 2 }", "copy.html": "Used by 40 clients and 3 funds." });
+  check("fixture: '40, clients:' in an object literal is not a customer count; '40 clients' in copy is",
+    key.problems.length === 2 && key.problems.every((p) => p.includes("copy.html") && p.includes("customer_count")), key.problems);
+
   const row = (extra) => ({ id: "CR-X", class: "immediacy", file: "p.html", match: "real-time", count: 1,
     disposition: "descriptive", reason: "fixture reason text", review_by: "2027-06-15", ...extra });
   const ok = fixtureLint({ "p.html": "real-time" }, [row()]);
