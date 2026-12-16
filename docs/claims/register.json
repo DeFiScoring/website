@@ -408,6 +408,22 @@
         "ref": "#713 prototype handoff: 'No claims of leadership, complete coverage, audit, compliance...'"
       },
       "reason": "Negating copy rule in a design handoff frame."
+    },
+    {
+      "id": "legacy-validation-status-negation",
+      "class": "probability",
+      "phrase": "probability of default",
+      "surfaces": [
+        "assets/js/dashboard-score.js",
+        "assets/js/risk-badge.js"
+      ],
+      "status": "registered",
+      "review_by": "2027-03-15",
+      "evidence": {
+        "kind": "disclosure",
+        "ref": "#524 VALIDATION_STATUS sentence: 'It does not state a probability of default, loss or exploit.' (test/legacy-model-cards.mjs STATUS_SENTENCES)"
+      },
+      "reason": "Negation required by #524 next to every legacy score; no probability claim."
     }
   ]
 }
