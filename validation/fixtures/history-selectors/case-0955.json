@@ -1,0 +1,550 @@
+{
+ "$comment": "Synthetic receipts for #746 (evidence G3). Invented subjects, values and logs; not market data. Times are UTC on 2026-12-01. study-1 is a fixture observer label.",
+ "cutoffs": {
+  "decision": "2026-12-01T10:00:00Z",
+  "review": "2026-12-01T10:30:00Z"
+ },
+ "observer": "study-1",
+ "service_manifests": [
+  {
+   "id": "svc_1",
+   "from": "2026-12-01T00:00:00Z",
+   "until": null,
+   "selects": [
+    "man_live"
+   ]
+  }
+ ],
+ "dependencies": [
+  {
+   "id": "dep_transport_a",
+   "kind": "transport",
+   "from": "path_a",
+   "to": "col_a",
+   "events": [
+    {
+     "at": "2026-12-01T08:00:00Z",
+     "state": "evidenced"
+    }
+   ]
+  },
+  {
+   "id": "dep_collector_b",
+   "kind": "collector",
+   "from": "col_b",
+   "to": "root_y_b",
+   "events": [
+    {
+     "at": "2026-12-01T08:00:00Z",
+     "state": "evidenced"
+    },
+    {
+     "at": "2026-12-01T10:15:00Z",
+     "state": "contradicted"
+    }
+   ]
+  },
+  {
+   "id": "dep_venue_w",
+   "kind": "venue",
+   "from": "root_w_other",
+   "to": "ast_w",
+   "events": []
+  },
+  {
+   "id": "dep_issuer_x",
+   "kind": "issuer",
+   "from": "root_x_a",
+   "to": "ast_x",
+   "events": [
+    {
+     "at": "2026-12-01T09:00:00Z",
+     "state": "evidenced"
+    }
+   ]
+  }
+ ],
+ "receipts": [
+  {
+   "id": "rcp_x_100",
+   "subject": "ast_x",
+   "metric": "price",
+   "unit": "USD",
+   "kind": "quote",
+   "value": "100",
+   "effective_at": "2026-12-01T09:55:00Z",
+   "effective_ref": "blk_0955",
+   "known_by": {
+    "at": "2026-12-01T09:57:00Z",
+    "proof": "synthetic:collector-log#1"
+   },
+   "acquired_at": "2026-12-01T09:57:00Z",
+   "admitted_at": "2026-12-01T09:58:00Z",
+   "manifest": "man_live",
+   "collector": "col_a",
+   "digest": "sha256:rcp_x_100",
+   "revision_of": null,
+   "correction": null,
+   "transform": "tr_identity/1",
+   "rights_ref": "lic_demo",
+   "path": "path_a",
+   "claim_root": "root_x_a",
+   "upstream": "evidenced",
+   "access": [
+    {
+     "observer": "study-1",
+     "at": "2026-12-01T09:57:00Z",
+     "proof": "synthetic:access-log#1",
+     "recorded_at": "2026-12-01T09:57:00Z"
+    }
+   ],
+   "identity": {
+    "mapped_at": "2026-12-01T09:00:00Z"
+   }
+  },
+  {
+   "id": "rcp_x_92",
+   "subject": "ast_x",
+   "metric": "price",
+   "unit": "USD",
+   "kind": "quote",
+   "value": "92",
+   "effective_at": "2026-12-01T09:55:00Z",
+   "effective_ref": "blk_0955",
+   "known_by": {
+    "at": "2026-12-01T10:20:00Z",
+    "proof": "synthetic:issuer-notice#7"
+   },
+   "acquired_at": "2026-12-01T10:20:00Z",
+   "admitted_at": "2026-12-01T10:22:00Z",
+   "manifest": "man_live",
+   "collector": "col_a",
+   "digest": "sha256:rcp_x_92",
+   "revision_of": "rcp_x_100",
+   "correction": "issuer_restatement",
+   "transform": "tr_identity/1",
+   "rights_ref": "lic_demo",
+   "path": "path_a",
+   "claim_root": "root_x_a",
+   "upstream": "evidenced",
+   "access": [
+    {
+     "observer": "study-1",
+     "at": "2026-12-01T10:21:00Z",
+     "proof": "synthetic:access-log#9",
+     "recorded_at": "2026-12-01T10:21:00Z"
+    }
+   ],
+   "identity": {
+    "mapped_at": "2026-12-01T09:00:00Z"
+   }
+  },
+  {
+   "id": "rcp_x_95",
+   "subject": "ast_x",
+   "metric": "price",
+   "unit": "USD",
+   "kind": "quote",
+   "value": "95",
+   "effective_at": "2026-12-01T10:10:00Z",
+   "effective_ref": "blk_1010",
+   "known_by": {
+    "at": "2026-12-01T09:57:00Z",
+    "proof": "synthetic:collector-log#1"
+   },
+   "acquired_at": "2026-12-01T10:11:00Z",
+   "admitted_at": "2026-12-01T10:12:00Z",
+   "manifest": "man_live",
+   "collector": "col_a",
+   "digest": "sha256:rcp_x_95",
+   "revision_of": null,
+   "correction": null,
+   "transform": "tr_identity/1",
+   "rights_ref": "lic_demo",
+   "path": "path_a",
+   "claim_root": "root_x_a",
+   "upstream": "evidenced",
+   "access": [
+    {
+     "observer": "study-1",
+     "at": "2026-12-01T10:11:00Z",
+     "proof": "synthetic:access-log#5",
+     "recorded_at": "2026-12-01T10:11:00Z"
+    }
+   ],
+   "identity": {
+    "mapped_at": "2026-12-01T09:00:00Z"
+   }
+  },
+  {
+   "id": "rcp_y_a",
+   "subject": "ast_y",
+   "metric": "price",
+   "unit": "USD",
+   "kind": "quote",
+   "value": "100",
+   "effective_at": "2026-12-01T09:55:00Z",
+   "effective_ref": "blk_0955",
+   "known_by": {
+    "at": "2026-12-01T09:57:00Z",
+    "proof": "synthetic:collector-log#1"
+   },
+   "acquired_at": "2026-12-01T09:57:00Z",
+   "admitted_at": "2026-12-01T09:58:00Z",
+   "manifest": "man_live",
+   "collector": "col_a",
+   "digest": "sha256:rcp_y_a",
+   "revision_of": null,
+   "correction": null,
+   "transform": "tr_identity/1",
+   "rights_ref": "lic_demo",
+   "path": "path_a",
+   "claim_root": "root_y_a",
+   "upstream": "evidenced",
+   "access": [
+    {
+     "observer": "study-1",
+     "at": "2026-12-01T09:57:00Z",
+     "proof": "synthetic:access-log#1",
+     "recorded_at": "2026-12-01T09:57:00Z"
+    }
+   ],
+   "identity": {
+    "mapped_at": "2026-12-01T09:00:00Z"
+   }
+  },
+  {
+   "id": "rcp_y_b",
+   "subject": "ast_y",
+   "metric": "price",
+   "unit": "USD",
+   "kind": "quote",
+   "value": "90",
+   "effective_at": "2026-12-01T09:55:00Z",
+   "effective_ref": "blk_0955",
+   "known_by": {
+    "at": "2026-12-01T09:57:00Z",
+    "proof": "synthetic:collector-log#1"
+   },
+   "acquired_at": "2026-12-01T09:57:00Z",
+   "admitted_at": "2026-12-01T09:58:00Z",
+   "manifest": "man_live",
+   "collector": "col_b",
+   "digest": "sha256:rcp_y_b",
+   "revision_of": null,
+   "correction": null,
+   "transform": "tr_identity/1",
+   "rights_ref": "lic_demo",
+   "path": "path_b",
+   "claim_root": "root_y_b",
+   "upstream": "evidenced",
+   "access": [
+    {
+     "observer": "study-1",
+     "at": "2026-12-01T09:57:00Z",
+     "proof": "synthetic:access-log#1",
+     "recorded_at": "2026-12-01T09:57:00Z"
+    }
+   ],
+   "identity": {
+    "mapped_at": "2026-12-01T09:00:00Z"
+   }
+  },
+  {
+   "id": "rcp_z_a",
+   "subject": "ast_z",
+   "metric": "price",
+   "unit": "USD",
+   "kind": "quote",
+   "value": "10",
+   "effective_at": "2026-12-01T09:55:00Z",
+   "effective_ref": "blk_0955a",
+   "known_by": {
+    "at": "2026-12-01T09:57:00Z",
+    "proof": "synthetic:collector-log#1"
+   },
+   "acquired_at": "2026-12-01T09:57:00Z",
+   "admitted_at": "2026-12-01T09:58:00Z",
+   "manifest": "man_live",
+   "collector": "col_a",
+   "digest": "sha256:rcp_z_a",
+   "revision_of": null,
+   "correction": null,
+   "transform": "tr_identity/1",
+   "rights_ref": "lic_demo",
+   "path": "path_a",
+   "claim_root": "root_z_a",
+   "upstream": "evidenced",
+   "access": [
+    {
+     "observer": "study-1",
+     "at": "2026-12-01T09:57:00Z",
+     "proof": "synthetic:access-log#1",
+     "recorded_at": "2026-12-01T09:57:00Z"
+    }
+   ],
+   "identity": {
+    "mapped_at": "2026-12-01T09:00:00Z"
+   }
+  },
+  {
+   "id": "rcp_z_b",
+   "subject": "ast_z",
+   "metric": "price",
+   "unit": "USD",
+   "kind": "quote",
+   "value": "10",
+   "effective_at": "2026-12-01T09:55:00Z",
+   "effective_ref": "blk_0955b",
+   "known_by": {
+    "at": "2026-12-01T09:57:00Z",
+    "proof": "synthetic:collector-log#1"
+   },
+   "acquired_at": "2026-12-01T09:57:00Z",
+   "admitted_at": "2026-12-01T09:58:00Z",
+   "manifest": "man_live",
+   "collector": "col_b",
+   "digest": "sha256:rcp_z_b",
+   "revision_of": null,
+   "correction": null,
+   "transform": "tr_identity/1",
+   "rights_ref": "lic_demo",
+   "path": "path_b",
+   "claim_root": "root_z_b",
+   "upstream": "evidenced",
+   "access": [
+    {
+     "observer": "study-1",
+     "at": "2026-12-01T09:57:00Z",
+     "proof": "synthetic:access-log#1",
+     "recorded_at": "2026-12-01T09:57:00Z"
+    }
+   ],
+   "identity": {
+    "mapped_at": "2026-12-01T09:00:00Z"
+   }
+  },
+  {
+   "id": "rcp_w_1",
+   "subject": "ast_w",
+   "metric": "price",
+   "unit": "USD",
+   "kind": "quote",
+   "value": "50",
+   "effective_at": "2026-12-01T09:55:00Z",
+   "effective_ref": "blk_0955",
+   "known_by": {
+    "at": "2026-12-01T09:57:00Z",
+    "proof": "synthetic:collector-log#1"
+   },
+   "acquired_at": "2026-12-01T09:57:00Z",
+   "admitted_at": "2026-12-01T09:58:00Z",
+   "manifest": "man_live",
+   "collector": "col_a",
+   "digest": "sha256:rcp_w_1",
+   "revision_of": null,
+   "correction": null,
+   "transform": "tr_identity/1",
+   "rights_ref": "lic_demo",
+   "path": "path_a",
+   "claim_root": "root_w",
+   "upstream": "evidenced",
+   "access": [
+    {
+     "observer": "study-1",
+     "at": "2026-12-01T09:57:00Z",
+     "proof": "synthetic:access-log#1",
+     "recorded_at": "2026-12-01T09:57:00Z"
+    }
+   ],
+   "identity": {
+    "mapped_at": "2026-12-01T09:00:00Z"
+   }
+  },
+  {
+   "id": "rcp_w_2",
+   "subject": "ast_w",
+   "metric": "price",
+   "unit": "USD",
+   "kind": "quote",
+   "value": "50",
+   "effective_at": "2026-12-01T09:55:00Z",
+   "effective_ref": "blk_0955",
+   "known_by": {
+    "at": "2026-12-01T09:57:00Z",
+    "proof": "synthetic:collector-log#1"
+   },
+   "acquired_at": "2026-12-01T09:57:00Z",
+   "admitted_at": "2026-12-01T09:58:00Z",
+   "manifest": "man_live",
+   "collector": "col_b",
+   "digest": "sha256:rcp_w_2",
+   "revision_of": null,
+   "correction": null,
+   "transform": "tr_identity/1",
+   "rights_ref": "lic_demo",
+   "path": "path_b",
+   "claim_root": "root_w",
+   "upstream": "evidenced",
+   "access": [
+    {
+     "observer": "study-1",
+     "at": "2026-12-01T09:57:00Z",
+     "proof": "synthetic:access-log#1",
+     "recorded_at": "2026-12-01T09:57:00Z"
+    }
+   ],
+   "identity": {
+    "mapped_at": "2026-12-01T09:00:00Z"
+   }
+  },
+  {
+   "id": "rcp_w_3",
+   "subject": "ast_w",
+   "metric": "price",
+   "unit": "USD",
+   "kind": "quote",
+   "value": "50",
+   "effective_at": "2026-12-01T09:55:00Z",
+   "effective_ref": "blk_0955",
+   "known_by": {
+    "at": "2026-12-01T09:57:00Z",
+    "proof": "synthetic:collector-log#1"
+   },
+   "acquired_at": "2026-12-01T09:57:00Z",
+   "admitted_at": "2026-12-01T09:58:00Z",
+   "manifest": "man_live",
+   "collector": "col_c",
+   "digest": "sha256:rcp_w_3",
+   "revision_of": null,
+   "correction": null,
+   "transform": "tr_identity/1",
+   "rights_ref": "lic_demo",
+   "path": "path_c",
+   "claim_root": "root_w",
+   "upstream": "evidenced",
+   "access": [
+    {
+     "observer": "study-1",
+     "at": "2026-12-01T09:57:00Z",
+     "proof": "synthetic:access-log#1",
+     "recorded_at": "2026-12-01T09:57:00Z"
+    }
+   ],
+   "identity": {
+    "mapped_at": "2026-12-01T09:00:00Z"
+   }
+  },
+  {
+   "id": "rcp_w_4",
+   "subject": "ast_w",
+   "metric": "price",
+   "unit": "USD",
+   "kind": "quote",
+   "value": "50.2",
+   "effective_at": "2026-12-01T09:55:00Z",
+   "effective_ref": "blk_0955",
+   "known_by": {
+    "at": "2026-12-01T09:57:00Z",
+    "proof": "synthetic:collector-log#1"
+   },
+   "acquired_at": "2026-12-01T09:57:00Z",
+   "admitted_at": "2026-12-01T09:58:00Z",
+   "manifest": "man_live",
+   "collector": "col_d",
+   "digest": "sha256:rcp_w_4",
+   "revision_of": null,
+   "correction": null,
+   "transform": "tr_identity/1",
+   "rights_ref": "lic_demo",
+   "path": "path_d",
+   "claim_root": "root_w_other",
+   "upstream": "unresolved",
+   "access": [
+    {
+     "observer": "study-1",
+     "at": "2026-12-01T09:57:00Z",
+     "proof": "synthetic:access-log#1",
+     "recorded_at": "2026-12-01T09:57:00Z"
+    }
+   ],
+   "identity": {
+    "mapped_at": "2026-12-01T09:00:00Z"
+   }
+  },
+  {
+   "id": "rcp_r_quote",
+   "subject": "ast_r",
+   "metric": "price",
+   "unit": "USD",
+   "kind": "quote",
+   "value": "1.01",
+   "effective_at": "2026-12-01T09:55:00Z",
+   "effective_ref": "blk_0955",
+   "known_by": {
+    "at": "2026-12-01T09:57:00Z",
+    "proof": "synthetic:collector-log#1"
+   },
+   "acquired_at": "2026-12-01T09:57:00Z",
+   "admitted_at": "2026-12-01T09:58:00Z",
+   "manifest": "man_live",
+   "collector": "col_a",
+   "digest": "sha256:rcp_r_quote",
+   "revision_of": null,
+   "correction": null,
+   "transform": "tr_identity/1",
+   "rights_ref": "lic_demo",
+   "path": "path_a",
+   "claim_root": "root_r_q",
+   "upstream": "evidenced",
+   "access": [
+    {
+     "observer": "study-1",
+     "at": "2026-12-01T09:57:00Z",
+     "proof": "synthetic:access-log#1",
+     "recorded_at": "2026-12-01T09:57:00Z"
+    }
+   ],
+   "identity": {
+    "mapped_at": "2026-12-01T09:00:00Z"
+   }
+  },
+  {
+   "id": "rcp_r_rate",
+   "subject": "ast_r",
+   "metric": "price",
+   "unit": "USD",
+   "kind": "conversion_rate",
+   "value": "1.00",
+   "effective_at": "2026-12-01T09:55:00Z",
+   "effective_ref": "blk_0955",
+   "known_by": {
+    "at": "2026-12-01T09:57:00Z",
+    "proof": "synthetic:collector-log#1"
+   },
+   "acquired_at": "2026-12-01T09:57:00Z",
+   "admitted_at": "2026-12-01T09:58:00Z",
+   "manifest": "man_live",
+   "collector": "col_b",
+   "digest": "sha256:rcp_r_rate",
+   "revision_of": null,
+   "correction": null,
+   "transform": "tr_identity/1",
+   "rights_ref": "lic_demo",
+   "path": "path_b",
+   "claim_root": "root_r_c",
+   "upstream": "evidenced",
+   "access": [
+    {
+     "observer": "study-1",
+     "at": "2026-12-01T09:57:00Z",
+     "proof": "synthetic:access-log#1",
+     "recorded_at": "2026-12-01T09:57:00Z"
+    }
+   ],
+   "identity": {
+    "mapped_at": "2026-12-01T09:00:00Z"
+   }
+  }
+ ]
+}

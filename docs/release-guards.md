@@ -223,6 +223,6 @@ an account id or a personal hostname.
 |---|---|
 | `test/preview-consent.mjs` | every consent code, as a rule and through the CLI against a loopback REST stand-in |
 | `test/pages-outcome.mjs` | every end state in §1, including malformed input (exit 2) |
-| `test/workflow-guards.mjs` | §2 executed, §3 static, plus the consent and not-configured paths executed; `KNOWN_GAPS` holds what main lacks |
+| `test/workflow-guards.mjs` | §2 executed, §3 static, plus the consent and not-configured paths executed; `KNOWN_GAPS` holds what main lacks. Run by hand: it is not yet in `test/run.mjs` or any workflow, so CI does not run it; its runner line is pending on #200 |
 | `test/ci-baseline.mjs` | `pagesOutcomes` on job lists shaped like real runs |
 | `test/lib/workflow-step.mjs` | helper: runs a workflow step or job offline with stand-in `gh`, `wrangler` and `npx` |

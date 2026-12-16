@@ -1,0 +1,164 @@
+// Versioned portfolio membership across linked, watched and imported
+// accounts (#844, parent #843). Pure and deterministic: no storage, no
+// network. D1PortfolioStore (#229, migration 0041) holds sources and
+// positions; this module defines the membership contract on top of it, so
+// applied migrations stay unchanged. A later additive migration can persist
+// the event log one row per event.
+//
+// Model
+//   account identity  eip155:<chainId>:<lowercase address> (EVM); aliases and
+//                     checksums collapse to one id.
+//   membership event  { seq, op: join|remove|relink|correct, account_id,
+//                     source, purpose, role, flags, effective_at, known_at }.
+//                     The log is append-only. A delayed correction carries an
+//                     earlier effective_at and a later known_at; it never
+//                     rewrites an earlier event or snapshot.
+//   book              { book_id, tenant_id, version, events[] }. Every
+//                     accepted change increments version by exactly one.
+//
+// Watching an address grants nothing: no signing authority, no identity
+// inference, no access to another book (authorityOf). Proof of control
+// (#846) is a separate flag, bound elsewhere.
+
+import { hashOf, opaqueRef } from './pi-hash.js';
+
+export const SOURCES = Object.freeze(['linked', 'watched', 'imported']);
+export const OPS = Object.freeze(['join', 'remove', 'relink', 'correct']);
+// Source precedence when two sources report the same balance (#844):
+// a linked account read beats a watched read beats an imported file row.
+export const SOURCE_PRECEDENCE = Object.freeze(['linked', 'watched', 'imported']);
+
+const CHAIN_IDS = Object.freeze({
+  ethereum: 1, eth: 1, mainnet: 1, optimism: 10, op: 10, bsc: 56, polygon: 137, matic: 137,
+  base: 8453, arbitrum: 42161, arb: 42161, linea: 59144, scroll: 534352, avalanche: 43114,
+});
+
+/** Canonical account id, or null when the input is not a recognisable EVM account. */
+export function canonicalAccount(chain, address) {
+  let cid = null;
+  if (typeof chain === 'number' && Number.isInteger(chain) && chain > 0) cid = chain;
+  else if (typeof chain === 'string') {
+    const s = chain.trim().toLowerCase();
+    const m = /^(?:eip155:)?(\d+)$/.exec(s);
+    cid = m ? Number(m[1]) : CHAIN_IDS[s] ?? null;
+  }
+  if (!cid || typeof address !== 'string') return null;
+  const a = address.trim().replace(/^[a-z]+:/i, '').toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(a)) return null;
+  return `eip155:${cid}:${a}`;
+}
+
+export function emptyBook(book_id, tenant_id) {
+  return { book_id, tenant_id, version: 0, events: [] };
+}
+
+/** What membership confers. Watching or importing confers nothing. */
+export function authorityOf(member) {
+  const proven = member?.source === 'linked' && member?.flags?.proof === true;
+  return { sign: false, identity: proven, other_books: false, read_this_book: true };
+}
+
+/**
+ * Apply one change under a conditional update. Returns
+ *   { ok: true, book, log }               the new book (version + 1)
+ *   { ok: false, code, log }              conflict / forbidden / invalid
+ * The log line carries only opaque references and the resulting version.
+ */
+export function applyChange(book, change, { tenant_id, expected_version, recovery_path = false } = {}) {
+  const ref = opaqueRef('book', book.book_id);
+  const refuse = (code) => ({ ok: false, code, log: { book: ref, code, version: book.version } });
+  if (tenant_id !== book.tenant_id) return refuse('not_found'); // never reveal another tenant's book
+  if (expected_version !== book.version) return refuse('stale_version');
+  if (!OPS.includes(change?.op)) return refuse('invalid_op');
+  const account_id = canonicalAccount(change.chain, change.address) ?? (typeof change.account_id === 'string' ? change.account_id : null);
+  if (!account_id) return refuse('invalid_account');
+  if (change.op !== 'remove' && !SOURCES.includes(change.source)) return refuse('invalid_source');
+  if (!Number.isFinite(change.effective_at) || !Number.isFinite(change.known_at)) return refuse('invalid_time');
+  if (change.op === 'remove') {
+    const cur = currentMember(book, account_id);
+    if (cur?.role === 'primary_login' && !recovery_path) return refuse('primary_login_requires_recovery');
+  }
+  const ev = {
+    seq: book.events.length + 1,
+    op: change.op,
+    account_id,
+    source: change.source ?? null,
+    purpose: change.purpose ?? 'monitor',
+    role: change.role ?? 'member',
+    flags: {
+      watch: change.source === 'watched',
+      proof: change.source === 'linked' && change.flags?.proof === true,
+      include: change.flags?.include !== false,
+      monitor: change.flags?.monitor !== false,
+    },
+    effective_at: change.effective_at,
+    known_at: change.known_at,
+  };
+  const next = { ...book, version: book.version + 1, events: [...book.events, ev] };
+  return { ok: true, book: next, log: { book: ref, account: opaqueRef('acct', account_id), op: ev.op, version: next.version } };
+}
+
+function currentMember(book, account_id) {
+  const m = membersAt(book, Infinity, Infinity);
+  return m.find((x) => x.account_id === account_id) || null;
+}
+
+/**
+ * Members in force at effective time `t`, as known at `k` (bitemporal).
+ * Only events with known_at <= k count; among those, the latest by
+ * (effective_at, seq) at or before t decides each account.
+ */
+export function membersAt(book, t, k = Infinity) {
+  const known = book.events.filter((e) => e.known_at <= k && e.effective_at <= t)
+    .sort((a, b) => a.effective_at - b.effective_at || a.seq - b.seq);
+  const state = new Map();
+  for (const e of known) {
+    if (e.op === 'remove') state.delete(e.account_id);
+    else state.set(e.account_id, e);
+  }
+  return [...state.values()].filter((e) => e.flags.include).sort((a, b) => (a.account_id < b.account_id ? -1 : 1));
+}
+
+/** The as-operated book at t (what was in it), frozen as a snapshot with a hash. */
+export function snapshotAt(book, t, k = Infinity) {
+  const members = membersAt(book, t, k).map((e) => ({ account_id: e.account_id, source: e.source, purpose: e.purpose, role: e.role, flags: e.flags }));
+  const body = { book_id: book.book_id, effective_at: t, known_at: k === Infinity ? null : k, members };
+  return Object.freeze({ ...body, snapshot_hash: hashOf(body) });
+}
+
+/** Accounts that were members throughout [t0, t1] as known at k: a constant cohort. */
+export function constantCohort(book, t0, t1, k = Infinity) {
+  const points = [t0, t1, ...book.events.map((e) => e.effective_at).filter((x) => x > t0 && x < t1)];
+  let ids = null;
+  for (const p of points) {
+    const at = new Set(membersAt(book, p, k).map((e) => e.account_id));
+    ids = ids ? new Set([...ids].filter((x) => at.has(x))) : at;
+  }
+  return [...(ids || [])].sort();
+}
+
+/**
+ * One economic balance per (account, asset) from rows reported by several
+ * sources. The highest-precedence source wins; every other row that differs
+ * is kept in `conflicts` for review, never dropped or averaged.
+ * Row: { chain, address | account_id, asset_id, quantity (decimal string), source, row_ref }
+ */
+export function resolveBalances(rows) {
+  const groups = new Map();
+  const rejected = [];
+  for (const r of rows) {
+    const id = canonicalAccount(r.chain, r.address) ?? r.account_id ?? null;
+    if (!id || !SOURCES.includes(r.source) || typeof r.quantity !== 'string') { rejected.push({ row_ref: r.row_ref ?? null, reason: 'unrecognised row' }); continue; }
+    const key = id + '|' + r.asset_id;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ ...r, account_id: id });
+  }
+  const balances = [];
+  for (const [, g] of [...groups.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    g.sort((a, b) => SOURCE_PRECEDENCE.indexOf(a.source) - SOURCE_PRECEDENCE.indexOf(b.source));
+    const win = g[0];
+    const conflicts = g.slice(1).filter((x) => x.quantity !== win.quantity).map((x) => ({ source: x.source, quantity: x.quantity, row_ref: x.row_ref ?? null }));
+    balances.push({ account_id: win.account_id, asset_id: win.asset_id, quantity: win.quantity, source: win.source, rows: g.length, conflicts, review: conflicts.length > 0 });
+  }
+  return { balances, rejected };
+}
