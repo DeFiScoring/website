@@ -93,9 +93,48 @@ export function applyChange(book, change, { tenant_id, expected_version, recover
     },
     effective_at: change.effective_at,
     known_at: change.known_at,
+    // Audit: who made the change (an opaque reference, never the raw id) and,
+    // for a reversal, which event it reverts.
+    actor: change.actor ? opaqueRef('actor', change.actor) : null,
+    ...(Number.isInteger(change.reverts) ? { reverts: change.reverts } : {}),
   };
   const next = { ...book, version: book.version + 1, events: [...book.events, ev] };
-  return { ok: true, book: next, log: { book: ref, account: opaqueRef('acct', account_id), op: ev.op, version: next.version } };
+  return { ok: true, book: next, log: { book: ref, account: opaqueRef('acct', account_id), op: ev.op, version: next.version, actor: ev.actor, ...(ev.reverts ? { reverts: ev.reverts } : {}) } };
+}
+
+/**
+ * Reverse one earlier change by appending its inverse: the account returns to
+ * the state it would have without that event. History is never edited; the
+ * reversal is a new, versioned event that names the event it reverts. Every
+ * rule of applyChange (tenant, version, primary login) still applies.
+ */
+export function revertChange(book, seq, { tenant_id, expected_version, actor, effective_at, known_at, recovery_path = false } = {}) {
+  const ref = opaqueRef('book', book.book_id);
+  if (tenant_id !== book.tenant_id) return { ok: false, code: 'not_found', log: { book: ref, code: 'not_found', version: book.version } };
+  const target = book.events.find((e) => e.seq === seq);
+  if (!target) return { ok: false, code: 'unknown_event', log: { book: ref, code: 'unknown_event', version: book.version } };
+  if (book.events.some((e) => e.reverts === seq)) return { ok: false, code: 'already_reverted', log: { book: ref, code: 'already_reverted', version: book.version } };
+  const without = { ...book, events: book.events.filter((e) => e.seq !== seq) };
+  const prior = stateOf(without, target.account_id);
+  const change = prior
+    ? { op: 'relink', account_id: target.account_id, source: prior.source, purpose: prior.purpose, role: prior.role, flags: { ...prior.flags }, effective_at, known_at, actor, reverts: seq }
+    : { op: 'remove', account_id: target.account_id, effective_at, known_at, actor, reverts: seq };
+  return applyChange(book, change, { tenant_id, expected_version, recovery_path });
+}
+
+/**
+ * Membership generation of one account: the number of events that touched it.
+ * Any join, removal, relink or correction of that account moves it; changes to
+ * other accounts do not. Proof of control (#846) is bound to it.
+ */
+export function generationOf(book, account_id) {
+  return book.events.filter((e) => e.account_id === account_id).length;
+}
+
+/** The account's latest state in the log (included or not), or null if it is not a member. */
+function stateOf(book, account_id) {
+  const last = book.events.filter((e) => e.account_id === account_id).sort((x, y) => x.effective_at - y.effective_at || x.seq - y.seq).pop();
+  return last && last.op !== 'remove' ? last : null;
 }
 
 function currentMember(book, account_id) {
