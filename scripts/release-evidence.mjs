@@ -76,7 +76,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { publicationOrder, recordKey, timeMs } from "./release-record.mjs";
+import { consecutiveUnverified, publicationOrder, recordKey, timeMs } from "./release-record.mjs";
 import { readWorker } from "./attest.mjs";
 
 export const FETCH_STATES = ["present", "absent", "expired", "unreadable", "mismatched", "permission-denied", "rate-limited", "not-found", "fetch-failed"];
@@ -582,7 +582,7 @@ function retirement(last, pushes, { now, quietDays }) {
 // verified (#584); a confirmed rollback target never stands in for that.
 export function buildEvidence({ attestation = null, ledger = null, fetchReport = null, records = [], staticId = null, workerId = null,
                                 schedule = null, history = null, legacy = null, secondPublisher = null, now = new Date().toISOString(), maxAgeHours = 2, maxSkewMinutes = 5,
-                                maxConsecutiveUnreachable = 3, displacementWindowMinutes = 30 }) {
+                                maxConsecutiveUnreachable = 3, maxConsecutiveUnverified = 2, displacementWindowMinutes = 30 }) {
   const findings = [];
   const add = (code, severity, message) => findings.push({ code, severity, message });
 
@@ -891,6 +891,17 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
     else if (!prev.attestation || !prev.evidence) add("evidence-missing", "attention", `the attestation artifact of ${which} is incomplete: ${prev.detail ?? "a file is missing"}`);
   }
 
+  // Smoke streak (#84): published-unverified releases in a row, newest
+  // first, among the deploy records read, ended by the first verified one
+  // (consecutiveUnverified in release-record.mjs; not-published neither
+  // counts nor resets). Kept apart from the attestation streak above, and
+  // from score-data freshness, which this report does not read (admin health
+  // and job_runs last_success_at carry that, #142).
+  const smokeStreak = consecutiveUnverified(records);
+  const smoke = { consecutive_unverified: smokeStreak, records_read: records.length };
+  if (smokeStreak >= maxConsecutiveUnverified) add("smoke-unverified-repeated", "attention",
+    `${smokeStreak} releases in a row were published without a passing smoke check (published-unverified), newest first among the ${records.length} deploy record(s) read`);
+
   // A verified release that did not stay (#548). Workers Builds deployed each
   // main commit as well, a minute or so after the Actions upload: the Actions
   // release verified, then production served the other build's version.
@@ -950,7 +961,7 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
     && coverage.complete && rollback.basis === "confirmed" && !findings.some((f) => f.severity !== "info");
   const verdict = verified ? "verified" : findings.some((f) => f.severity === "attention") ? "attention" : "unknown";
   return { schema: 1, generated_at: now, verdict, production, worker_identity: workerId, static_identity: staticId, publisher: serving,
-           serving_version: servingVersion, records: coverage, rollback, uncertain_uploads: uncertain, schedule, observations,
+           serving_version: servingVersion, records: coverage, rollback, uncertain_uploads: uncertain, schedule, observations, smoke,
            second_publisher: secondPublisher ? { reads: (secondPublisher.reads ?? []).map((r) => ({ commit: r.commit, state: r.state, detail: r.detail ?? null, builds: (r.builds ?? []).length })), builds: publisherBuilds } : null,
            displacements: displaced.map(({ entry: e, o, other }) => ({ run_id: e.run_id ?? null, commit: e.commit, version_id: e.version_id ?? null, published_at: e.published_at,
              observed_at: o.at, observed_run_id: o.run_id, observed_state: o.state, observed_commit: other ?? null, offset_minutes: o.observation?.offset_minutes ?? null })),
@@ -1011,6 +1022,7 @@ export function summaryMarkdown(e) {
     `| Rollback target | ${short(e.rollback.commit)} — ${e.rollback.basis}${e.rollback.reason ? `: ${e.rollback.reason}` : ""} |`,
     `| Scheduled attestation | ${scheduleCell(e.schedule)} |`,
     `| Observations | ${observationsCell(e.observations)} |`,
+    `| Smoke streak | ${e.smoke ? `${e.smoke.consecutive_unverified} published-unverified in a row (${e.smoke.records_read} record(s) read)` : "—"} |`,
     `| Second publisher | ${secondPublisherCell(e.second_publisher)} |`,
     `| Legacy GitHub Pages | ${e.legacy_pages ? (e.legacy_pages.quiet ? "quiet" : `building: ${e.legacy_pages.runs_last_30d} run(s) in 30 d, last ${e.legacy_pages.last_run_at}`) : "—"} |`,
     "", ...e.findings.map((f) => `- **${f.severity}** \`${f.code}\`: ${f.message}`), "",
