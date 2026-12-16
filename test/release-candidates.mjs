@@ -331,10 +331,14 @@ const PRODUCERS = [
             }
           }
           const g = x1.rating;
+          if (g.data_status !== undefined && !STATUSES.includes(g.data_status)) extra.push({ route, snapshot_id: snapId, expected: "rating.data_status is a #119 v1 word", actual: `rating.data_status ${JSON.stringify(g.data_status)}` });
           if (g.value == null) {
             withheldSeen++;
+            // #119 rule 3 and the #222 owner decision (2026-12-15): rating.status
+            // is the lifecycle word; rating.data_status is the v1 word beside it.
+            // An export without data_status is judged on its lifecycle word.
             produced.push({ section: "contracts.withheld", item: { label: `#387 ${fx.asset.symbol} ${snapId} withheld rating`,
-              output: { score: null, status: g.status, reason: (g.reason_codes || [])[0], band: g.band, stored: false } },
+              output: { score: null, status: g.data_status ?? g.status, reason: g.data_status_reason || (g.reason_codes || [])[0], band: g.band, stored: false } },
               meta: { route, snapshot_id: snapId, expected: "withheld rating: reason code, no band, no placeholder number" } });
             if (!Array.isArray(g.missing_inputs)) extra.push({ route, snapshot_id: snapId, expected: "a withheld rating lists its missing inputs", actual: "missing_inputs absent" });
           }

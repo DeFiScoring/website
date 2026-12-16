@@ -49,6 +49,27 @@
     return m;
   }
 
+  // #119 ruling of 10 December 2026, rule 3, and the owner's #222 decision
+  // of 15 December 2026: `rating.status` keeps the rating lifecycle word and
+  // `rating.data_status` carries the #119 v1 word next to it, with its reason.
+  //   rated                        -> observed
+  //   partially_assessed, scored   -> partial (coverage from rating.coverage)
+  //   partially_assessed, no score -> insufficient (a required dimension is
+  //                                   not assessed, so there is no partial
+  //                                   aggregate to show)
+  //   withheld and any other word  -> unavailable
+  // A non-usable word always names a reason: the rating's own withheld reason,
+  // else the lifecycle word itself. The vocabulary stays at v1.
+  function ratingDataStatus(g) {
+    var scored = g.value != null;
+    if (g.status === "rated" && scored) return { status: "observed", reason: null };
+    if (g.status === "partially_assessed") {
+      return scored ? { status: "partial", reason: g.withheld_reason || "partially_assessed" }
+        : { status: "insufficient", reason: g.withheld_reason || "partially_assessed" };
+    }
+    return { status: "unavailable", reason: g.withheld_reason || g.status || "rating_unavailable" };
+  }
+
   function build(ans, register) {
     var a = ans.asset, s = ans.snapshot, g = s.rating || {};
     var snapId = s.snapshot_id, model = s.model_version;
@@ -91,8 +112,9 @@
       return Object.assign(base, { summary: e.summary });
     });
     var rated = g.value != null;
+    var ds = ratingDataStatus(g);
     var rating = {
-      subject_type: a.subject_type || "asset", status: g.status, direction: g.direction, horizon: g.horizon, as_of: g.as_of,
+      subject_type: a.subject_type || "asset", status: g.status, data_status: ds.status, data_status_reason: ds.reason, direction: g.direction, horizon: g.horizon, as_of: g.as_of,
       band: rated ? g.band : null, confidence: g.confidence || null,
       coverage: measure(g.coverage, "share of rating weight backed by usable inputs", derived("observed")),
       reason_codes: g.withheld_reason ? [g.withheld_reason] : [],
@@ -145,7 +167,10 @@
     push("capitalization", "cap", "price", x.capitalization.price);
     push("capitalization", "cap", "circulating_supply", x.capitalization.circulating_supply);
     push("capitalization", "cap", "rank", x.capitalization.rank);
-    push("rating", "overall", "status", x.rating.status);
+    // The lifecycle word is the value; its status column holds the #119 word,
+    // which also has a row of its own so the CSV carries both fields.
+    R.push(row("rating", "overall", "status", x.rating.status, "", x.rating.data_status, x.rating.data_status_reason, "", ""));
+    R.push(row("rating", "overall", "data_status", x.rating.data_status, "", x.rating.data_status, x.rating.data_status_reason, "", ""));
     if (x.rating.value) push("rating", "overall", "value", x.rating.value);
     push("rating", "overall", "band", x.rating.band || "");
     push("rating", "overall", "coverage", x.rating.coverage);
