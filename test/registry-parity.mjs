@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
-import { planSeed, applySeed, crosswalkLegacy, renderReport, LISTS } from "../worker/lib/registry-seed.js";
+import { planSeed, applySeed, crosswalkLegacy, renderReport, registryFieldParity, LISTS } from "../worker/lib/registry-seed.js";
 import { readLists, parseProtocolsYaml, parseRwaTokens, protocolParity, REPORT_PATH } from "../scripts/seed-registry.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -102,6 +102,44 @@ const AT = Date.UTC(2026, 11, 9);
   check("crosswalk: unknown contract → legacy-unknown", (await cw("ethereum:0x" + "9".repeat(40))).status === "legacy-unknown");
   for (const row of db.db.prepare("SELECT item FROM watchlists").all()) await cw(row.item);
   check("no watchlist row is rewritten or deleted", JSON.stringify(db.db.prepare("SELECT * FROM watchlists ORDER BY item").all()) === before);
+}
+
+// ---- 5b. field-level parity: registry contents vs the source lists, field by field --------
+{
+  const fp = await registryFieldParity(db, lists, plan);
+  check("seeded registry matches every list field by field (chain ref, contract, decimals, ticker, name, issuer, underlying, protocol contracts)", fp.status === "in-sync" && fp.checked > 100, fp.differences.slice(0, 5));
+  const drift = async (mutate, list, field) => {
+    const l = clone({ chains: lists.chains, protocols: lists.protocols, yieldTokens: lists.yieldTokens, rwaTokens: lists.rwaTokens });
+    mutate(l);
+    const r = await registryFieldParity(db, l, plan);
+    return r.status === "drift" && r.differences.length > 0 && r.differences.every((d) => [].concat(list).includes(d.list) && d.field === field) ? r : { failed: true, r: r.differences.slice(0, 3) };
+  };
+  const ch = await drift((l) => { l.chains.find((c) => c.id === "ethereum").chainId = 5; }, ["yield_tokens", "rwa_tokens"], "chain_reference");
+  check("mutation (chains): a changed chain id → chain_reference drift on that chain's tokens", !ch.failed && ch.differences.every((d) => d.key.startsWith("ethereum:") && d.expected === "eip155:5"), ch);
+  const pr = await drift((l) => { l.protocols.find((p) => p.slug === "aave-v3").name = "Aave V3 (renamed)"; }, "protocols", "display_name");
+  check("mutation (protocols): a renamed protocol → display_name drift naming the slug", !pr.failed && pr.differences.length === 1 && pr.differences[0].key === "aave-v3", pr);
+  const yt = await drift((l) => { l.yieldTokens.ethereum.find((t) => t.symbol === "wstETH").symbol = "WSTETH2"; }, "yield_tokens", "ticker");
+  check("mutation (yield_tokens): a changed ticker → ticker drift naming the contract", !yt.failed && yt.differences.length === 1 && yt.differences[0].key === "ethereum:0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0", yt);
+  const rwaKey = Object.keys(lists.rwaTokens).find((a) => { const r = plan.rows.find((x) => x.list === "rwa_tokens" && x.key === `${lists.rwaTokens[a].chain}:${a.toLowerCase()}`); return r?.writes?.issuer; });
+  const rw = await drift((l) => { l.rwaTokens[rwaKey].issuer = "Someone Else Ltd"; }, "rwa_tokens", "issuer");
+  check("mutation (rwa_tokens): a changed issuer → issuer drift naming the token", !!rwaKey && !rw.failed && rw.differences.length === 1 && rw.differences[0].expected[0] === "Someone Else Ltd", rw);
+  // Registry-side mutations: an invented decimals value and a lost protocol contract are drift too.
+  // Deployments are immutable once written, so the decimals case seeds a fresh
+  // registry from a plan with an invented value (a write bug).
+  const bad = clone(plan);
+  bad.rows.find((r) => r.key === "ethereum:0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0").writes.parts.decimals = 18;
+  const db2 = new D1(path.join(root, "migrations"));
+  await applySeed(db2, bad, { at: AT, sourceCommit: "fixture" });
+  const dec = await registryFieldParity(db2, lists, plan);
+  check("registry mutation: decimals not in the source list → decimals drift (never invented)", dec.differences.length === 1 && dec.differences[0].field === "decimals", dec.differences);
+  // Closing a mapping cannot be undone, so it runs on its own seeded copy.
+  const db3 = new D1(path.join(root, "migrations"));
+  await applySeed(db3, plan, { at: AT, sourceCommit: "fixture" });
+  const cm = db3.db.prepare("SELECT id FROM registry_identifier_mappings WHERE provider = 'repo-protocols' AND provider_id GLOB 'eip155:*' ORDER BY id LIMIT 1").get().id;
+  db3.db.prepare("UPDATE registry_identifier_mappings SET state = 'closed', valid_to = valid_from, closed_at = valid_from WHERE id = ?").run(cm);
+  const lost = await registryFieldParity(db3, lists, plan);
+  check("registry mutation: a closed protocol contract mapping → contracts drift", lost.differences.length === 1 && lost.differences[0].list === "protocols" && lost.differences[0].field === "contracts", lost.differences);
+  check("…and the untouched registry is still in sync", (await registryFieldParity(db, lists, plan)).status === "in-sync");
 }
 
 // ---- 6. deprecation plan ------------------------------------------------------------------------

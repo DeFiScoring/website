@@ -298,10 +298,13 @@
     if (head) {
       if (!data.scored || data.score == null) {
         head.textContent = "No score yet — nothing has been read on-chain for this wallet.";
-      } else if (meta.key === "excellent") {
-        head.textContent = (data.score - meta.floor) + " points clear of the Excellent threshold.";
       } else {
-        head.textContent = (720 - data.score) + " points from Excellent (720).";
+        // #523: the Excellent floor comes from the shared band table
+        // (score-bands.js), never a typed 720.
+        var top = B.BANDS[0];
+        head.textContent = meta.key === top.key
+          ? (data.score - top.floor) + " points clear of the " + top.label + " threshold."
+          : (top.floor - data.score) + " points from " + top.label + " (" + top.floor + ").";
       }
     }
     if (stamp) {

@@ -7,6 +7,24 @@
 - **#167:** `worker/lib/deployment-chains.js` joins deployments to chains for per-chain coverage, with `test/deployment-chains.mjs`.
 - **#171 RWA cohort rules 2.0.0:** distributed and represented cohorts ranked by NAV value, following RWA.xyz (owner decision), with `docs/methodology/rwa-cohorts.md`.
 
+## Unreleased — S07 registry acceptance gaps (#159, #153, #149)
+
+Library and test changes only; no migration, `test/run.mjs`, `worker/index.js`
+or workflow change.
+
+- **Field-level seed parity (#159):** `registryFieldParity()` in
+  `worker/lib/registry-seed.js` compares the seeded registry with the
+  in-repo lists, field by field. `test/registry-parity.mjs` requires it to
+  be in sync and requires one mutation per list, plus two registry-side
+  mutations, to be reported as drift.
+- **Independent catalogued count (#153):** `test/inclusion.mjs` checks
+  `inclusionCounts().catalogued` against a distinct count of registry assets
+  plus decided subjects, and that no subject has two current decisions.
+- **Collision vs redenomination (#149):** `test/registry-lifecycle.mjs`
+  contrasts the two cases. A shared ticker leaves both ids resolved and
+  infers no succession edge; only an explicit redenomination tombstones the
+  old id with its successor.
+
 ## Unreleased — stored score continuity (#590, #591)
 
 - Current-score readers withhold unversioned legacy rows whose four source flags are explicitly `real:false`; history remains intact and a later versioned scan restores display. Explanations, watched wallets and alerts follow the same rule.
