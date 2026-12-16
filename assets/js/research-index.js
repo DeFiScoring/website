@@ -397,8 +397,8 @@
     // Focus the row's checkbox if it is on this page, else the tray.
     setPicked(sel, view.querySelector('input[data-compare="' + id + '"]') ? 'input[data-compare="' + id + '"]' : sel.length ? "#rs-tray [data-unpick]" : "#rs-q", (names[id] || id) + " removed.");
   });
-  window.addEventListener("popstate", function () { load(); });
+  window.addEventListener("popstate", function () { load().then(function () { SRC.focusHeading(true); }); });
   if (window.DefiWatch) window.DefiWatch.wire(view);
   if (window.DefiViewsMenu) window.DefiViewsMenu.mount(view, { kind: "index", slot: document.getElementById("vw-slot") });
-  load();
+  load().then(function () { SRC.focusHeading(); });
 })();
