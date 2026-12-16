@@ -10,26 +10,21 @@
  *   DefiViewState.migrate(kind, params, v)  → { params, version, notes[] }
  *   DefiViewState.open(kind, view)          → { href, notes[], dropped[] }
  *   DefiViewState.equal(kind, a, b)
- *   DefiViewState.SCHEMAS
+ *   DefiViewState.SCHEMAS            screens that exist (a view opens them)
+ *   DefiViewState.PROPOSED_SCHEMAS   parameter schemas for screens not built
+ *                                    yet; canonical() validates them, open()
+ *                                    and href() give no link
+ *
+ * `pinnable: false` screens have no snapshot to pin (portfolio exposure is
+ * computed from the user's current holdings; a watchlist is a live list).
+ * A pinned view of such a screen opens live and says so. `required` keys are
+ * reported in `missing` when absent; the screen then shows its own empty
+ * state rather than a guess.
  *
  * Canonical form: schema keys only, in schema order; values trimmed and
  * validated; defaults removed; list values keep their order (the compare
- * order is meaningful) and drop duplicates; set values (filters where order
- * means nothing, such as statuses) are sorted. So equal filters in any order
+ * order is meaningful) and drop duplicates. So equal filters in any order
  * give the same string.
- *
- * Pinning: each schema says what a pinned view fixes (`pin`):
- *   index, compare, watchlist  `as_of`, the research snapshot date (view.pinned_as_of)
- *   portfolio                  `run`, a stored look-through run id `lkt_…`
- *                              (view.pinned_snapshot_id). The run fixes the
- *                              positions, the price snapshot and the registry
- *                              version, so a pinned portfolio view shows the
- *                              exposure exactly as computed then. Live = the
- *                              latest run. A run no longer kept is the
- *                              server's 410 snapshot_not_retained, as for
- *                              dates.
- *   incident_queue, review_queue  none: a work queue is live state. A view
- *                              saved as pinned opens live, with a notice.
  *
  * Transient keys (page, the compare tray, the view marker) are never saved
  * and are dropped without a notice. Unknown or invalid keys are dropped and
@@ -39,13 +34,10 @@
   "use strict";
   var DATE = /^\d{4}-\d{2}-\d{2}$/;
   var ID = /^ast_[0-9a-z]{26}$/;
-  var USER = /^[A-Za-z0-9_.:-]{1,80}$/;
-  var BANDS = ["low", "moderate", "elevated", "high", "severe", "none"];
-  var RATING_STATUS = ["rated", "partially_assessed", "withheld", "pending_review"];
-  var AS_OF_PIN = { key: "as_of", stored: "pinned_as_of" };
+  var PRT = /^prt_[A-Za-z0-9_-]{1,64}$/;
   var SCHEMAS = {
     index: {
-      path: "/research/", version: 2, pin: AS_OF_PIN,
+      path: "/research/", version: 2,
       keys: {
         cohort: { values: ["fungible", "nft"], default: "fungible" },
         as_of: { pattern: DATE, pin: true },
@@ -66,7 +58,7 @@
       },
     },
     compare: {
-      path: "/research/compare/", version: 1, pin: AS_OF_PIN,
+      path: "/research/compare/", version: 1,
       keys: {
         ids: { list: true, pattern: ID, maxItems: 4 },
         as_of: { pattern: DATE, pin: true },
@@ -74,59 +66,53 @@
       transient: ["view"],
       migrations: {},
     },
-    // #226: one of the user's asset lists, optionally narrowed by band and status.
-    watchlist: {
-      path: "/research/watchlists/", version: 1, pin: AS_OF_PIN,
+    // /research/portfolio/ (#224, #231): the keys portfolio-analysis.js reads
+    // from the URL and passes to /api/v1/portfolios/{id}/analysis.
+    portfolio_exposure: {
+      path: "/research/portfolio/", version: 1, pinnable: false,
       keys: {
-        list: { pattern: /^awl_[a-z0-9_]{1,60}$/ },
-        as_of: { pattern: DATE, pin: true },
-        band: { set: true, values: BANDS },
-        status: { set: true, values: RATING_STATUS },
+        id: { pattern: PRT, required: true },
+        scenario: { values: ["peg_loss", "liquidity_withdrawal", "oracle_interruption"] },
+        asset_id: { pattern: ID },
+        discount: { pattern: /^(?:0(?:\.\d{1,6})?|1(?:\.0{1,6})?)$/ },
       },
       transient: ["view"],
       migrations: {},
     },
-    // #224/#230/#231: exposure, look-through and concentration are one screen;
-    // scenario parameters are the ones the page passes to the analysis API.
+    // /research/watchlists/ (#226) reads no URL parameters today: a saved
+    // view of it is a named link. Keys are added with a version bump when the
+    // screen gains filters.
+    watchlist: {
+      path: "/research/watchlists/", version: 1, pinnable: false,
+      keys: {},
+      transient: ["view"],
+      migrations: {},
+    },
+    // Portfolio pin (#233): a stored look-through run, not a date. The screen
+    // path is the same as portfolio_exposure; this kind is the pinned-run
+    // contract. The exposure kind above stays non-pinnable.
     portfolio: {
       path: "/research/portfolio/", version: 1, pin: { key: "run", stored: "pinned_snapshot_id" },
       keys: {
-        id: { pattern: /^prt_[A-Za-z0-9_-]{1,64}$/ },
+        id: { pattern: PRT },
         run: { pattern: /^lkt_[0-9a-f]{32}$/, pin: true },
         scenario: { values: ["peg_loss", "liquidity_withdrawal", "oracle_interruption"] },
         asset_id: { pattern: ID },
-        discount: { pattern: /^(0(\.\d{1,6})?|1(\.0{1,6})?)$/ },
+        discount: { pattern: /^(?:0(?:\.\d{1,6})?|1(?:\.0{1,6})?)$/ },
       },
       transient: ["view"],
       migrations: {},
     },
-    // #232: the reviewer incident queue; keys and values are the ones
-    // worker/lib/reviewer-list.js parseIncidentQuery accepts (a test checks).
-    // Proposed page path; the list route is S03's.
-    incident_queue: {
-      path: "/research/review/incidents/", version: 1, pin: null,
-      keys: {
-        status: { set: true, values: ["open", "acknowledged", "dispositioned", "reopened"] },
-        severity: { set: true, values: ["info", "warning", "critical"] },
-        subject_type: { set: true, values: ["asset", "deployment", "collection", "entity", "protocol", "other"] },
-        class: { pattern: /^[a-z][a-z0-9_]{0,40}$/ },
-        attribution: { set: true, values: ["complete", "partial", "unavailable", "none"] },
-        assignee: { pattern: USER },
-        min_age_ms: { pattern: /^\d{1,15}$/ },
-        sort: { values: ["-opened_at", "opened_at", "-last_event_at", "-severity"], default: "-opened_at" },
-      },
-      transient: ["view", "cursor", "limit"],
-      migrations: {},
-    },
-    // #235: the research review queue; keys and values as parseItemQuery.
+    // Review queue (#235). The page path is proposed; the keys match
+    // parseItemQuery. A work queue is not a snapshot.
     review_queue: {
       path: "/research/review/queue/", version: 1, pin: null,
       keys: {
         type: { set: true, values: ["evidence_review_due", "override_expiring", "correction_request",
           "reconciliation_finding", "withheld_missing_fact", "model_card_review_due"] },
         state: { set: true, values: ["open", "claimed", "resolved", "dismissed"], default: ["claimed", "open"] },
-        subject_id: { pattern: USER },
-        holder: { pattern: USER },
+        subject_id: { pattern: /^[A-Za-z0-9_.:-]{1,80}$/ },
+        holder: { pattern: /^[A-Za-z0-9_.:-]{1,80}$/ },
         overdue: { values: ["true", "false"] },
         sort: { values: ["age", "due"], default: "age" },
       },
@@ -135,8 +121,41 @@
     },
   };
 
+  // Screens not built yet. The keys follow the API each screen would call,
+  // so a server can validate saved parameters before the page exists.
+  var PROPOSED_SCHEMAS = {
+    // Look-through concentration (#230): lookthrough.js concentration(result, by).
+    concentration: {
+      path: null, version: 1, pinnable: false, screen: "not built (#230)",
+      keys: {
+        id: { pattern: PRT, required: true },
+        by: { values: ["underlying", "issuer", "custodian", "class", "chain", "bridge"], default: "underlying" },
+      },
+      transient: ["view"],
+      migrations: {},
+    },
+    // Incident queue (#232): the GET /api/v1/review/incidents parameters
+    // (reviewer-list.js, PR #836) that make sense to save. Cursor and limit
+    // are paging, so they are transient.
+    incident_queue: {
+      path: null, version: 1, pinnable: false, screen: "not built (#232)",
+      keys: {
+        status: { set: true, values: ["open", "acknowledged", "dispositioned", "reopened"] },
+        severity: { set: true, values: ["info", "warning", "critical"] },
+        subject_type: { set: true, values: ["asset", "deployment", "collection", "entity", "protocol", "other"] },
+        class: { pattern: /^[a-z][a-z0-9_]{0,40}$/ },
+        attribution: { set: true, values: ["complete", "partial", "unavailable", "none"] },
+        assignee: { pattern: /^[A-Za-z0-9_.:-]{1,80}$/ },
+        min_age_ms: { pattern: /^\d{1,15}$/ },
+        sort: { values: ["-opened_at", "opened_at", "-last_event_at", "-severity"], default: "-opened_at" },
+      },
+      transient: ["view", "cursor", "limit"],
+      migrations: {},
+    },
+  };
+
   function schema(kind) {
-    var s = SCHEMAS[kind];
+    var s = SCHEMAS[kind] || PROPOSED_SCHEMAS[kind];
     if (!s) throw new TypeError("unknown view kind: " + kind);
     return s;
   }
@@ -188,12 +207,13 @@
       ordered[k] = out[k];
       parts.push(encodeURIComponent(k) + "=" + (Array.isArray(out[k]) ? out[k].map(encodeURIComponent).join(",") : encodeURIComponent(out[k])));
     });
-    return { params: ordered, string: parts.join("&"), dropped: dropped };
+    var missing = Object.keys(s.keys).filter(function (k) { return s.keys[k].required && ordered[k] == null; });
+    return { params: ordered, string: parts.join("&"), dropped: dropped, missing: missing };
   }
 
   function href(kind, params) {
-    var c = canonical(kind, params);
-    return schema(kind).path + (c.string ? "?" + c.string : "");
+    var c = canonical(kind, params), s = schema(kind);
+    return s.path == null ? null : s.path + (c.string ? "?" + c.string : "");
   }
 
   function equal(kind, a, b) { return canonical(kind, a).string === canonical(kind, b).string; }
@@ -209,23 +229,24 @@
   }
 
   // What opening a saved view does: migrate, canonicalise, apply the pin.
-  // Live views never carry the pin key; pinned views always carry the stored
-  // pin (as_of for snapshot screens, the look-through run for a portfolio).
-  // A screen without snapshots opens live, and says so.
+  // Live views never carry an as_of; pinned views always do.
   function open(kind, view) {
     var s = schema(kind);
     var m = migrate(kind, view.params || {}, view.params_schema_version);
     var p = Object.assign({}, m.params), notes = m.notes.slice();
-    if (!s.pin) {
+    if (s.pin === null) {
       if (view.pin_mode === "pinned") notes.push("This screen shows live work, not a snapshot; the view opens with the current queue.");
-    } else if (view.pin_mode === "live") {
-      delete p[s.pin.key];
-    } else if (view[s.pin.stored]) {
-      p[s.pin.key] = view[s.pin.stored];
-    }
+    } else if (s.pin) {
+      if (view.pin_mode === "live") delete p[s.pin.key];
+      else if (view[s.pin.stored]) p[s.pin.key] = view[s.pin.stored];
+    } else if (s.pinnable === false) {
+      if (view.pin_mode === "pinned") notes.push("This screen has no snapshot to pin, so the view opens on current data.");
+    } else if (view.pin_mode === "live") delete p.as_of;
+    else if (view.pinned_as_of) p.as_of = view.pinned_as_of;
     var c = canonical(kind, p);
-    return { href: s.path + (c.string ? "?" + c.string : ""), params: c.params, notes: notes, dropped: c.dropped };
+    if (s.path == null) notes.push("This screen is not available yet; the view's filters are kept.");
+    return { href: s.path == null ? null : s.path + (c.string ? "?" + c.string : ""), params: c.params, notes: notes, dropped: c.dropped, missing: c.missing };
   }
 
-  root.DefiViewState = { SCHEMAS: SCHEMAS, canonical: canonical, fromSearch: fromSearch, href: href, equal: equal, migrate: migrate, open: open };
+  root.DefiViewState = { SCHEMAS: SCHEMAS, PROPOSED_SCHEMAS: PROPOSED_SCHEMAS, canonical: canonical, fromSearch: fromSearch, href: href, equal: equal, migrate: migrate, open: open };
 })(typeof window !== "undefined" ? window : globalThis);

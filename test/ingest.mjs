@@ -166,6 +166,12 @@ const runs = async (env) => (await env.HEALTH_DB.prepare("SELECT job, outcome, e
   const ORIGIN = "https://defiscoring.com";
   await quiet(() => worker.fetch(new Request(`${ORIGIN}/api/wallet-score?wallet=0x${"ab".repeat(20)}`, { headers: { origin: ORIGIN } }), env, { waitUntil() {}, passThroughOnException() {} }));
   check("a wallet scan performs zero writes to the staging table", await count(env) === 0);
+  // #144: not only staging; every observation table the migrations create stays empty.
+  const tables = (await env.HEALTH_DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE '%observations%' OR name = 'ingest_staging') ORDER BY name").all()).results.map((r) => r.name);
+  const rows = {};
+  for (const t of tables) rows[t] = (await env.HEALTH_DB.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first()).n;
+  check("a wallet scan performs zero writes to any observation table (#144)",
+    tables.length >= 8 && ["price_observations", "supply_observations", "cap_observations", "observations"].every((t) => tables.includes(t)) && Object.values(rows).every((n) => n === 0), rows);
 }
 
 const failed = results.filter((r) => !r.ok);

@@ -69,15 +69,8 @@
   const isStatus = (s) => STATUSES.indexOf(s) !== -1;
   const num = (v) => (typeof v === "number" && isFinite(v) ? v : null);
 
-  function gradeFor(score) {
-    return score >= 800 ? "A+" : score >= 750 ? "A" : score >= 700 ? "A-"
-         : score >= 650 ? "B"  : score >= 600 ? "B-" : score >= 550 ? "C"
-         : score >= 500 ? "C-" : "D";
-  }
-  function tierFor(score) {
-    return score >= 750 ? "Low Risk" : score >= 650 ? "Moderate Risk"
-         : score >= 550 ? "Elevated Risk" : "High Risk";
-  }
+  function gradeFor(score) { return globalThis.DefiRwaGrades.gradeOf(score); }
+  function tierFor(score) { return globalThis.DefiRwaGrades.tierOf(score); }
   // #119: as_of is an ISO-8601 time. A dated record ("2026-10-01") is read as
   // the start of that day in UTC: never later than the evidence says.
   function isoAsOf(v) {

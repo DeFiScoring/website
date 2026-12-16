@@ -65,6 +65,57 @@ check("open: a newer schema than the client is said, not guessed", V.migrate("in
 let threw = false; try { V.canonical("nope", {}); } catch (e) { threw = true; }
 check("unknown kind throws (no silent default screen)", threw, null);
 
+// The other screens (#233): portfolio exposure, watchlist, and the proposed
+// schemas for screens not built yet.
+{
+  const { TEMPLATES } = await import("../worker/lib/scenarios.js");
+  const { DIMENSIONS } = await import("../worker/lib/lookthrough.js");
+  const S = V.SCHEMAS, P = V.PROPOSED_SCHEMAS;
+  check("kinds: index, compare, portfolio_exposure and watchlist open screens; concentration and incident_queue are proposed",
+    JSON.stringify(Object.keys(S)) === JSON.stringify(["index", "compare", "portfolio_exposure", "watchlist", "portfolio", "review_queue"]) &&
+    JSON.stringify(Object.keys(P)) === JSON.stringify(["concentration", "incident_queue"]) &&
+    Object.values(P).every((s) => s.path === null && /not built/.test(s.screen)));
+  const listKinds = [...js("views-list.js").matchAll(/(\w+): "[^"]+"/g)].map((m) => m[1]);
+  check("every kind the views list names has a schema", ["index", "compare", "watchlist", "portfolio_exposure", "concentration", "incident_queue"]
+    .every((k) => listKinds.includes(k) && (S[k] || P[k])), listKinds);
+
+  const pa = js("portfolio-analysis.js");
+  const passed = JSON.parse((pa.match(/\[("scenario"[^\]]*)\]\.forEach/) || [, "null"])[0].replace(/\.forEach$/, ""));
+  check("portfolio_exposure keys are what portfolio-analysis.js reads from the URL", JSON.stringify(["id", ...passed]) === JSON.stringify(Object.keys(S.portfolio_exposure.keys)), passed);
+  check("portfolio_exposure scenario values are the active scenario templates",
+    JSON.stringify(S.portfolio_exposure.keys.scenario.values) === JSON.stringify(TEMPLATES.filter((t) => t.status === "active").map((t) => t.id)));
+  check("concentration `by` values are the look-through dimensions", [...P.concentration.keys.by.values].sort().join() === [...DIMENSIONS].sort().join());
+
+  const pid = "prt_fixture1";
+  const c = V.canonical("portfolio_exposure", { discount: "0.05", view: "vw_1", id: pid, scenario: "peg_loss", junk: "x" });
+  check("portfolio: canonical order, transient view key gone, unknown key listed",
+    c.string === "id=prt_fixture1&scenario=peg_loss&discount=0.05" && c.dropped.length === 1 && c.dropped[0].key === "junk" && c.missing.length === 0, c);
+  const bad = V.canonical("portfolio_exposure", { id: pid, discount: "1.5", scenario: "meteor", asset_id: "ast_x" });
+  check("portfolio: discount above 1, unknown scenario and malformed asset id are dropped and listed",
+    bad.string === "id=prt_fixture1" && bad.dropped.map((d) => d.key).sort().join() === "asset_id,discount,scenario", bad);
+  const none = V.canonical("portfolio_exposure", { scenario: "peg_loss" });
+  check("portfolio: a view with no portfolio id reports it missing (the screen shows its own empty state)", JSON.stringify(none.missing) === '["id"]', none);
+  const pinned = V.open("portfolio_exposure", { params: { id: pid }, pin_mode: "pinned", pinned_as_of: "2026-11-24" });
+  check("portfolio: a pinned view opens live, with a notice, and never carries as_of",
+    pinned.href === "/research/portfolio/?id=prt_fixture1" && pinned.notes.some((n) => /no snapshot to pin/.test(n)), pinned);
+  const w = V.open("watchlist", { params: { sort: "name" }, pin_mode: "live" });
+  check("watchlist: the screen reads no parameters, so a view is a named link and extra keys are listed",
+    w.href === "/research/watchlists/" && w.dropped.length === 1 && w.dropped[0].key === "sort", w);
+
+  const iq = V.canonical("incident_queue", { severity: "critical,warning", status: "open", sort: "-opened_at", cursor: "abc", limit: "10" });
+  check("incident_queue: lists kept in order, default sort and paging keys removed",
+    iq.string === "status=open&severity=critical,warning" && iq.dropped.length === 0, iq);
+  check("incident_queue: an invalid status value is dropped and listed",
+    V.canonical("incident_queue", { status: "closed,open" }).dropped.some((d) => d.key === "status" && d.value === "closed"));
+  const io = V.open("incident_queue", { params: { status: "open" }, pin_mode: "live" });
+  check("proposed screens: open() gives no link and says the screen is not available; href() is null",
+    io.href === null && io.notes.some((n) => /not available yet/.test(n)) && V.href("concentration", { id: pid }) === null, io);
+  check("concentration: default dimension is dropped, others kept", V.canonical("concentration", { id: pid, by: "underlying" }).string === "id=prt_fixture1" &&
+    V.canonical("concentration", { id: pid, by: "bridge" }).string === "id=prt_fixture1&by=bridge");
+  check("index and compare: pins still apply (pinnable by default)",
+    V.open("index", { params: { band: "low" }, pin_mode: "pinned", pinned_as_of: "2026-11-24" }).href === "/research/?as_of=2026-11-24&band=low");
+}
+
 // Fixtures and client rules.
 check("fixture: one view per state (live, pinned, old schema, not retained, compare)", ["vw_low", "vw_pinned", "vw_old", "vw_gone", "vw_cmp"].every((id) => F.views.some((v) => v.id === id)), null);
 check("fixture: views hold only names and parameters (no rows, ratings or personal data)", F.views.every((v) => !("rows" in v) && !("rating" in v) && !/@|0x[0-9a-f]{10}/i.test(JSON.stringify(v))), null);
@@ -79,10 +130,7 @@ const { parseIncidentQuery, parseItemQuery } = await import("../worker/lib/revie
 const { TEMPLATES } = await import("../worker/lib/scenarios.js");
 const LKT = "lkt_" + "0123456789abcdef".repeat(2);
 const SAMPLES = {
-  watchlist: { list: "awl_demo_core", band: "high,low", status: "withheld,rated", as_of: "2026-12-01" },
   portfolio: { id: "prt_demo_1", run: LKT, scenario: "peg_loss", asset_id: a1, discount: "0.05" },
-  incident_queue: { status: "reopened,open", severity: "critical,warning", subject_type: "protocol,asset", class: "stablecoin",
-    attribution: "unavailable,partial", assignee: "u_rev", min_age_ms: "3600000", sort: "-severity" },
   review_queue: { type: "override_expiring,evidence_review_due", state: "resolved,open", subject_id: "ast_q1", holder: "me", overdue: "true", sort: "due" },
 };
 for (const [kind, sample] of Object.entries(SAMPLES)) {
@@ -106,8 +154,7 @@ for (const [kind, sample] of Object.entries(SAMPLES)) {
   check("review queue: the default state set (open, claimed) is removed in any order",
     V.canonical("review_queue", { state: "claimed,open" }).string === "" && V.canonical("review_queue", { state: "open" }).string === "state=open");
   // The queue schemas say exactly what the list handlers accept.
-  for (const [kind, parse] of [["incident_queue", parseIncidentQuery], ["review_queue", parseItemQuery]]) {
-    const sch = V.SCHEMAS[kind];
+  for (const [kind, parse, sch] of [["incident_queue", parseIncidentQuery, V.PROPOSED_SCHEMAS.incident_queue], ["review_queue", parseItemQuery, V.SCHEMAS.review_queue]]) {
     const str = V.canonical(kind, SAMPLES[kind]).string;
     const r = parse(new URLSearchParams(str));
     check(`${kind}: the canonical view string is accepted by the list handler's parser`, r.ok, { str, r });
@@ -120,7 +167,7 @@ for (const [kind, sample] of Object.entries(SAMPLES)) {
       !parse(new URLSearchParams("chain=x")).ok && !("chain" in sch.keys));
     const pinned = V.open(kind, { params: { sort: sch.keys.sort.values[1] }, pin_mode: "pinned", pinned_as_of: "2026-12-01", params_schema_version: 1 });
     check(`${kind}: a work queue has no pin; a view saved as pinned opens live and says so`,
-      sch.pin === null && !/as_of/.test(pinned.href) && pinned.notes.length === 1, pinned);
+      (sch.pin === null || sch.pinnable === false) && (pinned.href == null || !/as_of/.test(pinned.href)) && pinned.notes.length >= 1, pinned);
   }
 }
 {
@@ -140,7 +187,8 @@ for (const [kind, sample] of Object.entries(SAMPLES)) {
   check("portfolio: a run id that is not a look-through id is dropped and listed",
     V.canonical("portfolio", { id: "prt_demo_1", run: "snap_2026" }).dropped[0].key === "run");
   const wl = V.open("watchlist", { params: { list: "awl_demo_core" }, pin_mode: "pinned", pinned_as_of: "2026-11-24", params_schema_version: 1 });
-  check("watchlist pinned: carries the research snapshot date", wl.href === "/research/watchlists/?list=awl_demo_core&as_of=2026-11-24", wl.href);
+  check("watchlist: the screen reads no parameters, so a pinned view is a named link and says so",
+    wl.href === "/research/watchlists/" && wl.notes.some((n) => /no snapshot to pin/.test(n)) && wl.dropped.some((d) => d.key === "list"), wl);
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");

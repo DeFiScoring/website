@@ -1,68 +1,39 @@
-# Saved-view parameters (#233)
+# Saved-view parameter schemas (#233)
 
-Module: `assets/js/view-state.js` (`window.DefiViewState`, pure). Tests:
-`test/view-state.mjs` (unit), `test/saved-views-a11y.cjs` (index and compare in
-Chromium).
+The source is `assets/js/view-state.js` (`DefiViewState`), and `test/view-state.mjs` checks it. A saved view stores `{ kind, name, params, params_schema_version, pin_mode, pinned_as_of? }`. The screen URL remains the source of truth. This file lists the parameter schema of each kind.
 
-**Status:** the client contract for every screen named in #233. Persistence
-(`saved_views` table, `/api/v1/views` routes, account export and deletion)
-is S03's (#200, #686). Only the index and compare pages read and write views
-today; the other screens adopt the menu when their pages read these
-parameters.
+## Kinds whose screen exists (`SCHEMAS`)
 
-A saved view is `{ kind, name, params, params_schema_version, pin_mode,
-pinned_as_of?, pinned_snapshot_id? }`. It stores parameters and a name only:
-no rows, ratings or personal data. The URL stays the source of truth, so
-`open(kind, view)` returns the screen's normal URL.
+| Kind | Path | Version | Pinnable | Keys |
+|---|---|---|---|---|
+| `index` | `/research/` | 2 | yes | `cohort`, `as_of`, `class`, `band`, `status`, `q`, `sort` |
+| `compare` | `/research/compare/` | 1 | yes | `ids` (up to 4, in order), `as_of` |
+| `portfolio_exposure` | `/research/portfolio/` | 1 | **no** | `id` (required, `prt_…`), `scenario` (the active scenario templates), `asset_id`, `discount` (0 to 1) |
+| `watchlist` | `/research/watchlists/` | 1 | **no** | none: the screen reads no URL parameters, so a view of it is a named link |
 
-## Canonical form
+The portfolio keys are exactly the ones `portfolio-analysis.js` reads from the URL. The `scenario` values are the active templates in `worker/lib/scenarios.js`. The test compares both lists.
 
-Schema keys only, in schema order; values trimmed and validated; defaults
-removed. Three value shapes:
+## Kinds whose screen is not built (`PROPOSED_SCHEMAS`)
 
-- **scalar**: one value, checked against `values`, `pattern` or `max`;
-- **list** (`list: true`): order is meaningful (the compare picks), so it is
-  kept; duplicates are removed;
-- **set** (`set: true`): order means nothing (status, severity, type
-  filters), so members are sorted and de-duplicated. A set equal to its
-  default is removed.
+For these kinds, `canonical()` validates parameters, so a server can check saved views before the page exists. `open()` and `href()` return no link, and `open()` adds the note "This screen is not available yet". The views list already shows such a view without a link.
 
-Unknown keys and invalid values are dropped and listed (`dropped[]`), so the
-screen can say what it ignored. Transient keys (the open view marker, paging)
-are never saved.
-
-## Screens
-
-| `kind` | Path | Keys | Pin |
-|---|---|---|---|
-| `index` (v2) | `/research/` | `cohort`, `as_of`, `class`, `band`, `status`, `q`, `sort` | `as_of` |
-| `compare` (v1) | `/research/compare/` | `ids` (list, ≤ 4), `as_of` | `as_of` |
-| `watchlist` (v1) | `/research/watchlists/` | `list` (`awl_…`), `as_of`, `band` (set), `status` (set) | `as_of` |
-| `portfolio` (v1) | `/research/portfolio/` | `id` (`prt_…`), `run` (`lkt_…`), `scenario`, `asset_id`, `discount` | `run` |
-| `incident_queue` (v1) | `/research/review/incidents/` (proposed) | `status`, `severity`, `subject_type`, `attribution` (sets); `class`, `assignee`, `min_age_ms`, `sort` | none |
-| `review_queue` (v1) | `/research/review/queue/` (proposed) | `type`, `state` (sets; default `open,claimed`); `subject_id`, `holder`, `overdue`, `sort` | none |
-
-- The portfolio keys besides `id` and `run` are exactly the ones
-  `portfolio-analysis.js` passes to `GET /api/v1/portfolios/{id}/analysis`,
-  and `scenario` values are the engine's template ids. The test reads both
-  from source.
-- The queue keys and values are the ones `worker/lib/reviewer-list.js`
-  accepts; the test runs every canonical string and every listed value
-  through `parseIncidentQuery` / `parseItemQuery`. `limit` and `cursor` are
-  transient: a saved queue view always opens on page one.
-
-## What "pinned" means
-
-| Screen | Live | Pinned |
+| Kind | Screen | Keys |
 |---|---|---|
-| index, compare, watchlist | the latest research snapshot | `as_of` = `view.pinned_as_of`, a research snapshot date |
-| portfolio | the latest look-through run | `run` = `view.pinned_snapshot_id`, a stored look-through run id (`lkt_` + 32 hex, `worker/lib/lookthrough.js`). The run fixes the positions, the price snapshot and the registry version, so the exposure, look-through and concentration are shown exactly as computed then. A date alone would not fix them: positions and prices change within a day. |
-| incident queue, review queue | always | not supported: a work queue is live state, not a snapshot. A view saved as pinned opens live with a notice. |
+| `concentration` | not built (#230) | `id` (required), `by` (the look-through dimensions; default `underlying`) |
+| `incident_queue` | not built (#232) | `status`, `severity`, `subject_type`, `class`, `attribution`, `assignee`, `sort`. These are the saveable parameters of `GET /api/v1/review/incidents` (PR #836). `cursor` and `limit` are paging, so they are transient. |
 
-A pinned run or snapshot that is no longer kept is the server's
-`410 snapshot_not_retained`; the client shows it and never substitutes
-another one without a user action (as for dates today).
+## Rules
+- **Non-pinnable screens.** A view of a screen with `pinnable: false` that was saved as pinned opens on current data, with a notice. It never carries `as_of`. Portfolio exposure is computed from the user's current holdings, and there is no stored portfolio snapshot to pin to. Whether portfolios should gain snapshots is an open product decision for #224/#233.
+- **Missing keys.** A required key that is absent is reported in `missing`. The screen then shows its own empty state, for example "No portfolio chosen", and no substitute value is used.
+- **Unchanged rules.** Unknown and invalid keys are dropped and listed. Defaults and transient keys are dropped silently. Canonical order is schema order.
 
-**Needs S03:** the analysis route must accept `run` (or
-`lookthrough_id`) to serve a stored run, and look-through runs must be
-stored (migration). Until then a pinned portfolio view cannot be served.
+## Additional kinds from the review branch
+
+`portfolio` is a second kind on `/research/portfolio/`. It pins `run` to a stored look-through id (`lkt_` plus 32 hex), not a date. `portfolio_exposure` stays non-pinnable and is what the current page reads.
+
+`review_queue` (`/research/review/queue/`) stores the parameters `parseItemQuery` accepts. It has no pin. `incident_queue` stays in `PROPOSED_SCHEMAS` until that screen exists; its filters are sets, so the same values in any order save as one view.
+
+## Not covered here
+- The server handler and the `saved_views` table (S03 route and migration).
+- The tier key for how many views a user may save (#223).
+- The "what changed" badge for the portfolio and watchlist kinds. It needs snapshots that those screens do not have.
