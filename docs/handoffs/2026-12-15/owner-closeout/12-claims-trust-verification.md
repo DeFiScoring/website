@@ -15,7 +15,7 @@ Verdicts: **Met**: the evidence in the repository satisfies the item. **Partial*
 | 3 | "Real-time" only where freshness evidence supports it | **Not met** (1 own claim) | §3 |
 | 4 | No probability language where no probability is estimated | **Met** | §4 |
 | 5 | Credit-rating language follows the owner's recorded decision | **Met for now**: the decision is unrecorded, and the exceptions expire 2027-01-31 | §5 |
-| 6 | AI claims separate deterministic output from generated commentary | **Not met** | §6 |
+| 6 | AI claims separate deterministic output from generated commentary | **Partial**: disclaimer fixed 2026-12-16; dashboard badge remains | §6 |
 | 7 | Compliance wording implies no compliance score | **Not met** | §7 |
 | 8 | Coverage claims state their cohort and denominator | **Partial** | §8 |
 | 9 | Marketing copy does not imply missing inputs are zero risk | **Met** | §9 |
@@ -127,6 +127,8 @@ The only hits are the #524 negation "It does not state a probability of default,
 | `dashboard/index.html:13` | "New · AI-powered" over "Get Your AI Risk Profile & Project Recommendations" | Names the feature, but does not say the output is generated text rather than a score |
 | `dashboard/risk-profiler.html:61` | "AI summary & recommendations" | Labelled as AI. Acceptable |
 | `assets/js/score-breakdown.js` | Template explanations (`EXPLAIN_TEMPLATES`) | Deterministic and not labelled AI. Correct |
+
+**Update 2026-12-16:** the disclaimer is reworded on this branch: "calculated by fixed, rule-based algorithms. No AI model sets or changes a score", plus a paragraph labelling AI-written text as generated commentary that does not change any score. The `ai-driven-disclaimer` exception (and old-format `CR-037`) is removed. Legal-text note: the registers recorded this change as waiting for owner or legal review (#543, #544), so it should be reviewed before merge. The dashboard "AI-powered" badge is unchanged.
 
 The **safe option** is a sentence, on the disclaimer and beside every AI feature, saying the score is computed by fixed rules and that AI-written text is commentary that does not change the score. This needs copy work under #540 and #181. The disclaimer row is owned by #544.
 
@@ -285,7 +287,7 @@ These are questions for the owner's counsel. None asserts that a regime applies.
 
 ## Maintainer follow-ups (no owner decision needed)
 
-1. `disclaimer.md`: replace "AI-driven analysis" with the deterministic-versus-commentary sentence (§6). This is a copy change under #540 and #181; it changes what is published, so it needs review before merge.
+1. ~~`disclaimer.md`: replace "AI-driven analysis"~~: done 2026-12-16 on this branch; it needs review before merge (§6).
 2. `privacy.md` §5: correct the processor list from code (remove The Graph unless it is used; add the missing processors), pending R40.
 3. Register: add a `model_version` field and a lint check (§2); add a row for "0 Invented numbers" (§9).
 4. `/trust/`: an incident-history data source and section (#820); keep it unlinked until then, and change `api.md:660` in the same commit as any footer link.

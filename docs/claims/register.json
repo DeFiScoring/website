@@ -224,19 +224,6 @@
       "expires": "2027-01-31"
     },
     {
-      "id": "ai-driven-disclaimer",
-      "class": "ai_quality",
-      "phrase": "AI-driven",
-      "surfaces": [
-        "disclaimer/index.html"
-      ],
-      "status": "exception",
-      "reason": "Disclaimer says scores come from 'AI-driven analysis'; the published scores are rule-based. Legal-text change needs owner review (#544 legal review list).",
-      "owner_issue": "#544",
-      "review_by": "2027-02-15",
-      "expires": "2027-02-15"
-    },
-    {
       "id": "audited-by-third-party-report",
       "class": "grade_audit",
       "phrase": "audited",
