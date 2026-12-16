@@ -1,0 +1,156 @@
+// Preregistered outcome cohort study, reduced synthetic slice (C10 #794, pilot #712).
+//
+// An empirical claim needs a denominator a second reader can rebuild,
+// including positions that disappeared or never showed a liquidation. This
+// module:
+//
+//   preregister  seals target, cutoff, allowed data, feasibility, label
+//                maturity and failure thresholds; a run refuses any other digest
+//   classify     one outcome per position from events at or before the
+//                cutoff: economic_distress, rescued, repaid, migrated,
+//                liquidated (with residual_debt), censored or unresolved.
+//                Disappearance is never read as default and an unresolved
+//                case is never a success.
+//   look-ahead   events after the cutoff, and data that became available
+//                after it, are excluded; label revisions are kept as both the
+//                historical choice (as known at the cutoff) and the restated one
+//   manifest     population, exclusions, timestamp bounds, coverage, gaps,
+//                label revisions, reviewer disagreements and partition digests
+//   friction     failed calls, incomplete windows, missing outcomes, rights,
+//                costs and unresolved bias, attached to every verdict
+//   verdict      "blocked_empirical" whenever history is incomplete, coverage
+//                is below the preregistered floor or censoring exceeds it
+//
+// A real run is blocked until a source and a budget are cleared by the owner.
+import { digest, freeze } from "./fixed.js";
+
+export const OUTCOMES = Object.freeze(["economic_distress", "rescued", "repaid", "migrated", "liquidated", "censored", "unresolved"]);
+export const SUCCESS = Object.freeze(["rescued", "repaid"]);
+export const DAY = 86_400;
+
+export function preregister(p) {
+  for (const k of ["deployment", "target_days", "cutoff", "allowed_data", "label_maturity_days", "failure_thresholds", "registered_at"]) {
+    if (p?.[k] == null) throw new TypeError(`preregistration needs ${k}`);
+  }
+  if (p.registered_at >= p.cutoff + p.label_maturity_days * DAY) throw new Error("registered_after_labels_matured");
+  const sealed = freeze(structuredClone(p));
+  return { prereg: sealed, prereg_digest: digest(sealed) };
+}
+
+/** A real run needs both clearances; the reduced synthetic slice needs neither. */
+export function realRunGate({ source_cleared = false, budget_cleared = false } = {}) {
+  const missing = [!source_cleared && "source_clearance", !budget_cleared && "budget_clearance"].filter(Boolean);
+  return missing.length ? { allowed: false, verdict: "blocked", missing } : { allowed: true };
+}
+
+/** Label as known at `asOf` (historical) or the latest revision (restated). */
+export function labelAt(revisions = [], asOf, mode) {
+  const rs = [...revisions].sort((a, b) => a.rev - b.rev);
+  const pool = mode === "historical" ? rs.filter((r) => r.at <= asOf) : rs;
+  if (!pool.length) return null;
+  const top = pool.at(-1).rev, at = pool.filter((r) => r.rev === top);
+  // Reviewers who disagree on the latest revision leave the label disputed.
+  return new Set(at.map((r) => r.label)).size > 1 ? { rev: top, label: "disputed" } : at[0];
+}
+
+/** One position's outcome from the events visible at the cutoff. */
+export function classify(pos, { cutoff, label_maturity_days }) {
+  const ev = (pos.events ?? []).filter((e) => e.t <= cutoff && (e.available_at ?? e.t) <= cutoff).sort((a, b) => a.t - b.t);
+  const has = (k) => ev.find((e) => e.kind === k);
+  const liq = has("liquidation");
+  if (liq) return { outcome: "liquidated", at: liq.t, residual_debt: liq.residual_debt ?? "0" };
+  const distress = has("distress");
+  const repay = has("repay_full"), topup = has("top_up");
+  if (distress && (repay || topup) && (repay ?? topup).t > distress.t) return { outcome: "rescued", at: (repay ?? topup).t };
+  const mig = has("migration");
+  if (mig) return mig.destination ? { outcome: "migrated", at: mig.t, destination: mig.destination } : { outcome: "unresolved", at: mig.t, reason: "migration_destination_unknown" };
+  if (repay) return { outcome: "repaid", at: repay.t };
+  const gone = has("disappeared");
+  if (gone) return { outcome: "unresolved", at: gone.t, reason: "disappeared_without_outcome" };
+  const observedUntil = Math.min(pos.observed_until, cutoff);
+  if (observedUntil < pos.opened_at + label_maturity_days * DAY) return { outcome: "censored", reason: "label_not_mature", observed_until: observedUntil };
+  if (distress) return { outcome: "economic_distress", at: distress.t };
+  return { outcome: "unresolved", reason: "no_terminal_event" };
+}
+
+/**
+ * Run the study over a slice. Returns the manifest, the friction log and the
+ * verdict. `history` lists the covered windows ([from, to] in seconds).
+ */
+export function runStudy({ prereg, prereg_digest }, slice, { expected_digest } = {}) {
+  if (expected_digest && expected_digest !== prereg_digest) throw new Error("preregistration_mismatch");
+  const { cutoff, allowed_data, failure_thresholds: ft, target_days } = prereg;
+  const windowFrom = cutoff - target_days * DAY;
+  const exclusions = [];
+  const population = [];
+  for (const pos of slice.positions) {
+    if (pos.deployment !== prereg.deployment) { exclusions.push({ id: pos.id, reason: "other_deployment" }); continue; }
+    if (pos.opened_at < windowFrom || pos.opened_at > cutoff) { exclusions.push({ id: pos.id, reason: "opened_outside_window" }); continue; }
+    if (!allowed_data.includes(pos.source)) { exclusions.push({ id: pos.id, reason: "source_not_preregistered" }); continue; }
+    if (pos.rights !== "permitted") { exclusions.push({ id: pos.id, reason: "rights_not_permitted" }); continue; }
+    if ((pos.available_at ?? pos.opened_at) > cutoff) { exclusions.push({ id: pos.id, reason: "look_ahead" }); continue; }
+    population.push(pos);
+  }
+  const lookAheadEvents = population.reduce((n, p) => n + (p.events ?? []).filter((e) => e.t > cutoff || (e.available_at ?? e.t) > cutoff).length, 0);
+  const rows = population.map((p) => {
+    const c = classify(p, prereg);
+    const hist = labelAt(p.label_revisions, cutoff, "historical"), rest = labelAt(p.label_revisions, cutoff, "restated");
+    return { id: p.id, ...c, label_historical: hist?.label ?? null, label_restated: rest?.label ?? null, partition: p.partition };
+  });
+  const counts = Object.fromEntries(OUTCOMES.map((o) => [o, rows.filter((r) => r.outcome === o).length]));
+  const disagreements = population.flatMap((p) => {
+    const byRev = {};
+    for (const r of p.label_revisions ?? []) (byRev[r.rev] ??= []).push(r);
+    return Object.values(byRev).filter((rs) => new Set(rs.map((r) => r.label)).size > 1).map((rs) => ({ id: p.id, rev: rs[0].rev, labels: rs.map((r) => `${r.reviewer}:${r.label}`).sort() }));
+  });
+  const gaps = historyGaps(slice.history ?? [], windowFrom, cutoff);
+  const partitions = {};
+  for (const r of rows) (partitions[r.partition] ??= []).push(r);
+  const partitionDigests = Object.fromEntries(Object.entries(partitions).sort().map(([k, v]) => [k, digest(v.sort((a, b) => (a.id < b.id ? -1 : 1)))]));
+  const ts = population.map((p) => p.opened_at);
+  const coverage = population.length ? population.filter((p) => !gaps.some((g) => p.opened_at >= g.from && p.opened_at <= g.to)).length / population.length : 0;
+  const manifest = {
+    prereg_digest, deployment: prereg.deployment, cutoff, window: { from: windowFrom, to: cutoff },
+    population: population.length, counts, exclusions: exclusions.sort((a, b) => (a.id < b.id ? -1 : 1)),
+    look_ahead_events_excluded: lookAheadEvents,
+    timestamp_bounds: { min_opened_at: ts.length ? Math.min(...ts) : null, max_opened_at: ts.length ? Math.max(...ts) : null },
+    coverage: +coverage.toFixed(4), gaps, label_revisions: population.reduce((n, p) => n + (p.label_revisions ?? []).length, 0),
+    restated_differs: rows.filter((r) => r.label_historical !== r.label_restated).map((r) => r.id),
+    reviewer_disagreements: disagreements, partitions: partitionDigests,
+  };
+  manifest.digest = digest(manifest);
+  const friction = {
+    failed_calls: slice.friction?.failed_calls ?? [],
+    incomplete_windows: gaps,
+    missing_outcomes: rows.filter((r) => r.outcome === "unresolved" || r.outcome === "censored").map((r) => ({ id: r.id, outcome: r.outcome, reason: r.reason })),
+    rights: exclusions.filter((e) => e.reason === "rights_not_permitted"),
+    costs: slice.friction?.costs ?? { status: "not_measured" },
+    unresolved_bias: slice.friction?.unresolved_bias ?? [],
+  };
+  const censoredShare = population.length ? counts.censored / population.length : 1;
+  const blockers = [];
+  if (gaps.length) blockers.push("incomplete_history");
+  if (coverage < ft.min_coverage) blockers.push("coverage_below_floor");
+  if (censoredShare > ft.max_censored_share) blockers.push("censoring_above_ceiling");
+  if (population.length < ft.min_population) blockers.push("population_below_floor");
+  const verdict = blockers.length
+    ? { verdict: "blocked_empirical", blockers, statement: "No empirical claim: the preregistered conditions are not met." }
+    : { verdict: "reportable_synthetic", statement: "Synthetic slice only. Disappearance is not default; unresolved is not success." };
+  return { manifest, rows, friction, verdict };
+}
+
+function historyGaps(windows, from, to) {
+  const ws = [...windows].sort((a, b) => a[0] - b[0]);
+  const gaps = [];
+  let next = from;
+  for (const [a, b] of ws) { if (a > next) gaps.push({ from: next, to: a - 1 }); next = Math.max(next, b + 1); }
+  if (next <= to) gaps.push({ from: next, to });
+  return gaps;
+}
+
+/** A second reader rebuilds the manifest from the same inputs and compares digests. */
+export function reproduce(sealed, slice, manifest) {
+  const again = runStudy(sealed, slice).manifest;
+  const diffs = ["population", "counts", "exclusions", "timestamp_bounds", "partitions", "digest"].filter((k) => JSON.stringify(again[k]) !== JSON.stringify(manifest[k]));
+  return { reproduced: diffs.length === 0, diffs };
+}
