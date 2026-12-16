@@ -107,7 +107,10 @@ export class PayerLedger {
   markUncertain(key) { const j = this.jobs.get(key); if (j && j.state === 'dispatched') j.state = 'uncertain'; return j?.state; }
 
   /**
-   * Settle once. priced: { nano (vendor-tariff nano from usage-pricebook), complete: bool, accepted_digest|null, permission_ok, callback_id }
+   * Settle once. priced: { nano (vendor-tariff nano from usage-pricebook), rate_revision (the price book
+   * that produced nano, e.g. priceRun().rate_revision), complete: bool, accepted_digest|null, permission_ok, callback_id }
+   * Usage priced on a book other than the one the job reserved under is refused: the job stays open and
+   * the callback id stays free, so a correctly priced settlement can follow.
    */
   settle(key, priced, now) {
     const j = this.jobs.get(key);
@@ -121,6 +124,8 @@ export class PayerLedger {
       return this.callbacks.get(cb) === key ? { ok: true, duplicate: true, job: j } : { ok: false, code: 'callback_conflict' };
     }
     if (!['dispatched', 'uncertain'].includes(j.state)) return { ok: false, code: `cannot_settle_${j.state}` };
+    if (priced.rate_revision == null) return { ok: false, code: 'rate_revision_missing' };
+    if (priced.rate_revision !== j.rate_revision) return { ok: false, code: 'rate_revision_mismatch', expected: j.rate_revision, got: priced.rate_revision };
     const charge = priced.nano === null || priced.nano === undefined ? null : BigInt(priced.nano) * this.tariff_multiplier;
     let reason = null;
     if (charge === null) reason = 'missing counters';

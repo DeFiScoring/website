@@ -77,7 +77,7 @@ export function priceRun(receipts, book = PRICE_BOOK, opts) {
     lines.push({ request_id: r.request_id, ...c });
     if (c.billable) nano += c.nano;
   }
-  return { nano, lines };
+  return { nano, lines, rate_revision: book.revision };
 }
 
 /** Exact USD string from nano-USD (no rounding: 9 decimal places trimmed). */

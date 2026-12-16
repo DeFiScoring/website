@@ -70,9 +70,9 @@ console.log("#859 settlement");
 {
   const L = mk();
   L.reserve({ key: "k", scope: scope(), now: NOW }); L.allocate("k", [{ task: "all", max_nano: 22_950_000n }]); L.dispatch("k");
-  const s = L.settle("k", { nano: priced.nano, accepted_digest: "sha256:out", callback_id: "cb1" }, NOW + 1);
+  const s = L.settle("k", { rate_revision: REV, nano: priced.nano, accepted_digest: "sha256:out", callback_id: "cb1" }, NOW + 1);
   check("fivefold tariff: reserve 0.02295, settle 0.0145125, release 0.0084375", P.usd(22_950_000n) === "0.02295" && P.usd(s.charged_nano) === "0.0145125" && P.usd(s.released_nano) === "0.0084375", s);
-  check("a duplicate callback creates no second charge", L.settle("k", { nano: priced.nano, accepted_digest: "sha256:out", callback_id: "cb1" }, NOW + 2).duplicate === true && L.journal.filter((e) => e.kind === "capture").length === 1, null);
+  check("a duplicate callback creates no second charge", L.settle("k", { rate_revision: REV, nano: priced.nano, accepted_digest: "sha256:out", callback_id: "cb1" }, NOW + 2).duplicate === true && L.journal.filter((e) => e.kind === "capture").length === 1, null);
   check("journal reconciles", L.reconcile().ok, L.reconcile());
   check("an agreed refund applies once", L.refund("k", "rf1", 1_000_000n, NOW + 3).ok && L.refund("k", "rf1", 1_000_000n, NOW + 4).duplicate === true && L.journal.filter((e) => e.kind === "reversal").length === 1, null);
   check("still reconciles after the refund", L.reconcile().ok, L.reconcile());
@@ -83,33 +83,45 @@ console.log("#859 settlement");
   // An early callback is refused without consuming its id; the redelivery after dispatch settles.
   const L = mk();
   L.reserve({ key: "k", scope: scope(), now: NOW }); L.allocate("k", [{ task: "all", max_nano: 22_950_000n }]);
-  const early = L.settle("k", { nano: priced.nano, accepted_digest: "sha256:out", callback_id: "cb9" }, NOW + 1);
+  const early = L.settle("k", { rate_revision: REV, nano: priced.nano, accepted_digest: "sha256:out", callback_id: "cb9" }, NOW + 1);
   check("a callback before dispatch is refused", early.ok === false && early.code === "cannot_settle_reserved", early);
   L.dispatch("k");
-  const late = L.settle("k", { nano: priced.nano, accepted_digest: "sha256:out", callback_id: "cb9" }, NOW + 2);
+  const late = L.settle("k", { rate_revision: REV, nano: priced.nano, accepted_digest: "sha256:out", callback_id: "cb9" }, NOW + 2);
   check("the redelivered callback settles the job (not swallowed as a duplicate)", late.ok && !late.duplicate && L.jobs.get("k").state === "settled" && L.journal.filter((e) => e.kind === "capture").length === 1, late);
-  check("a third delivery is then a duplicate with no second charge", L.settle("k", { nano: priced.nano, accepted_digest: "sha256:out", callback_id: "cb9" }, NOW + 3).duplicate === true && L.journal.filter((e) => e.kind === "capture").length === 1, null);
+  check("a third delivery is then a duplicate with no second charge", L.settle("k", { rate_revision: REV, nano: priced.nano, accepted_digest: "sha256:out", callback_id: "cb9" }, NOW + 3).duplicate === true && L.journal.filter((e) => e.kind === "capture").length === 1, null);
   check("journal reconciles after the early-callback sequence", L.reconcile().ok, L.reconcile());
 }
 {
   // A callback id already used by one job cannot settle (or be reported as a duplicate for) another job.
   const L = mk();
   for (const k of ["a", "b"]) { L.reserve({ key: k, scope: scope(), now: NOW }); L.allocate(k, [{ task: "all", max_nano: 22_950_000n }]); L.dispatch(k); }
-  L.settle("a", { nano: priced.nano, accepted_digest: "d", callback_id: "cbX" }, NOW + 1);
-  const other = L.settle("b", { nano: priced.nano, accepted_digest: "d", callback_id: "cbX" }, NOW + 2);
+  L.settle("a", { rate_revision: REV, nano: priced.nano, accepted_digest: "d", callback_id: "cbX" }, NOW + 1);
+  const other = L.settle("b", { rate_revision: REV, nano: priced.nano, accepted_digest: "d", callback_id: "cbX" }, NOW + 2);
   check("a callback id reused on another job is refused and leaves that job open", other.code === "callback_conflict" && L.jobs.get("b").state === "dispatched", other);
 }
 {
   // A no-charge release also consumes the id, so redelivery cannot later capture.
   const L = mk();
   L.reserve({ key: "k", scope: scope(), now: NOW }); L.allocate("k", [{ task: "all", max_nano: 1n }]); L.dispatch("k");
-  L.settle("k", { nano: 100n, accepted_digest: null, callback_id: "cbR" }, NOW + 1);
-  check("redelivery after a no-charge release is a duplicate, not a capture", L.settle("k", { nano: 100n, accepted_digest: "d", callback_id: "cbR" }, NOW + 2).duplicate === true && L.journal.filter((e) => e.kind === "capture").length === 0, null);
+  L.settle("k", { rate_revision: REV, nano: 100n, accepted_digest: null, callback_id: "cbR" }, NOW + 1);
+  check("redelivery after a no-charge release is a duplicate, not a capture", L.settle("k", { rate_revision: REV, nano: 100n, accepted_digest: "d", callback_id: "cbR" }, NOW + 2).duplicate === true && L.journal.filter((e) => e.kind === "capture").length === 0, null);
+}
+{
+  // #857: settlement must use the price book the job reserved under.
+  const L = mk();
+  L.reserve({ key: "k", scope: scope(), now: NOW }); L.allocate("k", [{ task: "all", max_nano: 22_950_000n }]); L.dispatch("k");
+  const other = L.settle("k", { nano: priced.nano, rate_revision: "SOME-OTHER-BOOK", accepted_digest: "d", callback_id: "cbV" }, NOW + 1);
+  check("usage priced on another price book is refused; nothing captured; job stays open", other.code === "rate_revision_mismatch" && L.jobs.get("k").state === "dispatched" && !L.journal.some((e) => e.kind === "capture"), other);
+  check("usage with no price-book revision is refused", L.settle("k", { nano: priced.nano, accepted_digest: "d", callback_id: "cbV" }, NOW + 2).code === "rate_revision_missing", null);
+  const ok = L.settle("k", { nano: priced.nano, rate_revision: priced.rate_revision, accepted_digest: "d", callback_id: "cbV" }, NOW + 3);
+  check("the correctly priced redelivery then settles (refusals did not consume the callback id)", ok.ok && !ok.duplicate && L.jobs.get("k").state === "settled", ok);
+  check("priceRun reports the revision it priced with, matching the journal", priced.rate_revision === REV && L.journal.filter((e) => e.kind === "capture").every((e) => e.rate_revision === REV), null);
+  check("journal reconciles after the revision refusals", L.reconcile().ok, L.reconcile());
 }
 for (const [name, priced2] of [["missing counters", { nano: null, accepted_digest: "d" }], ["calculation above the cap", { nano: 10_000_000n, accepted_digest: "d" }], ["no accepted output", { nano: 100n, accepted_digest: null }], ["permission lost", { nano: 100n, accepted_digest: "d", permission_ok: false }]]) {
   const L = mk();
   L.reserve({ key: "k", scope: scope(), now: NOW }); L.allocate("k", [{ task: "all", max_nano: 1n }]); L.dispatch("k");
-  const s = L.settle("k", priced2, NOW + 1);
+  const s = L.settle("k", { rate_revision: REV, ...priced2 }, NOW + 1);
   check(`${name}: no customer charge, full release, vendor cost kept`, s.charged_nano === 0n && s.reason === name && L.journal.some((e) => e.kind === "usage" && "vendor_nano" in e), s);
 }
 {
@@ -134,7 +146,7 @@ console.log("#858 seeded sequences (serialized evidence)");
       if (op < 0.35) L.reserve({ key, scope: scope({ member_id: rnd() < 0.5 ? "m1" : "m2", max_nano: BigInt(1 + Math.floor(rnd() * 40_000_000)) }), now: NOW });
       else if (op < 0.5) L.allocate(key, [{ task: "a", max_nano: 1n }]);
       else if (op < 0.65) L.dispatch(key);
-      else if (op < 0.85) L.settle(key, { nano: BigInt(Math.floor(rnd() * 3_000_000)), accepted_digest: rnd() < 0.8 ? "d" : null, callback_id: "cb" + Math.floor(rnd() * 8) }, NOW);
+      else if (op < 0.85) L.settle(key, { rate_revision: REV, nano: BigInt(Math.floor(rnd() * 3_000_000)), accepted_digest: rnd() < 0.8 ? "d" : null, callback_id: "cb" + Math.floor(rnd() * 8) }, NOW);
       else if (op < 0.92) L.markUncertain(key);
       else L.refund(key, "rf" + Math.floor(rnd() * 4), 1n, NOW);
       if (L.committed() > 100_000_000n) violations++;
