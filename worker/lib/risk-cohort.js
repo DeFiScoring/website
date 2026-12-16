@@ -224,14 +224,21 @@ export async function snapshotArchiveDeliveries(db, snapshot_id, { storageClassF
   return out.sort((a, b) => (a.subject_id + a.dataset + a.source + a.observed_at + a.ingested_at < b.subject_id + b.dataset + b.source + b.observed_at + b.ingested_at ? -1 : 1));
 }
 
-/** Recompute from the export alone (no database). Returns { equal, recomputed, missing_inputs }. */
+/**
+ * Recompute from the export alone (no database). Returns { equal, recomputed, missing_inputs }.
+ * An item withheld before evaluation (no usable model version) has no
+ * decision inputs, so the export alone cannot recompute it: `equal` is null
+ * and `status` says so (#183). Its withholding is re-derived from the
+ * registry as of publication instead (snapshot.js reconstruct, basis
+ * registry_as_of). Echoing the published outcome would accept any content.
+ */
 export function recomputeFromExport(exp, evaluator) {
   if (!exp.decision_inputs) {
-    return { equal: true, reason: 'withheld_before_evaluation', missing_inputs: [], recomputed: { state: exp.published.state, reasons: exp.published.reasons } };
+    return { equal: null, status: 'not_reconstructable_from_export', reason: 'withheld_before_evaluation', missing_inputs: [], recomputed: null };
   }
   // A cap_dimension override in force at publication is re-applied from its marker, as reconstruct() does.
   const dims = applyOverrides(evaluator(exp.model.params, exp.features), (exp.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims;
-  const inputs = { ...exp.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || exp.decision_inputs.now })) };
+  const inputs = { ...exp.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || null })) };
   const r = decide(inputs, exp.model.params);
   const rec = { state: r.state, overall: r.overall, dimensions: r.dimensions, reasons: r.reasons };
   return {
