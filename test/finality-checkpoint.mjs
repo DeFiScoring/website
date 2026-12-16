@@ -8,6 +8,7 @@
 // behind the checkpoint; fallback with a different hash at the checkpoint;
 // rebuild from block N; flapping endpoint. Plus: equal results at the same
 // checkpoint from different sources, and the policy gate for published data.
+import { fileURLToPath } from "node:url";
 import * as iface from "../worker/lib/chain/interface.js";
 import { createChain } from "./sim/chain.mjs";
 import { createEndpoint } from "./sim/endpoints.mjs";
@@ -60,7 +61,7 @@ const events = (store, type) => store.events.filter((e) => e.type === type);
   // approved policy yet, so every seeded active chain is excluded as unavailable/no_policy.
   const { D1 } = await import("./d1.mjs");
   const { CHAINS } = await import("../worker/lib/chains.js");
-  const reg = new D1(new URL("../migrations", import.meta.url).pathname);
+  const reg = new D1(fileURLToPath(new URL("../migrations", import.meta.url)));
   const seeded = reg.db.prepare("SELECT id, status, finality_policy_ref FROM chains ORDER BY id").all();
   const seedCov = coverage(seeded, []);
   check("coverage on the seeded registry: all 11 chains.js chains listed, each unavailable with no_policy until an approved policy exists",

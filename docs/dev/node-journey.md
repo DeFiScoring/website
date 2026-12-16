@@ -33,8 +33,11 @@ The journey records one known gap, in step `O-observation`. With a registry row 
 ## Status words
 
 - **fixture-only:** the simulator's own identity check (step 1d).
-- **integrated:** every other gate, run against the real modules on the base below.
-- **merged / deployed:** none of these modules is on `main` yet, and nothing here deploys.
+- **integrated:** every other gate, run against the real modules.
+- **merged:** the modules this journey imports (`provider-registry`,
+  `chain/interface`, `finality`, `checkpoint`, `health`, `routing-policy`,
+  `input-trace`) are on `main`. Nothing here deploys, and no real node is
+  enrolled. The rehearsal write-up is `docs/ops/enrollment-rehearsal.md`.
 
 Pinned candidate heads:
 

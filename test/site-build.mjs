@@ -8,8 +8,11 @@ import { spawnSync } from "node:child_process";
 import { build, renderMarkdown, releaseIdentity, checkPublishManifest } from "../scripts/build-site.mjs";
 import { compare, normalise, REQUIRED_ROUTES } from "../scripts/parity.mjs";
 
-const OUT = "test-dist-build";
-const DIST = path.resolve(OUT);
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "site-build-"));
+const OUT = path.join(TMP, "site");
+const DIST = OUT;
+const cleanup = () => fs.rmSync(TMP, { recursive: true, force: true });
+process.once("exit", cleanup);
 
 const results = [];
 function check(name, cond, detail) {
@@ -23,10 +26,10 @@ const read = (p) => fs.readFileSync(path.join(DIST, p), "utf8");
 // the point: a page that silently stops being built fails this list.
 const DASHBOARD = ["", "alerts", "approvals", "audit-toolkit", "audits", "custody-por", "issuer-due-diligence",
   "legal-compliance", "liquidity-redemption", "market-intel", "oracle-integrity", "portfolio",
-  "portfolio-rwa-exposure", "report-issue", "risk-chatbot", "risk-profiler", "rwa-asset-score", "rwa-chatbot",
-  "scanner", "score", "settings", "states-gallery", "watchlist", "yield-risk-adjusted"];
+  "portfolio-rwa-exposure", "report-issue", "reports", "risk-chatbot", "risk-profiler", "rwa-asset-score", "rwa-chatbot",
+  "scanner", "score", "settings", "states-gallery", "watchlist", "workspace", "yield-risk-adjusted", "inbox"];
 const PUBLIC = ["", "account", "account/privacy", "admin", "admin/nodes", "api", "api/migration", "audits", "badge", "disclaimer",
-  "methodology", "pricing", "privacy", "terms",
+  "methodology", "pricing", "privacy", "terms", "trust",
   "research", "research/alerts/rule", "research/asset", "research/changelog", "research/compare",
   "research/portfolio", "research/portfolio/import", "research/rating", "research/review/incident",
   "research/review/report", "research/review/verify", "research/views", "research/watchlists"];
@@ -36,12 +39,13 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   "assets/favicon/site.webmanifest"];
 
 (async () => {
+  try {
   delete process.env.RELEASE_SHA; delete process.env.RELEASE_HEAD_SHA;
   process.env.GITHUB_SHA = "0123456789abcdef0123456789abcdef01234567";
   await build({ out: OUT, time: "2026-12-08T00:00:00Z" });
 
   // ---- route manifest
-  check("24 dashboard pages are built", DASHBOARD.length === 24 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
+  check("27 dashboard pages are built", DASHBOARD.length === 27 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
     DASHBOARD.filter((d) => !exists(`dashboard/${d ? d + "/" : ""}index.html`)));
   check("every public page is built", PUBLIC.every((p) => exists(`${p ? p + "/" : ""}index.html`)),
     PUBLIC.filter((p) => !exists(`${p ? p + "/" : ""}index.html`)));
@@ -55,7 +59,8 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   // ---- never published
   const NEVER = ["SECRETS.md", "threat_model.md", "AUDIT.md", "CHANGELOG.md", "package.json", "package-lock.json",
     "docs", "scripts", "test", "worker", "migrations", "functions-src", "wrangler.jsonc", "_config.yml",
-    "Gemfile", "Gemfile.lock", ".github", "node_modules", "_site", "README.md", "replit.md", "_data", "_includes", "_layouts"];
+    "Gemfile", "Gemfile.lock", ".github", "node_modules", "_site", "README.md", "replit.md", "_data", "_includes", "_layouts",
+    "_changelog"];  // per-PR changelog notes (#598)
   check("no internal file or directory reaches the output", NEVER.every((p) => !exists(p)), NEVER.filter(exists));
   const stray = fs.readdirSync(DIST, { recursive: true }).filter((f) => /\.(md|py|sh|ya?ml|toml|lock|mjs)$/.test(f));
   check("no source-type file anywhere in the output", stray.length === 0, stray.slice(0, 10));
@@ -232,7 +237,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   // Both trees start as the routes the check requires, taken from two real
   // builds made at different times: A is the build above, B a later one. They
   // differ only where a build writes its own time.
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "parity-"));
+  const tmp = fs.mkdtempSync(path.join(TMP, "parity-"));
   const A = path.join(tmp, "a"), B = path.join(tmp, "b");
   const page = read("pricing/index.html");
   const mk = (dir, files) => { for (const [f, c] of Object.entries(files)) { if (c === null) continue; fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), c); } };
@@ -452,4 +457,5 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   const failed = results.filter((x) => !x.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   if (failed.length) process.exitCode = 1;
+  } finally { cleanup(); }
 })().catch((e) => { console.error("HARNESS ERROR", e); process.exitCode = 2; });

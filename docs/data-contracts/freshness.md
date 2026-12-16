@@ -28,9 +28,13 @@ No budget has been measured and approved yet. Every row is `approved: false`, an
 | `supply_observation` | asset-ingestion (#144) | 1 d | 2 d | 7 d | no — provisional | no ingestion job yet (#144); daily cadence assumed |
 | `protocol_catalog` | request-time (protocols.js) (#116) | 1 h | 6 h | 3 d | no — provisional | CATALOG_CACHE_TTL 3600 s (worker/lib/protocols.js) |
 | `governance_votes` | request-time (score.js Snapshot read) (#119) | 1 d | 3 d | 14 d | no — provisional | read per scan; daily is the re-score cadence |
-| `sanctions_list` | sanctions-refresh (#116) | 1 d | 2 d | 7 d | no — provisional | daily 03:17 cron; STALE_AFTER_MS 48 h already used by worker/lib/sanctions.js health |
+| `sanctions_list` | sanctions-refresh (#116) | 1 d | 2 d | 7 d | no — provisional | daily 03:17 cron; sanctions.js status reads this row (exactly 48 h is stale) |
 | `nft_floor` | request-time (nft.js) (#141) | 5 min | 1 h | 1 d | no — provisional | NFT_CACHE_TTL 300 s (worker/lib/nft.js) |
 | `rwa_dossier_review` | manual review (#120) | 90 d | 120 d | 365 d | no — provisional | curated dossier reviewed_at (test/rwa-provenance.mjs); quarterly review assumed |
+## Wired
+
+Sanctions screening status (`worker/lib/sanctions.js`) reads the `sanctions_list` registry row instead of its own 48 h constant (stale is anything not `fresh`, so exactly 48 h is now stale), and `GET /api/admin/health` carries an additive `freshness` array from `freshnessReport()`, worst first (DeFiScoring/website#146).
+
 ## Not yet wired
 
 Adding `as_of` and `freshness` to API responses, excluding expired inputs from the wallet score, the admin worst-age view (#148) and the coverage-loss alert hook (#116) are follow-ups. They edit handlers and `api.md`, which are shared with other lanes.

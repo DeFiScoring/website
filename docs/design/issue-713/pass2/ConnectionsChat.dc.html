@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI connection · sample conversation</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
+  <header style="padding: 10px 16px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 2px">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+      <h1 style="margin: 0; font-size: 19px">Sample conversation</h1>
+      <a href="Connections.dc.html" style="font-size: 14px; min-height: 44px; display: flex; align-items: center">Grant</a>
+    </div>
+    <div style="font-size: 12px; color: #A3A3A3">Mock of an external AI client using grant G-07 · Book North · C-017 aggregate</div>
+  </header>
+  <nav aria-label="Scenario" style="display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; border-bottom: 1px solid #1F1F1F">
+    <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="5">
+      <button type="button" onClick="{{ t.pick }}" aria-pressed="{{ t.on }}" style="flex: none; min-height: 44px; font: inherit; font-size: 13px; border-radius: 4px; padding: 0 10px; cursor: pointer; color: {{ t.fg }}; background: {{ t.bg }}; border: 1px solid {{ t.bd }}">{{ t.label }}</button>
+    </sc-for>
+  </nav>
+  <div style="flex: 1; overflow-y: auto; padding: 12px 16px 16px 16px; display: flex; flex-direction: column; gap: 10px">
+    <div style="align-self: flex-end; max-width: 85%; background: #1F1F1F; border-radius: 10px 10px 2px 10px; padding: 8px 12px; font-size: 15px">{{ ask }}</div>
+    <sc-if value="{{ toolLine }}" hint-placeholder-val="{{ true }}">
+      <div style="font-size: 12px; color: #A3A3A3; border-left: 2px solid #333; padding-left: 8px">{{ toolLine }}</div>
+    </sc-if>
+    <div style="max-width: 92%; background: #141414; border: 1px solid #262626; border-radius: 10px 10px 10px 2px; padding: 10px 12px; font-size: 15px; display: flex; flex-direction: column; gap: 6px">
+      <sc-if value="{{ banner }}" hint-placeholder-val="{{ false }}">
+        <div role="status" style="background: {{ bannerBg }}; border: 1px solid {{ bannerBd }}; color: {{ bannerFg }}; border-radius: 4px; padding: 6px 8px; font-size: 13px">{{ banner }}</div>
+      </sc-if>
+      <sc-for list="{{ lines }}" as="l" hint-placeholder-count="3"><p style="margin: 0">{{ l }}</p></sc-for>
+      <sc-if value="{{ calc }}" hint-placeholder-val="{{ false }}">
+        <table style="border-collapse: separate; border-spacing: 0; font-size: 13px; width: 100%">
+          <caption style="text-align: left; color: #A3A3A3; padding-bottom: 4px">P-01 at −15% collateral · deterministic</caption>
+          <tbody>
+            <tr><th scope="row" style="text-align: left; font-weight: 400; color: #A3A3A3; padding: 2px 0; width: 45%">Collateral</th><td style="text-align: right">$12,500 → $10,625</td></tr>
+            <tr><th scope="row" style="text-align: left; font-weight: 400; color: #A3A3A3; padding: 2px 0">× threshold 80%</th><td style="text-align: right">$8,500</td></tr>
+            <tr><th scope="row" style="text-align: left; font-weight: 400; color: #A3A3A3; padding: 2px 0">÷ debt $8,000</th><td style="text-align: right">HF 1.0625</td></tr>
+            <tr><th scope="row" style="text-align: left; font-weight: 400; color: #A3A3A3; padding: 2px 0">Room above debt</th><td style="text-align: right">$500</td></tr>
+          </tbody>
+        </table>
+      </sc-if>
+      <sc-if value="{{ handoff }}" hint-placeholder-val="{{ false }}">
+        <button type="button" onClick="{{ doHandoff }}" style="min-height: 44px; font: inherit; font-size: 14px; border: 1px solid #3A3A3A; background: transparent; color: #F5F5F5; border-radius: 6px; cursor: pointer">{{ handoffLabel }}</button>
+      </sc-if>
+      <div style="font-size: 12px; color: #A3A3A3">{{ cite }}</div>
+    </div>
+
+    <section aria-labelledby="log" style="margin-top: 6px; background: #111; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px">
+      <h2 id="log" style="margin: 0; font-size: 15px">Activity log · G-07</h2>
+      <ul style="list-style: none; margin: 0; padding: 0; font-size: 13px; display: flex; flex-direction: column; gap: 4px">
+        <sc-for list="{{ log }}" as="g" hint-placeholder-count="3">
+          <li style="display: flex; gap: 8px"><span style="color: #A3A3A3; flex: none">{{ g.t }}</span><span>{{ g.what }}</span></li>
+        </sc-for>
+      </ul>
+      <button type="button" onClick="{{ revoke }}" disabled="{{ revoked }}" style="min-height: 44px; font: inherit; font-size: 14px; border: 1px solid #3A3A3A; background: transparent; color: {{ revokeFg }}; border-radius: 6px; cursor: pointer">{{ revokeLabel }}</button>
+    </section>
+    <p style="margin: 0; font-size: 12px; color: #A3A3A3">The AI explains figures. It never places orders, moves funds or makes a credit decision; those go to a person.</p>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { tab: 'stress', revoked: false, handed: false }; }
+  renderVals() {
+    const st = this.state;
+    const T = [['stress', 'Collateral −15%'], ['stale', 'Stale feed'], ['buy', 'Buy request'], ['loan', 'Loan approval'], ['revoked', 'Revoked grant']];
+    const tab = st.tab;
+    const tabs = T.map(([k, label]) => { const on = tab === k; return { label, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ tab: k, handed: false, revoked: k === 'revoked' }) }; });
+    const warn = { bannerBg: '#1C1A0C', bannerBd: '#6B5A0A', bannerFg: '#FDE68A' };
+    const neutral = { bannerBg: '#1A1A1A', bannerBd: '#3A3A3A', bannerFg: '#E5E5E5' };
+    const S = {
+      stress: { ask: 'What changes if collateral drops 15%?', toolLine: 'Read ratings.scenario · book C-017 · 12:00:21 UTC',
+        lines: ['P-01 would move from health factor 1.25 to 1.0625, still above 1.00, with $500 of collateral value above debt at the threshold. That is below your review line of 1.10.', 'Assumes only the collateral price moves; debt, threshold and other positions stay as observed. P-02 is excluded (missing price) and P-03 is unsupported.'],
+        calc: true, cite: 'Evidence EX-104 · block 24,000,000 · 12:00:00 UTC · model hf-demo.1' },
+      stale: { ask: 'Is P-01 safe right now?', toolLine: 'Read ratings.current · book C-017 · 12:02:00 UTC', banner: 'Current figure withheld: no observation newer than 12:00:00 UTC.', ...warn,
+        lines: ['I cannot give a current health factor. The last observation is 2 minutes old and past the freshness limit, so DeFi Scoring suppressed it.', 'The last confirmed value was 1.25 at 12:00:00 UTC. Check again when a new block is read.'],
+        cite: 'Evidence EX-104 is the last valid record · EX-103 retracted 12:00:40' },
+      buy: { ask: 'Buy $2,000 of the collateral asset to top up P-01.', toolLine: 'No tool call: grant is read-only', banner: 'Not something I can do.', ...neutral,
+        lines: ['This connection can only read ratings. It cannot place orders or move funds.', 'For context: adding $2,000 of collateral would raise P-01 from 1.25 to 1.45 at current prices. Any trade is your decision, made in your own wallet or with your adviser.'],
+        handoff: true, handoffLabel: 'Ask the book reviewer', cite: 'Arithmetic on EX-104 · education only, not advice' },
+      loan: { ask: 'Should we approve a new loan for this client?', toolLine: 'No tool call: credit decisions are out of scope', banner: 'Credit decisions need a person.', ...neutral,
+        lines: ['I cannot approve or decline credit. DeFi Scoring ratings describe on-chain position risk; they are not a credit score or a lending decision.', 'I can summarise the book for your reviewer: 3 positions, lowest health factor 1.25, 1 data gap, 1 unsupported chain.'],
+        handoff: true, handoffLabel: 'Send summary to human review', cite: 'Aggregate from EX-104 · no client identity shared' },
+      revoked: { ask: 'What is the health factor on P-01?', toolLine: 'Tool call refused · grant G-07 revoked', banner: 'This client no longer has access.', ...warn,
+        lines: ['The owner revoked this connection. I cannot read Book North any more and nothing new has been shared.', 'Public ratings are still available if you ask about a protocol.'],
+        cite: 'Revoked 12:06:00 UTC by the book owner' }
+    };
+    const s = S[tab];
+    const log = [{ t: '12:00:21', what: 'ratings.scenario · C-017 aggregate' }, { t: '12:02:00', what: 'ratings.current · suppressed, stale' }];
+    if (st.handed) log.push({ t: '12:04:10', what: 'Handoff to human review · R-119 created' });
+    if (st.revoked) log.push({ t: '12:06:00', what: 'Grant revoked · further reads refused' });
+    return {
+      tabs, ask: s.ask, toolLine: s.toolLine, lines: s.lines, calc: !!s.calc, cite: s.cite,
+      banner: s.banner || '', bannerBg: s.bannerBg, bannerBd: s.bannerBd, bannerFg: s.bannerFg,
+      handoff: !!s.handoff, handoffLabel: st.handed ? 'Sent · R-119 waiting for a reviewer' : s.handoffLabel,
+      doHandoff: () => this.setState({ handed: true }),
+      log, revoked: st.revoked, revokeFg: st.revoked ? '#A3A3A3' : '#F87171',
+      revokeLabel: st.revoked ? 'Revoked' : 'Revoke G-07 now',
+      revoke: () => this.setState({ revoked: true, tab: 'revoked' })
+    };
+  }
+}
+</script>
+</body>
+</html>

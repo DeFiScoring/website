@@ -1,0 +1,516 @@
+{
+  "schema": "network-profile-matrix/1",
+  "version": "network-profile@0.1.0-draft",
+  "issue": 514,
+  "generated_from": "worker/lib/network-profile.js",
+  "dimensions": [
+    "consensus_security",
+    "decentralisation_control",
+    "settlement_finality",
+    "operational_resilience",
+    "economic_sustainability"
+  ],
+  "mechanisms": [
+    "pow",
+    "pos",
+    "settles_elsewhere"
+  ],
+  "matrix": [
+    {
+      "key": "consensus_mechanism",
+      "dimension": "consensus_security",
+      "pow": "applies",
+      "pos": "applies",
+      "settles_elsewhere": "applies"
+    },
+    {
+      "key": "stake_or_hash_participation",
+      "dimension": "consensus_security",
+      "pow": "applies",
+      "pos": "applies",
+      "settles_elsewhere": "not_applicable: security comes from the parent network and the proof system"
+    },
+    {
+      "key": "proof_system",
+      "dimension": "consensus_security",
+      "pow": "not_applicable: no parent network",
+      "pos": "not_applicable: no parent network",
+      "settles_elsewhere": "applies"
+    },
+    {
+      "key": "proof_system_maturity",
+      "dimension": "consensus_security",
+      "pow": "not_applicable: no parent network",
+      "pos": "not_applicable: no parent network",
+      "settles_elsewhere": "applies"
+    },
+    {
+      "key": "producer_concentration",
+      "dimension": "decentralisation_control",
+      "pow": "applies",
+      "pos": "applies",
+      "settles_elsewhere": "applies"
+    },
+    {
+      "key": "client_diversity",
+      "dimension": "decentralisation_control",
+      "pow": "applies",
+      "pos": "applies",
+      "settles_elsewhere": "applies"
+    },
+    {
+      "key": "upgrade_control",
+      "dimension": "decentralisation_control",
+      "pow": "not_applicable: upgrades are coordinated client releases; recorded under client_diversity",
+      "pos": "not_applicable: upgrades are coordinated client releases; recorded under client_diversity",
+      "settles_elsewhere": "applies"
+    },
+    {
+      "key": "transaction_ordering",
+      "dimension": "decentralisation_control",
+      "pow": "not_applicable: ordering is block production; see producer_concentration",
+      "pos": "not_applicable: ordering is block production; see producer_concentration",
+      "settles_elsewhere": "applies"
+    },
+    {
+      "key": "finality",
+      "dimension": "settlement_finality",
+      "pow": "applies",
+      "pos": "applies",
+      "settles_elsewhere": "applies"
+    },
+    {
+      "key": "reorg_history",
+      "dimension": "settlement_finality",
+      "pow": "applies",
+      "pos": "applies",
+      "settles_elsewhere": "applies"
+    },
+    {
+      "key": "challenge_window",
+      "dimension": "settlement_finality",
+      "pow": "not_applicable: no parent network",
+      "pos": "not_applicable: no parent network",
+      "settles_elsewhere": "applies"
+    },
+    {
+      "key": "data_availability",
+      "dimension": "settlement_finality",
+      "pow": "not_applicable: data is the chain itself",
+      "pos": "not_applicable: data is the chain itself",
+      "settles_elsewhere": "applies"
+    },
+    {
+      "key": "forced_exit",
+      "dimension": "settlement_finality",
+      "pow": "not_applicable: no operator between user and chain",
+      "pos": "not_applicable: no operator between user and chain",
+      "settles_elsewhere": "applies"
+    },
+    {
+      "key": "recorded_halts",
+      "dimension": "operational_resilience",
+      "pow": "applies",
+      "pos": "applies",
+      "settles_elsewhere": "applies"
+    },
+    {
+      "key": "security_budget",
+      "dimension": "economic_sustainability",
+      "pow": "applies",
+      "pos": "applies",
+      "settles_elsewhere": "not_applicable: security is paid for by the parent network"
+    },
+    {
+      "key": "operator_economics",
+      "dimension": "economic_sustainability",
+      "pow": "not_applicable: no operator",
+      "pos": "not_applicable: no operator",
+      "settles_elsewhere": "applies"
+    }
+  ],
+  "factors": [
+    {
+      "key": "consensus_mechanism",
+      "dimension": "consensus_security",
+      "question": "How does the network agree on the next block?",
+      "unit": "enum: pow | pos | settles_elsewhere",
+      "required": 1,
+      "sources": [
+        {
+          "name": "protocol documentation",
+          "licence_class": "public_documentation"
+        }
+      ],
+      "availability": "M2-external",
+      "failure_modes": [
+        "undocumented hybrid mechanism → unclassified"
+      ]
+    },
+    {
+      "key": "stake_or_hash_participation",
+      "dimension": "consensus_security",
+      "question": "How much stake or hashrate secures consensus, and how much of it participates?",
+      "unit": "share of total stake participating, or network hashrate (H/s)",
+      "required": 1,
+      "sources": [
+        {
+          "name": "public RPC / explorer",
+          "licence_class": "public_api_terms_unreviewed"
+        },
+        {
+          "name": "own node",
+          "licence_class": "first_party"
+        }
+      ],
+      "availability": "M2-external",
+      "failure_modes": [
+        "explorer estimate without method",
+        "participation sampled outside the window"
+      ]
+    },
+    {
+      "key": "proof_system",
+      "dimension": "consensus_security",
+      "question": "Which proof makes the parent network reject an invalid state: fraud proofs, validity proofs, or none?",
+      "unit": "enum: fraud | validity | none",
+      "required": 1,
+      "sources": [
+        {
+          "name": "protocol documentation",
+          "licence_class": "public_documentation"
+        },
+        {
+          "name": "independent rollup research dataset",
+          "licence_class": "third_party_dataset_unreviewed"
+        }
+      ],
+      "availability": "M2-external",
+      "failure_modes": [
+        "proof system documented but not live",
+        "permissioned provers only"
+      ]
+    },
+    {
+      "key": "proof_system_maturity",
+      "dimension": "consensus_security",
+      "question": "Is the proof system live, and can anyone submit a proof or challenge?",
+      "unit": "enum: not_live | permissioned | permissionless",
+      "required": 1,
+      "sources": [
+        {
+          "name": "protocol documentation",
+          "licence_class": "public_documentation"
+        },
+        {
+          "name": "parent-chain contract reads",
+          "licence_class": "public_api_terms_unreviewed"
+        }
+      ],
+      "availability": "M2-external",
+      "failure_modes": [
+        "allow-list hidden in contract"
+      ]
+    },
+    {
+      "key": "producer_concentration",
+      "dimension": "decentralisation_control",
+      "question": "What share of block production do the largest producers (pools, operators, sequencers) hold?",
+      "unit": "share held by the top 1, 3 and 5 producers",
+      "required": 1,
+      "sources": [
+        {
+          "name": "pool or validator distribution dataset",
+          "licence_class": "third_party_dataset_unreviewed"
+        },
+        {
+          "name": "own node",
+          "licence_class": "first_party"
+        }
+      ],
+      "availability": "M2-external",
+      "failure_modes": [
+        "pool or identity is not common ownership (#513 attribution)"
+      ]
+    },
+    {
+      "key": "client_diversity",
+      "dimension": "decentralisation_control",
+      "question": "How much of the network runs on each client implementation?",
+      "unit": "share per client implementation",
+      "required": 0,
+      "sources": [
+        {
+          "name": "client-diversity dataset",
+          "licence_class": "third_party_dataset_unreviewed"
+        }
+      ],
+      "availability": "later-first-party",
+      "failure_modes": [
+        "crawler sample misses private nodes",
+        "self-reported client IDs"
+      ]
+    },
+    {
+      "key": "upgrade_control",
+      "dimension": "decentralisation_control",
+      "question": "Who can upgrade the system, and with what delay?",
+      "unit": "holder type (eoa | multisig | governance | timelock) and delay in seconds",
+      "required": 1,
+      "sources": [
+        {
+          "name": "parent-chain contract reads",
+          "licence_class": "public_api_terms_unreviewed"
+        },
+        {
+          "name": "protocol documentation",
+          "licence_class": "public_documentation"
+        }
+      ],
+      "availability": "M2-external",
+      "failure_modes": [
+        "emergency council can bypass the delay",
+        "sources disagree on the delay"
+      ]
+    },
+    {
+      "key": "transaction_ordering",
+      "dimension": "decentralisation_control",
+      "question": "Who orders transactions?",
+      "unit": "operator count and selection rule",
+      "required": 1,
+      "sources": [
+        {
+          "name": "protocol documentation",
+          "licence_class": "public_documentation"
+        }
+      ],
+      "availability": "M2-external",
+      "failure_modes": [
+        "single operator presented as decentralised"
+      ]
+    },
+    {
+      "key": "finality",
+      "dimension": "settlement_finality",
+      "question": "What kind of finality does the network give, and how long does it typically take?",
+      "unit": "type (probabilistic | deterministic) and seconds to finality",
+      "required": 1,
+      "sources": [
+        {
+          "name": "protocol documentation",
+          "licence_class": "public_documentation"
+        },
+        {
+          "name": "own node",
+          "licence_class": "first_party"
+        }
+      ],
+      "availability": "M2-external",
+      "failure_modes": [
+        "confirmation policy mistaken for protocol finality"
+      ]
+    },
+    {
+      "key": "reorg_history",
+      "dimension": "settlement_finality",
+      "question": "Have deep reorganisations or finality failures been recorded in the window?",
+      "unit": "count and maximum depth over the stated window",
+      "required": 0,
+      "sources": [
+        {
+          "name": "official post-mortems",
+          "licence_class": "public_documentation"
+        },
+        {
+          "name": "own node",
+          "licence_class": "first_party"
+        }
+      ],
+      "availability": "later-first-party",
+      "failure_modes": [
+        "absence of a report read as absence of an event"
+      ]
+    },
+    {
+      "key": "challenge_window",
+      "dimension": "settlement_finality",
+      "question": "How long is the challenge or proof window before a state is final on the parent?",
+      "unit": "seconds",
+      "required": 1,
+      "sources": [
+        {
+          "name": "parent-chain contract reads",
+          "licence_class": "public_api_terms_unreviewed"
+        }
+      ],
+      "availability": "M2-external",
+      "failure_modes": [
+        "window changeable by an upgrade key"
+      ]
+    },
+    {
+      "key": "data_availability",
+      "dimension": "settlement_finality",
+      "question": "Where is transaction data published?",
+      "unit": "enum: parent_chain | external_committee | none",
+      "required": 1,
+      "sources": [
+        {
+          "name": "protocol documentation",
+          "licence_class": "public_documentation"
+        }
+      ],
+      "availability": "M2-external",
+      "failure_modes": [
+        "fallback to off-chain data without notice"
+      ]
+    },
+    {
+      "key": "forced_exit",
+      "dimension": "settlement_finality",
+      "question": "Can users force inclusion and exit without the operator, and after what delay?",
+      "unit": "boolean and delay in seconds",
+      "required": 1,
+      "sources": [
+        {
+          "name": "parent-chain contract reads",
+          "licence_class": "public_api_terms_unreviewed"
+        },
+        {
+          "name": "protocol documentation",
+          "licence_class": "public_documentation"
+        }
+      ],
+      "availability": "M2-external",
+      "failure_modes": [
+        "mechanism exists but is disabled"
+      ]
+    },
+    {
+      "key": "recorded_halts",
+      "dimension": "operational_resilience",
+      "question": "Has the network halted or degraded in the window, and for how long?",
+      "unit": "count and total duration (seconds) over the stated window",
+      "required": 1,
+      "sources": [
+        {
+          "name": "official status history and post-mortems",
+          "licence_class": "public_documentation"
+        },
+        {
+          "name": "own node",
+          "licence_class": "first_party"
+        }
+      ],
+      "availability": "M2-external",
+      "failure_modes": [
+        "our own observation gap read as a halt (kept separate, as in #187)"
+      ]
+    },
+    {
+      "key": "security_budget",
+      "dimension": "economic_sustainability",
+      "question": "What pays for security (issuance, fees), and how large is it relative to value secured?",
+      "unit": "issuance and fee revenue per day in the native unit",
+      "required": 0,
+      "sources": [
+        {
+          "name": "public RPC / explorer",
+          "licence_class": "public_api_terms_unreviewed"
+        }
+      ],
+      "availability": "later-first-party",
+      "failure_modes": [
+        "fee data from one source only"
+      ]
+    },
+    {
+      "key": "operator_economics",
+      "dimension": "economic_sustainability",
+      "question": "Does the operator's revenue cover the cost of publishing to the parent?",
+      "unit": "fee revenue and parent data cost per day",
+      "required": 0,
+      "sources": [
+        {
+          "name": "parent-chain contract reads",
+          "licence_class": "public_api_terms_unreviewed"
+        }
+      ],
+      "availability": "later-first-party",
+      "failure_modes": [
+        "subsidised operator not disclosed"
+      ]
+    }
+  ],
+  "networks": [
+    {
+      "chain": "ethereum",
+      "mechanism": "pos",
+      "parent": null,
+      "doc": "https://ethereum.org/developers/docs/consensus-mechanisms/pos/"
+    },
+    {
+      "chain": "bnb",
+      "mechanism": "pos",
+      "parent": null,
+      "doc": "https://docs.bnbchain.org/bnb-smart-chain/overview/",
+      "note": "proof of staked authority: a small elected validator set; the concentration factor carries this"
+    },
+    {
+      "chain": "avalanche",
+      "mechanism": "pos",
+      "parent": null,
+      "doc": "https://build.avax.network/docs/quick-start/primary-network"
+    },
+    {
+      "chain": "gnosis",
+      "mechanism": "pos",
+      "parent": null,
+      "doc": "https://docs.gnosischain.com/"
+    },
+    {
+      "chain": "polygon",
+      "mechanism": "pos",
+      "parent": null,
+      "doc": "https://docs.polygon.technology/pos/overview",
+      "note": "own validator set with checkpoints to Ethereum; checkpoints do not make Ethereum enforce its state, so not settles_elsewhere"
+    },
+    {
+      "chain": "optimism",
+      "mechanism": "settles_elsewhere",
+      "parent": "ethereum",
+      "doc": "https://docs.optimism.io/"
+    },
+    {
+      "chain": "arbitrum",
+      "mechanism": "settles_elsewhere",
+      "parent": "ethereum",
+      "doc": "https://docs.arbitrum.io/"
+    },
+    {
+      "chain": "base",
+      "mechanism": "settles_elsewhere",
+      "parent": "ethereum",
+      "doc": "https://docs.base.org/"
+    },
+    {
+      "chain": "linea",
+      "mechanism": "settles_elsewhere",
+      "parent": "ethereum",
+      "doc": "https://docs.linea.build/"
+    },
+    {
+      "chain": "scroll",
+      "mechanism": "settles_elsewhere",
+      "parent": "ethereum",
+      "doc": "https://docs.scroll.io/"
+    },
+    {
+      "chain": "zksync",
+      "mechanism": "settles_elsewhere",
+      "parent": "ethereum",
+      "doc": "https://docs.zksync.io/"
+    }
+  ]
+}

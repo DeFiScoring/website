@@ -26,11 +26,11 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { SUITE_RESULT_PREFIX } from "./suite-result.mjs";
 
 const TAIL = 64 * 1024;
-const BLOCKING_STDIO = pathToFileURL(path.join(path.dirname(new URL(import.meta.url).pathname), "blocking-stdio.mjs")).href;
+const BLOCKING_STDIO = pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), "blocking-stdio.mjs")).href;
 // "45/45 passed", "26/26 coverage-inventory checks passed", "3/4 passed".
 const COUNT = /(\d+)\s*\/\s*(\d+)\b[^\n]*\bpassed\b/;
 // "86 passed, 0 failed".

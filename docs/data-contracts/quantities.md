@@ -1,29 +1,55 @@
 # Data contract: quantities, units, labels, direction and horizon
 
-Status: draft for review by risk research and product (#174). Machine form: [`worker/lib/quantity.js`](../../worker/lib/quantity.js). Tests: [`test/quantity.mjs`](../../test/quantity.mjs).
+Version: 1.1.0
+Status: draft for review by risk research and product (#174). Machine form: [`worker/lib/quantity.js`](../../worker/lib/quantity.js). JSON Schema: [`schemas/quantity.schema.json`](schemas/quantity.schema.json). Tests: [`test/quantity.mjs`](../../test/quantity.mjs). Subjects: [`subjects.md`](subjects.md).
 
-The product publishes several numbers that look alike and mean different things. This contract gives each one exactly one **quantity**, and gives each quantity its own field name, unit, label vocabulary, direction and horizon rule. No value in this document changes any number the API serves today.
+The product publishes several numbers that look alike and mean different things. This contract gives each one exactly one **quantity**. Each quantity has its own field name, unit, label vocabulary, direction and horizon rule. No value in this document changes any number the API serves today.
+
+The three tables marked GENERATED, and the JSON Schema file, are rendered from `worker/lib/quantity.js` (`renderQuantityTables()`, `quantitySchema()`). `test/quantity.mjs` fails when any of them differs from the library; `node test/quantity.mjs --write` regenerates them.
 
 ## The five quantities
 
-| Quantity (canonical field) | Answers | Value | Direction | Horizon | Label vocabulary |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `risk_severity` | How bad loss or impairment could be for this subject, per dimension or overall | Ordinal level | `higher_is_more_risk` (fixed, stated on every value) | **Required**: ISO-8601 duration or `point_in_time` | Low risk · Moderate risk · Elevated risk · High risk · Severe risk |
-| `model_confidence` | How far the model's own evidence supports its output | Ordinal level | `higher_is_more_supported` | Not used | Low confidence · Medium confidence · High confidence |
-| `coverage` | What share of required inputs was observed | Fraction 0–1 **with** `observed`, `required` and the list of `missing` inputs | `higher_is_more_observed` | Not used | fully observed · partly observed · nothing observed |
-| `market_size` | Capitalization, TVL, floor-based indicative value | Currency amount ≥ 0, ISO 4217 code, `as_of` timestamp | none (size is not good or bad) | Not used; `as_of` required | none |
-| `wallet_creditworthiness` | The existing wallet index | Integer 300–850 | `higher_is_more_creditworthy` | `point_in_time` | Excellent · Good · Fair · Poor (owned by `worker/lib/score.js`) |
+<!-- BEGIN GENERATED: quantities -->
+| Quantity (canonical field) | Answers | Unit | Direction | Horizon | Subject types | Label vocabulary |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `risk_severity` | How bad loss or impairment could be for this subject, per dimension or overall | severity level (ordinal, 5 levels) | `higher_is_more_risk`, stated on every present value | **Required**: ISO-8601 duration or `point_in_time` | `asset`, `deployment`, `protocol` | Low risk · Moderate risk · Elevated risk · High risk · Severe risk |
+| `model_confidence` | How far the model's own evidence supports its output | confidence level (ordinal, 3 levels) | `higher_is_more_supported`, stated on every present value | Not used: must be absent | `wallet`, `asset`, `deployment`, `protocol`, `nft_collection`, `portfolio` | Low confidence · Medium confidence · High confidence |
+| `coverage` | What share of required inputs was observed | fraction of required inputs observed (0–1) | `higher_is_more_observed`, stated on every present value | Not used: must be absent | `wallet`, `asset`, `deployment`, `protocol`, `nft_collection`, `portfolio` | fully observed · partly observed · nothing observed |
+| `market_size` | Capitalization, TVL or floor-based indicative value | currency amount (ISO 4217 code), number or exact decimal string | none (size is not good or bad); if stated, `none` | Not used: must be absent; `as_of` required instead | `asset`, `protocol`, `nft_collection` | none |
+| `wallet_creditworthiness` | The existing 300–850 wallet index | index points, integer 300–850 | `higher_is_more_creditworthy`, stated on every present value | `point_in_time`: may be stated, nothing else may | `wallet` | Excellent · Good · Fair · Poor |
+<!-- END GENERATED: quantities -->
 
 Rules that apply to all five:
 
-1. **No shared words.** No label string belongs to two quantities, nor to the wallet pillar tiers (Strong · Solid · Thin · Weak) or the absent-score label. The test enforces it case-insensitively.
-2. **Subject binding.** `wallet_creditworthiness` is defined for subject type `wallet` only; `risk_severity`, `model_confidence` and `market_size` for `protocol` and `asset`; `coverage` for all. A quantity attached to a subject it is not defined for is rejected unless its state is `not_applicable`. The subject-type list is provisional until #110 publishes the subject-binding contract.
-3. **States.** Every value is `present`, `withheld` (with a `reason_code`, and no level or value) or `not_applicable` (no value). A withheld severity may still travel next to a present coverage and a present market size.
-4. **No bare `score`.** A new `/api/v1` payload may not contain a key named `score` holding a number; it must be an object carrying a `quantity` discriminator. Legacy endpoints keep their shapes (#180).
-5. **Size is not safety.** No table or endpoint stores a severity and a market size in one value, or derives one from the other, unless the class model card (#186) says so explicitly. The validator rejects a severity value that carries `amount` or `currency`.
+1. **No shared words.** No label string belongs to two quantities. None is shared with the wallet pillar tiers (Strong · Solid · Thin · Weak), the absent-score label, the legacy protocol bands (green · yellow · red) or the browser RWA letter grades either. The test enforces it case-insensitively. One known clash is on record and may not grow: the browser RWA number's tier words (`assets/js/rwa-grade-bands.js` `TIERS`, the one table every browser RWA module calls since #523: Low Risk · Moderate Risk · Elevated Risk · High Risk) match four `risk_severity` labels while sitting on a 300–850 higher-is-safer scale. That number is non-conforming (`rwa_asset_number`), and #121 and #190 resolve it.
+2. **Distinct units.** Each quantity has its own `unit`, and no two units are the same.
+3. **Direction.** Every present value of a directional quantity states `direction`, equal to its quantity's direction word. The five direction words are distinct. `market_size` has no direction; a value may state `none` and nothing else.
+4. **Horizon.** Each quantity has a `horizon_rule`:
+   - `required` (`risk_severity`): an ISO-8601 duration or `point_in_time` on every present value.
+   - `point_in_time` (`wallet_creditworthiness`): the horizon is fixed. A value may state `point_in_time` and nothing else.
+   - `not_used` (the others): a value must not carry a horizon. A market size carries `as_of` instead.
+5. **Subject binding.** Each quantity lists the subject types it is defined for (the table above). The subject types come from the [subject contract](subjects.md). A quantity attached to a subject it is not defined for is rejected, unless its state is `not_applicable`. With `requireSubject`, a payload's tagged values must also match the payload's own subject (see `validateQuantityPayload` in `subjects.md`).
+6. **States.** Every value is `present`, `withheld` (with a `reason_code`, and no level or value) or `not_applicable` (no value). A withheld severity may still travel next to a present coverage and a present market size.
+7. **No bare `score`.** A new `/api/v1` payload may not contain a key named `score` holding a number; it must be an object carrying a `quantity` discriminator. Legacy endpoints keep their shapes (#180).
+8. **Size is not safety.** No table or endpoint stores a severity and a market size in one value, or derives one from the other, unless the class model card (#186) says so explicitly. The validator rejects a severity value that carries `amount` or `currency`. The test scans `migrations/` and fails on a table that has both a severity column and a market-size column.
+9. **Exact money.** A market size `amount` is a non-negative number or an exact decimal string (the `cap-math.js` convention, for example `"125000000.50"`), with an ISO 4217 `currency` and an `as_of` timestamp.
+
+### Pending owner decisions
+
+These are not decided here. They are recorded in [`subjects.md`](subjects.md#pending-owner-decisions).
+
+- Which quantity a **portfolio aggregate** is. Until it is decided, only `coverage` and `model_confidence` accept a `portfolio` subject.
+- Whether **protocol** subjects get a conforming `risk_severity`. Until then, the legacy Protocol Safety Score stays inventoried under `risk_severity`, with its 0–100 legacy scale and its non-conforming `higher_is_safer` direction (inventory id `protocol_safety_score`).
+
+## JSON Schema
+
+[`schemas/quantity.schema.json`](schemas/quantity.schema.json) (JSON Schema 2020-12) describes one quantity value. It has one branch per quantity and state, and one `not_applicable` branch. On a present severity, `direction` (const `higher_is_more_risk`) and `horizon` (pattern) are required. `test/quantity.mjs` runs every accept and reject fixture through both the schema and `validateQuantity`, and requires the two to agree.
+
+The schema cannot express the rules that compare two fields of one value. It lists them under `x-validator-only`: a coverage `observed` no greater than `required`, and a `missing` list whose length is `required − observed`. For those, the validator rejects a value that the schema accepts, and the test checks that this happens only for those fixtures.
 
 ## Must not be compared with
 
+<!-- BEGIN GENERATED: compare -->
 | Quantity | Never compare with |
 | :--- | :--- |
 | `risk_severity` | `wallet_creditworthiness`, `market_size`, `coverage`, `model_confidence` |
@@ -31,20 +57,36 @@ Rules that apply to all five:
 | `coverage` | `model_confidence`, `risk_severity`, `wallet_creditworthiness`, `market_size` |
 | `market_size` | `risk_severity`, `model_confidence`, `wallet_creditworthiness` |
 | `wallet_creditworthiness` | `risk_severity`, `market_size`, `model_confidence` |
+<!-- END GENERATED: compare -->
 
 ## Every number the product emits today
 
-Each is assigned exactly one quantity. "Conforms" says whether today's field already follows this contract; where it does not, the issue named resolves it. None of these values or shapes change in this contract.
+Each number is assigned exactly one quantity. "Conforms" says whether today's field already follows this contract; where it does not, the issue named resolves it. A direction in bold runs opposite to its quantity's direction. None of these values or shapes change in this contract.
 
-| Id | Where | Scale | Quantity | Direction | Conforms |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `wallet_score` | `GET /api/wallet-score` → `score` | 300–850 | `wallet_creditworthiness` | higher = more creditworthy | yes |
-| `wallet_coverage` | `GET /api/wallet-score` → `coverage` | 0–1 share of pillar weight observed | `coverage` | higher = more observed | yes — it is not model confidence |
-| `wallet_pillars` | `GET /api/wallet-score` → `pillars.*.score` | 0–100 | `wallet_creditworthiness` (components) | higher = more creditworthy | yes |
-| `protocol_safety_score` | `GET /api/score/{slug}` → `score` | 0–100 | `risk_severity` (legacy scale) | **higher = safer**, opposite to `risk_severity` | no — frozen by #180, published name "Protocol Safety Score" |
-| `protocol_pillars` | `GET /api/score/{slug}` → `pillars.*` | 0–100 | `risk_severity` (components, legacy scale) | higher = safer | no — #180 |
-| `rwa_asset_number` | `assets/js/rwa-asset-score.js` (browser) | 300–850 with letter grades | `risk_severity` | higher = safer | no — shares the wallet scale with different cut-offs and adds up to 130 points from TVL; #121, #190 |
-| `protocol_tvl` | protocol score inputs | USD | `market_size` | none | yes |
+<!-- BEGIN GENERATED: inventory -->
+| Id | Where | Scale | Quantity | Direction | Horizon | Conforms | Note |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `wallet_score` | GET /api/wallet-score → score | 300–850 integer | `wallet_creditworthiness` | `higher_is_more_creditworthy` | point_in_time | yes |  |
+| `wallet_coverage` | GET /api/wallet-score → coverage | 0–1 fraction of pillar weight observed | `coverage` | `higher_is_more_observed` | — | yes | Share of weight observed; not model confidence. |
+| `wallet_pillars` | GET /api/wallet-score → pillars.*.score | 0–100 per pillar | `wallet_creditworthiness` | `higher_is_more_creditworthy` | point_in_time | yes | Components of the wallet index; tier words (Strong/Solid/Thin/Weak) never reuse band words. |
+| `protocol_safety_score` | GET /api/score/{slug} → score | 0–100 | `risk_severity` | **`higher_is_safer`**, not the quantity's `higher_is_more_risk` | point_in_time | no — resolved by #180, #119 | Legacy scale runs opposite to risk_severity (higher = safer). Published name is "Protocol Safety Score". Value and shape frozen by #180; asset risk moves to /api/v1. |
+| `protocol_pillars` | GET /api/score/{slug} → pillars.* | 0–100 per pillar | `risk_severity` | **`higher_is_safer`**, not the quantity's `higher_is_more_risk` | point_in_time | no — resolved by #180 | Components of the Protocol Safety Score; same inverted direction. |
+| `rwa_asset_number` | assets/js/rwa-asset-score.js (browser only) | 300–850 with letter grades | `risk_severity` | **`higher_is_safer`**, not the quantity's `higher_is_more_risk` | — | no — resolved by #121, #190 | Shares the wallet scale, uses different tier cut-offs, and adds up to 130 points from TVL — market size fused into risk. |
+| `protocol_tvl` | GET /api/score/{slug} → tvl inputs | USD amount | `market_size` | `none` | — | yes |  |
+| `health_score_legacy` | POST /api/health-score → score; stored in health_scores; read back by GET /api/health-score/{wallet}/history, GET /api/score-explanation, /badge/{wallet} and /card/{wallet} | 300–850 integer | `wallet_creditworthiness` | `higher_is_more_creditworthy` | point_in_time | yes | Same scale, bands and direction as wallet_score, but a different (legacy four-pillar, Ethereum-only) arithmetic that its payload does not version; #173. |
+| `intel_defi_score` | POST /api/intel/event → intel_events.defi_score; GET /api/intel/summary → avg_defi_score | 300–850 integer, client-reported, range-checked only | `wallet_creditworthiness` | `higher_is_more_creditworthy` | point_in_time | yes | A wallet index as reported by the browser, keyed by a hashed wallet; the average is a statistic of reported indices, not a new quantity. |
+| `v1_circulating_market_cap` | GET /api/v1/rankings/{cohort} and /api/v1 capitalization → circulating_market_cap {value, unit} | USD, exact decimal string | `market_size` | `none` | — | no — resolved by #166 | A market size, but the object carries no `quantity` tag and its as-of is the snapshot time, not a field of the value. |
+| `v1_fully_diluted_valuation` | GET /api/v1 capitalization → fully_diluted_valuation {value, unit, effective_at} | currency amount, exact decimal string | `market_size` | `none` | — | no — resolved by #166 | A market size with its own as-of (effective_at); no `quantity` tag. |
+| `v1_rank` | GET /api/v1/rankings/{cohort} → rank, previous_rank | ordinal position, 1 = largest | `market_size` | `none` | — | yes | An ordering by circulating market cap. It is derived from market_size, carries no amount, and a better rank is larger, not safer. |
+| `snapshot_item_severity` | risk_snapshot_items.item_json → overall and dimensions[].severity (planned GET /api/v1/snapshots) | severity level per model version (#178) | `risk_severity` | `higher_is_more_risk` | per model version | no — resolved by #175, #179 | Published items do not yet carry the `quantity` tag and state; their coverage lacks observed/required/missing. |
+| `dimension_severity` | dimension_values.severity (migrations/0020_risk_lineage.sql) | integer severity index per dimension (scale per model version) | `risk_severity` | `higher_is_more_risk` | required (NOT NULL column) | yes | The table pins direction = higher_is_more_risk and a non-null horizon. |
+| `evaluation_confidence_level` | model_evaluations.confidence_level (migrations/0020_risk_lineage.sql) | Low / Medium / High confidence | `model_confidence` | `higher_is_more_supported` | — | yes |  |
+| `evaluation_coverage` | model_evaluations.coverage_json (migrations/0020_risk_lineage.sql) | 0–1 with observed, required and missing | `coverage` | `higher_is_more_observed` | — | yes |  |
+| `override_min_severity` | risk_overrides.min_severity (migrations/0034_risk_overrides.sql) | 0–100 severity index floor for one dimension | `risk_severity` | `higher_is_more_risk` | that of the capped dimension | yes | A floor on a dimension severity, not a separate number. |
+| `nft_indicative_value` | worker/lib/class-nft.js holdingsFigure → value (count × an indicative collection figure) | currency amount, indicative, collection-level | `market_size` | `none` | — | no — resolved by #172 | A market size with no currency or as-of field and no `quantity` tag; class-nft.js labels it "Indicative, collection-level". Its subject is the collection, which class-nft.js writes as {type: asset, class: nft_collection}. |
+<!-- END GENERATED: inventory -->
+
+`ingest_staging.quantity` (`migrations/0026_ingest_staging.sql`, #144) is an unrelated column name. Its values (`spot_price_usd`, `tvl_usd`, …) name staged observations. They are not quantities in this contract.
 
 ## Published wording for the legacy protocol number
 
@@ -53,3 +95,8 @@ One name everywhere: **Protocol Safety Score**, 0–100, **higher means safer**,
 ## Out of scope
 
 Band cut-offs and abstention codes for asset risk (#178); legacy endpoint shapes (#180); visual treatment (#108); withholding the RWA number (#121); calibration of any level to outcomes (#118, #249). A severity level is an ordinal description, not a probability.
+
+## History
+
+- 1.1.0: each quantity gains `unit` and `horizon_rule`. `direction` is required on every present value of a directional quantity, not only on severity. The wallet index accepts `horizon: point_in_time` and no other horizon, matching this document and the model registry. A market size amount may be an exact decimal string. Subject types are the full #156 list, with `deployment` and `nft_collection` bound and `portfolio` pending. Adds the opt-in subject cross-check, the JSON Schema, generated tables, a wider inventory, and the size-and-severity migration scan.
+- 1.0.0: first version (#174).

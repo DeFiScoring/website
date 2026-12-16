@@ -55,7 +55,7 @@ on:
         type: boolean
         default: false
       commit:
-        description: 'Expected release commit for verify_only (default: the dispatched ref)'
+        description: 'Expected release commit for verify_only: the full 40-character lowercase SHA (default: the dispatched ref). A short SHA is refused before any check runs.'
         type: string
         required: false
 
@@ -315,6 +315,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::cannot read the head of main; nothing will be uploaded"; exit 1; }
           if [ "$head" != "$GITHUB_SHA" ]; then
             echo "::notice::main is at $head; $GITHUB_SHA is superseded and will not enter production"
             echo "superseded=$head" >> "$GITHUB_OUTPUT"
@@ -411,6 +412,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::cannot read the head of main; nothing will be uploaded"; exit 1; }
           if [ "$head" != "$GITHUB_SHA" ]; then
             echo "::notice::main is at $head; $GITHUB_SHA is superseded and will not be uploaded"
             echo "superseded=$head" >> "$GITHUB_OUTPUT"
@@ -455,6 +457,8 @@ jobs:
           --outcome "${{ steps.upload.outcome }}" --attempt "$GITHUB_RUN_ATTEMPT"
           --run-id "$GITHUB_RUN_ID"
           --artifact-id "${{ needs.build.outputs.artifact_id }}" --artifact-digest "${{ needs.build.outputs.artifact_digest }}"
+          --site-sha256 "${{ needs.build.outputs.site_sha256 }}" --bundle-sha256 "${{ needs.build.outputs.bundle_sha256 }}"
+          --wrangler-config wrangler.release.jsonc
           --validation-evidence "sha256:${{ needs.build.outputs.validation_evidence }}"
           --superseded "${{ steps.current.outputs.superseded }}"
           --wrangler-output "$RUNNER_TEMP/wrangler-output.ndjson" --log "$RUNNER_TEMP/upload.log"
@@ -505,7 +509,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read   # find the last verified deploy (rollback target); download artifacts
+      actions: read   # read recent deploy runs' release records (rollback target); download artifacts
     steps:
       # Full history: the record lists migration files changed since the
       # last verified release (#84).
@@ -524,32 +528,23 @@ jobs:
           pattern: release-*
           path: ${{ runner.temp }}/release
           merge-multiple: true
-      # The rollback target is the commit of the last run whose upload AND
-      # verify jobs both succeeded. A green run alone does not qualify,
-      # because superseded runs are green too and they published nothing.
-      # Its own release-record artifact gives the Cloudflare version id for
-      # the owner's rollback record; if it cannot be fetched, the record says
-      # the version id is unknown.
+      # The rollback target is the release ledger's (#553): the last upload
+      # verified by a smoke check about that upload, that names a Worker
+      # version id and an artifact digest, and whose latest check did not
+      # fail. The release records of recent deploy runs are read with the
+      # evidence collector (read-only); this run's own record is left out.
+      # The ledger's answer goes to finalize as the rollback evidence, so the
+      # record's rollback plan and the ledger cannot disagree. If the runs
+      # cannot be listed, no target is named and the record says so.
       - name: Last verified release
         id: last
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha=""
-          for row in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=20" \
-              --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID) | \"\(.id):\(.head_sha)\"" || true); do
-            ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${row%%:*}/jobs" \
-              --jq '[.jobs[] | select((.name == "upload" or .name == "verify") and .conclusion == "success")] | length' || echo 0)
-            if [ "$ok" = "2" ]; then sha="${row#*:}"; run="${row%%:*}"; break; fi
-          done
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "run=${run:-}" >> "$GITHUB_OUTPUT"
-          if [ -n "${run:-}" ]; then
-            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.name == "release-record" and (.expired | not))][0].id // empty' || true)
-            if [ -n "$id" ] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/prior.zip"; then
-              unzip -p "$RUNNER_TEMP/prior.zip" release-record.json > "$RUNNER_TEMP/prior-record.json" || rm -f "$RUNNER_TEMP/prior-record.json"
-            fi
-          fi
+          node scripts/release-evidence.mjs collect --repo "$GITHUB_REPOSITORY" --workflow deploy.yml --branch main \
+            --limit 50 --dir "$RUNNER_TEMP/records" --report "$RUNNER_TEMP/fetch-report.json"
+          node scripts/release-ledger.mjs rollback-target --dir "$RUNNER_TEMP/records" --exclude-run "$GITHUB_RUN_ID" \
+            --out "$RUNNER_TEMP/prior-record.json" --github-output "$GITHUB_OUTPUT"
       - name: Release record and end state
         run: >
           node scripts/release-record.mjs finalize --dir "$RUNNER_TEMP/release"

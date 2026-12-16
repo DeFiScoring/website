@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>25 desktop · model registry</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t th,.t td{border-bottom:1px solid #222;padding:7px 10px;vertical-align:top;text-align:left}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; font-variant-numeric: tabular-nums; padding: 32px 4%">
+  <div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
+    <nav aria-label="Related boards" style="display: flex; flex-wrap: wrap; gap: 16px; font-size: 14px">
+      <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Journey hub</a>
+      <a href="M25Phone.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Phone: restricted admin</a>
+      <a href="M25Admin.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Administration and audit log</a>
+      <a href="M25Usage.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Usage and cost</a>
+      <a href="T26Status.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Public methodology versions</a>
+    </nav>
+    <header style="display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+        <h1 style="margin: 0; font-size: 30px; letter-spacing: -0.02em">Model registry</h1>
+        <span style="font-size: 14px; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 1px 8px">Proposed</span>
+      </div>
+      <p style="margin: 0; color: #A3A3A3; font-size: 14px">Research prototype · simulated data · Governance · /admin/models/ · simulated clock 12:02:00 UTC, 15 Dec 2026 · signed in as {{ roleName }}</p>
+    </header>
+    <p role="note" style="margin: 0; color: #C4C4C4; max-width: 920px">Specimen models only. hf-demo models compute the health factor of Ethereum / Aave V3 Core positions. They do not produce the legacy wallet credit (300–850) or protocol safety (0–100) scales, and they never combine them into a new number.</p>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-end">
+      <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px">
+        <legend style="font-size: 14px; color: #C4C4C4; padding: 0 0 6px 0">View as (prototype)</legend>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px">
+          <sc-for list="{{ roles }}" as="r" hint-placeholder-count="5">
+            <button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="min-height: 44px; font: inherit; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ r.fg }}; background: {{ r.bg }}; border: 1px solid {{ r.bd }}">{{ r.label }}</button>
+          </sc-for>
+        </div>
+      </fieldset>
+      <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px">
+        <legend style="font-size: 14px; color: #C4C4C4; padding: 0 0 6px 0">Scenario</legend>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px">
+          <sc-for list="{{ scens }}" as="s" hint-placeholder-count="2">
+            <button type="button" onClick="{{ s.pick }}" aria-pressed="{{ s.on }}" style="min-height: 44px; font: inherit; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ s.fg }}; background: {{ s.bg }}; border: 1px solid {{ s.bd }}">{{ s.label }}</button>
+          </sc-for>
+        </div>
+      </fieldset>
+    </div>
+
+    <sc-if value="{{ denied }}" hint-placeholder-val="{{ false }}">
+      <section role="alert" aria-labelledby="dn" style="background: #141414; border: 1px solid #3A3A3A; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 8px; max-width: 760px">
+        <h2 id="dn" style="margin: 0; font-size: 20px">403 · The model registry needs the publisher, risk research or auditor role</h2>
+        <p style="margin: 0">Support does not include model governance. No model names, cohorts or results were sent. Refusal logged as AUD-5526.</p>
+        <a href="M25Admin.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Back to the views your role can use</a>
+      </section>
+    </sc-if>
+    <sc-if value="{{ failing }}" hint-placeholder-val="{{ false }}">
+      <section role="alert" style="background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; max-width: 760px">
+        <strong>Registry unavailable at 12:02:00 UTC</strong>
+        <span>No model state is shown. The last confirmed active model, hf-demo.1, keeps serving; nothing was promoted or rolled back.</span>
+        <button type="button" onClick="{{ retry }}" style="min-height: 44px; font: inherit; background: transparent; color: #FDE68A; border: 1px solid #6B5A0A; border-radius: 6px; padding: 0 14px; cursor: pointer">Try again</button>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{ ok }}" hint-placeholder-val="{{ true }}">
+      <sc-if value="{{ hasMsg }}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; color: #E5E5E5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 10px 14px">{{ msg }}</p></sc-if>
+      <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+        <section aria-labelledby="ml" style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+          <h2 id="ml" style="margin: 0; font-size: 18px">Versions</h2>
+          <sc-for list="{{ models }}" as="m" hint-placeholder-count="4">
+            <button type="button" onClick="{{ m.pick }}" aria-pressed="{{ m.on }}" style="min-height: 64px; text-align: left; font: inherit; background: {{ m.bg }}; color: #F5F5F5; border: 1px solid {{ m.bd }}; border-radius: 6px; padding: 8px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 2px"><span style="display: flex; justify-content: space-between; gap: 8px; width: 100%"><strong>{{ m.id }}</strong><span style="font-size: 13px; color: {{ m.sFg }}">{{ m.state }}</span></span><span style="font-size: 13px; color: #A3A3A3">{{ m.sub }}</span></button>
+          </sc-for>
+        </section>
+
+        <section aria-labelledby="md" style="flex: 3 1 760px; min-width: 0; background: #141414; border: 1px solid #3A3A3A; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+            <h2 id="md" style="margin: 0; font-size: 22px">{{ cur.id }}</h2>
+            <span style="font-size: 13px; color: {{ cur.sFg }}; border: 1px solid #3A3A3A; border-radius: 4px; padding: 1px 6px">{{ cur.state }}</span>
+          </div>
+          <p style="margin: 0; color: #C4C4C4">{{ cur.lead }}</p>
+          <div role="group" aria-label="Detail section" style="display: flex; flex-wrap: wrap; gap: 6px">
+            <sc-for list="{{ secs }}" as="s" hint-placeholder-count="5">
+              <button type="button" onClick="{{ s.pick }}" aria-pressed="{{ s.on }}" style="min-height: 44px; font: inherit; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ s.fg }}; background: {{ s.bg }}; border: 1px solid {{ s.bd }}">{{ s.label }}</button>
+            </sc-for>
+          </div>
+
+          <sc-if value="{{ secLineage }}" hint-placeholder-val="{{ true }}">
+            <dl style="margin: 0; display: flex; flex-direction: column">
+              <sc-for list="{{ lineage }}" as="d" hint-placeholder-count="6">
+                <div style="display: flex; gap: 12px; border-top: 1px solid #222; padding: 6px 0"><dt style="flex: 0 0 170px; color: #A3A3A3; font-size: 14px">{{ d.k }}</dt><dd style="margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere">{{ d.v }}</dd></div>
+              </sc-for>
+            </dl>
+          </sc-if>
+
+          <sc-if value="{{ secSubjects }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <h3 style="margin: 0; font-size: 16px">Permitted subjects</h3>
+              <p style="margin: 0">Ethereum / Aave V3 Core lending positions with a valid oracle price at the evidence block. Nothing else.</p>
+              <h3 style="margin: 0; font-size: 16px">Exclusions · shown, never dropped</h3>
+              <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px">
+                <li>Other chains, unsupported in research mode: 31 synthetic positions excluded before cohort VC-1, listed as a separate line. In Book North, P-03 on Base.</li>
+                <li>Missing oracle price at the evidence block: the model abstains. In Book North, P-02 since 11:58:00 UTC.</li>
+                <li>Protocols other than Aave V3 Core: out of scope.</li>
+              </ul>
+              <p style="margin: 0; font-size: 14px; color: #A3A3A3">Book North result: 1 of 3 positions computable. That is a count of positions, not a share of portfolio value.</p>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ secValidation }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 12px">
+              <div style="overflow-x: auto">
+                <table class="t" style="width: 100%; font-size: 14px">
+                  <caption style="text-align: left; padding: 0 0 6px 0; color: #A3A3A3; font-size: 13px">Validation cohorts · synthetic · computed plus abstained equals cohort size</caption>
+                  <thead><tr><th scope="col" style="width: 34%; color: #A3A3A3">Cohort</th><th scope="col" style="width: 14%; color: #A3A3A3">Positions</th><th scope="col" style="width: 14%; color: #A3A3A3">Computed</th><th scope="col" style="width: 14%; color: #A3A3A3">Abstained</th><th scope="col" style="width: 24%; color: #A3A3A3">Note</th></tr></thead>
+                  <tbody>
+                    <sc-for list="{{ cohorts }}" as="c" hint-placeholder-count="2">
+                      <tr><th scope="row" style="font-weight: 500">{{ c.name }}</th><td>{{ c.n }}</td><td>{{ c.comp }}</td><td>{{ c.abs }}</td><td style="color: {{ c.noteFg }}">{{ c.note }}</td></tr>
+                    </sc-for>
+                  </tbody>
+                </table>
+              </div>
+              <p style="margin: 0; font-size: 14px; color: #FDE68A; background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 8px 10px">Excluded before the cohorts, shown as its own line: 31 synthetic positions on unsupported networks (Base and others). They are not in the 240 or 60, not computed and not counted as abstentions.</p>
+              <div style="overflow-x: auto">
+                <table class="t" style="width: 100%; font-size: 14px">
+                  <caption style="text-align: left; padding: 0 0 6px 0; color: #A3A3A3; font-size: 13px">Calibration · backtest BT-7 · VC-1 computed positions (228) · share that later fell below HF 1.00 in the synthetic replay within [REPLAY WINDOW]</caption>
+                  <thead><tr><th scope="col" style="width: 34%; color: #A3A3A3">Health factor band at observation</th><th scope="col" style="width: 22%; color: #A3A3A3">Positions</th><th scope="col" style="width: 22%; color: #A3A3A3">Fell below 1.00</th><th scope="col" style="width: 22%; color: #A3A3A3">Share</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row" style="font-weight: 500">Below 1.10 · less room</th><td>40</td><td>9</td><td>22.5%</td></tr>
+                    <tr><th scope="row" style="font-weight: 500">1.10 to 1.50</th><td>120</td><td>6</td><td>5.0%</td></tr>
+                    <tr><th scope="row" style="font-weight: 500">Above 1.50 · more room</th><td>68</td><td>0</td><td>0.0%</td></tr>
+                  </tbody>
+                  <tfoot><tr><th scope="row">Total computed</th><td>228</td><td>15</td><td>6.6%</td></tr></tfoot>
+                </table>
+              </div>
+              <div style="overflow-x: auto">
+                <table class="t" style="width: 100%; font-size: 14px">
+                  <caption style="text-align: left; padding: 0 0 6px 0; color: #A3A3A3; font-size: 13px">Backtests</caption>
+                  <thead><tr><th scope="col" style="width: 14%; color: #A3A3A3">Run</th><th scope="col" style="width: 22%; color: #A3A3A3">Model · cohort</th><th scope="col" style="width: 30%; color: #A3A3A3">Blocks</th><th scope="col" style="width: 34%; color: #A3A3A3">Result</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">BT-7</th><td>hf-demo.1 · VC-1</td><td>23,900,000 to 24,000,000</td><td>Arithmetic matches reference on 228 of 228 computed</td></tr>
+                    <tr><th scope="row">BT-8</th><td>hf-demo.2 · VC-1</td><td>23,900,000 to 24,000,000</td><td>Same values; 14 results marked stale earlier</td></tr>
+                    <tr><th scope="row">BT-9</th><td>hf-demo.2b · VC-1</td><td>23,900,000 to 24,000,000</td><td>12 values produced from last known price · fails ME-1</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p style="margin: 0; font-size: 14px; color: #A3A3A3">Synthetic replay, illustrative only. A band share describes this fixture, not a forecast or a loss rate.</p>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ secExceptions }}" hint-placeholder-val="{{ false }}">
+            <div style="overflow-x: auto">
+              <table class="t" style="width: 100%; font-size: 14px">
+                <caption style="text-align: left; padding: 0 0 6px 0; color: #A3A3A3; font-size: 13px">Model exceptions and overrides · every override has an expiry and a second person</caption>
+                <thead><tr><th scope="col" style="width: 12%; color: #A3A3A3">ID</th><th scope="col" style="width: 40%; color: #A3A3A3">Rule or override</th><th scope="col" style="width: 28%; color: #A3A3A3">Applies to</th><th scope="col" style="width: 20%; color: #A3A3A3">State</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">ME-1</th><td>Missing oracle price → abstain, show Unavailable, never 0</td><td>P-02 · 12 of 240 in VC-1</td><td>Enforced</td></tr>
+                  <tr><th scope="row">ME-2</th><td>Unsupported chain → exclude, keep as a separate line</td><td>P-03 on Base · 31 positions</td><td>Enforced</td></tr>
+                  <tr><th scope="row">ME-3</th><td>Retracted evidence → mark corrected, link replacement</td><td>EX-103 → EX-104 at 12:00:40</td><td>Enforced</td></tr>
+                  <tr><th scope="row">ME-4</th><td>Stale input past freshness limit → suppress live result</td><td>EX-104 at 12:02:00</td><td>Enforced</td></tr>
+                  <tr><th scope="row">OV-4</th><td>Withhold results for Synthetic stablecoin sUSD-A during peg review · Analyst 2, approved by Publisher 2</td><td>Positions using sUSD-A</td><td>Expired 11 Dec 2026</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ secImpact }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <p style="margin: 0"><span style="color: #A855F7">Comparison</span> · {{ cur.id }} against hf-demo.1 on the Book North fixture.</p>
+              <div style="overflow-x: auto">
+                <table class="t" style="width: 100%; font-size: 14px">
+                  <caption style="text-align: left; padding: 0 0 6px 0; color: #A3A3A3; font-size: 13px">Model-change impact · EX-104 · block 24,000,000</caption>
+                  <thead><tr><th scope="col" style="width: 20%; color: #A3A3A3">Subject</th><th scope="col" style="width: 26%; color: #A3A3A3">hf-demo.1 (active before PR-14)</th><th scope="col" style="width: 26%; color: #A3A3A3">{{ cur.id }}</th><th scope="col" style="width: 28%; color: #A3A3A3">Change</th></tr></thead>
+                  <tbody>
+                    <sc-for list="{{ impact }}" as="i" hint-placeholder-count="4">
+                      <tr><th scope="row" style="font-weight: 500">{{ i.s }}</th><td>{{ i.a }}</td><td>{{ i.b }}</td><td style="color: {{ i.fg }}">{{ i.c }}</td></tr>
+                    </sc-for>
+                  </tbody>
+                </table>
+              </div>
+              <p style="margin: 0; font-size: 14px; color: #C4C4C4">{{ cur.cohortImpact }}</p>
+            </div>
+          </sc-if>
+        </section>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+        <section aria-labelledby="pr" style="flex: 1 1 560px; min-width: 0; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+          <h2 id="pr" style="margin: 0; font-size: 18px">Release approval · PR-14 · promote hf-demo.2</h2>
+          <ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px">
+            <sc-for list="{{ steps }}" as="p" hint-placeholder-count="4">
+              <li style="color: {{ p.fg }}">{{ p.t }}</li>
+            </sc-for>
+          </ol>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+            <button type="button" onClick="{{ approve }}" disabled="{{ approveOff }}" style="min-height: 44px; font: inherit; font-weight: 600; background: {{ apBg }}; color: {{ apFg }}; border: 0; border-radius: 6px; padding: 0 16px; cursor: pointer">{{ apLabel }}</button>
+            <span style="font-size: 14px; color: #C4C4C4">{{ apWhy }}</span>
+          </div>
+          <p style="margin: 0; font-size: 14px; color: #A3A3A3">hf-demo.2b cannot enter approval: it fails exception ME-1 by filling missing prices.</p>
+        </section>
+        <section aria-labelledby="rb" style="flex: 1 1 560px; min-width: 0; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+          <h2 id="rb" style="margin: 0; font-size: 18px">Rollback</h2>
+          <div style="overflow-x: auto">
+            <table class="t" style="width: 100%; font-size: 14px">
+              <caption style="text-align: left; padding: 0 0 6px 0; color: #A3A3A3; font-size: 13px">Rollback history · two people each time</caption>
+              <thead><tr><th scope="col" style="width: 14%; color: #A3A3A3">ID</th><th scope="col" style="width: 20%; color: #A3A3A3">Date</th><th scope="col" style="width: 40%; color: #A3A3A3">Change</th><th scope="col" style="width: 26%; color: #A3A3A3">People</th></tr></thead>
+              <tbody>
+                <sc-for list="{{ rbs }}" as="b" hint-placeholder-count="2">
+                  <tr><th scope="row">{{ b.id }}</th><td>{{ b.d }}</td><td>{{ b.c }}</td><td>{{ b.p }}</td></tr>
+                </sc-for>
+              </tbody>
+            </table>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+            <button type="button" onClick="{{ proposeRb }}" disabled="{{ rbOff }}" style="min-height: 44px; font: inherit; background: transparent; color: {{ rbFg }}; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px; cursor: pointer">{{ rbLabel }}</button>
+            <span style="font-size: 14px; color: #C4C4C4">{{ rbWhy }}</span>
+          </div>
+        </section>
+      </div>
+    </sc-if>
+
+    <section aria-labelledby="stt" style="display: flex; flex-direction: column; gap: 8px">
+      <h2 id="stt" style="margin: 0; font-size: 20px">State table</h2>
+      <div style="overflow-x: auto; background: #111111; border: 1px solid #262626; border-radius: 6px">
+        <table class="t" style="width: 100%; font-size: 14px">
+          <caption style="text-align: left; padding: 10px 10px 6px 10px; color: #A3A3A3; font-size: 13px">State table · model lifecycle</caption>
+          <thead><tr><th scope="col" style="width: 16%; color: #A3A3A3">State</th><th scope="col" style="width: 34%; color: #A3A3A3">Meaning</th><th scope="col" style="width: 26%; color: #A3A3A3">Allowed next</th><th scope="col" style="width: 24%; color: #A3A3A3">Who</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Candidate</th><td>Registered with lineage, not serving</td><td>Validate, propose</td><td>Risk research, publisher</td></tr>
+            <tr><th scope="row">Blocked</th><td>Fails an exception rule</td><td>Fix and re-register</td><td>Risk research</td></tr>
+            <tr><th scope="row">Proposed</th><td>One publisher asked for promotion</td><td>Second approval or withdraw</td><td>A different publisher</td></tr>
+            <tr><th scope="row">Approved</th><td>Two publishers agreed</td><td>Promote at [RELEASE WINDOW]</td><td>System, logged</td></tr>
+            <tr><th scope="row">Active</th><td>Serving ratings and evidence</td><td>Rollback proposal</td><td>Two publishers</td></tr>
+            <tr><th scope="row">Retired</th><td>Kept for reconstruction of dated evidence</td><td>Read only</td><td>Everyone with access</td></tr>
+            <tr><th scope="row">Unavailable</th><td>Registry did not answer</td><td>Retry; active model keeps serving</td><td>Anyone</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section aria-labelledby="en" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+      <h2 id="en" style="margin: 0; font-size: 18px">Notes for engineering</h2>
+      <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px">
+        <li>Model record: {model_id, build_ref, source_ids[], param_snapshot_block, permitted_subjects, exception_rules[], cohort_results[], state}. Every evidence record keeps model_id so EX-104 stays reconstructable after promotion.</li>
+        <li>POST /admin/api/models/{id}/promotions creates PR-n; POST …/approvals rejects approver_id = proposer_id (409) and any role other than publisher (403).</li>
+        <li>Cohort rows must satisfy computed + abstained = positions; an abstention is never stored as 0.</li>
+        <li>Rollback reuses the same two-person approval and appends to history; it never edits past evidence, it adds a correction.</li>
+        <li>Acceptance: Publisher 1 cannot approve PR-14; hf-demo.2b cannot be proposed; registry failure leaves hf-demo.1 serving.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2100}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { role: 'pub1', scen: 'normal', model: 'hf-demo.2', sec: 'lineage', approvedBy2: false, rb: 'none', msg: '', retried: false }; }
+  renderVals() {
+    const st = this.state;
+    const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
+    const R = [['pub1', 'Publisher 1 (proposer)'], ['pub2', 'Publisher 2'], ['research', 'Risk research'], ['auditor', 'Auditor'], ['support', 'Support']];
+    const roles = R.map(([k, label]) => ({ label, ...chip(st.role === k), pick: () => this.setState({ role: k, msg: '' }) }));
+    const scens = [['normal', 'Normal'], ['fail', 'Registry unavailable']].map(([k, label]) => ({ label, ...chip(st.scen === k), pick: () => this.setState({ scen: k, retried: false }) }));
+    const denied = st.role === 'support';
+    const failing = !denied && st.scen === 'fail' && !st.retried;
+    const promoted = st.approvedBy2;
+    const MD = {
+      'hf-demo.1': { state: promoted ? 'Retired after PR-14' : 'Active', sub: 'Since 14 Nov 2026 · serving EX-104', lead: 'Health factor = collateral × liquidation threshold ÷ debt, at the evidence block. Freshness limit 120 s.',
+        lin: [['Build', 'b-00000000000000000000000000000000000000a71 (synthetic)'], ['Sources', 'src-eth-a (Ethereum, synthetic RPC) · oracle feed OF-1 (synthetic)'], ['Parameters', 'Aave V3 Core snapshot PS-24,000,000'], ['Freshness limit', '120 s · live result suppressed at 12:02:00 for EX-104'], ['Registered by', 'Analyst 2 · 02 Nov 2026'], ['Evidence', 'EX-104 · block 24,000,000 · 12:00:00 UTC · observed 12:00:18']] },
+      'hf-demo.2': { state: promoted ? 'Active' : 'Proposed', sub: 'PR-14 · stricter freshness, finality label', lead: 'Same arithmetic. Freshness limit 90 s, and results stay “observed provisional” until the block is finalized.',
+        lin: [['Build', 'b-00000000000000000000000000000000000000b02 (synthetic)'], ['Sources', 'src-eth-a · OF-1 · finality from src-eth-ref (all synthetic)'], ['Parameters', 'Aave V3 Core snapshot PS-24,000,000'], ['Freshness limit', '90 s · would suppress EX-104 at 12:01:30'], ['Registered by', 'Analyst 2 · 09 Dec 2026'], ['Proposed by', 'Publisher 1 · 11:50:00 UTC today']],
+        imp: [['P-01', 'HF 1.25 · observed provisional', 'HF 1.25 · observed provisional', 'No value change', '#C4C4C4'], ['P-01 live view', 'Suppressed at 12:02:00', 'Suppressed at 12:01:30', 'Stale 30 s sooner', '#FACC15'], ['P-02', 'Unavailable · missing price', 'Unavailable · missing price', 'No change', '#C4C4C4'], ['P-03', 'Unsupported · Base', 'Unsupported · Base', 'No change', '#C4C4C4']],
+        ci: 'Cohort VC-1: no health factor changes; 14 of 228 computed results would be labelled stale earlier in the replay.' },
+      'hf-demo.2b': { state: 'Blocked', sub: 'Fills missing prices · fails ME-1', lead: 'Competing candidate. Uses the last known price when the oracle price is missing.',
+        lin: [['Build', 'b-00000000000000000000000000000000000000b2b (synthetic)'], ['Sources', 'src-eth-a · OF-1 with last-value fallback'], ['Parameters', 'Aave V3 Core snapshot PS-24,000,000'], ['Freshness limit', '120 s'], ['Registered by', 'Analyst 3 · 10 Dec 2026'], ['Blocked by', 'Exception ME-1 · 10 Dec 2026']],
+        imp: [['P-01', 'HF 1.25', 'HF 1.25', 'No value change', '#C4C4C4'], ['P-02', 'Unavailable · missing price', 'A number from a stale price', 'Not allowed: missing is not a value', '#FACC15'], ['P-03', 'Unsupported · Base', 'Unsupported · Base', 'No change', '#C4C4C4']],
+        ci: 'Cohort VC-1: 12 abstentions would become values. That hides uncertainty, so the candidate is blocked.' },
+      'hf-demo.0': { state: 'Retired', sub: 'Until 14 Nov 2026 · kept for reconstruction', lead: 'Earlier specimen. Kept so dated evidence created under it can be rebuilt.',
+        lin: [['Build', 'b-00000000000000000000000000000000000000a09 (synthetic)'], ['Sources', 'src-eth-a · OF-1'], ['Freshness limit', '300 s'], ['Retired', '14 Nov 2026, when hf-demo.1 became active']],
+        imp: [['P-01', 'HF 1.25', 'HF 1.25', 'No value change', '#C4C4C4'], ['P-01 live view', 'Suppressed at 12:02:00', 'Suppressed at 12:05:00', 'Stale 3 min later', '#FACC15']],
+        ci: 'Retired models are not compared for promotion.' }
+    };
+    const order = ['hf-demo.1', 'hf-demo.2', 'hf-demo.2b', 'hf-demo.0'];
+    const fgOf = (s) => (s === 'Blocked' || s === 'Proposed' ? '#FACC15' : s === 'Active' ? '#F5F5F5' : '#C4C4C4');
+    const models = order.map(id => { const on = st.model === id; const md = MD[id]; return { id, state: md.state, sub: md.sub, sFg: fgOf(md.state), on: on ? 'true' : 'false', bg: on ? '#1A1A1A' : '#141414', bd: on ? '#E5E5E5' : '#262626', pick: () => this.setState({ model: id }) }; });
+    const c = MD[st.model];
+    const S = [['lineage', 'Source lineage'], ['subjects', 'Subjects and exclusions'], ['validation', 'Cohorts, calibration, backtests'], ['exceptions', 'Exceptions and overrides'], ['impact', 'Change impact']];
+    const secs = S.map(([k, label]) => ({ label, ...chip(st.sec === k), pick: () => this.setState({ sec: k }) }));
+    const isActive1 = st.model === 'hf-demo.1';
+    const impact = (c.imp || []).map(([s, a, b, ch, fg]) => ({ s, a, b, c: ch, fg }));
+    const imp = isActive1 ? [{ s: 'All subjects', a: 'Active model', b: 'Same model', c: 'Choose a candidate to compare', fg: '#C4C4C4' }] : impact;
+    const cohortRows = {
+      'hf-demo.1': [['VC-1 · Ethereum / Aave V3 Core', 240, 228, 12, 'Abstained: missing price'], ['VC-2 · stress windows', 60, 57, 3, 'Abstained: missing price']],
+      'hf-demo.2': [['VC-1 · Ethereum / Aave V3 Core', 240, 228, 12, 'Same as hf-demo.1'], ['VC-2 · stress windows', 60, 57, 3, 'Same as hf-demo.1']],
+      'hf-demo.2b': [['VC-1 · Ethereum / Aave V3 Core', 240, 240, 0, 'No abstentions: fails ME-1'], ['VC-2 · stress windows', 60, 60, 0, 'No abstentions: fails ME-1']],
+      'hf-demo.0': [['VC-1 · Ethereum / Aave V3 Core', 240, 228, 12, 'Historical run']]
+    };
+    const cohorts = cohortRows[st.model].map(([name, n, comp, abs, note]) => ({ name, n, comp, abs, note, noteFg: abs === 0 ? '#FACC15' : '#C4C4C4' }));
+    const role = st.role;
+    const steps = [
+      { t: 'Proposed by Publisher 1 · 11:50:00 UTC · lineage and BT-8 attached', fg: '#F5F5F5' },
+      { t: promoted ? 'Second approval by Publisher 2 · 12:02:00 UTC' : 'Second approval by a different publisher · waiting', fg: promoted ? '#F5F5F5' : '#FACC15' },
+      { t: promoted ? 'Promoted in prototype · hf-demo.1 retired, kept for reconstruction' : 'Promotion at [RELEASE WINDOW] after both approvals', fg: promoted ? '#F5F5F5' : '#A3A3A3' },
+      { t: 'Public methodology version list updated with a dated entry', fg: promoted ? '#F5F5F5' : '#A3A3A3' }
+    ];
+    let apWhy = '', approveOff = true;
+    if (promoted) apWhy = 'Approved by two people. Nothing else to do.';
+    else if (role === 'pub1') apWhy = 'You proposed PR-14. A different publisher must approve it.';
+    else if (role === 'pub2') { apWhy = 'You did not propose PR-14, so you can give the second approval.'; approveOff = false; }
+    else if (role === 'research') apWhy = 'Risk research can propose and validate, not approve a release.';
+    else apWhy = 'Auditor: read-only.';
+    const rbs = [{ id: 'RB-2', d: '14 Nov 2026', c: 'hf-demo.1-rc2 rolled back to hf-demo.1 after drift in VC-2', p: 'Publisher 2 proposed · Publisher 1 approved' }, { id: 'RB-1', d: '02 Oct 2026', c: 'hf-demo.0.9 rolled back to hf-demo.0 after a parameter snapshot error', p: 'Publisher 1 proposed · Publisher 2 approved' }];
+    if (st.rb === 'proposed') rbs.unshift({ id: 'RB-3', d: '15 Dec 2026', c: 'Proposed: hf-demo.2 back to hf-demo.1', p: (role === 'pub1' ? 'Publisher 1' : 'Publisher 2') + ' proposed · waiting for the other publisher' });
+    const canRb = (role === 'pub1' || role === 'pub2') && promoted && st.rb === 'none';
+    const rbWhy = !promoted ? 'Rollback applies to the active model; nothing to roll back while PR-14 is pending.' : (st.rb === 'proposed' ? 'RB-3 needs the other publisher. hf-demo.2 keeps serving until then.' : (canRb ? 'Proposing does not roll back; a second publisher must approve.' : 'Only publishers can propose a rollback.'));
+    return {
+      roles, scens, denied, failing, ok: !denied && !failing, retry: () => this.setState({ retried: true }),
+      roleName: (R.find(r => r[0] === role) || R[0])[1], hasMsg: !!st.msg, msg: st.msg,
+      models, cur: { id: st.model, state: c.state, sFg: fgOf(c.state), lead: c.lead, cohortImpact: isActive1 ? (promoted ? 'Retired after PR-14 and kept so EX-104 can be reconstructed.' : 'This is the active model.') : c.ci },
+      secs, secLineage: st.sec === 'lineage', secSubjects: st.sec === 'subjects', secValidation: st.sec === 'validation', secExceptions: st.sec === 'exceptions', secImpact: st.sec === 'impact',
+      lineage: c.lin.map(([k, v]) => ({ k, v })), cohorts, impact: imp,
+      steps, approveOff, apWhy, apBg: approveOff ? '#262626' : '#00F5FF', apFg: approveOff ? '#C4C4C4' : '#0A0A0A', apLabel: promoted ? 'Approved' : 'Give second approval',
+      approve: () => this.setState({ approvedBy2: true, msg: 'PR-14 approved by Publisher 2. hf-demo.2 is active in the prototype; hf-demo.1 is retired and kept. Logged as AUD-5531.' }),
+      rbs, rbOff: !canRb, rbFg: canRb ? '#E5E5E5' : '#A3A3A3', rbLabel: st.rb === 'proposed' ? 'RB-3 proposed' : 'Propose rollback to hf-demo.1', rbWhy,
+      proposeRb: () => this.setState({ rb: 'proposed', msg: 'Rollback RB-3 proposed. It takes effect only after the other publisher approves.' })
+    };
+  }
+}
+</script>
+</body>
+</html>

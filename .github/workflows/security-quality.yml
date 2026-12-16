@@ -1,9 +1,11 @@
 name: Security and quality
 
 # Owner: Session 06 (#469). The job names "Dependency review" and
-# "Source quality" are stable. CodeQL runs as GitHub's managed default setup
-# (javascript-typescript, python, ruby, actions); do not add a second CodeQL
-# workflow here.
+# "Source quality" are stable: branch protection and any merge queue key on
+# them. CodeQL runs as GitHub's managed default setup (javascript-typescript,
+# python, ruby, actions); do not add a second CodeQL workflow here.
+# What these checks cover, and each exclusion with its reason:
+# docs/security-quality.md.
 #
 # Pull requests and merge-queue commits reach this workflow through ci.yml
 # (#572), whose "CI verdict" reads its result; the check names there are
@@ -69,6 +71,18 @@ jobs:
             echo "::error::Pin each added action to a full commit SHA, with the version in a comment (uses: owner/action@<40-hex> # vX.Y.Z)."
             exit 1
           fi
+      - name: Check every action reference is pinned
+        # The whole tree, not the diff: full SHA, exact # vX.Y.Z comment, one
+        # SHA per version (#574). Offline; node built-ins only.
+        run: node scripts/action-pins.mjs
+      - name: Check action releases and major updates
+        # Each pinned release fits its inputs, runs on Node 24 (or is a listed
+        # pending major), artifact pairs match, and this change updates the
+        # major of one unit at most (docs/action-updates.md, #574).
+        run: node scripts/action-compat.mjs --base HEAD^1
+      - name: Check the Dependabot config against the repository
+        # Ecosystems, groups, cooldowns and the Bundler removal condition (#578).
+        run: node test/dependabot-config.mjs
       - name: Lint workflow files
         # actionlint 1.7.12 from its release tarball, checked against the
         # published sha256. It also runs the runner's shellcheck on run:
