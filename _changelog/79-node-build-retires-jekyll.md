@@ -15,5 +15,6 @@
   counterpart or is a recorded owner gap; a new binding type fails the suite.
 - `pages-outcome` and `ci-baseline` treat the Jekyll `parity` job as optional.
 - The Jekyll removal itself is the patch
-  `docs/handoffs/2026-12-15/S02R-jekyll-retirement.patch`, applied by S03;
-  plan in `docs/pages-migration.md`.
+  `docs/handoffs/2026-12-15/S02R-jekyll-retirement.patch`, applied by S03 after
+  the S02-S03 integration patch and `S02R-pages-promote.patch`; plan and
+  apply order in `docs/pages-migration.md`.

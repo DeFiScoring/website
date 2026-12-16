@@ -19,6 +19,9 @@ after the cutover: #570.
 > Worker through the `API` service binding. Every publisher, with its role,
 > gate and dated evidence: [`docs/publishers.json`](publishers.json).
 
+Release promotion (build once, verify on `rc-<sha12>`, then promote the
+same artifact): [`docs/release-promote.md`](release-promote.md).
+
 ## What exists now
 
 | Piece | Where | Proven by |
@@ -383,12 +386,16 @@ and #583). Ruby removal is therefore no longer tied to the cutover:
    whole-frontend rollback below keeps working. Parity has shown 0 differences
    (above), and every browser suite already runs on the Node build.
 2. **Jekyll is removed when S03 applies the patch**
-   [`docs/handoffs/2026-12-15/S02R-jekyll-retirement.patch`](handoffs/2026-12-15/S02R-jekyll-retirement.patch)
-   (on top of main + the S02-S03 integration patch, after this branch). It
+   [`docs/handoffs/2026-12-15/S02R-jekyll-retirement.patch`](handoffs/2026-12-15/S02R-jekyll-retirement.patch).
+   Apply order: #908 (promote branch) → this branch → the S02-S03
+   integration patch (`S02-S03-integration.rebased-cabd152a.patch`) →
+   `S02R-pages-promote.patch` (the `rc` and `verify-rc` jobs) → this
+   retirement patch. It
    changes `build.command`; drops Ruby from `deploy.yml` (and the `printf`
    `release.json` stamp: the build writes its own) and `tests.yml` (job
    `site-build`, flag-on rehearsal via `SITE_CONFIG`); deletes the `parity`
-   job from `pages.yml` and from `production.needs`; drops the Dependabot
+   job from `pages.yml` and from every `needs` (`rc`, `production` and
+   `Pages result`; the promote lane's `rc`/`verify-rc` stay); drops the Dependabot
    `bundler` entry; deletes `Gemfile`, `Gemfile.lock`, `.ruby-version`,
    `cloudflare.toml`, `github.toml` and the Ruby lines in `.replit`; and
    updates the tests that asserted Jekyll. `scripts/parity.mjs` stays as a

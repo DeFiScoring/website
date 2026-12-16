@@ -86,7 +86,7 @@ index 316c28d8be809d6912a84c2bf8a46b62cb17d0c9..03ad353cf7289699acc379e6b0f3fbec
          run: node scripts/check-dryrun.mjs --run --outdir "$RUNNER_TEMP/bundle" --summary
  
 diff --git a/.github/workflows/pages.yml b/.github/workflows/pages.yml
-index 44b71b72c6b2a63b807a1729bab8fbfca808ca2a..f750d46ecebe734a1b0420f1e2629d01652ab84e 100644
+index 7c63218b9ed2c648a6cee848b120eaf39be80564..cca4ce49e735088092c85321f993edff82cc1085 100644
 --- a/.github/workflows/pages.yml
 +++ b/.github/workflows/pages.yml
 @@ -5,7 +5,7 @@ name: Pages
@@ -96,9 +96,9 @@ index 44b71b72c6b2a63b807a1729bab8fbfca808ca2a..f750d46ecebe734a1b0420f1e2629d01
 -#   pull_request  build + tests + Jekyll parity, always, with no secrets.
 +#   pull_request  build + tests, always, with no secrets.
  #                 A preview upload runs only when requested (below).
- #   push to main  same build; after the current-main guard, published to the
- #                 Pages production branch (defiscoring-web.pages.dev). The apex
-@@ -22,7 +22,7 @@ name: Pages
+ #   push to main  same build; after the current-main guard, verify then
+ #                 promote (#81): the artifact is uploaded to the release-
+@@ -27,7 +27,7 @@ name: Pages
  #              `pages-preview` environment's required reviewers.
  #   disabled   label or variable absent: no upload, the run stays green and
  #              the summary says why.
@@ -107,7 +107,7 @@ index 44b71b72c6b2a63b807a1729bab8fbfca808ca2a..f750d46ecebe734a1b0420f1e2629d01
  #   withdrawn  the PR is closed: nothing is built or uploaded.
  # A requested preview that fails is a red job; a disabled one is a skip.
  # Removing the label or closing the PR starts a run in the PR's concurrency
-@@ -38,7 +38,7 @@ name: Pages
+@@ -43,7 +43,7 @@ name: Pages
  # way a superseded run uploads nothing, verifies nothing and is not a
  # failure; an unreadable head fails closed. Job `result` states one end state.
  #
@@ -116,7 +116,7 @@ index 44b71b72c6b2a63b807a1729bab8fbfca808ca2a..f750d46ecebe734a1b0420f1e2629d01
  #   CLOUDFLARE_PAGES_API_TOKEN — Account › Cloudflare Pages › Edit only.
  #     Separate from the Worker deploy token. Stored as an environment secret in
  #     `pages-preview` (required reviewers) and `pages-production` (deployment
-@@ -152,43 +152,6 @@ jobs:
+@@ -158,43 +158,6 @@ jobs:
            if-no-files-found: error
            retention-days: 14
  
@@ -160,7 +160,7 @@ index 44b71b72c6b2a63b807a1729bab8fbfca808ca2a..f750d46ecebe734a1b0420f1e2629d01
    intent:
      name: Preview intent
      if: github.event_name == 'pull_request'
-@@ -212,7 +175,7 @@ jobs:
+@@ -218,7 +181,7 @@ jobs:
              echo "::error::preview branch '$branch' is not pr-<number> or equals the production branch"; exit 1
            fi
            if [ "$STATE" != "open" ]; then mode=withdrawn; why="the PR is closed: nothing is built or uploaded"
@@ -169,7 +169,7 @@ index 44b71b72c6b2a63b807a1729bab8fbfca808ca2a..f750d46ecebe734a1b0420f1e2629d01
            elif [ "$ENABLED" != "true" ]; then mode=disabled; why="repository variable PAGES_PREVIEWS is not 'true'"
            elif [ "$LABELLED" != "true" ]; then mode=disabled; why="this PR has no 'pages-preview' label"
            else mode=requested; why="label + PAGES_PREVIEWS: upload of $branch awaits the pages-preview environment's reviewers"; fi
-@@ -222,7 +185,7 @@ jobs:
+@@ -228,7 +191,7 @@ jobs:
  
    preview:
      name: Preview upload (credentialed)
@@ -178,7 +178,7 @@ index 44b71b72c6b2a63b807a1729bab8fbfca808ca2a..f750d46ecebe734a1b0420f1e2629d01
      if: needs.intent.outputs.mode == 'requested'
      runs-on: ubuntu-26.04
      timeout-minutes: 15
-@@ -377,7 +340,7 @@ jobs:
+@@ -383,7 +346,7 @@ jobs:
    # An unreadable head fails this job, and `production` does not run.
    current:
      name: Still the current main
@@ -187,21 +187,30 @@ index 44b71b72c6b2a63b807a1729bab8fbfca808ca2a..f750d46ecebe734a1b0420f1e2629d01
      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
      runs-on: ubuntu-26.04
      timeout-minutes: 5
-@@ -400,7 +363,7 @@ jobs:
- 
-   production:
-     name: Production upload (credentialed)
+@@ -410,7 +373,7 @@ jobs:
+   # verified. Same pre-upload checks as `production`; same environment.
+   rc:
+     name: Release candidate upload (credentialed)
 -    needs: [build, parity, current]
 +    needs: [build, current]
      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.current.outputs.superseded == ''
      runs-on: ubuntu-26.04
      timeout-minutes: 15
-@@ -635,7 +598,7 @@ jobs:
+@@ -576,7 +539,7 @@ jobs:
+   # Promote (#81): only the verified candidate's artifact, by digest.
+   production:
+     name: Production upload (credentialed)
+-    needs: [build, parity, current, rc, verify-rc]
++    needs: [build, current, rc, verify-rc]
+     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.current.outputs.superseded == '' && needs.verify-rc.result == 'success'
+     runs-on: ubuntu-26.04
+     timeout-minutes: 15
+@@ -829,7 +792,7 @@ jobs:
    # test/workflow-guards.mjs fails if a job is added above and not listed.
    result:
      name: Pages result
--    needs: [build, parity, intent, preview, verify-preview, current, production, verify-production, pages-release-record]
-+    needs: [build, intent, preview, verify-preview, current, production, verify-production, pages-release-record]
+-    needs: [build, parity, intent, preview, verify-preview, current, rc, verify-rc, production, verify-production, pages-release-record]
++    needs: [build, intent, preview, verify-preview, current, rc, verify-rc, production, verify-production, pages-release-record]
      if: always()
      runs-on: ubuntu-26.04
      timeout-minutes: 5
@@ -465,7 +474,7 @@ index d39d42e9b035d27523be8cf7fece519a61da5ada..00000000000000000000000000000000
 -BUNDLED WITH
 -   2.4.10
 diff --git a/SECRETS.md b/SECRETS.md
-index 7d130e711991a8b299e8fe601f5285b72c83e1bc..1e71c846a7e9181725ee3aa5ac6b6d57b361233b 100644
+index 4df9f1554a303426724b02e626330d85e39e5343..74b59a9e199d38c0c49ef823ea16f41924cc6470 100644
 --- a/SECRETS.md
 +++ b/SECRETS.md
 @@ -13,7 +13,7 @@ Single source of truth for every credential the project uses, where it lives, an
@@ -672,7 +681,7 @@ index 6289f2b3a5b1c6d8826d9bd20d14b30b11ed8671..60916aa822678756f8482967679a9ad5
  `PENDING_MAJORS` is empty and job logs should have no Node 20 deprecation
  warning.
 diff --git a/docs/publishers.json b/docs/publishers.json
-index 577a3399532aa749d5553e5ff9950ff47cdfd078..ca6d3aa551411bcd9c6e761af71b5ec42d5976ee 100644
+index c47604c4440994c6bff05ab544c0bceb0f209e97..9b138a47db3a157b1a43202b142c9b7e14f449bd 100644
 --- a/docs/publishers.json
 +++ b/docs/publishers.json
 @@ -25,7 +25,7 @@
@@ -716,10 +725,10 @@ index 78cb11df737fbb0968744020027b7cf9f541e790..afa06727075875d3afe49171d305f462
  ## Schema contract (Session 04, #468)
  
 diff --git a/docs/release-guards.md b/docs/release-guards.md
-index 279af804d60c620771a1d9deaddf64e4734789cf..9c0121c4ecfba87a93a358754b3e53cf6154f33d 100644
+index a46b3089316b1b72bda1e1757198ae43c0655519..2ae442b380994c0a9336b749419cee9b9dc4b77d 100644
 --- a/docs/release-guards.md
 +++ b/docs/release-guards.md
-@@ -149,8 +149,7 @@ evidence is:
+@@ -180,8 +180,7 @@ evidence is:
    environment. `test/workflow-guards.mjs` and `test/release-ledger.mjs` pin
    that one step and refuse any other secret in attest.yml.
  - Every third-party action is pinned to a 40-hex SHA with its version in a
@@ -729,6 +738,58 @@ index 279af804d60c620771a1d9deaddf64e4734789cf..9c0121c4ecfba87a93a358754b3e53cf
  - No workflow grants a write permission, and none runs on
    `pull_request_target`. attest.yml alone runs on `workflow_run`, as a
    read-only observer of "Deploy to Cloudflare" on `main`: no event field in a
+diff --git a/docs/release-promote.md b/docs/release-promote.md
+index 2401a2ea97650b004e15c4edf2b14334ca636e53..cea7608d771cd2a75f68829ed43cccdf8f785e3e 100644
+--- a/docs/release-promote.md
++++ b/docs/release-promote.md
+@@ -34,7 +34,7 @@ One build per push, one artifact (`dist`, digest `D`), two uploads of it:
+ 
+ | # | Job | Secret | What it does | Stops when |
+ |---|---|---|---|---|
+-| 1 | `build`, `parity` | none | build `dist/`, record `D` and the Actions artifact id | tests, build or parity fail |
++| 1 | `build` | none | build `dist/`, record `D` and the Actions artifact id | tests or build fail |
+ | 2 | `current` | none (job token) | main's head is still this revision (#582) | head moved: `superseded`, nothing uploaded; unreadable: fails closed |
+ | 3 | `rc` | `pages-production` | re-check the downloaded tree is `D` and stamped with the revision; `pages-promote.mjs branch` names `rc-<first 12 hex>`; upload to that **preview** branch; output the record and `D` | tree or marker differ, branch is not this revision's `rc-…`, token missing, Wrangler fails |
+ | 4 | `verify-rc` | none | `pages-deploy-meta.mjs` checks the record (preview, `rc-<sha12>` of this revision, this commit, an immutable `https://<8 hex>.defiscoring-web.pages.dev` URL); `verify-pages.mjs --api unbound` on that immutable URL; then `pages-promote.mjs verified` hands over revision, branch, digest, deployment id and evidence `<branch>/<deployment id>` | any check fails: nothing is handed over |
+@@ -65,7 +65,7 @@ End states (full table in `docs/release-guards.md` §1):
+ |---|---|---|
+ | `published-verified` | candidate verified, promoted, production verified | yes |
+ | `candidate-failed` (red) | `rc` failed, or `verify-rc` failed or was cancelled | **no** |
+-| `not-published` (red) | build/parity failed, head unreadable, or a pre-upload check in `production` failed (the promote check included) | no |
++| `not-published` (red) | build failed, head unreadable, or a pre-upload check in `production` failed (the promote check included) | no |
+ | `superseded` (green) | main moved before `rc`, or while `production` waited | no |
+ | `outcome-uncertain`, `published-unverified` (red) | as before | maybe / yes |
+ 
+@@ -201,16 +201,16 @@ choice. Consequences for this change and the S02 patch:
+   that they need every other job. Nobody adds them to branch protection.
+ - **The Pages checks must feed `CI verdict`.** On #698's head,
+   `.github/ci-verdict.json` lists `pages.yml` under `uncovered`, because Build
+-  site and Parity run in the same workflow as the credentialed jobs. The
++  site (and, before the Jekyll retirement, Parity) run in the same workflow as the credentialed jobs. The
+   promote lane does not change that: `rc`, `verify-rc`, `production` and
+   `verify-production` run on push to main only, after merge, so they are
+   never part of a PR or merge-queue verdict. What the verdict needs is the
+   credential-free part, and the S02R patch keeps it separable:
+-  `test/pages-workflow.mjs` asserts that `build` and `parity` hold no secret,
+-  name no environment and need nothing but each other.
++  `test/pages-workflow.mjs` asserts that `build` holds no secret, names no
++  environment and needs nothing (the `parity` job left with Jekyll, #79).
+ - **Requirement for S03 / #698** (the wiring is in `ci.yml` and
+   `.github/ci-verdict.json`, outside this branch):
+-  1. Move the `build` and `parity` jobs of `pages.yml` into a reusable
++  1. Move the `build` job of `pages.yml` into a reusable
+      workflow (for example `.github/workflows/pages-checks.yml`, `on:
+      workflow_call`, outputs `revision`, `head_sha`, `merged_onto`, `digest`,
+      `artifact_id`), and call it from `pages.yml` in their place, so the
+@@ -234,7 +234,7 @@ require the single status check **`CI verdict`**; do not require "Tests
+ result" or "Pages result". Restrict the `production` and `pages-production`
+ environments to `main`. Record the settings page state (names and dates
+ only) on #78. Until S03 lands the `pages` prerequisite above, a Pages build
+-or parity failure does not block a merge; the owner may require it only
++failure does not block a merge; the owner may require it only
+ through `CI verdict` once it is wired. Branch protection is not readable
+ from this session (`protected: false` on 2026-12-15 by the public API; the
+ environments API was refused).
 diff --git a/docs/release-publisher.md b/docs/release-publisher.md
 index 542f3645d9788a822917428ca918ffd5ade42573..60b2ec2d81bb2a108ac5f4b558af92dba6199c19 100644
 --- a/docs/release-publisher.md
@@ -1131,17 +1192,17 @@ index cf5f4ad6f616dfb4bdbe159f455809a27acde500..b11420b5ee65087fb23ed3eb84ea462a
   }
  }
 diff --git a/test/pages-workflow.mjs b/test/pages-workflow.mjs
-index 757b753641064d7f0ec2670e5145536521334d23..d69fbd9e429487fbbd3674aaefbc083a0d3b1057 100644
+index 69e9edb0cee82bec95c1ff1eab6a1bffde88ae20..134354f677a5a30311ad222c54d6101a0472a9b0 100644
 --- a/test/pages-workflow.mjs
 +++ b/test/pages-workflow.mjs
 @@ -24,8 +24,12 @@ const secretUsers = Object.keys(jobs).filter((j) => JSON.stringify(jobs[j]).incl
- const CRED = ["preview", "production"];
+ const CRED = ["preview", "rc", "production"];
  
  // ---- shape
--check("jobs: build, parity, intent, preview, verify-preview, production, verify-production",
--  ["build", "parity", "intent", "preview", "verify-preview", "production", "verify-production"].every((j) => jobs[j]), Object.keys(jobs));
-+check("jobs: build, intent, preview, verify-preview, production, verify-production",
-+  ["build", "intent", "preview", "verify-preview", "production", "verify-production"].every((j) => jobs[j]), Object.keys(jobs));
+-check("jobs: build, parity, intent, preview, verify-preview, rc, verify-rc, production, verify-production",
+-  ["build", "parity", "intent", "preview", "verify-preview", "rc", "verify-rc", "production", "verify-production"].every((j) => jobs[j]), Object.keys(jobs));
++check("jobs: build, intent, preview, verify-preview, rc, verify-rc, production, verify-production",
++  ["build", "intent", "preview", "verify-preview", "rc", "verify-rc", "production", "verify-production"].every((j) => jobs[j]), Object.keys(jobs));
 +// Jekyll is retired (#79): no parity job, no Ruby, and nothing waits on one.
 +check("no Jekyll parity job, no Ruby and no job needs `parity`",
 +  !jobs.parity && !/setup-ruby|bundle exec|jekyll build/.test(text.replace(/^\s*#.*$/gm, "")) &&
@@ -1160,7 +1221,35 @@ index 757b753641064d7f0ec2670e5145536521334d23..d69fbd9e429487fbbd3674aaefbc083a
  check("build exports revision, head_sha, digest and the Actions artifact id", ["revision", "head_sha", "digest", "artifact_id"].every((k) => jobs.build.outputs[k])
    && jobs.build.outputs.artifact_id === "${{ steps.dist-artifact.outputs.artifact-id }}" && steps("build").some((x) => x.id === "dist-artifact" && /upload-artifact@/.test(x.uses || "")));
  check("build stamps RELEASE_SHA from the checkout revision", step("build", "Build dist/").env.RELEASE_SHA === "${{ steps.rev.outputs.revision }}");
-@@ -193,20 +193,6 @@ fs.writeFileSync(path.join(tmp, "site/sub/extra.js"), "x");
+@@ -97,8 +97,8 @@ for (const j of ["verify-preview", "verify-rc", "verify-production"]) {
+ // ---- verify-then-promote on main (#81)
+ {
+   const v = (o) => ({ "github.event_name": "push", "github.ref": "refs/heads/main", "needs.current.outputs.superseded": "", ...o });
+-  check("rc: runs for a push to main that is still main's head, after build, parity and the early current-main check",
+-    JSON.stringify(jobs.rc.needs) === JSON.stringify(["build", "parity", "current"]) && /github\.event_name == 'push'/.test(jobs.rc.if) &&
++  check("rc: runs for a push to main that is still main's head, after build and the early current-main check",
++    JSON.stringify(jobs.rc.needs) === JSON.stringify(["build", "current"]) && /github\.event_name == 'push'/.test(jobs.rc.if) &&
+       /github\.ref == 'refs\/heads\/main'/.test(jobs.rc.if) && /needs\.current\.outputs\.superseded == ''/.test(jobs.rc.if), [jobs.rc.needs, jobs.rc.if]);
+   check("production: needs the release candidate and runs only once verify-rc succeeded",
+     ["rc", "verify-rc"].every((j) => jobs.production.needs.includes(j)) && /needs\.verify-rc\.result == 'success'/.test(jobs.production.if), [jobs.production.needs, jobs.production.if]);
+@@ -141,11 +141,11 @@ for (const j of ["verify-preview", "verify-rc", "verify-production"]) {
+   check("production: a failed promote check is reported as pre-upload (nothing was sent)",
+     step("production", "Report failed phase").env.PROMOTE === "${{ steps.promote.outcome }}" && /"\$PROMOTE" != success/.test(step("production", "Report failed phase").run));
+   // CI verdict (#698, the required check on main per the #78 decision) can
+-// only take the credential-free Pages checks: build and parity must stay
+-// separable from the credentialed lanes (docs/release-promote.md §4).
+-check("build and parity hold no secret, name no environment and need nothing outside themselves (separable for CI verdict)",
+-  ["build", "parity"].every((j) => !JSON.stringify(jobs[j]).includes("secrets.") && !jobs[j].environment) &&
+-    !jobs.build.needs && JSON.stringify([].concat(jobs.parity.needs)) === JSON.stringify(["build"]), [jobs.build.needs, jobs.parity.needs]);
++// only take the credential-free Pages checks: build must stay separable
++// from the credentialed lanes (docs/release-promote.md §4). The Jekyll
++// parity job was retired with Jekyll (#79).
++check("build holds no secret, names no environment and needs nothing (separable for CI verdict)",
++  !JSON.stringify(jobs.build).includes("secrets.") && !jobs.build.environment && !jobs.build.needs, [jobs.build.needs]);
+ check("Pages result: needs the release candidate and its verification",
+     ["rc", "verify-rc"].every((j) => jobs.result.needs.includes(j)), jobs.result.needs);
+   check("production: the verify-production job (immutable URL, then alias) is unchanged by the promote lane",
+@@ -251,20 +251,6 @@ fs.writeFileSync(path.join(tmp, "site/sub/extra.js"), "x");
  r = bash(recheck, { DIGEST: digest, REVISION: merge, ARTIFACT_ID: "1" });
  check("artifact: one added file changes the digest and is refused", r.code !== 0 && /artifact digest/.test(r.log), r.log);
  
@@ -1179,8 +1268,8 @@ index 757b753641064d7f0ec2670e5145536521334d23..d69fbd9e429487fbbd3674aaefbc083a
 -check("parity: an empty build revision fails", r.code !== 0, r.log);
 -fs.rmSync(path.join(repo, "dist"), { recursive: true });
  
- // Missing secret: named, non-printing. A preview without a token is
- // `not-configured` (#134): neutral, nothing uploaded. Production still fails.
+ // Release-candidate upload: only this revision's rc-<sha12> (#81), refused
+ // before Wrangler runs (no wrangler on PATH here: a refusal must not need one).
 diff --git a/test/release-record.mjs b/test/release-record.mjs
 index 145ba3151b4aeda118847d25e4126427bebfd0f9..d3531f7a334ec21fa959a57ae4319bcd2b50aa1a 100644
 --- a/test/release-record.mjs
@@ -1209,10 +1298,10 @@ index 145ba3151b4aeda118847d25e4126427bebfd0f9..d3531f7a334ec21fa959a57ae4319bcd
    /check-dryrun\.mjs --run/.test(build) && /test\/dryrun\.mjs --live/.test(build) && /scripts\/browser-install\.sh chromium/.test(build) && /test\/onboarding-a11y\.cjs/.test(build));
  check("deploy.yml: the build job proves the checks left the candidate unchanged, after the browser checks",
 diff --git a/test/workflow-guards.mjs b/test/workflow-guards.mjs
-index 2e1ae3e5c3ff7c55ebd631e53588e730dca4481f..49c1f2d0f62f7f9755cdfb1be7b6ce19afd88ba6 100644
+index 53eae7a9057b33c36141c18099649fbba6269fb2..14f2453ba74cdddddfab3d284ba5cc3ef0e3a200 100644
 --- a/test/workflow-guards.mjs
 +++ b/test/workflow-guards.mjs
-@@ -159,8 +159,8 @@ check("attest.yml uses only the external heartbeat secret in its completion step
+@@ -162,8 +162,8 @@ check("attest.yml uses only the external heartbeat secret in its completion step
      && !has(secretSteps[0].with, "secrets.") && !String(secretSteps[0].run || "").includes("secrets.")
      && [...TEXT["attest.yml"].matchAll(/secrets\.([A-Z_]+)/g)].every((m) => m[1] === "ATTEST_HEARTBEAT_URL");
  })());
