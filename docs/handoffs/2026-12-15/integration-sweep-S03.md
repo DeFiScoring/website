@@ -78,8 +78,10 @@ Release candidates (#554): 6/6 producers ran, 153 cases; 5 findings, all under d
 
 ## 7. Tests
 
-After merging `main` @ `722ed632` (#705, #682, #876, #877, #879, #880): full `npm test` with `CONTRACT_INDEX_BASE=origin/main`: **289/289 suites, 16,023/16,023 checks**. #876's two alert suites were registered from `docs/handoffs/2026-12-14/S14.md`; `build-isolation` (#682) classified. S14's `/api/v1/alerts/*`, watchlist, views, review and reports routes (same handoff, request 3) are not wired: they need handlers on `main` first.
+Final, after merging `main` @ `580e24bb` (through #903): `CONTRACT_INDEX_BASE=origin/main npm test` **298/298 suites, 16,365/16,365 checks**, offline, net guard on.
 
-Before that merge:
-
-Full `npm test`, Node 22, offline, net guard on, at the branch commit: **285/286 suites, 15,857/15,858 checks** (main had 251 suites). The one failure, `integration-evidence` "the temporary worktree is removed", came from concurrent `git worktree` operations in the same repository during that run; the suite passes 12/12 rerun in this checkout and on clean main. Main at `cabd152a` was 251/251 when rerun without concurrent edits.
+Merges that landed during the sweep needed:
+- `claims` and `build-isolation` were red on `main` @ `9efbc175`: #887 (#524) added "It does not state a probability of default" to two published scripts. Registered as a negating disclosure in `docs/claims/register.json` (#540 owner to review).
+- Registered from recorded requests: `alert-store-d1-limits`, `alert-rules-v1` (S14 handoff), `restore-rehearsal` (#888, request on #200), `licence-register` (S15 handoff). `build-isolation` (#682) recorded in the index.
+- **Deferred, no runner request on #200** (each passes standalone): `agent-plan` #862, `correction-cases` #750, `economic-admission` #747, `flow-reconcile` #849, `history-selectors` #746, `loan-health` #850, `lookthrough-graph` #749, `model-compare` #851, `portfolio-cutoff` #847, `portfolio-membership` #844, `usage-ledger` #857, `refusal-metrics` #223. Their authors request a SUITES line on #200 and S03 registers them.
+- S14's `/api/v1/alerts/*`, watchlist, views, review and reports routes (S14 handoff, request 3) are not wired: they need handlers on `main` first.
