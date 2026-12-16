@@ -45,6 +45,7 @@ export function toJSON(model) {
     model: model.model, methods: model.methods, policy_versions: model.policy_versions,
     coverage: model.coverage, qualifications: model.qualifications,
     sections: model.sections.map((s) => s.id),
+    omitted_sections: (model.omitted_sections || []).map((s) => ({ id: s.id, reason: s.reason })),
     positions: model.positions, subtotals: model.subtotals, scenarios: model.scenarios,
     exclusions: model.exclusions, notes: model.notes, redactions: model.redactions,
     disclosures: model.disclosures.map((d) => d.text),
@@ -76,6 +77,7 @@ export function toCSV(model) {
   R({ ...base, record_type: "meta", id: "model", detail: `${model.model.id}@${model.model.version}`, as_of: model.observed_at });
   for (const m of model.methods || []) R({ ...base, record_type: "meta", id: `method:${m.id}`, detail: m.version });
   R({ ...base, record_type: "meta", id: "coverage", coverage: model.coverage.label });
+  if (model.omitted_sections?.length) R({ ...base, record_type: "meta", id: "omitted_sections", detail: model.omitted_sections.map((s) => `${s.id} (${s.reason})`).join("; ") });
   if (model.fx) R({ ...base, record_type: "meta", id: "fx", detail: model.fx.rate, as_of: model.fx.as_of });
   for (const p of model.positions) {
     R({ ...base, record_type: "position", section: p.section, id: p.id, kind: p.kind, chain: p.chain, asset: p.asset,
@@ -193,6 +195,7 @@ footer.disc{border-top:1px solid #999;margin-top:14px;padding-top:6px;font-size:
 </style></head><body>
 <header class="run"><h1>${esc(model.title)}</h1>
 <p><span class="mode">${esc(model.output_label)}</span></p>
+${model.omitted_sections?.length ? `<p class="omitted">Sections omitted from this report: ${model.omitted_sections.map((s) => `${esc(s.label)} (${s.reason === "notes_turned_off" ? "notes turned off" : "not included"})`).join(", ")}.</p>` : ""}
 <p>Period ${esc(model.period)} · Cutoff ${esc(model.cutoff)} · Observed ${esc(model.observed_at)} · Currency ${esc(model.currency)}${model.unit !== "1" ? ` (unit ${esc(model.unit)})` : ""}${model.fx ? ` · FX ${esc(model.fx.rate)} as of ${esc(model.fx.as_of)}` : ""} · Mode ${esc(model.mode)}</p>
 <p class="id">Revision ${esc(model.revision_id)} · ${esc(model.revision_digest)}</p></header>
 <main>${body}</main>

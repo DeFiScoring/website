@@ -177,6 +177,25 @@ check("#852 one-wallet view of the same revision does not mutate the membership 
 section("§2 #775: every subtotal and source revision reconciles");
 const assessed = REV.positions.filter((p) => p.status === "assessed");
 check("section subtotals sum exactly to the assessed rows", dec.cmp(dec.sum(REV.subtotals.map((s) => s.value_assessed)), dec.sum(assessed.map((p) => p.value))) === 0);
+{
+  // Residual check 6: per included asset class (section), the class subtotal
+  // equals its assessed rows, rows not assessed add nothing but are counted, and
+  // the classes together give the book.
+  const classes = [...new Set(REV.positions.map((p) => p.section || "holdings"))].sort();
+  const per = classes.map((c) => {
+    const rows = REV.positions.filter((p) => (p.section || "holdings") === c);
+    const subs = REV.subtotals.filter((x) => x.section === c);
+    return { c, rows, subs, rowSum: dec.sum(rows.filter((p) => p.status === "assessed").map((p) => p.value)), subSum: dec.sum(subs.map((x) => x.value_assessed)) };
+  });
+  check("check 6: the fixture spans more than one asset class", classes.length >= 2, classes);
+  check("check 6: each asset class subtotal equals the sum of that class's assessed rows",
+    per.every((x) => dec.cmp(x.rowSum, x.subSum) === 0), per.map((x) => ({ c: x.c, rows: x.rowSum, subs: x.subSum })));
+  check("check 6: rows not assessed (excluded, unpriced) add no value to their class but are counted in its coverage",
+    per.every((x) => x.subs.reduce((n, s) => n + s.coverage.total, 0) === x.rows.length) && REV.positions.some((p) => p.status !== "assessed"));
+  check("check 6: the asset classes together reconcile to the book and to the account subtotals",
+    dec.cmp(dec.sum(per.map((x) => x.subSum)), dec.sum(assessed.map((p) => p.value))) === 0 &&
+    dec.cmp(dec.sum(per.map((x) => x.subSum)), dec.sum(REV.account_subtotals.flatMap((a) => [a.holdings_value_assessed, a.debt_value_assessed]))) === 0);
+}
 check("every row is in exactly one section subtotal", REV.positions.every((p) => REV.subtotals.filter((s) => s.position_ids.includes(p.id)).length === 1));
 check("every row is in exactly one account subtotal", REV.positions.every((p) => REV.account_subtotals.filter((a) => a.position_ids.includes(p.id)).length === 1));
 check("account subtotals (holdings + debt) sum exactly to the book",
@@ -237,6 +256,23 @@ for (const [kind, ext, mime] of [["json", "json", "application/json"], ["csv", "
 }
 check("print (PDF) has a document to print with the same revision", /<!DOCTYPE html>/.test(OUT.pdf) && OUT.pdf.includes(REV.digest));
 check("nothing in create, save, preview or export touched the network", networkCalls === 0, networkCalls);
+{
+  // Residual check 7: export is local only. Check 8: every exported file
+  // identifies its revision and snapshot.
+  check("check 7: export delivers through the device (download/print) only, with zero network calls and no upload target",
+    networkCalls === 0 && delivered.length === 2 && delivered.every((d) => !/^https?:/.test(d.name)));
+  const Jx = JSON.parse(OUT.json), Cx = parseCSV(OUT.csv);
+  const src = REV.sources;
+  check("check 8: JSON names the revision id, digest, snapshot hash, membership version and cutoff",
+    Jx.revision_id === REV.revision_id && Jx.revision_digest === REV.digest && Jx.sources.snapshot_hash === src.snapshot_hash && Jx.sources.membership_version === src.membership_version && Jx.cutoff === REV.cutoff);
+  check("check 8: CSV carries the digest on every row and the snapshot hash as a source record",
+    Cx.every((r) => r.revision_digest === REV.digest) && Cx.some((r) => r.record_type === "source" && r.id === "snapshot_hash" && r.detail === src.snapshot_hash));
+  check("check 8: print (PDF) states the revision id, digest and snapshot hash",
+    OUT.pdf.includes(REV.revision_id) && OUT.pdf.includes(REV.digest) && OUT.pdf.includes(src.snapshot_hash));
+  const dig12 = REV.digest.replace(/^sha256:/, "").slice(0, 12);
+  check("check 8: each file name carries the cutoff date and the revision digest prefix",
+    delivered.every((d) => d.name.includes(REV.cutoff.slice(0, 10)) && d.name.includes(dig12)), delivered.map((d) => d.name));
+}
 
 /* ================= §3 #776–#777 ================= */
 section("§3 #776–#777: draft state survives; privacy exceptions shown before export");

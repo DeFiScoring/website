@@ -14,6 +14,7 @@
 // ----------------------------------------------------------------------------
 
 import { sha256Hex } from "../../../assets/js/pro/canon.js";
+import { instant, stillValid } from "./instant.js";
 
 export const DOWNLOADED_COPY_LIMITATION =
   "Copies that were already downloaded cannot be recalled or deleted by DeFi Scoring. This notice marks them as superseded.";
@@ -25,12 +26,15 @@ const grantIdOf = (token) => "gr_" + sha256Hex("grant:" + token).slice(0, 32);
 const DENIED = { status: 404, headers: { ...NO_STORE }, body: null };
 
 export async function createGrant(db, { artifact_id, book_id, recipient_ref, expires_at, now, random }) {
+  const exp = instant(expires_at);
+  if (!exp) return { ok: false, reason: "invalid_expiry" };
+  if (!stillValid(exp, now)) return { ok: false, reason: "expiry_not_in_future" };
   const tok = random();
   const grant_id = grantIdOf(tok);
   await db.prepare(`INSERT INTO pro_access_grants (grant_id, artifact_id, book_id, recipient_ref, expires_at, created_at) VALUES (?,?,?,?,?,?)`)
-    .bind(grant_id, artifact_id, book_id, recipient_ref, expires_at, now).run();
+    .bind(grant_id, artifact_id, book_id, recipient_ref, exp, now).run();
   // The link carries only the random token: no book, client, address or name.
-  return { grant_id, token: tok, link_path: `/r/${tok}` };
+  return { ok: true, grant_id, token: tok, link_path: `/r/${tok}`, expires_at: exp };
 }
 
 export async function revokeGrant(db, { grant_id, now }) {
@@ -45,7 +49,7 @@ async function checkGrant(db, token, now) {
   const g = await db.prepare(
     `SELECT g.*, i.status AS artifact_status, i.object_key, i.sha256, i.format, i.issued_at, i.replaced_by, i.revision_digest
        FROM pro_access_grants g JOIN pro_issued i ON i.artifact_id = g.artifact_id WHERE g.grant_id = ?`).bind(grantIdOf(token)).first();
-  if (!g || g.revoked_at || !(g.expires_at > now) || g.artifact_status === "withdrawn") return null;
+  if (!g || g.revoked_at || !stillValid(g.expires_at, now) || g.artifact_status === "withdrawn") return null;
   return g;
 }
 
@@ -78,6 +82,15 @@ async function receipt(db, grant_id, at, outcome) {
 export async function correct(db, { correction_id, artifact_id, replacement_id = null, kind, reason, now }) {
   if (!["correction", "withdrawal"].includes(kind)) return { ok: false, reason: "invalid_kind" };
   if (kind === "correction" && !replacement_id) return { ok: false, reason: "replacement_required" };
+  const orig = await db.prepare(`SELECT book_id, status FROM pro_issued WHERE artifact_id = ?`).bind(artifact_id).first();
+  if (!orig) return { ok: false, reason: "not_found" };
+  if (kind === "correction") {
+    // A correction links to a real, live copy of the same book, never to itself.
+    const rep = await db.prepare(`SELECT book_id, status FROM pro_issued WHERE artifact_id = ?`).bind(replacement_id).first();
+    if (!rep || replacement_id === artifact_id) return { ok: false, reason: "replacement_not_found" };
+    if (rep.book_id !== orig.book_id) return { ok: false, reason: "replacement_other_book" };
+    if (rep.status === "withdrawn") return { ok: false, reason: "replacement_withdrawn" };
+  }
   const grants = (await db.prepare(`SELECT grant_id FROM pro_access_grants WHERE artifact_id = ? AND revoked_at IS NULL`).bind(artifact_id).all()).results;
   const stmts = [
     db.prepare(`INSERT INTO pro_corrections (correction_id, artifact_id, replacement_id, kind, reason, at) VALUES (?,?,?,?,?,?)`).bind(correction_id, artifact_id, replacement_id, kind, reason, now),
@@ -95,11 +108,15 @@ export async function history(db, { token, now }) {
   if (!g) return DENIED;
   const corr = (await db.prepare(`SELECT kind, reason, replacement_id, at FROM pro_corrections WHERE artifact_id = ? ORDER BY at`).bind(g.artifact_id).all()).results;
   const notices = (await db.prepare(`SELECT n.notice_id, n.state FROM pro_notices n WHERE n.grant_id = ?`).bind(g.grant_id).all()).results;
+  // A corrected copy names every version it superseded (the other direction of replaced_by).
+  const supersedes = (await db.prepare(
+    `SELECT c.artifact_id, i.revision_digest, i.issued_at, c.reason, c.at FROM pro_corrections c JOIN pro_issued i ON i.artifact_id = c.artifact_id
+      WHERE c.replacement_id = ? AND c.kind = 'correction' AND i.book_id = ? ORDER BY c.at`).bind(g.artifact_id, g.book_id).all()).results;
   return {
     status: 200, headers: { ...NO_STORE },
     body: {
       issued_at: g.issued_at, status: g.artifact_status, revision_digest: g.revision_digest, sha256: g.sha256,
-      replaced_by: g.replaced_by, corrections: corr, pending_notices: notices.filter((n) => n.state === "pending").length,
+      replaced_by: g.replaced_by, supersedes, corrections: corr, pending_notices: notices.filter((n) => n.state === "pending").length,
       limitation: corr.length ? DOWNLOADED_COPY_LIMITATION : null, expires_at: g.expires_at,
     },
   };

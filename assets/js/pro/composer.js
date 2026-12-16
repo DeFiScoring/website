@@ -11,6 +11,7 @@
 //   previewModel(revision, layout, opts)         → the one object preview, print, CSV and JSON render
 //   currencySwitch(revision, ccy)                → { ok } | { ok:false, reason:"fx_unknown" }
 //   staleEvidence(revision, { now, maxAgeHours })
+//   sourceFreshness(revision, { now, maxAgeHours })     annotate a resumed draft, never refresh it
 //   MANDATORY_DISCLOSURES
 // ----------------------------------------------------------------------------
 
@@ -50,6 +51,12 @@ export function moveSection(layout, id, delta) {
   return { ...layout, sections: s, moved: true, announce: `${SECTION_LABELS[id]} moved to position ${j + 1} of ${s.length}` };
 }
 export const setNotes = (layout, on) => ({ ...layout, notes_enabled: !!on });
+
+/** A saved or imported layout, reduced to known sections and validated settings. */
+export function normalizeLayout(layout = {}) {
+  const base = setNotes(defaultLayout(Array.isArray(layout.sections) ? layout.sections : SECTION_IDS), layout.notes_enabled ?? (layout.sections || []).includes("notes"));
+  return layout.settings ? setSettings(base, layout.settings) : base;
+}
 export function setSettings(layout, patch) {
   const settings = { ...layout.settings };
   if ("title" in patch) settings.title = String(patch.title || "").slice(0, 140);
@@ -70,6 +77,24 @@ export function currencySwitch(revision, ccy) {
 export function staleEvidence(revision, { now, maxAgeHours = 24 } = {}) {
   const limit = Date.parse(now) - maxAgeHours * 3600e3;
   return revision.evidence.filter((e) => e.status === "stale" || Date.parse(e.observed_at) < limit).map((e) => e.id);
+}
+
+/**
+ * Freshness of a saved revision's sources, checked when a draft is resumed.
+ * Reports only: the revision is never refreshed or replaced here, so the
+ * resumed preview still shows the inputs that were selected and saved.
+ */
+export function sourceFreshness(revision, { now, maxAgeHours = 24 } = {}) {
+  if (!now || Number.isNaN(Date.parse(now))) return null;
+  const stale = staleEvidence(revision, { now, maxAgeHours });
+  const times = revision.evidence.map((e) => e.observed_at).filter(Boolean).sort();
+  return {
+    checked_at: now, max_age_hours: maxAgeHours, status: stale.length ? "stale" : "current",
+    stale_evidence: stale, oldest_observed_at: times[0] || null, cutoff: revision.cutoff || null,
+    message: stale.length
+      ? `Source data is stale: ${stale.length} of ${revision.evidence.length} evidence items are older than ${maxAgeHours} hours (oldest ${times[0]}). This preview keeps the saved revision; refreshing starts a new one.`
+      : `Source data is current as of ${now} (cutoff ${revision.cutoff}).`,
+  };
 }
 
 const UNIT_LABEL = { "1": "", "1000": " thousand", "1000000": " million" };
@@ -127,7 +152,15 @@ export function previewModel(revision, layout, opts = {}) {
     : [];
   const hiddenNotes = revision.notes.length - notes.length;
 
-  const sections = layout.sections.filter((s) => s !== "notes" || layout.notes_enabled).map((id) => ({
+  // Only known sections render. A layout or template that names anything else
+  // (a field, another book's data) is refused and reported, never rendered.
+  const refused_sections = layout.sections.filter((s) => !SECTION_IDS.includes(s));
+  // Every frozen section that this output leaves out is named, with why, so a
+  // partial (e.g. exceptions-only) report never reads as the complete book.
+  const shown = new Set(layout.sections.filter((s) => SECTION_IDS.includes(s) && (s !== "notes" || layout.notes_enabled)));
+  const omitted_sections = (revision.sections || SECTION_IDS).filter((id) => !shown.has(id))
+    .map((id) => ({ id, label: SECTION_LABELS[id], reason: id === "notes" && layout.sections.includes("notes") ? "notes_turned_off" : "not_in_layout" }));
+  const sections = layout.sections.filter((s) => SECTION_IDS.includes(s)).filter((s) => s !== "notes" || layout.notes_enabled).map((id) => ({
     id, label: SECTION_LABELS[id], kind: id === "notes" ? "commentary" : "computed", optional: OPTIONAL_SECTIONS.has(id),
   }));
 
@@ -173,6 +206,8 @@ export function previewModel(revision, layout, opts = {}) {
     revision_id: revision.revision_id, revision_digest: revision.digest, parent_revision: revision.parent_revision,
     audience, mode, currency: ccy, fx: cs.rate === "1" ? null : { rate: cs.rate, as_of: cs.as_of },
     cutoff: revision.cutoff, observed_at: revision.observed_at,
+    refused_sections, omitted_sections,
+    freshness: opts.freshnessAt ? sourceFreshness(revision, { now: opts.freshnessAt, maxAgeHours: opts.maxAgeHours }) : null,
     title: layout.settings?.title || "Risk review", period: layout.settings?.period || revision.cutoff.slice(0, 10),
     unit, paper: layout.settings?.paper || "A4", logo_placeholder: !!layout.settings?.logo_placeholder,
     model: revision.model, methods: revision.methods, policy_versions: revision.policy_versions,
