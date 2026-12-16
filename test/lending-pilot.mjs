@@ -186,6 +186,18 @@ const throws = (fn, re) => { try { fn(); return false; } catch (e) { return re ?
   const gap = CS.runStudy(sealed, { ...doc.slice, history: doc.gap_slice_history });
   check("#794 incomplete history returns an explicit blocked empirical verdict", gap.verdict.verdict === "blocked_empirical" && gap.verdict.blockers.includes("incomplete_history") && gap.manifest.gaps.length === 1);
   check("#794 the reduced synthetic slice is reportable only as synthetic", r.verdict.verdict === "reportable_synthetic" && /Synthetic slice only/.test(r.verdict.statement));
+  // Masked-loss limits: only liquidations are observed losses.
+  const ml = r.masked_loss;
+  check("#794 masked loss: liquidations are the lower bound (2), every masking path is added to the upper bound (10)",
+    ml.loss_positions.lower === r.manifest.counts.liquidated && ml.loss_positions.lower === 2 &&
+    ml.loss_positions.upper === 2 + ["rescued", "migrated", "economic_distress", "unresolved", "censored"].reduce((n, k) => n + r.manifest.counts[k], 0) && ml.loss_positions.upper === 10, ml.loss_positions);
+  check("#794 masked loss: each path lists its positions, what it hides and the evidence that would resolve it",
+    Object.entries(ml.by_path).every(([k, p]) => p.count === r.manifest.counts[k] && p.ids.length === p.count && p.hides && p.resolves_with) && ml.by_path.unresolved.ids.includes("c07"), ml.by_path);
+  check("#794 masked loss: no loss amount is inferred and the estimate is not_estimable while any path is open",
+    ml.amount === null && ml.estimate === "not_estimable" && ml.limits.length === 3);
+  const visibleOnly = CS.maskedLossLimits([{ id: "x1", outcome: "liquidated", residual_debt: "5" }, { id: "x2", outcome: "repaid" }]);
+  check("#794 masked loss: with no masking path the bounds meet and a repaid position is not a loss",
+    visibleOnly.loss_positions.lower === 1 && visibleOnly.loss_positions.upper === 1 && visibleOnly.estimate === "bounded_by_observation" && visibleOnly.visible.with_residual_debt === 1);
 }
 
 // ═════════ C11 #795 Morpho market and vault ═════════

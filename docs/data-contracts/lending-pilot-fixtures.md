@@ -176,6 +176,21 @@ Disappearance is never read as default. `unresolved` and `censored` are never su
 - A gap in history gives `blocked_empirical` with the blocker named.
 - The reduced slice is reportable only as synthetic.
 
+**Masked-loss limits.** `runStudy` returns `masked_loss` from `maskedLossLimits`. Only a liquidation is an observed loss, so the study bounds the number of loss-bearing positions and reports no loss amount.
+
+| Path | What it can hide | Evidence that would resolve it |
+|---|---|---|
+| `rescued` | a loss absorbed by the borrower's top-up or repayment | the rescue's funding source and value |
+| `migrated` | a loss realised at the destination venue | the destination position's outcome |
+| `economic_distress` | distress with no terminal event by the cutoff | a matured label after the cutoff |
+| `unresolved` | an unobservable outcome | an outcome record for the position |
+| `censored` | an immature label | observation through label maturity |
+
+- Lower bound: the liquidated positions (2 in the slice, 1 with residual debt).
+- Upper bound: the liquidated positions plus every position on a masking path (10 in the slice).
+- `amount` is always `null`. While any path is open, `estimate` is `not_estimable`. When no path is open, the bounds meet and `estimate` is `bounded_by_observation`.
+- **Limits:** the bounds count positions, not value. A masked-loss rate needs the evidence named for each path, and none of it is in the slice. The feasibility answer for a real run is therefore: positions can be bounded, but loss amounts cannot be estimated without rescue-funding and destination-outcome sources.
+
 **Exclusions.** The module writes no R2 partitions and no D1 manifest. The manifest is the proposed D1 row shape. A real run waits for #748, #789, #790 and #746, plus owner clearance (D12 in the packet).
 
 ## C11 #795: Morpho market and vault look-through

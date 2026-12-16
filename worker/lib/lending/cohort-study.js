@@ -136,7 +136,45 @@ export function runStudy({ prereg, prereg_digest }, slice, { expected_digest } =
   const verdict = blockers.length
     ? { verdict: "blocked_empirical", blockers, statement: "No empirical claim: the preregistered conditions are not met." }
     : { verdict: "reportable_synthetic", statement: "Synthetic slice only. Disappearance is not default; unresolved is not success." };
-  return { manifest, rows, friction, verdict };
+  return { manifest, rows, friction, verdict, masked_loss: maskedLossLimits(rows) };
+}
+
+/**
+ * Masked-loss limits (#794). A loss is visible here only as a liquidation
+ * (with its residual debt). Every other path can hide a loss, and the slice
+ * holds nothing that would size it, so the study reports bounds on the
+ * number of loss-bearing positions and never a loss amount:
+ *   lower bound  liquidated positions (the only observed losses)
+ *   upper bound  liquidated plus every position on a masking path
+ * Each masking path names the evidence that would resolve it. Until that
+ * evidence exists the masked-loss estimate is `not_estimable`.
+ */
+export const MASKING_PATHS = Object.freeze({
+  rescued: { hides: "a top-up or repayment after distress: any loss was absorbed by the borrower off this ledger", resolves_with: "the funding source and value of the rescue" },
+  migrated: { hides: "the position moved to another venue: a loss realised there is outside this deployment", resolves_with: "the destination position's outcome" },
+  economic_distress: { hides: "distress with no terminal event by the cutoff", resolves_with: "a matured label after the cutoff" },
+  unresolved: { hides: "disappeared, unknown destination or no terminal event: the outcome cannot be observed", resolves_with: "an outcome record for the position" },
+  censored: { hides: "the label had not matured by the cutoff", resolves_with: "observation through label maturity" },
+});
+export function maskedLossLimits(rows) {
+  const liquidated = rows.filter((r) => r.outcome === "liquidated");
+  const by_path = Object.fromEntries(Object.keys(MASKING_PATHS).map((k) => {
+    const ids = rows.filter((r) => r.outcome === k).map((r) => r.id).sort();
+    return [k, { count: ids.length, ids, ...MASKING_PATHS[k] }];
+  }));
+  const masked = Object.values(by_path).reduce((n, p) => n + p.count, 0);
+  return {
+    visible: { liquidated: liquidated.length, with_residual_debt: liquidated.filter((r) => r.residual_debt && r.residual_debt !== "0").length },
+    loss_positions: { lower: liquidated.length, upper: liquidated.length + masked },
+    by_path,
+    amount: null,
+    estimate: masked ? "not_estimable" : "bounded_by_observation",
+    limits: [
+      "Only liquidations are observed losses; rescues, migrations and unresolved positions can hide losses of unknown size.",
+      "No loss amount is inferred from a masking path, and disappearance is never read as default.",
+      "The bounds count positions, not value; a masked-loss rate needs the evidence named for each path.",
+    ],
+  };
 }
 
 function historyGaps(windows, from, to) {
