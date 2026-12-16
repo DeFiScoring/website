@@ -37,8 +37,8 @@ existing checks on main, which were re-run for this report.
 | 1 | Queue-lag alerts distinguish delayed from failed work | **Verified** | New: "1: delayed work … and failed work … are different states" and "1: the two warnings do not share wording". Existing (`job-lag`): "lagging: firing and succeeding but the backlog is older than the budget" and "three consecutive failed runs → failing". |
 | 2 | Provider monitoring separates reachability from schema validity | **Verified** | `source-monitor`: "200 + rate-limit envelope is rate_limited, not schema_drift", "200 + other error envelope is upstream_error, not schema_drift" and "a renamed field is schema-drift on the first probe". |
 | 3 | Divergence records compared sources and observation times | **Gap fixed** | Before the fix, a row held only `divergence_bp`, with no source ids and no times. New: 6 checks ("3: …"). |
-| 4 | #235 names evidence due for review and the rule | **Verified (library); not wired** | New: "4: the request names the rule (review-by date reached) and the date that triggered it" and "4: the same due rule raises one queue item". Nothing on main calls `evidenceDueRequests`, and no evidence store with `review_by` feeds it (see owner steps). |
-| 5 | Expired overrides reach the review queue before affecting a new publication | **Verified (library); not wired** | New: ten days before expiry the override still applies **and** is already queued (`override_expiring`, due at the expiry). After expiry it no longer applies, and the same queue item reports it expired. A revoked override is not queued. As with task 4, no producer calls `overrideExpiryRequests` on main. |
+| 4 | #235 names evidence due for review and the rule | **Verified; wired in a follow-up (see the addendum)** | New: "4: the request names the rule (review-by date reached) and the date that triggered it" and "4: the same due rule raises one queue item". Nothing on main calls `evidenceDueRequests`, and no evidence store with `review_by` feeds it (see owner steps). |
+| 5 | Expired overrides reach the review queue before affecting a new publication | **Verified; wired in a follow-up (see the addendum)** | New: ten days before expiry the override still applies **and** is already queued (`override_expiring`, due at the expiry). After expiry it no longer applies, and the same queue item reports it expired. A revoked override is not queued. As with task 4, no producer calls `overrideExpiryRequests` on main. |
 | 6 | Correction requests keep requester, reason and resolution state | **Verified** | New: after a rejection the request still holds `reporter_kind` and the private contact, the requester's field, claimed value and note, and every state in order with actor and reason category. Existing (`corrections`): "reporter contact appears in no public response" and "rejection records the reason category". |
 | 7 | #241 shows freshness age and its budget together | **Verified (library on main; view in #359)** | New: one `freshness()` row carries `age_ms`, both limits and approved/provisional. With no as-of, the age is null and the budget is still shown. #359 at `c0bdeeca` in an isolated worktree: `admin-universe-view` 47/47. A one-off render of a fixture row read "3 h \| 2 d / 14 d \| Provisional" in adjacent cells. The view is built but not mounted (#940). |
 | 8 | #244 history separates proposed, approved, effective and rolled back | **Verified** | `model-change`: "a new version starts as draft", "draft → shadow without review is refused by the database", "promotion switches the active version atomically" and "after rollback … rollback attribution names the withdrawn version". `model-history`: "periods: v1 until the promotion, v2 until the rollback, v1 again (reinstated)". #359 at `c0bdeeca`: `admin-models-view` 38/38, including "promotion and rollback both appear, in that order" (review, transition, promotion and rollback are separate timeline kinds). |
@@ -65,11 +65,10 @@ None of these were done in this session, and none can be done from fixtures.
    #202). The new `by_class` timings come from the local fixture and are not
    objectives. Classes 3, 4, 6, 8 and 10 are not exercised by the fixture at
    all.
-2. **Review-queue producers (#235).** Wire `evidenceDueRequests` and
-   `overrideExpiryRequests` into a scheduled job that calls `createItem`.
-   Evidence on main also has no `review_by` store; only the curated evidence
-   manifest has one. Until both exist, tasks 4 and 5 are true of the library
-   only.
+2. **Review-queue producers (#235).** These are now wired (see the
+   addendum). What remains for the owner: apply migration 0053 to the deployed
+   database, post the 0053 slot on the #200 ledger, and add the evidence-items
+   (0049) and loss-event (0052) feeds once their tables land.
 3. **Health warnings (#148).** The non-job warnings in `admin/health.js`
    (alert channel credentials, sanctions feed freshness, rescore silence) are
    still free text. Give each an owner and an action, as job lag now has.
@@ -90,6 +89,28 @@ None of these were done in this session, and none can be done from fixtures.
    recovery and the release-gate hold have only been exercised on fixtures.
    Each needs an owner-scheduled rehearsal on an isolated environment.
    Production restore stays an owner action and the drill refuses it.
+
+## Addendum: review-queue producers wired (same day)
+
+The `review-queue` job now runs on the daily cron (`17 3 * * *`), owned by
+#235. It reads three feeds:
+
+- `inclusion_decisions` past their `review_by`;
+- `risk_overrides` in force whose evidence is past its `review_by`;
+- recorded, unrevoked overrides that expire within 14 days.
+
+It inserts the resulting items into the new tables in
+`migrations/0053_review_queue.sql`. Each item and its `create` history entry
+are written in one batch. A cause is raised once and never again, so an item
+a reviewer resolved is not reopened. A run creates at most 200 items. Until
+0053 is applied to the deployed database, the job records `skipped`
+(`review_queue_tables_missing`) and writes nothing.
+
+- Contract: `docs/data-contracts/review-queue-producers.md`.
+- Tests: `test/review-queue-producers.mjs` (25 checks, including one run
+  through the real `scheduled()` entry).
+- Slot 0053 is recorded in `docs/contract-index.json`; the post on the #200
+  ledger is still to be made.
 
 ## How to re-run
 

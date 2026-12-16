@@ -443,6 +443,15 @@
    "owner_issue": 507,
    "pr": 670,
    "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/loss-events/proposed-loss-events.sql here unchanged"
+  },
+  {
+   "slot": "0053",
+   "file": "0053_review_queue.sql",
+   "status": "main",
+   "owner_issue": 235,
+   "pr": 956,
+   "note": "allocated by session 03 for the #235 review-queue producers (first after 0052); review_queue_items with one active item per cause, and the append-only hash-chained review_queue_history; the #200 ledger post is pending",
+   "sha256": "4dca3de83252a3a25fa195c912e1187dde9d1acdddb228bd7174c363735fbe4e"
   }
  ],
  "tables": [
@@ -1215,6 +1224,18 @@
    "owner_issue": 507,
    "migration": "0052",
    "status": "planned"
+  },
+  {
+   "name": "review_queue_items",
+   "owner_issue": 235,
+   "migration": "0053",
+   "status": "implemented"
+  },
+  {
+   "name": "review_queue_history",
+   "owner_issue": 235,
+   "migration": "0053",
+   "status": "implemented"
   }
  ],
  "routes": [
@@ -3995,6 +4016,14 @@
    "test": "test/operational-verification.mjs",
    "status": "main",
    "note": "session 03 operational verification of #148, #201, #235, #241, #531 and #753-#759 (2026-12-16); frozen fixtures only, lands with PR 956",
+   "pr": 956
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "review-queue-producers",
+   "test": "test/review-queue-producers.mjs",
+   "status": "main",
+   "note": "session 03: daily review-queue producers and migration 0053 (#235), lands with PR 956",
    "pr": 956
   },
   {

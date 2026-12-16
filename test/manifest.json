@@ -275,6 +275,7 @@
   {"id":"restore-rehearsal","file":"test/restore-rehearsal.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#531","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"residual-verification","file":"test/residual-verification.mjs","lane":"runner","owner":"#200","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"operational-verification","file":"test/operational-verification.mjs","lane":"runner","owner":"#200","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"review-queue-producers","file":"test/review-queue-producers.mjs","lane":"runner","owner":"#235","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"return-series","file":"test/return-series.mjs","lane":"runner","prerequisites":[],"owner":"#512","exit":{"code":0,"total":"count"},"budget_s":30},
   {"id":"review-queue","file":"test/review-queue.mjs","lane":"runner","prerequisites":[],"owner":"#361","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"reviewer-api","file":"test/reviewer-api.mjs","lane":"runner","prerequisites":[],"owner":"#422","exit":{"code":0,"total":"count"},"budget_s":60},

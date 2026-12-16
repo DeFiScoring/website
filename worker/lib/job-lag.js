@@ -31,6 +31,7 @@ const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const JOB_CATALOG = Object.freeze({
   "retention-prune": { cron: "17 3 * * *", interval_ms: DAY, owner_issue: "#142" },
   "sanctions-refresh": { cron: "17 3 * * *", interval_ms: DAY, owner_issue: "#116" },
+  "review-queue": { cron: "17 3 * * *", interval_ms: DAY, owner_issue: "#235" },
   "alert-scan": { cron: "*/5 * * * *", interval_ms: 5 * MIN, owner_issue: "#148" },
   "rescore": { cron: "*/15 * * * *", interval_ms: 15 * MIN, owner_issue: "#143" },
   "ingest": { cron: "*/30 * * * *", interval_ms: 30 * MIN, owner_issue: "#144" },
