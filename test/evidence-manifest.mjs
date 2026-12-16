@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { manifestProblems, manifestGaps, uncoveredFactors, coverageRecord, INPUT_STATES, CHAIN_READ_CLASSES } from "../worker/lib/evidence-manifest.js";
+import { manifestProblems, manifestGaps, uncoveredFactors, uncoveredCollectors, coverageRecord, INPUT_STATES, CHAIN_READ_CLASSES } from "../worker/lib/evidence-manifest.js";
 import { FACTOR_GROUPS } from "../worker/lib/class-protocol-token.js";
 import { FIXTURES } from "./fixtures/class-protocol-token/dossiers.mjs";
 
@@ -36,6 +36,9 @@ check("every protocol-token factor group has at least one manifest entry", uncov
   check("curated inputs carry as-of, review-by, source and author role (records, not code constants)",
     M.entries.filter((e) => e.collector.kind === "curated_record").every((e) => ["as_of", "review_by", "source", "author_role"].every((k) => e.curated_record_fields.includes(k)))
     && M.entries.some((e) => e.collector.kind === "curated_record"));
+  check("facts test (#182): every protocol-token input has a collection contract; removing one is reported",
+    uncoveredCollectors(M, "protocol_token").length === 0 &&
+    JSON.stringify(uncoveredCollectors({ ...M, entries: M.entries.map((e) => (e.id === "pt.treasury" ? { ...e, collection: undefined } : e)) }, "protocol_token")) === '["pt.treasury"]');
   check("no entry depends on an owner-operated node alone", M.entries.every((e) => e.source_classes.some((s) => s !== "node_rpc")));
   check("bad entry is reported (unknown source class)", manifestProblems({ entries: [{ ...M.entries[0], source_classes: ["vibes"] }] }).some((x) => x.startsWith("entry_sources_invalid")));
 }

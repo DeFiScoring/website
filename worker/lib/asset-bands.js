@@ -10,7 +10,9 @@
  *     bands: [{ key, floor }, …],               // highest floor first, labels come from quantity.js
  *     hysteresis: 0..,                          // points past a boundary before a band change
  *     dimensions: { required: [...], optional: [...] },
- *     aggregation: { method: 'worst_of' } | { method: 'weighted_mean', weights: { dim: w } },
+ *     dimensions: { required, optional, standalone? },   // standalone: shown while the class is not ready (#186)
+ *     aggregation: { method: 'worst_of' }
+ *                | { method: 'weighted_mean', weights: { dim: w }, non_compensating: [dim, …] },  // #525
  *     onboarding: { min_required_assessed, min_coverage, min_sources,
  *                   max_input_age_days, min_history_days, effective_from },
  *   }
@@ -78,6 +80,33 @@ export const STATES = Object.freeze(['rated', 'partially_assessed', 'withheld', 
 
 /** Per-dimension states (aligned with #119/#177 where they overlap). */
 export const DIMENSION_STATES = Object.freeze(['assessed', 'not_applicable', 'insufficient', 'stale', 'conflicting']);
+
+/** Reasons under which nothing is shown, not even dimensions. */
+export const HARD_REASONS = Object.freeze(['subject_tombstoned', 'subject_excluded', 'subject_model_mismatch', 'override_withholding']);
+
+/**
+ * The abstention contract as one versioned object (#178). Every published item
+ * names the vocabulary it was decided under by `version`; `hash` is the
+ * SHA-256 of the canonical contract body. Adding, removing, renaming or
+ * reordering a reason code, state or the absent label changes the hash, and
+ * test/asset-bands.mjs pins it, so such a change cannot land without a new
+ * version and an updated table in docs/models/bands-and-abstention.md §5.
+ * The hash is a literal so this module imports no package (the score path is
+ * copied without node_modules by scripts/score-mutants.mjs); the test
+ * recomputes it from ABSTENTION_CONTRACT_BODY.
+ */
+export const ABSTENTION_CONTRACT_VERSION = '1';
+export const ABSTENTION_CONTRACT_BODY = Object.freeze({
+  version: ABSTENTION_CONTRACT_VERSION,
+  reasons: REASONS.map((r) => ({ code: r.code, text: r.text, shows_dimensions: !HARD_REASONS.includes(r.code) })),
+  states: [...STATES],
+  dimension_states: [...DIMENSION_STATES],
+  absent_label: ABSENT_LABEL,
+});
+export const ABSTENTION_CONTRACT = Object.freeze({
+  ...ABSTENTION_CONTRACT_BODY,
+  hash: 'df3d40cd9f247584a0f061208519bc79728605f2159de6b04b416bb209f63a60',
+});
 
 // ── band lookup ─────────────────────────────────────────────────────────────
 
@@ -149,6 +178,43 @@ export function unsetThresholds(onboarding) {
   return need.filter((k) => onboarding[k] === null || onboarding[k] === undefined);
 }
 
+/**
+ * Problems with a parameter document's aggregation and display declarations
+ * (empty = ok). The registry calls this when a version is registered (#525):
+ *
+ * - `weighted_mean` needs a positive weight for every required dimension, and
+ *   must name its non-compensating dimensions in `aggregation.non_compensating`
+ *   (a non-empty subset of the weighted required dimensions). The overall
+ *   value is then never lower (more favourable) than any of them.
+ * - `dimensions.standalone`, when present, is a subset of the declared
+ *   dimensions (#186).
+ *
+ * Already-registered documents are never re-validated: parameters are
+ * immutable, and decide() keeps their original arithmetic (see aggregate()).
+ */
+export function aggregationProblems(doc) {
+  const p = [];
+  const agg = doc?.aggregation;
+  const required = doc?.dimensions?.required || [];
+  const declared = [...required, ...(doc?.dimensions?.optional || [])];
+  if (agg && !['worst_of', 'weighted_mean'].includes(agg.method)) p.push('aggregation_method_unknown');
+  if (agg?.method === 'weighted_mean') {
+    const weighted = (k) => typeof agg.weights?.[k] === 'number' && agg.weights[k] > 0;
+    for (const k of required) if (!weighted(k)) p.push('aggregation_weight_missing:' + k);
+    const nc = agg.non_compensating;
+    if (!Array.isArray(nc) || !nc.length) p.push('aggregation_non_compensating_undeclared');
+    else for (const k of nc) if (!required.includes(k) || !weighted(k)) p.push('aggregation_non_compensating_unknown:' + k);
+  } else if (agg && 'non_compensating' in agg) {
+    p.push('aggregation_non_compensating_without_weighted_mean');
+  }
+  const st = doc?.dimensions?.standalone;
+  if (st !== undefined) {
+    if (!Array.isArray(st)) p.push('dimensions_standalone_not_list');
+    else for (const k of st) if (!declared.includes(k)) p.push('dimensions_standalone_unknown:' + k);
+  }
+  return p;
+}
+
 function aggregate(dims, params, required) {
   const agg = params.aggregation || { method: 'worst_of' };
   if (!dims.length) return null;
@@ -163,16 +229,42 @@ function aggregate(dims, params, required) {
       }
       s += wt * d.severity; w += wt;
     }
-    return w > 0 ? Math.round(s / w) : null;
+    if (!(w > 0)) return null;
+    const mean = Math.round(s / w);
+    // #525: a document that declares non-compensating dimensions never lets the
+    // mean be more favourable than any of them. A document registered before
+    // the declaration existed has no key and keeps its original arithmetic, so
+    // historical snapshots reconstruct unchanged; registration now refuses
+    // such a document (aggregationProblems).
+    const nc = agg.non_compensating;
+    if (nc === undefined) return mean;
+    if (!Array.isArray(nc) || !nc.length || nc.some((k) => !required.includes(k))) return null;
+    const floors = dims.filter((d) => nc.includes(d.key)).map((d) => d.severity);
+    return Math.max(mean, ...floors);
   }
   return null;
+}
+
+/**
+ * Dimensions shown while the class is not ready (#186). A version that
+ * declares `dimensions.standalone` shows only those, and shows them without a
+ * band label unless its thresholds are set and in effect (a band table that is
+ * not in effect is not presented as one). A version without the key shows
+ * every declared dimension as before, so existing versions and their
+ * snapshots reconstruct unchanged.
+ */
+function standaloneView(shown, params, onb, now) {
+  const st = params?.dimensions?.standalone;
+  if (!Array.isArray(st)) return shown;
+  const inEffect = !unsetThresholds(onb).length && !(Date.parse(onb.effective_from) > now);
+  return shown.filter((d) => st.includes(d.key)).map((d) => (inEffect ? d : { ...d, band: null, label: null }));
 }
 
 /**
  * Decide what may be published for one subject under one model version.
  *
  * input = {
- *   subject: { type, class, tombstoned?, excluded_by? },
+ *   subject: { type, class, tombstoned?, excluded_by?, exclusion_reason? },
  *   model:   { subject_types, classes, gate_passed, state },   // registry view (#176/#186)
  *   override: { withhold: true, reason, expires_at } | null,   // #184
  *   now: ISO string,
@@ -203,7 +295,9 @@ export function decide(input, params) {
   }
   if (subj.class && model.classes && !model.classes.includes(subj.class)) reasons.add('subject_model_mismatch');
   if (subj.tombstoned) reasons.add('subject_tombstoned');
-  if (subj.excluded_by) reasons.add('subject_excluded');
+  // An exclusion matched from the version's exclusions artifact (#186) may name
+  // its own hard reason code (e.g. subject_model_mismatch); otherwise subject_excluded.
+  if (subj.excluded_by) reasons.add(HARD_REASONS.includes(subj.exclusion_reason) ? subj.exclusion_reason : 'subject_excluded');
   const ov = input.override;
   if (ov && ov.withhold && Date.parse(ov.expires_at) > now) reasons.add('override_withholding');
 
@@ -254,19 +348,19 @@ export function decide(input, params) {
 
   const ordered = REASON_CODES.filter((c) => reasons.has(c));
   // Hard exclusions show nothing, not even dimensions.
-  const hard = ['subject_tombstoned', 'subject_excluded', 'subject_model_mismatch', 'override_withholding'];
-  if (ordered.some((c) => hard.includes(c))) {
+  if (ordered.some((c) => HARD_REASONS.includes(c))) {
     return { state: 'withheld', reasons: ordered, overall: null, dimensions: [], label: ABSENT_LABEL };
   }
   if (ordered.length) {
-    const anyAssessed = shown.some((d) => d.state === 'assessed');
+    const visible = ordered.includes('class_model_not_ready') ? standaloneView(shown, params, onb, now) : shown;
+    const anyAssessed = visible.some((d) => d.state === 'assessed');
     return { state: anyAssessed ? 'partially_assessed' : 'withheld', reasons: ordered, overall: null,
-             dimensions: anyAssessed ? shown : [], label: ABSENT_LABEL };
+             dimensions: anyAssessed ? visible : [], label: ABSENT_LABEL };
   }
 
   const sev = aggregate(shown.filter((d) => d.state === 'assessed'), params, required);
   if (sev == null) {
-    return { state: 'withheld', reasons: ['class_model_not_ready'], overall: null, dimensions: shown, label: ABSENT_LABEL };
+    return { state: 'withheld', reasons: ['class_model_not_ready'], overall: null, dimensions: standaloneView(shown, params, onb, now), label: ABSENT_LABEL };
   }
   const band = bandWithHysteresis(sev, input.prev_band, params.hysteresis || 0, table);
   const overall = { severity: sev, band, label: BAND_LABELS[band], direction: 'higher_is_more_risk', horizon: params.horizon };

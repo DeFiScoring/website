@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>22 phone · keys, usage, failed deliveries</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+input[type=checkbox]{accent-color:#E5E5E5;width:20px;height:20px;flex:none}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
+  <header style="padding: 6px 16px 10px 16px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 2px">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+      <h1 style="margin: 0; font-size: 21px; line-height: 1.2">Integrations</h1>
+      <a href="Main.dc.html" style="min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center">Hub</a>
+    </div>
+    <div style="font-size: 13px; color: #A3A3A3">Research prototype · simulated data · keys masked, no real endpoints</div>
+    <div style="font-size: 13px; color: #C4C4C4">Partner PT-04 · Synthetic Wallet App 4 · you: {{ roleName }} · 15 Dec 2026 12:05 UTC (simulated)</div>
+  </header>
+  <div style="flex: 1; overflow-y: auto; padding: 12px 16px 16px 16px; display: flex; flex-direction: column; gap: 12px">
+    <div role="group" aria-label="Environment" style="display: flex; gap: 6px">
+      <sc-for list="{{ envs }}" as="v" hint-placeholder-count="2">
+        <button type="button" onClick="{{ v.pick }}" aria-pressed="{{ v.on }}" style="flex: 1; min-height: 44px; font: inherit; font-weight: 600; border-radius: 4px; color: {{ v.fg }}; background: {{ v.bg }}; border: 1px {{ v.bs }} {{ v.bd }}">{{ v.label }}</button>
+      </sc-for>
+    </div>
+    <div style="border-radius: 4px; padding: 8px 12px; font-size: 14px; color: {{ band.fg }}; background: {{ band.bg }}; border: 1px {{ band.bs }} {{ band.bd }}"><strong>{{ band.t }}</strong> · {{ band.sub }}</div>
+    <div role="group" aria-labelledby="scn" style="display: flex; flex-direction: column; gap: 6px">
+      <span id="scn" style="font-size: 13px; color: #A3A3A3">Prototype scenario</span>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <sc-for list="{{ chips }}" as="c" hint-placeholder-count="9">
+          <button type="button" onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="min-height: 44px; min-width: 44px; font: inherit; border-radius: 4px; padding: 0 9px; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}">{{ c.label }}</button>
+        </sc-for>
+      </div>
+    </div>
+    <div role="status" style="background: {{ st.bg }}; border: 1px solid {{ st.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+      <h2 style="margin: 0; font-size: 19px; color: {{ st.tc }}">{{ st.title }}</h2>
+      <sc-for list="{{ st.lines }}" as="l" hint-placeholder-count="2"><p style="margin: 0; color: {{ st.lc }}">{{ l }}</p></sc-for>
+    </div>
+    <sc-if value="{{ msg }}" hint-placeholder-val="{{ false }}">
+      <p role="alert" style="margin: 0; padding: 10px 12px; border-radius: 6px; background: {{ mb.bg }}; border: 1px solid {{ mb.bd }}; color: {{ mb.fg }}">{{ msg }}</p>
+    </sc-if>
+
+    <section aria-labelledby="ky" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 10px">
+      <h2 id="ky" style="margin: 0; font-size: 17px">API keys · {{ envName }}</h2>
+      <sc-if value="{{ viewer }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: #C4C4C4">Viewers see that keys exist, not their masked IDs, scopes or actions. Ask an integration admin.</p></sc-if>
+      <sc-if value="{{ noKeys }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: #C4C4C4">No {{ envName }} keys yet. Calls without a key get 401 missing_key. Create a read-only key below; its full value is shown once and never again.</p></sc-if>
+      <sc-for list="{{ keys }}" as="k" hint-placeholder-count="2">
+        <div style="border-top: 1px solid #262626; padding-top: 8px; display: flex; flex-direction: column; gap: 4px">
+          <div style="display: flex; justify-content: space-between; gap: 8px; align-items: baseline"><strong>{{ k.name }}</strong><span style="font-size: 14px; color: {{ k.sfg }}; border: 1px solid {{ k.sbd }}; border-radius: 4px; padding: 0 6px">{{ k.status }}</span></div>
+          <code style="font-family: ui-monospace, Menlo, monospace; font-size: 16px; color: #E5E5E5">{{ k.mask }}</code>
+          <span style="font-size: 14px; color: #A3A3A3">{{ k.scopes }}</span>
+          <span style="font-size: 14px; color: {{ k.mfg }}">{{ k.meta }}</span>
+          <sc-if value="{{ k.canAct }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; gap: 8px; flex-wrap: wrap">
+              <sc-if value="{{ k.canRotate }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ k.rotate }}" aria-label="{{ k.rotLabel }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 12px">Rotate</button></sc-if>
+              <button type="button" onClick="{{ k.ask }}" aria-label="{{ k.revLabel }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 12px">Revoke now</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{ k.confirming }}" hint-placeholder-val="{{ false }}">
+            <div role="group" aria-label="Confirm revoke" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 8px">
+              <p style="margin: 0; color: #FDE68A">Revoke {{ k.name }}? Every call with it fails from now with 401 key_revoked. A revoked key cannot be restored; you would create a new one. Simulated, {{ envName }} only.</p>
+              <div style="display: flex; gap: 8px"><button type="button" onClick="{{ k.revoke }}" style="min-height: 44px; font: inherit; font-weight: 600; color: #F5F5F5; background: transparent; border: 1px solid #FACC15; border-radius: 4px; padding: 0 12px">Revoke {{ k.short }}</button><button type="button" onClick="{{ k.keep }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 12px">Keep it</button></div>
+            </div>
+          </sc-if>
+        </div>
+      </sc-for>
+    </section>
+
+    <section aria-labelledby="us" style="background: {{ u.bg }}; border: 1px solid {{ u.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+      <h2 id="us" style="margin: 0; font-size: 17px">Usage · {{ envName }}</h2>
+      <strong style="font-size: 22px; color: {{ u.vc }}">{{ u.v }}</strong>
+      <sc-if value="{{ u.bar }}" hint-placeholder-val="{{ true }}">
+        <svg width="100%" height="10" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="{{ u.aria }}"><rect x="0" y="0" width="100" height="10" rx="2" fill="#262626"></rect><rect x="0" y="0" width="{{ u.pct }}" height="10" rx="2" fill="{{ u.fill }}"></rect><rect x="80" y="0" width="0.6" height="10" fill="#A3A3A3"></rect><rect x="90" y="0" width="0.6" height="10" fill="#A3A3A3"></rect></svg>
+      </sc-if>
+      <sc-for list="{{ u.lines }}" as="l" hint-placeholder-count="2"><p style="margin: 0; color: {{ u.lc }}">{{ l }}</p></sc-for>
+      <fieldset style="margin: 4px 0 0 0; padding: 0; border: 0; display: flex; flex-direction: column">
+        <legend style="font-size: 14px; color: #A3A3A3; padding: 0">Notify integration admins in the app at</legend>
+        <label style="min-height: 44px; display: flex; align-items: center; gap: 10px"><input type="checkbox" checked="{{ a80 }}" onChange="{{ t80 }}" disabled="{{ viewer }}">80% of quota</label>
+        <label style="min-height: 44px; display: flex; align-items: center; gap: 10px"><input type="checkbox" checked="{{ a90 }}" onChange="{{ t90 }}" disabled="{{ viewer }}">90% of quota</label>
+      </fieldset>
+    </section>
+
+    <section aria-labelledby="dv" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+      <h2 id="dv" style="margin: 0; font-size: 17px">Event deliveries · {{ envName }}</h2>
+      <sc-if value="{{ prodDel }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: #C4C4C4">Webhook delivery is not in production contract PC-04, so there is nothing to retry. Production events can be pulled with GET /v2/events (proposed).</p></sc-if>
+      <sc-if value="{{ viewer }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: #C4C4C4">Delivery details are for integration admins.</p></sc-if>
+      <sc-for list="{{ dels }}" as="e" hint-placeholder-count="2">
+        <div style="border-top: 1px solid #262626; padding-top: 8px; display: flex; flex-direction: column; gap: 2px">
+          <div style="display: flex; justify-content: space-between; gap: 8px"><strong>{{ e.id }}</strong><span style="font-size: 14px; color: {{ e.fg }}">{{ e.status }}</span></div>
+          <span style="font-size: 14px; color: #A3A3A3">{{ e.type }} → hooks.partner.example/defi</span>
+          <sc-for list="{{ e.tries }}" as="t" hint-placeholder-count="3"><span style="font-size: 14px; color: #C4C4C4">{{ t }}</span></sc-for>
+          <p style="margin: 2px 0 0 0; color: {{ e.nfg }}">{{ e.note }}</p>
+        </div>
+      </sc-for>
+      <p style="margin: 0; font-size: 14px; color: #A3A3A3">Today the existing webhook docs say deliveries are not retried automatically. The attempt schedule here is a proposal: [RETRY POLICY].</p>
+      <span style="align-self: flex-start; font-size: 14px; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 0 8px">Proposed · v2 events and retries</span>
+    </section>
+
+    <nav aria-label="More" style="display: flex; flex-direction: column; gap: 8px">
+      <a href="G22Desk.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Full portal: catalog, keys, events, batch jobs</a>
+      <a href="G22Embed.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Embed previews, light and dark</a>
+      <span style="font-size: 14px; color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 2px 8px; align-self: flex-start">Existing route · behaviour not verified: /dashboard/settings/ Wallets, Billing &amp; API</span>
+    </nav>
+  </div>
+  <div style="border-top: 1px solid #262626; padding: 10px 16px max(14px, env(safe-area-inset-bottom)) 16px; background: #0A0A0A">
+    <button type="button" onClick="{{ act.run }}" disabled="{{ act.off }}" style="width: 100%; min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; color: {{ act.fg }}; background: {{ act.bg }}">{{ act.label }}</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["healthy","rotating","revoked","hard","failed","nokeys","error","stale","noaccess"],"default":"healthy"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); const sc = p.scenario ?? 'healthy'; this.state = { ...this.base(sc), a80: true, a90: true }; }
+  base(sc) {
+    const A = { id: 'A', name: 'Key A · server', short: 'Key A', mask: 'dsk_sbx_••••3f2a', scopes: 'ratings:read, evidence:read', status: 'active', meta: 'Created 2 Dec 2026 · last used 12:04:52 UTC' };
+    const B = { id: 'B', name: 'Key B · server', short: 'Key B', mask: 'dsk_sbx_••••8b1c', scopes: 'ratings:read, evidence:read', status: 'active', meta: 'Created 15 Dec 2026 12:00 UTC · last used 12:04:40 UTC' };
+    const P = { id: 'P', name: 'Production read key', short: 'the key', mask: 'dsk_prd_••••91c4', scopes: 'ratings:read', status: 'active', meta: 'Created 1 Dec 2026 · last used 12:04:58 UTC' };
+    const sk = { healthy: [A], rotating: [B, { ...A, status: 'grace', meta: 'Grace until 16 Dec 2026 12:00 UTC (24-hour sample overlap), then revoked' }],
+      revoked: [B, { ...A, status: 'revoked', meta: 'Revoked 15 Dec 2026 12:01:10 UTC · calls get 401 key_revoked' }], nokeys: [] }[sc] || [A];
+    return { sc, env: sc === 'hard' ? 'prd' : (sc === 'failed' ? 'sbx' : (this.state && this.state.env) || 'sbx'), keys: sk, pkeys: sc === 'nokeys' ? [] : [P], confirm: '', done: '', msg: '', retried: false, created: false };
+  }
+  renderVals() {
+    const s = this.state, sc = s.sc, prd = s.env === 'prd', viewer = sc === 'noaccess', W = '#FACC15';
+    const warnB = { bg: '#1C1A0C', bd: '#6B5A0A', fg: '#FDE68A' }, okB = { bg: '#141414', bd: '#333333', fg: '#E5E5E5' };
+    const pill = on => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
+    const C = [['healthy', 'Healthy'], ['rotating', 'Rotating'], ['revoked', 'Revoked'], ['hard', 'Hard stop'], ['failed', 'Failed delivery'], ['nokeys', 'No keys'], ['error', 'Error'], ['stale', 'Stale'], ['noaccess', 'No access']];
+    const T = {
+      healthy: ['Keys and deliveries healthy', ['One active key per environment. Usage is below both alert thresholds in sandbox.'], 0],
+      rotating: ['Rotation in progress', ['Key B is active. Key A still works until 16 Dec 2026 12:00 UTC so you can deploy Key B first; then Key A is revoked.'], 0],
+      revoked: ['Key A revoked', ['Key A was revoked at 12:01:10 UTC. Calls with it now get 401 key_revoked. Key B keeps working.'], 1],
+      hard: ['Production quota reached', ['100,000 of 100,000 calls in December 2026. Calls get 429 quota_exhausted until 1 Jan 2027 00:00 UTC. Nothing is charged as overage: [OVERAGE RULE].'], 1],
+      failed: ['A sandbox delivery failed', ['evt_sbx_0412 got 503 from your endpoint on 3 attempts. The event is kept; retry it once your endpoint is back.'], 1],
+      nokeys: ['No keys yet', ['Create a read-only sandbox key to start. Sandbox answers with fixture data only.'], 0],
+      error: ['Usage unavailable', ['The usage service did not answer (USG-503, simulated). Usage is unknown, not 0, and quota is still enforced by the server.'], 1],
+      stale: ['Usage may be out of date', ['Last refreshed 11:40 UTC, 25 minutes ago. Figures below are from then.'], 1],
+      noaccess: ['Viewer access', ['You can see usage. Keys, rotation and deliveries need the integration admin role.'], 0] }[sc];
+    const st = T[2] ? { title: T[0], lines: T[1], bg: '#1C1A0C', bd: '#6B5A0A', tc: W, lc: '#FDE68A' } : { title: T[0], lines: T[1], bg: '#141414', bd: '#333333', tc: '#F5F5F5', lc: '#E5E5E5' };
+    const list = prd ? s.pkeys : s.keys, setK = v => this.setState(prd ? { pkeys: v } : { keys: v });
+    const SL = { active: ['Active', '#E5E5E5', '#3A3A3A'], grace: ['Grace period', W, '#6B5A0A'], revoked: ['Revoked', '#A3A3A3', '#3A3A3A'] };
+    const keys = viewer ? [] : list.map(k => ({ ...k, sfg: SL[k.status][1], sbd: SL[k.status][2], status: SL[k.status][0], mfg: k.status === 'grace' ? '#FDE68A' : '#A3A3A3',
+      rotLabel: 'Rotate ' + k.short, revLabel: 'Revoke ' + k.short + ' now', canAct: k.status !== 'revoked' && s.confirm !== k.id, canRotate: k.status === 'active' && !list.some(x => x.status === 'grace'), confirming: s.confirm === k.id,
+      ask: () => this.setState({ confirm: k.id, msg: '' }), keep: () => this.setState({ confirm: '', msg: k.short + ' kept. Nothing changed.' }),
+      revoke: () => { setK(list.map(x => x.id === k.id ? { ...x, status: 'revoked', meta: 'Revoked 15 Dec 2026 12:05 UTC · calls get 401 key_revoked' } : x)); this.setState({ confirm: '', msg: k.short + ' revoked (simulated). Calls with it now get 401 key_revoked.' }); },
+      rotate: () => this.rotate(list, setK, prd) }));
+    let u;
+    if (sc === 'error') u = { v: 'Unavailable', bar: false, lines: ['Reason: USG-503, usage service did not answer. Shown as unknown, never as 0 calls or as quota left.'], warn: 1 };
+    else if (prd) { const used = sc === 'hard' ? 100000 : 96400, left = 100000 - used;
+      u = { v: used.toLocaleString('en-US') + ' of 100,000', pct: used / 1000, bar: true, warn: 1, aria: 'December 2026 production usage ' + used.toLocaleString('en-US') + ' of 100,000 calls, past the 80 and 90 percent marks',
+        lines: [sc === 'hard' ? 'December 2026 · 0 left · hard stop: 429 quota_exhausted until 1 Jan 2027 00:00 UTC' : 'December 2026 · ' + left.toLocaleString('en-US') + ' left · 96.4%, past the 90% alert · hard stop at 100,000', 'Resets 1 Jan 2027 00:00 UTC. Overage: [OVERAGE RULE].'] }; }
+    else u = { v: '412 of 1,000', pct: 41.2, bar: true, warn: 0, aria: 'Sandbox usage today 412 of 1,000 fixture requests, below the 80 percent mark', lines: ['Fixture requests today · 588 left · resets 16 Dec 2026 00:00 UTC. Sandbox calls never count toward production.'] };
+    if (sc === 'stale' && u.bar) { u.lines = ['As of 11:40 UTC, 25 minutes ago · may be higher now', ...u.lines]; u.warn = 1; }
+    u = { ...u, bg: u.warn ? '#1C1A0C' : '#141414', bd: u.warn ? '#6B5A0A' : '#262626', vc: u.warn ? W : '#F5F5F5', lc: u.warn ? '#FDE68A' : '#C4C4C4', fill: u.warn ? W : '#E5E5E5', pct: u.pct || 0 };
+    let dels = [];
+    if (!prd && !viewer && sc !== 'nokeys') {
+      dels.push({ id: 'evt_sbx_0411', type: 'rating.updated', status: 'Delivered twice', fg: '#C4C4C4', nfg: '#C4C4C4', tries: ['12:00:19 UTC · 200', '12:00:49 UTC · 200 · duplicate'], note: 'Both deliveries carry the same Idempotency-Key idk_sbx_0411. Treat the second as a duplicate, not a new rating.' });
+      if (sc === 'failed') dels.unshift(s.retried
+        ? { id: 'evt_sbx_0412', type: 'rating.retracted', status: 'Delivered on retry', fg: '#E5E5E5', nfg: '#C4C4C4', tries: ['12:00:41 · 12:01:41 · 12:03:41 UTC · 503', '12:05:10 UTC · 200 · manual retry'], note: 'Same event and Idempotency-Key idk_sbx_0412, new delivery ID dlv_sbx_0412-4 and a fresh signature timestamp.' }
+        : { id: 'evt_sbx_0412', type: 'rating.retracted', status: 'Failed · 3 attempts', fg: W, nfg: '#FDE68A', tries: ['12:00:41 UTC · 503', '12:01:41 UTC · 503', '12:03:41 UTC · 503'], note: 'Says EX-103 was retracted at 12:00:40. Until it arrives, your app may still show EX-103 as current.' });
+    }
+    const go = (label, run, off) => ({ label, run, off: !!off, bg: off ? '#262626' : '#00F5FF', fg: off ? '#C4C4C4' : '#0A0A0A' });
+    let act;
+    if (viewer) act = s.done ? go('Request sent · REQ-0088', () => {}, true) : go('Ask an integration admin for access', () => this.setState({ done: 'y', msg: 'Request REQ-0088 sent once to integration admins (simulated).' }));
+    else if (sc === 'hard' && prd) act = s.done ? go('Requested · QC-0012', () => {}, true) : go('Ask for a quota change', () => this.setState({ done: 'y', msg: 'Quota change request QC-0012 sent once to the account team (simulated). A repeat request returns QC-0012. Nothing is bought here.' }));
+    else if (sc === 'failed' && !prd) act = s.retried ? go('Delivered · 200', () => {}, true) : go('Retry evt_sbx_0412', () => this.setState({ retried: true, msg: 'Retried once (simulated): your endpoint answered 200 at 12:05:10 UTC.' }));
+    else if (sc === 'error') act = go('Retry loading usage', () => this.setState({ ...this.base('healthy'), env: s.env, msg: 'Usage loaded.' }));
+    else if (sc === 'stale') act = go('Refresh usage', () => this.setState({ ...this.base('healthy'), env: s.env, msg: 'Refreshed at 12:05 UTC.' }));
+    else if (!list.some(k => k.status === 'active')) act = s.created ? go('Key created', () => {}, true) : go(prd ? 'Create a read-only production key' : 'Create a read-only sandbox key', () => { setK([...list, { id: 'N' + list.length, name: 'New read key', short: 'the new key', mask: (prd ? 'dsk_prd_••••' : 'dsk_sbx_••••') + ['a6e0', 'b7f1', 'c802', 'd913'][list.length % 4], scopes: 'ratings:read', status: 'active', meta: 'Created 15 Dec 2026 12:05 UTC · not used yet' }]); this.setState({ created: true, msg: 'Key created (simulated). In the real flow its full value is shown once, now; here it stays masked.' }); });
+    else if (list.some(k => k.status === 'grace')) act = go('Revoke the old key now', () => this.setState({ confirm: list.find(k => k.status === 'grace').id, msg: '' }));
+    else { const a = list.find(k => k.status === 'active'); act = go('Rotate ' + a.short, () => this.rotate(list, setK, prd)); }
+    const band = prd ? { t: 'Production (simulated)', sub: 'live contract PC-04 · dsk_prd_ keys', fg: '#0A0A0A', bg: '#F5F5F5', bd: '#F5F5F5', bs: 'solid' } : { t: 'Sandbox', sub: 'fixture data and Sepolia test scope · dsk_sbx_ keys · never billed', fg: '#E5E5E5', bg: '#0A0A0A', bd: '#A3A3A3', bs: 'dashed' };
+    return {
+      roleName: viewer ? 'Viewer' : 'Integration admin', envName: prd ? 'production' : 'sandbox', band, viewer, keys, u, dels, act, st,
+      envs: [['sbx', 'Sandbox'], ['prd', 'Production']].map(([id, label]) => ({ label, ...pill(s.env === id), bs: id === 'sbx' ? 'dashed' : 'solid', pick: () => this.setState({ env: id, confirm: '', msg: (sc === 'hard' && id === 'sbx') ? 'Sandbox has its own fixture quota; the production hard stop does not apply here.' : '' }) })),
+      chips: C.map(([id, label]) => ({ label, ...pill(sc === id), pick: () => this.setState({ ...this.base(id), msg: '' }) })),
+      noKeys: !viewer && list.length === 0, prodDel: prd && !viewer, msg: s.msg, mb: /503|ago/.test(s.msg) ? warnB : okB,
+      a80: s.a80, a90: s.a90, t80: () => this.setState({ a80: !s.a80 }), t90: () => this.setState({ a90: !s.a90 })
+    };
+  }
+  rotate(list, setK, prd) {
+    const a = list.find(k => k.status === 'active'); if (!a) return;
+    const n = list.length, nk = { id: 'R' + n, name: 'New key ' + n + ' · server', short: 'new key ' + n, mask: (prd ? 'dsk_prd_••••' : 'dsk_sbx_••••') + ['5e77', 'd47e', '6a90', 'e2b3'][n % 4], scopes: a.scopes, status: 'active', meta: 'Created 15 Dec 2026 12:05 UTC · full value shown once in the real flow' };
+    setK([nk, ...list.map(x => x.id === a.id ? { ...x, status: 'grace', meta: 'Grace until 16 Dec 2026 12:05 UTC (24-hour sample overlap), then revoked' } : x)]);
+    this.setState({ confirm: '', msg: 'New key created (simulated). ' + a.short + ' keeps working for 24 hours so you can deploy the new one.' });
+  }
+}
+</script>
+</body>
+</html>

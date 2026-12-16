@@ -68,7 +68,13 @@ A gap is reported as a gap. It is excluded from aggregates and is never counted 
 
 The suite fails if any real network call is made.
 
-**Known limitation (owner decision, 2026-12-13: record it, no handler change):** `worker/lib/protocols.js` stores an upstream answer without `tvl` as `tvlUsd: 0` (`Number(j.tvl ?? 0)`). The adapter cannot tell this from a real zero. `test/validation-ops-adapter.mjs` pins the behaviour, so a later fix will show up as a failing check that should then be updated.
+**Missing TVL is unknown (#580).** Until #580, `worker/lib/protocols.js` stored an upstream answer without `tvl` as `tvlUsd: 0`, and the adapter could not tell that from a real zero. That limitation was recorded under an owner decision of 2026-12-13 for #247. #580's acceptance list then asked for the fix. Now:
+- a missing, non-numeric, negative or non-finite `tvl` is stored as `tvlUsd: null`, with `missing: ["tvl"]`;
+- an observed `0` stays `0`, with `missing: []`;
+- the adapter reports a catalog that holds any such item as `partial`, never `fresh`;
+- `/api/recommendations` passes the `null` through and leaves the TVL figure out of its rationale.
+
+`test/validation-ops-adapter.mjs` asserts each of these.
 
 ## Calibration worksheet (#254)
 

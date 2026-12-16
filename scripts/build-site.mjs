@@ -28,13 +28,14 @@
 // output here is allowlisted by PUBLIC_EXCLUDE below, and test/site-build.mjs
 // asserts none of those reach dist/.
 import fs from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { Liquid } from "liquidjs";
 import MarkdownIt from "markdown-it";
 import * as yaml from "js-yaml";
 import { listFiles, checkPublishManifest } from "./publish-manifest.mjs";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // Never published, whatever _config.yml says. Each was being served by the
 // Jekyll build.
@@ -62,7 +63,7 @@ const EXCLUDE = new Set([...(config.exclude || []), ...PUBLIC_EXCLUDE]);
 
 function ignored(rel) {
   const parts = rel.split("/");
-  if (EXCLUDE.has(parts[0]) || EXCLUDE.has(rel)) return true;
+  if (/^test-dist-/.test(parts[0]) || EXCLUDE.has(parts[0]) || EXCLUDE.has(rel)) return true;
   // Jekyll skips anything starting with _ . # or ending in ~ (collections and
   // layouts are read explicitly below).
   return parts.some((p) => /^[_.#]/.test(p) || p.endsWith("~"));
@@ -288,7 +289,7 @@ export async function build({
   out = process.env.SITE_OUT || "dist",
   time = process.env.SITE_TIME,
 } = {}) {
-  const OUT = path.join(ROOT, out);
+  const OUT = path.resolve(ROOT, out);
   const BUILD_TIME = time ? new Date(time) : new Date();
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });
@@ -407,7 +408,7 @@ export function releaseIdentity(env = process.env) {
 // scripts/publish-manifest.mjs; re-exported here for test/site-build.mjs.
 export { checkPublishManifest };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const t0 = Date.now();
   const r = await build();
   console.log(`built ${r.pages} pages + ${r.statics} static files → ${path.relative(ROOT, r.out)}/ in ${Date.now() - t0}ms`);

@@ -6,13 +6,14 @@
 //        --dataset DIR_OR_FILE [--limits FILE] [--out FILE]
 //
 // Exit codes: 0 completed, 2 invalid (isolation refused), 3 aborted, 1 usage.
-import { readFileSync, writeFileSync, existsSync, statSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { runLoadTest, createLocalTarget, LIMITS } from "./driver.mjs";
 import { loadProductionIdentity, parseJsonc } from "./guard.mjs";
 
-const here = new URL(".", import.meta.url).pathname;
+const here = fileURLToPath(new URL(".", import.meta.url));
 const root = join(here, "../..");
 
 export function parseArgs(argv) {
@@ -95,6 +96,6 @@ export async function main(argv) {
   return results.state === "completed" ? 0 : results.state === "invalid" ? 2 : results.state === "aborted" ? 3 : 1;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   main(process.argv.slice(2)).then((code) => process.exit(code), (e) => { console.error(e.message); process.exit(1); });
 }

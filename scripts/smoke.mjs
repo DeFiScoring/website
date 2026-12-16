@@ -19,6 +19,7 @@
 // HTML fallback answering for a route that should be dynamic, must fail.
 // Exported so test/smoke.mjs can run the same code against the real router.
 import fs from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const BADGE_ADDR = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
 // What www-redirect asks the www host for.
@@ -200,7 +201,7 @@ export const CHECKS = [
   },
   {
     name: "www-redirect",
-    what: "www. answers one 301 to the same path and query on the apex (the root and a deep path), not a second copy of the site",
+    what: "www. answers one 301 to the same path and query on the apex (the root and a deep path), and the apex serves that page, not a second copy of the site",
     async run(ctx) {
       if (!ctx.wwwBase) return "no www host for this base; not checked";
       // The root alone cannot tell a redirect to the home page, or one that
@@ -217,9 +218,13 @@ export const CHECKS = [
         if (next.res.status >= 300 && next.res.status < 400) {
           throw new Error(`${probe}: ${want} answers a second redirect (HTTP ${next.res.status} to ${JSON.stringify(next.res.headers.get("location"))})`);
         }
+        // The destination must be the page itself: a 404 or a JSON body there
+        // is a broken deep route that no other check reads.
+        try { expectStatusAndMime(next, 200, "text/html"); }
+        catch (e) { throw new Error(`${probe}: ${want} answers ${e.message}`); }
         wants.push(want);
       }
-      return `301 → ${wants.join(" and ")}, each answered without a second redirect`;
+      return `301 → ${wants.join(" and ")}, each answered 200 text/html without a second redirect`;
     },
   },
 ];
@@ -287,7 +292,7 @@ export function smokeRecord({ ok, results }, { base, sha, at = new Date().toISOS
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const arg = (k) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : ""; };
   const base = arg("--base"), sha = arg("--sha");
   // The identity checks are the point of the canary (#77): without the

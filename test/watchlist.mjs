@@ -105,6 +105,13 @@ function makeCall(env, jar) {
     entry && entry.score === 662 && entry.score_band === "good" && entry.coverage === 0.65, entry);
   check("label round-trips", entry?.label === "Treasury", entry?.label);
 
+  const outageAt = Date.now() + 1000;
+  await env.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, 575, ?, ?)").bind(TARGET,
+    JSON.stringify({ aave: { real: false }, univ3: { real: false }, snapshot: { real: false }, account: { real: false } }), outageAt).run();
+  const held = (await callA("GET", "/api/watched-wallets")).json.entries[0];
+  check("newest outage row withholds the watched score, band, coverage and timestamp without falling back", held.score === null && held.score_band === null && held.coverage === null && held.scored_at === null, held);
+  await env.HEALTH_DB.prepare("DELETE FROM health_scores WHERE wallet = ? AND computed_at = ?").bind(TARGET, outageAt).run();
+
   // ---- cross-user isolation
   const listB = await callB("GET", "/api/watched-wallets");
   check("users see only their own entries", (listB.json.entries || []).length === 0, listB.json);

@@ -11,15 +11,19 @@
  *
  * Today's models are registered as historical entries (LEGACY_MODELS) so
  * existing outputs are attributable. The in-code constants in score.js stay
- * authoritative for the wallet score until parity is proven; the test pins the
- * registered wallet parameters to PILLAR_WEIGHTS and BANDS.
+ * authoritative for the wallet score until parity is proven. The registered
+ * wallet document is a literal here, not built from score.js, so the parity
+ * test compares two independent copies (registry literal vs score.js exports
+ * vs a frozen literal in the test): a change on any side fails it.
+ *
+ * Actors are role names (ROLE_PATTERN), never people. Reasons are public and
+ * must not carry contact details or links.
  */
 
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { QUANTITIES, SUBJECT_TYPES, isHorizon } from './quantity.js';
-import { SCORE_MODEL_VERSION, PILLAR_WEIGHTS, BANDS } from './score.js';
-import { bandTableProblems } from './asset-bands.js';
+import { bandTableProblems, aggregationProblems } from './asset-bands.js';
 
 export const LIFECYCLE = Object.freeze(['draft', 'shadow', 'canary', 'active', 'retired', 'rolled_back']);
 export const ALLOWED_EDGES = Object.freeze([
@@ -31,6 +35,26 @@ export const ALLOWED_EDGES = Object.freeze([
 
 export class RegistryError extends Error {
   constructor(code, message) { super(message || code); this.code = code; }
+}
+
+// ── identifiers, roles and reasons ─────────────────────────────────────────
+
+/** Gated families: semantic versions (pre-release suffix allowed). */
+export const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+/** Legacy (outside_gate) families keep their existing labels: CalVer `2026.11`, `legacy`, `legacy-2026`, `browser-2026`. */
+export const LEGACY_VERSION = /^[a-z0-9][a-z0-9.-]{0,31}$/;
+/** A role name: lowercase slug. Personal names, emails and spaces are refused. Vocabulary: #117 (S12). */
+export const ROLE_PATTERN = /^[a-z][a-z0-9_]{0,47}$/;
+const CONTACT_IN_TEXT = [/[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b/, /\bhttps?:\/\//i];
+
+export function assertRole(role, field = 'actor_role') {
+  if (typeof role !== 'string' || !ROLE_PATTERN.test(role)) throw new RegistryError('bad_role', `${field} must be a role name (${ROLE_PATTERN}), never a person`);
+  return role;
+}
+export function assertPublicReason(reason) {
+  if (typeof reason !== 'string' || !reason.trim()) throw new RegistryError('actor_and_reason_required');
+  if (CONTACT_IN_TEXT.some((re) => re.test(reason))) throw new RegistryError('reason_contains_contact', 'transition reasons are public: no emails or links');
+  return reason;
 }
 
 // ── canonical JSON and hash ────────────────────────────────────────────────
@@ -86,6 +110,9 @@ export function parameterProblems(doc, { quantity, outside_gate }) {
       if (!onb || !(k in onb)) p.push('onboarding_key_missing:' + k); // null is allowed (= not set); absent is not
     }
     if (typeof doc.hysteresis !== 'number' || doc.hysteresis < 0) p.push('hysteresis_missing');
+    // #525/#186: weighted_mean must declare its non-compensating dimensions; standalone ⊆ declared.
+    // Registration only: stored documents are never re-validated.
+    p.push(...aggregationProblems(doc));
   }
   return p;
 }
@@ -96,7 +123,7 @@ export const LEGACY_MODELS = Object.freeze([
   {
     family: { family_id: 'wallet-credit', quantity: 'wallet_creditworthiness', outside_gate: 1,
       description: 'Five-pillar 300–850 wallet index served by GET /api/wallet-score.' },
-    version: SCORE_MODEL_VERSION,
+    version: '2026.11',
     class_label: '_wallet',
     subject_types: ['wallet'],
     target_state: 'active',
@@ -105,8 +132,9 @@ export const LEGACY_MODELS = Object.freeze([
       scale: { min: 300, max: 850 },
       direction: 'higher_is_more_creditworthy',
       horizon: 'point_in_time',
-      pillar_weights: { ...PILLAR_WEIGHTS },
-      bands: BANDS.map((b) => ({ key: b.key, floor: b.floor })),
+      // Literal copy of score.js PILLAR_WEIGHTS and BANDS floors at 2026.11 (parity: test/model-registry.mjs).
+      pillar_weights: { loan_reliability: 0.35, portfolio_health: 0.25, liquidity_provision: 0.15, governance: 0.10, account_age: 0.15 },
+      bands: [{ key: 'excellent', floor: 720 }, { key: 'good', floor: 660 }, { key: 'fair', floor: 580 }, { key: 'poor', floor: 300 }],
       abstention_reasons: ['no_onchain_history', 'data_unavailable'],
       source: 'worker/lib/score.js',
     },
@@ -169,6 +197,9 @@ export const LEGACY_MODELS = Object.freeze([
   },
 ]);
 
+/** Families serving production outputs today: a later version of these is a change and needs change control (#185). */
+export const LIVE_LEGACY_FAMILIES = Object.freeze(LEGACY_MODELS.filter((m) => m.target_state === 'active').map((m) => m.family.family_id));
+
 // ── D1 operations ───────────────────────────────────────────────────────────
 
 const nowIso = () => new Date().toISOString();
@@ -193,9 +224,26 @@ export async function registerVersion(db, v, at = nowIso()) {
   }
   const problems = parameterProblems(v.params, { quantity, outside_gate: fam.outside_gate === 1 });
   if (problems.length) throw new RegistryError('invalid_parameters', problems.join('; '));
+  const legacy = fam.outside_gate === 1;
+  if (typeof v.version !== 'string' || !(legacy ? LEGACY_VERSION : SEMVER).test(v.version)) {
+    throw new RegistryError('bad_version', `${v.version}: ${legacy ? 'legacy label' : 'semantic version'} expected`);
+  }
+  assertRole(v.author_role, 'author_role');
+  if (v.reviewer_role != null) assertRole(v.reviewer_role, 'reviewer_role');
   const params_json = canonicalJson(v.params);
   const params_hash = paramsHash(v.params);
   const version_id = `${v.family_id}@${v.version}`;
+  if (await db.prepare('SELECT 1 FROM model_versions WHERE family_id = ? AND version = ?').bind(v.family_id, v.version).first()) {
+    throw new RegistryError('version_exists', version_id);
+  }
+  // A gated version with byte-identical parameters is no change. Legacy documents describe code, so a
+  // version of a live legacy family may repeat them only with a different code_revision. Other
+  // outside-gate families (historical backfill) are not checked.
+  const checkDup = !legacy || LIVE_LEGACY_FAMILIES.includes(v.family_id);
+  const same = checkDup ? await db.prepare('SELECT version_id, code_revision FROM model_versions WHERE family_id = ? AND class_label = ? AND params_hash = ?')
+    .bind(v.family_id, v.class_label, params_hash).all() : { results: [] };
+  const dup = (same.results || []).find((r) => !legacy || !v.code_revision || r.code_revision === v.code_revision);
+  if (dup) throw new RegistryError('duplicate_parameters', `${version_id} has the same parameter hash as ${dup.version_id}`);
   await db.prepare(
     `INSERT INTO model_versions (version_id, family_id, version, class_label, subject_types, quantity,
        params_json, params_hash, code_revision, card_ref, author_role, reviewer_role, state, created_at)
@@ -213,6 +261,8 @@ export async function registerVersion(db, v, at = nowIso()) {
 export async function transition(db, version_id, to, { actor_role, reason, at = nowIso(), gate } = {}) {
   if (!LIFECYCLE.includes(to)) throw new RegistryError('unknown_state', to);
   if (!actor_role || !reason) throw new RegistryError('actor_and_reason_required');
+  assertRole(actor_role);
+  assertPublicReason(reason);
   const row = await db.prepare(
     'SELECT v.*, f.outside_gate FROM model_versions v JOIN model_families f ON f.family_id = v.family_id WHERE v.version_id = ?',
   ).bind(version_id).first();
@@ -220,6 +270,8 @@ export async function transition(db, version_id, to, { actor_role, reason, at = 
   const edge = `${row.state}>${to}`;
   const legacyEdge = row.outside_gate === 1 && edge === 'draft>active';
   if (!ALLOWED_EDGES.includes(edge) && !legacyEdge) throw new RegistryError('transition_not_allowed', edge);
+  const missingControl = await legacyChangeMissing(db, row, edge);
+  if (missingControl) throw new RegistryError('change_control_required', `${version_id} ${edge}: ${missingControl}`);
   if ((to === 'canary' || to === 'active') && row.outside_gate !== 1) {
     const missing = gate ? await gate(row) : ['readiness_gate_not_evaluated'];
     if (missing.length) throw new RegistryError('gate_not_passed', missing.join(', '));
@@ -236,6 +288,38 @@ export async function transition(db, version_id, to, { actor_role, reason, at = 
     db.prepare('UPDATE model_versions SET state = ? WHERE version_id = ?').bind(to, version_id),
   ]);
   return { version_id, from: row.state, to };
+}
+
+/**
+ * The database enforces change control only for gated families (0025). A later
+ * version of a live legacy family is a change too (#185): draft → active is
+ * allowed only for the first registration, and each step needs the same
+ * records the 0025 trigger requires of a gated family. Returns null or what is missing.
+ */
+async function legacyChangeMissing(db, row, edge) {
+  if (row.outside_gate !== 1 || !LIVE_LEGACY_FAMILIES.includes(row.family_id)) return null;
+  const hadActive = await db.prepare(
+    `SELECT 1 FROM model_transitions t JOIN model_versions o ON o.version_id = t.version_id
+     WHERE t.to_state = 'active' AND o.family_id = ? AND o.class_label = ? AND o.version_id <> ? LIMIT 1`,
+  ).bind(row.family_id, row.class_label, row.version_id).first();
+  if (!hadActive) return null;
+  const has = async (sql) => !!(await db.prepare(sql).bind(row.version_id).first());
+  if (edge === 'draft>active') return 'a change to a live legacy family goes through review, shadow, canary and promotion';
+  if (edge === 'draft>shadow') {
+    const r = await db.prepare('SELECT decision FROM model_change_reviews WHERE version_id = ? ORDER BY review_id DESC LIMIT 1').bind(row.version_id).first();
+    return r?.decision === 'approved' ? null : 'approved review';
+  }
+  if (edge === 'shadow>canary') {
+    const run = await has('SELECT 1 FROM model_shadow_runs WHERE version_id = ?');
+    const plan = await has('SELECT 1 FROM model_canary_plans WHERE version_id = ?');
+    return run && plan ? null : 'completed shadow run and canary plan';
+  }
+  if (edge === 'canary>active') {
+    const promo = await has('SELECT 1 FROM model_promotions WHERE version_id = ?');
+    const halt = await has('SELECT 1 FROM model_guardrail_events WHERE version_id = ?');
+    return promo && !halt ? null : 'promotion record and no guardrail halt';
+  }
+  return null;
 }
 
 /** Register LEGACY_MODELS (idempotent per version). */

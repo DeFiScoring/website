@@ -20,6 +20,7 @@
  * at insert the same way alert rules enforce theirs.
  */
 
+import { holdBackCurrentScore, scoreInScale } from "../lib/legacy-row-class.js";
 import { requireSession, newId } from "../lib/auth.js";
 import { getSubscription, tierLimit } from "../lib/tiers.js";
 
@@ -47,13 +48,14 @@ export async function handleWatchedWalletsList(request, env) {
   ).bind(auth.user.id).all();
 
   const entries = (results || []).map((r) => {
-    const src = safeJson(r.source_json) || {};
+    const usable = !holdBackCurrentScore(r) && scoreInScale(r.score);
+    const src = usable ? safeJson(r.source_json) || {} : {};
     return {
       id: r.id, wallet: r.wallet, label: r.label, created_at: r.created_at,
-      score: r.score ?? null,
-      score_band: r.score != null ? (src.score_band || null) : null,
+      score: usable ? r.score : null,
+      score_band: usable ? (src.score_band || null) : null,
       coverage: typeof src.coverage === "number" ? src.coverage : null,
-      scored_at: r.scored_at ?? null,
+      scored_at: usable ? r.scored_at ?? null : null,
     };
   });
   return json({ success: true, entries, count: entries.length });

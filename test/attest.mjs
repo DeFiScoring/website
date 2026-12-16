@@ -231,7 +231,8 @@ check("summary: 'Not deployed' lists the commits newest first and flags pending 
 
 const wf = fs.readFileSync(path.join(root, ".github/workflows/attest.yml"), "utf8");
 check("attest.yml: scheduled and on demand", /schedule:\s*\n\s+- cron:/.test(wf) && /workflow_dispatch:/.test(wf));
-check("attest.yml: no deploy credential or any secret", !/secrets\./.test(wf) && !/CLOUDFLARE_API_TOKEN/.test(wf));
+check("attest.yml: only the external heartbeat secret, no deploy credential",
+  [...wf.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]).join() === "ATTEST_HEARTBEAT_URL" && !/CLOUDFLARE_API_TOKEN/.test(wf));
 check("attest.yml: read-only permissions", /permissions:\s*\n\s+contents: read/.test(wf) && !/: write/.test(wf));
 check("attest.yml: compares against main's head", /--main/.test(wf) && /refs\/heads\/main|main/.test(wf));
 
