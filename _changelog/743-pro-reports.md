@@ -34,4 +34,3 @@ unset. Turning either on is the owner's decision.
   observation cutoff. Health factors are per account and never pooled, flows
   show what you gave and received rather than venue legs, and an accepted
   explanation can be removed without changing any figure (#844–#852, #871).
-
