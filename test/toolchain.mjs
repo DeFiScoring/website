@@ -173,12 +173,80 @@ if (tracked.status === 0) {
 }
 check("repo: tracked files list (git ls-files)", tracked.status === 0, tracked.stderr);
 check("repo: every .github/workflows/*.yml a file names exists", missingRefs.length === 0, missingRefs);
+// ---- no automation writes remote D1; deploy applies no migration (#82) ----
+// Migrations reach production only through the owner-run `npm run
+// migrate:remote` (docs/release-publisher.md; the schema gate in deploy.yml
+// only reads D1_SCHEMA_READY_THROUGH). No workflow step, no other package
+// script and no repository script may write remote D1, so a deploy can never
+// apply a migration or a destructive repair as a side effect.
+const strip = (text) => text.split("\n").map((l) => (/^\s*#/.test(l) ? "" : l.replace(/\s+#\s.*$/, ""))).join("\n");
+// One logical command per line: join `\` continuations, drop JS quotes and
+// commas so ["d1", "migrations", "apply", db, "--local"] reads as a command.
+function remoteD1Writes(text, { allowMessages = false } = {}) {
+  const out = [];
+  const lines = text.replace(/\\\n\s*/g, " ").split("\n");
+  lines.forEach((raw, i) => {
+    const l = raw.replace(/["'`,\[\]]/g, " ").replace(/\s+/g, " ");
+    const why =
+      /\bd1 migrations apply\b/.test(l) && !/--local\b/.test(l) ? "d1 migrations apply without --local" :
+      /\bd1 execute\b/.test(l) && !/--local\b/.test(l) ? "d1 execute without --local" :
+      /\bd1\b.*--remote\b|--remote\b.*\bd1\b/.test(l) ? "d1 command with --remote" :
+      /\bmigrate:remote\b/.test(l) && (!allowMessages || /\b(spawn|exec)\w*\s*\(/.test(raw)) ? "runs migrate:remote" :
+      /\/d1\/database\/[^/\s]+\/(query|raw|import)\b/.test(l) ? "D1 HTTP API write endpoint" : null;
+    if (why) out.push(`${i + 1}: ${why}: ${raw.trim().slice(0, 120)}`);
+  });
+  return out;
+}
+check("fixture: a remote migrations apply in a workflow is refused, named",
+  remoteD1Writes("jobs:\n  upload:\n    steps:\n      - name: Apply\n        run: npx wrangler d1 migrations apply defi_health --remote\n").join().startsWith("5: d1 migrations apply without --local"));
+check("fixture: `npm run migrate:remote` in a workflow step is refused",
+  remoteD1Writes("      - run: npm run migrate:remote\n").length === 1);
+check("fixture: a continued `d1 execute … \\ --remote` command is refused",
+  remoteD1Writes("      - run: |\n          npx wrangler d1 execute defi_health \\\n            --remote --command 'DELETE FROM job_runs'\n").length === 1);
+check("fixture: a script spawning wrangler d1 with --remote is refused",
+  remoteD1Writes('spawnSync("npx", ["wrangler", "d1", "execute", db, "--remote", "--file", f]);\n', { allowMessages: true }).length === 1);
+check("fixture: `--local` applies and a printed `npm run migrate:remote` hint are allowed",
+  remoteD1Writes('wrangler(["d1", "migrations", "apply", db, "--local", "--persist-to", dir]);\nconsole.log("apply with `npm run migrate:remote`");\n', { allowMessages: true }).length === 0);
+check("fixture: a commented-out remote apply is not a step", remoteD1Writes(strip("      # run: npx wrangler d1 migrations apply defi_health --remote\n")).length === 0);
+
+const wfWrites = workflows.flatMap(({ f, text }) => remoteD1Writes(strip(text)).map((w) => `${f}:${w}`));
+check("toolchain: no workflow step writes remote D1", wfWrites.length === 0, wfWrites);
+check("deploy.yml: applies no migration at all (no `migrations apply`, no `d1 execute`, no migrate:* script)",
+  !/migrations apply|d1 execute|migrate:/.test(strip(deploy)), strip(deploy).match(/.*(migrations apply|d1 execute|migrate:).*/)?.[0]);
+const pkgScripts = Object.entries(pkg.scripts || {});
+check("package.json: migrate:remote is the one remote apply, exactly as the owner runs it",
+  pkg.scripts?.["migrate:remote"] === "wrangler d1 migrations apply defi_health --remote", pkg.scripts?.["migrate:remote"]);
+const pkgWrites = pkgScripts.filter(([k]) => k !== "migrate:remote").flatMap(([k, v]) => remoteD1Writes(v).map((w) => `${k}: ${w}`));
+check("package.json: no other script writes remote D1 or chains migrate:remote", pkgWrites.length === 0, pkgWrites);
+check("package.json: no npm lifecycle hook around deploy, build, test or install (pre*/post*) that could chain a migration",
+  pkgScripts.every(([k]) => !/^(pre|post)(deploy|build|test|install|ci)$/.test(k)), pkgScripts.map(([k]) => k));
+// Every script under scripts/ and test/ (npm test runs test/run.mjs in the
+// deploy build job). Two suites carry the refused command as a fixture string.
+const FIXTURE_FILES = new Set(["test/toolchain.mjs", "test/publishers.mjs"]);
+const codeWrites = [];
+if (tracked.status === 0) {
+  for (const f of tracked.stdout.split("\0").filter(Boolean)) {
+    if (!/^(scripts|test|tools)\//.test(f) || f.startsWith("test/fixtures/") || FIXTURE_FILES.has(f) || !/\.(m?js|cjs|sh|py)$/.test(f)) continue;
+    let text;
+    try { text = fs.readFileSync(path.join(root, f), "utf8"); } catch { continue; }
+    // Comment lines describe commands; they do not run them.
+    const code = text.split("\n").map((l) => (/^\s*(\/\/|\*|\/\*|#)/.test(l) ? "" : l)).join("\n");
+    for (const w of remoteD1Writes(code, { allowMessages: true })) codeWrites.push(`${f}:${w}`);
+  }
+}
+check("scripts: no repository script or test writes remote D1 (only --local applies, hints that print migrate:remote)", codeWrites.length === 0, codeWrites);
+
 const scoresHead = fs.readFileSync(path.join(root, "_data/scores.yml"), "utf8").split("\n").filter((l) => l.startsWith("#")).join("\n");
 const refresher = fs.readFileSync(path.join(root, "scripts/refresh_scores.py"), "utf8");
 check("_data/scores.yml: header claims no schedule (no workflow refreshes it)",
   !/every\s+\d+\s+hours|scheduled|refresh-scores\.yml/i.test(scoresHead), scoresHead);
 check("refresh_scores.py: the header it writes claims no schedule either",
   !/Refreshed every|refresh-scores\.yml/.test(refresher));
+// The docstring used to promise the content "stays fresh" on the next build,
+// beside the line saying nothing runs it (#84).
+check("refresh_scores.py: claims no freshness (nothing runs it, nothing reads its output)",
+  !/stays? fresh|kept fresh|always (?:up[- ]to[- ]date|current)|picks up the file/i.test(refresher) && /No scheduler runs this/.test(refresher),
+  refresher.split("\n").slice(0, 16).join("\n"));
 
 // ---- the script itself, end to end, with a Node the fixture repo refuses ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "toolchain-"));
