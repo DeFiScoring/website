@@ -81,7 +81,7 @@ Release candidates (#554): 6/6 producers ran, 153 cases; 5 findings, all under d
 Final, after merging `main` @ `580e24bb` (through #903): `CONTRACT_INDEX_BASE=origin/main npm test` **298/298 suites, 16,365/16,365 checks**, offline, net guard on.
 
 Merges that landed during the sweep needed:
-- `claims` and `build-isolation` were red on `main` @ `9efbc175`: #887 (#524) added "It does not state a probability of default" to two published scripts. Registered as a negating disclosure in `docs/claims/register.json` (#540 owner to review).
+- `claims` and `build-isolation` were red on `main` @ `9efbc175`: #887 (#524) added "It does not state a probability of default" to two published scripts. Registered as a negating disclosure in `docs/claims/register.json`, using the owner's row `not-a-probability-negation` from #901 byte-for-byte, so #901 and this branch merge cleanly in either order.
 - Registered from recorded requests: `alert-store-d1-limits`, `alert-rules-v1` (S14 handoff), `restore-rehearsal` (#888, request on #200), `licence-register` (S15 handoff). `build-isolation` (#682) recorded in the index.
 - **Deferred, no runner request on #200** (each passes standalone): `agent-plan` #862, `correction-cases` #750, `economic-admission` #747, `flow-reconcile` #849, `history-selectors` #746, `loan-health` #850, `lookthrough-graph` #749, `model-compare` #851, `portfolio-cutoff` #847, `portfolio-membership` #844, `usage-ledger` #857, `refusal-metrics` #223. Their authors request a SUITES line on #200 and S03 registers them.
 - S14's `/api/v1/alerts/*`, watchlist, views, review and reports routes (S14 handoff, request 3) are not wired: they need handlers on `main` first.
