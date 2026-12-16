@@ -33,6 +33,7 @@ import { scanAlertRules } from "../worker/handlers/cron.js";
 import { refreshSanctionsList, _resetSanctionsCache } from "../worker/lib/sanctions.js";
 import { createRegister } from "./lib/known-failures.mjs";
 import { runScheduledIngest, ingestStatus } from "../worker/handlers/ingest.js";
+import { jobLag } from "../worker/lib/job-lag.js";
 import { FIXTURE_BASE } from "../worker/lib/ingest-adapters.js";
 
 const results = [];
@@ -323,6 +324,60 @@ for (const kind of ["healthy", ...KINDS]) {
   await sanctionsCase(kind);
   await ingestCase(kind);
 }
+
+// ── Job level: a transient failure recovers, a permanent one parks (#147) ──
+// Driven through the real re-score job and its work items, with the clock
+// passed in so back-off is crossed without waiting.
+async function itemOf(env, wallet) {
+  return env.HEALTH_DB.prepare("SELECT state, attempts, total_attempts, last_error_class, due_at FROM work_items WHERE job = 'rescore' AND subject_id = ?").bind(wallet).first();
+}
+async function lifecycleCase(kind, { permanent }) {
+  const env = await freshEnv({ RESCORE_PARK_AFTER: "3", RESCORE_BACKOFF_BASE_MINUTES: "15", RESCORE_BACKOFF_CAP_HOURS: "1" });
+  const t0 = Date.parse("2026-12-16T00:00:00Z");
+  for (const [i, w] of [[1, W1], [2, W2]]) {
+    await env.HEALTH_DB.prepare("INSERT INTO watched_wallets (id,user_id,wallet,created_at) VALUES (?,?,?,?)").bind("w" + i, "u" + i, w, t0).run();
+  }
+  let failing = true;
+  const h = harnessFor("healthy", () => false);
+  h.fault = (req) => (failing && touches(req, W1) ? kind : null);
+  const undo = withExtraHosts(snapshotHost);
+  const states = [];
+  const label = `job lifecycle × ${kind} (${permanent ? "permanent" : "transient"})`;
+  try {
+    // Tick 1 at t0: W1 fails.
+    await runScheduledRescore(env, { waitUntil() {} }, { now: t0 });
+    states.push(await itemOf(env, W1));
+    check(`${label}: after one failure W1 is failed_retryable with attempts 1 and a later due time`,
+      states[0].state === "failed_retryable" && states[0].attempts === 1 && states[0].due_at > t0, states[0]);
+    if (!permanent) failing = false;
+    // Cross the back-off (cap 1 h) several times.
+    for (let k = 1; k <= 5; k++) {
+      await runScheduledRescore(env, { waitUntil() {} }, { now: t0 + k * 2 * 3600_000 });
+      states.push(await itemOf(env, W1));
+    }
+  } finally { undo(); h.restore(); }
+  const last = states.at(-1);
+  const rows = (await env.HEALTH_DB.prepare("SELECT wallet, score FROM health_scores WHERE wallet = ?").bind(W1).all()).results;
+  if (!permanent) {
+    check(`${label}: once the provider recovers W1 is scored and its item succeeds with attempts reset`,
+      last.state === "succeeded" && last.attempts === 0 && rows.some((r) => r.score != null), { last, rows });
+    check(`${label}: the transient failure never parked W1`, states.every((x) => x.state !== "failed_parked"), states.map((x) => x.state));
+  } else {
+    const parkedAt = states.findIndex((x) => x.state === "failed_parked");
+    // Ticks that land inside the back-off do not claim W1, so count failures, not ticks.
+    const seen = [...new Set(states.slice(0, parkedAt).map((x) => x.attempts))];
+    check(`${label}: W1 parks on its 3rd consecutive failure, after retryable failures 1 and 2`,
+      parkedAt > 0 && states[parkedAt].attempts === 3 && seen.join() === "1,2" && states.slice(0, parkedAt).every((x) => x.state === "failed_retryable"), states.map((x) => [x.state, x.attempts]));
+    check(`${label}: a parked item is never claimed again (total attempts stop at 3)`, states.slice(parkedAt).every((x) => x.state === "failed_parked" && x.total_attempts === 3), states.map((x) => x.total_attempts));
+    check(`${label}: no score is ever persisted for W1`, rows.length === 0, rows);
+    const lag = await jobLag(env, "rescore", { now: t0 + 12 * 3600_000 });
+    check(`${label}: job lag reports the parked item`, (lag.queue?.parked ?? lag.parked) === 1, lag.queue ?? lag);
+  }
+}
+await lifecycleCase("http5xx", { permanent: false });
+await lifecycleCase("timeout", { permanent: false });
+await lifecycleCase("http5xx", { permanent: true });
+await lifecycleCase("malformed", { permanent: true });
 
 check("matrix covers every fault kind from the harness", FAULT_KINDS.every((k) => KINDS.includes(k)));
 check("every job-matrix entry in test/known-failures.json was reached as a failing case (none is stale)", KF.unused().length === 0 || kfProblems.length > 0, KF.unused());
