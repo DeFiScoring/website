@@ -40,8 +40,8 @@ check("only the Pages token is referenced, never the Worker deploy token",
 check("the preview upload runs only when intent is `requested`", /needs\.intent\.outputs\.mode == 'requested'/.test(jobs.preview.if), jobs.preview.if);
 check("production upload runs only for a push to main",
   /github\.event_name == 'push'/.test(jobs.production.if) && /github\.ref == 'refs\/heads\/main'/.test(jobs.production.if), jobs.production.if);
-check("the preview job runs base-branch tooling, not the PR's",
-  step("preview", "Pre-upload") && steps("preview")[0].with?.ref === "${{ github.event.pull_request.base.sha }}", steps("preview")[0]);
+check("the preview job runs base-branch tooling, not the PR's: the commit the build merged onto, not the event's stale base.sha (#569)",
+  step("preview", "Pre-upload") && steps("preview")[0].with?.ref === "${{ needs.build.outputs.merged_onto }}", steps("preview")[0]);
 check("credentialed installs skip install scripts",
   CRED.every((j) => steps(j).filter((s) => /npm (ci|install)/.test(s.run || "")).every((s) => /--ignore-scripts/.test(s.run))));
 for (const j of CRED) {
@@ -85,7 +85,9 @@ check("build exports revision, head_sha, digest and the Actions artifact id", ["
   && jobs.build.outputs.artifact_id === "${{ steps.dist-artifact.outputs.artifact-id }}" && steps("build").some((x) => x.id === "dist-artifact" && /upload-artifact@/.test(x.uses || "")));
 check("build stamps RELEASE_SHA from the checkout revision", step("build", "Build dist/").env.RELEASE_SHA === "${{ steps.rev.outputs.revision }}");
 for (const j of ["verify-preview", "verify-production"]) {
-  check(`${j}: checks out the build revision and runs no install`, steps(j)[0].with?.ref === "${{ needs.build.outputs.revision }}" && !steps(j).some((s) => /npm/.test(s.run || "")));
+  // A preview is judged by the base branch's verifier, which the PR cannot edit (#569).
+  const ref = j === "verify-preview" ? "${{ needs.build.outputs.merged_onto }}" : "${{ needs.build.outputs.revision }}";
+  check(`${j}: checks out ${j === "verify-preview" ? "the base SHA" : "the build revision"} and runs no install`, steps(j)[0].with?.ref === ref && !steps(j).some((s) => /npm/.test(s.run || "")));
   const v = steps(j).filter((s) => /verify-pages\.mjs/.test(s.run || ""));
   check(`${j}: every verification passes the revision and the project host check`,
     v.length >= 1 && v.every((s) => /--sha "\$REVISION"/.test(s.run) && /--project "\$PAGES_PROJECT"/.test(s.run)));
@@ -101,6 +103,25 @@ for (const [j, alias] of [["verify-preview", '"$ALIAS_URL"'], ["verify-productio
     JSON.stringify(bases) === JSON.stringify(['"$DEPLOY_URL"', alias]), bases);
 }
 
+// ---- the Pages release record (#81, #132): receipt, smoke record, record
+{
+  const rec = step("production", "Record Pages upload result"), smoke = step("verify-production", "Pages smoke record"), fin = jobs["pages-release-record"];
+  check("production: the Pages upload receipt is written whatever happened (always()), after the upload, with no secret",
+    rec && rec.if === "always()" && idx("production", "Record Pages upload result") > steps("production").findIndex((s) => s.id === "upload")
+    && !JSON.stringify(rec).includes("secrets.") && rec.env.OUTCOME === "${{ steps.upload.outcome }}" && /pages-upload --revision "\$REVISION" --digest "\$DIGEST"/.test(rec.run)
+    && /--wrangler-output "\$RUNNER_TEMP\/wrangler-output\.ndjson"/.test(rec.run), rec);
+  check("production: the receipt is uploaded as pages-release-upload-<attempt>, kept 90 days",
+    steps("production").some((s) => /upload-artifact@/.test(s.uses || "") && s.if === "always()" && s.with?.name === "pages-release-upload-${{ github.run_attempt }}" && s.with["retention-days"] === 90));
+  check("verify-production: a smoke record bound to the deployment id, from every check's outcome, whatever happened",
+    smoke && smoke.if === "always()" && smoke.env.DEPLOYMENT_ID === "${{ steps.meta.outputs.deployment_id }}" && smoke.env.IMMUTABLE === "${{ steps.immutable.outcome }}"
+    && smoke.env.ALIAS === "${{ steps.alias.outcome }}" && /--check "immutable-url=\$IMMUTABLE" --check "production-alias=\$ALIAS"/.test(smoke.run)
+    && steps("verify-production").some((s) => /upload-artifact@/.test(s.uses || "") && s.with?.name === "pages-release-verify-${{ github.run_attempt }}"), smoke);
+  check("pages-release-record: runs after the production lane on every push to main, holds no secret, and writes one record",
+    fin && JSON.stringify(fin.needs) === JSON.stringify(["build", "current", "production", "verify-production"]) && /always\(\)/.test(fin.if) && /github\.event_name == 'push'/.test(fin.if)
+    && !JSON.stringify(fin).includes("secrets.") && !fin.environment && (fin.steps || []).some((s) => /pages-finalize --dir "\$RUNNER_TEMP\/pages-release"/.test(s.run || ""))
+    && (fin.steps || []).some((s) => s.with?.name === "pages-release-record" && s.with["retention-days"] === 90), fin);
+}
+
 // ---- the workflow's own shell, executed
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pages-wf-"));
 function bash(script, env, cwd = tmp) {
@@ -110,6 +131,14 @@ function bash(script, env, cwd = tmp) {
   const outputs = Object.fromEntries(fs.readFileSync(out, "utf8").trim().split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
   return { code: r.status, outputs, log: r.stdout + r.stderr, summary: fs.readFileSync(sum, "utf8") };
 }
+
+// The preview alias is verified on every preview, never skipped (#552): a
+// record with no alias fails the step before any request.
+const aliasStep = step("verify-preview", "Verification — preview alias");
+check("verify-preview: the alias step has no condition that could skip it", aliasStep && !("if" in aliasStep), aliasStep?.if);
+const aliasRun = bash(aliasStep.run, { ALIAS_URL: "", REVISION: "0".repeat(40), PAGES_PROJECT: "defiscoring-web" });
+check("verify-preview: a record with no preview alias fails the alias step, saying so",
+  aliasRun.code !== 0 && /::error::the deployment record names no preview alias/.test(aliasRun.log), aliasRun);
 const intent = step("intent", "Decide").run;
 // STATE: the PR's state, read by the intent step once closed PRs start runs (#569).
 const mode = (env) => bash(intent, { SAME_REPO: "true", LABELLED: "true", ENABLED: "true", NUMBER: "86", STATE: "open", ...env });
@@ -121,6 +150,8 @@ r = mode({ ENABLED: "" });
 check("intent: no PAGES_PREVIEWS variable → disabled, with the reason", r.outputs.mode === "disabled" && /PAGES_PREVIEWS/.test(r.summary), r);
 r = mode({ LABELLED: "false" });
 check("intent: no label → disabled, with the reason", r.outputs.mode === "disabled" && /label/.test(r.summary), r);
+r = mode({ STATE: "closed" });
+check("intent: a closed PR is `withdrawn`, with the reason (#569)", r.outputs.mode === "withdrawn" && /closed/.test(r.summary), r);
 r = mode({ NUMBER: "86; echo pwned" });
 check("intent: a non-numeric PR number is refused with no outputs", r.code !== 0 && !r.outputs.mode && !r.outputs.branch, r);
 
@@ -177,11 +208,16 @@ r = bash(same, { REVISION: "" }, repo);
 check("parity: an empty build revision fails", r.code !== 0, r.log);
 fs.rmSync(path.join(repo, "dist"), { recursive: true });
 
-// Missing secret: named, non-printing.
+// Missing secret: named, non-printing. A preview without a token is
+// `not-configured` (#134): neutral, nothing uploaded. Production still fails.
 r = bash(step("preview", "Pre-upload — credential").run, { CLOUDFLARE_API_TOKEN: "" });
-check("preflight: a missing token fails and names the pages-preview environment", r.code !== 0 && /'pages-preview' environment/.test(r.log), r.log);
+check("preflight: a missing preview token is not-configured: exit 0, configured=false, names the pages-preview environment",
+  r.code === 0 && r.outputs.configured === "false" && /'pages-preview' environment/.test(r.log) && /not-configured/.test(r.summary) && /`pages-preview`/.test(r.summary), r);
+check("preview upload runs only when the preflight found a token", steps("preview").find((s) => s.id === "upload").if === "steps.credential.outputs.configured == 'true'");
 r = bash(step("preview", "Pre-upload — credential").run, { CLOUDFLARE_API_TOKEN: "tok-sentinel-value" });
-check("preflight: a present token passes and is never echoed", r.code === 0 && !r.log.includes("tok-sentinel-value"), r.log);
+check("preflight: a present token passes, configured=true, and is never echoed", r.code === 0 && r.outputs.configured === "true" && !r.log.includes("tok-sentinel-value"), r.log);
+r = bash(step("production", "Pre-upload — credential").run, { CLOUDFLARE_API_TOKEN: "" });
+check("production preflight: a missing token still fails and names the pages-production environment", r.code !== 0 && /'pages-production' environment/.test(r.log), r.log);
 fs.rmSync(tmp, { recursive: true, force: true });
 
 // ---- deployment record (scripts/pages-deploy-meta.mjs)
