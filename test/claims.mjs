@@ -686,6 +686,62 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   }
 }
 
+// --- claims register over the published output (#540) ----------------------
+// Builds the site into a scratch directory and lints every published page,
+// <meta>, JSON-LD block, feed and non-admin script/data file against
+// docs/claims/register.json. Policy: docs/claims/policy.md.
+{
+  const { build } = await import("../scripts/build-site.mjs");
+  const L = await import("../scripts/claims-lint.mjs");
+  const reg = L.loadRegister(root);
+  const today = process.env.CLAIMS_TODAY || new Date().toISOString().slice(0, 10);
+  const out = `.claims-dist-${process.pid}`;
+  try {
+    await build({ out, time: "2026-12-14T00:00:00Z" });
+    const r = L.lintTree(path.join(root, out), reg, today);
+    check("claims register is well-formed (reasons, evidence links, expiries)", r.problems.length === 0, r.problems);
+    check("claims lint walks a derived file list of the built site (>100 files)", r.files > 100, r.files);
+    check(`every claim-class phrase in the published output has a current register row (${r.hits.length} hits)`,
+      r.failures.length === 0, r.failures.slice(0, 10).map((h) => `${h.file}:${h.line} ${h.text}: ${h.why}`));
+    for (const cls of ["meta", "jsonld", "script"]) {
+      check(`claims lint sees ${cls} context in the built site`, r.hits.some((h) => h.context === cls), cls);
+    }
+  } finally {
+    fs.rmSync(path.join(root, out), { recursive: true, force: true });
+  }
+
+  // Fixtures: a clean page; one phrase per class; an expired row; JSON-LD; a script string.
+  const fx = { schema: L.REGISTER_SCHEMA, rows: [
+    { id: "ok", class: "immediacy", phrase: "real-time", surfaces: ["ok.html"], status: "registered",
+      evidence: { kind: "measurement", ref: "fixture" }, reason: "fixture", review_by: "2027-01-01" },
+    { id: "old", class: "uptime", phrase: "uptime", surfaces: ["old.html"], status: "exception",
+      reason: "fixture", review_by: "2027-01-01", expires: "2026-12-01" },
+  ] };
+  const T = "2026-12-14";
+  check("fixture: a clean page has no hits", L.lint([["clean.html", "<p>Scores for protocols and assets.</p>"]], fx, T).hits.length === 0, null);
+  const perClass = {
+    immediacy: "Real-time prices", probability: "a probability of default", credit_rating: "a FICO-style rating",
+    ai_quality: "AI-powered insight", grade_audit: "institutional-grade data", compliance: "a compliance score",
+    coverage: "supports all chains", lending_use: "built for underwriting loans", customer_count: "trusted by 5,000 customers", uptime: "99.99% uptime",
+    certification: "SOC 2 certified",
+  };
+  check("fixture covers every claim class", Object.keys(perClass).sort().join() === Object.keys(L.CLASSES).sort().join(), Object.keys(L.CLASSES));
+  for (const [cls, text] of Object.entries(perClass)) {
+    const r = L.lint([["neg.html", `<p>${text}</p>`]], fx, T);
+    check(`fixture: unregistered ${cls} phrase fails`, r.failures.some((h) => h.class === cls), r.failures);
+  }
+  check("fixture: a registered phrase on its allowed surface passes", L.lint([["ok.html", "Real-time"]], fx, T).failures.length === 0, null);
+  check("fixture: the same phrase on another surface fails", L.lint([["other.html", "real-time"]], fx, T).failures.length === 1, null);
+  const exp = L.lint([["old.html", "uptime"]], fx, T).failures;
+  check("fixture: an expired exception row fails", exp.length === 1 && /expired/.test(exp[0].why), exp);
+  const ld = L.lint([["p.html", '<script type="application/ld+json">{"text":"a FICO-style rating"}</script>']], fx, T).failures;
+  check("fixture: a JSON-LD claim fails and is located as jsonld", ld.length === 1 && ld[0].context === "jsonld", ld);
+  const js = L.lint([["assets/js/x.js", 'const s = "AI-powered scores";']], fx, T).failures;
+  check("fixture: a script-string claim fails and is located as script", js.length === 1 && js[0].context === "script", js);
+  const bad = L.registerProblems({ schema: L.REGISTER_SCHEMA, rows: [{ id: "x", class: "uptime", phrase: "uptime", surfaces: ["a"], status: "exception", reason: "r", review_by: "2027-01-01" }] });
+  check("fixture: an exception without an expiry is a register problem", bad.some((p) => /expiry/.test(p)), bad);
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

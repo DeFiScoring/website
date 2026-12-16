@@ -39,7 +39,7 @@ after the cutover: #570.
 
 Summary of [`docs/publishers.json`](publishers.json), which is the source
 (`test/publishers.mjs` fails when a publishing workflow job is missing from
-it). Evidence and owner steps: `docs/release-evidence-record-2026-12-14.md`.
+it; the suite is not yet in `test/run.mjs` or any workflow, so CI does not run it; its runner line is pending on #200). Evidence and owner steps: `docs/release-evidence-record-2026-12-14.md`.
 
 | Publisher | What it publishes | Trigger | Role | State (2026-12-14) |
 |---|---|---|---|---|
