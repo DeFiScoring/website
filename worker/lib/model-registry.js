@@ -123,6 +123,7 @@ export const LEGACY_MODELS = Object.freeze([
   {
     family: { family_id: 'wallet-credit', quantity: 'wallet_creditworthiness', outside_gate: 1,
       description: 'Five-pillar 300–850 wallet index served by GET /api/wallet-score.' },
+    card_ref: 'docs/models/cards/legacy/wallet-credit.md',
     version: '2026.11',
     class_label: '_wallet',
     subject_types: ['wallet'],
@@ -142,6 +143,7 @@ export const LEGACY_MODELS = Object.freeze([
   {
     family: { family_id: 'wallet-health-legacy', quantity: 'wallet_creditworthiness', outside_gate: 1,
       description: 'Legacy four-pillar Ethereum-only arithmetic behind POST /api/health-score; unversioned in its payload (#173).' },
+    card_ref: 'docs/models/cards/legacy/wallet-health-legacy.md',
     version: 'legacy',
     class_label: '_wallet',
     subject_types: ['wallet'],
@@ -161,6 +163,7 @@ export const LEGACY_MODELS = Object.freeze([
   {
     family: { family_id: 'protocol-safety', quantity: 'risk_severity', outside_gate: 1,
       description: 'Legacy 0–100 Protocol Safety Score served by GET /api/score/{slug}; higher = safer.' },
+    card_ref: 'docs/models/cards/legacy/protocol-safety.md',
     version: 'legacy-2026',
     class_label: '_protocol',
     subject_types: ['protocol'],
@@ -333,7 +336,7 @@ export async function registerLegacyModels(db, at = nowIso()) {
     await registerVersion(db, {
       family_id: m.family.family_id, version: m.version, class_label: m.class_label,
       subject_types: m.subject_types, params: m.params, author_role: 'maintainer', reviewer_role: null,
-      code_revision: null,
+      code_revision: null, card_ref: m.card_ref || null,
     }, at);
     const reason = 'legacy registration for attribution (#176)';
     if (m.target_state === 'active') await transition(db, vid, 'active', { actor_role: 'migration', reason, at });
