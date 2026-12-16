@@ -122,6 +122,20 @@ check("file list: excluded and non-copy paths are out",
   check("repository: registered counts add up to the matches found", total === r.hits.length, { total, hits: r.hits.length });
   const exempt = REG.entries.filter((e) => e.disposition === "pending_decision" || e.disposition === "reword_proposed");
   check("repository: every exemption names its decision issue and expires", exempt.every((e) => /^#\d+$/.test(e.decision) && e.review_by));
+  {
+    // "allowed only in a negation": a sentence that denies stating a
+    // probability is not a probability claim; the same words asserted are.
+    const re = new RegExp(REG.classes.probability.pattern, "gi");
+    check("fixture: a negated probability sentence is not a probability claim",
+      !"It does not state a probability of default, loss or exploit.".match(re) && !"The score is never a likelihood of loss.".match(re));
+    check("fixture: an asserted probability sentence still is",
+      ("The band shows the probability of default.".match(re) || []).length === 1 && ("Not audited. The band is the probability of loss.".match(re) || []).length === 1);
+    const C = compileClasses(REG.classes);
+    check("fixture: a negation wrapped onto the previous line is still a negation",
+      findHits("It does not\nstate a probability of default.", C).filter((h) => h.class === "probability").length === 0);
+    check("fixture: a claim on the line after unrelated text is still found, on its own line",
+      JSON.stringify(findHits("Our team\nshows the probability of default.", C).filter((h) => h.class === "probability").map((h) => h.line)) === "[2]");
+  }
   check("repository: no registered claim is in the probability, customer-count or certification classes",
     !REG.entries.some((e) => ["probability", "customer_count", "certification"].includes(e.class)));
 }

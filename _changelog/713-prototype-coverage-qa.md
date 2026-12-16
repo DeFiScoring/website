@@ -14,3 +14,7 @@
   devices, screen readers and participant studies remain owner/participant tasks.
 - The claims register no longer reads object-literal keys such as `clients:` as
   customer counts, and registers the prototype's descriptive copy.
+- The claims register's probability class skips negated sentences ("does not
+  state a probability of default"), including a negation wrapped from the line
+  before, as its own rule says ("allowed only in a negation"). The sentence
+  asserted is still a failure.

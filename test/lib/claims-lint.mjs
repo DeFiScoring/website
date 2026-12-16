@@ -65,10 +65,16 @@ export function compileClasses(classes) {
 
 export function findHits(text, compiled) {
   const hits = [];
-  text.split("\n").forEach((l, i) => {
+  const lines = text.split("\n");
+  lines.forEach((l, i) => {
+    // The tail of the previous line is lookbehind context only, so a negation
+    // wrapped onto the line before ("It does not\nstate a probability of
+    // default") is seen. A match must start on this line to count.
+    const prefix = i > 0 ? lines[i - 1].trim().slice(-60) + " " : "";
+    const s = prefix + l;
     for (const [cls, re] of Object.entries(compiled)) {
       re.lastIndex = 0;
-      for (const m of l.matchAll(re)) hits.push({ class: cls, match: m[0], line: i + 1 });
+      for (const m of s.matchAll(re)) if (m.index >= prefix.length) hits.push({ class: cls, match: m[0], line: i + 1 });
     }
   });
   return hits;

@@ -9,7 +9,7 @@
       "evidence_needed": "a published latency and cadence measurement next to the phrase (#254)"
     },
     "probability": {
-      "pattern": "\\bprobability of (?:default|loss)\\b|\\bdefault probabilit\\w*|\\b(?:likelihood|chance) of (?:default|loss)\\b",
+      "pattern": "(?<!\\b(?:not|never|nor|no|without)\\b[^.;:!?]{0,40})(?:\\bprobability of (?:default|loss)\\b|\\bdefault probabilit\\w*|\\b(?:likelihood|chance) of (?:default|loss)\\b)",
       "evidence_needed": "none can be enough: a score is not a probability (#178, #249); allowed only in a negation"
     },
     "credit_rating": {
