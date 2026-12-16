@@ -334,6 +334,15 @@ export async function loadCitedObservations(db, rows) {
       for (const o of results || []) out[kind].set(o.obs_id, o);
     }
   }
+  // #164: the supply observations that amounted netting legs cite.
+  const legIds = [...new Set(rows.filter((r) => r.row_status === 'ranked')
+    .flatMap((r) => (((typeof r.inputs === 'string' ? JSON.parse(r.inputs) : r.inputs) || {}).netted || []))
+    .map((e) => e?.supply_obs_id).filter((x) => typeof x === 'string' && !out.supply.has(x)))].sort();
+  for (let i = 0; i < legIds.length; i += IN_CHUNK) {
+    const part = legIds.slice(i, i + IN_CHUNK);
+    const { results } = await db.prepare(`SELECT * FROM supply_observations WHERE obs_id IN (${part.map(() => '?').join(', ')})`).bind(...part).all();
+    for (const o of results || []) out.supply.set(o.obs_id, o);
+  }
   return out;
 }
 
@@ -341,8 +350,8 @@ export async function loadCitedObservations(db, rows) {
  * Why a complete build must not be published, or null: every ranked row must
  * reconcile with the stored observations its inputs cite (same subject, cap
  * recomputed equal to cap_value; see reconcileSnapshot). An incomplete build
- * is never public and is not checked. Netting lists excuse no difference until
- * #164 gives them amounts.
+ * is never public and is not checked. Amounted netting legs (#164) are
+ * subtracted from the cited gross supply; see applyNetting in cohort-selection.js.
  */
 async function reconcileBreach(db, built) {
   if (!built.header.complete) return null;
