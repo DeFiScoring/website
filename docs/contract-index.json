@@ -3850,6 +3850,30 @@
       "pr": 694,
       "status": "main",
       "note": "S05 7740829931 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "alert-store-d1-limits",
+      "test": "test/alert-store-d1-limits.mjs",
+      "pr": 876,
+      "status": "main",
+      "note": "requested in docs/handoffs/2026-12-14/S14.md (Integration requests 1), after alert-store-d1; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "alert-rules-v1",
+      "test": "test/alert-rules-v1.mjs",
+      "pr": 876,
+      "status": "main",
+      "note": "requested in docs/handoffs/2026-12-14/S14.md (Integration requests 1), after alert-store-d1; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "build-isolation",
+      "test": "test/build-isolation.mjs",
+      "pr": 682,
+      "status": "main",
+      "note": "runner line added by #682 itself rather than requested on #200; recorded by session 03 in the 2026-12-15 integration sweep"
     }
   ]
 }

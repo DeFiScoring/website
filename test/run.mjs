@@ -204,6 +204,8 @@ const SUITES = [
   ["workerd-runtime", "platform regressions in workerd: the dry-run bundle on populated D1 migrations and runtime behaviour the shim cannot see"],
   ["observation-store-d1", "D1 observation store equals the in-memory reference; one transaction per batch, facts immutable (#175, #197)"],
   ["alert-store-d1", "D1 alert store passes the repository contract and upgrades a populated database without losing a row (#221, #228)"],
+  ["alert-store-d1-limits", "D1 alert store under D1's 100-parameter limit: 48/150-id claims, 101-item reads/inserts, digest pipeline (#228)"],
+  ["alert-rules-v1", "subject alert rules: catalogue from live sources, validation, replay dry run, CRUD service (#227)"],
   ["portfolio-store-d1", "portfolio persistence on D1: two-step import, exact lot merge, idempotent confirm, owner scoping (#229, #426)"],
   // Score status, outages and RWA.
   ["fx-status", "a missing FX rate never relabels USD as the requested currency (#73)"],
