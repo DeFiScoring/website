@@ -76,21 +76,9 @@
     return null;
   }
 
-  function gradeFor(score) {
-    return score >= 800 ? "A+" : score >= 750 ? "A" : score >= 700 ? "A-"
-         : score >= 650 ? "B"  : score >= 600 ? "B-" : score >= 550 ? "C"
-         : score >= 500 ? "C-" : "D";
-  }
-  function tierFor(score) {
-    return score >= 750 ? "Low Risk" : score >= 650 ? "Moderate Risk"
-         : score >= 550 ? "Elevated Risk" : "High Risk";
-  }
-  function color(score) {
-    if (score >= 750) return "#2bd4a4";
-    if (score >= 650) return "#5b8cff";
-    if (score >= 550) return "#f5b042";
-    return "#fc6464";
-  }
+  function gradeFor(score) { return globalThis.DefiRwaGrades.gradeOf(score); }
+  function tierFor(score) { return globalThis.DefiRwaGrades.tierOf(score); }
+  function color(score) { return globalThis.DefiRwaGrades.colorOf(score, ["#2bd4a4", "#5b8cff", "#f5b042", "#fc6464"]); }
   function fmtUsd(v) {
     if (v >= 1e9) return "$" + (v / 1e9).toFixed(2) + "B";
     if (v >= 1e6) return "$" + (v / 1e6).toFixed(2) + "M";

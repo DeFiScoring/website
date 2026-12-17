@@ -1541,13 +1541,13 @@ const actionsCheck = { name: "upload", app: { slug: "github-actions" }, status: 
   fs.writeFileSync(path.join(tmp, "routes.json"), JSON.stringify(routes));
 }
 
-// The attestation workflow runs collect + report with read-only permissions and no secret.
+// The attestation workflow runs collect + report with read-only permissions and only an external heartbeat secret.
 // Text used inside a RegExp below is escaped whole, backslash included.
 const reEscape = (s) => String(s).replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
 const wf = fs.readFileSync(path.join(root, ".github/workflows/attest.yml"), "utf8");
 check("attest.yml: records come from release-evidence collect, not a silenced gh run download", /release-evidence\.mjs collect/.test(wf) && !/gh run download[^\n]*\|\| true/.test(wf));
 check("attest.yml: the evidence report runs and is kept as an artifact", /release-evidence\.mjs report/.test(wf) && /evidence\.json/.test(wf) && /fetch-report\.json/.test(wf));
-check("attest.yml: no secrets, no write permission", !/secrets\./.test(wf) && !/:\s*write/.test(wf));
+check("attest.yml: only the heartbeat secret, no write permission", [...wf.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]).join() === "ATTEST_HEARTBEAT_URL" && !/:\s*write/.test(wf));
 check("attest.yml: the PR fixtures job runs this test", /node test\/release-evidence\.mjs/.test(wf));
 check("attest.yml: the fixtures also run when a script this test builds its records with changes (#584)",
   ["scripts/release-record.mjs", "scripts/smoke.mjs", "scripts/release-ledger.mjs", "scripts/attest.mjs"].every((f) =>
@@ -1568,6 +1568,35 @@ check("attest.yml: the schedule is hourly, the interval the report expects by de
 check("attest.yml: the artifact the next run reads keeps its name and both files (#573)",
   (await collectAttestations({ api: async () => ({ status: 200, headers: {}, json: { artifacts: [] } }), download: async () => null, repo: "o/n", runs: [] })).artifact === "attestation"
   && /name: attestation\n\s+path: \|\n(?:\s+\S+\n)*?\s+attestation\.json\n(?:\s+\S+\n)*?\s+evidence\.json\n/.test(wf), wf.slice(-700));
+
+// ---------------------------------------------------------------- smoke streak (#84)
+// consecutiveUnverified() from release-record.mjs, surfaced in the report next
+// to (and apart from) the attestation streak.
+{
+  const unv = (c, id, at) => rec(c, "published-unverified", id, at, { verify: { attempt: 1, base: "https://example.test", expected_release: c, checked_at: at, failing_checks: ["release"] } });
+  const two = [...goodRecords, unv(B, 3, "2026-12-09T12:05:00Z"), unv(C, 4, "2026-12-09T14:05:00Z")];
+  let E = await evidence({ records: two });
+  check("#84 report: two published-unverified releases in a row are named (attention, with the count)",
+    E.smoke?.consecutive_unverified === 2 && E.smoke.records_read === 4 && sev(E, "smoke-unverified-repeated") === "attention"
+    && /^2 releases in a row were published without a passing smoke check/.test(finding(E, "smoke-unverified-repeated"))
+    && row(summaryMarkdown(E), "Smoke streak") === "| Smoke streak | 2 published-unverified in a row (4 record(s) read) |", { smoke: E.smoke, f: E.findings });
+  E = await evidence({ records: [...goodRecords.slice(0, 1), unv(B, 3, "2026-12-05T12:05:00Z"), unv(C, 4, "2026-12-06T12:05:00Z"), goodRecords[1]] });
+  check("#84 report: a verified release resets the streak (no finding)",
+    E.smoke?.consecutive_unverified === 0 && !codes(E).includes("smoke-unverified-repeated"), { smoke: E.smoke, f: E.findings });
+  E = await evidence({ records: [...goodRecords, unv(C, 4, "2026-12-09T14:05:00Z")] });
+  check("#84 report: one unverified release is counted but below the limit",
+    E.smoke?.consecutive_unverified === 1 && !codes(E).includes("smoke-unverified-repeated"), { smoke: E.smoke, f: E.findings });
+  E = await evidence({ records: two, limits: { maxConsecutiveUnverified: 3 } });
+  check("#84 report: the limit is a parameter", E.smoke.consecutive_unverified === 2 && !codes(E).includes("smoke-unverified-repeated"), E.findings);
+  const down = site({ health: { error: "ETIMEDOUT" }, stamp: { error: "ETIMEDOUT" }, home: { error: "ETIMEDOUT" } });
+  const Eatt = await evidence({ fetchImpl: down });
+  const Esmoke = await evidence({ records: two });
+  check("#84 report: smoke streak and attestation streak are reported separately (neither moves the other)",
+    Eatt.observations.consecutive_unreachable === 1 && Eatt.smoke.consecutive_unverified === 0
+    && Esmoke.observations.consecutive_unreachable === 0 && Esmoke.smoke.consecutive_unverified === 2, { att: [Eatt.observations.consecutive_unreachable, Eatt.smoke], smoke: [Esmoke.observations.consecutive_unreachable, Esmoke.smoke] });
+  check("#84 report: score-data freshness is not folded into the smoke streak (the report carries no score field)",
+    Object.keys(Esmoke.smoke).sort().join() === "consecutive_unverified,records_read" && !Object.keys(Esmoke).some((k) => /score|fresh/i.test(k)), Object.keys(Esmoke));
+}
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

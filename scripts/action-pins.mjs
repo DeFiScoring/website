@@ -88,20 +88,30 @@ export function readUses(root) {
   return files.flatMap((f) => parseUses(readFileSync(path.join(root, f), "utf8"), f.split(path.sep).join("/")));
 }
 
-// Read-only: the tags that point at each pinned SHA, from git ls-remote.
+// Read-only: the tags that point at each pinned SHA, from git ls-remote
+// (annotated tags peeled to their commit).
 export function remoteMismatches(uses, lsRemote = (repo) => execFileSync("git", ["ls-remote", "--tags", `https://github.com/${repo}`], { encoding: "utf8" })) {
   const cache = new Map(), out = [];
   for (const u of uses) {
     const c = classify(u);
     if (c.kind !== "action" || !c.pinned || !u.comment) continue;
     if (!cache.has(c.repo)) {
-      const tags = new Map();
+      // An annotated tag is listed twice: the tag object's own SHA, then the
+      // commit it points at as `<tag>^{}`. A workflow pin must name the
+      // commit, so for an annotated tag only the peeled line counts.
+      const direct = new Map(), peeled = new Map();
       for (const l of lsRemote(c.repo).split("\n")) {
         const [sha, ref] = l.split("\t");
-        if (!ref) continue;
-        const tag = ref.replace("refs/tags/", "").replace("^{}", "");
-        if (!tags.has(sha)) tags.set(sha, new Set());
-        tags.get(sha).add(tag);
+        if (!ref || !ref.startsWith("refs/tags/")) continue;
+        const name = ref.slice("refs/tags/".length);
+        if (name.endsWith("^{}")) peeled.set(name.slice(0, -3), sha.trim());
+        else direct.set(name, sha.trim());
+      }
+      const tags = new Map();
+      for (const [name, sha] of direct) {
+        const commit = peeled.get(name) ?? sha;
+        if (!tags.has(commit)) tags.set(commit, new Set());
+        tags.get(commit).add(name);
       }
       cache.set(c.repo, tags);
     }

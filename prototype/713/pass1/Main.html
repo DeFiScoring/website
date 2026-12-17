@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Home A · positions need attention · #713 prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}a:hover{color:#FFFFFF}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+input[type=range]{accent-color:#00F5FF}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+<style>
+.p713-bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 16px;background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;font:14px/1.4 Inter,system-ui,sans-serif}
+.p713-bar a{color:#FDE68A;min-height:32px;display:inline-flex;align-items:center}
+.p713-stage{padding:16px 0}
+.p713-fixed{margin:0 auto;width:max-content}
+</style>
+</head>
+<body>
+<div class="p713-bar" role="note"><strong>Research prototype</strong><span>Simulated data · not the DeFi Scoring product · issue #713</span><a href="../screens.html">All prototype screens</a><a href="Main.html">Pass 1 hub</a></div>
+<main class="p713-stage" aria-label="01A · Home · positions need attention"><div id="dc-root" class="p713-fixed" style="width: 390px"></div></main>
+<script src="../dc-lite.js"></script>
+<script>DC.links({"51GYGgS6yphZkZp9eHcY5d":"pass1","Pf2TDCdGSNkda7Y4UmWFnP":"pass2","KjGZjDsSMXfovPv2PaD3bc":"pass3"}, "pass1");</script>
+
+<script>DC.define("Main", (function () {
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { drop: 15, showCheck: false, addr: '' }; }
+  fmt(x) { const s = x.toFixed(4).replace(/0+$/, ''); return s.endsWith('.') ? s + '00' : (s.split('.')[1].length < 2 ? s + '0' : s); }
+  renderVals() {
+    const d = Number(this.state.drop);
+    const coll = 12500 * (1 - d / 100), w = coll * 0.8, hf = w / 8000;
+    const eps = 1e-12;
+    let status, hfColor;
+    if (Math.abs(hf - 1) < eps) { status = 'At threshold'; hfColor = '#FACC15'; }
+    else if (hf < 1) { status = 'Below threshold in this scenario'; hfColor = '#FACC15'; }
+    else if (hf < 1.1) { status = 'Above threshold · under the 1.10 review line'; hfColor = '#FACC15'; }
+    else { status = 'Above threshold'; hfColor = '#F5F5F5'; }
+    const presets = [0, 15, 20, 25].map(v => {
+      const on = d === v;
+      return { label: v === 0 ? '0%' : '−' + v + '%', on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ drop: v }) };
+    });
+    const a = this.state.addr.trim();
+    let addrMsg = 'Enter an address to check its format. Nothing is sent anywhere.', addrColor = '#A3A3A3', addrOk = false;
+    if (a) {
+      if (/^0x[0-9a-fA-F]{40}$/.test(a)) { addrMsg = 'Valid Ethereum address format. Watching a public address needs no proof of ownership.'; addrColor = '#E5E5E5'; addrOk = true; }
+      else if (/^(bc1|[13])[a-zA-HJ-NP-Z0-9]{25,}$/.test(a) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)) { addrMsg = 'This looks like a non-Ethereum address. Other chains are unsupported in this research mode.'; addrColor = '#FACC15'; }
+      else { addrMsg = 'Not a valid Ethereum address. Expected 0x followed by 40 hexadecimal characters.'; addrColor = '#FACC15'; }
+    }
+    return {
+      drop: d, dropLabel: d === 0 ? '0%' : '−' + d + '%', hfText: this.fmt(hf), hfColor, status, presets,
+      onDrop: (e) => this.setState({ drop: Number(e.target.value) }),
+      showCheck: this.state.showCheck, checkExpanded: this.state.showCheck ? 'true' : 'false',
+      toggleCheck: () => this.setState({ showCheck: !this.state.showCheck }),
+      addr: this.state.addr, addrMsg, addrColor, addrOk,
+      onAddr: (e) => this.setState({ addr: e.target.value }),
+      sampleValid: () => this.setState({ addr: '0x00000000000000000000000000000000000c0017' }),
+      sampleInvalid: () => this.setState({ addr: '0x12ab' }),
+      sampleOther: () => this.setState({ addr: 'bc1qsyntheticresearchfixture0000000000000' })
+    };
+  }
+}
+return Component;
+})(), [["div",{"style":"width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden"},[" ",["header",{"style":"display: flex; align-items: center; justify-content: space-between; padding: 8px 20px 0 20px; min-height: 52px"},[" ",["div",{"style":"display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; letter-spacing: -0.01em"},[" ",["svg",{"width":"22","height":"22","viewBox":"0 0 24 24","fill":"none","stroke":"#F5F5F5","stroke-width":"1.8","aria-hidden":"true"},[["path",{"d":"M4 18 L9 11 L13 14 L20 6"},[]],["path",{"d":"M4 21 H20"},[]]]]," DeFi Scoring "]]," ",["a",{"href":"More.html","style":"display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; font-size: 15px; text-decoration: none; color: #D4D4D4"},["Sign in"]]," "]]," ",["div",{"style":"flex: 1; overflow-y: auto; padding: 4px 20px 32px 20px; display: flex; flex-direction: column; gap: 18px"},[" ",["div",{"style":"align-self: flex-start; font-size: 12px; font-weight: 500; color: #A3A3A3; border: 1px solid #2E2E2E; border-radius: 4px; padding: 3px 8px"},["Research prototype · simulated data"]]," ",["h1",{"style":"margin: 0; font-size: 30px; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em"},["See which DeFi positions need attention."]]," ",["p",{"style":"margin: 0; color: #C4C4C4; font-size: 16px"},["Monitors lending positions on Aave V3 Core, Ethereum. Other chains are shown as unsupported and never dropped from a total."]]," ",["div",{"style":"display: flex; flex-direction: column; gap: 10px"},[" ",["a",{"href":"Overview.html","style":"display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 6px; background: #00F5FF; color: #0A0A0A; font-weight: 600; font-size: 16px; text-decoration: none"},["Explore sample portfolio"]]," ",["button",{"type":"button","onClick":"{{ toggleCheck }}","aria-expanded":"{{ checkExpanded }}","style":"min-height: 48px; border-radius: 6px; background: transparent; color: #F5F5F5; border: 1px solid #3A3A3A; font: inherit; font-weight: 500; cursor: pointer"},["Check an address"]]," "]]," ",["sc-if",{"value":"{{ showCheck }}","hint-placeholder-val":"{{ false }}"},[" ",["div",{"style":"background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 8px"},[" ",["label",{"for":"addr","style":"font-size: 14px; color: #C4C4C4"},["Public Ethereum address"]]," ",["input",{"id":"addr","type":"text","inputmode":"text","autocomplete":"off","spellcheck":"false","value":"{{ addr }}","onChange":"{{ onAddr }}","placeholder":"0x…","style":"min-height: 44px; box-sizing: border-box; width: 100%; font: inherit; font-size: 16px; color: #F5F5F5; background: #0A0A0A; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px; font-family: ui-monospace, Menlo, monospace"},[]]," ",["div",{"style":"display: flex; gap: 8px; flex-wrap: wrap"},[" ",["button",{"type":"button","onClick":"{{ sampleValid }}","style":"min-height: 36px; font: inherit; font-size: 13px; color: #D4D4D4; background: #1F1F1F; border: 1px solid #333; border-radius: 4px; padding: 0 10px; cursor: pointer"},["Try valid"]]," ",["button",{"type":"button","onClick":"{{ sampleInvalid }}","style":"min-height: 36px; font: inherit; font-size: 13px; color: #D4D4D4; background: #1F1F1F; border: 1px solid #333; border-radius: 4px; padding: 0 10px; cursor: pointer"},["Try invalid"]]," ",["button",{"type":"button","onClick":"{{ sampleOther }}","style":"min-height: 36px; font: inherit; font-size: 13px; color: #D4D4D4; background: #1F1F1F; border: 1px solid #333; border-radius: 4px; padding: 0 10px; cursor: pointer"},["Try another chain"]]," "]]," ",["p",{"role":"status","style":"margin: 0; font-size: 14px; color: {{ addrColor }}"},["{{ addrMsg }}"]]," ",["sc-if",{"value":"{{ addrOk }}","hint-placeholder-val":"{{ false }}"},[" ",["a",{"href":"Overview.html","style":"font-size: 14px"},["Watch this address in the sample book"]]," "]]," "]]," "]]," ",["section",{"aria-labelledby":"pv","style":"background: #141414; border: 1px solid #262626; border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 12px"},[" ",["div",{"style":"display: flex; justify-content: space-between; align-items: baseline; gap: 8px"},[" ",["h2",{"id":"pv","style":"margin: 0; font-size: 15px; font-weight: 600"},["Sample book · Book North"]]," ",["span",{"style":"font-size: 12px; color: #A3A3A3"},["Illustrative"]]," "]]," ",["p",{"style":"margin: 0; font-size: 14px; color: #FACC15; display: flex; gap: 6px; align-items: flex-start"},[" ",["svg",{"width":"16","height":"16","viewBox":"0 0 24 24","fill":"none","stroke":"#FACC15","stroke-width":"2","aria-hidden":"true","style":"flex: none; margin-top: 2px"},[["path",{"d":"M12 3 L22 20 H2 Z"},[]],["path",{"d":"M12 10 V14"},[]],["path",{"d":"M12 17 V17.5"},[]]]]," 1 assessed · 1 missing price · 1 unsupported "]]," ",["div",{"style":"display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px"},[" ",["div",{"style":"background: #0F0F0F; border-radius: 6px; padding: 10px"},[" ",["div",{"style":"font-size: 12px; color: #A3A3A3"},["P-01 observed HF"]]," ",["div",{"style":"font-size: 26px; font-weight: 600"},["1.25"]]," "]]," ",["div",{"style":"background: #0F0F0F; border-radius: 6px; padding: 10px"},[" ",["div",{"style":"font-size: 12px; color: #A3A3A3"},["At {{ dropLabel }} collateral"]]," ",["div",{"style":"font-size: 26px; font-weight: 600; color: {{ hfColor }}"},["{{ hfText }}"]]," "]]," "]]," ",["label",{"for":"drop","style":"font-size: 14px; color: #C4C4C4"},["Collateral price drop: ",["strong",{"style":"color: #F5F5F5"},["{{ drop }}%"]]]]," ",["input",{"id":"drop","type":"range","min":"0","max":"30","step":"1","value":"{{ drop }}","onChange":"{{ onDrop }}","style":"width: 100%; min-height: 32px"},[]]," ",["div",{"style":"display: flex; gap: 6px","role":"group","aria-label":"Presets"},[" ",["sc-for",{"list":"{{ presets }}","as":"p","hint-placeholder-count":"4"},[" ",["button",{"type":"button","onClick":"{{ p.pick }}","aria-pressed":"{{ p.on }}","style":"flex: 1; min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; cursor: pointer; color: {{ p.fg }}; background: {{ p.bg }}; border: 1px solid {{ p.bd }}"},["{{ p.label }}"]]," "]]," "]]," ",["p",{"style":"margin: 0; font-size: 14px; color: {{ hfColor }}"},["{{ status }}"]]," ",["div",{"style":"border-top: 1px solid #262626; padding-top: 10px; font-size: 13px; color: #A3A3A3; display: flex; flex-direction: column; gap: 4px"},[" ",["div",{},["P-02 · oracle price missing · not computed, could be worse"]]," ",["div",{},["P-03 · Base · unsupported in this research mode"]]," "]]," ",["a",{"href":"Evidence.html","style":"font-size: 14px; min-height: 44px; display: inline-flex; align-items: center"},["Evidence EX-104 · block 24,000,000"]]," "]]," ",["section",{"aria-labelledby":"wf","style":"display: flex; flex-direction: column; gap: 10px"},[" ",["h2",{"id":"wf","style":"margin: 0; font-size: 18px"},["From detection to evidence"]]," ",["ol",{"style":"margin: 0; padding-left: 20px; color: #C4C4C4; display: flex; flex-direction: column; gap: 6px"},[" ",["li",{},[["strong",{"style":"color: #F5F5F5"},["Detect"]]," what changed since your last review"]]," ",["li",{},[["strong",{"style":"color: #F5F5F5"},["Stress"]]," the assumption that would make it worse"]]," ",["li",{},[["strong",{"style":"color: #F5F5F5"},["Review"]]," gaps, owners and alerts"]]," ",["li",{},[["strong",{"style":"color: #F5F5F5"},["Export"]]," a dated report with its evidence"]]," "]]," "]]," ",["nav",{"aria-label":"Who it is for","style":"display: flex; flex-direction: column; gap: 8px"},[" ",["a",{"href":"Stress.html","style":"min-height: 44px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #262626; text-decoration: none"},["For borrowers ",["span",{"aria-hidden":"true"},["→"]]]]," ",["a",{"href":"Report.html","style":"min-height: 44px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #262626; text-decoration: none"},["For advisors ",["span",{"aria-hidden":"true"},["→"]]]]," ",["a",{"href":"More.html","style":"min-height: 44px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #262626; text-decoration: none"},["For integration teams ",["span",{"aria-hidden":"true"},["→"]]]]," "]]," ",["p",{"style":"margin: 0; font-size: 13px; color: #A3A3A3"},["Research information, not advice. No guarantee against loss. Coverage shown is proposed."]]," "]]," "]]], {});
+DC.mount("Main", document.getElementById("dc-root"));</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+{
+  "schema": "trust-processors/1",
+  "status": "draft: not published; needs owner attestation per row (#541)",
+  "reviewed_at": "2026-12-14",
+  "source_note": "Rows come from code at df2de95 (hosts and bindings the Worker calls) and from privacy.md section 5. 'in_privacy_policy' records whether privacy.md lists the provider today. A row is publishable only when owner_attested is a date. Mismatches between code and privacy.md are listed in docs/trust/draft.md.",
+  "processors": [
+    { "name": "Cloudflare", "purpose": "Hosting, Worker runtime, D1 database, KV cache, Workers AI inference", "data": "all requests; account and cached score data; AI prompts built from persisted data", "evidence": "wrangler.jsonc bindings ASSETS, AI, PROFILE_CACHE, DEFI_CACHE, HEALTH_DB", "in_privacy_policy": true, "owner_attested": null },
+    { "name": "Stripe", "purpose": "Checkout and subscription billing", "data": "billing customer and subscription identifiers; payment data stays with the processor", "evidence": "worker/lib/stripe.js (api.stripe.com)", "in_privacy_policy": false, "owner_attested": null },
+    { "name": "Google (sign-in)", "purpose": "Optional Google account sign-in", "data": "OAuth identity claims for the signing-in user", "evidence": "worker/handlers/auth-google.js (oauth2.googleapis.com, accounts.google.com)", "in_privacy_policy": false, "owner_attested": null },
+    { "name": "Google (Gmail API)", "purpose": "Delivering e-mail sign-in codes", "data": "recipient e-mail address and the code message", "evidence": "worker/lib/email.js (gmail.googleapis.com)", "in_privacy_policy": false, "owner_attested": null },
+    { "name": "Etherscan and chain explorers", "purpose": "Wallet transaction history and contract metadata", "data": "public wallet address queried", "evidence": "api.etherscan.io and explorer hosts in worker/", "in_privacy_policy": true, "owner_attested": null },
+    { "name": "DefiLlama", "purpose": "Protocol TVL and price fallback", "data": "no user data (protocol and token identifiers)", "evidence": "api.llama.fi, coins.llama.fi", "in_privacy_policy": true, "owner_attested": null },
+    { "name": "CoinGecko", "purpose": "Token prices and FX", "data": "no user data (token identifiers)", "evidence": "worker/lib/prices.js, worker/lib/fx.js", "in_privacy_policy": true, "owner_attested": null },
+    { "name": "Alchemy", "purpose": "Wallet portfolio and NFT reads", "data": "public wallet address queried", "evidence": "worker/lib/providers.js, worker/lib/nft.js", "in_privacy_policy": false, "owner_attested": null },
+    { "name": "Moralis", "purpose": "Wallet balance and NFT reads (fallback)", "data": "public wallet address queried", "evidence": "worker/lib/providers.js, worker/lib/nft.js", "in_privacy_policy": false, "owner_attested": null },
+    { "name": "Reservoir", "purpose": "NFT reads (keyless last tier)", "data": "public wallet address queried", "evidence": "worker/lib/nft.js", "in_privacy_policy": false, "owner_attested": null },
+    { "name": "Snapshot", "purpose": "Governance participation for the wallet score", "data": "public wallet address queried", "evidence": "hub.snapshot.org in worker/index.js", "in_privacy_policy": false, "owner_attested": null },
+    { "name": "Public RPC providers", "purpose": "Chain state reads", "data": "public wallet address and contract calls", "evidence": "publicnode endpoints in worker/lib/chains.js", "in_privacy_policy": false, "owner_attested": null },
+    { "name": "The Graph", "purpose": "Listed in privacy.md", "data": "unknown", "evidence": "no call to a Graph endpoint found in worker/ at df2de95", "in_privacy_policy": true, "owner_attested": null }
+  ]
+}

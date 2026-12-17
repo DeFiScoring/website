@@ -33,7 +33,11 @@ export function failedInputs({ portfolio, defiByChain, pillars } = {}) {
   for (const c of (isArr(defiByChain) ? defiByChain : [])) {
     if (!c) continue;
     if (c.error) add('defi', c.chain, 'scan');
-    for (const p of (isArr(c.protocols) ? c.protocols : [])) if (p && p.error) add('defi', c.chain, String(p.protocol || 'protocol'));
+    for (const p of (isArr(c.protocols) ? c.protocols : [])) {
+      if (p && p.error) add('defi', c.chain, String(p.protocol || 'protocol'));
+      // A position read without an observed price (#189) is not a valued input.
+      else if (p && p.priced === false) add('defi', c.chain, `${String(p.protocol || 'protocol')}:price`);
+    }
   }
   const gv = pillars && pillars.governance;
   if (gv && gv.real === false && gv.error) add('governance', null, 'snapshot');

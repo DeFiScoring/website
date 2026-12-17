@@ -80,6 +80,14 @@ check("no workflow runs on pull_request_target (no secrets for untrusted code)",
 // #548 settle checks in attest.yml): no secret, every token permission read,
 // default-branch checkouts only, and no event field interpolated into a shell.
 const chained = files.filter((f) => triggers(f).includes("workflow_run"));
+// A job is off the workflow_run path only when its `if:` is nothing but a list
+// of event-name equalities, none of them workflow_run; any other condition
+// (none, always(), a mixed expression) counts as reachable from the deploy run.
+const EVENT_GATE = /^github\.event_name == '[a-z_]+'(?: \|\| github\.event_name == '[a-z_]+')*$/;
+const onWorkflowRunPath = (x) => {
+  const c = String(x.if ?? "").trim().replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, "$1");
+  return !EVENT_GATE.test(c) || [...c.matchAll(/'([a-z_]+)'/g)].some((m) => m[1] === "workflow_run");
+};
 const readOnlyObserver = (f) => {
   const wr = W[f].on.workflow_run ?? {};
   const permsOf = [W[f].permissions, ...jobsOf(f).map(([, x]) => x.permissions)].filter((p) => p !== undefined);
@@ -87,7 +95,8 @@ const readOnlyObserver = (f) => {
   const checkoutRefs = jobsOf(f).flatMap(([, x]) => (x.steps || []).filter((s) => /actions\/checkout@/.test(s.uses || "")).map((s) => s.with?.ref ?? null));
   const runs = jobsOf(f).flatMap(([, x]) => (x.steps || []).map((s) => String(s.run ?? "")));
   return JSON.stringify(wr.workflows) === JSON.stringify(["Deploy to Cloudflare"]) && JSON.stringify(wr.branches) === JSON.stringify(["main"])
-    && !TEXT[f].includes("secrets.") && allRead && checkoutRefs.every((r) => r == null)
+    && !has({ env: W[f].env, defaults: W[f].defaults, on: W[f].on }, "secrets.")
+    && jobsOf(f).every(([, x]) => !onWorkflowRunPath(x) || !has(x, "secrets.")) && allRead && checkoutRefs.every((r) => r == null)
     && runs.every((r) => !/\$\{\{\s*github\.event\.workflow_run\./.test(r));
 };
 check("workflow_run only in read-only observers of the deploy workflow on main (no secret, read permissions, default-branch checkout, no event field in a shell)",
@@ -104,9 +113,19 @@ check("workflow_run only in read-only observers of the deploy workflow on main (
   const head = clone(); head.jobs.a.steps[0].with = { ref: "${{ github.event.workflow_run.head_sha }}" };
   const write = clone(); write.jobs.a.permissions = { contents: "write" };
   const other = clone(); other.on.workflow_run.workflows = ["Tests"];
+  // A secret is allowed only in a job gated to other events (the #573 heartbeat).
+  const gated = (cond) => { const w = clone(); w.jobs.b = { if: cond, permissions: { contents: "read" }, steps: [{ run: "node x.mjs", env: { U: "${{ secrets.ATTEST_HEARTBEAT_URL }}" } }] }; return w; };
+  const gatedOk = gated("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'");
+  const gatedRun = gated("github.event_name == 'schedule' || github.event_name == 'workflow_run'");
+  const gatedMixed = gated("always() && github.event_name == 'schedule'");
+  const gatedNone = gated(undefined); delete gatedNone.jobs.b.if;
+  const topEnv = clone(); topEnv.env = { T: "${{ secrets.X }}" };
   check("the workflow_run rule accepts the read-only observer shape and refuses a shell interpolation, a secret, a head checkout, a write permission and another workflow",
     probe(base) && !probe(shell) && !probe(secret) && !probe(head) && !probe(write) && !probe(other),
     { base: probe(base), shell: probe(shell), secret: probe(secret), head: probe(head), write: probe(write), other: probe(other) });
+  check("a secret passes the rule only in a job whose `if:` is event-name equalities without workflow_run; not in a workflow_run-reachable, mixed, ungated or workflow-level position",
+    probe(gatedOk) && !probe(gatedRun) && !probe(gatedMixed) && !probe(gatedNone) && !probe(topEnv),
+    { gatedOk: probe(gatedOk), gatedRun: probe(gatedRun), gatedMixed: probe(gatedMixed), gatedNone: probe(gatedNone), topEnv: probe(topEnv) });
 }
 const perms = files.flatMap((f) => [[`${f}`, W[f].permissions], ...jobsOf(f).map(([j, x]) => [`${f}/${j}`, x.permissions])]).filter(([, p]) => p !== undefined);
 check("every workflow sets a top-level token permission block", files.every((f) => W[f].permissions && typeof W[f].permissions === "object"), files.filter((f) => !W[f].permissions));
@@ -116,7 +135,7 @@ check("no workflow or job grants a write permission (write-all, read-all or any 
 // ---------------------------------------------------------------- 3. secrets and environments
 const CRED = { "deploy.yml:upload": "production", "pages.yml:preview": "pages-preview", "pages.yml:production": "pages-production" };
 const secretJobs = files.flatMap((f) => jobsOf(f).filter(([, x]) => has(x, "secrets.")).map(([j]) => `${f}:${j}`)).sort();
-check("exactly three jobs reference secrets: deploy upload, pages preview, pages production", JSON.stringify(secretJobs) === JSON.stringify(Object.keys(CRED).sort()), secretJobs);
+check("only publisher jobs and the external attestation heartbeat reference secrets", JSON.stringify(secretJobs) === JSON.stringify([...Object.keys(CRED), "attest.yml:attest"].sort()), secretJobs);
 const envName = (x) => (typeof x.environment === "string" ? x.environment : x.environment?.name);
 for (const [k, env] of Object.entries(CRED)) {
   const [f, j] = k.split(":"), x = W[f].jobs[j];
@@ -130,7 +149,16 @@ check("no other job names an environment", otherEnvs.length === 0, otherEnvs);
 check("pages.yml references only the Pages token; deploy.yml only the Worker deploy token",
   [...TEXT["pages.yml"].matchAll(/secrets\.([A-Za-z_]+)/g)].every((m) => m[1] === "CLOUDFLARE_PAGES_API_TOKEN") &&
     [...TEXT["deploy.yml"].matchAll(/secrets\.([A-Za-z_]+)/g)].every((m) => m[1] === "CLOUDFLARE_API_TOKEN"));
-for (const f of ["tests.yml", "security-quality.yml", "attest.yml"]) check(`${f} references no secret`, !TEXT[f].includes("secrets."));
+for (const f of ["tests.yml", "security-quality.yml"]) check(`${f} references no secret`, !TEXT[f].includes("secrets."));
+check("attest.yml uses only the external heartbeat secret in its completion step", (() => {
+  const job = W["attest.yml"].jobs.attest;
+  const secretSteps = (job.steps || []).filter((step) => has(step, "secrets."));
+  return !has(job.env, "secrets.") && !has(job.outputs, "secrets.") && secretSteps.length === 1
+    && secretSteps[0].name === "External attestation heartbeat"
+    && secretSteps[0].env?.ATTEST_HEARTBEAT_URL === "${{ secrets.ATTEST_HEARTBEAT_URL }}"
+    && !has(secretSteps[0].with, "secrets.") && !String(secretSteps[0].run || "").includes("secrets.")
+    && [...TEXT["attest.yml"].matchAll(/secrets\.([A-Z_]+)/g)].every((m) => m[1] === "ATTEST_HEARTBEAT_URL");
+})());
 check("tests.yml jekyll-build and deploy.yml build state an empty Cloudflare token (the dry-run works without one)",
   W["tests.yml"].jobs["jekyll-build"].env?.CLOUDFLARE_API_TOKEN === "" && W["deploy.yml"].jobs.build.env?.CLOUDFLARE_API_TOKEN === "");
 

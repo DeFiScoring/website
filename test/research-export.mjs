@@ -84,7 +84,7 @@ for (const f of files) {
       if (!x.dimensions.every((d) => Math.abs(Number(d.weight.value) * Number(d.severity.value) - Number(d.contribution.value)) < 0.05))
         check(`${tag}: contribution = weight × severity`, false);
     } else {
-      if (!(x.rating.reason_codes.length || x.rating.status === "partially_assessed") || !x.rating.missing_inputs.length || "value" in x.rating)
+      if (!(x.rating.reason_codes.length || x.rating.lifecycle === "partially_assessed") || !x.rating.missing_inputs.length || "value" in x.rating)
         check(`${tag}: no rating exports reasons and missing inputs, no value field`, false, x.rating);
     }
     if (x.snapshot.snapshot_id !== ans.snapshot.snapshot_id) check(`${tag}: the export is of the requested snapshot`, false);
@@ -101,6 +101,22 @@ check("FLX withheld: reason code override_withholding, every input listed missin
   x.rating.reason_codes[0] === "override_withholding" && x.rating.missing_inputs.length === 4 && !("value" in x.rating) &&
   x.dimensions.every((d) => d.severity.value === null && d.contribution.value === null));
 check("FLX withheld: no severity number anywhere in the CSV", !X.rows(x).some((r) => /severity|contribution|value/.test(r.field) && r.section !== "capitalization" && isNum(r.value)));
+
+// #119 rule 3 (#554): the rating status is a v1 word; the lifecycle word is its own field.
+const { STATUSES } = await import("../worker/lib/data-status.js");
+check("rating status map: every lifecycle word maps onto a v1 status",
+  Object.entries(X.RATING_STATUS).every(([, v]) => STATUSES.includes(v)) && JSON.stringify(X.RATING_STATUS) === '{"rated":"observed","partially_assessed":"partial","withheld":"unavailable","pending_review":"unavailable"}', X.RATING_STATUS);
+check("FLX withheld: status unavailable, lifecycle withheld, its own reason kept (not relabelled as a licence reason)",
+  x.rating.status === "unavailable" && x.rating.lifecycle === "withheld" && x.rating.reason_codes[0] === "override_withholding" && !x.rating.band &&
+  X.rows(x).some((r) => r.section === "rating" && r.field === "status" && r.value === "unavailable") && X.rows(x).some((r) => r.section === "rating" && r.field === "lifecycle" && r.value === "withheld"));
+x = await ex(symId("MIN"));
+check("MIN withheld: status unavailable with reason below_onboarding_threshold, no band, no value",
+  x.rating.status === "unavailable" && x.rating.lifecycle === "withheld" && x.rating.reason_codes[0] === "below_onboarding_threshold" && !x.rating.band && !("value" in x.rating));
+x = await ex(symId("TBL26"));
+check("TBL26 partially assessed: status partial with coverage in [0, 1)",
+  x.rating.status === "partial" && x.rating.lifecycle === "partially_assessed" && Number(x.rating.coverage.value) >= 0 && Number(x.rating.coverage.value) < 1, x.rating.coverage);
+x = await ex(symId("AUR"));
+check("a rated asset exports status observed and lifecycle rated", x.rating.status === "observed" && x.rating.lifecycle === "rated");
 
 // Licence-restricted source: values absent, marker present, decided by the register.
 x = await ex(symId("CVO"));
@@ -150,5 +166,19 @@ const page = fs.readFileSync(path.join(root, "assets/js/research-export.js"), "u
 check("research-export.js names no source and reads no fixture directly", !/Demo market feed|fetch\(|fixtures/.test(page));
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall research export checks passed");
+// #119 rule 2: a conflicting value carries no headline number; the disagreeing sources keep theirs.
+{
+  const cvo = "ast_fp05emyvch71mfxpj2jb5t1hfy";
+  const x = await ex(cvo, "2026-12-01");
+  const inputs = x.dimensions.flatMap((d) => d.inputs.map((f) => ({ d, f })));
+  const conflicting = inputs.filter(({ f }) => f.status === "conflicting");
+  check("rule 2: the CVO fixture has a conflicting input (the case the dated exceptions covered)", conflicting.length > 0);
+  check("rule 2: every conflicting input exports value null, with its reason", conflicting.every(({ f }) => f.value === null && f.reason), conflicting.map(({ f }) => f));
+  const srcVals = conflicting.flatMap(({ d }) => (d.disagreement?.sources || []).map((s) => s.value));
+  check("rule 2: the disagreeing sources are still exported, with the values they reported", srcVals.length >= 2 && srcVals.some((v) => v != null), srcVals);
+  const rows = parseCSV(X.toCSV(x));
+  check("rule 2: no CSV input row under conflicting carries a value", rows.filter((r) => r[0] === "input" && r.includes("conflicting")).every((r) => r[3] === ""), rows.filter((r) => r[0] === "input" && r.includes("conflicting")));
+}
+
 suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);

@@ -131,6 +131,44 @@ function mk() {
   check("adapter tombstone on an already-expired row throws rather than rewriting it", err && /no stored row/.test(err.message));
 }
 
+/* ---------- release-checklist orphan query (docs/smoke-checklist.md §D) ---------- */
+// The query text is read from the checklist between its markers, so the doc
+// and this check cannot drift. It proves the query against the real
+// migrations (0020 observations, 0032 evidence_objects), not production
+// coverage: no publisher writes observations.raw_hash yet.
+{
+  const doc = fs.readFileSync(new URL("../docs/smoke-checklist.md", import.meta.url), "utf8");
+  const m = doc.match(/<!-- evidence-orphan-query:start -->\s*```sql\n([\s\S]*?)```\s*<!-- evidence-orphan-query:end -->/);
+  const query = m ? m[1].trim() : null;
+  check("smoke checklist carries the orphan query between its markers, read-only", !!query && /^SELECT\b/i.test(query) && !/\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\b/i.test(query), query);
+  if (query) {
+    const { db, store } = mk();
+    const a = await putObject(store, { body: BODY, request: REQ, response_status: 200, envelope: ENV }, { now: NOW });
+    const e = await putObject(store, { body: BODY + " ", envelope: ENV }, { now: NOW });
+    await expire(store, e.ref, { rule: "evidence_raw_ttl", reason: "retention elapsed", now: "2027-11-30T00:00:00Z" });
+    let n = 0;
+    const obs = (raw_hash, state = "current") => {
+      n++;
+      return db.prepare(`INSERT INTO observations (observation_id, obs_key, series_key, revision, content_hash, state, late, envelope_json,
+        subject_id, metric_key, evidence_type, value_text, unit, status, source_id, observed_at, ingested_at, raw_hash, job_run_id)
+        VALUES (?, ?, 's', 1, 'h', ?, 0, '{}', 'synthetic-usd', 'price_usd', 'market_feed', '1.0002', 'USD', 'observed', 'synthetic_feed', ?, ?, ?, 'run')`)
+        .bind(String(n).padStart(64, "0"), `k${n}`, state, ENV.observed_at, NOW, raw_hash).run();
+    };
+    const missing = "sha256:" + "f".repeat(64);
+    await obs(a.ref);              // published, manifest row stored
+    await obs(e.ref);              // published, manifest row is a tombstone: still present
+    await obs(null);               // no reference: not counted
+    await obs(missing, "orphaned"); // not published: not counted
+    await obs(missing, "superseded");
+    const count = async () => (await db.prepare(query).first()).orphan_references;
+    const c0 = await count();
+    check("orphan query: 0 on a consistent fixture (stored, tombstoned, unreferenced and unpublished rows)", c0 === 0, c0);
+    await obs(missing);
+    const c1 = await count();
+    check("orphan query: 1 after one published observation references a hash with no manifest row", c1 === 1, c1);
+  }
+}
+
 /* ---------- migration 0032 guards ---------- */
 {
   const { db, store } = mk();

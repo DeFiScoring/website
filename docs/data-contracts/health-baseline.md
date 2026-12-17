@@ -51,3 +51,11 @@ SELECT MIN(started_at) AS at FROM job_runs;
 The rows can be loaded into a local D1 (`node:sqlite` via `test/d1.mjs`) and passed to `weekBaseline(env, { now })` offline, with `now` set to the export day.
 
 Not wired to a route. Exposing it (admin JSON or a report-only script) goes through #200 and the admin shell owner (#438).
+
+## Objectives register
+
+`docs/data-contracts/objectives.json` (DeFiScoring/website#254) lists one entry per freshness dataset in `worker/lib/freshness.js` (`DATASETS`) and per documented public surface (`GET /api/admin/health`, `GET /api/v1/rankings/{cohort}`). Every entry is provisional and not set: `status` is `not_yet_set`, `value` and `baseline_ref` are `null`, and the owner issue is #254. No entry is a target yet.
+
+A number may enter the register only after an owner-approved measured baseline exists. Such an entry needs `status: "set"`, a `direction`, a `baseline_ref` that starts with `bl_`, the register `version` in which it was set, and a `changelog` entry for that version naming it. `validateRegister` in `validation/lib/objectives.js` rejects a register that breaks any of these, and any register version above 1 without its changelog entry.
+
+`attainment(series, objective)` reads a series of interval values against one entry and returns `state` (`met`, `missed`, `unknown` or `not_yet_set`), `observed` (the mean of the present intervals) and `missing_intervals`. A null or `not_yet_set` objective returns `not_yet_set`, never `met`. An interval with no number is missing. An entry may carry `max_missing_share`; a larger missing share gives `unknown`. Without it the stricter rule applies: any missing interval gives `unknown`, so a gap is never read as good. The checks are in `test/health-baseline.mjs` on five synthetic series (steady, slow drift, single outage, missing intervals, step change).

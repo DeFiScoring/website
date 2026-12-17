@@ -115,13 +115,8 @@
     });
   }
 
-  function gradeOf(score) {
-    return score >= 800 ? "A+" : score >= 750 ? "A" : score >= 700 ? "A-" : score >= 650 ? "B"
-         : score >= 600 ? "B-" : score >= 550 ? "C" : score >= 500 ? "C-" : "D";
-  }
-  function tierOf(score) {
-    return score >= 750 ? "Low Risk" : score >= 650 ? "Moderate Risk" : score >= 550 ? "Elevated Risk" : "High Risk";
-  }
+  function gradeOf(score) { return globalThis.DefiRwaGrades.gradeOf(score); }
+  function tierOf(score) { return globalThis.DefiRwaGrades.tierOf(score); }
 
   /**
    * Score one asset from its evidence record and observed TVL.
@@ -300,13 +295,7 @@
   }
   function fmtTime(iso) { return String(iso).replace("T", " ").slice(0, 16) + " UTC"; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
-  function gradeColor(score) {
-    if (score == null) return "var(--defi-text-dim)";
-    if (score >= 750) return "#2bd4a4";
-    if (score >= 650) return "#5b8cff";
-    if (score >= 550) return "#f5b042";
-    return "#fc6464";
-  }
+  function gradeColor(score) { if (score == null) return "var(--defi-text-dim)"; return globalThis.DefiRwaGrades.colorOf(score, ["#2bd4a4", "#5b8cff", "#f5b042", "#fc6464"]); }
   const REASON_TEXT = {
     no_evidence: "no evidence record",
     evidence_incomplete: "record lacks a date, source or rating",

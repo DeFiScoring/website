@@ -38,9 +38,10 @@ Set `NODE_READINESS_OUT=path.json` for the JSON report and `NODE_READINESS_MD=pa
 - the not-applicable-yet items and the commit;
 - **what decided each outcome** (`decided_by`): each deciding module is marked `production` (Worker code) or `reference_double` (test code standing in for a production module);
 - `decided_by_production`: `all`, or `partial` while any outcome is decided by a double, with the list of those outcomes;
+- **where each outcome's evidence came from** (`evidence`): `kind` (`fixture`), `live_infrastructure` (`false`), the commit, the fixture scenarios and seeds it ran on, the endpoints it read (id, adapter kind, backing), and the mutation fixture that must make it fail;
 - **production modules on the commit that the suite does not drive yet**, with the outcomes they would decide and the suites that exercise them today.
 
-Tests assert that neither report holds a hostname, URL, port or credential reference, and that `decided_by_production` matches the per-outcome entries.
+Tests assert that neither report holds a hostname, URL, port or credential reference, that `decided_by_production` matches the per-outcome entries, and that every outcome's provenance is fixture-only, names at least one scenario and one fixture-chain endpoint, and lists only endpoints the outcome read.
 
 The suite exits non-zero if any outcome fails, any mutation goes uncaught, or outcomes 1, 2 and 7 (the M1 node-track gate) are not `passed`. `ready` stays `not ready` while any outcome is not applicable yet, which is expected before M3.
 

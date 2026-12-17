@@ -42,6 +42,15 @@ on:
     paths:
       - scripts/attest.mjs
       - test/attest.mjs
+      - scripts/attest-heartbeat.mjs
+      - test/attest-heartbeat.mjs
+      - test/script-paths.mjs
+      - test/parity-timezones.mjs
+      - scripts/build-site.mjs
+      - scripts/parity.mjs
+      - scripts/pages-deploy-meta.mjs
+      - scripts/pages-smoke-matrix.mjs
+      - test/lib/run-summary.mjs
       - scripts/release-ledger.mjs
       - test/release-ledger.mjs
       # The ledger, the evidence report and the baseline take publication
@@ -80,6 +89,9 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: node test/attest.mjs
+      - run: node test/attest-heartbeat.mjs
+      - run: node test/script-paths.mjs
+      - run: node test/parity-timezones.mjs
       - run: node test/release-ledger.mjs
       - run: node test/release-evidence.mjs
       - run: node test/ci-baseline.mjs
@@ -131,9 +143,8 @@ jobs:
       # from the last 24 h, an overdue last completed run, an unreadable run
       # list, a previous run without attestation.json or evidence.json, and
       # three unreachable attestations in a row are findings. The run it is in
-      # (GITHUB_RUN_ID) is not counted as an earlier run. `--fail-on` would
-      # make chosen findings fail this step; it is not passed (owner decision,
-      # docs/release-evidence.md).
+      # (GITHUB_RUN_ID) is not counted as an earlier run. Schedule and missing
+      # observation findings fail this step; unrelated findings stay advisory.
       - name: Release evidence
         if: always()
         env:
@@ -142,21 +153,23 @@ jobs:
           node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
           --fetch-report fetch-report.json --dir records --base https://defiscoring.com
           --repo "$GITHUB_REPOSITORY" --second-publisher --out evidence.json
+          --fail-on schedule-unknown,schedule-not-observed,schedule-overdue,schedule-gap,attestation-unreachable-repeated,evidence-missing,evidence-unread
       - name: CI baseline
         if: always()
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci-baseline.mjs --repo "$GITHUB_REPOSITORY" --records records --logs 10 --out baseline.json
-      # A run that wrote no attestation.json is red here, not only in the
-      # next run's `evidence-missing` (#573).
-      - name: attestation.json written
+      - name: Required evidence files written
+        id: evidence-files
         if: always()
-        run: test -s attestation.json || { echo "::error::attestation.json was not written"; exit 1; }
+        run: |
+          test -s attestation.json && test -s evidence.json || { echo "::error::required attestation.json or evidence.json was not written"; exit 1; }
       # The next scheduled run reads this artifact: a run that leaves no
       # attestation.json or evidence.json in it is reported there as
       # `evidence-missing` (#573). Keep the name and both file names.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: evidence-upload
         if: always()
         with:
           name: attestation
@@ -166,8 +179,16 @@ jobs:
             fetch-report.json
             evidence.json
             baseline.json
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 90
+      # Completion, not a claim that production matches main. Ping even when
+      # Attest reports a mismatch, but only after evidence is written/uploaded.
+      # The external service observes missed runs independently of GitHub.
+      - name: External attestation heartbeat
+        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.evidence-files.outcome == 'success' && steps.evidence-upload.outcome == 'success' }}
+        env:
+          ATTEST_HEARTBEAT_URL: ${{ secrets.ATTEST_HEARTBEAT_URL }}
+        run: node scripts/attest-heartbeat.mjs
 
   # Settle checks (#548): production attested again 5 and 30 minutes after a
   # deploy run on main completed, against main's head, then reported on with

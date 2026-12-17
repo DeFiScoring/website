@@ -47,6 +47,7 @@
  *                                   the Pro API (higher rate limit).
  */
 
+import { cacheProtocolAbstention, readProtocolAbstention } from "./lib/protocol-abstention.js";
 import { handlePortfolio }       from "./handlers/portfolio.js";
 import { handleDeFi }            from "./handlers/defi.js";
 import { handleNfts }            from "./handlers/nfts.js";
@@ -80,6 +81,7 @@ import {
 } from "./handlers/watched-wallets.js";
 import { handleScoreExplanation } from "./handlers/explain.js";
 import { authenticateApiKey, chargeApiRequest } from "./lib/api-keys.js";
+import { collectAccountExport } from "./lib/account-export.js";
 import {
   handleApiKeysList, handleApiKeysCreate, handleApiKeysRevoke,
 } from "./handlers/api-keys.js";
@@ -658,7 +660,9 @@ async function protocolUnavailableOrStale(env, slug, reason, error) {
       });
     }
   }
-  return protocolUnavailable(reason, error);
+  const response = protocolUnavailable(reason, error);
+  await cacheProtocolAbstention(env, slug, await response.clone().json(), response.status);
+  return response;
 }
 
 // Does the stored labelled entry describe a later observation than `t` (ms)?
@@ -679,6 +683,8 @@ async function handleProtocolScore(slug, env) {
     // value (#124): it is ignored and the score is recomputed.
     if (hit && isLabelledEntry(hit)) return json({ ...hit, cached: true });
   }
+  const abstention = await readProtocolAbstention(env, slug);
+  if (abstention) return json({ ...abstention.body, cached: true }, abstention.http_status);
 
   let llama;
   try {
@@ -768,10 +774,8 @@ async function handleProtocolScore(slug, env) {
   };
   payload.as_of = new Date(observedAt).toISOString(); // Date.now so a test clock governs age
 
-  // Only a score is cached (SCORE_CACHE_TTL_SECONDS, 6h). A withheld score is
-  // not written at all, like every other answer without a number on this
-  // route, so the next request reads the upstream again. Whether abstentions
-  // may be cached briefly is an open decision: docs/data-status.md.
+  // Scored and last-good copies remain separate from brief numeric-free abstentions.
+  if (result.score === null) await cacheProtocolAbstention(env, slug, payload, 200);
   if (env.DEFI_CACHE && result.score != null) {
     const ttl = Number(env.SCORE_CACHE_TTL_SECONDS || "21600");
     // An older observation never replaces a newer stored one: two refreshes
@@ -2408,13 +2412,9 @@ async function handleAccountExport(request, env, url) {
   if (!url.searchParams.has("address")) {
     const auth = await requireSession(request, env);
     if (auth instanceof Response) return auth;
-    const [identityRows, wallets] = await Promise.all([
-      env.HEALTH_DB.prepare("SELECT provider, subject FROM account_identities WHERE user_id = ? ORDER BY provider").bind(auth.user.id).all(),
-      env.HEALTH_DB.prepare("SELECT wallet_address, label, is_primary FROM wallet_connections WHERE user_id = ? ORDER BY wallet_address").bind(auth.user.id).all(),
-    ]);
-    return Response.json({
-      success: true, profile: auth.user, sign_in_identities: identityRows.results, linked_wallets: wallets.results,
-    }, { headers: { "cache-control": "no-store", "content-disposition": 'attachment; filename="defiscoring-account.json"' } });
+    // Identities, wallets and personal-feature data (#255): worker/lib/account-export.js.
+    const data = await collectAccountExport(env.HEALTH_DB, auth.user.id);
+    return Response.json({ success: true, profile: auth.user, ...data }, { headers: { "cache-control": "no-store", "content-disposition": 'attachment; filename="defiscoring-account.json"' } });
   }
 
   const addr = (url.searchParams.get("address") || "").toLowerCase();

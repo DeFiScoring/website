@@ -1,0 +1,119 @@
+{
+  "$comment": "Objectives register (#254). Every entry is not_yet_set: no number is chosen before an owner-approved measured baseline. A number needs status \"set\", a baseline_ref (bl_...), the register version in which it was set and a changelog entry for that version. Checked by validation/lib/objectives.js validateRegister (test/health-baseline.mjs). Contract: docs/data-contracts/health-baseline.md#objectives-register.",
+  "schema": "objectives/1",
+  "version": 1,
+  "changelog": [],
+  "missing_interval_rule": "An entry may carry max_missing_share (0..1). Without it, any missing interval makes attainment unknown.",
+  "objectives": {
+    "dataset.wallet_score": {
+      "kind": "dataset",
+      "subject": "wallet_score",
+      "metric": "share of intervals in which the value is within its stale_after_ms budget",
+      "unit": "ratio",
+      "source": "worker/lib/freshness.js (DATASETS)",
+      "status": "not_yet_set",
+      "value": null,
+      "baseline_ref": null,
+      "owner_issue": "#254"
+    },
+    "dataset.price_observation": {
+      "kind": "dataset",
+      "subject": "price_observation",
+      "metric": "share of intervals in which the value is within its stale_after_ms budget",
+      "unit": "ratio",
+      "source": "worker/lib/freshness.js (DATASETS)",
+      "status": "not_yet_set",
+      "value": null,
+      "baseline_ref": null,
+      "owner_issue": "#254"
+    },
+    "dataset.supply_observation": {
+      "kind": "dataset",
+      "subject": "supply_observation",
+      "metric": "share of intervals in which the value is within its stale_after_ms budget",
+      "unit": "ratio",
+      "source": "worker/lib/freshness.js (DATASETS)",
+      "status": "not_yet_set",
+      "value": null,
+      "baseline_ref": null,
+      "owner_issue": "#254"
+    },
+    "dataset.protocol_catalog": {
+      "kind": "dataset",
+      "subject": "protocol_catalog",
+      "metric": "share of intervals in which the value is within its stale_after_ms budget",
+      "unit": "ratio",
+      "source": "worker/lib/freshness.js (DATASETS)",
+      "status": "not_yet_set",
+      "value": null,
+      "baseline_ref": null,
+      "owner_issue": "#254"
+    },
+    "dataset.governance_votes": {
+      "kind": "dataset",
+      "subject": "governance_votes",
+      "metric": "share of intervals in which the value is within its stale_after_ms budget",
+      "unit": "ratio",
+      "source": "worker/lib/freshness.js (DATASETS)",
+      "status": "not_yet_set",
+      "value": null,
+      "baseline_ref": null,
+      "owner_issue": "#254"
+    },
+    "dataset.sanctions_list": {
+      "kind": "dataset",
+      "subject": "sanctions_list",
+      "metric": "share of intervals in which the value is within its stale_after_ms budget",
+      "unit": "ratio",
+      "source": "worker/lib/freshness.js (DATASETS)",
+      "status": "not_yet_set",
+      "value": null,
+      "baseline_ref": null,
+      "owner_issue": "#254"
+    },
+    "dataset.nft_floor": {
+      "kind": "dataset",
+      "subject": "nft_floor",
+      "metric": "share of intervals in which the value is within its stale_after_ms budget",
+      "unit": "ratio",
+      "source": "worker/lib/freshness.js (DATASETS)",
+      "status": "not_yet_set",
+      "value": null,
+      "baseline_ref": null,
+      "owner_issue": "#254"
+    },
+    "dataset.rwa_dossier_review": {
+      "kind": "dataset",
+      "subject": "rwa_dossier_review",
+      "metric": "share of intervals in which the value is within its stale_after_ms budget",
+      "unit": "ratio",
+      "source": "worker/lib/freshness.js (DATASETS)",
+      "status": "not_yet_set",
+      "value": null,
+      "baseline_ref": null,
+      "owner_issue": "#254"
+    },
+    "surface.admin_health": {
+      "kind": "surface",
+      "subject": "GET /api/admin/health",
+      "metric": "share of intervals answered 2xx",
+      "unit": "ratio",
+      "source": "worker/handlers/admin/health.js; docs/data-contracts/freshness.md",
+      "status": "not_yet_set",
+      "value": null,
+      "baseline_ref": null,
+      "owner_issue": "#254"
+    },
+    "surface.v1_rankings": {
+      "kind": "surface",
+      "subject": "GET /api/v1/rankings/{cohort}",
+      "metric": "share of intervals answered 2xx",
+      "unit": "ratio",
+      "source": "docs/data-contracts/read-api-v1.md; docs/access-classes.md (api.rankings)",
+      "status": "not_yet_set",
+      "value": null,
+      "baseline_ref": null,
+      "owner_issue": "#254"
+    }
+  }
+}

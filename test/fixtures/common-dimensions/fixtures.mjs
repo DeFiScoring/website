@@ -30,10 +30,13 @@ export const PEG_PRICES = [1, 0.998, 1.003, 0.97];
 export const PEG_EXPECT = 0.03;
 
 /** Holders: one custodial address excluded. Remaining 500; top two 350 → 0.7. */
+// Synthetic EVM-shaped addresses (eip155 policy: stored lower case; all-upper hex accepted).
+const addr = (c) => "0x" + c.repeat(40);
+export const HOLDER_CHAIN = "eip155";
 export const HOLDERS = [
-  { address: "0xCUSTODY", amount: 500 }, { address: "0xb", amount: 200 }, { address: "0xc", amount: 150 }, { address: "0xd", amount: 100 }, { address: "0xe", amount: 50 },
+  { address: "0x" + "C".repeat(40), amount: 500 }, { address: addr("b"), amount: 200 }, { address: addr("1"), amount: 150 }, { address: addr("d"), amount: 100 }, { address: addr("e"), amount: 50 },
 ];
-export const HOLDER_EXCLUSIONS = [{ address: "0xcustody", reason: "custodial" }];
+export const HOLDER_EXCLUSIONS = [{ address: addr("c"), reason: "custodial" }];
 export const HOLDER_EXPECT = 0.7;
 
 export const CONTROLS = [

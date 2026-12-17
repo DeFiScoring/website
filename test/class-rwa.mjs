@@ -274,6 +274,26 @@ check("every reason the module can give for exclusion is in the exclusions artif
   check("an unstated gate right withholds the rating (required_dimension_insufficient)", noGateRight.dec?.state !== "rated" && noGateRight.dec?.reasons?.includes("required_dimension_insufficient"), noGateRight.dec?.reasons);
 }
 
+// ── #621 regressions: point in time, same-day conflicts and redelivery ──────
+{
+  const E = (d) => evaluateRwa(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const dimOf = (o, k) => o.dimensions.find((x) => x.key === k);
+  const base = complete("rwa_621_base");
+  const future = E(complete("rwa_621_future_review", { review: { reviewed_at: daysBefore(-5), next_review_at: daysBefore(-95), reviewers: ["r1", "r2"] } }));
+  check("#621: a review recorded after the evaluation time is not known yet (review_pending, display shows no review)",
+    future.subject_state === "review_pending" && future.notes.includes("review_recorded_after_evaluation_time") && future.display.reviewed_at === null, { s: future.subject_state, d: future.display });
+  const twin = (list) => [...list, { ...list.find((e) => e.factor === "legal_claim"), id: "e_legal_twin", finding: { instrument: "fund_share", position: "subordinated", governing_law_recorded: true } }];
+  const a = E(complete("rwa_621_sameday", {}, twin)), b = E(complete("rwa_621_sameday", {}, (l) => twin(l).reverse()));
+  check("#621: two same-day items with different findings are conflicting, in either input order",
+    dimOf(a, "legal_claim").state === "conflicting" && JSON.stringify(dimOf(a, "legal_claim")) === JSON.stringify(dimOf(b, "legal_claim")) && dimOf(a, "legal_claim").same_day_conflict.length === 2, dimOf(a, "legal_claim"));
+  const agree = E(complete("rwa_621_agree", {}, (l) => [...l, { ...l.find((e) => e.factor === "legal_claim"), id: "e_legal_copy" }]));
+  check("#621: same-day items that agree are not a conflict; the pick is by id, not input order", dimOf(agree, "legal_claim").state === dimOf(E(base), "legal_claim").state);
+  const dup = E(complete("rwa_621_dup", {}, (l) => [...l, l[0]]));
+  check("#621: an identical redelivered evidence item collapses (ids listed once)", JSON.stringify(dup.display.evidence_ids) === JSON.stringify(E(base).display.evidence_ids));
+  const clash = E(complete("rwa_621_clash", {}, (l) => [...l, { ...l[0], document_ref: "a-different-document" }]));
+  check("#621: two different items under one id are both ignored, with a reason", !clash.display.evidence_ids.includes(base.evidence[0].id) && (clash.ignored_evidence || []).some((x) => x.reason === "duplicate_id_conflicting_content"), clash.ignored_evidence);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);
