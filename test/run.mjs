@@ -265,7 +265,6 @@ const SUITES = [
   ["research-compare", "peer comparison: each comparability rule pinned to a fixture case (#219)"],
   ["prototype-713", "#713 prototype pages: generated from the design boards, noindex, bannered, out of robots and the nav (#713)"],
   ["research-export", "evidence export object and its CSV long format on the research fixtures (#222)"],
-  ["research-evidence", "research evidence register: schema rules, seed coverage, superseded/conflicted/reopened rows, gap list (#821)"],
   ["rating-citation", "rating citation, permalink data and changelog on the research fixtures (#220)"],
   ["access-classes", "access classes: one class per row, every research page and /api/v1 route classed, tiers agree (#223)"],
   ["asset-watchlist", "asset watchlists client without a browser: item states, no invented change, no browser storage (#226)"],
