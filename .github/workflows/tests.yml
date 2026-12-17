@@ -224,6 +224,13 @@ jobs:
       # by keyboard at 1280 and 390 px: discover, inspect, compare, export.
       # Its dates are covered offline by test/workerd-flow-util.mjs (npm test).
       # The name is quoted: unquoted, YAML reads " #565)" as a comment.
+      # Reflow at 390px and 200%, keyboard reach, deep links, data states and
+      # charts over every view in test/acceptance/views.json. Fails on any
+      # failure not listed as a linked known deviation, and when Chromium did
+      # not run (#139, #140). About 140 s.
+      - name: Browser acceptance matrix (browser, #139)
+        run: node test/acceptance/browser-matrix.cjs --engines chromium --require-engines chromium
+
       - name: 'Keyboard flow on the Worker in workerd (browser, #565)'
         run: node test/workerd-flow.cjs
 
@@ -254,6 +261,12 @@ jobs:
       - name: Registry record panel on the asset page (browser, read API v1)
         run: node test/registry-record-a11y.cjs
 
+      - name: Shared accessible table (browser, #535)
+        run: node test/data-table-a11y.cjs
+
+      - name: Performance baseline, structure only (browser, #537)
+        run: node test/perf-baseline.cjs
+
       - name: Admin Health tab job queues (browser, #148)
         run: node test/admin-health-ui.mjs
 
@@ -278,6 +291,23 @@ jobs:
       - name: Access states on the rehearsal copy (browser, #597)
         run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/access-state-a11y.cjs
 
+      # The research views of the matrix exist only on the rehearsal copy. About 90 s.
+      - name: Browser acceptance matrix, research views on the rehearsal copy (browser, #139)
+        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/acceptance/browser-matrix.cjs --views test/acceptance/views-research.json --engines chromium --require-engines chromium
+
+      - name: Pro reports page (browser, #743, #774-#778)
+        run: node test/pro-ui.cjs
+
+      # pro_shell and pro_reports stay off in _config.yml. A flag-on copy is
+      # built into its own directory; the suite also checks the default _site/.
+      - name: Build the Pro shell rehearsal copy (#809)
+        run: |
+          printf 'pro_shell: true\npro_reports: true\n' > "$RUNNER_TEMP/pro-flags.yml"
+          bundle exec jekyll build --config _config.yml,"$RUNNER_TEMP/pro-flags.yml" --destination "$RUNNER_TEMP/site-pro"
+
+      - name: Pro responsive shell, flag on and off (browser, #809)
+        run: PRO_SHELL_SITE="$RUNNER_TEMP/site-pro" node test/pro-shell.cjs
+
       - name: Upload first browser failure (#579)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -286,3 +316,20 @@ jobs:
           path: ${{ runner.temp }}/browser-failures
           if-no-files-found: ignore
           retention-days: 14
+
+  # The one stable check to require on main (#78): green only when every job
+  # above succeeded. Skipped or cancelled jobs count as failures here.
+  # test/workflow-guards.mjs fails if a job is added above and not listed.
+  required:
+    name: Tests result
+    needs: [worker-tests, jekyll-build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: All jobs succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for r in $RESULTS; do [ "$r" = success ] || { echo "::error::a required job ended $r ($RESULTS)"; exit 1; }; done
+          echo "### Tests: all jobs succeeded" >> "$GITHUB_STEP_SUMMARY"

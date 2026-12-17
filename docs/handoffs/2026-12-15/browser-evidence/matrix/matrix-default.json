@@ -1,0 +1,1294 @@
+{
+  "schema": "browser-matrix-report/2",
+  "site": "_site",
+  "not_found_handling": "single-page-application",
+  "required_engines": [
+    "chromium"
+  ],
+  "engines": [
+    {
+      "engine": "chromium",
+      "status": "tested",
+      "version": "158.0.8127.88"
+    },
+    {
+      "engine": "firefox",
+      "status": "not tested",
+      "reason": "firefox browser not installed (npx playwright install firefox)"
+    },
+    {
+      "engine": "webkit",
+      "status": "not tested",
+      "reason": "webkit browser not installed (npx playwright install webkit)"
+    }
+  ],
+  "views": [
+    {
+      "engine": "chromium",
+      "view": "/",
+      "viewports": {
+        "390": {
+          "status": 200,
+          "heading": "Your on-chain credit score. Instant. Verifiable. Actionable.",
+          "overflow": {
+            "scrollWidth": 390,
+            "clientWidth": 390,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 24,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": [],
+          "focusHeading": false
+        },
+        "desktop": {
+          "status": 200,
+          "heading": "Your on-chain credit score. Instant. Verifiable. Actionable.",
+          "overflow": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "textScale": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 29,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        },
+        "200%": {
+          "status": 200,
+          "heading": "Your on-chain credit score. Instant. Verifiable. Actionable.",
+          "overflow": {
+            "scrollWidth": 640,
+            "clientWidth": 640,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 24,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        }
+      }
+    },
+    {
+      "engine": "chromium",
+      "view": "/methodology/",
+      "viewports": {
+        "390": {
+          "status": 200,
+          "heading": "DeFi Scoring Methodology",
+          "overflow": {
+            "scrollWidth": 543,
+            "clientWidth": 390,
+            "overflows": true
+          },
+          "keyboard": {
+            "count": 28,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": [],
+          "focusHeading": false
+        },
+        "desktop": {
+          "status": 200,
+          "heading": "DeFi Scoring Methodology",
+          "overflow": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "textScale": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 32,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        },
+        "200%": {
+          "status": 200,
+          "heading": "DeFi Scoring Methodology",
+          "overflow": {
+            "scrollWidth": 640,
+            "clientWidth": 640,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 28,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        }
+      }
+    },
+    {
+      "engine": "chromium",
+      "view": "/pricing/",
+      "viewports": {
+        "390": {
+          "status": 200,
+          "heading": "Pay only for the protection you need",
+          "overflow": {
+            "scrollWidth": 390,
+            "clientWidth": 390,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 33,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": [],
+          "focusHeading": false
+        },
+        "desktop": {
+          "status": 200,
+          "heading": "Pay only for the protection you need",
+          "overflow": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "textScale": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 37,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        },
+        "200%": {
+          "status": 200,
+          "heading": "Pay only for the protection you need",
+          "overflow": {
+            "scrollWidth": 640,
+            "clientWidth": 640,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 33,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        }
+      }
+    },
+    {
+      "engine": "chromium",
+      "view": "/audits/",
+      "viewports": {
+        "390": {
+          "status": 200,
+          "heading": "Audit Directory",
+          "overflow": {
+            "scrollWidth": 390,
+            "clientWidth": 390,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 29,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": [],
+          "focusHeading": false
+        },
+        "desktop": {
+          "status": 200,
+          "heading": "Audit Directory",
+          "overflow": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "textScale": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": []
+        },
+        "200%": {
+          "status": 200,
+          "heading": "Audit Directory",
+          "overflow": {
+            "scrollWidth": 640,
+            "clientWidth": 640,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 29,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": []
+        }
+      }
+    },
+    {
+      "engine": "chromium",
+      "view": "/audits/aave-v3-openzeppelin/",
+      "viewports": {
+        "390": {
+          "status": 200,
+          "heading": "Aave V3 — OpenZeppelin audit",
+          "overflow": {
+            "scrollWidth": 390,
+            "clientWidth": 390,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 25,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": [],
+          "focusHeading": false
+        },
+        "desktop": {
+          "status": 200,
+          "heading": "Aave V3 — OpenZeppelin audit",
+          "overflow": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "textScale": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 37,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": []
+        },
+        "200%": {
+          "status": 200,
+          "heading": "Aave V3 — OpenZeppelin audit",
+          "overflow": {
+            "scrollWidth": 640,
+            "clientWidth": 640,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 25,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": []
+        }
+      }
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/",
+      "viewports": {
+        "390": {
+          "status": 200,
+          "heading": "Overview",
+          "overflow": {
+            "scrollWidth": 390,
+            "clientWidth": 390,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 34,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": [],
+          "focusHeading": false
+        },
+        "desktop": {
+          "status": 200,
+          "heading": "Overview",
+          "overflow": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "textScale": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": []
+        },
+        "200%": {
+          "status": 200,
+          "heading": "Overview",
+          "overflow": {
+            "scrollWidth": 640,
+            "clientWidth": 640,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 34,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": []
+        }
+      },
+      "data": {
+        "390": {
+          "hang": {
+            "badText": null,
+            "stateElements": 4,
+            "states": [],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 4,
+            "states": [],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 4,
+            "states": [],
+            "pageErrors": 0
+          }
+        },
+        "desktop": {
+          "hang": {
+            "badText": null,
+            "stateElements": 4,
+            "states": [],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 4,
+            "states": [],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 4,
+            "states": [],
+            "pageErrors": 0
+          }
+        }
+      }
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/score/",
+      "viewports": {
+        "390": {
+          "status": 200,
+          "heading": "My Score",
+          "overflow": {
+            "scrollWidth": 390,
+            "clientWidth": 390,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 24,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": [],
+          "focusHeading": false
+        },
+        "desktop": {
+          "status": 200,
+          "heading": "My Score",
+          "overflow": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "textScale": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 36,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": []
+        },
+        "200%": {
+          "status": 200,
+          "heading": "My Score",
+          "overflow": {
+            "scrollWidth": 640,
+            "clientWidth": 640,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 24,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": []
+        }
+      },
+      "data": {
+        "390": {
+          "hang": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          }
+        },
+        "desktop": {
+          "hang": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          }
+        }
+      }
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/portfolio/",
+      "viewports": {
+        "390": {
+          "status": 200,
+          "heading": "Portfolio Heatmap",
+          "overflow": {
+            "scrollWidth": 390,
+            "clientWidth": 390,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 23,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": [],
+          "focusHeading": false
+        },
+        "desktop": {
+          "status": 200,
+          "heading": "Portfolio Heatmap",
+          "overflow": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "textScale": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 35,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": []
+        },
+        "200%": {
+          "status": 200,
+          "heading": "Portfolio Heatmap",
+          "overflow": {
+            "scrollWidth": 640,
+            "clientWidth": 640,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 23,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": []
+        }
+      },
+      "data": {
+        "390": {
+          "hang": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          }
+        },
+        "desktop": {
+          "hang": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          }
+        }
+      }
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/market-intel/",
+      "viewports": {
+        "390": {
+          "status": 200,
+          "heading": "Usage telemetry",
+          "overflow": {
+            "scrollWidth": 390,
+            "clientWidth": 390,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 28,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": [],
+          "focusHeading": false
+        },
+        "desktop": {
+          "status": 200,
+          "heading": "Usage telemetry",
+          "overflow": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "textScale": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": []
+        },
+        "200%": {
+          "status": 200,
+          "heading": "Usage telemetry",
+          "overflow": {
+            "scrollWidth": 640,
+            "clientWidth": 640,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 28,
+            "reachedMain": true,
+            "problems": [
+              "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator"
+            ]
+          },
+          "charts": []
+        }
+      },
+      "data": {
+        "390": {
+          "hang": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          }
+        },
+        "desktop": {
+          "hang": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [],
+            "pageErrors": 0
+          }
+        }
+      }
+    }
+  ],
+  "unknown": [
+    {
+      "engine": "chromium",
+      "path": "/research/asset/?id=ast_does_not_exist",
+      "status": 200,
+      "heading": "Asset not found"
+    },
+    {
+      "engine": "chromium",
+      "path": "/no-such-page/",
+      "status": 200,
+      "heading": "Your on-chain credit score. Instant. Verifiable. Actionable."
+    }
+  ],
+  "failures": [
+    {
+      "engine": "chromium",
+      "view": "/dashboard/market-intel/",
+      "viewport": "390",
+      "check": "loads with its heading",
+      "ok": false,
+      "detail": "200 h1=\"Usage telemetry\""
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/market-intel/",
+      "viewport": "desktop",
+      "check": "loads with its heading",
+      "ok": false,
+      "detail": "200 h1=\"Usage telemetry\""
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/market-intel/",
+      "viewport": "200%",
+      "check": "loads with its heading",
+      "ok": false,
+      "detail": "200 h1=\"Usage telemetry\""
+    }
+  ],
+  "known": [
+    {
+      "engine": "chromium",
+      "view": "/",
+      "viewport": "390",
+      "check": "focus lands on the heading after navigation",
+      "ok": false,
+      "detail": "focus not on h1",
+      "issue": "#136"
+    },
+    {
+      "engine": "chromium",
+      "view": "/methodology/",
+      "viewport": "390",
+      "check": "no horizontal scroll",
+      "ok": false,
+      "detail": "543 > 390",
+      "issue": "#139 (methodology.md:16-19 score table, no horizontal-scroll wrapper)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/methodology/",
+      "viewport": "390",
+      "check": "focus lands on the heading after navigation",
+      "ok": false,
+      "detail": "focus not on h1",
+      "issue": "#136"
+    },
+    {
+      "engine": "chromium",
+      "view": "/pricing/",
+      "viewport": "390",
+      "check": "focus lands on the heading after navigation",
+      "ok": false,
+      "detail": "focus not on h1",
+      "issue": "#136"
+    },
+    {
+      "engine": "chromium",
+      "view": "/audits/",
+      "viewport": "390",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/audits/",
+      "viewport": "390",
+      "check": "focus lands on the heading after navigation",
+      "ok": false,
+      "detail": "focus not on h1",
+      "issue": "#136"
+    },
+    {
+      "engine": "chromium",
+      "view": "/audits/",
+      "viewport": "desktop",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/audits/",
+      "viewport": "200%",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/audits/aave-v3-openzeppelin/",
+      "viewport": "390",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/audits/aave-v3-openzeppelin/",
+      "viewport": "390",
+      "check": "focus lands on the heading after navigation",
+      "ok": false,
+      "detail": "focus not on h1",
+      "issue": "#136"
+    },
+    {
+      "engine": "chromium",
+      "view": "/audits/aave-v3-openzeppelin/",
+      "viewport": "desktop",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/audits/aave-v3-openzeppelin/",
+      "viewport": "200%",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/",
+      "viewport": "390",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/",
+      "viewport": "390",
+      "check": "focus lands on the heading after navigation",
+      "ok": false,
+      "detail": "focus not on h1",
+      "issue": "#136"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/",
+      "viewport": "desktop",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/",
+      "viewport": "200%",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/score/",
+      "viewport": "390",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/score/",
+      "viewport": "390",
+      "check": "focus lands on the heading after navigation",
+      "ok": false,
+      "detail": "focus not on h1",
+      "issue": "#136"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/score/",
+      "viewport": "desktop",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/score/",
+      "viewport": "200%",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/portfolio/",
+      "viewport": "390",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/portfolio/",
+      "viewport": "390",
+      "check": "focus lands on the heading after navigation",
+      "ok": false,
+      "detail": "focus not on h1",
+      "issue": "#136"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/portfolio/",
+      "viewport": "desktop",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/portfolio/",
+      "viewport": "200%",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/market-intel/",
+      "viewport": "390",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/market-intel/",
+      "viewport": "390",
+      "check": "focus lands on the heading after navigation",
+      "ok": false,
+      "detail": "focus not on h1",
+      "issue": "#136"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/market-intel/",
+      "viewport": "desktop",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/dashboard/market-intel/",
+      "viewport": "200%",
+      "check": "focused control visible with indicator",
+      "ok": false,
+      "detail": "select#defi-fiat-pref-select.defi-fiat-pref__select has no focus indicator",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)"
+    },
+    {
+      "engine": "chromium",
+      "view": "/research/asset/?id=ast_does_not_exist",
+      "viewport": "desktop",
+      "check": "unknown path answers 404",
+      "ok": false,
+      "detail": "200 with h1 \"Asset not found\" (not_found_handling=single-page-application)",
+      "issue": "#80"
+    },
+    {
+      "engine": "chromium",
+      "view": "/no-such-page/",
+      "viewport": "desktop",
+      "check": "unknown path answers 404",
+      "ok": false,
+      "detail": "200 with h1 \"Your on-chain credit score. Instant. Verifiable. Actionable.\" (not_found_handling=single-page-application)",
+      "issue": "#80"
+    }
+  ],
+  "not_tested": [
+    {
+      "view": "/research/",
+      "reason": "view not on this build (#217 / PR #290 (session 06))"
+    },
+    {
+      "view": "/research/asset/?id=ast_fixture_usdc",
+      "reason": "view not on this build (#218 (session 06))"
+    },
+    {
+      "view": "/research/compare/?ids=ast_fixture_usdc,ast_fixture_wbtc&sort=risk",
+      "reason": "view not on this build (#219 (session 06))"
+    }
+  ],
+  "workflow": {
+    "steps": [],
+    "states": [
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/dashboard/",
+        "state": "loading",
+        "observed": false
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/dashboard/",
+        "state": "degraded",
+        "observed": false
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/dashboard/",
+        "state": "loading",
+        "observed": false
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/dashboard/",
+        "state": "degraded",
+        "observed": false
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/dashboard/score/",
+        "state": "loading",
+        "observed": false
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/dashboard/score/",
+        "state": "degraded",
+        "observed": false
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/dashboard/score/",
+        "state": "loading",
+        "observed": false
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/dashboard/score/",
+        "state": "degraded",
+        "observed": false
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/dashboard/portfolio/",
+        "state": "loading",
+        "observed": false
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/dashboard/portfolio/",
+        "state": "degraded",
+        "observed": false
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/dashboard/portfolio/",
+        "state": "loading",
+        "observed": false
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/dashboard/portfolio/",
+        "state": "degraded",
+        "observed": false
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/dashboard/market-intel/",
+        "state": "loading",
+        "observed": false
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/dashboard/market-intel/",
+        "state": "degraded",
+        "observed": false
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/dashboard/market-intel/",
+        "state": "loading",
+        "observed": false
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/dashboard/market-intel/",
+        "state": "degraded",
+        "observed": false
+      }
+    ]
+  },
+  "self_test": {
+    "chromium": {
+      "negative": {
+        "overflow": true,
+        "focusProblem": true,
+        "chartMissingAlt": true,
+        "badText": true,
+        "noState": true,
+        "noEmptyState": true
+      },
+      "positive": {
+        "overflow": false,
+        "focusProblem": false,
+        "chartMissingAlt": false,
+        "badText": false,
+        "noState": false,
+        "noEmptyState": false
+      }
+    }
+  },
+  "skips": [
+    {
+      "engine": "firefox",
+      "reason": "firefox browser not installed (npx playwright install firefox)",
+      "issue": "#140"
+    },
+    {
+      "engine": "webkit",
+      "reason": "webkit browser not installed (npx playwright install webkit)",
+      "issue": "#140"
+    }
+  ],
+  "support_statement": "Automated keyboard checks ran on 2026-12-15 at 1280×800, 390×844 and 1280×800 at 200% zoom in: Chromium 158.0.8127.88. Not tested: Firefox (firefox browser not installed (npx playwright install firefox)). Not tested: WebKit (webkit browser not installed (npx playwright install webkit)). Real devices and assistive technologies are covered only by the recorded manual pass (docs/accessibility-manual-pass.md); emulation is not a device result. This statement records what was run; it is not a conformance or certification claim.",
+  "workflows_evidence": {
+    "runs": [
+      {
+        "viewport": "desktop",
+        "input": "keyboard",
+        "engine": "chromium",
+        "engine_versions": {
+          "chromium": "158.0.8127.88"
+        },
+        "steps": [
+          {
+            "name": "discover",
+            "reached": false,
+            "view": "/research/",
+            "note": "view not on this build (#217 / PR #290 (session 06))"
+          },
+          {
+            "name": "inspect",
+            "reached": false,
+            "view": "/research/asset/?id=ast_fixture_usdc",
+            "note": "view not on this build (#218 (session 06))"
+          },
+          {
+            "name": "compare",
+            "reached": false,
+            "view": "/research/compare/?ids=ast_fixture_usdc,ast_fixture_wbtc&sort=risk",
+            "note": "view not on this build (#219 (session 06))"
+          },
+          {
+            "name": "export",
+            "reached": false,
+            "view": "/research/asset/?id=ast_fixture_usdc",
+            "note": "view not on this build (#218 (session 06))"
+          }
+        ],
+        "states_covered": []
+      },
+      {
+        "viewport": "390",
+        "input": "keyboard",
+        "engine": "chromium",
+        "engine_versions": {
+          "chromium": "158.0.8127.88"
+        },
+        "steps": [
+          {
+            "name": "discover",
+            "reached": false,
+            "view": "/research/",
+            "note": "view not on this build (#217 / PR #290 (session 06))"
+          },
+          {
+            "name": "inspect",
+            "reached": false,
+            "view": "/research/asset/?id=ast_fixture_usdc",
+            "note": "view not on this build (#218 (session 06))"
+          },
+          {
+            "name": "compare",
+            "reached": false,
+            "view": "/research/compare/?ids=ast_fixture_usdc,ast_fixture_wbtc&sort=risk",
+            "note": "view not on this build (#219 (session 06))"
+          },
+          {
+            "name": "export",
+            "reached": false,
+            "view": "/research/asset/?id=ast_fixture_usdc",
+            "note": "view not on this build (#218 (session 06))"
+          }
+        ],
+        "states_covered": []
+      }
+    ]
+  }
+}

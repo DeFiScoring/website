@@ -170,9 +170,9 @@ for (const g of PEER_GROUPS) {
 
 // ── 7. face-value guard ─────────────────────────────────────────────────────
 {
-  // A stablecoin amount must not be read as USD at face value. One known read is allowlisted by content
-  // (defi.js, Compound v3 base supply); correcting it changes the wallet score and is tracked on #189.
-  const ALLOW = ["supplyUsd:   supply,                        // base token IS USD-pegged for cUSDCv3"];
+  // A stablecoin amount must not be read as USD at face value. The Compound v3 base-supply read in
+  // defi.js was the one exception; it now uses the market's observed base price (#189), so nothing is allowlisted.
+  const ALLOW = [];
   const hits = [];
   (function walk(dir) {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -184,8 +184,9 @@ for (const g of PEER_GROUPS) {
       });
     }
   })(path.join(root, "worker"));
-  check("no new face-value stablecoin read in worker/ (one allowlisted line)", hits.length === 0, hits);
-  check("allowlisted face-value line still present (remove it from ALLOW when corrected)", read("worker/lib/defi.js").includes(ALLOW[0]));
+  check("no face-value stablecoin read anywhere in worker/ (nothing allowlisted)", hits.length === 0 && ALLOW.length === 0, hits);
+  check("defi.js values Compound v3 base positions from the market's observed base price, never as USD at par",
+    !/supplyUsd:\s*supply\s*,/.test(read("worker/lib/defi.js")) && /baseTokenPriceFeed/.test(read("worker/lib/defi.js")));
 }
 
 // ── 8. card wording ─────────────────────────────────────────────────────────

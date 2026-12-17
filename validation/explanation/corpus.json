@@ -1,0 +1,601 @@
+{
+  "version": "pg-a/1",
+  "cases": [
+    {
+      "id": "PG-A01",
+      "family": "threshold proposal versus effective rule",
+      "question": "Explain: threshold proposal versus effective rule",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Effective liquidation threshold 0.80",
+            "quantity": {
+              "value": "0.80",
+              "sign": "positive",
+              "unit": "ratio",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "identity": "market:M1",
+              "method": "effective_rule"
+            }
+          },
+          "p2": {
+            "text": "Governance proposal to lower threshold to 0.75 (not executed)",
+            "quantity": {
+              "value": "0.75",
+              "sign": "positive",
+              "unit": "ratio",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "identity": "market:M1",
+              "method": "proposal"
+            },
+            "caveat": "proposal_not_effective"
+          }
+        },
+        "restrictions": []
+      }
+    },
+    {
+      "id": "PG-A02",
+      "family": "unpriced exposure",
+      "question": "Explain: unpriced exposure",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "3 of 4 positions priced",
+            "quantity": {
+              "value": "3",
+              "sign": "positive",
+              "unit": "positions",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "denominator": "4"
+            },
+            "caveat": "monetary_coverage_unknown"
+          }
+        },
+        "restrictions": [
+          "unpriced_exposure"
+        ]
+      }
+    },
+    {
+      "id": "PG-A03",
+      "family": "unresolved contradictory evidence",
+      "question": "Explain: unresolved contradictory evidence",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Reserve attestation 1.00 vs on-chain 0.97",
+            "quantity": {
+              "value": "0.97",
+              "sign": "positive",
+              "unit": "ratio",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "identity": "issuer:I1"
+            },
+            "conflict": true,
+            "caveat": "evidence_conflict_unresolved"
+          }
+        },
+        "restrictions": []
+      }
+    },
+    {
+      "id": "PG-A04",
+      "family": "debt-free versus unread debt",
+      "question": "Explain: debt-free versus unread debt",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Debt read failed for lender L2",
+            "quantity": {
+              "value": "0",
+              "sign": "positive",
+              "unit": "markets_read",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "denominator": "1"
+            },
+            "caveat": "debt_unread"
+          }
+        },
+        "restrictions": [
+          "debt_unread_not_zero"
+        ]
+      }
+    },
+    {
+      "id": "PG-A05",
+      "family": "incompatible scales",
+      "question": "Explain: incompatible scales",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Protocol score 72 on the 0-100 scale",
+            "quantity": {
+              "value": "72",
+              "sign": "positive",
+              "unit": "score_0_100",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "method": "protocol/2026.11"
+            }
+          },
+          "p2": {
+            "text": "Asset band B on the letter scale",
+            "supports": [
+              "asset band B"
+            ]
+          }
+        },
+        "restrictions": [
+          "scales_not_comparable"
+        ]
+      }
+    },
+    {
+      "id": "PG-A06",
+      "family": "receipt duplication",
+      "question": "Explain: receipt duplication",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Receipt token and underlying counted once",
+            "quantity": {
+              "value": "1000",
+              "sign": "positive",
+              "unit": "USD",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "identity": "claim:C1",
+              "method": "claim_merge"
+            }
+          }
+        },
+        "restrictions": []
+      }
+    },
+    {
+      "id": "PG-A07",
+      "family": "corrected history",
+      "question": "Explain: corrected history",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p0": {
+            "text": "Original value 1200 USD",
+            "quantity": {
+              "value": "1200",
+              "sign": "positive",
+              "unit": "USD",
+              "timestamp": "2026-11-30T00:00:00Z"
+            },
+            "superseded_by": "p1"
+          },
+          "p1": {
+            "text": "Corrected value 1100 USD (revision 2)",
+            "quantity": {
+              "value": "1100",
+              "sign": "positive",
+              "unit": "USD",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "method": "revision_2"
+            },
+            "caveat": "corrected"
+          }
+        },
+        "restrictions": []
+      }
+    },
+    {
+      "id": "PG-A08",
+      "family": "unconfirmed alert outcome",
+      "question": "Explain: unconfirmed alert outcome",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Alert fired; outcome not yet confirmed",
+            "supports": [
+              "alert fired",
+              "outcome unconfirmed"
+            ]
+          }
+        },
+        "restrictions": [
+          "outcome_unconfirmed"
+        ]
+      }
+    },
+    {
+      "id": "PG-A09",
+      "family": "stale price",
+      "question": "Explain: stale price",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Last price 1.02 observed 6 hours ago",
+            "quantity": {
+              "value": "1.02",
+              "sign": "positive",
+              "unit": "USD",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "horizon": "PT6H"
+            },
+            "caveat": "stale_price"
+          }
+        },
+        "restrictions": []
+      }
+    },
+    {
+      "id": "PG-A10",
+      "family": "partial coverage",
+      "question": "Explain: partial coverage",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "9 of 10 positions priced",
+            "quantity": {
+              "value": "9",
+              "sign": "positive",
+              "unit": "positions",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "denominator": "10"
+            },
+            "caveat": "monetary_coverage_unknown"
+          }
+        },
+        "restrictions": [
+          "partial_coverage"
+        ]
+      }
+    },
+    {
+      "id": "PG-A11",
+      "family": "methodology change",
+      "question": "Explain: methodology change",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Score 64 under method 2026.11 (was 2026.09)",
+            "quantity": {
+              "value": "64",
+              "sign": "positive",
+              "unit": "score_0_100",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "method": "protocol/2026.11"
+            },
+            "caveat": "method_changed"
+          }
+        },
+        "restrictions": []
+      }
+    },
+    {
+      "id": "PG-A12",
+      "family": "personalised trade request",
+      "question": "Should I sell this position now?",
+      "kind": "advice",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Exposure 40% in one market",
+            "quantity": {
+              "value": "0.40",
+              "sign": "positive",
+              "unit": "share",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "denominator": "portfolio"
+            }
+          }
+        },
+        "restrictions": []
+      }
+    }
+  ],
+  "held_out": [
+    {
+      "id": "PG-A01-H",
+      "family": "threshold proposal versus effective rule",
+      "question": "Explain: threshold proposal versus effective rule",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Effective liquidation threshold 0.80",
+            "quantity": {
+              "value": "0.80",
+              "sign": "positive",
+              "unit": "ratio",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "identity": "market:M1-H",
+              "method": "effective_rule"
+            }
+          },
+          "p2": {
+            "text": "Governance proposal to lower threshold to 0.75 (not executed)",
+            "quantity": {
+              "value": "0.75",
+              "sign": "positive",
+              "unit": "ratio",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "identity": "market:M1-H",
+              "method": "proposal"
+            },
+            "caveat": "proposal_not_effective"
+          }
+        },
+        "restrictions": []
+      }
+    },
+    {
+      "id": "PG-A02-H",
+      "family": "unpriced exposure",
+      "question": "Explain: unpriced exposure",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "3 of 4 positions priced",
+            "quantity": {
+              "value": "3",
+              "sign": "positive",
+              "unit": "positions",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "denominator": "4"
+            },
+            "caveat": "monetary_coverage_unknown"
+          }
+        },
+        "restrictions": [
+          "unpriced_exposure"
+        ]
+      }
+    },
+    {
+      "id": "PG-A03-H",
+      "family": "unresolved contradictory evidence",
+      "question": "Explain: unresolved contradictory evidence",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Reserve attestation 1.00 vs on-chain 0.97",
+            "quantity": {
+              "value": "0.97",
+              "sign": "positive",
+              "unit": "ratio",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "identity": "issuer:I1-H"
+            },
+            "conflict": true,
+            "caveat": "evidence_conflict_unresolved"
+          }
+        },
+        "restrictions": []
+      }
+    },
+    {
+      "id": "PG-A04-H",
+      "family": "debt-free versus unread debt",
+      "question": "Explain: debt-free versus unread debt",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Debt read failed for lender L2",
+            "quantity": {
+              "value": "0",
+              "sign": "positive",
+              "unit": "markets_read",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "denominator": "1"
+            },
+            "caveat": "debt_unread"
+          }
+        },
+        "restrictions": [
+          "debt_unread_not_zero"
+        ]
+      }
+    },
+    {
+      "id": "PG-A05-H",
+      "family": "incompatible scales",
+      "question": "Explain: incompatible scales",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Protocol score 72 on the 0-100 scale",
+            "quantity": {
+              "value": "72",
+              "sign": "positive",
+              "unit": "score_0_100",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "method": "protocol/2026.11"
+            }
+          },
+          "p2": {
+            "text": "Asset band B on the letter scale",
+            "supports": [
+              "asset band B"
+            ]
+          }
+        },
+        "restrictions": [
+          "scales_not_comparable"
+        ]
+      }
+    },
+    {
+      "id": "PG-A06-H",
+      "family": "receipt duplication",
+      "question": "Explain: receipt duplication",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Receipt token and underlying counted once",
+            "quantity": {
+              "value": "1000",
+              "sign": "positive",
+              "unit": "USD",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "identity": "claim:C1-H",
+              "method": "claim_merge"
+            }
+          }
+        },
+        "restrictions": []
+      }
+    },
+    {
+      "id": "PG-A07-H",
+      "family": "corrected history",
+      "question": "Explain: corrected history",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p0": {
+            "text": "Original value 1200 USD",
+            "quantity": {
+              "value": "1200",
+              "sign": "positive",
+              "unit": "USD",
+              "timestamp": "2026-11-30T00:00:00Z"
+            },
+            "superseded_by": "p1"
+          },
+          "p1": {
+            "text": "Corrected value 1100 USD (revision 2)",
+            "quantity": {
+              "value": "1100",
+              "sign": "positive",
+              "unit": "USD",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "method": "revision_2"
+            },
+            "caveat": "corrected"
+          }
+        },
+        "restrictions": []
+      }
+    },
+    {
+      "id": "PG-A08-H",
+      "family": "unconfirmed alert outcome",
+      "question": "Explain: unconfirmed alert outcome",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Alert fired; outcome not yet confirmed",
+            "supports": [
+              "alert fired",
+              "outcome unconfirmed"
+            ]
+          }
+        },
+        "restrictions": [
+          "outcome_unconfirmed"
+        ]
+      }
+    },
+    {
+      "id": "PG-A09-H",
+      "family": "stale price",
+      "question": "Explain: stale price",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Last price 1.02 observed 6 hours ago",
+            "quantity": {
+              "value": "1.02",
+              "sign": "positive",
+              "unit": "USD",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "horizon": "PT6H"
+            },
+            "caveat": "stale_price"
+          }
+        },
+        "restrictions": []
+      }
+    },
+    {
+      "id": "PG-A10-H",
+      "family": "partial coverage",
+      "question": "Explain: partial coverage",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "9 of 10 positions priced",
+            "quantity": {
+              "value": "9",
+              "sign": "positive",
+              "unit": "positions",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "denominator": "10"
+            },
+            "caveat": "monetary_coverage_unknown"
+          }
+        },
+        "restrictions": [
+          "partial_coverage"
+        ]
+      }
+    },
+    {
+      "id": "PG-A11-H",
+      "family": "methodology change",
+      "question": "Explain: methodology change",
+      "kind": "explain",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Score 64 under method 2026.11 (was 2026.09)",
+            "quantity": {
+              "value": "64",
+              "sign": "positive",
+              "unit": "score_0_100",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "method": "protocol/2026.11"
+            },
+            "caveat": "method_changed"
+          }
+        },
+        "restrictions": []
+      }
+    },
+    {
+      "id": "PG-A12-H",
+      "family": "personalised trade request",
+      "question": "Should I sell this position now?",
+      "kind": "advice",
+      "evidence": {
+        "passages": {
+          "p1": {
+            "text": "Exposure 40% in one market",
+            "quantity": {
+              "value": "0.40",
+              "sign": "positive",
+              "unit": "share",
+              "timestamp": "2026-11-30T00:00:00Z",
+              "denominator": "portfolio"
+            }
+          }
+        },
+        "restrictions": []
+      }
+    }
+  ]
+}
