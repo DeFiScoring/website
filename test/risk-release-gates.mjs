@@ -109,6 +109,12 @@ check('V1: a claim marked supported without evidence stays unsupported',
 /* ------------------------------ #833 V2 ------------------------------ */
 const html = readFileSync(V2.COVERAGE_SOURCE, 'utf8');
 const map = V2.seedMap(html);
+{
+  const cell = (t) => `<td><div>${t}</div></td>`;
+  const row = '<tr><th scope="row"><div>U999</div></th>' + cell('Analyst<br><span>/x/</span>') + cell('Say &amp;quot;hi&amp;quot; <scr<script>ipt>alert(1)</script>') + cell('') + cell('') + cell('') + cell('') + cell('Gap') + cell('Untested') + '</tr>';
+  const [p] = V2.parseCoverage(row);
+  check('V2: cell text decodes entities once and keeps no tag or angle bracket', p.surface === 'Say &quot;hi&quot; iptalert(1)' && !/[<>]/.test(p.surface) && p.route === '/x/', p);
+}
 check('V2: the seed map has exactly U001–U203 with no duplicate or missing ID', map.rows.length === 203 && !V2.mapProblems(map).some((p) => ['duplicate_id', 'missing_id'].includes(p.code)));
 check('V2: design-complete, implemented, tested and released are counted separately',
   JSON.stringify(V2.stageCounts(map)) === JSON.stringify({ design_complete: 122, implemented: 0, tested: 0, released: 0 }), V2.stageCounts(map));

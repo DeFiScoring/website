@@ -147,7 +147,15 @@ export function failureProblems(failures = []) {
 
 /* ----------------------------- seed map ----------------------------- */
 
-const strip = (x) => x.replace(/<br>/g, ' | ').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, "'").trim();
+/* Plain text from a table cell. Tags are removed until none remain, then the
+ * three entities the page uses are decoded in one pass (so `&amp;quot;` stays
+ * `&quot;`). The result is stored as JSON text and never rendered as HTML. */
+const ENTITIES = { '&quot;': '"', '&amp;': '&', '&#39;': "'" };
+const strip = (x) => {
+  let s = x.replace(/<br>/g, ' | ');
+  for (let prev = null; prev !== s;) { prev = s; s = s.replace(/<[^>]*>/g, ''); }
+  return s.replace(/[<>]/g, '').replace(/&(?:quot|amp|#39);/g, (m) => ENTITIES[m]).trim();
+};
 const frames = (cell) => [...cell.matchAll(/href="([^"]+)\.dc\.html"/g)].map((m) => m[1]);
 
 /** Parse the U-rows of the design coverage page (8-cell rows only). */

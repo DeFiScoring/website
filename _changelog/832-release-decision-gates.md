@@ -9,4 +9,4 @@
   - The gate fails on duplicate or missing IDs, ownerless routes, hidden primary actions, uncovered states and unreviewed exclusions.
   - Unrun widths and devices are listed explicitly, and a blocked row stops only its own capability.
 - **#834:** `scripts/validation/release-matrix.mjs` writes `docs/decisions/release-matrix.json`. Each product and cohort has independent gate approvals, an off switch and a rollback target. It runs the two exercises from the issue and keeps untested, failed and withdrawn distinct.
-- New suite `test/risk-release-gates.mjs` (65 checks).
+- New suite `test/risk-release-gates.mjs` (66 checks).

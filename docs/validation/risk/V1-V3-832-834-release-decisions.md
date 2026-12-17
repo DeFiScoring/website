@@ -1,7 +1,7 @@
 # V1–V3: #832, #833 and #834 release decision records
 
 - Branch `claude/gallant-clarke-365o9k-v` from `main` `7d2f4888`. Synthetic fixtures only.
-- Command: `node test/risk-release-gates.mjs` (65/65).
+- Command: `node test/risk-release-gates.mjs` (66/66).
 - Nothing here signs a decision, enables a flag, starts a trial or contacts anyone. Each signed decision is an owner action (#898, §9.1–9.3; register rows R29–R31).
 
 | Issue | Generator | Committed record | State on this revision |
