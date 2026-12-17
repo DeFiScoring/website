@@ -8,6 +8,7 @@ import { BASELINES } from "../validation/lib/baselines.js";
 import {
   checkCurrencyInvariance, sensitivityTable, checkShockResponse, compareSensitivity,
   countBandChanges, checkOutageFamily, checkStaleQuarantine, OUTAGE_MODES,
+  checkShockMembership, rankCohort,
 } from "../validation/lib/invariants.js";
 import {
   model, broken, PARAMS, NOW, BASE_INPUTS, SHOCKS, MAGNITUDES, DISPLAYS, COHORT,
@@ -18,6 +19,23 @@ const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail).slice(0, 400)));
+}
+
+// --- membership under shock (#250, #748) ------------------------------------------
+{
+  // A severe shock during which depth and volatility go unreported takes
+  // coverage below the floor, so members abstain from magnitude 0.5 on.
+  const gone = { status: "unavailable", value: null, reason: "provider_outage", source: "src_fixture" };
+  const drain = { name: "depth_unreported", apply: (i, m) => (m >= 0.5 ? { ...i, depth: gone, volatility: gone } : i) };
+  const all = [...SHOCKS, drain];
+  const good = checkShockMembership(model, COHORT, all, MAGNITUDES, { now: NOW });
+  const abstainedSomewhere = good.points.some((p) => p.abstained > 0);
+  check("shock membership: every frozen member is ranked or listed as abstained with reasons at every shock and magnitude",
+    good.ok && good.members === 4 && abstainedSomewhere && good.points.every((p) => p.ranked + p.abstained === 4), good.failures.slice(0, 2));
+  // rankCohort filters abstentions out without listing them: a shock silently shrinks the cohort.
+  const silent = checkShockMembership(model, COHORT, all, MAGNITUDES, { now: NOW }, { rank: (m, c, ctx) => ({ ranked: rankCohort(m, c, ctx) }) });
+  check("shock membership: a ranking that drops abstaining members without listing them is caught, members named",
+    !silent.ok && silent.failures.every((f) => f.shock === "depth_unreported" && f.missing.length > 0), silent.failures.slice(0, 2));
 }
 
 // --- 1. display currency --------------------------------------------------------

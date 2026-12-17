@@ -94,10 +94,12 @@
   },
   "html": {
     "dashboard/market-intel.html": 2,
-    "dashboard/settings.html": 1
+    "dashboard/settings.html": 1,
+    "trust/index.html": 1
   },
   "html_reasons": {
     "dashboard/market-intel.html": "credentialed",
-    "dashboard/settings.html": "mutating"
+    "dashboard/settings.html": "mutating",
+    "trust/index.html": "legacy_unversioned"
   }
 }
