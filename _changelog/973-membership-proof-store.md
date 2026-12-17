@@ -1,4 +1,4 @@
-## Unreleased — Portfolio membership and proof of control on D1 (#844, #846)
+## Unreleased — Portfolio membership and proof of control on D1 (#973, #844, #846)
 
 Migration `0056_portfolio_membership.sql`, additive. Nothing is wired to a
 route yet (the authenticated endpoints are #847); no flag changes.
