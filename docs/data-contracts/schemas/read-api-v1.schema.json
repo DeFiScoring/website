@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://defiscoring.com/schemas/read-api-v1.schema.json",
   "title": "DeFi Scoring read API v1 (beta)",
-  "description": "Envelope and directory item schemas for /api/v1 (#157). Uses only: type, required, properties, additionalProperties, enum, items, pattern, $defs, $ref.",
+  "description": "Envelope, directory item, ranking row, capitalization detail, history point and correction entry schemas for /api/v1 (#157, #158, #166). Uses only: type, required, properties, additionalProperties, enum, items, pattern, $defs, $ref.",
   "$defs": {
     "iso": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$" },
     "id": { "type": "string", "pattern": "^(ast|col|dep|ent|prt)_[0-9a-hjkmnp-tv-z]{26}$" },
@@ -91,6 +91,165 @@
         "resolution": { "type": "string", "enum": ["resolved", "resolved-historical", "ambiguous", "tombstoned", "not-found"] },
         "subject_id": { "type": ["string", "null"] },
         "candidates": { "type": "array" }
+      }
+    },
+    "decimalString": { "type": "string", "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$" },
+    "capValue": {
+      "description": "A capitalization measure (#163, #165). A null value always carries a reason; a value never does.",
+      "type": "object", "required": ["value", "unit", "reason"], "additionalProperties": false,
+      "properties": {
+        "value": { "type": ["string", "null"], "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$" },
+        "unit": { "type": "string", "enum": ["USD"] },
+        "reason": { "type": ["string", "null"] },
+        "cap_status": { "type": ["string", "null"], "enum": ["computed", "observed-zero", "rejected-input", "unit-mismatch", "missing-fx", null] }
+      }
+    },
+    "indicativeValue": {
+      "description": "NFT floor × eligible supply (#172). Not a capitalization. cap_status is present on ranking rows and capitalization detail, and absent on history points.",
+      "type": "object", "required": ["value", "unit", "reason", "measure", "label"], "additionalProperties": false,
+      "properties": {
+        "value": { "type": ["string", "null"], "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$" },
+        "unit": { "type": "string", "enum": ["USD"] },
+        "reason": { "type": ["string", "null"] },
+        "cap_status": { "type": ["string", "null"], "enum": ["computed", "observed-zero", "rejected-input", "unit-mismatch", "missing-fx", null] },
+        "measure": { "type": "string", "enum": ["indicative"] },
+        "label": { "type": "string", "enum": ["Indicative (floor × eligible supply), not market cap"] }
+      }
+    },
+    "capOrIndicative": {
+      "description": "Exactly one measure key (#172): circulating_market_cap, or indicative_value for the nft cohort.",
+      "oneOf": [
+        { "required": ["circulating_market_cap"], "not": { "required": ["indicative_value"] } },
+        { "required": ["indicative_value"], "not": { "required": ["circulating_market_cap"] } }
+      ]
+    },
+    "rankStatus": { "type": "string", "enum": ["ranked", "withheld", "excluded", "tombstoned", "pending", "not-catalogued"] },
+    "rankingRow": {
+      "description": "One row of GET /api/v1/rankings (#165, #166). A ranked row has an integer rank; any other status has rank null and a reason. The nft cohort carries indicative_value instead of circulating_market_cap (#172).",
+      "allOf": [
+        { "$ref": "#/$defs/capOrIndicative" },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["subject", "canonical_path", "rank", "rank_status", "tie", "previous_rank", "reason", "inputs"],
+          "properties": {
+            "subject": { "$ref": "#/$defs/subject" },
+            "canonical_path": { "type": "string", "pattern": "^/api/v1/(assets|collections)/" },
+            "rank": { "type": ["integer", "null"] },
+            "rank_status": { "$ref": "#/$defs/rankStatus" },
+            "tie": { "type": "boolean" },
+            "previous_rank": { "type": ["integer", "null"] },
+            "reason": { "type": ["string", "null"] },
+            "circulating_market_cap": { "$ref": "#/$defs/capValue" },
+            "indicative_value": { "$ref": "#/$defs/indicativeValue" },
+            "inputs": {
+          "type": "object", "additionalProperties": false, "required": ["price_obs_id", "supply_obs_id", "fx_obs_id"],
+          "properties": {
+            "price_obs_id": { "type": ["string", "null"] }, "supply_obs_id": { "type": ["string", "null"] },             "fx_obs_id": { "type": ["string", "null"] }
+          }
+        }
+          }
+        }
+      ]
+    },
+    "observationSummary": {
+      "description": "A price, supply or FX observation cited by a capitalization read. A licence-restricted value is null with null_reasons.value = licence.",
+      "type": ["object", "null"], "required": ["obs_id", "source_id", "observed_at", "ingested_at", "status", "evidence_locator", "value"],
+      "properties": {
+        "obs_id": { "type": "string" }, "source_id": { "type": "string" },
+        "observed_at": { "$ref": "#/$defs/iso" }, "ingested_at": { "$ref": "#/$defs/iso" },
+        "status": { "type": "string" }, "evidence_locator": { "type": ["string", "null"] },
+        "value": { "type": ["string", "null"] },
+        "null_reasons": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "capitalizationDetail": {
+      "description": "data of GET /api/v1/assets/{id}/capitalization (#166). FDV and protocol TVL are separate measures, never under circulating_market_cap. The nft cohort carries indicative_value instead of circulating_market_cap (#172).",
+      "allOf": [
+        { "$ref": "#/$defs/capOrIndicative" },
+        {
+      "type": "object", "additionalProperties": false,
+      "required": ["subject", "canonical_path", "snapshot_id", "effective_at", "status", "rank", "rank_status", "reason",
+        "price", "supply", "fx", "staleness", "source_verdict", "source_policy_version", "divergent_definitions", "representations_netted",
+        "netting_policy_version", "fully_diluted_valuation", "protocol_tvl", "null_reasons"],
+      "properties": {
+        "subject": { "$ref": "#/$defs/subject" },
+        "canonical_path": { "type": "string", "pattern": "^/api/v1/(assets|collections)/" },
+        "snapshot_id": { "type": "string", "pattern": "^rsn:" },
+        "effective_at": { "$ref": "#/$defs/iso" },
+        "status": { "type": "string", "enum": ["computed", "single-source", "divergent-definitions", "observed-zero", "withheld"] },
+        "rank": { "type": ["integer", "null"] },
+        "rank_status": { "$ref": "#/$defs/rankStatus" },
+        "reason": { "type": ["string", "null"] },
+        "circulating_market_cap": { "$ref": "#/$defs/capValue" },
+        "indicative_value": { "$ref": "#/$defs/indicativeValue" },
+        "price": { "$ref": "#/$defs/observationSummary" },
+        "supply": { "$ref": "#/$defs/observationSummary" },
+        "fx": { "$ref": "#/$defs/observationSummary" },
+        "staleness": {
+          "type": "object", "additionalProperties": false, "required": ["max_observation_age_s", "price_age_s", "supply_age_s"],
+          "properties": { "max_observation_age_s": { "type": ["integer", "null"] }, "price_age_s": { "type": ["integer", "null"] }, "supply_age_s": { "type": ["integer", "null"] } }
+        },
+        "source_verdict": { "type": ["string", "null"] },
+        "source_policy_version": { "type": ["string", "null"] },
+        "divergent_definitions": { "type": ["object", "null"] },
+        "representations_netted": { "type": "array" },
+        "netting_policy_version": { "type": ["string", "null"] },
+        "fully_diluted_valuation": {
+          "type": ["object", "null"], "required": ["value", "unit", "effective_at", "fdv_id"],
+          "properties": { "value": { "type": ["string", "null"] }, "unit": { "type": "string" }, "effective_at": { "$ref": "#/$defs/iso" }, "fdv_id": { "type": "string" } }
+        },
+        "protocol_tvl": { "type": "null" },
+        "null_reasons": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+        }
+      ]
+    },
+    "historyPoint": {
+      "description": "One point of GET /api/v1/assets/{id}/capitalization/history (#166): the asset in one published snapshot revision. The nft cohort carries indicative_value instead of circulating_market_cap (#172).",
+      "allOf": [
+        { "$ref": "#/$defs/capOrIndicative" },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["snapshot_id", "snapshot_at", "revision", "rank", "rank_status"],
+          "properties": {
+            "snapshot_id": { "type": "string", "pattern": "^rsn:" },
+            "snapshot_at": { "$ref": "#/$defs/iso" },
+            "revision": { "type": "integer" },
+            "rank": { "type": ["integer", "null"] },
+            "rank_status": { "$ref": "#/$defs/rankStatus" },
+            "circulating_market_cap": { "$ref": "#/$defs/capValue" },
+            "indicative_value": { "$ref": "#/$defs/indicativeValue" }
+          }
+        }
+      ]
+    },
+    "correctionEntry": {
+      "description": "One decided correction in GET /api/v1/corrections and an asset's corrections (#158). Reporter contact and steward notes are never published.",
+      "type": "object", "additionalProperties": false,
+      "required": ["request_id", "subject_id", "subject_type", "field", "state", "reason_category", "old_value", "new_value", "effective_at",
+        "recorded_at", "received_at", "lifecycle_event_key", "evidence_locator", "restatement_ref", "reporter_kind", "known_at", "links"],
+      "properties": {
+        "request_id": { "type": "string", "pattern": "^crq_" },
+        "subject_id": { "type": "string" },
+        "subject_type": { "type": "string" },
+        "field": { "type": "string", "enum": ["identity", "ticker", "display_name", "legal_name", "issuer", "class", "deployment", "supply", "inclusion", "relationship", "other"] },
+        "state": { "type": "string", "enum": ["received", "needs-evidence", "under-review", "accepted", "rejected", "duplicate", "withdrawn"] },
+        "reason_category": { "type": ["string", "null"], "enum": ["evidence-insufficient", "evidence-contradicted", "out-of-scope", "already-correct", "duplicate-request",
+          "applied-as-requested", "applied-differently", "reporter-withdrew", "needs-primary-source", null] },
+        "old_value": { "type": ["object", "null"] },
+        "new_value": { "type": ["object", "null"] },
+        "effective_at": { "type": ["string", "null"] },
+        "recorded_at": { "$ref": "#/$defs/iso" },
+        "received_at": { "$ref": "#/$defs/iso" },
+        "lifecycle_event_key": { "type": ["string", "null"] },
+        "evidence_locator": { "type": ["string", "null"] },
+        "restatement_ref": { "type": ["string", "null"] },
+        "reporter_kind": { "type": "string", "enum": ["anonymous", "self-declared-issuer", "self-declared-other"] },
+        "known_at": { "type": ["string", "null"] },
+        "links": {
+          "type": ["object", "null"], "additionalProperties": false, "required": ["before", "after"],
+          "properties": { "before": { "type": "string" }, "after": { "type": "string" } }
+        }
       }
     }
   }

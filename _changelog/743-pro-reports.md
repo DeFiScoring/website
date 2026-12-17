@@ -34,3 +34,8 @@ unset. Turning either on is the owner's decision.
   observation cutoff. Health factors are per account and never pooled, flows
   show what you gave and received rather than venue legs, and an accepted
   explanation can be removed without changing any figure (#844–#852, #871).
+- Loss-event records keep event time, first-seen time and ledger time apart;
+  a revision cannot state a time later than when it was recorded, and every
+  taxonomy change and reclassification names who made it and why (#507).
+  Residual validation for #748, #772 and #801–#808, #824 is recorded in
+  `docs/validation/residual/2026-12-16.md`, with patches for the owners.

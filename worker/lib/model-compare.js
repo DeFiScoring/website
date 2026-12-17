@@ -107,7 +107,7 @@ export function jointShock(positions, { price_shock = {}, depth = {} }) {
 export function runModel(metric, compute, ctx) {
   if (!REGISTRY[metric]) return { ok: false, reason: `unknown model ${metric}` };
   const result = compute(ctx);
-  const body = { metric, model_version: REGISTRY[metric].version, snapshot_hash: ctx.snapshot_hash, cutoff: ctx.cutoff, price_basis: ctx.price_basis, baseline: ctx.baseline ?? null, exclusions: ctx.exclusions ?? [], result };
+  const body = { metric, model_version: REGISTRY[metric].version, snapshot_hash: ctx.snapshot_hash, membership_version: ctx.membership_version ?? null, cutoff: ctx.cutoff, price_basis: ctx.price_basis, baseline: ctx.baseline ?? null, exclusions: ctx.exclusions ?? [], result };
   return { ok: true, ...body, inference_usage: { calls: 0, input_tokens: 0, output_tokens: 0 }, run_hash: hashOf(body) };
 }
 
