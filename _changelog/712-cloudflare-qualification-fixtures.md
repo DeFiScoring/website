@@ -41,5 +41,5 @@ Gap-fills (S12, stacked on this PR):
 - #788: `missingRanges()` (also exported as `gaps()`) reports each missing block range with an alert flag, instead of only a held watermark.
 - #788: when a window arrives again with a different hash or end, or overlaps a held window, it is refused before any write. The refusal is recorded as a fork signal and routed to fork classification.
 - #789: a rewind reports the balances and alerts it changes.
-- #788 and the related suites from #884 are registered in the runner. The new suite is `test/qualification-gaps.mjs`.
+- #785–#791: the seven suites from #884, plus the new `test/qualification-gaps.mjs`, are registered in the runner.
 - Verification record: `docs/verification/2026-12-18-qualification-s12.md`.
