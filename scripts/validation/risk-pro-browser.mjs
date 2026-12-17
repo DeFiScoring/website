@@ -1,4 +1,4 @@
-// Browser checks for the #783/#784 prototypes: layout at 390, 320 and 1440 px,
+// Browser checks for the #783/#784/#805–#808/#822/#827/#829 prototypes: layout at 390, 320 and 1440 px,
 // keyboard-only use of the scenario, drill-down and report controls, the free
 // and denied roles, and the export-retry path. Prints PASS/FAIL lines.
 //   node scripts/build-prototype-risk-pro.mjs && node scripts/validation/risk-pro-browser.mjs [outdir]
@@ -12,7 +12,7 @@ const shots = process.argv[2] || null;
 let failed = 0, n = 0;
 const check = (name, ok, d) => { n++; if (!ok) failed++; console.log((ok ? "PASS  " : "FAIL  ") + name + (ok ? "" : "  →  " + JSON.stringify(d))); };
 
-const NEW = ["mobile-review.html", "assistant.html", "parity.html", "annex.html"];
+const NEW = ["mobile-review.html", "assistant.html", "parity.html", "annex.html", "assurance.html"];
 const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {});
 for (const [w, h] of [[390, 844], [320, 568], [1440, 900]]) {
   for (const f of ["treasury.html", "performance.html", "mandate.html", "fx-calendar.html", ...NEW]) {
@@ -41,6 +41,10 @@ for (const [w, h] of [[390, 844], [320, 568], [1440, 900]]) {
       check(`assistant @${w}: approved facts and draft narrative are separate`, /Approved facts/.test(t) && /Draft narrative \(not approved\)/.test(t));
     } else if (f === "parity.html") {
       check(`parity @${w}: fresh state has zero discrepancies across three surfaces`, /discrepancies: 0/.test(await page.locator("#summary").innerText()) && await page.locator("#cmp thead th").count() === 4);
+    } else if (f === "assurance.html") {
+      const t = await page.locator("main").innerText();
+      check(`assurance @${w}: as-of and coverage shown; separation, rotation, restore and export visible as text`, /As of/.test(t) && /coverage:/.test(t) && (t.match(/not found \(nothing leaked\)/g) || []).length === 5 && /re-sealed/.test(t) && /Excluded: restricted record/.test(t), t.slice(0, 300));
+      check(`assurance @${w}: SSO, regional processing and customer keys shown disabled`, /Enterprise SSO: disabled/.test(t) && /Regional processing: disabled/.test(t) && /Customer-managed keys: disabled/.test(t));
     } else if (f === "annex.html") {
       check(`annex @${w}: appendix off by default; external use disabled`, await page.locator("#annex").isHidden() && /External use disabled/.test(await page.locator("main").innerText()));
     } else {
@@ -127,6 +131,18 @@ for (const f of ["treasury.html", "performance.html", "mandate.html", "fx-calend
   check("annex: no approval badge or compliance conclusion", !/approved for|compliant|capital treatment|tax treatment/i.test(at));
   await page.goto(url("annex.html", "?state=unavailable"));
   check("annex unavailable: toggle disabled, core report intact", await page.locator("#toggle").isDisabled() && /core report is complete/.test(await page.locator("#live").innerText()));
+  await page.goto(url("assurance.html"));
+  await page.locator("#export").focus(); await page.keyboard.press("Enter");
+  check("assurance keyboard: a failed verification is announced, nothing released, and focus moves to Retry", /failed verification/.test(await page.locator("#live").innerText()) && await page.evaluate(() => document.activeElement?.id === "retry"));
+  await page.keyboard.press("Enter");
+  check("assurance: retry rebuilds the export and shows progress with a return path", /in progress/.test(await page.locator("#statebox").innerText()) && await page.locator("#statebox a").count() === 1);
+  await page.locator("#revoke").focus(); await page.keyboard.press("Enter");
+  check("assurance keyboard: revocation is announced as complete on every channel", /revoked on every channel/.test(await page.locator("#live").innerText()));
+  check("assurance: focus is visible", await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle !== "none"));
+  for (const st of ["retention_hold", "empty", "verification_failed"]) {
+    await page.goto(url("assurance.html", "?state=" + st));
+    check(`assurance ${st}: state shown in text with a return path`, await page.locator("#statebox").isVisible() && await page.locator("#statebox a").count() === 1);
+  }
   for (const f of NEW) {
     await page.goto(url(f, "?role=denied"));
     check(`${f} denied: no private content, no controls, a way back`, /No access/.test(await page.locator("main").innerText()) && await page.locator("main button").count() === 0 && await page.locator("main a").count() === 1);

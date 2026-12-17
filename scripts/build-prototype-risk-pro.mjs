@@ -1,7 +1,8 @@
 // Builds prototype/risk-pro/*.html: the research prototypes for #783 (treasury
 // payment calendar), #784 (performance attribution), #827 (mandate), #829
 // (two-currency calendar), #805 (mobile review and handoff), #806 (research
-// assistant), #807 (surface parity QA) and #808 (diligence annex).
+// assistant), #807 (surface parity QA), #808 (diligence annex) and #822
+// (organisation assurance panel).
 // All figures are computed here by the real risk modules from synthetic
 // fixtures and embedded as JSON. The pages fetch nothing, initiate no
 // payment, withdrawal, transfer or trade, and are noindex. robots.txt already
@@ -18,6 +19,7 @@ import { treasurySection, performanceSection, freePreview } from "../worker/lib/
 import { validatePolicy, evaluatePolicy, withExceptions, dryRun } from "../worker/lib/risk/mandate.js";
 import { obligationView } from "../worker/lib/risk/fx-treasury.js";
 import { mobileReviewData, assistantData, parityData, annexData } from "./prototype-risk-distribution.mjs";
+import { guard, seal, open, rotate, restoreSnapshot, exitManifest, offboard, CHANNELS, UNSUPPORTED, TENANT_ASSURANCE_VERSION } from "../worker/lib/risk/tenant-assurance.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(root, "prototype/risk-pro");
@@ -84,6 +86,7 @@ button,select{min-height:44px;min-width:44px;padding:8px 14px;border-radius:8px;
 button:focus-visible,summary:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 a{color:var(--acc)}
 .grid{display:grid;gap:16px}
+.grid>*{min-width:0}
 @media(min-width:1024px){.grid{grid-template-columns:1fr 1fr}}
 .card{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:#111}
 details{border:1px solid var(--line);border-radius:12px;margin:8px 0;background:#111}
@@ -424,9 +427,117 @@ t.onchange = () => { document.getElementById("annex").hidden = !t.checked; say(t
   return page({ title: "#808 institutional diligence annex · research prototype", body, data: d, script });
 }
 
+
+/* #822: every figure below comes from worker/lib/risk/tenant-assurance.js run on
+   a two-tenant synthetic store. Envelopes, IVs and digests are random per run,
+   so only their outcomes (allowed, denied, present) are embedded: the page is
+   byte-stable and shows no key, ciphertext or digest. */
+async function assuranceData() {
+  const now = "2026-12-15T00:00:00Z";
+  const key = () => crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const keyring = { current: "k1", keys: { k1: await key() }, retired: new Set() };
+  const store = new Map();
+  const put = async (id, tenant_id, kind, extra = {}) => store.set(id, { id, tenant_id, kind, file_name: `${kind}_${id}.pdf`, envelope: await seal(keyring, tenant_id, `private ${id}`), ...extra });
+  await put("RPT-A1", "Tenant A", "report"); await put("RPT-A2", "Tenant A", "report", { restricted: true }); await put("BOOK-A1", "Tenant A", "book");
+  await put("RPT-B1", "Tenant B", "report"); await put("BOOK-B1", "Tenant B", "book");
+  const principal = (channel, extra = {}) => ({ user_id: "analyst-1", tenant_id: "Tenant A", roles: ["analyst"], channel, ...extra });
+  const adminOk = { roles: ["tenant_admin"], access_review_valid_until: "2027-01-01T00:00:00Z" };
+  const matrix = CHANNELS.map((ch) => {
+    const g = guard(store, principal(ch, ch === "admin" ? adminOk : {}), { now, audit: [] });
+    const cross = g.read("RPT-B1"), missing = g.read("RPT-ZZ");
+    return { channel: ch, own: g.read("RPT-A1").status, cross: cross.status, same_as_missing: JSON.stringify(cross) === JSON.stringify(missing),
+      leaks: /RPT-B1|\.pdf/.test(JSON.stringify(cross)), count: g.count().body.count };
+  });
+  const staleAdmin = guard(store, principal("admin", { roles: ["tenant_admin"], access_review_valid_until: "2026-12-01T00:00:00Z" }), { now }).read("RPT-A1").status;
+  const revoked = offboard([principal("ui")], "analyst-1")[0];
+  const revocation = CHANNELS.map((ch) => ({ channel: ch, status: guard(store, { ...revoked, channel: ch }, { now }).read("RPT-A1").status }));
+  const ring2 = { ...keyring, keys: { ...keyring.keys, k2: await key() } };
+  const rot = await rotate(ring2, [...store.values()], "k2");
+  const retired = { ...rot.keyring, retired: new Set(["k1"]) };
+  const rotation = { from: "k1", to: "k2", resealed: rot.records.filter((r) => r.envelope?.kid === "k2").length, total: rot.records.length,
+    rotated_opens: (await open(retired, "Tenant A", rot.records.find((x) => x.id === "RPT-A1").envelope)).ok,
+    old_envelope: (await open(retired, "Tenant A", store.get("RPT-A1").envelope)).error ?? "opened" };
+  const restored = restoreSnapshot([...store.values()].map((x) => ({ ...x })), [{ id: "BOOK-A1", kind: "deleted" }, { id: "RPT-A2", kind: "restricted" }]);
+  const restore = { deleted_stays_deleted: guard(restored, principal("api"), { now }).read("BOOK-A1").status === 404 && restored.get("BOOK-A1").envelope === null,
+    restricted_stays_hidden: guard(restored, principal("ui"), { now }).read("RPT-A2").status === 404, permitted_restored: guard(restored, principal("ui"), { now }).read("RPT-A1").status === 200 };
+  const m = await exitManifest(restored, "Tenant A", { requested_at: now });
+  const exit = { version: m.version, format: m.format, requested_at: m.requested_at, included: m.included.map((i) => ({ id: i.id, kind: i.kind, digest: /^[0-9a-f]{64}$/.test(i.sha256) ? "sha256 present" : "missing" })),
+    excluded: m.excluded, unsupported: m.unsupported };
+  return {
+    version: TENANT_ASSURANCE_VERSION, as_of: now, coverage: "Tenant A only · 5 channels · 3 records · synthetic",
+    roles: [
+      { person: "Analyst 1", role: "analyst", reviewed: "2026-12-01", status: "current" },
+      { person: "Admin 1", role: "tenant_admin", reviewed: "2026-12-01", status: "current until 2027-01-01" },
+      { person: "Admin 2", role: "tenant_admin", reviewed: "2026-11-01", status: "review overdue: admin reads refused (HTTP " + staleAdmin + ")" },
+    ],
+    signin: { policy: "Email sign-in with second factor", enterprise_sso: UNSUPPORTED.enterprise_sso },
+    regions: { processing: "Single region (default)", regional_processing: UNSUPPORTED.regional_processing, customer_managed_keys: UNSUPPORTED.customer_managed_keys },
+    matrix, revocation, rotation, restore, exit,
+    offboarding: [
+      { step: "Sessions and roles revoked", done: revocation.every((r) => r.status === 404) },
+      { step: "Denied on every channel (UI, API, queue, viewer, admin)", done: revocation.every((r) => r.status === 404) },
+      { step: "Portable export prepared", done: exit.included.length > 0 },
+      { step: "Retention holds reviewed", done: false, note: "needs a named reviewer" },
+    ],
+    states: {
+      export_progress: { cls: "s-warn", text: "Export EXP-7 in progress: 1 of 2 portable records written. You can leave this page; nothing is lost.", retry: false },
+      verification_failed: { cls: "s-bad", text: "Export EXP-7 failed verification: a digest did not match. The file was not released. Retry builds it again from stored records.", retry: true },
+      retention_hold: { cls: "s-warn", text: "Retention hold H-3 applies to RPT-A1 until 2027-03-31. It is excluded from deletion, not from export.", retry: false },
+      revoked: { cls: "s-ok", text: "Access revoked for Analyst 1 on every channel. Their next request on any channel is denied.", retry: false },
+      empty: { cls: "s-warn", text: "No records in this workspace yet. Nothing to export.", retry: false },
+    },
+    unrun: ["Real screen readers (VoiceOver, TalkBack, NVDA)", "Claude Design frames from #716 (owner design work)", "Server routes and a D1 store (S03 binding, #200)", "Independent review of release conditions (owner)"],
+  };
+}
+const ASSURANCE = await assuranceData();
+
+function assurancePage() {
+  const d = ASSURANCE;
+  const body = `
+<h1>Organisation assurance</h1>
+<p class="k">As of <time datetime="${d.as_of}">15 Dec 2026 00:00 UTC</time> · coverage: ${d.coverage} · ${d.version}</p>
+<div role="status" aria-live="polite" id="live"></div>
+<p id="statebox" class="card" hidden></p>
+<div class="grid">
+<section class="card" aria-labelledby="h-roles"><h2 id="h-roles">Role assignments</h2><div class="tablewrap"><table id="roles"><thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Last reviewed</th><th scope="col">Status</th></tr></thead><tbody></tbody></table></div></section>
+<section class="card" aria-labelledby="h-policy"><h2 id="h-policy">Sign-in and region</h2><ul id="policy"></ul></section>
+</div>
+<section aria-labelledby="h-matrix"><h2 id="h-matrix">Separation check</h2><p class="k">Analyst in Tenant A reading its own record, a Tenant B record and a missing one.</p><div class="tablewrap"><table id="matrix"><thead><tr><th scope="col">Channel</th><th scope="col">Own record</th><th scope="col">Other tenant</th><th scope="col">Same as missing</th><th scope="col" class="num">Visible count</th></tr></thead><tbody></tbody></table></div></section>
+<section aria-labelledby="h-keys"><h2 id="h-keys">Encryption and restore</h2><ul id="keys"></ul></section>
+<section aria-labelledby="h-exit"><h2 id="h-exit">Portable export</h2><div id="exit"></div><div class="toolbar"><button type="button" id="export">Prepare export</button></div></section>
+<section aria-labelledby="h-off"><h2 id="h-off">Offboarding checklist · Analyst 1</h2><ul id="off"></ul><div class="toolbar"><button type="button" id="revoke">Revoke access</button></div></section>
+<section aria-labelledby="h-states"><h2 id="h-states">Other states</h2><ul>${Object.keys(d.states).map((k) => `<li><a href="?state=${k}">${k.replace(/_/g, " ")}</a></li>`).join("")}</ul></section>
+<section aria-labelledby="h-unrun"><h2 id="h-unrun">Not run (labelled)</h2><ul>${d.unrun.map((u) => `<li>${u}</li>`).join("")}</ul></section>`;
+  const script = commonScript + `
+${denyBlock}
+if (role !== "denied") {
+const yes = (b, t, f) => '<span class="' + (b ? "s-ok" : "s-bad") + '">' + (b ? t : f) + '</span>';
+document.querySelector("#roles tbody").innerHTML = DATA.roles.map((r) => '<tr><td>' + esc(r.person) + '</td><td>' + esc(r.role) + '</td><td>' + esc(r.reviewed) + '</td><td><span class="' + (/overdue/.test(r.status) ? "s-warn" : "s-ok") + '">' + esc(r.status) + '</span></td></tr>').join("");
+document.getElementById("policy").innerHTML = ['<li>Sign-in: ' + esc(DATA.signin.policy) + '</li>', '<li><span class="s-warn">Enterprise SSO: ' + esc(DATA.signin.enterprise_sso) + ' (not offered)</span></li>', '<li>Processing: ' + esc(DATA.regions.processing) + '</li>', '<li><span class="s-warn">Regional processing: ' + esc(DATA.regions.regional_processing) + '</span></li>', '<li><span class="s-warn">Customer-managed keys: ' + esc(DATA.regions.customer_managed_keys) + '</span></li>'].join("");
+document.querySelector("#matrix tbody").innerHTML = DATA.matrix.map((m) => '<tr><th scope="row">' + esc(m.channel) + '</th><td>' + yes(m.own === 200, "allowed", "denied") + '</td><td>' + yes(m.cross === 404 && !m.leaks, "not found (nothing leaked)", "LEAK") + '</td><td>' + yes(m.same_as_missing, "identical", "differs") + '</td><td class="num">' + esc(m.count) + '</td></tr>').join("");
+const R = DATA.rotation, S = DATA.restore;
+document.getElementById("keys").innerHTML = ['<li>' + yes(R.resealed === R.total, "Key version " + esc(R.from) + " → " + esc(R.to) + ": " + esc(R.resealed) + " of " + esc(R.total) + " records re-sealed", "Rotation incomplete") + '</li>',
+  '<li>' + yes(R.rotated_opens && R.old_envelope === "key_unavailable", "After retiring " + esc(R.from) + ", rotated records open; an old copy is unavailable", "Retired key still opens data") + '</li>',
+  '<li>' + yes(S.deleted_stays_deleted, "Restoring an older snapshot keeps the deleted record deleted", "Deleted record reappeared") + '</li>',
+  '<li>' + yes(S.restricted_stays_hidden && S.permitted_restored, "Restricted material stays hidden; permitted evidence is restored", "Restore exposed restricted material") + '</li>'].join("");
+const X = DATA.exit;
+document.getElementById("exit").innerHTML = '<p>' + esc(X.included.length) + ' portable record(s), ' + esc(X.format) + ', ' + esc(X.version) + '. Requested ' + esc(X.requested_at) + '.</p><ul>' + X.included.map((i) => '<li>' + esc(i.id) + ' (' + esc(i.kind) + ') · ' + esc(i.digest) + '</li>').join("") + X.excluded.map((e) => '<li><span class="s-warn">Excluded: ' + esc(e.ref.replace(/_/g, " ")) + ' (' + esc(e.reason) + ')</span></li>').join("") + '</ul>';
+const off = () => DATA.offboarding.map((o) => '<li><span class="' + (o.done ? "s-ok" : "s-warn") + '">' + esc(o.step) + (o.done ? '' : ' · pending' + (o.note ? ': ' + esc(o.note) : '')) + '</span></li>').join("");
+document.getElementById("off").innerHTML = off();
+const box = document.getElementById("statebox");
+function showState(k, focus){ const s = DATA.states[k]; box.hidden = false; box.className = "card " + s.cls; box.innerHTML = esc(s.text) + (s.retry ? ' <button type="button" id="retry">Retry export</button>' : '') + ' <a href="?">Return to the panel</a>'; if (s.retry) document.getElementById("retry").onclick = () => { showState("export_progress"); say("Export rebuilt from stored records. Verification runs again before release."); }; if (focus) box.querySelector("button,a").focus(); }
+let attempts = 0;
+document.getElementById("export").onclick = () => { attempts++; if (attempts === 1) { showState("verification_failed", true); say("Export failed verification. Nothing was released."); } else { showState("export_progress"); say("Export in progress."); } };
+document.getElementById("revoke").onclick = () => { showState("revoked"); say("Access revoked on every channel."); };
+const st = P.get("state"); if (st && DATA.states[st]) showState(st);
+}
+`;
+  return page({ title: "#822 organisation assurance · research prototype", body, data: d, script });
+}
+
 export function buildAll() {
   return new Map([["treasury.html", treasuryPage()], ["performance.html", performancePage()], ["mandate.html", mandatePage()], ["fx-calendar.html", fxPage()],
-    ["mobile-review.html", mobileReviewPage()], ["assistant.html", assistantPage()], ["parity.html", parityPage()], ["annex.html", annexPage()]]);
+    ["mobile-review.html", mobileReviewPage()], ["assistant.html", assistantPage()], ["parity.html", parityPage()], ["annex.html", annexPage()], ["assurance.html", assurancePage()]]);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
