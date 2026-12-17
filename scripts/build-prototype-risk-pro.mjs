@@ -126,7 +126,7 @@ const commonScript = `
 const DATA = JSON.parse(document.getElementById("data").textContent);
 const P = new URLSearchParams(location.search);
 const role = P.get("role") || "pro";
-const fmt = (s) => s == null ? "—" : (/^-?\\d+$/.test(s) ? Number(s).toLocaleString("en-US") : s);
+const fmt = (s) => s == null ? "—" : (/^-?\\d+$/.test(s) ? Number(s).toLocaleString("en-US") : esc(s));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c]));
 function say(msg){ document.getElementById("live").textContent = msg; }
 function reportControls(kind){
@@ -208,7 +208,7 @@ document.getElementById("twr").textContent = "+" + frac(line("strategy_return_tw
 document.querySelector("#bridge tbody").innerHTML = DATA.section.rows.filter((r) => ["opening","investment_gain","deposit","investment_loss","closing"].includes(r.line))
   .map((r) => '<tr><th scope="row">' + esc(r.line.replace(/_/g, " ")) + '</th><td class="num">' + fmt(r.amount) + '</td></tr>').join("");
 document.getElementById("lpout").textContent = fmt(DATA.lp.outstanding);
-document.getElementById("lpbody").innerHTML = '<p>Principal owed ' + DATA.lp.principal + ' + fees earned ' + DATA.lp.fees + ' = ' + DATA.lp.owed + ' receivable. Collected ' + DATA.lp.collected + '. Outstanding ' + DATA.lp.outstanding + '. Collecting is not new income.</p>';
+document.getElementById("lpbody").innerHTML = '<p>Principal owed ' + esc(DATA.lp.principal) + ' + fees earned ' + esc(DATA.lp.fees) + ' = ' + esc(DATA.lp.owed) + ' receivable. Collected ' + esc(DATA.lp.collected) + '. Outstanding ' + esc(DATA.lp.outstanding) + '. Collecting is not new income.</p>';
 const st = P.get("state"); if (st && DATA.states[st]) { const b = document.getElementById("statebox"); b.hidden = false; b.textContent = DATA.states[st]; }
 reportControls("performance_attribution");
 `;
@@ -292,8 +292,8 @@ function fxPage() {
 <section aria-labelledby="h-rep"><h2 id="h-rep">Pro annex</h2><div id="report"></div></section>`;
   const script = commonScript + `
 const currentSection = () => ({ section_hash: "sha256:fx-annex-preview", rows: DATA.views });
-document.getElementById("agenda").innerHTML = DATA.views.map((v) => '<details><summary><span class="' + (v.shortfall === "0" ? "s-ok" : v.shortfall == null ? "s-warn" : "s-bad") + '">' + esc(v.obligation) + ': ' + (v.shortfall == null ? "not valued (missing FX route)" : "short " + fmt(v.shortfall) + " " + v.ccy) + '</span> · due ' + esc(v.due_utc) + '</summary><div><ul>'
-  + v.rows.map((r) => '<li>' + esc(r.leg) + ': ' + esc(r.bucket.replace(/_/g, " ")) + (r.amount ? ' ' + esc(r.amount) + ' ' + v.ccy + (r.rate && r.rate !== "1" ? ' at ' + esc(r.rate) + ' (' + esc(r.side.replace(/_/g, " ")) + ')' : '') : '') + '</li>').join("") + '</ul></div></details>').join("");
+document.getElementById("agenda").innerHTML = DATA.views.map((v) => '<details><summary><span class="' + (v.shortfall === "0" ? "s-ok" : v.shortfall == null ? "s-warn" : "s-bad") + '">' + esc(v.obligation) + ': ' + (v.shortfall == null ? "not valued (missing FX route)" : "short " + fmt(v.shortfall) + " " + esc(v.ccy)) + '</span> · due ' + esc(v.due_utc) + '</summary><div><ul>'
+  + v.rows.map((r) => '<li>' + esc(r.leg) + ': ' + esc(r.bucket.replace(/_/g, " ")) + (r.amount ? ' ' + esc(r.amount) + ' ' + esc(v.ccy) + (r.rate && r.rate !== "1" ? ' at ' + esc(r.rate) + ' (' + esc(r.side.replace(/_/g, " ")) + ')' : '') : '') + '</li>').join("") + '</ul></div></details>').join("");
 document.querySelector("#tbl tbody").innerHTML = DATA.views.map((v) => '<tr><th scope="row">' + esc(v.obligation) + '</th><td>' + esc(v.due_utc) + '</td>' + ["settled","guaranteed_by_deadline","conditional","restricted","late","unknown"].map((b) => '<td class="num">' + esc(v.buckets[b]) + '</td>').join("") + '<td class="num">' + (v.shortfall == null ? "not valued" : esc(v.shortfall)) + '</td></tr>').join("");
 reportControls("fx_annex");
 `;

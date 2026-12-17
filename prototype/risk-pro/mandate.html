@@ -54,7 +54,7 @@ table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px
 const DATA = JSON.parse(document.getElementById("data").textContent);
 const P = new URLSearchParams(location.search);
 const role = P.get("role") || "pro";
-const fmt = (s) => s == null ? "—" : (/^-?\d+$/.test(s) ? Number(s).toLocaleString("en-US") : s);
+const fmt = (s) => s == null ? "—" : (/^-?\d+$/.test(s) ? Number(s).toLocaleString("en-US") : esc(s));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
 function say(msg){ document.getElementById("live").textContent = msg; }
 function reportControls(kind){
