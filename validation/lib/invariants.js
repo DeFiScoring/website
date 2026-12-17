@@ -83,6 +83,46 @@ export function sensitivityTable(model, inputs, shocks, magnitudes, ctx = {}) {
 }
 
 /**
+ * Membership under shock (#250, #748): a market shock may change a member's
+ * severity or make it abstain, but it never changes who is in the frozen
+ * cohort. At every shock and magnitude, each member is accounted for exactly
+ * once, as ranked or as abstained with its reasons; nobody is added or
+ * dropped. `rank(model, cohort, ctx)` is the cohort ranking under test and
+ * must return { ranked: [{subject_id}], abstained: [{subject_id, reasons}] }
+ * (default: accountedRanking). A ranking that filters abstentions out without
+ * listing them is caught as a silent membership change.
+ */
+export function accountedRanking(model, cohort, ctx) {
+  const rows = Object.entries(cohort).map(([subject_id, inputs]) => ({ subject_id, o: model(inputs, ctx) }));
+  const abstained = rows.filter((r) => r.o.status === "abstained" || r.o.severity == null)
+    .map((r) => ({ subject_id: r.subject_id, reasons: r.o.reasons?.length ? [...r.o.reasons] : ["no_severity"] }));
+  const out = new Set(abstained.map((a) => a.subject_id));
+  const ranked = rows.filter((r) => !out.has(r.subject_id))
+    .sort((a, b) => b.o.severity - a.o.severity || (a.subject_id < b.subject_id ? -1 : 1))
+    .map(({ subject_id, o }) => ({ subject_id, severity: o.severity }));
+  return { ranked, abstained };
+}
+export function checkShockMembership(model, cohort, shocks, magnitudes, ctx = {}, { rank = accountedRanking } = {}) {
+  const members = Object.keys(cohort).sort();
+  const failures = [];
+  const points = [];
+  for (const s of shocks) for (const m of magnitudes) {
+    const shocked = Object.fromEntries(members.map((id) => [id, s.apply(cohort[id], m)]));
+    const r = rank(model, shocked, ctx);
+    const ranked = (r.ranked ?? r).map((x) => x.subject_id);
+    const abstained = (r.abstained ?? []).map((x) => x.subject_id);
+    const seen = [...ranked, ...abstained];
+    const missing = members.filter((id) => !seen.includes(id));
+    const added = seen.filter((id) => !members.includes(id));
+    const twice = seen.filter((id, i) => seen.indexOf(id) !== i);
+    const unexplained = (r.abstained ?? []).filter((a) => !a.reasons?.length).map((a) => a.subject_id);
+    if (missing.length || added.length || twice.length || unexplained.length) failures.push({ shock: s.name, magnitude: m, missing, added, twice, unexplained });
+    points.push({ shock: s.name, magnitude: m, ranked: ranked.length, abstained: abstained.length });
+  }
+  return { ok: failures.length === 0, members: members.length, failures, points };
+}
+
+/**
  * Direction: risk does not improve as conditions worsen (severity
  * non-decreasing in magnitude). Bound: |Δseverity| between adjacent
  * magnitudes <= max_step * Δmagnitude. Abstention is allowed (it is not an

@@ -116,7 +116,8 @@
       total_unique_tokens: totalUniqueTokens,
       wallet_age_days: walletAgeDays,
       has_history: !!(history && history.chains),
-      prices,
+      // A worker snapshot that failed is partial, not an empty wallet (#138).
+      partial: !!snap.partial,
     };
   }
 
@@ -136,6 +137,26 @@
     // 322 · "Poor" — entirely from the `hasBalance ? 70 : 20` floor below,
     // which awards 20 liquidity points for HOLDING NOTHING. A thin file is
     // unscorable, not poor; say so instead of inventing a number.
+    // Nothing was read because the reads failed: that is "unavailable", not
+    // "no activity". Telling the owner their wallet is empty because our
+    // sources were down is the failure #138 exists to prevent.
+    if (snapshot.partial && !hasHistory && tx === 0 && !hasBalance) {
+      return {
+        scored: false,
+        score: null,
+        band: "Unavailable",
+        preliminary: true,
+        unavailable: true,
+        reason: "sources_unavailable",
+        explanation: "The score could not be computed: the scoring service and the chain " +
+          "reads did not answer. This is not an empty wallet — retry in a few minutes.",
+        factors: [
+          { name: "On-chain activity", weight: 0, value: null, real: false, detail: "Not read: source unavailable" },
+          { name: "Balances",          weight: 0, value: null, real: false, detail: "Not read: source unavailable" },
+          { name: "Wallet age",        weight: 0, value: null, real: false, detail: "History service unreachable" },
+        ],
+      };
+    }
     if (tx === 0 && !hasBalance && uniqContracts === 0 && uniqTokens === 0) {
       return {
         scored: false,

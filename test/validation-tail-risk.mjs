@@ -11,6 +11,8 @@ import {
   REFERENCE_PARAMS, REPORT_LANGUAGE, normInv,
 } from "../scripts/validation/tail-risk.mjs";
 import { lintReportText } from "../scripts/validation/walk-forward.mjs";
+import { computeRecord, recordProblems, RECORD_PATH, ASSETS as COMPUTE_ASSETS } from "../scripts/validation/tail-risk-compute.mjs";
+import fs from "node:fs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -177,6 +179,18 @@ const bt = {};
   }
   check("fit time and memory measured per asset for each fitted method (1000 returns)", rows.every((x) => Number.isFinite(x.ms) && x.peak_rss_mb > 0), rows);
   console.log("NOTE  compute per asset, 1000 returns, this machine: " + rows.map((x) => `${x.method} ${x.ms} ms, process peak RSS ${x.peak_rss_mb} MB`).join("; "));
+}
+
+// --- compute record (#511: fit time and memory per asset; the venue is named) ------------
+{
+  const rec = JSON.parse(fs.readFileSync(new URL("../" + RECORD_PATH, import.meta.url), "utf8"));
+  check("compute record: every asset × method (and all methods) has fit time, allocated and retained heap, with runtime, date and venue", recordProblems(rec).length === 0, recordProblems(rec));
+  check("compute record: the venue names Workers and the #202 row decision", /Workers/.test(rec.venue) && /#202/.test(rec.venue));
+  check("compute record: a record without a venue or with a missing row is refused", recordProblems({ ...rec, venue: "" }).includes("venue_unnamed") && recordProblems({ ...rec, rows: rec.rows.slice(1) }).some((x) => x.startsWith("row_missing:")));
+  check("compute record: measured without --expose-gc is refused as unreliable", recordProblems({ ...rec, runtime: { ...rec.runtime, gc_exposed: false } }).includes("gc_not_exposed"));
+  const fresh = computeRecord({ runs: 1 });
+  check("compute record: a fresh run assesses every method on every synthetic asset at 1000 returns", fresh.rows.filter((r) => r.method !== "all").every((r) => r.state === "assessed" && r.n_returns === 1000 && r.fit_ms_median > 0) && fresh.rows.length === COMPUTE_ASSETS.length * 10);
+  check("compute note links the record", /tail-risk-compute\.json/.test(fs.readFileSync(new URL("../docs/models/market-tail-risk.md", import.meta.url), "utf8")));
 }
 
 const failed = results.filter((r) => !r.ok).length;

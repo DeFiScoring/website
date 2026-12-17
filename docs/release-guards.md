@@ -5,15 +5,8 @@ the Worker (`.github/workflows/deploy.yml`, owner runbook in
 `docs/release-publisher.md`) and the static site on Cloudflare Pages
 (`.github/workflows/pages.yml`, migration plan in `docs/pages-migration.md`).
 
-> **Status (2026-12-14).** The scripts and tests below are on the branch.
-> The workflow changes they describe are in the S03 workflow patch and
-> **are not live yet**. `test/workflow-guards.mjs` lists everything the
-> live workflows do not do yet in `KNOWN_GAPS`, as strict expected
-> failures. The patch empties that list. Until it lands:
->
-> - a preview with no token fails red;
-> - a superseded Pages push fails at "Pre-upload — still the current main";
-> - nothing re-reads the PR after a preview is approved.
+> **Status.** Live. `test/workflow-guards.mjs`
+> keeps `KNOWN_GAPS` empty: a workflow change that undoes a guard fails it.
 
 ## 1. Pages preview states
 
@@ -159,7 +152,11 @@ evidence is:
   comment. The one exception on main, `ruby/setup-ruby@v1` in tests.yml, is
   pinned by the S03 patch.
 - No workflow grants a write permission, and none runs on
-  `pull_request_target` or `workflow_run`.
+  `pull_request_target`. attest.yml alone runs on `workflow_run`, as a
+  read-only observer of "Deploy to Cloudflare" on `main`: no event field in a
+  shell, no checkout of the triggering head, read permissions only, and no
+  secret in any job that can run on that event (the heartbeat's `attest` job
+  is gated to `schedule` and `workflow_dispatch`).
 
 ## 4. Owner actions
 
@@ -226,6 +223,6 @@ an account id or a personal hostname.
 |---|---|
 | `test/preview-consent.mjs` | every consent code, as a rule and through the CLI against a loopback REST stand-in |
 | `test/pages-outcome.mjs` | every end state in §1, including malformed input (exit 2) |
-| `test/workflow-guards.mjs` | §2 executed, §3 static, plus the consent and not-configured paths executed; `KNOWN_GAPS` holds what main lacks |
+| `test/workflow-guards.mjs` | §2 executed, §3 static, plus the consent and not-configured paths executed; `KNOWN_GAPS` holds what main lacks. Run by hand: it is not yet in `test/run.mjs` or any workflow, so CI does not run it; its runner line is pending on #200 |
 | `test/ci-baseline.mjs` | `pagesOutcomes` on job lists shaped like real runs |
 | `test/lib/workflow-step.mjs` | helper: runs a workflow step or job offline with stand-in `gh`, `wrangler` and `npx` |

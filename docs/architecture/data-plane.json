@@ -40,8 +40,8 @@
       "binding_types": ["triggers"],
       "introduced": "M0",
       "by_phase": {
-        "M0": "Three crons: daily retention, 5-minute alert scan, 15-minute re-score; each run is bounded by a subrequest budget.",
-        "M1": "Ingestion gets its own trigger (#144); ticks enqueue to the first queue instead of fetching inline.",
+        "M0": "Four crons (`triggers.crons`): daily 03:17 retention prune and sanctions refresh, 5-minute alert scan, 15-minute re-score, 30-minute asset ingestion (#144, off unless INGEST_ENABLED=1); each run is bounded by a subrequest budget.",
+        "M1": "Ingestion keeps its own trigger (#144; already the `*/30` cron in M0); ticks enqueue to the first queue instead of fetching inline.",
         "M2": "Backfill is started by an operator and paced by the queue, not by a cron loop (#145).",
         "M3": "Unchanged."
       }

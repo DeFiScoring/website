@@ -10,7 +10,7 @@ Status: **beta; handler module only.**
 |---|---|
 | Handler | `worker/handlers/v1/assets.js` |
 | Envelope | `worker/lib/read-envelope.js`, shared with #166 |
-| Schema | `docs/data-contracts/schemas/read-api-v1.schema.json`, a subset of JSON Schema 2020-12: `type`, `required`, `properties`, `additionalProperties`, `enum`, `items`, `pattern`, `$ref` |
+| Schema | `docs/data-contracts/schemas/read-api-v1.schema.json`, a subset of JSON Schema 2020-12: `type`, `required`, `properties`, `additionalProperties`, `enum`, `items`, `pattern`, `allOf`, `oneOf`, `not`, `$ref`. `$defs` covers the envelope, directory item, tombstone and resolution, plus `rankingRow`, `capitalizationDetail`, `historyPoint` and `correctionEntry` (#166). These four are closed (`additionalProperties: false`). A rankings row, capitalization detail and history point carries exactly one of `circulating_market_cap` and `indicative_value`; the nft cohort uses `indicative_value` (#172). `test/v1-payloads.mjs` validates every pinned payload against them, checks their enums against the code's constants, and requires mutated copies to be refused |
 | Tests | `test/read-api-v1.mjs`, on synthetic registry fixtures. Run it with `node test/read-api-v1.mjs`; session 03 applies its `test/run.mjs` line (#200). |
 | Source of truth | D1 registry tables (#150), inclusion decisions (#153) |
 
@@ -107,6 +107,7 @@ Row fields: `rank`, `rank_status` (`ranked` / `withheld` / `excluded` / `tombsto
 - **States.** `none-yet` (200, no snapshot published for the cohort or before `as_of`), `partial` (some rows withheld), `stale` (current snapshot older than `opts.staleAfterSeconds`), `empty`, and 503 `unavailable` when snapshots cannot be read. A 503 is never an empty ranking.
 - **Counts.** `meta.coverage` repeats the snapshot's `n_*` counts. `include=all` returns exactly `catalogued` rows. The `wording` says these are catalogued subjects in the cohort, not every asset that exists.
 - **Separate measures.** FDV is `fully_diluted_valuation`; TVL is `protocol_tvl` (`null`, reason `not-applicable`, for an asset). Neither appears under `circulating_market_cap`.
+- **NFT indicative value (#172).** The `nft` cohort (rankings, collection capitalization and history) serves floor × eligible supply as `indicative_value {value, unit, reason, cap_status, measure: "indicative", label}`, never as `circulating_market_cap`. The label reads "Indicative (floor × eligible supply), not market cap". The snapshot meta's `measure` is `indicative_value`, with the same label. `withheldFields: ["indicative_value"]` withholds it with reason `licence`. This follows the owner decision of 15 Dec 2026.
 - **Divergent definitions.** The latest supply observation per (definition, source) known at the snapshot time is listed, with `spread_bps` = (largest − smallest) × 10000 / smallest in whole-token units, floored, computed in exact integer arithmetic. The block lists alternatives; it never picks one.
 - **Licence withholding.** `opts.withheldFields` may name `price`, `supply`, `fx`, `circulating_market_cap` or `fully_diluted_valuation`; the value is `null` with reason `licence` and the observation id stays. A row's `inputs.licence` does the same per observation.
 

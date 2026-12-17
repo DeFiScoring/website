@@ -111,8 +111,7 @@
       "path": "/research/asset/?id=ast_000000000000000000000000zz",
       "expect_status": 200,
       "expect_heading": "Asset not found",
-      "$comment": "#139: an unknown asset identifier on the real route. Under single-page-application asset handling the missing fixture file answers 200 with the home page, so the page reads an outage and says 'Asset unavailable' instead of 'Asset not found'. Linked to #80 (soft 404); the page-side fallback is reported to S11. Remove known_deviation when it says not found.",
-      "known_deviation": "#80"
+      "$comment": "#139: an unknown asset identifier on the real route. Under single-page-application asset handling the missing fixture file answers 200 with the home page; research-source.js reads a fixture that is not JSON as not found, so the page says 'Asset not found'. The HTTP 404 status itself is #80 (soft 404, production config)."
     },
     {
       "path": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=not-a-date",
@@ -127,19 +126,7 @@
       "$comment": "#139: an unknown snapshot id on the rating permalink."
     }
   ],
-  "known_deviations": {
-    "focus_heading": {
-      "issue": "#136",
-      "views": [
-        "/research/",
-        "/research/?cohort=fungible&as_of=2026-11-24&sort=-severity",
-        "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
-        "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
-        "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-11-24",
-        "/research/asset/?id=ast_rk22dh492g8ah6x56waah9xxmt&as_of=2026-12-01"
-      ]
-    }
-  },
+  "known_deviations": {},
   "known_failures": [
     {
       "issue": "#139 (#217, introduced cd6f083 on #267's stack)",
