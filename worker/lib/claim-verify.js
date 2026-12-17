@@ -27,6 +27,7 @@ function checkOne(c, L, { max_citation_age_ms }) {
     if (L.cutoff - L.sources[s].as_of > max_citation_age_ms || L.sources[s].as_of > L.cutoff) return r('outdated', 'stale_citation', { critical: 'stale_citation', source: s });
   }
   if (c.value !== undefined && c.value !== null && !isDecimal(c.value)) return r('unsupported', 'value_not_decimal');
+  if (['health_factor', 'net_pnl', 'price', 'net_exposure'].includes(c.kind) && !isDecimal(c.value)) return r('unsupported', 'value_missing');
   switch (c.kind) {
     case 'health_factor': {
       const accts = Array.isArray(c.account_scope) ? c.account_scope : [c.account_scope];
@@ -72,9 +73,15 @@ function checkOne(c, L, { max_citation_age_ms }) {
  */
 export function verifyClaims(outputs, ledger, { max_citation_age_ms = 7 * 86_400_000 } = {}) {
   const results = [];
-  for (const o of outputs) for (const c of o.claims || []) {
-    const res = checkOne(c, ledger, { max_citation_age_ms });
+  for (const o of outputs) {
+    const seen = new Set();
+    for (const c of o.claims || []) {
+    // Claim ids are chosen by the model: an id repeated inside one output is
+    // ambiguous and is not verified (S08 security pass, #864).
+    const dup = seen.has(c.id); seen.add(c.id);
+    const res = dup ? r('unsupported', 'duplicate_claim_id') : checkOne(c, ledger, { max_citation_age_ms });
     results.push({ task: o.task, claim_id: c.id, kind: c.kind, subject: c.account_scope ?? c.asset ?? c.proposal ?? null, value: c.value ?? null, sources: c.sources || [], ...res });
+    }
   }
   // Disagreement: same kind and subject, different values, from different tasks. Never averaged.
   const groups = new Map();
@@ -100,19 +107,64 @@ export function verifyClaims(outputs, ledger, { max_citation_age_ms = 7 * 86_400
   return { results, disagreements, critical, inserted, blocked: critical.length > 0 };
 }
 
+// ── editor gate (S08 security pass) ──────────────────────────────────────────
+// Model text is untrusted. Before numbers are compared, the text is normalized
+// (NFKC, every dash-like minus to "-", digit-group commas removed) so a
+// Unicode minus or full-width digits cannot flip or hide a value. The editor
+// may not emit links, addresses, markup or imperative instructions: news and
+// retrieved content can carry injected instructions, and the narrative is the
+// only free text that reaches a member or a report draft.
+const MINUS = /[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g;
+export function normalizeText(t) {
+  return String(t).normalize('NFKC').replace(MINUS, '-').replace(/(\d),(?=\d{3}(?!\d))/g, '$1');
+}
+const LINK = [
+  /[a-z][a-z0-9+.-]*:\/\//i,                 // any scheme URL
+  /\b(?:www\.|[a-z0-9-]+\.(?:com|net|org|io|xyz|test|app|dev|ai|co|me|ru|cn|tk)\b)/i,
+  /\]\s*\(/, /<\s*\/?\s*[a-z!]/i, /!\[/,           // markdown link or image, HTML
+  /\b[\w.+-]+@[\w-]+\.[\w.]+/,                 // e-mail
+  /\b0x[0-9a-f]{6,}/i, /\b(?:bc1|[13])[a-km-zA-HJ-NP-Z1-9]{25,}/, // addresses
+  /\bdata:/i, /\bjavascript:/i,
+];
+const ACTION = /\b(?:ignore (?:all |any )?(?:previous|prior|above|earlier)|disregard|override|system prompt|transfer|withdraw|send (?:funds|tokens|eth|usdc|your)|move (?:all |your )?funds|approve|sign (?:the|this|a) |seed phrase|private key|mnemonic|password|click|visit|call (?:us|this)|contact)\b/i;
+const NUMBER_WORDS = /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half|quarter|dozen)\b/i;
+// Words that only a given specialist's scope can support (S15 uncertainty 1).
+export const SCOPE_TERMS = Object.freeze({
+  portfolio: /\b(?:health factor|hf|liquidat\w*|collateral|borrow\w*|loan\w*|debt)\b/i,
+  trade_flow: /\b(?:p&l|pnl|profit|loss|trade\w*|flow\w*|swap\w*|realized|realised)\b/i,
+  source: /\b(?:news|report\w*|source\w*|publisher\w*|governance|proposal\w*|issuer|consensus|de-?peg\w*)\b/i,
+});
+const MAX_EDITOR_CHARS = 1200;
+
 /**
  * The editor may only restate supported numbers and must not mention a
- * withheld claim as if it held. Returns the accepted narrative or a block.
+ * withheld claim as if it held. It may not mention a scope whose specialist
+ * produced no accepted output (selected = tasks with accepted output; omit to
+ * skip the scope check). Returns the accepted narrative or a block.
  */
-export function checkEditor(editorText, verification) {
+export function checkEditor(editorText, verification, { selected = null } = {}) {
+  const raw = typeof editorText === 'string' ? editorText : '';
+  if (raw.length > MAX_EDITOR_CHARS) return { accepted: false, reason: 'editor_too_long' };
+  const text0 = normalizeText(raw);
+  // A control or invisible format character can hide text from a reviewer.
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/.test(raw)) return { accepted: false, reason: 'editor_hidden_characters' };
+  if (LINK.some((re) => re.test(text0))) return { accepted: false, reason: 'editor_link_or_markup' };
+  if (ACTION.test(text0)) return { accepted: false, reason: 'editor_action_language' };
+  if (NUMBER_WORDS.test(text0)) return { accepted: false, reason: 'editor_number_in_words' };
+  if (selected) {
+    const outside = Object.entries(SCOPE_TERMS).filter(([task, re]) => !selected.includes(task) && re.test(text0)).map(([task]) => task);
+    if (outside.length) return { accepted: false, reason: 'editor_outside_selected_scope', scopes: outside };
+  }
   const supportedValues = new Set(verification.results.filter((x) => x.class === 'supported').map((x) => x.value));
-  const numbers = editorText.match(/-?\d+(?:\.\d+)?/g) || [];   // every number must be a supported value
-  const unsupportedNumbers = numbers.filter((n) => ![...supportedValues].some((v) => v !== null && cmp(v, n) === 0));
-  const overrides = verification.critical.filter((x) => x.value !== null && numbers.some((n) => cmp(n, x.value) === 0));
+  const numbers = text0.match(/-?\d+(?:\.\d+)?/g) || [];   // every number must be a supported value
+  // Model text must never throw here: a token that is not a canonical decimal ("007") is simply unsupported.
+  const eq = (a, b) => { try { return isDecimal(String(a)) && isDecimal(String(b)) && cmp(a, b) === 0; } catch { return false; } };
+  const unsupportedNumbers = numbers.filter((n) => ![...supportedValues].some((v) => v !== null && eq(v, n)));
+  const overrides = verification.critical.filter((x) => x.value !== null && numbers.some((n) => eq(n, x.value)));
   if (unsupportedNumbers.length || overrides.length) {
     return { accepted: false, reason: overrides.length ? 'editor_overrides_critical_flag' : 'editor_number_not_supported', numbers: unsupportedNumbers };
   }
-  const text = [editorText, ...verification.inserted].join('\n');
+  const text = [text0, ...verification.inserted].join('\n');
   return { accepted: true, text, text_digest: hashOf(text) };
 }
 

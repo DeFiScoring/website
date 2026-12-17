@@ -35,7 +35,8 @@ const good = {
 };
 function mock({ outputs = good, usage = { prompt_tokens: 2000, completion_tokens: 350 }, behaviour = {} } = {}) {
   const b = { calls: [], log: new Map(), async run(model, input, { signal }) {
-    const body = JSON.parse(input.messages[0].content);
+    const raw = JSON.parse(input.messages.find((m) => m.role === "user").content);
+    const body = raw.untrusted_evidence ? { ...raw, input: raw.untrusted_evidence } : raw;
     const task = body.approved ? "editor" : body.input.measures ? "portfolio" : body.input.flows ? "trade_flow" : "source";
     b.calls.push({ model, task, body });
     if (behaviour[task]) return behaviour[task]({ model, signal, body });
