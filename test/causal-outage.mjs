@@ -173,7 +173,9 @@ async function exposure() {
   return { ...r, row: r.body && Array.isArray(r.body.exposures) ? r.body.exposures.find((e) => e.slug === SLUG) || null : null };
 }
 const nfts = (chains = "ethereum") => call(`/api/nfts?wallet=${W}&chains=${chains}`);
-const walletScore = async () => { await env.DEFI_CACHE.m.forEach((_, k) => { if (/score|wallet/i.test(k) && !/^score:(v2|lastgood)/.test(k)) env.DEFI_CACHE.m.delete(k); }); return call(`/api/wallet-score?wallet=${W}&chains=ethereum`); };
+// #760: the default scan scope. A ?chains= filtered scan is no longer persisted, so it can feed
+// neither history nor the alert snapshot this test compares; only Ethereum holds data here anyway.
+const walletScore = async () => { await env.DEFI_CACHE.m.forEach((_, k) => { if (/score|wallet/i.test(k) && !/^score:(v2|lastgood)/.test(k)) env.DEFI_CACHE.m.delete(k); }); return call(`/api/wallet-score?wallet=${W}`); };
 async function scoreRows() {
   const r = await env.HEALTH_DB.prepare("SELECT score FROM health_scores WHERE wallet = ? ORDER BY computed_at").bind(W).all();
   return (r.results || []).map((x) => x.score);

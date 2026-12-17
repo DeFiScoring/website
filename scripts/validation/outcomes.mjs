@@ -199,7 +199,14 @@ export function warningMetrics({ warnings, events, abstentions = [], horizon_sec
   }
   const sorted = leads.slice().sort((a, b) => a - b);
   const counts = { events: events.length, warned: leads.length, missed: missed.length, warnings: W.length, false_alarms, censored_warnings: censored, abstentions: abstentions.length };
-  const base = { outcomes_version: OUTCOMES_VERSION, horizon_seconds, data_range: { start: iso(data_range.start), end: iso(data_range.end) }, counts };
+  // Each rate names its numerator and denominator (counts keys), so a reader
+  // never has to guess what a share is of. The false-alarm denominator is
+  // every warning issued in the range, censored ones included.
+  const denominators = {
+    missed_share: { numerator: 'missed', denominator: 'events', denominator_count: counts.events },
+    false_alarm_share: { numerator: 'false_alarms', denominator: 'warnings', denominator_count: counts.warnings },
+  };
+  const base = { outcomes_version: OUTCOMES_VERSION, horizon_seconds, data_range: { start: iso(data_range.start), end: iso(data_range.end) }, counts, denominators };
   if (!(Number.isInteger(min_events)) || events.length < min_events) {
     return { ...base, status: 'insufficient_events', rates: null, lead_time_seconds: null, missed, note: 'Counts only: below the minimum event count, no rate is reported.' };
   }
