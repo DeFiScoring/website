@@ -136,6 +136,9 @@ export function pillarLoanReliability(defiByChain) {
   // failed. Scoring it as if it were safe would be a guess in the wallet's
   // favour; scoring it as liquidatable would be a guess against it.
   let unassessableDebt = 0;
+  // Debt held in a position whose price was not observed (#189): it exists,
+  // so the wallet is a borrower, but it has no USD amount to add.
+  let unpricedDebtPositions = 0;
   const seen = new Set();
 
   const noteHf = (hf, label) => {
@@ -172,7 +175,10 @@ export function pillarLoanReliability(defiByChain) {
         // it — collateral is a separate slot, read only when there is a borrow.
         totalCollateral += (p.supplyUsd || 0) + (p.collateralUsd || 0);
         totalDebt       += p.borrowUsd || 0;
-        if ((p.borrowUsd || 0) > 0) {
+        if (p.priced === false && (p.borrowAmount || 0) > 0) {
+          unpricedDebtPositions += 1;
+          if (typeof p.healthFactor === 'number' && Number.isFinite(p.healthFactor)) noteHf(p.healthFactor, 'Compound V3');
+        } else if ((p.borrowUsd || 0) > 0) {
           if (typeof p.healthFactor === 'number' && Number.isFinite(p.healthFactor)) {
             noteHf(p.healthFactor, 'Compound V3');
           } else {
@@ -201,7 +207,7 @@ export function pillarLoanReliability(defiByChain) {
   // debt-free position — so an observed HF is proof of borrowing even when
   // the dollar amount is unknown. Testing USD alone would file a leveraged
   // Morpho borrower as a debt-free saver and hand them an 80.
-  if (totalDebt === 0 && lowestHf == null) {
+  if (totalDebt === 0 && lowestHf == null && unpricedDebtPositions === 0) {
     return { real: true, value: 80, lowestHealthFactor: null, totalCollateralUsd: totalCollateral,
              totalDebtUsd: 0, protocols,
              rationale: `${named} supplier with no outstanding debt.` };
@@ -215,8 +221,10 @@ export function pillarLoanReliability(defiByChain) {
     return {
       real: true, value: 50, lowestHealthFactor: null,
       totalCollateralUsd: totalCollateral, totalDebtUsd: totalDebt,
-      utilization, unassessableDebtUsd: unassessableDebt, protocols,
-      rationale: `${named} borrower, but the collateral backing the debt could not be read — neutral score.`,
+      utilization, unassessableDebtUsd: unassessableDebt, unpricedDebtPositions, protocols,
+      rationale: unpricedDebtPositions
+        ? `${named} borrower, but the borrowed asset's price could not be observed — neutral score.`
+        : `${named} borrower, but the collateral backing the debt could not be read — neutral score.`,
     };
   }
 
@@ -235,12 +243,16 @@ export function pillarLoanReliability(defiByChain) {
   if (unassessableDebt > 0) {
     rationale += ` $${Math.round(unassessableDebt).toLocaleString()} of Compound debt had unreadable collateral and is excluded from the health factor.`;
   }
+  if (unpricedDebtPositions > 0) {
+    rationale += ` ${unpricedDebtPositions} Compound debt position${unpricedDebtPositions === 1 ? '' : 's'} could not be priced and ${unpricedDebtPositions === 1 ? 'is' : 'are'} not in the USD totals.`;
+  }
 
   return {
     real: true, value, lowestHealthFactor: lowestHf, lowestHealthFactorProtocol: lowestHfProtocol,
     totalCollateralUsd: totalCollateral, totalDebtUsd: totalDebt,
     utilization: utilization != null ? utilization : 0,
     unassessableDebtUsd: unassessableDebt,
+    unpricedDebtPositions,
     protocols,
     rationale,
   };

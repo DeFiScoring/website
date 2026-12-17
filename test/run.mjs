@@ -226,6 +226,7 @@ const SUITES = [
   // Asset classes, cohorts, capitalization and coverage.
   ["common-dimensions", "common asset risk dimensions reproduce fixture values; spec and registry agree (#177)"],
   ["class-stablecoin", "stablecoin class slice: peer groups, peg, reserve, collateral, redemption, abstention (#189)"],
+  ["comet-base-price", "Compound v3 base token valued at the market's observed price, unpriced never par (#189)"],
   ["class-rwa", "RWA class slice: six factor groups from dated evidence, review expiry, size never read for severity (#190)"],
   ["class-protocol-token", "protocol-token class slice: insufficient never defaults, capitalization never read (#188)"],
   ["class-native", "native asset class slice: observed custody, ladder liquidity, cohort status with nothing omitted (#187)"],

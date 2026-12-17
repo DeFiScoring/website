@@ -75,6 +75,7 @@
   {"id":"class-protocol-token","file":"test/class-protocol-token.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#400","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"class-rwa","file":"test/class-rwa.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#383","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"class-stablecoin","file":"test/class-stablecoin.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#379","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"comet-base-price","file":"test/comet-base-price.mjs","lane":"runner","prerequisites":[],"owner":"#189","exit":{"code":0,"total":"count"},"budget_s":30},
   {"id":"classification","file":"test/classification.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#349","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"cohort-expansion","file":"test/cohort-expansion.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#408","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"cohort-replay-oracle","file":"test/cohort-replay-oracle.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#420","exit":{"code":0,"total":"count"},"budget_s":60},
