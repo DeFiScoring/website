@@ -34,7 +34,7 @@ async function setup() {
   const params = {
     quantity: "risk_severity", direction: "higher_is_more_risk", horizon: "P30D", severity_scale: { min: 0, max: 100 },
     bands: REFERENCE_BANDS.bands.map((b) => ({ ...b })), hysteresis: 2, dimensions: { required: ["liquidity"], optional: [] },
-    aggregation: { method: "weighted_mean", weights: { liquidity: 1 } },
+    aggregation: { method: "weighted_mean", weights: { liquidity: 1 }, non_compensating: ["liquidity"] },
     onboarding: { min_required_assessed: null, min_coverage: null, min_sources: null, max_input_age_days: null, min_history_days: null, effective_from: null },
   };
   const v = await registerVersion(db, { family_id: "stablecoin-risk", version: "0.1.0", class_label: "stablecoin", subject_types: ["asset"], params, author_role: "risk_research" }, "2026-12-01T00:00:00Z");
@@ -213,6 +213,126 @@ async function setup() {
   const ac = await lineageChain(db, abst.evaluation_id);
   check("an abstained evaluation records its reason and an insufficient dimension with no severity",
     ac.abstention_reason === "required_dimension_insufficient" && ac.dimensions[0].severity === null && ac.features.length === 0);
+}
+
+// ── order independence: every delivery order of original, replay, correction, second source ──
+// Probe finding (#175 audit): the #197 contract numbers revisions in processing order, so a
+// correction processed before its original used to leave the stale original as current.
+{
+  const at = (h) => `2026-12-01T0${h}:00:00Z`;
+  const ob = (src, val, h) => base({ source_id: src, value_text: val, status: "observed", observed_at: at(0), ingested_at: at(h) });
+  const D = { A1: ob("feed_a", "1.00", 1), A1r: ob("feed_a", "1.00", 1), A2: ob("feed_a", "0.98", 3), B1: ob("feed_b", "0.99", 1) };
+  const perms = (xs) => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])));
+  const seen = new Set();
+  const orders = perms(Object.keys(D)).filter((o) => { const k = o.map((x) => (x === "A1r" ? "A1" : x)).join(); if (seen.has(k)) return false; seen.add(k); return true; });
+  const asOf = at(5);
+  const run = async (order) => {
+    const { db, v } = await setup();
+    await transition(db, v.version_id, "shadow", { actor_role: "model_owner", reason: "shadow run", at: at(0) });
+    const refused = [];
+    for (const k of order) {
+      try { await recordObservation(db, D[k]); } catch (e) { if (e.code !== "out_of_order_restatement") throw e; refused.push(k); }
+    }
+    const obs = await observationsAsOf(db, { ...S, metric_key: "price_usd" }, asOf);
+    const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key: "price_consensus", definition_version: "1", unit: "USD",
+      window_start: at(0), window_end: at(0), computed_at: asOf, required_sources: ["feed_a", "feed_b"], min_sources: 2, tolerance: 0.05 }, obs);
+    const fid = await recordFeature(db, feature, input_observation_ids);
+    const e = await recordEvaluation(db, { ...S, version_id: v.version_id, params_hash: v.params_hash, as_of: asOf, status: "complete",
+      resolved_weights: { liquidity: 1 }, coverage: { value: 1 }, feature_ids: [fid],
+      dimensions: [{ key: "liquidity", state: "assessed", severity: 10, direction: "higher_is_more_risk", horizon: "P30D" }] });
+    const dump = LINEAGE_TABLES.map((t) => JSON.stringify(db.db.prepare(`SELECT * FROM ${t} ORDER BY 1`).all())).join("\n");
+    return { order, refused, values: obs.map((o) => `${o.source_id}:${o.value_text}`).join(), feature: feature.value_text, output_hash: e.output_hash, dump };
+  };
+  const runs = [];
+  for (const o of orders) runs.push(await run(o));
+  const correctionFirst = (o) => o.indexOf("A2") < Math.min(o.indexOf("A1"), o.indexOf("A1r"));
+  check(`order independence: ${orders.length} distinct delivery orders were run`, orders.length === 12, orders.length);
+  check("as of after the correction, every order reads the corrected value and never the stale original",
+    runs.every((r) => r.values === "feed_a:0.98,feed_b:0.99"), runs.map((r) => [r.order.join(), r.values]));
+  check("every order yields the same feature value and the same evaluation output hash",
+    new Set(runs.map((r) => r.feature + "|" + r.output_hash)).size === 1, runs.map((r) => r.feature));
+  check("a correction processed before its original refuses the original deterministically (out_of_order_restatement), and only then",
+    runs.every((r) => (r.refused.length > 0) === correctionFirst(r.order) && r.refused.every((k) => k === "A1" || k === "A1r")), runs.map((r) => [r.order.join(), r.refused]));
+  const inOrder = runs.filter((r) => !correctionFirst(r.order)), reversed = runs.filter((r) => correctionFirst(r.order));
+  check("all orders that deliver the original first give byte-identical tables", new Set(inOrder.map((r) => r.dump)).size === 1, inOrder.length);
+  check("all orders that deliver the correction first give byte-identical tables (one outcome per class, never a third)",
+    reversed.length > 0 && new Set(reversed.map((r) => r.dump)).size === 1, reversed.length);
+}
+
+// ── later corrections do not change an earlier evaluation's chain ───────────
+{
+  const at = (h) => `2026-12-01T0${h}:00:00Z`;
+  const { db, v } = await setup();
+  await transition(db, v.version_id, "shadow", { actor_role: "model_owner", reason: "shadow run", at: at(0) });
+  const ob = (src, val, h) => base({ source_id: src, value_text: val, status: "observed", observed_at: at(0), ingested_at: at(h) });
+  const evaluate = async (asOf) => {
+    const obs = await observationsAsOf(db, { ...S, metric_key: "price_usd" }, asOf);
+    const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key: "price_consensus", definition_version: "1", unit: "USD",
+      window_start: at(0), window_end: at(0), computed_at: asOf, required_sources: ["feed_a", "feed_b"], min_sources: 2, tolerance: 0.05 }, obs);
+    const fid = await recordFeature(db, feature, input_observation_ids);
+    return recordEvaluation(db, { ...S, version_id: v.version_id, params_hash: v.params_hash, as_of: asOf, status: "complete",
+      resolved_weights: { liquidity: 1 }, coverage: { value: 1 }, feature_ids: [fid],
+      dimensions: [{ key: "liquidity", state: "assessed", severity: 10, direction: "higher_is_more_risk", horizon: "P30D" }] });
+  };
+  await recordObservation(db, ob("feed_a", "1.00", 1));
+  await recordObservation(db, ob("feed_b", "0.99", 1));
+  const early = await evaluate(at(2));
+  const chainBefore = JSON.stringify(await lineageChain(db, early.evaluation_id));
+  const corr = await recordObservation(db, ob("feed_a", "0.98", 3));
+  const late = await evaluate(at(5));
+  check("after a later correction, the earlier evaluation's lineage chain is byte-identical", JSON.stringify(await lineageChain(db, early.evaluation_id)) === chainBefore);
+  check("…as-of reads before the correction still return the original value",
+    (await observationsAsOf(db, { ...S, metric_key: "price_usd" }, at(2))).map((o) => o.value_text).join() === "1.00,0.99");
+  const again = await evaluate(at(2));
+  check("…re-running the earlier evaluation after the correction reproduces its id and output", again.evaluation_id === early.evaluation_id && again.output_hash === early.output_hash && again.inserted === false);
+  check("…and the later evaluation chains to the correction", late.evaluation_id !== early.evaluation_id &&
+    (await lineageChain(db, late.evaluation_id)).features[0].observations.some((o) => o.observation_id === corr.observation_id));
+  const redelivered = await recordObservation(db, ob("feed_a", "1.00", 2));
+  check("a redelivery of the original, stamped before the correction, is a no-op flagged out_of_order (no third revision)",
+    redelivered.inserted === false && redelivered.out_of_order === true &&
+    (await db.prepare("SELECT COUNT(*) n FROM observations WHERE source_id = 'feed_a'").first("n")) === 2);
+  check("a new value stamped before the latest revision is refused, not stored as current", await rejects(() =>
+    recordObservation(db, ob("feed_a", "0.97", 2)), /out_of_order_restatement/));
+  const reverted = await recordObservation(db, ob("feed_a", "1.00", 6));
+  check("a revert stamped after the correction is a new revision and reads as current from then on", reverted.inserted === true &&
+    (await observationsAsOf(db, { ...S, metric_key: "price_usd" }, at(7))).map((o) => o.value_text).join() === "1.00,0.99" &&
+    (await observationsAsOf(db, { ...S, metric_key: "price_usd" }, at(5))).map((o) => o.value_text).join() === "0.98,0.99");
+}
+
+// ── references are validated: subject, look-ahead, resolved weights (#175 audit probes Q3–Q5) ──
+{
+  const { db, v } = await setup();
+  await transition(db, v.version_id, "shadow", { actor_role: "model_owner", reason: "shadow run", at: "2026-12-01T00:00:00Z" });
+  const mine = await recordObservation(db, base({ source_id: "feed_a", value_text: "1.00", status: "observed", observed_at: "2026-12-01T00:00:00Z", ingested_at: "2026-12-02T00:00:00Z" }));
+  const other = await recordObservation(db, base({ subject_id: "asset:other", source_id: "feed_a", value_text: "5.00", status: "observed", observed_at: "2026-12-01T00:00:00Z", ingested_at: "2026-12-02T00:00:00Z" }));
+  const F = { ...S, feature_key: "price_consensus", definition_version: "1", value_text: "1.00", unit: "USD", status: "observed",
+    window_start: "2026-12-01T00:00:00Z", window_end: "2026-12-01T00:00:00Z", sampling: { interval_seconds: null, expected: 1, present: 1, gaps: [] },
+    computed_at: "2026-12-03T00:00:00Z", age_seconds: 0, missingness: [], disagreement: null };
+  check("Q4: a feature cannot link another subject's observation", await rejects(() => recordFeature(db, F, [other.observation_id]), /input_subject_mismatch/));
+  check("a feature cannot link an observation that does not exist", await rejects(() => recordFeature(db, F, ["0".repeat(64)]), /input_observation_missing/));
+  check("Q5: a feature cannot use an observation ingested after it was computed (no look-ahead)",
+    await rejects(() => recordFeature(db, { ...F, computed_at: "2026-12-01T12:00:00Z" }, [mine.observation_id]), /input_after_computation/));
+  const fid = await recordFeature(db, F, [mine.observation_id]);
+  check("a superseding feature must name an existing feature of the same subject and key",
+    await rejects(() => recordFeature(db, { ...F, computed_at: "2026-12-04T00:00:00Z", supersedes_id: "1".repeat(64) }, [mine.observation_id]), /superseded_feature_missing/) &&
+    await rejects(() => recordFeature(db, { ...F, feature_key: "other_key", computed_at: "2026-12-04T00:00:00Z", supersedes_id: fid }, [mine.observation_id]), /superseded_feature_mismatch/));
+  const E = { ...S, version_id: v.version_id, params_hash: v.params_hash, as_of: "2026-12-05T00:00:00Z", status: "complete",
+    resolved_weights: { liquidity: 1 }, coverage: { value: 1 }, feature_ids: [fid],
+    dimensions: [{ key: "liquidity", state: "assessed", severity: 10, direction: "higher_is_more_risk", horizon: "P30D" }] };
+  check("Q3: a complete evaluation with weights the registry does not have is refused",
+    await rejects(() => recordEvaluation(db, { ...E, resolved_weights: { liquidity: 7, made_up: 3 } }), /resolved_weights_not_registered/));
+  check("Q3: a complete evaluation with no dimensions is refused", await rejects(() => recordEvaluation(db, { ...E, dimensions: [] }), /complete_without_dimensions/));
+  check("Q3: a complete evaluation with empty resolved weights is refused", await rejects(() => recordEvaluation(db, { ...E, resolved_weights: {} }), /resolved_weights_required/));
+  check("a weightless method form is refused when the registered aggregation has weights",
+    await rejects(() => recordEvaluation(db, { ...E, resolved_weights: { method: "worst_of" } }), /resolved_weights_not_registered/));
+  check("an evaluation cannot use another subject's feature, a missing feature, or one computed after its as-of",
+    await rejects(() => recordEvaluation(db, { ...E, subject_id: "asset:other" }), /input_subject_mismatch/) &&
+    await rejects(() => recordEvaluation(db, { ...E, feature_ids: ["2".repeat(64)] }), /input_feature_missing/) &&
+    await rejects(() => recordEvaluation(db, { ...E, as_of: "2026-12-02T00:00:00Z" }), /input_after_as_of/));
+  const ok = await recordEvaluation(db, E);
+  check("a valid evaluation with registered weights, its own features and dimensions is recorded", ok.inserted === true);
+  check("an abstained evaluation may carry empty resolved weights (nothing was combined)", (await recordEvaluation(db, { ...E, as_of: "2026-12-06T00:00:00Z", status: "abstained",
+    abstention_reason: "required_dimension_insufficient", resolved_weights: {}, dimensions: [] })).inserted === true);
 }
 
 const failed = results.filter((r) => !r.ok).length;

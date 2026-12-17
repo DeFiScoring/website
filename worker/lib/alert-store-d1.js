@@ -33,6 +33,13 @@ const CLAIMABLE_SQL = "(status = 'queued' OR (status = 'retry_scheduled' AND COA
 function hex(b) { return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join(""); }
 function defaultToken() { const b = new Uint8Array(16); crypto.getRandomValues(b); return hex(b); }
 const marks = (n) => Array(n).fill("?").join(", ");
+// A variable-length id list is bound as ONE JSON-array parameter and expanded
+// with json_each, so a statement binds a fixed number of parameters whatever
+// the list length: D1 refuses more than 100 bound parameters per statement
+// (#228; reproduced on workerd D1 and enforced by test/d1.mjs). It also keeps
+// claim and finish single atomic statements, which chunking would not.
+const IN_LIST = "(SELECT value FROM json_each(?))";
+const list = (ids) => JSON.stringify(ids);
 
 export class D1AlertStore {
   /**
@@ -112,7 +119,7 @@ export class D1AlertStore {
 
   async getEvents(ids) {
     if (!ids.length) return [];
-    const { results } = await this.db.prepare(`SELECT event_json FROM alert_events WHERE id IN (${marks(ids.length)})`).bind(...ids).all();
+    const { results } = await this.db.prepare(`SELECT event_json FROM alert_events WHERE id IN ${IN_LIST}`).bind(list(ids)).all();
     const byId = new Map(results.map((r) => { const e = JSON.parse(r.event_json); return [e.id, e]; }));
     return ids.filter((id) => byId.has(id)).map((id) => byId.get(id));
   }
@@ -121,9 +128,9 @@ export class D1AlertStore {
 
   async listDeliveries({ event_ids, user_id, statuses, since } = {}) {
     const where = [], binds = [];
-    if (event_ids) { if (!event_ids.length) return []; where.push(`event_id IN (${marks(event_ids.length)})`); binds.push(...event_ids); }
+    if (event_ids) { if (!event_ids.length) return []; where.push(`event_id IN ${IN_LIST}`); binds.push(list(event_ids)); }
     if (user_id) { where.push("user_id = ?"); binds.push(user_id); }
-    if (statuses) { if (!statuses.length) return []; where.push(`status IN (${marks(statuses.length)})`); binds.push(...statuses); }
+    if (statuses) { if (!statuses.length) return []; where.push(`status IN ${IN_LIST}`); binds.push(list(statuses)); }
     if (since != null) { where.push("(fired_at >= ? OR COALESCE(delivered_at, 0) >= ?)"); binds.push(since, since); }
     const sql = `SELECT * FROM alert_deliveries${where.length ? " WHERE " + where.join(" AND ") : ""} ORDER BY id`;
     const { results } = await this.db.prepare(sql).bind(...binds).all();
@@ -161,18 +168,18 @@ export class D1AlertStore {
       `UPDATE alert_deliveries
          SET status = 'sending', claimed_at = ?,
              row_json = json_set(COALESCE(row_json, '{}'), '$.status', 'sending', '$.claimed_at', ?)
-       WHERE id IN (${marks(ids.length)}) AND ${CLAIMABLE_SQL}
-         AND (SELECT COUNT(*) FROM alert_deliveries WHERE id IN (${marks(ids.length)}) AND ${CLAIMABLE_SQL}) = ?`,
-    ).bind(now, now, ...ids, now, ...ids, now, ids.length).run();
+       WHERE id IN ${IN_LIST} AND ${CLAIMABLE_SQL}
+         AND (SELECT COUNT(*) FROM alert_deliveries WHERE id IN ${IN_LIST} AND ${CLAIMABLE_SQL}) = ?`,
+    ).bind(now, now, list(ids), now, list(ids), now, new Set(ids).size).run();
     await this.#refresh(ids);
-    return r.meta.changes === ids.length;
+    return r.meta.changes === new Set(ids).size;
   }
 
   async finish(ids, patch) {
     if (this.hooks.failFinish && this.hooks.failFinish(ids)) throw new Error("finish failed (injected)");
     const { sql, binds } = updateSql(patch);
-    const r = await this.db.prepare(`UPDATE alert_deliveries SET ${sql} WHERE id IN (${marks(ids.length)}) AND status = 'sending'`)
-      .bind(...binds, ...ids).run();
+    const r = await this.db.prepare(`UPDATE alert_deliveries SET ${sql} WHERE id IN ${IN_LIST} AND status = 'sending'`)
+      .bind(...binds, list(ids)).run();
     await this.#refresh(ids);
     if (!r.meta.changes) throw new ConflictError("no row was sending");
   }
@@ -182,7 +189,7 @@ export class D1AlertStore {
   #remember(row) { this.cache.set(row.id, row); return structuredClone(row); }
   async #refresh(ids) {
     if (!ids.length) return;
-    const { results } = await this.db.prepare(`SELECT * FROM alert_deliveries WHERE id IN (${marks(ids.length)})`).bind(...ids).all();
+    const { results } = await this.db.prepare(`SELECT * FROM alert_deliveries WHERE id IN ${IN_LIST}`).bind(list(ids)).all();
     for (const r of results) this.#remember(fromDb(r));
   }
 }

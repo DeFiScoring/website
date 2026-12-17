@@ -19,7 +19,6 @@ import path from "node:path";
 import http from "node:http";
 import crypto from "node:crypto";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import * as yaml from "js-yaml";
 import { build } from "../scripts/build-site.mjs";
 import { MATRIX, STAGES, runMatrix, apexProblem, judge, wwwExpectation } from "../scripts/pages-smoke-matrix.mjs";
@@ -29,7 +28,7 @@ import worker from "../worker/index.js";
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
-  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail).slice(0, 600)));
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 600)));
 }
 
 const wf = yaml.load(fs.readFileSync(".github/workflows/pages.yml", "utf8"));
@@ -39,7 +38,11 @@ const step = (job, name) => {
   return s.run;
 };
 
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "pages-pipeline-"));
+const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pages-pipeline-")));
+const cleanup = () => fs.rmSync(TMP, { recursive: true, force: true });
+process.once("exit", cleanup);
+const servers = new Set();
+try {
 const RUNNER_TEMP = path.join(TMP, "runner"), WS = path.join(TMP, "workspace"), LOG = path.join(TMP, "wrangler-calls.ndjson");
 fs.mkdirSync(RUNNER_TEMP, { recursive: true });
 fs.mkdirSync(path.join(WS, "node_modules/.bin"), { recursive: true });
@@ -113,10 +116,10 @@ const REVISION = rev.outputs.revision;
 // ---- 2. build: the real Node build, stamped with the revision
 // Built into this run's own temporary directory, not a fixed path in the
 // checkout: two runs at once (or another suite's build walking the checkout)
-// must not see each other's half-written tree. build() joins `out` to the
-// repository root, so it is given the relative path from there.
+// must not see each other's half-written tree. build() accepts an absolute
+// output directory outside the checkout.
 const DIST = path.join(TMP, "dist");
-const OUT = path.relative(path.resolve(fileURLToPath(new URL("..", import.meta.url))), DIST);
+const OUT = DIST;
 process.env.RELEASE_SHA = REVISION; process.env.RELEASE_HEAD_SHA = HEAD;
 const built = await build({ out: OUT, time: "2026-12-10T00:00:00Z" });
 delete process.env.RELEASE_SHA; delete process.env.RELEASE_HEAD_SHA;
@@ -177,7 +180,7 @@ const call = ok.calls[0] || {};
 check("preview: artifact check, preflight, upload and record check all pass", ok.failedAt === null, ok.failedAt && ok.ran[ok.failedAt]?.log);
 check("upload subject: Wrangler was handed exactly the build's tree (digest equal)", ok.calls.length === 1 && call.digest === DIGEST, call);
 check("upload subject: commit hash = build revision, branch pr-467, --no-bundle, outside the checkout",
-  call.commit === REVISION && call.branch === "pr-467" && call.noBundle && call.project === "defiscoring-web" && path.resolve(call.cwd) === path.resolve(RUNNER_TEMP), call);
+  call.commit === REVISION && call.branch === "pr-467" && call.noBundle && call.project === "defiscoring-web" && fs.realpathSync(call.cwd) === fs.realpathSync(RUNNER_TEMP), call);
 check("record: immutable URL and alias come from the validated record",
   /^url=https:\/\/[0-9a-f]{8}\.defiscoring-web\.pages\.dev$/m.test(Object.entries(ok.ran.meta?.outputs || {}).map(([k, v]) => `${k}=${v}`).join("\n")) &&
     ok.ran.meta.outputs.alias === "https://pr-467.defiscoring-web.pages.dev", ok.ran.meta?.outputs);
@@ -185,8 +188,9 @@ check("the token never reaches a log or summary", Object.values(ok.ran).every((r
 
 // ---- 5. must stop
 let r = previewJob({ token: "" });
-check("missing credential: stops at the preflight, names pages-preview, Wrangler never runs",
-  r.failedAt === "credential" && /'pages-preview' environment/.test(r.ran.credential.log) && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length });
+check("missing credential: not-configured (#134) — the preflight names pages-preview, the upload is skipped, Wrangler never runs",
+  r.failedAt === null && r.uploaded === false && r.ran.credential.outputs.configured === "false" && /'pages-preview' environment/.test(r.ran.credential.log) &&
+    r.ran.upload.skipped && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length, configured: r.ran.credential?.outputs });
 r = previewJob({ mutate: (d) => fs.appendFileSync(path.join(d, "index.html"), "<!-- changed after the build -->") });
 check("wrong artifact (bytes changed after the build): stops pre-upload, Wrangler never runs",
   r.failedAt === "artifact" && /artifact digest/.test(r.ran.artifact.log) && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length });
@@ -237,7 +241,8 @@ async function serveWith(env) {
     res.writeHead(r.status, Object.fromEntries(r.headers));
     res.end(req.method === "HEAD" ? undefined : Buffer.from(await r.arrayBuffer()));
   });
-  await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
+  servers.add(s);
+  await new Promise((ok, reject) => { s.once("error", reject); s.listen(0, "127.0.0.1", ok); });
   return s;
 }
 // A CLI run beside the fixture server (async: the server shares this process).
@@ -516,4 +521,9 @@ fs.rmSync(DIST, { recursive: true, force: true });
 fs.rmSync(TMP, { recursive: true, force: true });
 const failed = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0;
+} catch (e) { console.error("HARNESS ERROR", e); process.exitCode = 2; }
+finally {
+  for (const s of servers) { s.closeAllConnections(); s.close(); }
+  cleanup();
+}

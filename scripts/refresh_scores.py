@@ -4,8 +4,8 @@ Refresh _data/scores.yml from the live Cloudflare Worker.
 
 Reads the protocol catalog from _data/protocols.yml, calls the deployed
 Worker's /api/score/:slug endpoint for each protocol, and writes the
-composite scores to _data/scores.yml. Jekyll picks up the file on next
-build, so the static site stays "static" but the content stays fresh.
+composite scores to _data/scores.yml. The file is a snapshot of the moment
+it was run, with no freshness guarantee; live scores come from the Worker.
 
 Run locally:  python scripts/refresh_scores.py
 No scheduler runs this, and no template reads _data/scores.yml (#84).

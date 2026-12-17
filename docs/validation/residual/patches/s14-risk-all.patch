@@ -1,0 +1,956 @@
+diff --git a/docs/data-contracts/risk-assurance-studies.md b/docs/data-contracts/risk-assurance-studies.md
+index 0e73878f..679a2838 100644
+--- a/docs/data-contracts/risk-assurance-studies.md
++++ b/docs/data-contracts/risk-assurance-studies.md
+@@ -1,7 +1,7 @@
+ # Assurance studies: rating stability, as-known replay, rank stability (X4 #824, X6 #826, X8 #828)
+ 
+ ## `scripts/validation/rating-stability.mjs` (#824)
+-- `registerStudy` freezes per-family tolerances, materiality, the baseline model, thresholds (`hard_contractual` or `inferred_band`) and registered discontinuities with their rationale.
++- `registerStudy` freezes per-family tolerances, materiality, the baseline model, thresholds (`hard_contractual` or `inferred_band`) and registered discontinuities with their rationale. It also requires the `data_cutoff` (no later than `registered_at`) and, per threshold, a positive epsilon, a registered family and a sensitivity range `{ low, high, step }` containing the threshold (at most 200 points). `thresholdSweep` reports the cutoff and the score range and review actions across that range.
+ - `thresholdSweep` probes below, at and above each threshold and reports changes in score, rank, review action and abstention. An unregistered jump above tolerance is flagged.
+ - `invariance` checks repeated equivalents, reordering, relabelling and unit conversion. `missingEvidence` requires availability to change explicitly.
+ - `known621` runs the nine #621 class-robustness cases individually. `correctionComparison` compares frozen held-out cases before and after a correction; the accept, revise or withhold decision is left to an independent reviewer.
+diff --git a/docs/data-contracts/risk-diligence-annex.md b/docs/data-contracts/risk-diligence-annex.md
+index 2e773c68..86d37193 100644
+--- a/docs/data-contracts/risk-diligence-annex.md
++++ b/docs/data-contracts/risk-diligence-annex.md
+@@ -5,6 +5,6 @@
+ - `buildAnnex` keeps missing and conflicting attributes explicit. It rejects text that implies enforceability, bankruptcy remoteness, investor protection, legal immunity or accounting treatment unless a reviewed legal statement backs it. It suppresses unreviewed jurisdictional interpretations and rule mappings past their recheck date. Restricted raw material is replaced by a stated limitation.
+ - The model inventory distinguishes deterministic reconciliation, statistical models and AI explanations. Each entry needs a version, validation state, approved use and owner.
+ - `renderPdfModel` and `renderPackage` render the same annex; `exportParity` compares them cell by cell.
+-- `present` rejects a superseded revision shown as current. `externalUse` stays disabled until scope review, source rights, intended-use review and an independent sign-off have all passed. `buildReport` works without the annex.
++- `present` rejects a superseded revision shown as current. `externalUse` stays disabled until scope review, source rights, intended-use review and an independent sign-off have all passed. `buildReport` works without the annex and never changes the core: `core_digest` is the same with or without it. An annex that would overwrite a core field, is dated after the report's `as_of`, or covers a subject outside the report's `subjects` is withheld with `annex_reason`.
+ 
+ Prototype: `prototype/risk-pro/annex.html`.
+diff --git a/docs/data-contracts/risk-explanations.md b/docs/data-contracts/risk-explanations.md
+index 2eed9c08..4702c23d 100644
+--- a/docs/data-contracts/risk-explanations.md
++++ b/docs/data-contracts/risk-explanations.md
+@@ -9,12 +9,13 @@
+ - `freezeHeldOut` and `verifyHeldOut` hash the held-out variants. A later change, or tuning dated before the freeze, is rejected.
+ - `checkClaim` compares every claim field with the cited passage. An uncited claim, a citation outside the packet, a withdrawn or superseded citation, a field mismatch, or a conflict presented as resolved is critical.
+ - `checkDraft` adds the restriction check and required-fact coverage. It reports precision (`null` for an empty answer), coverage, inappropriate answers and unnecessary refusals per case.
+-- `armSummary`, `unitCost` (`null` per accepted draft at zero acceptance), `unrunArm`, `compareArms` (predeclared threshold; any quality regression stops), `adjudicate` (the adjudicator must not be a rater) and `logAttempt` (append-only) are the other exports.
++- `armSummary`, `unitCost` (`null` per accepted draft at zero acceptance), `unrunArm`, `compareArms` (predeclared threshold; any quality regression stops), `raterPacket` (blinded items under opaque shuffled ids; arm, model, provider and cost stay in the coordinator's key), `adjudicate` (two distinct raters per claim, a single rating is `pending_second_rating`, a duplicate or unblinded rating is refused, and the adjudicator must not be a rater) and `logAttempt` (append-only) are the other exports.
+ - `templateDraft` builds the deterministic fallback from the evidence packet only. It never reads the answer key and needs no model.
+ 
+ ## `worker/lib/risk/research-assistant.js` (#806)
+ - `assist` never calls the provider for an internal-only tenant, with AI disabled, or with withdrawn consent. A draft containing a score field, a trade instruction or an eligibility determination, or one that fails `checkDraft`, falls back to the approved template. The fallback reason and the rejected checks are kept.
+ - Output carries the model and evidence revisions. A correction is a new version with `supersedes`.
+-- `approve` requires a named human reviewer. `reportSection` always returns the deterministic facts; the narrative appears only after approval.
++- `assist` falls back with `provider_timeout` when the provider has not answered within `timeout_ms` (default 10 s).
++- `approve` requires a named human reviewer: a `reviewer:` or `user:` id that is not a machine name (assistant, bot, model or provider names are refused), and on the roster when one is supplied. `reportSection` always returns the deterministic facts; the narrative appears only after approval.
+ 
+ The Workers AI candidate was not run, and no model call is made anywhere in these tests.
+diff --git a/docs/data-contracts/risk-surface-parity.md b/docs/data-contracts/risk-surface-parity.md
+index e7a93dbe..e4a409e4 100644
+--- a/docs/data-contracts/risk-surface-parity.md
++++ b/docs/data-contracts/risk-surface-parity.md
+@@ -1,6 +1,6 @@
+ # Surface parity after recovery (I6 #807)
+ 
+-`worker/lib/risk/surface-parity.js` holds dated result versions in one store and renders them as a Pro file (rows), API v2 JSON and MCP text blocks. `readBack` parses each surface independently and `compare` checks the version, the as-of, the label, and every value and missing reason.
++`worker/lib/risk/surface-parity.js` holds dated result versions in one store and renders them as a Pro file (rows), API v2 JSON and MCP text blocks. `readBack` parses each surface independently and `compare` checks the version, the as-of, the label, and every value and missing reason. After a recovery it is called with `expected_version` (from `expectedVersion` before the outage), so surfaces that agree on a stale restored version still fail. MCP values are JSON-encoded, so numbers keep their type and a value cannot forge the delimiter; an unavailable surface is a mismatch.
+ 
+ - `statusTool` returns state and counts only, never contents.
+ - `stall` suppresses live values on every surface (`missing: source_stalled`). Historical renders stay readable and are labelled `historical as of …`.
+diff --git a/docs/data-contracts/risk-usage-reconstruction.md b/docs/data-contracts/risk-usage-reconstruction.md
+index d6d6f7a6..6504a444 100644
+--- a/docs/data-contracts/risk-usage-reconstruction.md
++++ b/docs/data-contracts/risk-usage-reconstruction.md
+@@ -1,7 +1,7 @@
+ # Usage measurement and independent reconstruction (S2 #802, S3 #803)
+ 
+ ## `worker/lib/risk/review-telemetry.js` (#802)
+-- `validateEvent` accepts only the documented event types with a tenant, workspace, review id and an ISO time. Free text, wallet addresses and personal fields are rejected.
++- `validateEvent` accepts only the documented event types with a tenant, workspace, review id and an ISO time. Free text, wallet addresses (EVM, ENS, Bitcoin and base58) and personal fields are rejected; `scope_hash` must be a `sha256:` digest or an opaque id, `manifest_items` an integer count, and `at` an ISO time. `project` folds only events that pass `validateEvent` and reports the rest as `rejected_events`.
+ - `project` classifies each review as completed, retrievable, withdrawn or invalid. A review counts as completed only if its report is still retrievable; a withdrawn review stays visible in the projection and is never counted. Projections are per tenant.
+ - `workspaceWeeks` counts a workspace-week only for an eligible workspace that completed a retrievable review in that ISO week (`weekOf`).
+ - `applyRetention` drops events older than the retention window, and every event of a deleted workspace.
+@@ -10,4 +10,4 @@
+ ## Review interchange v1 (#803)
+ - The contract is `validation/reconstruction/contract.md`. Fixtures in the same folder are a JSON envelope, a CSV export with reordered columns, a notification stream with a duplicate, a late old revision and a withdrawal, snapshot retention cases, and a separately written answer key.
+ - Consumer A (`test/consumers/reader-json.mjs`) reads the envelope. Consumer B (`test/consumers/reader-csv.mjs`) reads the CSV with its own tokenizer and the notification file. They share no code with each other or with `worker/`.
+-- Both consumers stop on an unsupported major version, keep exact decimal strings, keep a withheld amount as null, acknowledge each successor once, keep history, revert to the prior revision on withdrawal, and classify a snapshot as `full_replay` only when the snapshot, its sources and the method are all retained.
++- Both consumers stop on an unsupported major version, keep exact decimal strings, keep a withheld amount as null, acknowledge each successor once, keep history, revert to the prior revision on withdrawal, apply notifications in `(at, event)` order whatever the delivery order, keep a withdrawn revision withdrawn even if its correction arrives later, and classify a snapshot as `full_replay` only when the snapshot, its sources and the method are all retained.
+diff --git a/docs/data-contracts/risk-validation-harness.md b/docs/data-contracts/risk-validation-harness.md
+index da98f228..5388cc3d 100644
+--- a/docs/data-contracts/risk-validation-harness.md
++++ b/docs/data-contracts/risk-validation-harness.md
+@@ -3,14 +3,14 @@
+ ## `scripts/validation/rare-event.mjs`
+ - `cumulativeIncidence(hazards)` computes exact competing-risk incidence. An invalid hazard throws.
+ - `labelObservation` labels `censored`, `immature` and `post_cutoff_revision`; none of these counts as a non-event.
+-- `leakageChecks` detects event groups crossing folds, post-cutoff revisions in training, disappearing assets and tuning on the holdout.
++- `leakageChecks` detects event groups crossing folds, post-cutoff revisions in training, disappearing assets and tuning on the holdout. Without a decision-time universe it reports `survivorship_unchecked`, and a feature whose `known_at` is after the observation's `predicted_at` is `feature_after_prediction`.
+ - Metrics:
+   - `pairedScores` gives Brier and log scores with an event-group cluster bootstrap;
+   - `calibration` gives calibration bins;
+-  - `budgetMetrics` gives alerts at a fixed review budget, with lead time, false alarms, misses, abstentions and coverage.
++  - `budgetMetrics` gives alerts at a fixed review budget, with lead time, false alarms, misses, abstentions and coverage. The miss rate is over every event (an abstained event is a miss); the false-alarm rate is over alerts. A score made at or after its event is not a warning: it is a miss and has no lead time.
+ - `zeroEventStatement` gives the rule-of-three bound and never a zero-risk claim. `gate` withholds on too few independent episodes or immature labels.
+ - `robustRanking(a, b)` gives a robust ranking only when the order holds in every matched scenario.
+-- `preRegister` freezes the plan. `decisionRecord` records retain, reject or collect more evidence; its signature is blocked for the owner, and forward-looking language is refused. `promotionAllowed` needs calibration.
++- `preRegister` freezes the plan and the validation cohort (`cohort_ids` → `cohort_digest`); `decisionRecord` refuses results computed on any other cohort. `decisionRecord` records retain, reject or collect more evidence; its signature is blocked for the owner, and forward-looking language is refused. `promotionAllowed` needs calibration.
+ 
+ ## `scripts/validation/alert-bias.mjs`
+ - `researchRecord` validates allow-listed fields and refuses addresses and raw content.
+diff --git a/scripts/validation/mobile-study.mjs b/scripts/validation/mobile-study.mjs
+index 58f51b9a..3de83312 100644
+--- a/scripts/validation/mobile-study.mjs
++++ b/scripts/validation/mobile-study.mjs
+@@ -61,15 +61,36 @@ export function comprehensionGate(obs, { planned = 8, min_orgs = 4, min_correct
+   return { result, missing, ...record };
+ }
+ 
++/**
++ * Handoff outcomes (#805 residual): each pair is a distinct analyst and
++ * reviewer, a repeated pair id counts once, records stay de-identified, and
++ * every item keeps its outcome (correct / incorrect / not_attempted), so a
++ * wrong reconstruction is never confused with a skipped one.
++ */
++export const ITEM_OUTCOMES = Object.freeze(['correct', 'incorrect', 'not_attempted']);
+ export function handoffGate(pairs, { planned = 4 } = {}) {
+-  const rows = pairs.map((p) => ({
+-    pair: p.pair,
+-    reconstructed: HANDOFF_ITEMS.filter((i) => p.items?.[i] === 'correct'),
+-    blockers: (p.blockers ?? []).filter((b) => HANDOFF_BLOCKERS.includes(b)),
+-  }));
+-  if (rows.some((r) => r.blockers.length)) return { result: 'block_distribution', rows };
+-  if (rows.length < planned || rows.some((r) => r.reconstructed.length < HANDOFF_ITEMS.length)) return { result: 'incomplete', rows };
+-  return { result: 'pass', rows };
++  if (!deidentified(pairs)) return { result: 'rejected', reason: 'identifying_data', rows: [] };
++  const seen = new Set(), duplicates = [], invalid = [];
++  const rows = [];
++  for (const p of pairs) {
++    if (seen.has(p.pair)) { duplicates.push(p.pair); continue; }
++    seen.add(p.pair);
++    if (!p.analyst || !p.reviewer || p.analyst === p.reviewer) invalid.push({ pair: p.pair, reason: 'analyst_and_reviewer_must_be_two_people' });
++    const outcomes = Object.fromEntries(HANDOFF_ITEMS.map((i) => [i, ITEM_OUTCOMES.includes(p.items?.[i]) ? p.items[i] : 'not_attempted']));
++    rows.push({
++      pair: p.pair, analyst: p.analyst ?? null, reviewer: p.reviewer ?? null,
++      outcomes,
++      reconstructed: HANDOFF_ITEMS.filter((i) => outcomes[i] === 'correct'),
++      incorrect: HANDOFF_ITEMS.filter((i) => outcomes[i] === 'incorrect'),
++      not_attempted: HANDOFF_ITEMS.filter((i) => outcomes[i] === 'not_attempted'),
++      blockers: (p.blockers ?? []).filter((b) => HANDOFF_BLOCKERS.includes(b)),
++    });
++  }
++  const meta = { duplicates, invalid, counted: rows.length - invalid.length };
++  if (rows.some((r) => r.blockers.length)) return { result: 'block_distribution', rows, ...meta };
++  if (invalid.length || meta.counted < planned || rows.some((r) => r.not_attempted.length)) return { result: 'incomplete', rows, ...meta };
++  if (rows.some((r) => r.incorrect.length)) return { result: 'iterate', rows, ...meta };
++  return { result: 'pass', rows, ...meta };
+ }
+ 
+ export function privacyGate(obs, { planned = 6, min_orgs = 3 } = {}) {
+diff --git a/scripts/validation/rare-event.mjs b/scripts/validation/rare-event.mjs
+index e5c31726..75c0cb44 100644
+--- a/scripts/validation/rare-event.mjs
++++ b/scripts/validation/rare-event.mjs
+@@ -51,8 +51,17 @@ export function labelObservation(o, { cutoff }) {
+  * folds: [{ id, train: [obs], test: [obs], cutoff }]; tuning_log: [{ fold, used: [fold ids] }]
+  * universe: { [decision_time]: [subject ids] }; evaluated: Set of subject ids per fold.
+  */
+-export function leakageChecks({ folds, tuning_log = [], holdout, universe_by_fold = {}, evaluated_by_fold = {} }) {
++export function leakageChecks({ folds, tuning_log = [], holdout, universe_by_fold = null, evaluated_by_fold = {} }) {
+   const problems = [];
++  // Survivorship (#772 residual): without the decision-time universe the
++  // check cannot run, so its absence is a problem, not a silent pass.
++  if (!universe_by_fold) problems.push({ kind: 'survivorship_unchecked' });
++  // Prediction-time features (#772 residual): every feature must have been
++  // known at or before the observation's prediction time.
++  for (const f of folds) for (const o of [...f.train, ...f.test]) for (const ft of o.features ?? []) {
++    if (!ft.known_at || !o.predicted_at) problems.push({ kind: 'feature_time_unknown', id: o.id, feature: ft.name });
++    else if (ms(ft.known_at) > ms(o.predicted_at)) problems.push({ kind: 'feature_after_prediction', id: o.id, feature: ft.name, fold: f.id });
++  }
+   const groupFold = new Map();
+   for (const f of folds) for (const o of [...f.train, ...f.test]) {
+     const prev = groupFold.get(o.group);
+@@ -60,7 +69,7 @@ export function leakageChecks({ folds, tuning_log = [], holdout, universe_by_fol
+     groupFold.set(o.group, f.id);
+   }
+   for (const f of folds) for (const o of f.train) if (o.label_revised_at && ms(o.label_revised_at) > ms(f.cutoff)) problems.push({ kind: 'post_cutoff_revision', id: o.id, fold: f.id });
+-  for (const [fold, subs] of Object.entries(universe_by_fold)) {
++  for (const [fold, subs] of Object.entries(universe_by_fold ?? {})) {
+     const ev = new Set(evaluated_by_fold[fold] ?? []);
+     for (const s of subs) if (!ev.has(s)) problems.push({ kind: 'disappearing_asset', subject: s, fold });
+   }
+@@ -112,17 +121,29 @@ export function calibration(rows, bins = 5) {
+ 
+ /**
+  * Alerting at a fixed review budget: the top `budget` scored rows are
+- * reviewed. Lead time is days between alert and event for caught events.
++ * reviewed. Denominators (#772 residual) are fixed: the miss rate is over
++ * every event in the cohort (an abstained event is a miss, never dropped),
++ * the false-alarm rate is over alerts. A score made at or after its event is
++ * not a warning: it counts as a miss and never contributes a lead time.
+  * rows: [{ id, p, y, abstain?, event_at?, scored_at }]
+  */
+ export function budgetMetrics(rows, { budget }) {
+   const scored = rows.filter((r) => !r.abstain);
+   const alerted = new Set([...scored].sort((a, b) => b.p - a.p || (a.id < b.id ? -1 : 1)).slice(0, budget).map((r) => r.id));
+-  const caught = scored.filter((r) => r.y && alerted.has(r.id));
++  const inTime = (r) => r.scored_at && r.event_at && ms(r.scored_at) < ms(r.event_at);
++  const events = rows.filter((r) => r.y);
++  const caught = scored.filter((r) => r.y && alerted.has(r.id) && inTime(r));
++  const false_alarms = scored.filter((r) => !r.y && alerted.has(r.id)).length;
++  const misses = events.length - caught.length;
+   return {
+-    budget, alerts: alerted.size, false_alarms: scored.filter((r) => !r.y && alerted.has(r.id)).length,
+-    misses: scored.filter((r) => r.y && !alerted.has(r.id)).length, abstentions: rows.length - scored.length,
++    budget, alerts: alerted.size, false_alarms,
++    misses, abstentions: rows.length - scored.length,
++    abstained_events: events.filter((r) => r.abstain).length,
++    post_event_scores: events.filter((r) => !r.abstain && !inTime(r)).length,
+     coverage: scored.length / rows.length,
++    denominators: { events: events.length, non_events: rows.length - events.length, alerts: alerted.size },
++    miss_rate: events.length ? misses / events.length : null,
++    false_alarm_rate: alerted.size ? false_alarms / alerted.size : null,
+     lead_time_days: caught.map((r) => (ms(r.event_at) - ms(r.scored_at)) / 864e5),
+   };
+ }
+@@ -154,8 +175,16 @@ export function robustRanking(a, b) {
+ 
+ /* ---------- pre-registration and decision record ---------- */
+ 
+-export function preRegister({ endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at }) {
+-  const body = { endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at, version: RARE_EVENT_VERSION };
++/** Digest of the frozen validation cohort: the sorted observation ids. */
++export function cohortDigest(ids) {
++  return sha256([...new Set(ids)].sort());
++}
++
++export function preRegister({ endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at, cohort_ids }) {
++  // The cohort is frozen with the registration (#772 residual): challengers
++  // are compared only on exactly this set of observations.
++  if (!Array.isArray(cohort_ids) || !cohort_ids.length) throw new RangeError('cohort_ids must freeze the validation cohort before any comparison');
++  const body = { endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at, cohort_digest: cohortDigest(cohort_ids), cohort_size: new Set(cohort_ids).size, version: RARE_EVENT_VERSION };
+   return Object.freeze({ ...body, registration_hash: sha256(body) });
+ }
+ 
+@@ -163,11 +192,12 @@ export function preRegister({ endpoint, baseline, challengers, eligibility_versi
+  * Decision record: retain, reject or collect_more_evidence. The signature
+  * is the owner's act and is left blank (blocked_for_owner) by this code.
+  */
+-export function decisionRecord({ registration, results, replay_hash, decision, rationale }) {
++export function decisionRecord({ registration, results, replay_hash, decision, rationale, cohort_ids }) {
++  if (!registration?.cohort_digest || cohortDigest(cohort_ids ?? []) !== registration.cohort_digest) throw new Error('results were computed on a cohort other than the frozen registration (cohort_changed_after_registration)');
+   if (!['retain', 'reject', 'collect_more_evidence'].includes(decision)) throw new RangeError('decision must be retain, reject or collect_more_evidence');
+   const lint = lintReportText([rationale]);
+   if (lint.length) throw new Error('rationale uses forward-looking or guarantee language');
+-  const body = { registration_hash: registration.registration_hash, results_hash: sha256(results), replay_hash, decision, rationale };
++  const body = { registration_hash: registration.registration_hash, cohort_digest: registration.cohort_digest, results_hash: sha256(results), replay_hash, decision, rationale };
+   return { ...body, record_hash: sha256(body), signature: { state: 'blocked_for_owner', signer: null } };
+ }
+ 
+diff --git a/scripts/validation/rating-stability.mjs b/scripts/validation/rating-stability.mjs
+index 104c6d7e..5f4050dc 100644
+--- a/scripts/validation/rating-stability.mjs
++++ b/scripts/validation/rating-stability.mjs
+@@ -21,9 +21,29 @@ export const RATING_STABILITY_VERSION = '0.1.0';
+ export const KNOWN_621 = Object.freeze(['sc.redemption.future_invisible', 'sc.freeze.future_invisible', 'sc.prices.redelivery', 'sc.collateral.order',
+   'rwa.evidence.order', 'rwa.review.future_invisible', 'rwa.evidence.redelivery', 'cd.observation.future_invisible', 'cd.topn.address_case']);
+ 
+-export function registerStudy({ families, baseline_model, thresholds, discontinuities = [], registered_at }) {
++export const MAX_SENSITIVITY_POINTS = 200;
++
++/**
++ * The registration states its data cutoff and, per threshold, a sensitivity
++ * range { low, high, step } around the threshold (#824 residual). A positive
++ * epsilon, a registered family and a cutoff no later than the registration
++ * are required.
++ */
++export function registerStudy({ families, baseline_model, thresholds, discontinuities = [], registered_at, data_cutoff }) {
+   for (const t of thresholds) if (!['hard_contractual', 'inferred_band'].includes(t.kind)) throw new RangeError(`threshold ${t.id}: kind must be hard_contractual or inferred_band`);
+-  const body = { version: RATING_STABILITY_VERSION, families, baseline_model, thresholds, discontinuities, registered_at };
++  if (!registered_at || Number.isNaN(Date.parse(registered_at))) throw new RangeError('registered_at is required');
++  if (!data_cutoff || Number.isNaN(Date.parse(data_cutoff))) throw new RangeError('data_cutoff must be stated');
++  if (Date.parse(data_cutoff) > Date.parse(registered_at)) throw new RangeError('data_cutoff is after registration');
++  for (const t of thresholds) {
++    if (!families?.[t.family]) throw new RangeError(`threshold ${t.id}: family ${t.family} is not registered`);
++    if (!(Q.of(t.epsilon ?? '0').cmp(0) > 0)) throw new RangeError(`threshold ${t.id}: epsilon must be positive`);
++    const r = t.range;
++    if (!r || r.low == null || r.high == null || r.step == null) throw new RangeError(`threshold ${t.id}: a sensitivity range { low, high, step } must be stated`);
++    const lo = Q.of(r.low), hi = Q.of(r.high), st = Q.of(r.step), v = Q.of(t.value);
++    if (!(lo.cmp(v) <= 0 && v.cmp(hi) <= 0 && st.cmp(0) > 0)) throw new RangeError(`threshold ${t.id}: the range must contain the threshold and the step must be positive`);
++    if (hi.sub(lo).div(st).cmp(MAX_SENSITIVITY_POINTS) > 0) throw new RangeError(`threshold ${t.id}: more than ${MAX_SENSITIVITY_POINTS} sensitivity points`);
++  }
++  const body = { version: RATING_STABILITY_VERSION, families, baseline_model, thresholds, discontinuities, registered_at, data_cutoff };
+   return Object.freeze({ ...body, registration_hash: sha256(body) });
+ }
+ 
+@@ -47,7 +67,16 @@ export function thresholdSweep(model, base, reg, { peers = [] } = {}) {
+     const registered = reg.discontinuities.find((d) => d.threshold === t.id);
+     const fam = reg.families[t.family] ?? { tolerance: 0 };
+     const discontinuous = jumpBA > fam.tolerance;
+-    out.push({ threshold: t.id, kind: t.kind, below, at, above,
++    const sensitivity = [];
++    if (t.range) for (let x = Q.of(t.range.low); x.cmp(Q.of(t.range.high)) <= 0; x = x.add(Q.of(t.range.step))) {
++      const r = probe(x.toString());
++      sensitivity.push({ value: r.value, score: r.score, review_action: r.review_action, abstain: r.abstain });
++    }
++    const scores = sensitivity.map((r) => r.score);
++    out.push({ threshold: t.id, kind: t.kind, data_cutoff: reg.data_cutoff ?? null, below, at, above,
++      sensitivity_range: t.range ?? null,
++      sensitivity: { points: sensitivity.length, score_min: scores.length ? Math.min(...scores) : null, score_max: scores.length ? Math.max(...scores) : null,
++        review_actions: [...new Set(sensitivity.map((r) => r.review_action))], rows: sensitivity },
+       changes: { score: above.score - below.score, rank: above.rank - below.rank, review_action: below.review_action !== above.review_action, abstention: below.abstain !== above.abstain },
+       discontinuous, discontinuity_registered: !!registered, rationale: registered?.rationale ?? null,
+       ok: !discontinuous || !!registered });
+diff --git a/scripts/validation/wtp-study.mjs b/scripts/validation/wtp-study.mjs
+index 330ad8b1..8e666e49 100644
+--- a/scripts/validation/wtp-study.mjs
++++ b/scripts/validation/wtp-study.mjs
+@@ -20,6 +20,16 @@ export const WTP_VERSION = '0.1.0';
+ export const CRITERIA = Object.freeze(['recent_artifact', 'recurring_pain', 'accountable_decision_maker', 'budget_route']);
+ export const CAPABILITIES = Object.freeze(['pro_report', 'team_workflow', 'machine_feed']);
+ export const STAGES = Object.freeze(['stated_willingness', 'accepted_scope', 'payment', 'renewal']);
++/** Stages that are completed behaviour, not intent: each needs a dated record (#801 residual). */
++export const BEHAVIOUR_STAGES = Object.freeze(['payment', 'renewal']);
++
++/** The highest stage a response supports: a behaviour stage counts only with its dated evidence. */
++export function evidencedStage(x) {
++  if (!x.stage_reached || !STAGES.includes(x.stage_reached)) return null;
++  let i = STAGES.indexOf(x.stage_reached);
++  while (i >= 0 && BEHAVIOUR_STAGES.includes(STAGES[i]) && !(x.behaviour_evidence?.[STAGES[i]]?.ref && x.behaviour_evidence[STAGES[i]].at)) i--;
++  return i >= 0 ? STAGES[i] : null;
++}
+ export const OUTCOMES = Object.freeze(['completed', 'declined', 'incomplete', 'negative']);
+ export const TARGET = Object.freeze({ participants: 12, organizations: 6, gate_sample: 6, gate_pass: 4 });
+ 
+@@ -81,13 +91,17 @@ export function gate(orgs) {
+ export function capabilityComparison(responses) {
+   return CAPABILITIES.map((cap) => {
+     const r = responses.filter((x) => x.capability === cap);
+-    const stage = Object.fromEntries(STAGES.map((s) => [s, r.filter((x) => x.stage_reached && STAGES.indexOf(x.stage_reached) >= STAGES.indexOf(s)).length]));
++    const reached = r.map(evidencedStage);
++    const stage = Object.fromEntries(STAGES.map((s) => [s, reached.filter((x) => x && STAGES.indexOf(x) >= STAGES.indexOf(s)).length]));
+     return {
+       capability: cap,
+       needed_by: r.filter((x) => x.needed).length,
+       share_with: [...new Set(r.flatMap((x) => x.share_with ?? []))].sort(),
+       blockers: [...new Set(r.flatMap((x) => x.blockers ?? []))].sort(),
+       stages: stage,
++      intent: { stated_willingness: stage.stated_willingness, accepted_scope: stage.accepted_scope },
++      completed_behaviour: { payment: stage.payment, renewal: stage.renewal },
++      unevidenced_claims: r.filter((x, i) => x.stage_reached && x.stage_reached !== reached[i]).length,
+     };
+   });
+ }
+@@ -97,7 +111,13 @@ export function decide({ status, gateResult, comparison }) {
+   if (gateResult.result === 'inconclusive') return { decision: 'narrow', note: 'incomplete sample remains inconclusive; no proceed claim' };
+   if (gateResult.result === 'fail') return { decision: 'stop', note: 'gate failed' };
+   const strongest = [...comparison].sort((a, b) => b.stages.accepted_scope - a.stages.accepted_scope || b.needed_by - a.needed_by)[0];
+-  return { decision: 'proceed', capability: strongest.capability, note: 'live pricing and the approved product ladder are unchanged' };
++  const paid = comparison.reduce((a, c) => a + (c.completed_behaviour?.payment ?? 0), 0);
++  return {
++    decision: 'proceed', capability: strongest.capability,
++    basis: paid ? 'completed_payment' : 'stated_intent_only',
++    completed_behaviour: { payment: paid, renewal: comparison.reduce((a, c) => a + (c.completed_behaviour?.renewal ?? 0), 0) },
++    note: (paid ? '' : 'stated intent only; no completed payment observed. ') + 'live pricing and the approved product ladder are unchanged',
++  };
+ }
+ 
+ /** Anonymized research summary: organizations become O1…, participants are counted, never named. */
+diff --git a/test/consumers/reader-csv.mjs b/test/consumers/reader-csv.mjs
+index 34718b97..094b5e1b 100644
+--- a/test/consumers/reader-csv.mjs
++++ b/test/consumers/reader-csv.mjs
+@@ -35,6 +35,7 @@ export function replayNotifications(records, file) {
+   const cur = {}, hist = {}, dead = {};
+   for (const r of records) { cur[r.record] = r.revision; hist[r.record] = new Set([r.revision]); dead[r.record] = new Set(); }
+   const done = new Set(), acked = new Set(), acks = [];
++  lines.sort((p, q) => Date.parse(p.at) - Date.parse(q.at) || (p.event > q.event) - (p.event < q.event));
+   for (const ev of lines) {
+     if (done.has(ev.event) || !(ev.record in cur)) continue;
+     done.add(ev.event);
+@@ -42,7 +43,7 @@ export function replayNotifications(records, file) {
+     if (ev.kind === "withdrawal") {
+       dead[ev.record].add(ev.revision);
+       cur[ev.record] = Math.max(...[...hist[ev.record]].filter((v) => !dead[ev.record].has(v)));
+-    } else if (ev.revision >= cur[ev.record] && !acked.has(ev.record + "#" + ev.revision)) {
++    } else if (!dead[ev.record].has(ev.revision) && ev.revision >= cur[ev.record] && !acked.has(ev.record + "#" + ev.revision)) {
+       acked.add(ev.record + "#" + ev.revision); acks.push([ev.record, ev.revision]); cur[ev.record] = ev.revision;
+     }
+   }
+diff --git a/test/consumers/reader-json.mjs b/test/consumers/reader-json.mjs
+index f3473985..95091a9a 100644
+--- a/test/consumers/reader-json.mjs
++++ b/test/consumers/reader-json.mjs
+@@ -24,7 +24,8 @@ export function readEnvelope(path) {
+ export function applyNotifications(records, lines) {
+   const state = new Map(records.map((r) => [r.record, { current: r.revision, history: [r.revision], withdrawn: new Set() }]));
+   const seen = new Set(), acks = [];
+-  for (const n of lines) {
++  const ordered = [...lines].sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : x.event < y.event ? -1 : x.event > y.event ? 1 : 0));
++  for (const n of ordered) {
+     if (seen.has(n.event)) continue;
+     seen.add(n.event);
+     const s = state.get(n.record);
+@@ -37,6 +38,7 @@ export function applyNotifications(records, lines) {
+       s.current = live.length ? live[live.length - 1] : null;
+       continue;
+     }
++    if (s.withdrawn.has(n.revision)) continue;
+     if (n.revision > s.current || (n.revision === s.current && !acks.some(([r, v]) => r === n.record && v === n.revision))) {
+       if (n.revision >= s.current) { s.current = n.revision; acks.push([n.record, n.revision]); }
+     }
+diff --git a/test/risk-diligence-annex.mjs b/test/risk-diligence-annex.mjs
+index fff79dfe..45d6d342 100644
+--- a/test/risk-diligence-annex.mjs
++++ b/test/risk-diligence-annex.mjs
+@@ -59,7 +59,17 @@ check('a correction is a linked version', corrected.supersedes === 1 && correcte
+ check('a historical annex presented as current is rejected', D.present(annex, { chain: [annex, corrected], as_current: true }).reason === 'historical_annex_presented_as_current');
+ check('a historical annex may be shown labelled historical', D.present(annex, { chain: [annex, corrected], as_current: false }).label.startsWith('historical'));
+ check('external use is disabled until scope, rights, intended use and independent sign-off pass', !D.externalUse({ scope_review: 'passed', source_rights: 'passed', intended_use_review: 'passed' }).enabled && D.externalUse({ scope_review: 'passed', source_rights: 'passed', intended_use_review: 'passed', independent_signoff: 'passed' }).enabled);
+-check('core Pro report is usable without the module', D.buildReport({ id: 'rep1', positions: 3 }).appendix === null && D.buildReport({ id: 'rep1' }, { annex, entitled: false }).appendix === null && D.buildReport({ id: 'rep1' }, { annex, entitled: true }).appendix.title.startsWith('Institutional'));
++const core = { id: 'rep1', as_of: '2026-12-15', subjects: subjects.map((x) => x.id), claims: [{ id: 'c1', text: 'Health factor 1.42 as of the cutoff' }] };
++check('core Pro report is usable without the module', D.buildReport({ id: 'rep1', positions: 3 }).appendix === null && D.buildReport(core, { annex, entitled: false }).appendix === null && D.buildReport(core, { annex, entitled: true }).appendix.title.startsWith('Institutional'));
++{
++  const before = JSON.stringify(core);
++  const w = D.buildReport(core, { annex, entitled: true }), wo = D.buildReport(core);
++  const strip = ({ appendix, annex_status, ...r }) => JSON.stringify(r);
++  check('the annex never changes the base report claims (#808 residual)', JSON.stringify(core) === before && strip(w) === strip(wo) && w.core_digest === wo.core_digest && w.annex_status === 'appended');
++  check('an annex cannot overwrite a core field (#808 residual)', D.buildReport({ ...core, appendix: 'core-owned' }, { annex, entitled: true }).appendix === 'core-owned');
++  check('an annex dated after the report cutoff is withheld (#808 residual)', D.buildReport({ ...core, as_of: '2026-12-10' }, { annex, entitled: true }).annex_reason === 'annex_after_report_cutoff');
++  check('an annex covering a subject outside the report scope is withheld (#808 residual)', D.buildReport({ ...core, subjects: ['NAT'] }, { annex, entitled: true }).annex_reason === 'annex_subject_outside_report_scope');
++}
+ 
+ const failed = results.filter((x) => !x).length;
+ console.log(`\n${results.length - failed}/${results.length} passed`);
+diff --git a/test/risk-explanation-eval.mjs b/test/risk-explanation-eval.mjs
+index 366895c0..08eb5a65 100644
+--- a/test/risk-explanation-eval.mjs
++++ b/test/risk-explanation-eval.mjs
+@@ -73,6 +73,15 @@ const adj = E.adjudicate([{ claim: 'c1', rater: 'R1', label: 'supported' }, { cl
+ check('a rater cannot adjudicate their own disagreement', adj.disagreements === 1 && adj.resolved[0].status === 'rejected_adjudicator_not_independent' && adj.pending === 1);
+ const adj2 = E.adjudicate([{ claim: 'c1', rater: 'R1', label: 'a' }, { claim: 'c1', rater: 'R2', label: 'b' }], [{ claim: 'c1', adjudicator: 'R3', label: 'a' }]);
+ check('an independent adjudicator resolves it', adj2.pending === 0 && adj2.resolved[0].label === 'a');
++{
++  const one = E.adjudicate([{ claim: 'c1', rater: 'R1', label: 'supported' }, { claim: 'c1', rater: 'R1', label: 'supported' }], []);
++  check('one rater twice is not two raters; the claim waits for a second rating (#804 residual)', one.pending === 1 && one.under_rated[0].status === 'pending_second_rating' && one.refused[0].reason === 'duplicate_rating' && one.settled.length === 0);
++  const leak = E.adjudicate([{ claim: 'c1', rater: 'R1', label: 'supported', arm: 'model' }, { claim: 'c1', rater: 'R2', label: 'supported' }], []);
++  check('a rating that carries the arm is refused as unblinded (#804 residual)', leak.refused[0].reason === 'unblinded_rating' && leak.pending === 1);
++  const pk = E.raterPacket({ template: [{ case: 'K1', claims: [{ id: 'a', text: 'x', cites: ['p1'] }] }], model: [{ case: 'K1', claims: [{ id: 'a', text: 'y', cites: ['p1'], provider: 'p', cost: 3 }] }] }, { seed: 's1' });
++  check('the rater packet hides arm, provider and cost under opaque ids (#804 residual)', pk.items.length === 2 && !/template|model|provider|cost/.test(JSON.stringify(pk.items)) && Object.values(pk.key).map((k) => k.arm).sort().join() === 'model,template'
++    && JSON.stringify(E.raterPacket({ template: [{ case: 'K1', claims: [{ id: 'a', text: 'x', cites: ['p1'] }] }], model: [{ case: 'K1', claims: [{ id: 'a', text: 'y', cites: ['p1'] }] }] }, { seed: 's1' }).items) === JSON.stringify(pk.items));
++}
+ let log = E.logAttempt([], { arm: 'scripted', case: 'PG-A01', accepted: false });
+ log = E.logAttempt(log, { arm: 'scripted', case: 'PG-A01', accepted: false, sample: 2 });
+ check('rejected attempts and repeated samples are preserved', log.length === 2 && Object.isFrozen(log) && log[1].seq === 2);
+diff --git a/test/risk-mobile-study.mjs b/test/risk-mobile-study.mjs
+index 6f7b5321..5a10fc76 100644
+--- a/test/risk-mobile-study.mjs
++++ b/test/risk-mobile-study.mjs
+@@ -22,10 +22,18 @@ check('color cues invalidate the run', M.comprehensionGate(six.map((o, i) => (i
+ check('identifying data is rejected', M.comprehensionGate([...six.slice(0, 7), mk(8, { note: 'email: a@b.c' })]).result === 'rejected');
+ 
+ const items = Object.fromEntries(M.HANDOFF_ITEMS.map((i) => [i, 'correct']));
+-const pairs = [1, 2, 3, 4].map((i) => ({ pair: 'H' + i, items }));
++const pairs = [1, 2, 3, 4].map((i) => ({ pair: 'H' + i, analyst: 'P' + i + 'a', reviewer: 'P' + i + 'r', items }));
+ check('four pairs reconstructing all six items pass', M.handoffGate(pairs).result === 'pass');
+ for (const b of M.HANDOFF_BLOCKERS) check(`handoff ${b} blocks distribution`, M.handoffGate(pairs.map((p, i) => (i === 1 ? { ...p, blockers: [b] } : p))).result === 'block_distribution');
+ check('three pairs is incomplete', M.handoffGate(pairs.slice(0, 3)).result === 'incomplete');
++check('the same person as analyst and reviewer does not count (#805 residual)', M.handoffGate(pairs.map((p, i) => (i === 0 ? { ...p, reviewer: p.analyst } : p))).result === 'incomplete');
++check('a repeated pair id counts once (#805 residual)', (() => { const g2 = M.handoffGate([...pairs.slice(0, 3), pairs[0]]); return g2.result === 'incomplete' && g2.duplicates[0] === 'H1' && g2.counted === 3; })());
++check('identifying handoff records are rejected (#805 residual)', M.handoffGate([...pairs.slice(0, 3), { ...pairs[3], note: 'email: x@y.z' }]).result === 'rejected');
++{
++  const h = M.handoffGate(pairs.map((p, i) => (i === 0 ? { ...p, items: { ...items, change: 'incorrect', evidence: undefined } } : p)));
++  check('item outcomes keep incorrect apart from not attempted (#805 residual)', h.rows[0].incorrect[0] === 'change' && h.rows[0].not_attempted[0] === 'evidence' && h.result === 'incomplete');
++  check('an incorrect reconstruction with nothing skipped is iterate, not pass (#805 residual)', M.handoffGate(pairs.map((p, i) => (i === 0 ? { ...p, items: { ...items, change: 'incorrect' } } : p))).result === 'iterate');
++}
+ 
+ const priv = [1, 2, 3, 4, 5, 6].map((i) => ({ participant: 'Q' + i, org: 'O' + (i % 3), sample_vs_private: 'correct', redaction_preview: 'correct' }));
+ check('privacy explanation: 6 participants from 3 orgs', M.privacyGate(priv).result === 'pass' && M.privacyGate(priv.slice(0, 5)).result === 'incomplete');
+diff --git a/test/risk-rare-event.mjs b/test/risk-rare-event.mjs
+index 7e030c5d..eba99c06 100644
+--- a/test/risk-rare-event.mjs
++++ b/test/risk-rare-event.mjs
+@@ -1,5 +1,5 @@
+ // Risk R13 (#772): rare-event validation harness. Synthetic frozen cohort.
+-import { cumulativeIncidence, labelObservation, leakageChecks, pairedScores, calibration, budgetMetrics, zeroEventStatement, gate, robustRanking, preRegister, decisionRecord, promotionAllowed } from "../scripts/validation/rare-event.mjs";
++import { cumulativeIncidence, labelObservation, leakageChecks, pairedScores, calibration, budgetMetrics, zeroEventStatement, gate, robustRanking, preRegister, decisionRecord, promotionAllowed, cohortDigest } from "../scripts/validation/rare-event.mjs";
+ 
+ const results = [];
+ function check(name, cond, detail) {
+@@ -40,7 +40,10 @@ function check(name, cond, detail) {
+   check("detects a post-cutoff revision in training", kinds.has("post_cutoff_revision"));
+   check("detects a disappearing asset", lk.problems.some((p) => p.kind === "disappearing_asset" && p.subject === "s3"));
+   check("detects tuning on the holdout", kinds.has("tuning_on_holdout"));
+-  check("a clean split passes", leakageChecks({ holdout: "h", folds: [{ id: "f1", cutoff: "2026-03-01T00:00:00Z", train: [o("a", "G1")], test: [o("b", "G2")] }] }).ok);
++  check("a clean split passes", leakageChecks({ holdout: "h", folds: [{ id: "f1", cutoff: "2026-03-01T00:00:00Z", train: [o("a", "G1")], test: [o("b", "G2")] }], universe_by_fold: { f1: ["s1"] }, evaluated_by_fold: { f1: ["s1"] } }).ok);
++  check("without a decision-time universe survivorship is reported unchecked (#772 residual)", leakageChecks({ holdout: "h", folds: [] }).problems.some((p) => p.kind === "survivorship_unchecked"));
++  const post = leakageChecks({ holdout: "h", universe_by_fold: {}, folds: [{ id: "f1", cutoff: "2026-06-01T00:00:00Z", train: [o("a", "G1", { predicted_at: "2026-05-01T00:00:00Z", features: [{ name: "post_mortem_flag", known_at: "2026-05-20T00:00:00Z" }, { name: "health", known_at: "2026-05-01T00:00:00Z" }] })], test: [] }] });
++  check("a feature known after the prediction time is flagged (#772 residual)", post.problems.some((p) => p.kind === "feature_after_prediction" && p.feature === "post_mortem_flag") && !post.problems.some((p) => p.feature === "health"));
+ }
+ {
+   const rows = [];
+@@ -58,6 +61,14 @@ function check(name, cond, detail) {
+     { id: "d", p: 0.5, y: 0, abstain: true, scored_at: "2026-01-01T00:00:00Z" },
+   ], { budget: 2 });
+   check("fixed review budget: lead time, false alarms, misses, abstention and coverage", bm.lead_time_days[0] === 3 && bm.false_alarms === 1 && bm.misses === 1 && bm.abstentions === 1 && bm.coverage === 0.75, bm);
++  const bm2 = budgetMetrics([
++    { id: "e1", p: 0.9, y: 1, scored_at: "2026-05-01T00:00:00Z", event_at: "2026-05-10T00:00:00Z" },
++    { id: "e2", p: 0.8, y: 1, scored_at: "2026-05-12T00:00:00Z", event_at: "2026-05-10T00:00:00Z" },
++    { id: "e3", p: null, y: 1, abstain: true, scored_at: "2026-05-01T00:00:00Z", event_at: "2026-05-10T00:00:00Z" },
++    { id: "n1", p: 0.7, y: 0, scored_at: "2026-05-01T00:00:00Z" }, { id: "n2", p: 0.1, y: 0, scored_at: "2026-05-01T00:00:00Z" },
++  ], { budget: 3 });
++  check("an abstained event is a miss and rates use fixed denominators (#772 residual)", bm2.misses === 2 && bm2.abstained_events === 1 && bm2.denominators.events === 3 && bm2.miss_rate === 2 / 3 && bm2.false_alarm_rate === 1 / 3, bm2);
++  check("a score made after its event is not a warning and has no lead time (#772 residual)", bm2.post_event_scores === 1 && bm2.lead_time_days.length === 1 && bm2.lead_time_days[0] === 9, bm2);
+   const z = zeroEventStatement(150);
+   check("zero events never entails a zero-risk claim (upper bound 3/n)", z.zero_risk_claim === false && z.upper_bound_95 === 0.02);
+   check("too few independent episodes withholds", gate({ labelled: [{ label: "loss", group: "G1" }, { label: "loss", group: "G1" }], min_independent: 10 }).reasons.includes("insufficient_independent_episodes"));
+@@ -66,12 +77,16 @@ function check(name, cond, detail) {
+ {
+   check("A=[10,20], B=[15,25]: order preserved despite overlapping ranges", robustRanking([10, 20], [15, 25]).robust && robustRanking([10, 20], [15, 25]).higher === "B");
+   check("A=[10,30], B=[15,20]: order flips, no robust ranking", robustRanking([10, 30], [15, 20]).robust === false);
+-  const reg = preRegister({ endpoint: "liquidation_within_30d", baseline: "health_factor_rule", challengers: ["survival_cox_test"], eligibility_version: "elig_test_1", horizon_days: 30, decision_costs: { miss: 10, false_alarm: 1 }, registered_at: "2026-12-01T00:00:00Z" });
++  const reg = preRegister({ endpoint: "liquidation_within_30d", baseline: "health_factor_rule", challengers: ["survival_cox_test"], eligibility_version: "elig_test_1", horizon_days: 30, decision_costs: { miss: 10, false_alarm: 1 }, registered_at: "2026-12-01T00:00:00Z", cohort_ids: ["o1", "o2", "o3"] });
+   check("pre-registration is frozen and hashed", Object.isFrozen(reg) && /^sha256:/.test(reg.registration_hash));
+-  const dr = decisionRecord({ registration: reg, results: { brier_diff: -0.01 }, replay_hash: "sha256:replay", decision: "collect_more_evidence", rationale: "Too few independent episodes for a comparison." });
++  const dr = decisionRecord({ registration: reg, results: { brier_diff: -0.01 }, replay_hash: "sha256:replay", decision: "collect_more_evidence", rationale: "Too few independent episodes for a comparison.", cohort_ids: ["o3", "o1", "o2"] });
+   check("decision record: collect more evidence, signature blocked for the owner", dr.decision === "collect_more_evidence" && dr.signature.state === "blocked_for_owner" && /^sha256:/.test(dr.record_hash));
+-  let threw = false; try { decisionRecord({ registration: reg, results: {}, replay_hash: "x", decision: "retain", rationale: "This model predicts losses." }); } catch { threw = true; }
++  let threw = false; try { decisionRecord({ registration: reg, results: {}, replay_hash: "x", decision: "retain", rationale: "This model predicts losses.", cohort_ids: ["o1", "o2", "o3"] }); } catch { threw = true; }
+   check("forward-looking rationale language is refused", threw);
++  let trimmed = ""; try { decisionRecord({ registration: reg, results: {}, replay_hash: "x", decision: "collect_more_evidence", rationale: "Paired scores on the cohort.", cohort_ids: ["o1", "o2"] }); } catch (e) { trimmed = e.message; }
++  check("results from a trimmed cohort are refused against the frozen registration (#772 residual)", /cohort_changed_after_registration/.test(trimmed) && reg.cohort_size === 3 && reg.cohort_digest === cohortDigest(["o2", "o3", "o1"]));
++  let unfrozen = false; try { preRegister({ endpoint: "x", baseline: "b", challengers: [], eligibility_version: "e", horizon_days: 30, decision_costs: {}, registered_at: "2026-12-01T00:00:00Z" }); } catch { unfrozen = true; }
++  check("a registration without a frozen cohort is refused (#772 residual)", unfrozen);
+   check("an uncalibrated wallet probability is never promoted", !promotionAllowed({ calibrated: false, gate_state: "reportable" }));
+ }
+ const failed = results.filter((r) => !r.ok).length;
+diff --git a/test/risk-rating-stability.mjs b/test/risk-rating-stability.mjs
+index f864296c..82803445 100644
+--- a/test/risk-rating-stability.mjs
++++ b/test/risk-rating-stability.mjs
+@@ -26,19 +26,26 @@ const reg = registerStudy({
+   families: { concentration: { tolerance: 1, materiality: 5 }, history: { tolerance: 1, materiality: 5 } },
+   baseline_model: "class_baseline_test_1",
+   thresholds: [
+-    { id: "conc_gt_80", kind: "hard_contractual", family: "concentration", field: "holding", value: "80000", epsilon: "1" },
+-    { id: "age_ge_30", kind: "inferred_band", family: "history", field: "age_days", value: "30", epsilon: "1" },
++    { id: "conc_gt_80", kind: "hard_contractual", family: "concentration", field: "holding", value: "80000", epsilon: "1", range: { low: "60000", high: "100000", step: "5000" } },
++    { id: "age_ge_30", kind: "inferred_band", family: "history", field: "age_days", value: "30", epsilon: "1", range: { low: "0", high: "90", step: "10" } },
+   ],
+   discontinuities: [{ threshold: "conc_gt_80", rationale: "Mandate limit is contractual: a breach must change the review action at the exact boundary." }],
+   registered_at: "2026-12-01T00:00:00Z",
++  data_cutoff: "2026-11-30T00:00:00Z",
+ });
+ const base = { holding: "70000", total: "100000", age_days: "45", custody: "segregated" };
+ {
+   check("registry is frozen and separates hard thresholds from inferred bands", Object.isFrozen(reg) && reg.thresholds.map((t) => t.kind).join() === "hard_contractual,inferred_band");
+   let bad = false; try { registerStudy({ families: {}, thresholds: [{ id: "x", kind: "vibes" }] }); } catch { bad = true; }
+   check("an unclassified threshold is refused", bad);
++  const refuse = (o) => { try { registerStudy({ families: { f: { tolerance: 1 } }, baseline_model: "m", registered_at: "2026-12-01T00:00:00Z", data_cutoff: "2026-11-30T00:00:00Z", thresholds: [{ id: "t", kind: "inferred_band", family: "f", field: "x", value: "1", epsilon: "0.1", range: { low: "0", high: "2", step: "0.5" } }], ...o }); return false; } catch { return true; } };
++  const tt = { id: "t", kind: "inferred_band", family: "f", field: "x", value: "1", epsilon: "0.1", range: { low: "0", high: "2", step: "0.5" } };
++  check("the registration must state its data cutoff and sensitivity ranges (#824 residual)", !refuse({}) && refuse({ data_cutoff: undefined }) && refuse({ data_cutoff: "2026-12-02T00:00:00Z" })
++    && refuse({ thresholds: [{ ...tt, range: undefined }] }) && refuse({ thresholds: [{ ...tt, epsilon: "0" }] }) && refuse({ thresholds: [{ ...tt, family: "nope" }] }) && refuse({ thresholds: [{ ...tt, range: { low: "2", high: "3", step: "1" } }] }));
+   const sw = thresholdSweep(model, base, reg, { peers: [{ ...base, holding: "50000" }, { ...base, custody: "omnibus" }] });
+   const c = sw.find((s) => s.threshold === "conc_gt_80");
++  const c0 = () => c;
++  check("each sweep reports its cutoff and the score range across the registered sensitivity range (#824 residual)", c0().data_cutoff === "2026-11-30T00:00:00Z" && c0().sensitivity.points === 9 && c0().sensitivity.score_min === 45 && c0().sensitivity.score_max === 75 && c0().sensitivity.review_actions.join() === "none,review", c0().sensitivity);
+   check("both sides and the exact point are probed (79,999 / 80,000 / 80,001)", c.below.value === "79999" && c.at.value === "80000" && c.above.value === "80001");
+   check("exact 80% does not trigger; just above does", c.at.review_action === "none" && c.above.review_action === "review");
+   check("score, rank, review action and abstention changes are reported", c.changes.score === -30 && c.changes.rank > 0 && c.changes.review_action === true && c.changes.abstention === false, c.changes);
+diff --git a/test/risk-reconstruction.mjs b/test/risk-reconstruction.mjs
+index 5861edbd..74ba32e8 100644
+--- a/test/risk-reconstruction.mjs
++++ b/test/risk-reconstruction.mjs
+@@ -39,6 +39,20 @@ const norm = (r) => Object.fromEntries(FIELDS.map((f) => [f, r[f] ?? null]));
+   check("duplicate events: each consumer acknowledges the same successors once", JSON.stringify(na.acks) === JSON.stringify(key.acks) && JSON.stringify(nb.acks) === JSON.stringify(key.acks), { na: na.acks, nb: nb.acks });
+   check("an older revision after a correction is history, not current", na.current.r5 === 2 && nb.current.r5 === 2 && na.history.r5.includes(1));
+   check("a withdrawn revision restores the previous one and history is preserved", na.current.r2 === key.current_revision.r2 && nb.current.r2 === key.current_revision.r2 && JSON.stringify(na.history.r2) === JSON.stringify(key.history.r2) && JSON.stringify(nb.history.r2) === JSON.stringify(key.history.r2));
++  // #803 residual: delivery order must not change the reconstruction.
++  const os = await import("node:os");
++  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "recon-"));
++  let differ = 0, orders = 0;
++  const perm = (xs) => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perm([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])));
++  for (const order of perm(lines)) {
++    orders++;
++    const f = path.join(tmp, "n.jsonl");
++    fs.writeFileSync(f, order.map((l) => JSON.stringify(l)).join("\n") + "\n");
++    const oa = A.applyNotifications(a.records, order), ob = B.replayNotifications(b, f);
++    if (JSON.stringify(oa.current) !== JSON.stringify(na.current) || JSON.stringify(ob.current) !== JSON.stringify(na.current)) differ++;
++  }
++  fs.rmSync(tmp, { recursive: true, force: true });
++  check(`both consumers reconstruct the same current revisions in every delivery order (${orders} orders, #803 residual)`, differ === 0 && na.current.r2 === key.current_revision.r2, { differ });
+ }
+ {
+   const snaps = JSON.parse(fs.readFileSync(path.join(dir, "snapshots.json"), "utf8"));
+diff --git a/test/risk-research-assistant.mjs b/test/risk-research-assistant.mjs
+index 1999eedd..cc188308 100644
+--- a/test/risk-research-assistant.mjs
++++ b/test/risk-research-assistant.mjs
+@@ -47,6 +47,12 @@ check('unavailable AI falls back without failing the report', down.fallback_reas
+ const corrected = await A.assist({ tenant, consent: granted, ai_enabled: true, kase: K['PG-A10'], provider: echo(), revisions: { model: 'candidate-m1', evidence: 'ev-8' }, previous: normal });
+ check('a correction is tied to its model and evidence revision and links the previous version', corrected.evidence_revision === 'ev-8' && corrected.supersedes === normal.id && corrected.n === 2);
+ check('approval needs a named human reviewer', A.approve(normal, 'system').status === 'draft_for_review' && A.approve(normal, 'reviewer:R1').status === 'approved');
++check('assistant, bot, model and blank reviewers are refused (#806 residual)', ['assistant', 'bot:reviewer', 'Claude', 'gpt-4o', 'workers-ai', '  ', 'reviewer:claude', 'user:assistant'].every((r) => A.approve(normal, r).status === 'draft_for_review')
++  && A.approve(normal, 'reviewer:R2', { roster: ['reviewer:R1'] }).status === 'draft_for_review');
++{
++  const hung = await A.assist({ tenant, consent: granted, ai_enabled: true, kase: K['PG-A10'], provider: () => new Promise(() => {}), revisions: rev, timeout_ms: 50 });
++  check('a provider that never answers falls back to the template after the timeout (#806 residual)', hung.fallback_reason === 'provider_timeout' && hung.source === 'approved_template' && hung.draft.claims.length > 0);
++}
+ const offSection = A.reportSection(K['PG-A10'], await A.assist({ tenant, consent: granted, ai_enabled: false, kase: K['PG-A10'], provider: echo(), revisions: rev }));
+ check('Pro reporting stays functional with AI disabled', offSection.facts.claims.length === 1 && offSection.narrative === null);
+ check('an unapproved draft never reaches the report narrative', A.reportSection(K['PG-A10'], normal).narrative === null && A.reportSection(K['PG-A10'], A.approve(normal, 'reviewer:R1')).narrative !== null);
+diff --git a/test/risk-review-telemetry.mjs b/test/risk-review-telemetry.mjs
+index 7d7fada3..88107035 100644
+--- a/test/risk-review-telemetry.mjs
++++ b/test/risk-review-telemetry.mjs
+@@ -8,7 +8,7 @@ function check(name, cond, detail) {
+ }
+ const T = (d, h = 0) => new Date(Date.UTC(2026, 11, d, h)).toISOString();
+ const base = { tenant: "ten_AAAA", workspace: "ws_AAAA1", review: "rv_0001" };
+-const disp = (id, decision, at, extra = {}) => ({ ...base, event_id: id, type: "disposition", decision, at, scope_hash: "sh1", manifest: "mf_0001", manifest_permitted: true, manifest_items: 3, disposition: "action_taken", ...extra });
++const disp = (id, decision, at, extra = {}) => ({ ...base, event_id: id, type: "disposition", decision, at, scope_hash: "sh_0001", manifest: "mf_0001", manifest_permitted: true, manifest_items: 3, disposition: "action_taken", ...extra });
+ const events = [
+   { ...base, event_id: "e1", type: "scope_selected", at: T(7, 9) },
+   { ...base, event_id: "e2", type: "change_observed", at: T(7, 10) },
+@@ -24,7 +24,7 @@ const events = [
+   { ...base, event_id: "e10", type: "correction", decision: "dc_0003", revises: "dc_0001", at: T(9, 9) },
+   disp("e11", "dc_0004", T(9, 12), { manifest: "mf_0004" }),
+   { ...base, event_id: "e12", type: "withdrawn", decision: "dc_0004", at: T(10, 9) },
+-  { tenant: "ten_BBBB", workspace: "ws_BBBB1", review: "rv_0009", event_id: "b1", type: "disposition", decision: "dc_0009", at: T(7, 12), scope_hash: "sh9", manifest: "mf_0009", manifest_permitted: true, manifest_items: 2, disposition: "no_change" },
++  { tenant: "ten_BBBB", workspace: "ws_BBBB1", review: "rv_0009", event_id: "b1", type: "disposition", decision: "dc_0009", at: T(7, 12), scope_hash: "sh_0009", manifest: "mf_0009", manifest_permitted: true, manifest_items: 2, disposition: "no_change" },
+ ];
+ {
+   check("every synthetic event passes the privacy-minimised contract", events.every((e) => validateEvent(e).ok), events.map(validateEvent).filter((x) => !x.ok));
+@@ -32,6 +32,13 @@ const events = [
+     validateEvent({ ...base, event_id: "x", type: "export", at: T(1), wallet: "0x" + "a".repeat(40) }).error === "field_not_allowed"
+     && validateEvent({ ...base, event_id: "x", type: "export", at: T(1), review: "0x" + "a".repeat(40) }).ok === false
+     && validateEvent({ ...base, event_id: "x", type: "disposition", at: T(1), disposition: "Client Alice holds 40 ETH" }).error === "free_text_disposition");
++  const bad = (o) => validateEvent({ ...base, event_id: "x1", type: "disposition", decision: "dc_0001", at: T(1), manifest: "mf_0001", manifest_permitted: true, manifest_items: 3, disposition: "no_change", scope_hash: "sh_0001", ...o });
++  check("holdings cannot ride in scope_hash, manifest_items or at (#802 residual)",
++    bad({ scope_hash: "1500000 USDC @ aave" }).ok === false && bad({ manifest_items: 1500000.37 }).ok === false && bad({ at: "holdings: 3 ETH" }).ok === false && bad({}).ok === true);
++  check("ENS, Bitcoin and base58 addresses are refused (#802 residual)",
++    ["vitalik.eth", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin"].every((a) => bad({ scope_hash: a }).ok === false));
++  const leaky = project([...events, { ...events[3], event_id: "e99", decision: "dc_0099", secret_balance: "1500000" }], { tenant: "ten_AAAA" });
++  check("the projection folds only contract-valid events (#802 residual)", leaky.rejected_events === 1 && !leaky.decisions.some((d) => d.decision === "dc_0099") && !JSON.stringify(leaky).includes("1500000"));
+   const p = project(events, { tenant: "ten_AAAA" });
+   check("one valid scoped disposition with a retrievable manifest counts once (duplicates, retries, acks, visits ignored)", p.completed.length === 1 && p.completed[0].decision === "dc_0001");
+   check("a blank export never counts", p.invalid.some((d) => d.decision === "dc_0002"));
+diff --git a/test/risk-surface-parity.mjs b/test/risk-surface-parity.mjs
+index 83e78df8..2e9a4944 100644
+--- a/test/risk-surface-parity.mjs
++++ b/test/risk-surface-parity.mjs
+@@ -44,6 +44,23 @@ check('the status tool is denied too, with no private content', JSON.stringify(S
+ const naive = S.restore(snap, []);
+ check('control: a restore without the revocation log would wrongly re-admit the client', !S.render(naive, 'api_v2', { client: 'c2', subject: 'w1', scenario: 'baseline' }).denied);
+ 
++{
++  // #807 residual: compare against the version captured before the outage.
++  const st2 = S.createStore();
++  S.publish(st2, { subject: 'w1', scenario: 'baseline', as_of: '2026-12-01T00:00Z', branch: 'b1', values: { health: { value: 1.42 }, note: { value: 'a;missing=x' }, debt: { missing: 'debt_unread' } } });
++  const early = S.snapshot(st2);
++  S.replaceBranch(st2, { dropped: 'b1', at: '2026-12-03T00:00Z', recompute: () => ({ branch: 'b2', values: { health: { value: 1.4 }, note: { value: 'a;missing=x' }, debt: { missing: 'debt_unread' } } }) });
++  const expected = S.expectedVersion(st2, 'w1', 'baseline');
++  const r2 = S.restore(early, []);
++  const outs = S.SURFACES.map((s) => S.render(r2, s, { client: 'c1', subject: 'w1', scenario: 'baseline' }));
++  check('control: surfaces agree with each other on the stale restored version', S.compare(outs).discrepancy_count === 0);
++  const cmp = S.compare(outs, { expected_version: expected });
++  check('a restore that lost a correction is a mismatch against the expected version (#807 residual)', cmp.discrepancy_count === 3 && cmp.mismatches.every((x) => x.field === 'expected_version') && S.goNoGo({ discrepancy_count: cmp.discrepancy_count, signoff: { reviewer: 'r' } }).decision === 'no_go');
++  const live = S.SURFACES.map((s) => S.render(st2, s, { client: 'c1', subject: 'w1', scenario: 'baseline' }));
++  check('numbers keep their type and a value cannot forge the MCP delimiter (#807 residual)', S.compare(live, { expected_version: expected }).discrepancy_count === 0 && S.readBack(live[2]).fields.note.value === 'a;missing=x' && S.readBack(live[2]).fields.health.value === 1.4);
++  check('an unavailable surface is a mismatch, not a crash (#807 residual)', S.compare([{ surface: 'pro_file', unavailable: true }, ...live.slice(1)]).mismatches.some((x) => x.field === 'unavailable'));
++}
++
+ const m = S.metrics({ probes: [{ ok: true }, { ok: true }, { ok: false }, { ok: true }], fresh_checks: [{ fresh: true }, { fresh: false }], outage_start: '2026-12-02T00:00:00Z', recovered_at: '2026-12-02T00:20:00Z', last_durable_write: '2026-12-01T23:55:00Z' });
+ check('uptime, fresh availability, recovery time and data-loss window are separate', m.api_uptime === 0.75 && m.fresh_result_availability === 0.5 && m.recovery_time_s === 1200 && m.data_loss_window_s === 300 && !('score' in m));
+ 
+diff --git a/test/risk-wtp-study.mjs b/test/risk-wtp-study.mjs
+index d505fbd4..4ce7dd7c 100644
+--- a/test/risk-wtp-study.mjs
++++ b/test/risk-wtp-study.mjs
+@@ -46,20 +46,26 @@ check('an incomplete sample is inconclusive', W.gate(four.slice(0, 5)).result ==
+ const responses = [
+   { capability: 'pro_report', needed: true, stage_reached: 'stated_willingness', share_with: ['client'], blockers: ['no budget line'] },
+   { capability: 'team_workflow', needed: true, stage_reached: 'accepted_scope', share_with: ['committee'], blockers: [] },
+-  { capability: 'team_workflow', needed: true, stage_reached: 'payment', share_with: ['committee'], blockers: [] },
++  { capability: 'team_workflow', needed: true, stage_reached: 'payment', share_with: ['committee'], blockers: [], behaviour_evidence: { payment: { ref: 'inv-synthetic-1', at: '2026-11-20' } } },
+   { capability: 'machine_feed', needed: false, blockers: ['source rights'] },
+ ];
+ const cmp = W.capabilityComparison(responses);
+ check('the three capabilities are compared on the same decision', cmp.map((c) => c.capability).join() === W.CAPABILITIES.join());
+ const tw = cmp.find((c) => c.capability === 'team_workflow');
+ check('stated willingness, accepted scope, payment and renewal stay distinct', tw.stages.stated_willingness === 2 && tw.stages.accepted_scope === 2 && tw.stages.payment === 1 && tw.stages.renewal === 0);
++{
++  const claimed = W.capabilityComparison([{ capability: 'pro_report', needed: true, stage_reached: 'payment' }, { capability: 'pro_report', needed: true, stage_reached: 'stated_willingness' }])[0];
++  check('a claimed payment without a dated record counts as intent, not behaviour (#801 residual)', claimed.completed_behaviour.payment === 0 && claimed.intent.accepted_scope === 1 && claimed.unevidenced_claims === 1, claimed);
++  const intentOnly = W.decide({ status: { status: 'authorized' }, gateResult: { result: 'pass' }, comparison: W.capabilityComparison([{ capability: 'pro_report', needed: true, stage_reached: 'accepted_scope' }]) });
++  check('a proceed decision on intent alone says so (#801 residual)', intentOnly.basis === 'stated_intent_only' && intentOnly.completed_behaviour.payment === 0 && /no completed payment/.test(intentOnly.note));
++}
+ check('blockers and sharing are recorded', cmp[0].blockers[0] === 'no budget line' && cmp[2].blockers[0] === 'source rights');
+ 
+ check('deferred study → deferred decision', W.decide({ status: none, gateResult: g, comparison: cmp }).decision === 'deferred');
+ check('inconclusive → narrow, never proceed', W.decide({ status: contactOnly, gateResult: W.gate(four.slice(0, 5)), comparison: cmp }).decision === 'narrow');
+ check('failed gate → stop', W.decide({ status: contactOnly, gateResult: g3, comparison: cmp }).decision === 'stop');
+ const d = W.decide({ status: contactOnly, gateResult: g, comparison: cmp });
+-check('passing gate → proceed with the capability that reached accepted scope', d.decision === 'proceed' && d.capability === 'team_workflow');
++check('passing gate → proceed with the capability that reached accepted scope', d.decision === 'proceed' && d.capability === 'team_workflow' && d.basis === 'completed_payment');
+ const { summary, lint } = W.researchSummary({ protocol, status: contactOnly, interviews, gateResult: g, comparison: cmp, decision: d });
+ check('summary is anonymized and pricing is unchanged', !JSON.stringify(summary).includes('org1') && summary.gate.rows[0].org === 'O1' && summary.pricing_changed === false && lint.length === 0);
+ 
+diff --git a/validation/reconstruction/contract.md b/validation/reconstruction/contract.md
+index 41460e0c..a1e26c34 100644
+--- a/validation/reconstruction/contract.md
++++ b/validation/reconstruction/contract.md
+@@ -10,4 +10,6 @@ The only document a consumer implementer receives, together with the fixtures in
+   - A consumer acknowledges each (record, revision) successor once and ignores duplicates.
+   - A revision older than the one it holds is kept as history and never made current.
+   - A withdrawal marks the revision withdrawn; the most recent non-withdrawn revision becomes current again.
++  - Notifications may arrive repeated and in any order. A consumer applies them in `(at, event)` order, whatever order they were delivered in, so two consumers given the same set reach the same state.
++  - A withdrawal is final: a correction for a withdrawn revision, however late it arrives, is kept as history and never made current.
+ - **Snapshots** (`snapshots.json`). Each case says which inputs are still retained. A consumer classifies it as `full_replay` only when every input is retained, as `reference_only` when the snapshot is retained but a source is missing, and otherwise as `unavailable`.
+diff --git a/worker/lib/risk/diligence-annex.js b/worker/lib/risk/diligence-annex.js
+index 18e457a8..f77403f0 100644
+--- a/worker/lib/risk/diligence-annex.js
++++ b/worker/lib/risk/diligence-annex.js
+@@ -113,7 +113,24 @@ export function externalUse(gates = {}) {
+   return { enabled: missing.length === 0, missing };
+ }
+ 
+-/** The core report is built without the annex; the annex is appended only when present and entitled. */
++/**
++ * The core report is built without the annex; the annex is appended only
++ * when present and entitled (#808 residual). The core is never changed: its
++ * fields are copied unaltered and `core_digest` is identical with or without
++ * the annex. An annex that would overwrite a core field, is dated after the
++ * report's cutoff, or covers a subject outside the report's scope is withheld
++ * with a reason instead of appended.
++ */
++const digest = (v) => JSON.stringify(v, Object.keys(v ?? {}).sort());
+ export function buildReport(core, { annex = null, entitled = false } = {}) {
+-  return { ...core, appendix: annex && entitled ? renderPdfModel(annex) : null };
++  const base = { ...core, core_digest: digest(core) };
++  if (!annex || !entitled) return { ...base, appendix: "appendix" in core ? core.appendix : null, annex_status: annex ? "not_entitled" : "absent" };
++  const withheld = (reason) => ({ ...base, appendix: "appendix" in core ? core.appendix : null, annex_status: "withheld", annex_reason: reason });
++  if ("appendix" in core) return withheld("core_field_conflict");
++  if (!core.as_of) return withheld("report_cutoff_unknown");
++  if (annex.as_of > core.as_of) return withheld("annex_after_report_cutoff");
++  if (!Array.isArray(core.subjects)) return withheld("report_scope_unknown");
++  const outside = annex.sections.map((x) => x.subject).filter((x) => !core.subjects.includes(x));
++  if (outside.length) return withheld("annex_subject_outside_report_scope");
++  return { ...base, appendix: renderPdfModel(annex), annex_status: "appended" };
+ }
+diff --git a/worker/lib/risk/explanation-eval.js b/worker/lib/risk/explanation-eval.js
+index d22ac0b5..8573752a 100644
+--- a/worker/lib/risk/explanation-eval.js
++++ b/worker/lib/risk/explanation-eval.js
+@@ -90,19 +90,55 @@ export function accepted(result, kase) {
+   return !result.blocked && result.coverage === 1 && !result.empty;
+ }
+ 
+-/** Two raters disagreeing on a claim need an adjudicator who is neither rater. */
+-export function adjudicate(ratings, adjudication) {
+-  const disagreements = [];
++/**
++ * Reviewer blinding (#804 residual). Raters receive only claim text and the
++ * cited passages under opaque, shuffled item ids; the arm, model, provider,
++ * cost and latency stay in the coordinator's key and are joined back only
++ * after ratings close.
++ */
++export const UNBLINDING_FIELDS = Object.freeze(["arm", "model", "provider", "cost", "latency_ms", "prompt", "template"]);
++export function raterPacket(draftsByArm, { seed }) {
++  if (!seed) throw new Error("seed required: the item order must be reproducible by the coordinator");
++  const items = [], key = {};
++  for (const [arm, drafts] of Object.entries(draftsByArm)) for (const d of drafts) for (const c of d.claims ?? []) {
++    const item = "item_" + hash([seed, arm, d.case, c.id]).slice(7, 23);
++    key[item] = { arm, case: d.case, claim: c.id };
++    items.push({ item, case: d.case, text: c.text ?? null, cites: [...(c.cites ?? [])], caveats: [...(c.caveats ?? [])] });
++  }
++  items.sort((a, b) => (a.item < b.item ? -1 : 1));
++  return { items, key, packet_hash: hash(items) };
++}
++
++/**
++ * Disagreement handling (#804 residual): every claim needs two distinct
++ * raters; a rating that carries an unblinding field is refused; a repeated
++ * rating by the same rater counts once. Two raters disagreeing on a claim
++ * need an adjudicator who is neither rater.
++ */
++export function adjudicate(ratings, adjudication, { min_raters = 2 } = {}) {
++  const refused = [];
+   const byClaim = new Map();
+-  for (const r of ratings) { if (!byClaim.has(r.claim)) byClaim.set(r.claim, []); byClaim.get(r.claim).push(r); }
+-  for (const [claim, rs] of byClaim) if (new Set(rs.map((r) => r.label)).size > 1) disagreements.push({ claim, raters: rs.map((r) => r.rater) });
++  for (const r of ratings) {
++    const leak = UNBLINDING_FIELDS.filter((f) => r[f] !== undefined);
++    if (leak.length) { refused.push({ claim: r.claim, rater: r.rater, reason: "unblinded_rating", fields: leak }); continue; }
++    if (!byClaim.has(r.claim)) byClaim.set(r.claim, []);
++    const rs = byClaim.get(r.claim);
++    if (rs.some((x) => x.rater === r.rater)) { refused.push({ claim: r.claim, rater: r.rater, reason: "duplicate_rating" }); continue; }
++    rs.push(r);
++  }
++  const disagreements = [], under_rated = [];
++  for (const [claim, rs] of byClaim) {
++    if (rs.length < min_raters) under_rated.push({ claim, raters: rs.map((r) => r.rater), status: "pending_second_rating" });
++    else if (new Set(rs.map((r) => r.label)).size > 1) disagreements.push({ claim, raters: rs.map((r) => r.rater) });
++  }
+   const resolved = disagreements.map((d) => {
+     const a = adjudication?.find((x) => x.claim === d.claim);
+     if (!a) return { ...d, status: "pending_adjudication" };
+     if (d.raters.includes(a.adjudicator)) return { ...d, status: "rejected_adjudicator_not_independent" };
+     return { ...d, status: "adjudicated", label: a.label };
+   });
+-  return { disagreements: resolved.length, pending: resolved.filter((r) => r.status !== "adjudicated").length, resolved };
++  const open = new Set([...under_rated.map((u) => u.claim), ...resolved.filter((r) => r.status !== "adjudicated").map((r) => r.claim)]);
++  return { disagreements: resolved.length, pending: resolved.filter((r) => r.status !== "adjudicated").length + under_rated.length, resolved, under_rated, refused, settled: [...byClaim.keys()].filter((c) => !open.has(c)) };
+ }
+ 
+ /** Append-only attempt log: rejected attempts and repeated samples are kept. */
+diff --git a/worker/lib/risk/research-assistant.js b/worker/lib/risk/research-assistant.js
+index dd07bc1a..d28e8a3f 100644
+--- a/worker/lib/risk/research-assistant.js
++++ b/worker/lib/risk/research-assistant.js
+@@ -42,7 +42,7 @@ function forbidden(draft) {
+  * @param {Function} p.provider  async (packet) => draft; called only when allowed
+  * @param {object} p.revisions   { model, evidence }
+  */
+-export async function assist({ tenant, consent, ai_enabled, kase, provider, revisions, previous = null }) {
++export async function assist({ tenant, consent, ai_enabled, kase, provider, revisions, previous = null, timeout_ms = 10000 }) {
+   const base = { version: ASSISTANT_VERSION, case: kase.id, evidence_revision: revisions.evidence, supersedes: previous?.id ?? null, status: "draft_for_review", provider_called: false };
+   const fallback = (reason, extra = {}) => ({
+     ...base, ...extra, source: "approved_template", model_revision: null, fallback_reason: reason,
+@@ -53,7 +53,17 @@ export async function assist({ tenant, consent, ai_enabled, kase, provider, revi
+   if (!ai_enabled) return fallback("ai_disabled");
+   if (consent?.state !== "granted") return fallback("consent_withdrawn");
+   let draft;
+-  try { draft = await provider({ case: kase.id, question: kase.question, evidence: kase.evidence }); } catch { return fallback("provider_unavailable", { provider_called: true }); }
++  // A provider that never answers falls back after `timeout_ms` (#806 residual).
++  let timer;
++  const TIMEOUT = Symbol("timeout");
++  try {
++    draft = await Promise.race([
++      Promise.resolve().then(() => provider({ case: kase.id, question: kase.question, evidence: kase.evidence })),
++      new Promise((resolve) => { timer = setTimeout(() => resolve(TIMEOUT), timeout_ms); }),
++    ]);
++  } catch { return fallback("provider_unavailable", { provider_called: true }); } finally { clearTimeout(timer); }
++  if (draft === TIMEOUT) return fallback("provider_timeout", { provider_called: true });
++  if (!draft || typeof draft !== "object") return fallback("provider_unavailable", { provider_called: true });
+   const bad = forbidden(draft);
+   if (bad.length) return fallback("forbidden_content", { provider_called: true, rejected: bad });
+   const check = checkDraft(kase, draft);
+@@ -61,9 +71,17 @@ export async function assist({ tenant, consent, ai_enabled, kase, provider, revi
+   return { ...base, provider_called: true, source: "generated_checked", model_revision: revisions.model, draft, label: "Generated draft, every claim checked against cited evidence", id: `${kase.id}@${revisions.evidence}#m${previous ? previous.n + 1 : 1}`, n: previous ? previous.n + 1 : 1 };
+ }
+ 
+-/** Human approval: a named reviewer, never the system or the model. */
+-export function approve(output, reviewer) {
+-  if (!reviewer || /^(system|model|auto)/i.test(reviewer)) return { ...output, status: "draft_for_review", approval_error: "named_human_reviewer_required" };
++/**
++ * Human approval: a named reviewer, never the system or the model (#806
++ * residual). The reviewer is a `reviewer:` or `user:` id; machine names
++ * (assistant, bot, model and provider names) are refused, and when a roster
++ * of human reviewers is supplied the id must be on it.
++ */
++const REVIEWER_ID = /^(reviewer|user):([A-Za-z0-9_-]{1,40})$/;
++const MACHINE = /^(system|model|auto|assistant|bot|ai|llm|agent|claude|gpt|gemini|llama|mistral|workers-ai|openai|anthropic)/i;
++export function approve(output, reviewer, { roster = null } = {}) {
++  const m = typeof reviewer === "string" ? REVIEWER_ID.exec(reviewer.trim()) : null;
++  if (!m || MACHINE.test(m[2]) || (roster && !roster.includes(reviewer.trim()))) return { ...output, status: "draft_for_review", approval_error: "named_human_reviewer_required" };
+   return { ...output, status: "approved", approved_by: reviewer };
+ }
+ 
+diff --git a/worker/lib/risk/review-telemetry.js b/worker/lib/risk/review-telemetry.js
+index 94e9bde4..8c2423a1 100644
+--- a/worker/lib/risk/review-telemetry.js
++++ b/worker/lib/risk/review-telemetry.js
+@@ -26,6 +26,12 @@ export const EVENT_TYPES = Object.freeze(["scope_selected", "change_observed", "
+ const ALLOWED = new Set(["event_id", "type", "workspace", "review", "decision", "revises", "manifest", "manifest_permitted", "manifest_items", "scope_hash", "at", "disposition", "tenant"]);
+ const OPAQUE = /^[a-z]{2,6}_[A-Za-z0-9]{4,40}$/;
+ const ADDRESS = /0x[0-9a-fA-F]{40}/;
++// Other holding identifiers (#802 residual): ENS names, Bitcoin and
++// base58 (Solana-style) addresses.
++const OTHER_ADDRESS = [/\b[a-z0-9-]+\.eth\b/i, /\b(bc1|tb1)[02-9ac-hj-np-z]{11,71}\b/i, /\b[13][1-9A-HJ-NP-Za-km-z]{25,34}\b/, /\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/];
++const SCOPE_HASH = /^(sha256:[0-9a-f]{64}|[a-z]{2,6}_[A-Za-z0-9]{1,40})$/;
++const EVENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
++const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
+ 
+ /** Validate one telemetry event: allow-listed fields, opaque ids, no address-like or free text. */
+ export function validateEvent(e) {
+@@ -34,6 +40,12 @@ export function validateEvent(e) {
+   if (!EVENT_TYPES.includes(e.type)) return { ok: false, error: "unknown_type" };
+   for (const k of ["workspace", "review", "decision", "manifest", "revises", "tenant"]) if (e[k] != null && !OPAQUE.test(e[k])) return { ok: false, error: "not_opaque", field: k };
+   if (ADDRESS.test(JSON.stringify(e))) return { ok: false, error: "address_like_value" };
++  for (const [k, v] of Object.entries(e)) if (typeof v === "string" && OTHER_ADDRESS.some((re) => re.test(v))) return { ok: false, error: "address_like_value", field: k };
++  if (typeof e.event_id !== "string" || !EVENT_ID.test(e.event_id)) return { ok: false, error: "bad_event_id" };
++  if (typeof e.at !== "string" || !ISO.test(e.at) || Number.isNaN(Date.parse(e.at))) return { ok: false, error: "bad_at" };
++  if (e.scope_hash != null && !SCOPE_HASH.test(e.scope_hash)) return { ok: false, error: "scope_hash_not_opaque" };
++  if (e.manifest_items != null && !(Number.isInteger(e.manifest_items) && e.manifest_items >= 0 && e.manifest_items <= 10000)) return { ok: false, error: "manifest_items_not_a_count" };
++  if (e.manifest_permitted != null && typeof e.manifest_permitted !== "boolean") return { ok: false, error: "manifest_permitted_not_boolean" };
+   if (e.disposition != null && !["no_change", "action_taken", "escalated", "deferred"].includes(e.disposition)) return { ok: false, error: "free_text_disposition" };
+   return { ok: true };
+ }
+@@ -54,7 +66,9 @@ export function weekOf(iso) {
+  */
+ export function project(events, { tenant } = {}) {
+   const seen = new Set();
+-  const evs = events.filter((e) => (!tenant || e.tenant === tenant) && !seen.has(e.event_id) && seen.add(e.event_id))
++  // Only contract-valid events are folded (#802 residual); the rest are counted, never stored.
++  const rejected = events.filter((e) => !validateEvent(e).ok).length;
++  const evs = events.filter((e) => validateEvent(e).ok && (!tenant || e.tenant === tenant) && !seen.has(e.event_id) && seen.add(e.event_id))
+     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || (a.event_id < b.event_id ? -1 : 1));
+   const decisions = new Map(); // decision id → state
+   const retrieved = new Set();
+@@ -78,6 +92,7 @@ export function project(events, { tenant } = {}) {
+     retrievable: all.filter((d) => d.valid && !d.withdrawn && retrieved.has(d.manifest)),
+     withdrawn: all.filter((d) => d.withdrawn),
+     invalid: all.filter((d) => !d.valid),
++    rejected_events: rejected,
+   };
+ }
+ 
+diff --git a/worker/lib/risk/surface-parity.js b/worker/lib/risk/surface-parity.js
+index 62f5ecda..e98050fb 100644
+--- a/worker/lib/risk/surface-parity.js
++++ b/worker/lib/risk/surface-parity.js
+@@ -67,7 +67,8 @@ export function render(store, surface, { client, subject, scenario, historical =
+   const label = historical && store.stalled.has(subject) ? `historical as of ${v.as_of}` : null;
+   if (surface === "pro_file") return { surface, rows: fields.map((f) => [f.k, f.value ?? "", f.missing ?? ""]), header: { version: v.id, as_of: v.as_of, label } };
+   if (surface === "api_v2") return { surface, body: { version: v.id, as_of: v.as_of, label, data: Object.fromEntries(fields.map((f) => [f.k, { value: f.value, missing_reason: f.missing }])) } };
+-  if (surface === "mcp") return { surface, content: [{ type: "text", text: `version=${v.id} as_of=${v.as_of}${label ? " label=" + label : ""}` }, ...fields.map((f) => ({ type: "text", text: `${f.k}=${f.value ?? "-"};missing=${f.missing ?? "-"}` }))] };
++  // Values are JSON-encoded so numbers keep their type and a value cannot forge the delimiter (#807 residual).
++  if (surface === "mcp") return { surface, content: [{ type: "text", text: `version=${v.id} as_of=${v.as_of}${label ? " label=" + label : ""}` }, ...fields.map((f) => ({ type: "text", text: `${f.k}=${JSON.stringify(f.value)};missing=${JSON.stringify(f.missing)}` }))] };
+   throw new Error("unknown surface");
+ }
+ 
+@@ -80,21 +81,33 @@ export function statusTool(store, { client, subject }) {
+ /** Independent read-back of each surface into { version, as_of, label, fields }. */
+ export function readBack(out) {
+   if (out.denied) return { denied: true };
++  if (out.unavailable) return { unavailable: true };
+   if (out.surface === "pro_file") return { version: out.header.version, as_of: out.header.as_of, label: out.header.label, fields: Object.fromEntries(out.rows.map(([k, v, m]) => [k, { value: v === "" ? null : v, missing: m === "" ? null : m }])) };
+   if (out.surface === "api_v2") return { version: out.body.version, as_of: out.body.as_of, label: out.body.label, fields: Object.fromEntries(Object.entries(out.body.data).map(([k, x]) => [k, { value: x.value, missing: x.missing_reason }])) };
+   const [head, ...rest] = out.content.map((c) => c.text);
+   const h = Object.fromEntries(head.split(" ").map((p) => p.split("=")));
+   const label = /label=(.*)$/.exec(head)?.[1] ?? null;
+-  return { version: h.version, as_of: h.as_of, label, fields: Object.fromEntries(rest.map((t) => { const [kv, m] = t.split(";missing="); const i = kv.indexOf("="); const v = kv.slice(i + 1); return [kv.slice(0, i), { value: v === "-" ? null : v, missing: m === "-" ? null : m }]; })) };
++  return { version: h.version, as_of: h.as_of, label, fields: Object.fromEntries(rest.map((t) => { const m = /^([^=]+)=(.*);missing=(null|"(?:[^"\\]|\\.)*")$/s.exec(t); return [m[1], { value: JSON.parse(m[2]), missing: JSON.parse(m[3]) }]; })) };
+ }
+ 
+-export function compare(outs) {
++/** The version every surface must serve: capture it from the durable log before the outage. */
++export function expectedVersion(store, subject, scenario) { return current(store, subject, scenario)?.id ?? null; }
++
++/**
++ * Field-by-field comparison. After a recovery pass `expected_version` (#807
++ * residual): surfaces that agree with each other on an older version (a
++ * restore that lost a later correction) are still a mismatch.
++ */
++export function compare(outs, { expected_version = null } = {}) {
+   const rb = outs.map((o) => ({ surface: o.surface, ...readBack(o) }));
+   const mismatches = [];
+   const ref = rb[0];
++  if (expected_version) for (const r of rb) if (!r.denied && r.version !== expected_version) mismatches.push({ surface: r.surface, field: "expected_version", a: expected_version, b: r.version ?? null });
+   for (const r of rb.slice(1)) {
+     if (!!r.denied !== !!ref.denied) { mismatches.push({ surface: r.surface, field: "denied" }); continue; }
+     if (r.denied) continue;
++    if (!!r.unavailable !== !!ref.unavailable) { mismatches.push({ surface: r.surface, field: "unavailable" }); continue; }
++    if (r.unavailable) continue;
+     for (const k of ["version", "as_of", "label"]) if (r[k] !== ref[k]) mismatches.push({ surface: r.surface, field: k, a: ref[k], b: r[k] });
+     const keys = new Set([...Object.keys(ref.fields), ...Object.keys(r.fields)]);
+     for (const k of keys) for (const p of ["value", "missing"]) if (ref.fields[k]?.[p] !== r.fields[k]?.[p]) mismatches.push({ surface: r.surface, field: `${k}.${p}`, a: ref.fields[k]?.[p], b: r.fields[k]?.[p] });

@@ -85,8 +85,10 @@
     wrap.innerHTML = "";
     exposures.forEach((e) => {
       const row = document.createElement("div");
-      row.className = "defi-scanner__row" + (typeof e.score === "number" && e.score < 60 ? " defi-scanner__row--high" : "");
-      const band = e.band || (typeof e.score !== "number" ? "unknown" : e.score >= 80 ? "green" : e.score >= 50 ? "yellow" : "red");
+      // #523: band and high_risk come from /api/exposure (worker/lib/protocol-score.js
+      // band() and the Worker's exposure flag); the browser types no cut-off.
+      row.className = "defi-scanner__row" + (e.high_risk === true ? " defi-scanner__row--high" : "");
+      const band = typeof e.score === "number" && e.band ? e.band : "unknown";
       const statusLabel = band === "green" ? "Healthy" : band === "yellow" ? "Watch" : band === "red" ? "High risk" : "No score";
       row.innerHTML =
         '<div class="defi-scanner__proto">' + escapeHtml(e.name || e.slug) +
@@ -118,7 +120,7 @@
       if (!data.success) throw new Error(data.error || "scan failed");
       setNotice(null);
       const exposures = data.exposures || [];
-      const high = exposures.filter((e) => typeof e.score === "number" && e.score < 60);
+      const high = exposures.filter((e) => e.high_risk === true);
       if (!exposures.length) {
         setVerdict("info", "No interactions with catalogued protocols detected on Ethereum / Arbitrum / Polygon. " +
           "If you use protocols not in our catalog, they won't appear here yet.");

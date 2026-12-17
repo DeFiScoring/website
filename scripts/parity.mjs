@@ -17,6 +17,7 @@
 // When a file differs, the report names the first differing line, so a
 // difference is a finding rather than a percentage.
 import fs from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import crypto from "node:crypto";
 import { isUtf8 } from "node:buffer";
@@ -76,7 +77,7 @@ export const REQUIRED_ROUTES = [
 export const BUILD_TIME_ELEMENTS = { "feed.xml": ["updated"], "sitemap.xml": ["lastmod"] };
 export const GENERATED_JSON_FIELDS = { "assets/data/protocols.json": ["generated_at"] };
 
-const ISO = String.raw`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:\+00:00|Z)`;
+const ISO = String.raw`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:[+-]\d\d:\d\d|Z)`;
 
 // A tree's build time is what its feed says: the feed's own <updated> (not an
 // entry's) is site.time in both builds. No feed, no build time, nothing masked.
@@ -216,7 +217,7 @@ export function compare(oldDir = OLD, newDir = NEW) {
   return report;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const r = compare();
   console.log(`files compared:            ${r.compared}`);
   console.log(`byte-identical:            ${r.identical}`);

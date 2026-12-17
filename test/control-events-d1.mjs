@@ -2,7 +2,9 @@
 // in-memory store and the D1 store, and every observable result must match.
 // The D1 tables come from CONTROL_EVENTS_SCHEMA, applied on top of the real
 // migrations so a name collision would fail here. Offline and synthetic.
+import { fileURLToPath } from "node:url";
 import { keccak_256 } from "@noble/hashes/sha3.js";
+import { isDeepStrictEqual } from "node:util";
 import { D1 } from "./d1.mjs";
 import { collectControlEvents, createMemoryControlEventStore, protocolEventsForAlerts, protocolCoverage, topicOf } from "../worker/lib/control-events.js";
 import { d1ControlEventStore, CONTROL_EVENTS_SCHEMA } from "../worker/lib/control-events-d1.js";
@@ -57,7 +59,7 @@ const OPTS = { source_id: "node:fixture", licence_id: "lic:fixture" };
 
 
 async function d1Store() {
-  const db = new D1(new URL("../migrations", import.meta.url).pathname);
+  const db = new D1(fileURLToPath(new URL("../migrations", import.meta.url)));
   await db.exec(CONTROL_EVENTS_SCHEMA);
   return { db, store: d1ControlEventStore(db, { now: () => "2026-12-14T00:00:00.000Z" }) };
 }
@@ -101,6 +103,11 @@ for (const k of Object.keys(mem)) check(`conformance: ${k} is identical on the m
 
 check("D1: the first run stores three events and hands each to a consumer exactly once",
   d1.run1.new_events === 3 && d1.fed1.length === 3 && d1.fed1b.length === 0, { run1: d1.run1, fed1b: d1.fed1b });
+{
+  const storedRun = (await store.listRuns())[0];
+  check("D1: the stored run's delay_ms deep-equals the run summary's delay_ms",
+    storedRun !== undefined && isDeepStrictEqual(storedRun.delay_ms, d1.run1.delay_ms), { stored: storedRun?.delay_ms, summary: d1.run1.delay_ms });
+}
 check("D1: a replay over the same blocks writes nothing and counts every log as a duplicate",
   d1.replay.new_events === 0 && d1.replay.duplicates === 3, d1.replay);
 check("D1: a reorg supersedes the two removed events, keeps their rows, and hands over only the new pause",

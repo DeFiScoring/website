@@ -10,6 +10,9 @@
 import { D1 } from "./d1.mjs";
 import { weekBaseline, BASELINE_SCHEMA, COVERAGE } from "../worker/lib/health-baseline.js";
 import { JOB_CATALOG, DEFAULT_THRESHOLDS } from "../worker/lib/job-lag.js";
+import { readFileSync } from "node:fs";
+import { attainment, validateRegister } from "../validation/lib/objectives.js";
+import { DATASETS } from "../worker/lib/freshness.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -154,6 +157,64 @@ async function fill(env, job, from, to, outcome = "ok") {
   const b = await weekBaseline(env, { now: NOW });
   check("job_runs unreadable → available false with reason, not an empty healthy week",
     b.available === false && b.reason === "job_runs_unreadable" && b.complete === false, b);
+}
+
+/* ---------- objectives register (#254): attainment and validation ---------- */
+{
+  const N = 100;
+  const series = {
+    steady: Array.from({ length: N }, () => 1),
+    slow_drift: Array.from({ length: N }, (_, i) => 1 - (0.1 * i) / (N - 1)),
+    single_outage: Array.from({ length: N }, (_, i) => (i === 50 ? 0 : 1)),
+    missing_intervals: Array.from({ length: N }, (_, i) => (i % 10 === 3 ? null : 1)),
+    step_change: Array.from({ length: N }, (_, i) => (i < N / 2 ? 1 : 0.5)),
+  };
+  const set = { status: "set", value: 0.99, direction: "at_least", baseline_ref: "bl_synthetic", version: 2 };
+  const r = Object.fromEntries(Object.entries(series).map(([k, s]) => [k, attainment(s, set)]));
+  check("steady series → met", r.steady.state === "met" && r.steady.observed === 1 && r.steady.missing_intervals === 0, r.steady);
+  check("slow drift → missed (mean 0.95 against 0.99)", r.slow_drift.state === "missed" && r.slow_drift.observed === 0.95, r.slow_drift);
+  check("single outage in 100 intervals → met at exactly 0.99", r.single_outage.state === "met" && r.single_outage.observed === 0.99, r.single_outage);
+  check("step change → missed", r.step_change.state === "missed" && r.step_change.observed === 0.75, r.step_change);
+  check("missing intervals with no max_missing_share → unknown, even though every present value is good",
+    r.missing_intervals.state === "unknown" && r.missing_intervals.missing_intervals === 10 && r.missing_intervals.observed === 1, r.missing_intervals);
+  const tolerant = attainment(series.missing_intervals, { ...set, max_missing_share: 0.1 });
+  const strict = attainment(series.missing_intervals, { ...set, max_missing_share: 0.05 });
+  check("max_missing_share on the objective: 10% missing is within 0.1 (met) and above 0.05 (unknown)",
+    tolerant.state === "met" && strict.state === "unknown", { tolerant, strict });
+  check("an empty series → unknown, not met", attainment([], set).state === "unknown", attainment([], set));
+  const nulls = [null, undefined, {}, { status: "not_yet_set", value: null }, { status: "set", value: null, direction: "at_least" },
+    { status: "not_yet_set", value: 0.5, direction: "at_least" }];
+  const nullStates = nulls.flatMap((o) => Object.values(series).map((s) => attainment(s, o).state));
+  check("a null or not_yet_set objective never reads met: not_yet_set on all five series",
+    nullStates.length === 30 && nullStates.every((st) => st === "not_yet_set"), nullStates);
+
+  const reg = JSON.parse(readFileSync(new URL("../docs/data-contracts/objectives.json", import.meta.url), "utf8"));
+  const v = validateRegister(reg);
+  check("the committed register validates", v.ok, v.errors);
+  check("the committed register has one entry per freshness dataset, all not_yet_set with value null and owner #254",
+    Object.keys(DATASETS).every((d) => reg.objectives[`dataset.${d}`]) &&
+      Object.values(reg.objectives).every((o) => o.status === "not_yet_set" && o.value === null && o.baseline_ref === null && o.owner_issue === "#254" && o.unit),
+    Object.keys(reg.objectives));
+  check("the committed register names the admin health and v1 rankings surfaces",
+    reg.objectives["surface.admin_health"] && reg.objectives["surface.v1_rankings"], Object.keys(reg.objectives));
+
+  const withValue = (o, extra = {}) => ({ ...reg, ...extra, objectives: { ...reg.objectives, "dataset.wallet_score": { ...reg.objectives["dataset.wallet_score"], ...o } } });
+  const good = withValue({ status: "set", value: 0.99, direction: "at_least", baseline_ref: "bl_2027_01", version: 2 },
+    { version: 2, changelog: [{ version: 2, date: "2027-01-10", objectives: ["dataset.wallet_score"], note: "synthetic" }] });
+  check("a number with a bl_ baseline and a changelog entry for its version validates", validateRegister(good).ok, validateRegister(good).errors);
+  const noBl = withValue({ status: "set", value: 0.99, direction: "at_least", baseline_ref: null, version: 2 }, { version: 2, changelog: good.changelog });
+  const wrongBl = withValue({ status: "set", value: 0.99, direction: "at_least", baseline_ref: "guess", version: 2 }, { version: 2, changelog: good.changelog });
+  check("a number lacking a bl_ baseline_ref fails validation",
+    !validateRegister(noBl).ok && !validateRegister(wrongBl).ok && validateRegister(noBl).errors.some((e) => e.reason === "baseline_ref_missing"),
+    [validateRegister(noBl).errors, validateRegister(wrongBl).errors]);
+  const noLogForValue = withValue({ status: "set", value: 0.99, direction: "at_least", baseline_ref: "bl_2027_01", version: 2 }, { version: 2, changelog: [] });
+  const noLogVersion = { ...reg, version: 2, changelog: [] };
+  check("versions without a changelog entry fail: a bumped register and a number set in an unlogged version",
+    !validateRegister(noLogVersion).ok && validateRegister(noLogVersion).errors.some((e) => e.reason === "changelog_missing_version_2") &&
+      validateRegister(noLogForValue).errors.some((e) => e.reason === "changelog_missing_for_value"),
+    [validateRegister(noLogVersion).errors, validateRegister(noLogForValue).errors]);
+  const sneaky = withValue({ value: 0.99 });
+  check("a number on a not_yet_set entry fails validation", !validateRegister(sneaky).ok, validateRegister(sneaky).errors);
 }
 
 const failed = results.filter((r) => !r.ok);

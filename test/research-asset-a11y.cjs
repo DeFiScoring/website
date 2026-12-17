@@ -57,6 +57,30 @@ async function rated(browser, base, vp) {
   ok(`${vp.name} AUR: headings form an outline (one h1, then h2s)`, heads[0] === "H1" && heads.filter((h) => h === "H1").length === 1 && heads.includes("H2"), heads);
   ok(`${vp.name} AUR: no horizontal page scroll`, await fits(page, vp));
 
+  // Dimensions through the shared table (#535): complete list, opens in the
+  // published order, sorts by keyboard, published strings kept as published.
+  const dimOrder = () => page.$$eval("#ra-dims-table tbody tr", (trs) => trs.map((tr) => tr.dataset.dim));
+  const published = await dimOrder();
+  const region = await page.$eval("#ra-dims .dt-scroll", (r) => ({ role: r.getAttribute("role"), tab: r.tabIndex, cap: document.getElementById(r.getAttribute("aria-labelledby"))?.textContent || "" }));
+  ok(`${vp.name} AUR dims: table in a focusable region named by its caption`, region.role === "region" && region.tab === 0 && /Dimensions of the asset-2026\.12-demo model/.test(region.cap), region);
+  ok(`${vp.name} AUR dims: no sort applied on open`, !(await page.$("#ra-dims-table th[aria-sort]")));
+  await page.focus('#ra-dims-table th[data-col="contribution"] .dt-sort');
+  await page.keyboard.press("Enter");
+  const contribs = await page.$$eval("#ra-dims-table tbody tr [data-contribution]", (cs) => cs.map((c) => c.innerText.trim()));
+  ok(`${vp.name} AUR dims: Enter sorts contribution, largest first, aria-sort descending`,
+    (await page.$eval('#ra-dims-table th[data-col="contribution"]', (th) => th.getAttribute("aria-sort"))) === "descending" &&
+    contribs.every((c, i) => i === 0 || Number(contribs[i - 1]) >= Number(c)), contribs);
+  ok(`${vp.name} AUR dims: contributions shown exactly as published`, contribs.includes("6.0"), contribs);
+  ok(`${vp.name} AUR dims: focus stays on the sort button`, await page.evaluate(() => document.activeElement.matches('th[data-col="contribution"] .dt-sort')));
+  await page.waitForFunction(() => /Sorted by Contribution/.test((document.querySelector("#research-asset [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
+  ok(`${vp.name} AUR dims: sort announced in the page's one live region`, /Sorted by Contribution \(points\), descending\./.test(await page.$eval("#research-asset [data-defi-live]", (l) => l.textContent)) &&
+    (await page.$$eval("#research-asset [data-defi-live]", (l) => l.length)) === 1);
+  await page.keyboard.press("Enter");
+  const asc = await page.$$eval("#ra-dims-table tbody tr [data-contribution]", (cs) => cs.map((c) => Number(c.innerText.trim())));
+  ok(`${vp.name} AUR dims: second Enter sorts ascending`, asc.every((c, i) => i === 0 || asc[i - 1] <= c), asc);
+  ok(`${vp.name} AUR dims: same four dimensions, evidence links intact after sorting`, (await dimOrder()).slice().sort().join() === published.slice().sort().join() &&
+    (await page.$$eval("#ra-dims-table a[href^='#ev_']", (as) => as.every((a) => !!document.querySelector(a.getAttribute("href"))))));
+
   // Earlier snapshot by keyboard; URL updates; reload reproduces.
   await page.focus("#ra-asof");
   await page.selectOption("#ra-asof", "2026-11-24");
@@ -75,6 +99,24 @@ async function rated(browser, base, vp) {
   ok(`${vp.name} AUR: timeline filter hides a type and keeps focus`, (await page.$$('.ra-tl li[data-type="model_version_changed"]')).length === 0 &&
     (await page.evaluate(() => document.activeElement.value)) === "model_version_changed");
   ok(`${vp.name} AUR: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
+const focusOnH1 = (page) => page.waitForFunction(() => document.activeElement && document.activeElement.tagName === "H1", null, { timeout: 5000 }).then(() => true, () => false);
+
+// #136/#139: focus lands on the view's heading after a cold deep link and after
+// back/forward; an in-page as-of change keeps focus on its own control.
+async function focus(browser, base, vp) {
+  const { ctx, page } = await H.newPage(browser, base, { width: vp.width, height: vp.height });
+  await page.goto(base + `/research/asset/?id=${ID.AUR}&as_of=2026-11-24`);
+  await settled(page);
+  ok(`${vp.name} deep link: focus on the heading`, await focusOnH1(page));
+  ok(`${vp.name} focused heading is the view's title`, /Aurelia/.test(await page.evaluate(() => document.activeElement.textContent)));
+  await page.goto(base + `/research/asset/?id=${ID.FLX}`);
+  await settled(page);
+  await page.goBack();
+  await settled(page);
+  ok(`${vp.name} back: focus on the restored view's heading`, await focusOnH1(page) && /Aurelia/.test(await page.evaluate(() => document.activeElement.textContent)));
   await ctx.close();
 }
 
@@ -112,6 +154,15 @@ async function cases(browser, base, vp) {
   const tblRow = await text(o.page, 'tr[data-dim="reserve_attestation"]');
   ok(`${vp.name} TBL26 partial: insufficient dimension shows status, no value and no evidence`, /Rating withheld|No value/.test(tblRow) && /No evidence/.test(tblRow), tblRow);
   ok(`${vp.name} TBL26 partial: no dimension shows a contribution`, await o.page.$$eval("[data-contribution]", (cs) => cs.every((c) => !/\d/.test(c.innerText))));
+  for (const dir of ["descending", "ascending"]) {
+    await o.page.focus('#ra-dims-table th[data-col="severity"] .dt-sort');
+    await o.page.keyboard.press("Enter");
+    const rows = await o.page.$$eval("#ra-dims-table tbody tr", (trs) => trs.map((tr) => ({ dim: tr.dataset.dim, none: !!tr.querySelector('td[data-label^="Severity"][data-status]') })));
+    const firstNone = rows.findIndex((r) => r.none);
+    ok(`${vp.name} TBL26 dims: severity ${dir}, rows with no value last`,
+      (await o.page.$eval('#ra-dims-table th[data-col="severity"]', (th) => th.getAttribute("aria-sort"))) === dir &&
+      firstNone >= 0 && rows.slice(firstNone).every((r) => r.none), rows);
+  }
   await o.ctx.close();
 
   o = await open(browser, base, vp, `/research/asset/?id=${ID.CVO}`);
@@ -143,6 +194,15 @@ async function cases(browser, base, vp) {
   o = await open(browser, base, vp, "/research/asset/?id=ast_00000000000000000000000000");
   await settled(o.page);
   ok(`${vp.name} not found: labelled, link back to the index, no rating`, /Asset not found/.test(await o.page.title()) && !!(await o.page.$('#ra-body a[href="/research/"]')) && !(await o.page.$(".ra-rating")));
+  await o.ctx.close();
+
+  // #139: under the Pages SPA fallback a missing fixture answers HTTP 200
+  // with the home page. That is not-found, not an outage.
+  o = await open(browser, base, vp, "/research/asset/?id=ast_000000000000000000000000zz", (r) =>
+    /ast_000000000000000000000000zz/.test(r.request().url()) ? r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: "<!doctype html><title>Home</title>" }) : r.continue());
+  await settled(o.page);
+  ok(`${vp.name} unknown id served as HTML 200 (SPA fallback): not found, not unavailable`,
+    /Asset not found/.test(await o.page.title()) && !(await o.page.$('#ra-body [data-state="unavailable"]')) && !(await o.page.$(".ra-rating")));
   await o.ctx.close();
 
   o = await open(browser, base, vp, `/research/asset/?id=${tomb.asset.asset_id}`);
@@ -231,6 +291,7 @@ async function peers(browser, base, vp) {
       await rated(browser, base, vp);
       await cases(browser, base, vp);
       await peers(browser, base, vp);
+      await focus(browser, base, vp);
     }
   } finally {
     await browser.close();
