@@ -31,7 +31,9 @@ All four acceptance items of #771 have checks on main at `a0141620` (`risk-synth
 
 The same test file was also run against main's module: 19/29. The 10 failures are the defects above, plus one shape-only check, because main's output has no `state` field.
 
-**Proposed, not executed.** A property test over random balance lists checking that the ceiling is invariant to permutation. An oracle recomputation of these figures (PR A, `claude/s13-class-oracles`).
+Full `npm test` on this branch: 354/354 suites, 18,562 checks. The independent oracle on `claude/s13-class-oracles` was also run against this module: every `transfer_ceiling` and `stress_matched` case agrees with it (`docs/validation/models/2026-12-18-s13-class-oracles.md`).
+
+**Proposed, not executed.** A property test over random balance lists checking that the ceiling is invariant to permutation.
 
 ## Remaining exclusions
 
