@@ -300,18 +300,20 @@ fault = null;
     check(`explorer ${kind}: the number holds no points for the unread half (below the fully observed ${ok.body.score})`,
       numeric(S.body.score) && S.body.score < ok.body.score && S.body.score === Math.round(0.4 * P.trust.value + 0.3 * P.liveness.value), S.body.score);
   }
-  // Open decision 8 (docs/data-status.md): that partial score is cached like a
-  // fully observed one and replays after the explorer is back. Pinned so the
-  // cache rule cannot change without this check and the document changing.
+  // Decision 8 (docs/data-status.md), settled by the owner on 2026-12-16 (#551):
+  // that partial score is cached for 120 s, not the six hours an observed one
+  // gets. Within those 120 s it still replays, labelled, after the explorer is
+  // back. Pinned so the cache rule cannot change without this check and the
+  // document changing.
   explorerFault = "timeout";
   const S0 = await protocol(slug);
   const put = env.DEFI_CACHE.puts.filter((p) => p.k === "score:v2:" + slug).pop();
   const fullPut = env.DEFI_CACHE.puts.filter((p) => p.k === "score:v2:fixture-explorer-up").pop();
   explorerFault = null;
   const S1 = await protocol(slug);
-  check("open decision 8: a score computed while the explorer was down is cached for the same lifetime as an observed one",
-    put && fullPut && put.ttl === fullPut.ttl && put.ttl > 0, { put, fullPut });
-  check("open decision 8: it replays after the explorer recovers, and the replay still says partial, why, and cached",
+  check("decision 8 (#551): a score computed while the explorer was down is cached for 120 s, an observed one for 6 h",
+    put && fullPut && put.ttl === 120 && fullPut.ttl === 21600, { put, fullPut });
+  check("decision 8: within those 120 s it replays after the explorer recovers, and the replay still says partial, why, and cached",
     S1.body.cached === true && S1.body.score === S0.body.score && S1.body.status === "partial" && S1.body.reason === "inputs_missing" &&
     S1.body.coverage === S0.body.coverage && S1.body.pillars.security.components.source_verified.reason === "source_unavailable", S1.body);
   clock += (put ? put.ttl : 0) * 1000 + 1000;

@@ -769,12 +769,12 @@ async function handleProtocolScore(slug, env) {
   };
   payload.as_of = new Date(observedAt).toISOString(); // Date.now so a test clock governs age
 
-  // Only a score is cached (SCORE_CACHE_TTL_SECONDS, 6h). A withheld score is
-  // not written at all, like every other answer without a number on this
-  // route, so the next request reads the upstream again. Whether abstentions
-  // may be cached briefly is an open decision: docs/data-status.md.
+  // Only a score is cached (SCORE_CACHE_TTL_SECONDS, 6h; a partial one 120 s,
+  // #551). A withheld score is not written, like every other answer without a
+  // number here, so the next request reads the upstream again. Brief abstention
+  // caching is an open decision (docs/data-status.md). Last-good is unchanged.
   if (env.DEFI_CACHE && result.score != null) {
-    const ttl = Number(env.SCORE_CACHE_TTL_SECONDS || "21600");
+    const ttl = Number(result.status === "partial" ? env.PARTIAL_CACHE_TTL_SECONDS || "120" : env.SCORE_CACHE_TTL_SECONDS || "21600");
     // An older observation never replaces a newer stored one: two refreshes
     // that overlap finish in any order (S02-028).
     if (!(await newerStored(env, cacheKey, observedAt))) {
@@ -1525,9 +1525,9 @@ async function handleHealthScore(request, env) {
   payload.history = await fetchHistory(env, walletLower, body.history_limit || 30);
 
   if (env.DEFI_CACHE) {
-    // A withheld score is cached only briefly so a transient outage is not
-    // replayed for half an hour; a score keeps the old 30-minute budget.
-    const ttl = payload.scored === false
+    // A withheld or partial (#551) result is cached briefly so an outage is not
+    // replayed for half an hour; a complete score keeps 30 minutes.
+    const ttl = payload.scored === false || payload.status === "partial"
       ? Number(env.HEALTH_ABSTAIN_TTL_SECONDS || "120")
       : Number(env.HEALTH_CACHE_TTL_SECONDS || "1800");
     const { history, ...cacheable } = payload;
