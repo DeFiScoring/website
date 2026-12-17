@@ -241,6 +241,7 @@
       return {
         wallet,
         scored: s.scored !== false,
+        unavailable: !!s.unavailable,
         score: s.score,
         band: s.band,
         reason: s.reason,
@@ -280,6 +281,7 @@
         total_value_usd: snap.total_native_value_usd,
         positions: snap.positions, // native balances only — real numbers
         chains: snap.chains,
+        partial: !!snap.partial,
         notice: snap.positions.length === 0
           ? "No native ETH/MATIC balance found on Ethereum, Arbitrum, or Polygon."
           : "Showing native-token balances only. ERC-20 tokens and DeFi protocol positions require a data-provider integration.",
@@ -294,6 +296,9 @@
       return {
         wallet,
         items: [],
+        // The alerts backend did not answer: the empty list is a placeholder,
+        // not "no alerts" (#138). Readers must check this before counting.
+        unavailable: true,
         notice: "Alert history requires the alerts backend (not yet connected). Configure rules below to be notified once it is live.",
       };
     },

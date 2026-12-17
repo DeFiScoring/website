@@ -32,23 +32,9 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 700)));
 }
 
-// Listed 2026-12-14 against main df2de95d. id → owning issue.
-const KNOWN_GAPS = {
-  "aggregate:tests.yml": "#78",                      // no "Tests result" job to require
-  "aggregate:pages.yml": "#78",                      // no "Pages result" job to require
-  "deploy:candidate/head:null": "#582",              // gh printing `null` records superseded=null
-  "deploy:upload/current:null": "#582",
-  "pages:current-job": "#582",                       // no early current-main job before pages-production
-  "pages:production/current:newer": "#582",          // a superseded push fails the job instead of ending green
-  "pages:late-superseded": "#582",
-  "pages:verify-production-if": "#582",              // verify-production has no superseded condition
-  "pages:triggers": "#569",                          // no unlabeled/closed runs, no withdrawn mode
-  "pages:consent": "#569",                           // no consent re-check before the token steps
-  "pages:verify-preview-base": "#569",               // verify-preview runs the PR's verifier
-  "pages:not-configured": "#134",                    // a missing preview token is a red job
-  "pages:merged-onto": "#569",                       // the build does not export the commit it merged onto
-  "pages:record-superseded": "#582",                 // the Pages release record is not told a push was superseded
-};
+// Listed 2026-12-14 against main df2de95d; every entry closed by the S03
+// workflow patch. id → owning issue.
+const KNOWN_GAPS = {};
 const gaps = { xfail: 0, xpass: 0 };
 async function knownGap(id, name, fn) {
   let cond, detail;
@@ -94,6 +80,14 @@ check("no workflow runs on pull_request_target (no secrets for untrusted code)",
 // #548 settle checks in attest.yml): no secret, every token permission read,
 // default-branch checkouts only, and no event field interpolated into a shell.
 const chained = files.filter((f) => triggers(f).includes("workflow_run"));
+// A job is off the workflow_run path only when its `if:` is nothing but a list
+// of event-name equalities, none of them workflow_run; any other condition
+// (none, always(), a mixed expression) counts as reachable from the deploy run.
+const EVENT_GATE = /^github\.event_name == '[a-z_]+'(?: \|\| github\.event_name == '[a-z_]+')*$/;
+const onWorkflowRunPath = (x) => {
+  const c = String(x.if ?? "").trim().replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, "$1");
+  return !EVENT_GATE.test(c) || [...c.matchAll(/'([a-z_]+)'/g)].some((m) => m[1] === "workflow_run");
+};
 const readOnlyObserver = (f) => {
   const wr = W[f].on.workflow_run ?? {};
   const permsOf = [W[f].permissions, ...jobsOf(f).map(([, x]) => x.permissions)].filter((p) => p !== undefined);
@@ -101,7 +95,8 @@ const readOnlyObserver = (f) => {
   const checkoutRefs = jobsOf(f).flatMap(([, x]) => (x.steps || []).filter((s) => /actions\/checkout@/.test(s.uses || "")).map((s) => s.with?.ref ?? null));
   const runs = jobsOf(f).flatMap(([, x]) => (x.steps || []).map((s) => String(s.run ?? "")));
   return JSON.stringify(wr.workflows) === JSON.stringify(["Deploy to Cloudflare"]) && JSON.stringify(wr.branches) === JSON.stringify(["main"])
-    && !TEXT[f].includes("secrets.") && allRead && checkoutRefs.every((r) => r == null)
+    && !has({ env: W[f].env, defaults: W[f].defaults, on: W[f].on }, "secrets.")
+    && jobsOf(f).every(([, x]) => !onWorkflowRunPath(x) || !has(x, "secrets.")) && allRead && checkoutRefs.every((r) => r == null)
     && runs.every((r) => !/\$\{\{\s*github\.event\.workflow_run\./.test(r));
 };
 check("workflow_run only in read-only observers of the deploy workflow on main (no secret, read permissions, default-branch checkout, no event field in a shell)",
@@ -118,9 +113,19 @@ check("workflow_run only in read-only observers of the deploy workflow on main (
   const head = clone(); head.jobs.a.steps[0].with = { ref: "${{ github.event.workflow_run.head_sha }}" };
   const write = clone(); write.jobs.a.permissions = { contents: "write" };
   const other = clone(); other.on.workflow_run.workflows = ["Tests"];
+  // A secret is allowed only in a job gated to other events (the #573 heartbeat).
+  const gated = (cond) => { const w = clone(); w.jobs.b = { if: cond, permissions: { contents: "read" }, steps: [{ run: "node x.mjs", env: { U: "${{ secrets.ATTEST_HEARTBEAT_URL }}" } }] }; return w; };
+  const gatedOk = gated("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'");
+  const gatedRun = gated("github.event_name == 'schedule' || github.event_name == 'workflow_run'");
+  const gatedMixed = gated("always() && github.event_name == 'schedule'");
+  const gatedNone = gated(undefined); delete gatedNone.jobs.b.if;
+  const topEnv = clone(); topEnv.env = { T: "${{ secrets.X }}" };
   check("the workflow_run rule accepts the read-only observer shape and refuses a shell interpolation, a secret, a head checkout, a write permission and another workflow",
     probe(base) && !probe(shell) && !probe(secret) && !probe(head) && !probe(write) && !probe(other),
     { base: probe(base), shell: probe(shell), secret: probe(secret), head: probe(head), write: probe(write), other: probe(other) });
+  check("a secret passes the rule only in a job whose `if:` is event-name equalities without workflow_run; not in a workflow_run-reachable, mixed, ungated or workflow-level position",
+    probe(gatedOk) && !probe(gatedRun) && !probe(gatedMixed) && !probe(gatedNone) && !probe(topEnv),
+    { gatedOk: probe(gatedOk), gatedRun: probe(gatedRun), gatedMixed: probe(gatedMixed), gatedNone: probe(gatedNone), topEnv: probe(topEnv) });
 }
 const perms = files.flatMap((f) => [[`${f}`, W[f].permissions], ...jobsOf(f).map(([j, x]) => [`${f}/${j}`, x.permissions])]).filter(([, p]) => p !== undefined);
 check("every workflow sets a top-level token permission block", files.every((f) => W[f].permissions && typeof W[f].permissions === "object"), files.filter((f) => !W[f].permissions));

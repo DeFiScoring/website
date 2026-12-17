@@ -57,7 +57,8 @@ A scored object adds `coverage` (share of weight backed by usable inputs,
 
 Invalid input (HTTP 400) and "not found upstream" (HTTP 404) keep their codes
 and carry no `status`. An upstream that cannot be read answers 502 with
-`status: "unavailable"` and a `reason`, and is not cached.
+`status: "unavailable"` and a `reason`. Protocol abstentions may be cached for
+five minutes under the rule below; their HTTP 502 status is preserved.
 
 ## Mapping of existing fields
 
@@ -72,6 +73,18 @@ and carry no `status`. An upstream that cannot be read answers 502 with
 
 The wallet score keeps its existing `scored` / `reason` fields;
 `fromWalletReason()` maps them.
+
+**Research rating lifecycle in the export (#119 ruling of 2026-12-10, rule 3; #554).**
+`assets/js/research-export.js` writes `rating.status` as a v1 word and keeps the lifecycle word in its own field, `rating.lifecycle`. The CSV has a `rating/overall/lifecycle` row.
+
+| lifecycle | status | notes |
+|---|---|---|
+| `rated` | `observed` | |
+| `partially_assessed` | `partial` | `rating.coverage` in [0, 1), and no overall number |
+| `withheld` | `unavailable` | the snapshot's own reason code is kept |
+| `pending_review` | `unavailable` | reason code `pending_review` |
+
+**For review.** The ruling's example for `withheld` is a licence reason. None of the fixture ratings is withheld for licence: MIN's reason is `below_onboarding_threshold` and FLX's is `override_withholding`. The export keeps those reasons and does not relabel them, so a reviewer should confirm the mapping on #222. The release gate's `withheld` contract accepts `partial` only together with a coverage figure in [0, 1).
 
 ## Consumers (to adopt this in their own issues)
 
@@ -155,8 +168,8 @@ What the two score routes do today when their inputs cannot be read:
 
 | route | answer | history row | cache write |
 |---|---|---|---|
-| `GET /api/score/{slug}`, upstream unreadable | 502, `score: null`, `status: unavailable`, `reason` | n/a (not stored) | none |
-| `GET /api/score/{slug}`, evidence too thin | 200, `score: null`, `band: null`, `status: insufficient`, `reason`, `coverage` | n/a | none |
+| `GET /api/score/{slug}`, upstream unreadable | 502, `score: null`, `status: unavailable`, `reason` | n/a (not stored) | numeric-free abstention, 300 s |
+| `GET /api/score/{slug}`, evidence too thin | 200, `score: null`, `band: null`, `status: insufficient`, `reason`, `coverage` | n/a | numeric-free abstention, 300 s |
 | `GET /api/score/{slug}`, DeFiLlama answered, the explorer did not | 200, a score with no points for contract age or source, `status: partial`, `coverage` 0.5, `reason` | n/a | the score, for the normal six hours (open decision 8) |
 | `GET /api/wallet-score`, sources down or no footprint | 200, `scored: false`, `score: null`, `reason` | none | none |
 | `POST /api/health-score` (legacy), same engine | same `scored` / `reason` as above | none | labelled abstention under `health:v2:` for `HEALTH_ABSTAIN_TTL_SECONDS` (default 120 s) |
@@ -223,13 +236,16 @@ read-only row-class count query. Production aggregate counts were recorded read-
 
 Recorded here so that the code does not take them silently.
 
-1. **Abstention cache.** The 13 December 2026 audit asked for no cache write
-   at all when inputs are unavailable; #119 allows a brief, labelled
-   abstention entry, with the duration to be set after baseline measurement.
-   Today the protocol route writes nothing and the legacy wallet route keeps a
-   labelled abstention for 120 seconds. Writing nothing means every request
-   for a thin protocol reads the upstream again. One rule for both routes
-   (none, or brief and labelled with a stated duration) is the owner's call.
+1. **Resolved: abstention cache (#551).** Owner decision, 15 December 2026:
+   brief, labelled, numeric-free entries are allowed. Wallet POST keeps its
+   120-second default; protocol unavailable and insufficient answers use a
+   fixed 300-second budget in `score:abstain:v2:`. The private envelope stores
+   `body`, `http_status` and `stored_at`, so it cannot be mistaken for a scored
+   or last-good observation. Unavailable replays remain HTTP 502; insufficient
+   replays remain HTTP 200. The response adds `cached:true` on replay. Recovery
+   reads upstream again after expiry. No negative entry overwrites a scored
+   or last-good copy. GET wallet-score remains uncached. Existing v1 scored
+   entries remain ignored.
 2. **Protocol abstention threshold.** `MIN_COVERAGE` (0.5) and the choice not
    to rescale a partial score to the observed weight are provisional, pending
    the risk-research review named in #119. Both are named constants in

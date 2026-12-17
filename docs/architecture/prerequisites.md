@@ -8,6 +8,8 @@ Each row says what works without the item, so that its absence never reads as a 
 
 ## Rows
 
+Every row is an owner decision, needed for live activation only; none is needed for fixture work, which the next section lists. Each row also says whether it depends on an outside party.
+
 | Id | Item | Unlocks | Without it | Earliest | Owner | Status | Consumers |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `paid-platform-features` | Paid Cloudflare plan features or quotas beyond those the architecture decision adopts for phase one | Queue-based ingestion and R2 raw-evidence storage at the volumes #114 chooses | M1 uses only bindings already present: the D1 work_items queue (#142) and hash-plus-locator evidence manifests with raw_ref null (#193, interim paths) | M2 | designated owner | undecided | #109 M1 later; #196 M1 enhancement; #193 M1 later |
@@ -29,6 +31,40 @@ Relations:
 - `blocked_by`: the issue cannot finish without the item. Only these are checked against the rule.
 - `enhancement`: the issue works without the item, and the item would improve it.
 - `later`: the issue names the item as a later step.
+
+### Evidence and gate per row
+
+| Id | Needed for | Evidence before approval | Approved at | Outside party |
+| --- | --- | --- | --- | --- |
+| `paid-platform-features` | live activation | Load runs in the isolated environment show the adopted phase-one bindings cannot carry the volumes #114 chooses; figures to be set after baseline measurement | M2 gate | platform plan change |
+| `isolated-environment` | live activation | `node scripts/footprint.mjs --preflight <env>` reports the environment ready | M2 gate | none (owner-side) |
+| `market-data-licence` | live activation | Signed terms whose redistribution clause covers each field to be published, recorded in the licence register (#195) without the contract text | M2 gate | market-data vendor |
+| `owner-operated-nodes` | live activation | The simulator gate has passed (#206, #213, #215), and the node is registered and passes enrollment verification of network identity and capabilities (#214) | shadow | node hosting or hardware |
+| `connector-network-path` | live activation | The connector reference implementation passes the simulator rehearsal (#213) with no inbound connectivity, and the #207 design review is recorded | shadow | host beside the node |
+| `hosted-rpc-contract` | live activation | The scoped HTTPS adapter passes its shim suite (#212), and capability probes on the contracted endpoint verify every capability its routes require | shadow | hosted RPC provider |
+| `production-credentials` | live activation | Credential references, rotation and revocation pass on fake credentials (#210), and step-up is enforced for credential changes | shadow | none (owner-side) |
+| `indexer-capacity` | live activation | Index lag and completeness are measured against the hosted index for the same chain over a shadow period; figures to be set after baseline measurement | canary | index hosting |
+| `non-evm-node` | live activation | The first non-EVM adapter (#211) passes the conformance kit on external data, and the node passes enrollment verification (#214) | shadow | node hosting or hardware |
+| `staff-step-up-authenticator` | live activation | Step-up with the existing wallet-signature session is in place (#117), and the owner records which privileged actions need stronger assurance | M3 gate | authenticator or identity service |
+| `licensed-historical-data` | live activation | The validation windows that need history before the archive's first date are named, and licence terms covering that use are recorded (#195) | M3 gate | historical-data vendor |
+| `peer-comparison-access` | live activation | The #253 criteria that cannot be assessed without access are listed | M3 gate | peer product |
+| `device-testing-service` | live activation | The recorded manual real-device and assistive-technology pass (#140) lists the devices it could not cover | M2 gate | device-testing service |
+| `operations-cover` | live activation | Per-chain failback to managed providers is rehearsed, and the owner records who responds outside working hours | canary | none (owner-side) |
+
+## Repository deliverables for fixture work
+
+These are not register rows and need no owner decision: fixture work depends only on them. Each is proven by the suite named, on synthetic data with no live node or service.
+
+| Issue | Deliverable | Evidence | On main |
+| --- | --- | --- | --- |
+| #205 | Chain read conformance kit | `test/chain-conformance.mjs` | yes |
+| #206 | Fixture-chain simulator and JSON-RPC shim | `test/sim-chain.mjs` | yes |
+| #199 | Synthetic replay datasets | `test/datasets/` | yes |
+| #212 | Scoped HTTPS adapter tested against the shim | `test/https-rpc-adapter.mjs` | yes |
+| #213 | Outbound connector reference implementation rehearsed on the simulator | `test/connector.mjs` | yes |
+| #210 | Credential references, rotation and revocation on fake credentials | `test/chain-credentials.mjs` | no: PR #360, merged into the PR #359 branch |
+| #214 | Enrollment state machine on simulator endpoints | `test/endpoint-enrollment.mjs` | no: PR #359 |
+| #215 | Node acceptance suite on the fixture chain | `test/node-acceptance.mjs` | yes |
 
 ## Pending before a gate
 

@@ -21,11 +21,23 @@ name: Attest production release
 #
 # Until #130's fix is deployed, expect `behind` or `unknown-release`: that is
 # the finding, not a fault in this workflow.
+#
+# After each completed run of the deploy workflow on main (#548), two settle
+# checks attest production again 5 and 30 minutes later (the deploy run's own
+# verify job is the check at 0), labelled with --offset-minutes/--after-run,
+# and report on them, so a release that verified and was then replaced by a
+# second publisher is `release-displaced`. The same trigger runs the
+# schedule watch (#573): it lists this workflow's scheduled runs and fails on
+# an overdue or unreadable schedule, from a trigger other than the schedule.
 
 on:
   schedule:
     - cron: '23 * * * *'   # hourly, off the top of the hour
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Deploy to Cloudflare"]
+    types: [completed]
+    branches: [main]
   pull_request:
     paths:
       - scripts/attest.mjs
@@ -55,9 +67,11 @@ on:
 permissions:
   contents: read
 
+# A scheduled run is never cancelled by the next one (#573): a cancelled run
+# leaves no artifact and the run after it reports `evidence-missing`. Only PR
+# fixture runs cancel their predecessors. Each deploy run gets its own group.
 concurrency:
-  group: attest-${{ github.event_name }}-${{ github.ref }}
-  # A late scheduled run must finish and leave its evidence (#573).
+  group: attest-${{ github.event_name }}-${{ github.event.workflow_run.id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -65,7 +79,7 @@ jobs:
   fixtures:
     if: github.event_name == 'pull_request'
     name: Attestation fixtures
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -83,13 +97,14 @@ jobs:
       - run: node test/ci-baseline.mjs
 
   attest:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     name: Production release vs main
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
       actions: read   # list deploy runs and download their release-record artifacts
+      checks: read    # --second-publisher: Workers Builds check runs on the served commits (#548)
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -137,7 +152,7 @@ jobs:
         run: >
           node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
           --fetch-report fetch-report.json --dir records --base https://defiscoring.com
-          --repo "$GITHUB_REPOSITORY" --out evidence.json
+          --repo "$GITHUB_REPOSITORY" --second-publisher --out evidence.json
           --fail-on schedule-unknown,schedule-not-observed,schedule-overdue,schedule-gap,attestation-unreachable-repeated,evidence-missing,evidence-unread
       - name: CI baseline
         if: always()
@@ -174,3 +189,100 @@ jobs:
         env:
           ATTEST_HEARTBEAT_URL: ${{ secrets.ATTEST_HEARTBEAT_URL }}
         run: node scripts/attest-heartbeat.mjs
+
+  # Settle checks (#548): production attested again 5 and 30 minutes after a
+  # deploy run on main completed, against main's head, then reported on with
+  # that attestation as its own, so a verified release replaced within 30
+  # minutes is `release-displaced` and a Workers Builds production build on
+  # the commit is `second-publisher-build`. Red for anything but `match`.
+  settle:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+    name: Settle check +${{ matrix.offset }} min
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        offset: [5, 30]
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Wait until +${{ matrix.offset }} min after the deploy run completed
+        env:
+          DONE: ${{ github.event.workflow_run.updated_at }}
+          OFFSET: ${{ matrix.offset }}
+        run: |
+          t=$(( $(date -d "$DONE" +%s) + OFFSET * 60 - $(date +%s) ))
+          if [ "$t" -gt 0 ]; then sleep "$t"; fi
+      - name: main's head
+        id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" >> "$GITHUB_OUTPUT"
+      - name: Attest https://defiscoring.com (+${{ matrix.offset }} min)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIN_SHA: ${{ steps.main.outputs.sha }}
+          OFFSET: ${{ matrix.offset }}
+          AFTER_RUN: ${{ github.event.workflow_run.id }}
+        run: >
+          node scripts/attest.mjs --base https://defiscoring.com --repo "$GITHUB_REPOSITORY"
+          --main "$MAIN_SHA" --offset-minutes "$OFFSET"
+          --after-run "$AFTER_RUN" --json attestation.json
+      - name: Collect release records
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-evidence.mjs collect --repo "$GITHUB_REPOSITORY" --dir records --report fetch-report.json
+      - name: Release ledger
+        if: always()
+        run: node scripts/release-ledger.mjs --dir records --attestation attestation.json --fetch-report fetch-report.json --out ledger.json
+      - name: Settle evidence
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
+          --fetch-report fetch-report.json --dir records --base https://defiscoring.com
+          --repo "$GITHUB_REPOSITORY" --second-publisher --out evidence.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: settle-${{ matrix.offset }}
+          path: |
+            attestation.json
+            ledger.json
+            fetch-report.json
+            evidence.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # The schedule watch (#573): the scheduled runs of this workflow, checked
+  # from a trigger other than its schedule. Lists runs only (actions: read).
+  # It runs when a deploy completes, so it is no dead-man's switch for quiet
+  # periods (docs/release-evidence.md, open decision #573).
+  schedule-watch:
+    if: github.event_name == 'workflow_run'
+    name: Scheduled attestation kept its interval
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Schedule watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          node scripts/release-evidence.mjs schedule --repo "$GITHUB_REPOSITORY" --workflow attest.yml
+          --fail-on overdue,unknown --out schedule.json
