@@ -77,11 +77,19 @@ export function readFacts(root) {
     for (const f of readdirSync(wfDir).sort()) if (/\.ya?ml$/.test(f)) workflows[`.github/workflows/${f}`] = workflowRuns(readFileSync(path.join(wfDir, f), "utf8"));
   }
   const runPath = path.join(root, "test", "run.mjs");
+  const indexPath = path.join(root, "docs", "contract-index.json");
   return {
     files: listFiles(root),
     suites: existsSync(runPath) ? runnerSuites(readFileSync(runPath, "utf8")) : null,
     workflows,
+    registrations: existsSync(indexPath) ? runnerRegistrations(JSON.parse(readFileSync(indexPath, "utf8"))) : null,
   };
+}
+
+/** Runner-line registrations from docs/contract-index.json (#200): [{ entry, test, status }]. */
+export function runnerRegistrations(index) {
+  return (index?.registrations || []).filter((r) => r.file === "test/run.mjs")
+    .map((r) => ({ entry: r.entry, test: r.test, status: r.status }));
 }
 
 // Returns a list of problems: { code, file?, id?, message }.
@@ -123,6 +131,18 @@ export function checkManifest(manifest, facts) {
       else if (e.lane !== "runner") add("runner-lane", `test/run.mjs runs "${s}", but test/manifest.json places it in lane ${e.lane}`, { id: s, file: e.file });
     }
     for (const e of entries) if (e.lane === "runner" && !seen.has(e.id)) add("runner-missing", `test/manifest.json places "${e.id}" in the runner, but test/run.mjs does not run it`, { id: e.id, file: e.file });
+  }
+
+  // The contract index's runner-line registrations (#200) agree with the manifest, so the
+  // manifest is the one source for what the runner runs (#556): a line recorded as on
+  // main is a runner entry, and a line still recorded as requested is not already one.
+  for (const r of facts.registrations || []) {
+    const e = byId.get(r.entry);
+    if (r.status === "main" && !(e && e.lane === "runner")) {
+      add("registration-not-in-runner", `docs/contract-index.json records runner line "${r.entry}" as main, but test/manifest.json ${e ? `places it in lane ${e.lane}` : "does not list it"}`, { id: r.entry });
+    } else if (r.status !== "main" && e && e.lane === "runner") {
+      add("registration-stale", `docs/contract-index.json records runner line "${r.entry}" as ${r.status}, but test/manifest.json already places it in the runner: mark it main`, { id: r.entry, file: e.file });
+    }
   }
 
   // Workflows: every test/ script a `run:` step names is placed there, and vice versa.
