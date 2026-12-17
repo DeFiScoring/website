@@ -1,0 +1,20 @@
+{
+  "$comment": "Library outputs that differ from scripts/oracle/class_oracle.py on purpose-built conditions, each a defect with a named fix. test/class-oracle.mjs fails on any other difference, and on an entry that no longer differs (remove it when its fix merges). DFS-20261218-S13.",
+  "divergences": [
+    { "fn": "outage_hours", "when": "overlapping_reports_same_kind", "issue": "#187",
+      "reason": "class-native outageHours sums incident reports: a 4-hour halt reported by two sources counts 8 hours, and halts of 0-4 h and 2-6 h count 8 instead of 6. The oracle counts an hour once however many sources report it.",
+      "resolved_by": "#704 (S08: per-kind interval union in outageHours)" },
+    { "fn": "transfer_ceiling", "when": "one_balance_id_two_amounts", "issue": "#771",
+      "reason": "transferCeiling keeps whichever row of a balance id comes first, so the ceiling depends on input order (2,000 or 0 for the same rows). The oracle refuses the account (conflicting_balance).",
+      "resolved_by": "claude/s13-r12-boundaries (synthetic-leverage/2)" },
+    { "fn": "stress_matched", "when": "funding_exceeds_margin", "issue": "#771",
+      "reason": "margin_after_funding goes negative instead of stopping at 0, and the uncovered funding is not reported separately.",
+      "resolved_by": "claude/s13-r12-boundaries (synthetic-leverage/2)" },
+    { "fn": "stress_matched", "when": "favourable_funding", "issue": "#771",
+      "reason": "A funding credit is added to margin (500 becomes 600) and unavailable margin turns negative (-100). The oracle treats a credit as contingent until received, like a rebate.",
+      "resolved_by": "claude/s13-r12-boundaries (synthetic-leverage/2)" },
+    { "fn": "stress_matched", "when": "unmatched_legs", "issue": "#771",
+      "reason": "long_qty and short_qty are not read; net directional exposure is hard-coded 0 and funding accrues on the full quantity.",
+      "resolved_by": "claude/s13-r12-boundaries (synthetic-leverage/2)" }
+  ]
+}

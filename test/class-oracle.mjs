@@ -1,0 +1,360 @@
+// Independent calculation oracle for the asset-class risk library (DFS-20261218-S13).
+//
+// Every case is computed twice: by the library (worker/lib/…) and by
+// scripts/oracle/class_oracle.py, a separate Python implementation written
+// from the definitions in docs/models/oracles.md. Cases are fixed (positive,
+// negative, boundary) plus seeded random ones. A difference fails the test
+// unless it is listed in test/fixtures/class-oracle/known-divergences.json;
+// a listed divergence that no longer differs also fails, so the register
+// cannot go stale.
+//
+// Tolerance policy (docs/models/oracles.md): exact rationals compare exactly;
+// floats compare to 1e-9 relative plus the library's own published rounding.
+//
+// Implementation evidence only: this is not validation against outcomes and
+// it supports no rating, band or threshold.
+import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import * as CD from "../worker/lib/common-dimensions.js";
+import * as SC from "../worker/lib/class-stablecoin.js";
+import * as PT from "../worker/lib/class-protocol-token.js";
+import * as NA from "../worker/lib/class-native.js";
+import * as DV from "../worker/lib/class-derivative.js";
+import * as NF from "../worker/lib/class-nft.js";
+import * as SL from "../worker/lib/risk/synthetic-leverage.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SEED = Number(process.env.ORACLE_SEED || 20261218);
+const RANDOM_PER_FN = Number(process.env.ORACLE_RANDOM_PER_FN || 40);
+let passed = 0, failed = 0;
+function ok(name, cond, detail) {
+  if (cond) { passed++; console.log("  PASS  " + name); }
+  else { failed++; console.log("  FAIL  " + name + (detail !== undefined ? "  →  " + JSON.stringify(detail).slice(0, 900) : "")); }
+}
+
+// ── seeded generator ─────────────────────────────────────────────────────────
+function mulberry32(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const rnd = mulberry32(SEED);
+const ri = (lo, hi) => lo + Math.floor(rnd() * (hi - lo + 1));
+const pick = (xs) => xs[ri(0, xs.length - 1)];
+const r2 = (x) => Math.round(x * 100) / 100;
+const T0 = Date.parse("2026-06-01T00:00:00Z"), H = 3600e3, D = 86400e3;
+const iso = (t) => new Date(t).toISOString();
+
+// ── cases ────────────────────────────────────────────────────────────────────
+const cases = [];
+const add = (fn, id, args) => cases.push({ id: `${fn}/${id}`, fn, args });
+
+// Liquidity at stated trade sizes (#177): order book and constant-product pool.
+const book = [{ price: 99.5, size: 10 }, { price: 99, size: 20 }, { price: 98, size: 50 }];
+add("exit_cost_order_book", "three-sizes", { mid: 100, bids: book, ladder: [500, 2000, 5000] });
+add("exit_cost_order_book", "boundary-exactly-all-depth", { mid: 100, bids: book, ladder: [995, 2975, 7875] });
+add("exit_cost_order_book", "beyond-depth", { mid: 100, bids: book, ladder: [1000, 5000, 100000] });
+add("exit_cost_order_book", "neg-two-step-ladder", { mid: 100, bids: book, ladder: [1000, 5000] });
+add("exit_cost_order_book", "neg-ladder-not-increasing", { mid: 100, bids: book, ladder: [1000, 1000, 5000] });
+add("exit_cost_order_book", "neg-no-bids", { mid: 100, bids: [], ladder: [1, 2, 3] });
+add("exit_cost_order_book", "unsorted-and-junk-levels", { mid: 100, bids: [{ price: 98, size: 50 }, { price: -1, size: 5 }, { price: 99.5, size: 10 }, { price: 99, size: 0 }], ladder: [100, 1000, 4000] });
+add("exit_cost_constant_product", "fee-0.3pct", { reserve_base: 1000, reserve_quote: 100000, fee: 0.003, ladder: [1000, 10000, 50000] });
+add("exit_cost_constant_product", "no-fee", { reserve_base: 1000, reserve_quote: 100000, ladder: [100, 1000, 10000] });
+add("exit_cost_constant_product", "neg-fee-one", { reserve_base: 1000, reserve_quote: 100000, fee: 1, ladder: [100, 1000, 10000] });
+for (let i = 0; i < RANDOM_PER_FN; i++) {
+  const mid = r2(50 + rnd() * 100), levels = ri(1, 8), bids = [];
+  for (let k = 0; k < levels; k++) bids.push({ price: r2(mid * (1 - rnd() * 0.05)), size: ri(1, 40) });
+  const l0 = ri(10, 500); add("exit_cost_order_book", `random-${i}`, { mid, bids, ladder: [l0, l0 * ri(2, 4), l0 * ri(5, 40)] });
+  const rb = ri(100, 5000); add("exit_cost_constant_product", `random-${i}`, { reserve_base: rb, reserve_quote: rb * ri(1, 3000), fee: pick([0, 0.0005, 0.003, 0.01]), ladder: [ri(10, 99), ri(100, 999), ri(1000, 99999)] });
+}
+
+// Volatility, drawdown and peg deviation (#177, #187, #189).
+add("realized_volatility", "daily", { prices: [100, 102, 99, 101, 105, 103], periods_per_year: 365 });
+add("realized_volatility", "neg-two-prices", { prices: [100, 101], periods_per_year: 365 });
+add("realized_volatility", "neg-zero-price", { prices: [100, 0, 101], periods_per_year: 365 });
+add("max_drawdown", "known", { prices: [100, 120, 90, 130, 65, 140] });
+add("max_drawdown", "boundary-flat", { prices: [100, 100, 100] });
+add("max_drawdown", "boundary-tied-peaks-and-troughs", { prices: [100, 80, 100, 80, 120, 96] });
+add("max_drawdown", "monotone-up", { prices: [1, 2, 3, 4] });
+add("max_drawdown", "neg-one-price", { prices: [100] });
+add("max_peg_deviation", "both-sides", { prices: [1.001, 0.995, 1.004, 0.97], reference_value: 1 });
+add("max_peg_deviation", "neg-no-reference", { prices: [1], reference_value: 0 });
+for (let i = 0; i < RANDOM_PER_FN; i++) {
+  const n = ri(3, 30), ps = []; let p = ri(50, 150);
+  for (let k = 0; k < n; k++) { ps.push(p); p = Math.max(1, p + ri(-15, 15)); }
+  add("realized_volatility", `random-${i}`, { prices: ps, periods_per_year: pick([52, 252, 365, 8760]) });
+  add("max_drawdown", `random-${i}`, { prices: ps });
+  add("max_peg_deviation", `random-${i}`, { prices: ps.map((x) => r2(x / 100 + 0.0) / 1), reference_value: pick([1, 0.5, 2]) });
+}
+
+// Concentration (#177): top-N with exclusions.
+const holders = [{ address: "a", amount: 500 }, { address: "b", amount: 300 }, { address: "c", amount: 150 }, { address: "d", amount: 50 }, { address: "cex", amount: 9000 }];
+add("top_n_share", "custodial-excluded", { balances: holders, n: 2, excluded: [{ address: "cex", reason: "custodial" }] });
+add("top_n_share", "redelivery-collapses", { balances: [...holders, { address: "a", amount: 500 }], n: 1, excluded: [{ address: "cex", reason: "custodial" }] });
+add("top_n_share", "neg-conflicting-rows", { balances: [...holders, { address: "a", amount: 400 }], n: 1, excluded: [] });
+add("top_n_share", "neg-exclusion-without-reason", { balances: holders, n: 1, excluded: [{ address: "cex" }] });
+add("top_n_share", "boundary-n-equals-holders", { balances: holders.slice(0, 4), n: 4, excluded: [] });
+add("top_n_share", "neg-too-few", { balances: holders.slice(0, 2), n: 3, excluded: [] });
+for (let i = 0; i < RANDOM_PER_FN; i++) {
+  const pool = ["h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8"], amt = Object.fromEntries(pool.map((h) => [h, ri(1, 1000)]));
+  const bal = []; for (let k = 0; k < ri(1, 12); k++) { const h = pick(pool); bal.push({ address: h, amount: amt[h] }); }
+  const excluded = rnd() < 0.5 ? [{ address: pick(pool), reason: pick(["custodial", "bridge", "contract", "burn", "issuer_treasury"]) }] : [];
+  add("top_n_share", `random-${i}`, { balances: bal, n: ri(1, 4), excluded });
+}
+
+// Stablecoin reserve age and collateral ratio (#189).
+const asOf = iso(T0);
+add("reserve_evidence", "fresh", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: iso(T0 - 10 * D) }, { date: iso(T0 - 40 * D) }] });
+add("reserve_evidence", "boundary-exactly-abstain-age", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: iso(T0 - 90 * D) }] });
+add("reserve_evidence", "future-dated-ignored", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: iso(T0 + D) }, { date: iso(T0 - 100 * D) }] });
+add("reserve_evidence", "neg-unset", { as_of: asOf, confidence_age_days: null, abstain_age_days: 90, attestations: [] });
+add("reserve_evidence", "neg-none-dated", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: null }] });
+const win = { start: iso(T0 - 30 * D), end: iso(T0) };
+add("collateral_feature", "breach", { window: win, threshold: 1.5, series: [{ t: iso(T0 - 20 * D), ratio: 1.8, source: "s" }, { t: iso(T0 - 10 * D), ratio: 1.4, source: "s" }, { t: iso(T0 - 5 * D), ratio: 1.3, source: "s" }] });
+add("collateral_feature", "boundary-at-threshold-is-not-breach", { window: win, threshold: 1.5, series: [{ t: iso(T0 - 1 * D), ratio: 1.5, source: "s" }] });
+add("collateral_feature", "neg-outside-window", { window: win, threshold: 1.5, series: [{ t: iso(T0 + D), ratio: 1.0, source: "s" }] });
+for (let i = 0; i < RANDOM_PER_FN; i++) {
+  const att = []; for (let k = 0; k < ri(0, 4); k++) att.push({ date: iso(T0 - ri(-10, 200) * D) });
+  add("reserve_evidence", `random-${i}`, { as_of: asOf, confidence_age_days: ri(10, 60), abstain_age_days: ri(61, 180), attestations: att });
+  const s = []; for (let k = 0; k < ri(0, 8); k++) s.push({ t: iso(T0 - ri(-5, 40) * D - ri(0, 23) * H), ratio: r2(1 + rnd() * 1.5), source: pick(["a", "b"]) });
+  add("collateral_feature", `random-${i}`, { window: win, threshold: pick([1.1, 1.3, 1.5]), series: s });
+}
+
+// Protocol-token unlocks (#188).
+add("unlocked_between", "tranche-and-stream", { from: iso(T0), to: iso(T0 + 30 * D), schedule: [{ t: iso(T0 + 10 * D), amount: 1000 }, { start: iso(T0 - 30 * D), end: iso(T0 + 30 * D), amount: 600 }] });
+add("unlocked_between", "boundary-tranche-at-from-excluded-at-to-included", { from: iso(T0), to: iso(T0 + D), schedule: [{ t: iso(T0), amount: 1 }, { t: iso(T0 + D), amount: 2 }] });
+add("unlocked_between", "malformed-ignored", { from: iso(T0), to: iso(T0 + D), schedule: [{ amount: 5 }, { t: iso(T0 + H), amount: -1 }, { start: iso(T0 + D), end: iso(T0), amount: 9 }] });
+for (let i = 0; i < RANDOM_PER_FN; i++) {
+  const sch = []; for (let k = 0; k < ri(1, 6); k++) { const a = ri(0, 10000); if (rnd() < 0.5) sch.push({ t: iso(T0 + ri(-20, 60) * D), amount: a }); else { const st = T0 + ri(-60, 60) * D; sch.push({ start: iso(st), end: iso(st + ri(1, 120) * D), amount: a }); } }
+  add("unlocked_between", `random-${i}`, { from: iso(T0), to: iso(T0 + ri(1, 90) * D), schedule: sch });
+}
+
+// Native assets (#187): operator top share, outage and unobserved hours.
+add("native_top_share", "top3", { shares: [0.3, 0.25, 0.2, 0.15, 0.1], n: 3 });
+add("native_top_share", "neg-empty", { shares: [], n: 3 });
+const W = { from: T0, to: T0 + 30 * D };
+const halt = { kind: "halt", start: iso(T0 + D), end: iso(T0 + D + 4 * H) };
+add("outage_hours", "one-report", { ...W, incidents: [halt] });
+add("outage_hours", "duplicate-report", { ...W, incidents: [halt, { ...halt }] });
+add("outage_hours", "overlapping-reports", { ...W, incidents: [halt, { kind: "halt", start: iso(T0 + D + 2 * H), end: iso(T0 + D + 6 * H) }] });
+add("outage_hours", "boundary-clipped-to-window", { ...W, incidents: [{ kind: "degraded", start: iso(T0 - 2 * H), end: iso(T0 + 3 * H) }] });
+add("unobserved_hours", "boundary-gap-touching-window-edges", { ...W, gaps: [{ start: iso(T0 - 5 * H), end: iso(T0) }, { start: iso(T0 + 30 * D), end: iso(T0 + 31 * D) }] });
+add("unobserved_hours", "overlap-counted-once", { ...W, gaps: [{ start: iso(T0), end: iso(T0 + 5 * H) }, { start: iso(T0 + 3 * H), end: iso(T0 + 8 * H) }] });
+for (let i = 0; i < RANDOM_PER_FN; i++) {
+  const sh = []; for (let k = 0; k < ri(1, 10); k++) sh.push(r2(rnd()));
+  add("native_top_share", `random-${i}`, { shares: sh, n: ri(1, 5) });
+  // Disjoint reports per kind here; overlaps are fixed cases above.
+  const inc = []; for (const kind of ["halt", "degraded"]) { let t = T0 - 2 * D; for (let k = 0; k < ri(0, 4); k++) { t += ri(1, 200) * H; const e = t + ri(1, 48) * H; inc.push({ kind, start: iso(t), end: iso(e) }); t = e; } }
+  add("outage_hours", `random-${i}`, { ...W, incidents: inc });
+  const gaps = []; for (let k = 0; k < ri(0, 6); k++) { const s = T0 + ri(-48, 700) * H; gaps.push({ start: iso(s), end: iso(s + ri(1, 72) * H) }); }
+  add("unobserved_hours", `random-${i}`, { ...W, gaps });
+}
+
+// Derivative, LST, LP and bridged positions (#191): exact look-through without double counting.
+const E = (kind, from_id, to_id, ratio, extra = {}) => ({ kind, from_id, to_id, ratio, valid_from: iso(T0 - 365 * D), source_ref: "fixture", observed_at: iso(T0 - D), ...extra });
+const lst = [E("wraps", "wsteth", "steth", "1.17"), E("receipt_of", "steth", "eth", "1"), E("bridged_from", "wsteth_arb", "wsteth", "1")];
+const lim = { max_depth: 6, max_steps: 100000 };
+add("attribute_exposure", "wrapped-bridged-chain", { as_of: asOf, limits: lim, edges: lst, holdings: [{ observation_key: "k1", subject_id: "wsteth_arb", amount: "10" }, { observation_key: "k2", subject_id: "eth", amount: "2.5" }] });
+add("attribute_exposure", "same-observation-twice-counts-once", { as_of: asOf, limits: lim, edges: lst, holdings: [{ observation_key: "k1", subject_id: "wsteth", amount: "10" }, { observation_key: "k1", subject_id: "wsteth", amount: "10" }] });
+add("attribute_exposure", "lp-legs", { as_of: asOf, limits: lim, edges: lst, holdings: [{ observation_key: "lp1", type: "lp", legs: [{ subject_id: "wsteth", amount: "3" }, { subject_id: "usdc", amount: "5000" }] }] });
+add("attribute_exposure", "reverse-edge", { as_of: asOf, limits: lim, edges: [E("underlying_of", "dai", "sdai", "0.8")], holdings: [{ observation_key: "k", subject_id: "sdai", amount: "100" }] });
+add("attribute_exposure", "neg-loop", { as_of: asOf, limits: lim, edges: [E("wraps", "x", "y", "1"), E("wraps", "y", "x", "1")], holdings: [{ observation_key: "k", subject_id: "x", amount: "1" }] });
+add("attribute_exposure", "neg-depth", { as_of: asOf, limits: { max_depth: 2, max_steps: 1000 }, edges: [E("wraps", "a", "b", "1"), E("wraps", "b", "c", "1"), E("wraps", "c", "d", "1")], holdings: [{ observation_key: "k", subject_id: "a", amount: "1" }] });
+add("attribute_exposure", "boundary-depth-equal-limit", { as_of: asOf, limits: { max_depth: 3, max_steps: 1000 }, edges: [E("wraps", "a", "b", "1"), E("wraps", "b", "c", "1"), E("wraps", "c", "d", "1")], holdings: [{ observation_key: "k", subject_id: "a", amount: "1" }] });
+add("attribute_exposure", "neg-disputed-edge", { as_of: asOf, limits: lim, edges: [E("wraps", "a", "b", "1", { state: "disputed" })], holdings: [{ observation_key: "k", subject_id: "a", amount: "1" }] });
+add("attribute_exposure", "neg-unsourced-edge", { as_of: asOf, limits: lim, edges: [E("wraps", "a", "b", "1", { source_ref: null })], holdings: [{ observation_key: "k", subject_id: "a", amount: "1" }] });
+add("attribute_exposure", "expired-edge-not-read", { as_of: asOf, limits: lim, edges: [E("wraps", "a", "b", "2", { valid_to: iso(T0 - D) })], holdings: [{ observation_key: "k", subject_id: "a", amount: "1" }] });
+add("attribute_exposure", "neg-inexact-amount", { as_of: asOf, limits: lim, edges: [], holdings: [{ observation_key: "k", subject_id: "a", amount: "1." }, { observation_key: "k2", subject_id: "a", amount: 1 }] });
+add("cohort_supply", "claims-one-hop", { as_of: asOf, limits: lim, edges: lst, supplies: [{ subject_id: "eth", supply: "120000000" }, { subject_id: "steth", supply: "9000000" }, { subject_id: "wsteth", supply: "3500000" }, { subject_id: "wsteth_arb", supply: "100000" }] });
+add("cohort_supply", "neg-claims-exceed-supply", { as_of: asOf, limits: lim, edges: lst, supplies: [{ subject_id: "steth", supply: "1000" }, { subject_id: "wsteth", supply: "1000" }] });
+for (let i = 0; i < RANDOM_PER_FN; i++) {
+  const nodes = ["n0", "n1", "n2", "n3", "n4", "n5", "n6"], edges = [];
+  for (let a = 0; a < nodes.length; a++) for (let b = a + 1; b < nodes.length; b++) if (rnd() < 0.25) {
+    const ratio = `${ri(1, 3)}.${ri(0, 99)}`;
+    edges.push(rnd() < 0.8 ? E(pick(["wraps", "bridged_from", "receipt_of"]), nodes[a], nodes[b], ratio) : E("underlying_of", nodes[b], nodes[a], ratio));
+  }
+  const hs = []; for (let k = 0; k < ri(1, 6); k++) hs.push(rnd() < 0.2 ? { observation_key: `lp${k}`, type: "lp", legs: [{ subject_id: pick(nodes), amount: `${ri(0, 50)}.${ri(0, 9)}` }, { subject_id: pick(nodes), amount: `${ri(0, 50)}` }] } : { observation_key: `k${ri(0, 4)}`, subject_id: pick(nodes), amount: `${ri(0, 1000)}.${ri(0, 99)}` });
+  add("attribute_exposure", `random-${i}`, { as_of: asOf, limits: { max_depth: 6, max_steps: 100000 }, edges, holdings: hs });
+  add("cohort_supply", `random-${i}`, { as_of: asOf, limits: { max_depth: 6, max_steps: 100000 }, edges, supplies: nodes.filter(() => rnd() < 0.7).map((s) => ({ subject_id: s, supply: `${ri(1, 100000)}` })) });
+}
+add("loop_leverage", "ltv-0.75-3-loops", { ltv: 0.75, loops: 3 });
+add("loop_leverage", "boundary-zero-loops", { ltv: 0.75, loops: 0 });
+add("loop_leverage", "neg-ltv-one", { ltv: 1, loops: 3 });
+add("loop_leverage", "neg-fractional-loops", { ltv: 0.5, loops: 1.5 });
+add("operator_concentration", "known", { operators: [{ stake: 32 }, { stake: 64 }, { stake: 4 }] });
+add("operator_concentration", "neg-zero-stake", { operators: [{ stake: 0 }] });
+add("depeg_feature", "run", { threshold: 0.01, series: [{ t: iso(T0), discount: 0 }, { t: iso(T0 + D), discount: 0.02 }, { t: iso(T0 + 3 * D), discount: 0.03 }, { t: iso(T0 + 4 * D), discount: 0.005 }, { t: iso(T0 + 6 * D), discount: 0.02 }] });
+add("depeg_feature", "boundary-at-threshold-not-below", { threshold: 0.01, series: [{ t: iso(T0), discount: 0.01 }, { t: iso(T0 + D), discount: 0.01 }] });
+add("depeg_feature", "neg-one-point", { threshold: 0.01, series: [{ t: iso(T0), discount: 0.5 }] });
+for (let i = 0; i < RANDOM_PER_FN; i++) {
+  add("loop_leverage", `random-${i}`, { ltv: r2(rnd() * 0.95), loops: ri(0, 12) });
+  const ops = []; for (let k = 0; k < ri(1, 8); k++) ops.push({ stake: ri(0, 1000) });
+  add("operator_concentration", `random-${i}`, { operators: ops });
+  const ser = []; for (let k = 0; k < ri(0, 12); k++) ser.push({ t: iso(T0 + ri(0, 60) * H * 6), discount: Math.round(rnd() * 600) / 10000 });
+  add("depeg_feature", `random-${i}`, { threshold: pick([0.005, 0.01, 0.02]), series: ser });
+}
+
+// NFT collections (#192): bid depth at item counts, holder share, wash filter.
+const lv = [{ price: 2, quantity: 3, order_id: "o1" }, { price: 1.8, quantity: 5 }, { price: 1.5, quantity: 10 }, { price: 9, quantity: 1, token_id: "7" }, { price: 2, quantity: 3, order_id: "o1" }];
+add("bid_depth", "collection-bids-only", { levels: lv, quantities: [1, 5, 18, 19] });
+add("bid_depth", "neg-no-bids", { levels: [], quantities: [1, 2, 3] });
+add("nft_holder_concentration", "escrow-excluded", { balances: [{ count: 40, kind: "eoa" }, { count: 30 }, { count: 500, kind: "escrow" }, { count: 30, kind: "staking" }] });
+add("nft_holder_concentration", "neg-only-excluded", { balances: [{ count: 10, kind: "bridge" }] });
+const trades = [
+  { t: iso(T0), token_id: "1", price: 10, buyer: "a", seller: "b", venue: "v1", fee: 0.2 },
+  { t: iso(T0 + H), token_id: "1", price: 11, buyer: "b", seller: "a", venue: "v1", fee: 0.2 },
+  { t: iso(T0 + 2 * H), token_id: "2", price: 5, buyer: "c", seller: "c", venue: "v1", fee: 0.1 },
+  { t: iso(T0 + 3 * H), token_id: "3", price: 100, buyer: "d", seller: "e", venue: "v1", fee: 0 },
+  { t: iso(T0 + 4 * H), token_id: "4", price: 7, buyer: "f", seller: "g", venue: "rewards", fee: 0.1 },
+  { t: iso(T0 + 5 * H), token_id: "5", price: 8, buyer: "h", seller: "i", venue: "v1", fee: 0.1 },
+];
+add("wash_filter", "each-filter-once", { trades, reward_venues: ["rewards"], zero_fee_min_price: 50 });
+add("wash_filter", "boundary-zero-fee-at-min-price", { trades: [{ ...trades[3], price: 50 }], reward_venues: [], zero_fee_min_price: 50 });
+for (let i = 0; i < RANDOM_PER_FN; i++) {
+  const l = []; for (let k = 0; k < ri(0, 8); k++) l.push({ price: r2(0.1 + rnd() * 5), quantity: ri(1, 6), ...(rnd() < 0.2 ? { token_id: String(ri(1, 9)) } : {}), ...(rnd() < 0.3 ? { order_id: `o${ri(1, 4)}` } : {}) });
+  add("bid_depth", `random-${i}`, { levels: l, quantities: [1, ri(2, 10), ri(11, 30)] });
+  const b = []; for (let k = 0; k < ri(1, 10); k++) b.push({ count: ri(0, 50), ...(rnd() < 0.3 ? { kind: pick(["escrow", "staking", "bridge", "eoa"]) } : {}) });
+  add("nft_holder_concentration", `random-${i}`, { balances: b });
+  const tr = []; const ppl = ["a", "b", "c", "d"];
+  for (let k = 0; k < ri(1, 10); k++) { const buyer = pick(ppl); tr.push({ t: iso(T0 + ri(0, 20) * H), token_id: String(ri(1, 4)), price: ri(1, 120), buyer, seller: rnd() < 0.1 ? buyer : pick(ppl), venue: pick(["v1", "v2", "rewards"]), fee: pick([0, 0.1, 0.5]) }); }
+  add("wash_filter", `random-${i}`, { trades: tr, reward_venues: ["rewards"], zero_fee_min_price: 60 });
+}
+
+// Synthetic margin (#771).
+const rules = { venue: "v", margin_mode: "cross", rules_version: "r1", initial_margin: "5000", notional: "100000", retention_rate: "0.10" };
+add("transfer_ceiling", "acceptance", { ...rules, balances: [{ id: "b1", amount: "12000" }, { id: "b1", amount: "12000" }] });
+add("transfer_ceiling", "boundary-at-requirement", { ...rules, balances: [{ id: "b1", amount: "10000" }] });
+add("transfer_ceiling", "neg-conflicting-balance", { ...rules, balances: [{ id: "b1", amount: "12000" }, { id: "b1", amount: "9000" }] });
+add("retention_buffer", "acceptance-0.5pct", { notional: "100000", retention_rate: "0.005", remaining_margin: "700" });
+add("retention_buffer", "acceptance-0.8pct-unreconciled-rebate", { notional: "100000", retention_rate: "0.008", remaining_margin: "700", rebates: [{ amount: "150", reconciled_receipt: false }] });
+const cust = { custodian_claim: "3000", release_delay_days: 1, settlement_due_days: 2 };
+add("retention_buffer", "boundary-margin-equals-requirement", { notional: "100000", retention_rate: "0.007", remaining_margin: "700", rebates: [{ amount: "50", reconciled_receipt: "rcpt" }] });
+const sm = { underlying_qty: "10", price: "2000", days: 5, margin: "500", ...cust };
+add("stress_matched", "acceptance", { ...sm, funding_rate_per_day: "0.001" });
+add("stress_matched", "funding-beyond-margin", { ...sm, funding_rate_per_day: "0.01" });
+add("stress_matched", "neg-favourable-funding", { ...sm, funding_rate_per_day: "-0.001" });
+add("stress_matched", "unmatched-legs", { ...sm, long_qty: "10", short_qty: "9", funding_rate_per_day: "0.001" });
+for (let i = 0; i < RANDOM_PER_FN; i++) {
+  const bal = []; for (let k = 0; k < ri(1, 5); k++) bal.push({ id: `b${k}`, amount: `${ri(0, 20000)}` });
+  if (rnd() < 0.3) bal.push({ ...bal[0] });
+  add("transfer_ceiling", `random-${i}`, { ...rules, initial_margin: `${ri(0, 9000)}`, retention_rate: `0.0${ri(1, 9)}`, balances: bal });
+  add("retention_buffer", `random-${i}`, { notional: `${ri(1000, 200000)}`, retention_rate: `0.00${ri(1, 9)}`, remaining_margin: `${ri(0, 2000)}`, rebates: rnd() < 0.5 ? [{ amount: `${ri(1, 300)}`, reconciled_receipt: rnd() < 0.5 ? "rcpt" : false }] : [] });
+  add("stress_matched", `random-${i}`, { ...cust, underlying_qty: `${ri(1, 50)}`, price: `${ri(100, 5000)}`, days: ri(0, 30), margin: `${ri(0, 5000)}`, funding_rate_per_day: `0.000${ri(0, 9)}` });
+}
+
+// ── library side ─────────────────────────────────────────────────────────────
+const MAP_UNRES = { unresolved_loop: "loop", unresolved_depth: "depth", edge_unusable: "edge_unusable" };
+const LIB = {
+  exit_cost_order_book: (a) => steps(CD.exitCostOrderBook({ bids: a.bids, mid: a.mid }, a.ladder)),
+  exit_cost_constant_product: (a) => steps(CD.exitCostConstantProduct(a, a.ladder)),
+  realized_volatility: (a) => { const r = CD.realizedVolatility(a.prices, a); return r.state === "assessed" ? { state: r.state, realized_volatility: r.realized_volatility, returns: r.returns } : { state: r.state }; },
+  max_drawdown: (a) => { const r = CD.maxDrawdown(a.prices); return r.state === "assessed" ? r : { state: r.state }; },
+  max_peg_deviation: (a) => { const r = CD.maxPegDeviation(a.prices, a.reference_value); return r.state === "assessed" ? r : { state: r.state }; },
+  top_n_share: (a) => { const r = CD.topNShare(a.balances, { n: a.n, excluded: a.excluded }); return r.state === "assessed" ? { state: r.state, share: r.share, holders: r.holders } : { state: r.state, reason: r.reason }; },
+  reserve_evidence: (a) => { const r = SC.reserveEvidence(a.attestations, a); return ["assessed", "stale"].includes(r.state) ? { state: r.state, age_days: r.age_days, confidence_lowered: r.confidence_lowered } : { state: r.state }; },
+  collateral_feature: (a) => { const r = SC.collateralFeature(a.series, a); return r.state === "assessed" ? { state: r.state, min_ratio: r.min_ratio, below_threshold: r.below_threshold, first_breach: r.first_breach } : { state: r.state }; },
+  unlocked_between: (a) => ({ unlocked: PT.unlockedBetween(PT.unlockTranches(a.schedule).items, Date.parse(a.from), Date.parse(a.to)) }),
+  native_top_share: (a) => ({ top_share: NA.topShare(a.shares, a.n) }),
+  outage_hours: (a) => NA.outageHours(a.incidents, a),
+  unobserved_hours: (a) => ({ hours: NA.unobservedHours(a.gaps, a) }),
+  attribute_exposure: (a) => { const r = DV.attributeExposure(a.holdings, DV.lookthroughIndex(a.edges, a.as_of), a.limits); return { state: r.state, exposure: r.exposure, deduplicated: r.deduplicated, unresolved: r.unresolved.map((u) => MAP_UNRES[u.state] || u.state).sort() }; },
+  cohort_supply: (a) => { const r = DV.cohortSupply(a.supplies, DV.lookthroughIndex(a.edges, a.as_of), a.limits); return { canonical: r.canonical, claims: r.claims, divergent: r.divergent.map((d) => d.subject_id).sort(), missing: r.unresolved.filter((u) => u.state === "underlying_supply_missing").map((u) => u.subject_id).sort() }; },
+  loop_leverage: (a) => ({ leverage: DV.loopLeverage(a.ltv, a.loops) }),
+  operator_concentration: (a) => DV.operatorConcentration(a.operators) || { top_share: null },
+  depeg_feature: (a) => DV.depegFeature(a.series, a.threshold) || { max_discount: null },
+  bid_depth: (a) => ({ steps: NF.bidDepth(a.levels, a.quantities).map((s) => (s.state === "assessed" ? { quantity: s.quantity, state: s.state, value: s.value, avg_price: s.avg_price } : { quantity: s.quantity, state: s.state, fillable: s.fillable })) }),
+  nft_holder_concentration: (a) => NF.holderConcentration(a.balances) || { top_share: null },
+  wash_filter: (a) => { const r = NF.washFilter(a.trades, a); return { kept: r.kept.length, kept_volume: r.kept.reduce((s, t) => s + t.price, 0), flagged: r.flagged }; },
+  transfer_ceiling: (a) => { const r = SL.transferCeiling(a); return r.transfer_ceiling == null ? { state: r.state ?? "assessed", transfer_ceiling: null } : { state: r.state ?? "assessed", equity: r.equity, transfer_ceiling: r.transfer_ceiling }; },
+  retention_buffer: (a) => ({ buffer: SL.retentionBuffer(a).buffer }),
+  stress_matched: (a) => { const r = SL.stressMatched(a); return { net_directional: r.net_directional, underlying_counted_once: r.underlying_counted_once, funding_cost: r.funding_cost, unavailable_margin: r.unavailable_margin, margin_after_funding: r.margin_after_funding }; },
+};
+function steps(r) {
+  if (r.state !== "assessed") return { state: r.state, reason: r.reason };
+  return { state: r.state, steps: r.steps.map((s) => (s.state === "assessed" ? { notional: s.notional, state: s.state, cost_bps: s.cost_bps } : { notional: s.notional, state: s.state, filled_fraction: s.filled_fraction })) };
+}
+
+// ── comparison ───────────────────────────────────────────────────────────────
+// Absolute allowance for the library's own published rounding, per function.
+const ABS = { exit_cost_order_book: 1e-6, exit_cost_constant_product: 1e-6, top_n_share: 1e-12, max_peg_deviation: 1e-12 };
+const babs = (x) => (x < 0n ? -x : x);
+const bgcd = (a, b) => { a = babs(a); b = babs(b); while (b) [a, b] = [b, a % b]; return a || 1n; };
+function rational(s) {
+  if (typeof s !== "string") return null;
+  let m = /^(-?\d+)\/(\d+)$/.exec(s);
+  if (m) { const n = BigInt(m[1]), d = BigInt(m[2]); const g = bgcd(n, d); return [n / g, d / g]; }
+  m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(s);
+  if (m) { const f = m[3] || ""; let n = BigInt(m[2] + f) * (m[1] ? -1n : 1n), d = 10n ** BigInt(f.length); const g = bgcd(n, d); return [n / g, d / g]; }
+  return null;
+}
+const ratFloat = ([n, d]) => Number(n) / Number(d);
+function same(js, py, abs, where = "") {
+  if (js === py) return null;
+  if (typeof js === "number" && typeof py === "number") return Math.abs(js - py) <= abs + 1e-9 * Math.max(Math.abs(js), Math.abs(py)) ? null : `${where}: ${js} ≠ ${py}`;
+  const rj = rational(js), rp = rational(py);
+  if (rj && rp) return rj[0] === rp[0] && rj[1] === rp[1] ? null : `${where}: ${js} ≠ ${py}`;
+  if (typeof js === "number" && rp) return same(js, ratFloat(rp), abs, where);
+  if (Array.isArray(js) && Array.isArray(py)) {
+    if (js.length !== py.length) return `${where}: length ${js.length} ≠ ${py.length}`;
+    for (let i = 0; i < js.length; i++) { const d = same(js[i], py[i], abs, `${where}[${i}]`); if (d) return d; }
+    return null;
+  }
+  if (js && py && typeof js === "object" && typeof py === "object") {
+    const kj = Object.keys(js).filter((k) => js[k] !== undefined).sort(), kp = Object.keys(py).sort();
+    if (kj.join() !== kp.join()) return `${where}: keys [${kj}] ≠ [${kp}]`;
+    for (const k of kj) { const d = same(js[k], py[k], abs, `${where}.${k}`); if (d) return d; }
+    return null;
+  }
+  return `${where}: ${JSON.stringify(js)} ≠ ${JSON.stringify(py)}`;
+}
+
+// ── run ──────────────────────────────────────────────────────────────────────
+const py = spawnSync("python3", [path.join(ROOT, "scripts/oracle/class_oracle.py")], { input: JSON.stringify(cases), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+ok("oracle: python3 ran and answered every case", py.status === 0 && !!py.stdout, py.stderr || py.error?.message);
+if (py.status !== 0) { console.log(`\n${passed}/${passed + failed} passed`); process.exit(1); }
+const answers = new Map(JSON.parse(py.stdout).map((r) => [r.id, r]));
+const known = JSON.parse(readFileSync(path.join(ROOT, "test/fixtures/class-oracle/known-divergences.json"), "utf8")).divergences;
+// A register entry names a function and a condition, not a case id, so it
+// covers seeded random cases too and does not depend on the seed.
+const H_MS = 3600e3;
+const overlapsSameKind = (incs) => incs.some((x, i) => incs.some((y, j) => j > i && x.kind === y.kind && Date.parse(x.start) < Date.parse(y.end) && Date.parse(y.start) < Date.parse(x.end)));
+const Qn = (s) => Number(s);
+const WHEN = {
+  overlapping_reports_same_kind: (a) => overlapsSameKind(a.incidents),
+  one_balance_id_two_amounts: (a) => a.balances.some((x) => a.balances.some((y) => x.id === y.id && Qn(x.amount) !== Qn(y.amount))),
+  funding_exceeds_margin: (a) => Qn(a.short_qty ?? a.underlying_qty) * Qn(a.price) * Qn(a.funding_rate_per_day) * a.days > Qn(a.margin),
+  favourable_funding: (a) => Qn(a.funding_rate_per_day) < 0,
+  unmatched_legs: (a) => (a.long_qty ?? a.underlying_qty) !== (a.short_qty ?? a.underlying_qty),
+};
+const entryFor = (c) => known.find((k) => k.fn === c.fn && WHEN[k.when] && WHEN[k.when](c.args));
+const matched = new Map();
+
+const perFn = new Map(), unexpected = [], oracleErrors = [];
+for (const c of cases) {
+  const p = answers.get(c.id);
+  if (!p || p.error) { oracleErrors.push({ id: c.id, error: p?.error || "no answer" }); continue; }
+  let j, diff;
+  try { j = LIB[c.fn](c.args); diff = same(j, p.out, ABS[c.fn] || 1e-12); }
+  catch (e) { diff = `library threw: ${e.message}`; }
+  const s = perFn.get(c.fn) || { n: 0, agree: 0, known: 0 };
+  s.n++;
+  if (!diff) s.agree++;
+  else if (entryFor(c)) { s.known++; const k = entryFor(c); matched.set(k.when, (matched.get(k.when) || 0) + 1); }
+  else unexpected.push({ id: c.id, diff, library: j, oracle: p.out });
+  perFn.set(c.fn, s);
+}
+ok("oracle: no oracle errors", oracleErrors.length === 0, oracleErrors.slice(0, 5));
+ok(`cases: ${cases.length} (fixed and ${RANDOM_PER_FN} seeded random per function, seed ${SEED}) across ${perFn.size} functions`, cases.length > 23 * RANDOM_PER_FN && perFn.size === Object.keys(LIB).length);
+for (const [fn, s] of [...perFn.entries()].sort()) {
+  const bad = unexpected.filter((u) => u.id.startsWith(fn + "/"));
+  if (process.env.ORACLE_DUMP) for (const u of unexpected.filter((u) => u.id.startsWith(fn + "/"))) console.log("DUMP", u.id, u.diff, JSON.stringify(cases.find((c) => c.id === u.id).args));
+  ok(`${fn}: library agrees with the oracle on ${s.agree}/${s.n}` + (s.known ? ` (${s.known} registered divergence${s.known > 1 ? "s" : ""})` : ""), bad.length === 0, bad.slice(0, 3));
+}
+const stale = known.filter((k) => !matched.has(k.when));
+ok("register: every registered divergence still diverges on at least one case (remove an entry once its fix merges)", stale.length === 0, stale.map((k) => k.when));
+ok("register: every entry names a known condition, a reason, its issue and what resolves it",
+  known.every((k) => WHEN[k.when] && k.reason && /^#\d+$/.test(k.issue || "") && /#\d+|claude\//.test(k.resolved_by || "")), known.filter((k) => !WHEN[k.when]).map((k) => k.when));
+for (const k of known) console.log(`  NOTE  registered divergence ${k.fn} / ${k.when}: ${matched.get(k.when) || 0} case(s); ${k.issue}; resolved by ${k.resolved_by}`);
+ok("cases: every function has a negative or boundary case", Object.keys(LIB).every((fn) => cases.some((c) => c.fn === fn && /\/(neg-|boundary-)/.test(c.id))),
+  Object.keys(LIB).filter((fn) => !cases.some((c) => c.fn === fn && /\/(neg-|boundary-)/.test(c.id))));
+
+console.log(`\n${passed}/${passed + failed} passed`);
+if (failed) process.exit(1);

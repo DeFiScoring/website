@@ -53,5 +53,8 @@ Synthetic dossiers in `test/fixtures/class-stablecoin/dossiers.mjs`; no dossier 
 ## Validation status
 Not yet validated against outcomes. No calibration, coverage or accuracy is claimed until #118 reports measured results.
 
+Implementation check, not validation: `reserveEvidence` and `collateralFeature` (`pegFeatures` is not covered yet) are recomputed by an independent oracle written from their definitions in `docs/models/oracles.md` (`scripts/oracle/class_oracle.py`, `test/class-oracle.mjs`). The record of results, including any registered divergence, is `docs/validation/models/2026-12-18-s13-class-oracles.md`.
+
 ## Change history
 - 0.1.0-draft (2026-12-10): first draft for #189; thresholds null; gate not passed; no reviewer sign-off.
+- 2026-12-18 (documentation only, version unchanged): validation status names the calculation oracle (DFS-20261218-S13).

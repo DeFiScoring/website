@@ -67,5 +67,8 @@ Synthetic dossiers in `test/fixtures/class-rwa/dossiers.mjs`; none describes a r
 ## Validation status
 Not yet validated against outcomes. No calibration, coverage or accuracy is claimed until #118 reports measured results, including the redemption-suspension outcome.
 
+The calculation oracle (`docs/models/oracles.md`) does not cover this card: its factors are documentary-evidence rules, not arithmetic, and are covered by `test/class-rwa.mjs`.
+
 ## Change history
 - 0.1.0-draft (2026-12-10): first draft for #190. Limits null, gate not passed, no reviewer sign-off.
+- 2026-12-18 (documentation only, version unchanged): validation status states that the calculation oracle does not cover this card (DFS-20261218-S13).
