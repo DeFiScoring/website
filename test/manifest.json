@@ -219,6 +219,8 @@
   {"id":"pro-acceptance","file":"test/pro-acceptance.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#871","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"pro-product","file":"test/pro-product.mjs","lane":"runner","prerequisites":[],"owner":"#816","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"pro-attachments","file":"test/pro-attachments.mjs","lane":"runner","prerequisites":[],"owner":"#811","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"pro-risk-exports","file":"test/pro-risk-exports.mjs","lane":"deferred","prerequisites":[],"owner":"#783","exit":{"code":0,"total":"count"},"budget_s":60,"deferred":{"reason":"node suite, no network; its test/run.mjs SUITES line is requested from S03 on #200 (shared file)","issue":"#200"}},
+  {"id":"pro-risk-print","file":"test/pro-risk-print.cjs","lane":"deferred","prerequisites":["chromium"],"owner":"#783","exit":{"code":0,"total":"count"},"budget_s":180,"deferred":{"reason":"print visual check for R15/R16 report sections needs Chromium; the workflow step is requested from S03","issue":"#200"}},
   {"id":"pro-flows","file":"test/pro-flows.mjs","lane":"runner","prerequisites":[],"owner":"#852","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"pro-news","file":"test/pro-news.mjs","lane":"runner","prerequisites":[],"owner":"#853","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"pro-reports","file":"test/pro-reports.mjs","lane":"runner","prerequisites":[],"owner":"#743","exit":{"code":0,"total":"count"},"budget_s":60},

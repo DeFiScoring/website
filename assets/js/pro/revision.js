@@ -130,6 +130,8 @@ export function valueOf(p) {
 // renders in.
 export const ATTACHMENT_KINDS = Object.freeze({
   incident: "incidents", protocol_evidence: "appendix", class_section: "appendix", lookthrough: "appendix", flow_trace: "appendix", news_incident: "incidents",
+  // R15/R16 (#783, #784): frozen pro-report-section/1 blocks (risk-sections.js); core figures, so they print in the body.
+  treasury_schedule: "exposure", performance_attribution: "exposure",
 });
 const ATTACHMENT_ROW_FIELDS = ["label", "value", "state", "at", "evidence_id", "reason"];
 

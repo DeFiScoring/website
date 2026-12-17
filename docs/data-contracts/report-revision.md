@@ -106,6 +106,8 @@ The bridge `worker/lib/pro/portfolio-report.js` (`reportInputFromPortfolio`, `po
 | `lookthrough` | `appendix` | the look-through (`exposure.js`): every path, unresolved claims, shared capacity, availability and the tranche waterfall |
 | `flow_trace` | `appendix` | the flow explorer (`flow-view.js` over the reconcile and trace contracts): flows in view with token units, fees, boundary reasons and left-out receipts (#852) |
 | `news_incident` | `incidents` | the news impact view (`news-impact.js`): effective and proposed impacts kept apart, the side-by-side comparison and dissent (#855) |
+| `treasury_schedule` | `exposure` | the R15 treasury schedule (`risk-sections.js` over `pro-report-sections.js`): per-bill amount, covered, shortfall and its range, cutoffs, evidence, exclusions and the frozen section hash (#783); see [risk-pro-report-export.md](risk-pro-report-export.md) |
+| `performance_attribution` | `exposure` | the R16 return bridge: opening, flows, closing, investor outcome (money) and time-weighted return (exact ratio) kept apart, LP owed, collected and outstanding, withheld marks and suspended rankings (#784) |
 
 An attachment has `{id, kind, title, as_of, book_id, source_route, rows[], notes[]}`. A row may hold only `label`, `value`, `state`, `at`, `evidence_id` and `reason`. `buildRevision` refuses the attachment, and so the revision, when any of these is true:
 
