@@ -89,28 +89,69 @@ async function renderScope() {
 }
 
 /* ---------------- #817 plan ---------------- */
-const planState = { i: 1, ran: 0 };
+const planState = { i: 1, ran: 0, a: "pro", b: "enterprise" };
 const once = new Map();
 const cellText = { included: "Included", no: "—", separate: "Separate permission", limited: "Limited" };
+const PLAN_IDS = ["free", "pro", "plus", "enterprise"];
+const STATE_TEXT = { active: "Active", trial: "Trial", past_due: "Payment overdue", suspended: "Suspended", downgraded: "Ended — now Free", unknown: "Unknown" };
+function renewalText(r) {
+  if (r.kind === "renews") return `Renews on ${r.at}`;
+  if (r.kind === "ends") return `Ends on ${r.at} (renewal cancelled)${r.days_left != null ? ` — ${r.days_left} day${r.days_left === 1 ? "" : "s"} left` : ""}`;
+  if (r.kind === "ended") return "Ended";
+  if (r.kind === "none") return "No renewal (Free)";
+  return "Unknown";
+}
+function seatsText(x) {
+  if (x.state === "not_applicable") return "Single member";
+  if (x.state === "unknown") return x.message;
+  return `${x.used} of ${x.total} in use${x.message ? ` — ${x.message}` : ""}`;
+}
+function aiText(x) {
+  if (x.state === "not_offered") return "Not included in this plan";
+  if (x.state === "unknown") return x.message;
+  const cost = x.cost === "none" ? "no extra charge" : x.cost === "unknown" ? "extra charge not yet priced (shown as unknown, not as zero)" : `extra charge ${usdText(x.cost.nano_usd)}`;
+  return `${x.used} of ${x.included} requests used this period${x.extra ? `; ${x.extra} beyond the allowance, ${cost}` : `; ${x.remaining} left`}`;
+}
+const usdText = (nano) => "USD " + (nano / 1e9).toFixed(2);
+function planTable(cmp, caption) {
+  return `<div class="pr-table-wrap"><table class="pr-table"><caption class="pr-muted" style="text-align:left">${esc(caption)}</caption><thead><tr><th scope="col">Feature</th>${cmp.plans.map((p) => `<th scope="col">${esc(p.label)}</th>`).join("")}</tr></thead>
+  <tbody>${cmp.rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${cmp.plans.map((p) => `<td>${esc(cellText[r.cells[p.id]] || r.cells[p.id])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
 function renderPlan() {
   const f = PLAN_FIXTURES[planState.i];
   const cmp = comparisonRows();
+  const two = comparisonRows([planState.a, planState.b]);
   const btn = reportButton(f.ctx);
   const bill = billingState(f.billing, { now: NOW });
+  const invoice = f.billing && f.billing.invoice_status == null ? "—" : bill.invoice === "unknown" ? "Unknown — we could not read the invoice status; nothing is charged or changed because of it" : esc(bill.invoice);
+  const opt = (sel) => PLAN_IDS.map((id) => `<option value="${id}"${id === sel ? " selected" : ""}>${esc(cmp.plans.find((p) => p.id === id).label)}</option>`).join("");
   $("#panel-plan").innerHTML = `
   <h3 class="pr-h3">Your plan</h3>
   <label class="pr-label" for="pp-fixture">Sample account</label>
   <select id="pp-fixture" class="pr-input" style="max-width:340px">${PLAN_FIXTURES.map((x, i) => `<option value="${i}"${i === planState.i ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select>
-  <dl class="pr-kv"><dt>Plan state</dt><dd>${esc(bill.state)}</dd><dt>Invoice</dt><dd>${f.billing.invoice_status == null ? "—" : bill.invoice === "unknown" ? "Unknown — we could not read the invoice status; nothing is charged or changed because of it" : esc(bill.invoice)}</dd>
-  <dt>Allowance</dt><dd>${esc(String(bill.allowance || "—").replace(/_/g, " "))}</dd><dt>Local exports</dt><dd>${bill.local_exports_available ? "Still available" : "—"}</dd></dl>
+  ${bill.message ? `<p id="pp-msg" class="pr-muted" role="note">${esc(bill.message)}</p>` : ""}
+  <dl class="pr-kv" id="pp-kv"><dt>Plan state</dt><dd>${esc(STATE_TEXT[bill.state] || bill.state)}${bill.restored ? " (restored)" : ""}</dd>
+  <dt>Renewal</dt><dd>${esc(renewalText(bill.renewal))}</dd>
+  <dt>Invoice</dt><dd>${invoice}</dd>
+  <dt>Seats</dt><dd>${esc(seatsText(bill.seats))}</dd>
+  <dt>Report allowance</dt><dd>${esc(String(bill.allowance || "—").replace(/_/g, " "))}</dd>
+  <dt>Assistant (AI) usage</dt><dd id="pp-ai">${esc(aiText(bill.ai))}<br><span class="pr-muted">${esc(bill.ai.note)}</span></dd>
+  <dt>Local exports</dt><dd>${bill.local_exports_available ? "Still available" : "—"}</dd></dl>
   <p><button type="button" class="pr-btn pr-btn--primary" id="pp-new"${btn.enabled ? "" : " disabled aria-describedby=\"pp-why\""}>${esc(btn.label)}</button>
   ${btn.enabled ? "" : `<span id="pp-why" class="pr-muted">${esc(btn.message || btn.reason || "Not available on this plan")}</span>`}</p>
   <p class="pr-muted">The button, the table and the server's permission check use the same rules: ${can(f.ctx, "create").ok === btn.enabled ? "they agree for this account." : "MISMATCH — please report it."}</p>
   <p id="pp-ran" role="status" class="pr-muted">${planState.ran ? `Requests started: ${planState.ran} (a repeated click is the same request).` : ""}</p>
+  <h3 class="pr-h3">Compare two plans</h3>
+  <div class="pr-row" style="display:flex;flex-wrap:wrap;gap:8px">
+    <span><label class="pr-label" for="pp-a">First plan</label><select id="pp-a" class="pr-input">${opt(planState.a)}</select></span>
+    <span><label class="pr-label" for="pp-b">Second plan</label><select id="pp-b" class="pr-input">${opt(planState.b)}</select></span>
+  </div>
+  <div id="pp-two">${planTable(two, `${two.plans[0].label} compared with ${two.plans[1].label}`)}</div>
   <h3 class="pr-h3">What each plan includes</h3>
-  <div class="pr-table-wrap"><table class="pr-table"><thead><tr><th scope="col">Feature</th>${cmp.plans.map((p) => `<th scope="col">${esc(p.label)}</th>`).join("")}</tr></thead>
-  <tbody>${cmp.rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${cmp.plans.map((p) => `<td>${esc(cellText[r.cells[p.id]] || r.cells[p.id])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  ${planTable(cmp, "All plans")}
+  <p class="pr-muted">${esc(cmp.note)}</p>`;
   $("#pp-fixture").onchange = (e) => { planState.i = Number(e.target.value); planState.ran = 0; once.clear(); renderPlan(); $("#pp-fixture").focus(); };
+  for (const k of ["a", "b"]) $("#pp-" + k).onchange = (e) => { planState[k] = e.target.value; renderPlan(); $("#pp-" + k).focus(); };
   $("#pp-new").onclick = () => {
     if (!btn.enabled) return;
     requestOnce(once, "new-report-" + planState.i, () => { planState.ran++; });

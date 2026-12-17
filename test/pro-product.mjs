@@ -13,7 +13,9 @@ import { classSection, comparePeers, CLASS_TEMPLATES } from "../assets/js/pro/as
 import { lookThroughClaims, applyWaterfall, availability } from "../assets/js/pro/exposure.js";
 import { saveReturn, resumeReturn, switchWorkspace, inviteState, notesFor, consentCenter, draftLocationLabel } from "../assets/js/pro/scope.js";
 import { memoryStorage } from "../assets/js/pro/library.js";
-import { comparisonRows, reportButton, billingState, requestOnce } from "../assets/js/pro/plans.js";
+import { comparisonRows, reportButton, billingState, requestOnce, seatState, aiUsage } from "../assets/js/pro/plans.js";
+import { PLAN_FIXTURES } from "../assets/js/pro/screen-samples.js";
+import { planStateOf, EVALUATED_FIELDS } from "../assets/js/pro/capabilities.js";
 import { can } from "../assets/js/pro/capabilities.js";
 import { sourceCatalog, requestControl, incidentClosure, promoteModel, rollbackModel, usageView, supportView, ADMIN_DESTINATIONS, destinationAccess, CONTROLS_LIVE } from "../assets/js/pro/admin-console.js";
 import { publicStatus, scoreDisplay, correctionLink, recoveryFor, RECOVERY_STATES } from "../assets/js/pro/trust.js";
@@ -242,6 +244,47 @@ const once = new Map(); let ran = 0;
 requestOnce(once, "k1", () => ++ran); requestOnce(once, "k1", () => ++ran);
 check("#817 duplicate request runs once", ran === 1);
 check("#817 no paid operation starts from a disabled capability", reportButton({ account: { id: "u", plan: "pro", plan_status: "suspended" } }).enabled === false);
+
+/* #817 entitlement-aware account states (S04 gap-fill) */
+{
+  let threw = null;
+  for (const bad of [null, undefined, "pro", 42, {}]) { try { if (billingState(bad, { now: NOW }).state !== "unknown") threw = "not unknown: " + JSON.stringify(bad); } catch (e) { threw = String(e); } }
+  check("#817 a missing or unreadable billing record is unknown and never throws", threw === null, threw);
+  const unk = billingState(null, { now: NOW });
+  check("#817 unknown record keeps local exports and says new work is paused", unk.local_exports_available === true && /paused/.test(unk.message) && unk.invoice === "unknown");
+  check("#817 an unrecognised status is unknown, as planStateOf() reads it", billingState({ plan: "pro", status: "incomplete" }, { now: NOW }).state === "unknown" && planStateOf({ id: "u", plan: "pro", plan_status: "incomplete" }) === "unknown");
+  check("#817 a missing status is active, as planStateOf() reads it", billingState({ plan: "pro" }, { now: NOW }).state === "active" && planStateOf({ id: "u", plan: "pro" }) === "active");
+  const restored = billingState({ plan: "pro", status: "active", restored_at: "2026-12-11T09:00:00Z" }, { now: NOW });
+  check("#817 restoration: active again, marked restored, drafts untouched", restored.state === "active" && restored.restored === true && /drafts kept on this device were not changed/.test(restored.message));
+  const ends = billingState({ plan: "pro", status: "active", cancel_at_period_end: true, period_end: "2026-12-31" }, { now: NOW });
+  check("#817 cancelled renewal shows the end date and days left", ends.renewal.kind === "ends" && ends.renewal.at === "2026-12-31" && ends.renewal.days_left === 21);
+  check("#817 cancelled renewal without a period end is unknown, not 'renews'", billingState({ plan: "pro", status: "active", cancel_at_period_end: true }, { now: NOW }).renewal.kind === "unknown");
+  check("#817 renewal date and ended state", billingState({ plan: "pro", status: "active", renews_at: "2027-01-10" }, { now: NOW }).renewal.at === "2027-01-10" && billingState({ plan: "pro", status: "canceled" }, { now: NOW }).renewal.kind === "ended");
+  const trial = billingState({ plan: "pro", status: "trialing", trial_ends_at: "2026-12-12T12:00:00Z" }, { now: NOW });
+  check("#817 expiring trial warns with days left; unknown end date is said", trial.state === "trial" && trial.days_left === 2 && /ends in 2 days/.test(trial.message) && /unknown/.test(billingState({ plan: "pro", status: "trialing" }, { now: NOW }).message));
+  check("#817 seats: ok, full, over and unknown", seatState({ total: 5, used: 3 }).available === 2 && seatState({ total: 5, used: 5 }).state === "full" && seatState({ total: 5, used: 7 }).state === "over" && /Nobody is removed automatically/.test(seatState({ total: 5, used: 7 }).message) && seatState({ total: "5", used: 1 }).state === "unknown" && seatState(null).state === "not_applicable");
+  check("#817 seats never decide personal reports (the resolver does not read them)", !EVALUATED_FIELDS.some((f) => /seat/i.test(f)) && can({ account: { id: "u", plan: "plus" }, seats: { total: 5, used: 9 } }, "create").ok === true);
+  check("#817 AI usage not offered on Pro, separate note that reports use no AI", aiUsage(null).state === "not_offered" && /built without AI/.test(aiUsage(null).note));
+  check("#817 AI usage within allowance: remaining and no extra charge", (() => { const a = aiUsage({ included: 200, used: 57 }); return a.state === "available" && a.remaining === 143 && a.cost === "none"; })());
+  check("#817 AI usage beyond allowance with no unit price: cost unknown, never zero", (() => { const a = aiUsage({ included: 200, used: 230 }); return a.state === "exhausted" && a.extra === 30 && a.cost === "unknown"; })());
+  check("#817 AI usage beyond allowance with a unit price: exact integer cost", aiUsage({ included: 200, used: 230, unit_cost_nano: 2_000_000 }).cost.nano_usd === 60_000_000);
+  check("#817 unreadable AI usage pauses the assistant only", (() => { const a = aiUsage({ included: 200 }); return a.state === "unknown" && /reports are unaffected/.test(a.message); })());
+  check("#817 AI exhausted does not disable report creation", reportButton({ account: { id: "u", plan: "plus", plan_status: "active" }, ai: { included: 200, used: 999 } }).enabled === true);
+  check("#817 two-plan comparison at any pair equals the full table's cells", ["free", "pro", "plus", "enterprise"].every((a) => ["free", "pro", "plus", "enterprise"].every((b) => { const t = comparisonRows([a, b]); return t.plans.length === 2 && t.rows.every((r) => r.cells[a] === row(r.action).cells[a] && r.cells[b] === row(r.action).cells[b]); })));
+  // Every screen fixture: the button and the server agree, and billing never contradicts the capability plan state.
+  const mismatches = [];
+  for (const f of PLAN_FIXTURES) {
+    const btn = reportButton(f.ctx).enabled, server = can(f.ctx, "create").ok;
+    if (btn !== server) mismatches.push(f.label + ": button/server");
+    const bill = billingState(f.billing, { now: NOW });
+    const ps = planStateOf(f.ctx.account);
+    const billActive = ["active", "trial", "past_due"].includes(bill.state);
+    if ((ps === "active") !== billActive) mismatches.push(f.label + `: billing ${bill.state} vs plan ${ps}`);
+  }
+  check(`#817 all ${PLAN_FIXTURES.length} screen fixtures: button, server and billing state agree`, mismatches.length === 0, mismatches);
+  check("#817 fixtures cover Free, solo Pro, Plus, restricted enterprise, downgrade, restoration, suspension, trial, cancelled renewal, exhausted allowance, unknown invoice, seats and unreadable record",
+    ["Free", "Solo Pro", "Plus", "Enterprise, restricted source", "Pro, downgraded", "Pro, restored after a lapse", "Pro, suspended", "Pro, trial ending", "Pro, renewal cancelled", "Pro, allowance exhausted", "Pro, invoice status unknown", "Plus team, all seats in use, assistant over allowance", "Plan record unreadable"].every((l) => PLAN_FIXTURES.some((f) => f.label === l)));
+}
 
 /* ============ #818 admin sources ============ */
 const admission = JSON.parse(fs.readFileSync(new URL("./fixtures/pro-admin/admission.json", import.meta.url), "utf8"));
