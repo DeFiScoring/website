@@ -1,4 +1,4 @@
-# #556 — test manifest checks contract-index registrations
+## Unreleased — Test manifest checks contract-index registrations (#556)
 
 `scripts/test-manifest.mjs` now reads the test registrations in
 `docs/contract-index.json` as well as `test/manifest.json`:
