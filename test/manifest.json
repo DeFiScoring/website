@@ -319,6 +319,7 @@
   {"id":"risk-reconstruction","file":"test/risk-reconstruction.mjs","lane":"runner","prerequisites":[],"owner":"#803","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"risk-research-assistant","file":"test/risk-research-assistant.mjs","lane":"runner","prerequisites":[],"owner":"#806","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"risk-review-telemetry","file":"test/risk-review-telemetry.mjs","lane":"runner","prerequisites":[],"owner":"#802","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"risk-review-telemetry-d1","file":"test/risk-review-telemetry-d1.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#802","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"risk-scan-scope","file":"test/risk-scan-scope.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#760","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"risk-scenario-inputs","file":"test/risk-scenario-inputs.mjs","lane":"runner","prerequisites":[],"owner":"#761","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"risk-staking-ledger","file":"test/risk-staking-ledger.mjs","lane":"runner","prerequisites":[],"owner":"#769","exit":{"code":0,"total":"count"},"budget_s":60},

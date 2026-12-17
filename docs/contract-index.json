@@ -452,6 +452,15 @@
    "pr": 898,
    "note": "claimed on #200 (comment 7801785679) at the repository owner's request, next free after 0053 (#956); triggers only: canary only from shadow, serving only from canary; the library rule is enrollmentTransition in worker/lib/provider-registry.js",
    "sha256": "5f2d4b4d8d41d0bb75c526c71d16b0b40362424a03e9bf900e694b33187a7f30"
+  },
+  {
+   "slot": "0055",
+   "file": "0055_review_projection.sql",
+   "status": "main",
+   "owner_issue": 802,
+   "pr": 898,
+   "note": "claimed on #200 (comment 7811467695), next free after 0054; review_events (validated opaque events, tenant-scoped, opaque-id CHECKs) and review_decisions (rebuilt by project() only); store worker/lib/risk/review-telemetry-d1.js; retention period is a store parameter (owner decision); not bound",
+   "sha256": "589c6ae3a018970d1b867d92c16001eb1be566fdf4dfa9d21c1d0265731699d4"
   }
  ],
  "tables": [
@@ -1224,6 +1233,18 @@
    "owner_issue": 507,
    "migration": "0052",
    "status": "planned"
+  },
+  {
+   "name": "review_events",
+   "owner_issue": 802,
+   "migration": "0055",
+   "status": "implemented"
+  },
+  {
+   "name": "review_decisions",
+   "owner_issue": 802,
+   "migration": "0055",
+   "status": "implemented"
   }
  ],
  "routes": [

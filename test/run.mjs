@@ -327,6 +327,7 @@ const SUITES = [
   ["risk-reconstruction", "Validation S3 (#803): two independent consumers reconstruct the same review and corrections."],
   ["risk-research-assistant", "Distribution I5 (#806): cited research assistant scenarios with synthetic providers."],
   ["risk-review-telemetry", "Validation S2 (#802): completed-review measurement without client holdings. Synthetic events."],
+  ["risk-review-telemetry-d1", "D1 store over migration 0055: tenant-scoped validated events, projection rebuilt by the pure fold, retention and deletion (#802)"],
   ["risk-scan-scope", "Risk R1 (#760): a filtered or interrupted wallet scan must not replace the"],
   ["risk-scenario-inputs", "Risk R2 (#761): typed scenario-input validation, exact breach tests and"],
   ["risk-staking-ledger", "Risk R10 (#769): staking and restaking losses while a withdrawal is pending. Synthetic strategies."],
