@@ -452,6 +452,14 @@
    "pr": 956,
    "note": "allocated by session 03 for the #235 review-queue producers (first after 0052); review_queue_items with one active item per cause, and the append-only hash-chained review_queue_history; posted on the #200 ledger (issuecomment-7788127142)",
    "sha256": "4dca3de83252a3a25fa195c912e1187dde9d1acdddb228bd7174c363735fbe4e"
+  },
+  {
+   "slot": "0056",
+   "file": "0056_crosswalk_findings.sql",
+   "status": "main",
+   "owner_issue": 154,
+   "note": "requested by DFS-20261218-S14 on #200 (issuecomment-7824548349): first free after #898's 0054-0055; crosswalk_runs (append-only run ledger) and crosswalk_findings (one open row per dedupe key, closed rows frozen); renamed if session 03 allocates another number",
+   "sha256": "c440ea99fcff4db5913e17dd7d64a610b9c5a1b70445fec876087914af3b8445"
   }
  ],
  "tables": [
@@ -1235,6 +1243,18 @@
    "name": "review_queue_history",
    "owner_issue": 235,
    "migration": "0053",
+   "status": "implemented"
+  },
+  {
+   "name": "crosswalk_runs",
+   "owner_issue": 154,
+   "migration": "0056",
+   "status": "implemented"
+  },
+  {
+   "name": "crosswalk_findings",
+   "owner_issue": 154,
+   "migration": "0056",
    "status": "implemented"
   }
  ],
@@ -4041,6 +4061,13 @@
    "status": "main",
    "note": "requested in docs/handoffs/2026-12-14/S15.md (Hand-offs, S03); registered by session 03 in the 2026-12-15 integration sweep",
    "pr": 874
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "crosswalk-store",
+   "test": "test/crosswalk-store.mjs",
+   "status": "requested",
+   "note": "DFS-20261218-S14: crosswalk findings and run ledger (#154), migration 0056; line text on #200 issuecomment-7824548349"
   }
  ]
 }

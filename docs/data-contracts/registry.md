@@ -261,10 +261,88 @@ Asset status at a time is rebuilt from the `effective_at` of its events. The rep
 - A later re-mapping or dispute therefore never re-attributes history.
 - The verdict is `attributed`, `unmapped`, `disputed`, `mismatch` or `ambiguous`. Only `attributed` is usable as a cap input under the #161 source policy, and the mapping's provenance comes back with the verdict.
 
+## Crosswalk findings, run ledger and coverage (#154)
+
+Migration `migrations/0056_crosswalk_findings.sql` (slot requested on #200; renamed if session 03 allocates another). Library `worker/lib/crosswalk-store.js` (`CROSSWALK_STORE_VERSION` 1.0.0). Tests: `node test/crosswalk-store.mjs`.
+
+Neither table is a `registry_*` table. The store writes no registry table, and the test captures every statement it sends to prove it. A finding is a report: a mapping changes only through `crosswalk-apply.js` or a steward `closeRow`.
+
+### `crosswalk_runs`
+
+One row per provider per job run. Append-only (update and delete raise).
+
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| `run_id`, `provider` | TEXT | no | Primary key. `run_id` is the job run id (#109). |
+| `status` | TEXT | no | `complete`, `partial`, `unavailable` or `provider-silent` (`runStatus()` in `reconcile.js`). |
+| `reconcile_version` | TEXT | no | `RECONCILE_VERSION` of the diff that produced the row. |
+| `items_listed` | INTEGER | no | Items in the listing as received. |
+| `findings_opened`, `_reobserved`, `_suppressed`, `_cleared` | INTEGER | no | What this run did to findings that name this provider. |
+| `missing_json` | TEXT (JSON object) | no | This provider's delisting counters after the run. A non-complete run carries them unchanged. |
+| `coverage_json` | TEXT (JSON object) | no | The provider-side coverage `reconcile()` reported for this listing. |
+| `observed_at` | INTEGER ms | no | The listing's observation time. |
+| `recorded_at`, `recorded_by` | INTEGER ms, TEXT | no | When and by whom the row was written. |
+| `evidence_locator`, `evidence_hash` | TEXT | no, yes | `listingEvidence()`: `provider-listing:<provider>@<iso>` and the sha256 of the canonical listing. |
+
+`CHECK (status = 'complete' OR findings_cleared = 0)`: a run that is not complete can clear nothing, even if the library were wrong. Index: `(provider, recorded_at)`.
+
+### `crosswalk_findings`
+
+One row per occurrence of a finding. The unique partial index `uq_crosswalk_findings_open` allows at most one open row per `dedupe_key`. Rows are never deleted. Identity columns never change, and a closed row is frozen (trigger).
+
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| `id` | INTEGER | no | Occurrence id. |
+| `dedupe_key` | TEXT (64 hex) | no | `reconcile()`'s stable key: type, provider, subject key and both sides. |
+| `finding_type` | TEXT | no | One of `FINDING_TYPES`. |
+| `provider` | TEXT | no | One provider, or `a+b` for a cross-provider finding. |
+| `subject_key` | TEXT | no | Natural key, or `<provider>\|<kind>\|<id>`. Never a ticker or a name. |
+| `sides_json` | TEXT (JSON array, ≥ 1) | no | Each side's `source` and `value`, plus `provider_id` and `attribute` when present. A ticker or name is carried for the steward, never compared. |
+| `subjects_json` | TEXT (JSON array) | no | Registry ids named on any side; what an open conflict blocks. |
+| `detail_json` | TEXT (JSON object) | no | `reason`, `action`, `complete_runs_missing`. |
+| `observed_at` | INTEGER ms | no | The listing's observation time. For a cross-provider finding, the latest of its providers' listings. |
+| `first_run_id`, `recorded_at`, `recorded_by` | | no | The run that opened this occurrence. |
+| `last_run_id`, `last_observed_at` | | no | The latest run that reported it again. `last_observed_at` never moves back. |
+| `state` | TEXT | no | `open`, `cleared` (by a complete run), `accepted` or `dismissed` (by a steward). |
+| `closed_at`, `closed_by`, `close_reason`, `closed_run_id` | | yes | Set together on close. `closed_run_id` is set only for `cleared`. `accepted`/`dismissed` need `closed_by` = `steward:<id>`. |
+
+Indexes: `(dedupe_key, id)` for lookups and `(state, provider)` for the open queue. Both are asserted with `EXPLAIN QUERY PLAN`.
+
+### Rules
+
+- **Recording a run.** `recordRun(db, { runId, result, listings, recordedAt, recordedBy })` writes the ledger rows and every finding change in one batch.
+  - Replaying a `run_id` with the same providers is a no-op. With other providers it is `rejected-conflict`.
+- **Re-observation.** A finding whose key is already open is re-observed: only `last_run_id` and `last_observed_at` move.
+- **Clearing.** An open finding is cleared when it was not reported this time, and every provider it names ran `complete` in this batch.
+  - A cross-provider finding stays open while one of its providers is partial or missing.
+  - A partial, unavailable or silent run clears nothing, and the CHECK above enforces it.
+- **After a steward closes a key.** Once a steward has accepted or dismissed a key, later runs count it as `suppressed` and do not reopen it.
+- **Recurrence.** A cleared finding that recurs opens a new occurrence, and the old row stays as history.
+- **Calling `reconcile()`.** It must be called with `priorFor(db, providers)`, which restores the delisting counters from the ledger and passes no open keys. A result computed against earlier open keys is refused (`PRIOR_DEDUPE`), because the store would read every skipped finding as resolved.
+- **Closing by a steward.** `closeFinding(db, { id, state, steward, reason, at })` accepts or dismisses one open finding. It changes no mapping.
+
+### Coverage summary
+
+`coverageSummary(db, { asOf, knownAt })` uses the bitemporal as-of rule of `registry.js`. For each provider that has a ledger row or a mapping by then, it counts every registry deployment valid at `asOf`:
+- **mapped:** a non-disputed mapping to the deployment or to its asset;
+- **disputed:** only disputed mappings;
+- **unmapped:** neither.
+
+Each deployment is counted exactly once per provider, in total and per CAIP-2 chain. So `mapped + disputed + unmapped` equals the registry's own deployment count for that chain, and the summary reports `reconciles: true` only when that holds everywhere.
+
+The summary also gives each provider's latest run as of then, and its open findings by type as known then. Without migration 0056 it still answers from the registry, with `store: 'unavailable'`.
+
+### Limitations
+
+- The summary counts registry deployments. It does not count provider items that have no registry deployment; those are `new-candidate` findings.
+- `reconcile()`'s own per-listing coverage assigns a multichain item to its first listed chain. That view is kept in `coverage_json` as reported, and is not used for the registry-reconciled summary.
+- Nothing schedules `recordRun()` yet: it needs a cron entry from S03 and the #109 job-run id. No HTTP route serves the summary; that is #157.
+
 ## Compatibility and rollback
 
 - **Old Worker, new schema:** nothing reads these tables, and the existing suites run with the migration applied.
 - **New Worker, old schema:** every read checks `registryAvailable()` and answers `{ status: 'unavailable' }`. The test runs this against a database built only from the migrations before `0018`.
+- **0056 (#154):** the old Worker never reads `crosswalk_*`. In the new library, `storeAvailable()` gates every store read, and on a database without 0056 `recordRun()` answers `{ status: 'unavailable' }` (`test/crosswalk-store.mjs` builds one from the migrations before `0056`).
 - **Rollback:** deploy the previous Worker and leave the tables in place. The migration is forward-only and idempotent (`IF NOT EXISTS`).
 
 ## History
