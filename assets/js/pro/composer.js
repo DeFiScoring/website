@@ -215,6 +215,8 @@ export function previewModel(revision, layout, opts = {}) {
     qualifications: revision.qualifications, coverage: revision.coverage,
     sections, positions, subtotals, scenarios, exclusions: revision.exclusions,
     account_subtotals, sources: revision.sources || null, flows, commentary, commentary_omitted,
+    // Attached sections render only inside a section this layout shows.
+    attachments: (revision.attachments || []).filter((a) => sections.some((s) => s.id === a.section)),
     notes, hidden_notes: hiddenNotes, redactions,
     disclosures: MANDATORY_DISCLOSURES.map((d) => ({ ...d, locked: true })),
   };
@@ -224,5 +226,5 @@ export function previewModel(revision, layout, opts = {}) {
 export function computedFacts(model) {
   // Commentary is deliberately not a fact: turning it off must leave this unchanged.
   return JSON.stringify({ p: model.positions, s: model.subtotals, sc: model.scenarios, x: model.exclusions, c: model.coverage, d: model.revision_digest,
-    a: model.account_subtotals || [], f: model.flows || null, src: model.sources || null });
+    a: model.account_subtotals || [], f: model.flows || null, src: model.sources || null, at: model.attachments || [] });
 }

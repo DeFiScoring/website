@@ -89,8 +89,16 @@
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ wallet: wallet, label: label || null }),
     });
+    var address = $("#wl-address");
+    var error = $("#wl-error");
     if (!r.success) {
-      if (r.error === "watchlist_limit_reached") {
+      // #809: a rejected watch keeps what was typed, the page's route and
+      // filters, and returns focus to the field that needs fixing.
+      if (r.error === "invalid_wallet_address") {
+        address.setAttribute("aria-invalid", "true");
+        error.textContent = "That is not a wallet address. Enter 0x followed by 40 hexadecimal characters. Watching an address does not mean you own it.";
+        address.focus();
+      } else if (r.error === "watchlist_limit_reached") {
         toast("Watchlist full on your tier (" + r.current + "/" + r.limit + ") — upgrade to watch more.", "warn");
       } else if (r.error === "already_watching") {
         toast("You're already watching that wallet.", "warn");
@@ -99,7 +107,9 @@
       }
       return;
     }
-    $("#wl-address").value = ""; $("#wl-label").value = "";
+    address.removeAttribute("aria-invalid");
+    error.textContent = "";
+    address.value = ""; $("#wl-label").value = "";
     toast("Watching " + wallet.slice(0, 8) + "… — first automatic scan lands within the day.", "ok");
     render();
   }

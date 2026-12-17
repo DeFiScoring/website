@@ -121,6 +121,51 @@ export function valueOf(p) {
   return dec.mul(p.quantity, p.price);
 }
 
+/* ---------------- attached sections (#811, #813–#815) ---------------- */
+
+// A section built on another screen (an alert case, a protocol dossier, a
+// class section, a look-through) and added to a report. It is frozen into the
+// revision: its rows are text the source screen produced, never recomputed
+// here, and the digest covers them. Kind decides the report section it
+// renders in.
+export const ATTACHMENT_KINDS = Object.freeze({
+  incident: "incidents", protocol_evidence: "appendix", class_section: "appendix", lookthrough: "appendix",
+});
+const ATTACHMENT_ROW_FIELDS = ["label", "value", "state", "at", "evidence_id", "reason"];
+
+function attachmentsOf(list, input) {
+  if (!Array.isArray(list)) return { ok: false, error: "attachments_not_list" };
+  const out = [];
+  const seen = new Set();
+  for (const a of list) {
+    if (!a || !OPAQUE.test(a.id || "")) return { ok: false, error: "attachment_invalid_id" };
+    if (seen.has(a.id)) return { ok: false, error: "attachment_duplicate_id" };
+    seen.add(a.id);
+    if (!ATTACHMENT_KINDS[a.kind]) return { ok: false, error: "attachment_unknown_kind" };
+    if (!ISO.test(a.as_of || "")) return { ok: false, error: "attachment_undated" };
+    // A section dated after the report's cutoff cannot be part of it.
+    if (a.as_of > input.cutoff) return { ok: false, error: "attachment_after_cutoff" };
+    // Another book's context never enters this book's report.
+    if (a.book_id != null && a.book_id !== input.book_id) return { ok: false, error: "attachment_other_book" };
+    if (typeof a.title !== "string" || !a.title.trim()) return { ok: false, error: "attachment_untitled" };
+    if (!Array.isArray(a.rows) || !a.rows.length) return { ok: false, error: "attachment_empty" };
+    const rows = [];
+    for (const r of a.rows) {
+      if (!r || typeof r.label !== "string") return { ok: false, error: "attachment_row_invalid" };
+      for (const k of Object.keys(r)) if (!ATTACHMENT_ROW_FIELDS.includes(k)) return { ok: false, error: "attachment_row_unknown_field" };
+      if (r.at != null && !ISO.test(r.at)) return { ok: false, error: "attachment_row_invalid_time" };
+      if (r.at != null && r.at > input.cutoff) return { ok: false, error: "attachment_row_after_cutoff" };
+      rows.push(Object.fromEntries(ATTACHMENT_ROW_FIELDS.map((k) => [k, r[k] == null ? null : String(r[k])])));
+    }
+    out.push({
+      id: a.id, kind: a.kind, section: ATTACHMENT_KINDS[a.kind], title: a.title.trim(), as_of: a.as_of,
+      source_route: typeof a.source_route === "string" && a.source_route.startsWith("/") && !a.source_route.startsWith("//") ? a.source_route : null,
+      rows, notes: (Array.isArray(a.notes) ? a.notes : []).map(String),
+    });
+  }
+  return { ok: true, attachments: out.sort(byId) };
+}
+
 /* ---------------- build ---------------- */
 
 const fail = (error, field) => ({ ok: false, error, field });
@@ -148,8 +193,16 @@ export function buildRevision(input) {
   if (!AUDIENCES.includes(input.audience)) return fail("invalid_audience", "audience");
   if (!ISO.test(input.cutoff) || !ISO.test(input.observed_at)) return fail("invalid_time", "cutoff");
   if (!/^[A-Z]{3}$/.test(input.currency)) return fail("invalid_currency", "currency");
-  const sections = input.sections || SECTION_IDS.slice();
+  const sections = (input.sections || SECTION_IDS.slice()).slice();
   for (const s of sections) if (!SECTION_IDS.includes(s)) return fail("unknown_section", s);
+  let attachments = null;
+  if (input.attachments != null && !(Array.isArray(input.attachments) && input.attachments.length === 0)) {
+    const at = attachmentsOf(input.attachments, input);
+    if (!at.ok) return fail(at.error, "attachments");
+    attachments = at.attachments;
+    // An attached section selects the report section it renders in.
+    for (const a of attachments) if (!sections.includes(a.section)) sections.push(a.section);
+  }
   if (!input.model || !input.model.id || !input.model.version) return fail("missing_required", "model");
 
   const positions = [];
@@ -226,6 +279,7 @@ export function buildRevision(input) {
     if (!fl.ok) return fail(fl.error, "flows");
     content.flows = fl.flows;
   }
+  if (attachments) content.attachments = attachments;
   const digest = "sha256:" + sha256Hex(canonicalJson(content));
   const revision = freezeCopy({ ...content, digest, revision_id: "rev_" + digest.slice(7, 31) });
   return { ok: true, revision };

@@ -142,6 +142,44 @@ async function watchedWallets(browser, base, vp) {
   }
 }
 
+// #809: a watch the server rejects keeps the typed address and label, the
+// route and its query, and returns focus to the address with a plain reason
+// (never the raw error code). Watching is never described as ownership.
+async function invalidWatch(browser, base, vp) {
+  const typed = "0x0000000000000000000000000000000000000000";
+  const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: (u, route) => {
+    const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (u.pathname !== "/api/watched-wallets") return json({}, 404);
+    if (route.request().method() === "POST") return json({ success: false, error: "invalid_wallet_address" }, 400);
+    return json({ success: true, entries: [], count: 0 });
+  } });
+  await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped" })); } catch (_) {} });
+  const route = WL_PATH + "?from=overview";
+  await page.goto(base + route);
+  await page.waitForFunction(() => document.querySelector("#wl-main").style.display !== "none", null, { timeout: 5000 }).catch(() => {});
+  await page.fill("#wl-address", typed);
+  await page.fill("#wl-label", "Treasury");
+  await page.focus("#wl-label");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.getElementById("wl-error").textContent.length > 0, null, { timeout: 5000 }).catch(() => {});
+  const r = await page.evaluate(() => ({
+    focus: document.activeElement && document.activeElement.id,
+    invalid: document.getElementById("wl-address").getAttribute("aria-invalid"),
+    address: document.getElementById("wl-address").value,
+    label: document.getElementById("wl-label").value,
+    error: document.getElementById("wl-error").textContent,
+    role: document.getElementById("wl-error").getAttribute("role"),
+    url: location.pathname + location.search,
+  }));
+  ok(`${vp.name}: invalid watch keeps the route and its query`, r.url === route, r.url);
+  ok(`${vp.name}: invalid watch keeps the typed address and label`, r.address === typed && r.label === "Treasury", r);
+  ok(`${vp.name}: invalid watch returns focus to the address, marked invalid`, r.focus === "wl-address" && r.invalid === "true", r);
+  ok(`${vp.name}: invalid watch reason is plain words in an alert, not the error code`,
+    r.role === "alert" && /not a wallet address/.test(r.error) && !/invalid_wallet_address/.test(r.error) && /does not mean you own it/.test(r.error), r.error);
+  ok(`${vp.name}: invalid watch: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
 // The wallet overview itself (/dashboard/), with the four #138 fixtures served
 // as stubbed API answers: slow, 2 of 5 chains failed, all chains failed, and a
 // verified empty wallet. Each stat card ends on a figure or a state in words,
@@ -251,6 +289,7 @@ async function overview(browser, base, vp) {
       console.log(`\n${vp.name}`);
       await gallery(browser, base, vp);
       await watchedWallets(browser, base, vp);
+      await invalidWatch(browser, base, vp);
       await overview(browser, base, vp);
     }
   } finally {

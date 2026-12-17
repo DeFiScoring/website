@@ -58,6 +58,7 @@ export function toJSON(model) {
   if (model.sources) out.sources = model.sources;
   if (model.flows) out.flows = model.flows;
   if (model.commentary) out.commentary = model.commentary;
+  if (model.attachments?.length) out.attachments = model.attachments;
   // Seal over the whole export (#870), written last so a truncated file loses it.
   out.integrity = { schema: INTEGRITY_SCHEMA, content_digest: "sha256:" + sha256Hex(canonicalJson(out)) };
   return JSON.stringify(out, null, 2) + "\n";
@@ -118,6 +119,13 @@ export function toCSV(model) {
     }
   }
   for (const x of model.exclusions) R({ ...base, record_type: "exclusion", id: x.position_id, status: x.status, reason: x.reason });
+  for (const a of model.attachments || []) {
+    R({ ...base, record_type: "attachment", section: a.section, id: a.id, kind: a.kind, as_of: a.as_of, detail: a.title, reason: a.source_route });
+    a.rows.forEach((r, i) => R({ ...base, record_type: "attachment_row", section: a.section, id: `${a.id}#${i + 1}`, kind: a.kind,
+      status: r.state, reason: r.reason, value: isDecimal(r.value || "") ? r.value : null, as_of: r.at || a.as_of,
+      detail: `${r.label}${r.value != null && !isDecimal(r.value) ? `: ${r.value}` : ""}${r.evidence_id ? `;evidence=${r.evidence_id}` : ""}` }));
+    for (const n of a.notes) R({ ...base, record_type: "attachment_note", section: a.section, id: a.id, detail: n });
+  }
   for (const n of model.notes) R({ ...base, record_type: "note", id: n.id, detail: n.text });
   if (model.commentary) R({ ...base, record_type: "commentary", id: model.commentary.id, kind: model.commentary.method, detail: model.commentary.text, reason: `evidence=${model.commentary.evidence_ids.join(" ")};accepted=${model.commentary.accepted_receipt}` });
   for (const d of model.disclosures) R({ ...base, record_type: "disclosure", id: d.id, detail: d.text });
@@ -206,12 +214,16 @@ export function toPrintHTML(model) {
   sec.scenarios = scenTable("Scenarios (assumption: every collateral value × (1 + shock); liquidation thresholds unchanged)", model.scenarios.filter((s) => s.id !== "baseline"));
   sec.coverage = `<table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Status</th><th>Reason</th></tr></thead><tbody>${model.exclusions.map((x) => `<tr><td class="id">${esc(x.position_id)}</td><td>${esc(x.status)}</td><td>${esc(x.reason)}</td></tr>`).join("") || '<tr><td colspan="3">None</td></tr>'}</tbody></table>
 ${model.qualifications.length ? `<ul>${model.qualifications.map((q) => `<li>${esc(q.code)}${q.ids ? ": " + esc(q.ids.join(", ")) : ""}</li>`).join("")}</ul>` : ""}`;
-  sec.incidents = `<p>Incidents recorded in this revision: ${model.qualifications.filter((q) => q.code === "evidence_retracted").length ? "evidence retracted (see coverage)" : "none"}.</p>`;
+  const attached = (section) => (model.attachments || []).filter((a) => a.section === section).map((a) => `<div class="attached"><h3>${esc(a.title)}</h3>
+<p class="tag">Attached section, as of ${esc(a.as_of)}${a.source_route ? ` · from ${esc(a.source_route)}` : ""} · frozen in this revision</p>
+<table><caption>${esc(a.title)}</caption><thead><tr><th>Item</th><th>Value</th><th>State</th><th>Time</th><th>Evidence</th><th>Reason</th></tr></thead><tbody>${a.rows.map((r) => `<tr><td>${esc(r.label)}</td><td>${esc(r.value ?? "—")}</td><td>${esc(r.state ?? "")}</td><td>${esc(r.at ?? "")}</td><td class="id">${esc(r.evidence_id ?? "")}</td><td>${esc(r.reason ?? "")}</td></tr>`).join("")}</tbody></table>
+${a.notes.length ? `<ul>${a.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>`).join("");
+  sec.incidents = attached("incidents") || `<p>Incidents recorded in this revision: ${model.qualifications.filter((q) => q.code === "evidence_retracted").length ? "evidence retracted (see coverage)" : "none"}.</p>`;
   const explain = model.commentary ? `<div class="commentary"><p class="tag">Explanation — not a computed figure. Method ${esc(model.commentary.method)}; evidence ${esc(model.commentary.evidence_ids.join(", "))}; accepted ${esc(model.commentary.accepted_receipt)}</p><p class="note">${esc(model.commentary.text)}</p></div>` : "";
   sec.notes = explain + (model.notes.length ? `<div class="commentary"><p class="tag">Commentary — not a computed figure</p>${model.notes.map((n) => `<p class="note">${esc(n.text)}</p>`).join("")}</div>` : explain ? "" : "<p>No notes.</p>");
   sec.methodology = `<p>Model ${esc(model.model.id)} ${esc(model.model.version)}; methods ${model.methods.map((m) => esc(m.id + " " + m.version)).join(", ") || "none listed"}. Health factor = Σ(collateral × liquidation threshold) ÷ debt; buffer = Σ(collateral × liquidation threshold) − debt.</p>`;
   const src = model.sources;
-  sec.appendix = `<p class="id">Revision ${esc(model.revision_id)}<br>Digest ${esc(model.revision_digest)}${model.parent_revision ? `<br>Parent ${esc(model.parent_revision)}` : ""}</p>${src ? `<table><caption>Source basis (one membership revision, one cutoff)</caption><tbody><tr><th>Membership version</th><td>${esc(src.membership_version)}</td></tr><tr><th>Snapshot</th><td class="id">${esc(src.snapshot_hash)}</td></tr><tr><th>View</th><td class="id">${esc(src.view_hash)} (${esc(src.view_status)})</td></tr><tr><th>Cutoff</th><td>${esc(src.cutoff)}</td></tr><tr><th>Policy</th><td>${esc(src.policy_revision)}</td></tr>${(src.missing_partitions || []).map((m) => `<tr><th>Unread ${esc(m.kind)}</th><td><span class="id">${esc(m.ref)}</span> — ${esc(m.reason)}</td></tr>`).join("")}</tbody></table>` : ""}`;
+  sec.appendix = attached("appendix") + `<p class="id">Revision ${esc(model.revision_id)}<br>Digest ${esc(model.revision_digest)}${model.parent_revision ? `<br>Parent ${esc(model.parent_revision)}` : ""}</p>${src ? `<table><caption>Source basis (one membership revision, one cutoff)</caption><tbody><tr><th>Membership version</th><td>${esc(src.membership_version)}</td></tr><tr><th>Snapshot</th><td class="id">${esc(src.snapshot_hash)}</td></tr><tr><th>View</th><td class="id">${esc(src.view_hash)} (${esc(src.view_status)})</td></tr><tr><th>Cutoff</th><td>${esc(src.cutoff)}</td></tr><tr><th>Policy</th><td>${esc(src.policy_revision)}</td></tr>${(src.missing_partitions || []).map((m) => `<tr><th>Unread ${esc(m.kind)}</th><td><span class="id">${esc(m.ref)}</span> — ${esc(m.reason)}</td></tr>`).join("")}</tbody></table>` : ""}`;
   const body = model.status === "withheld"
     ? `<p class="withheld">This revision is withheld: ${esc(model.qualifications.map((q) => q.code).join(", "))}. No figures are printed.</p>`
     : model.sections.map((s) => `<section><h2>${esc(s.label)}</h2>${sec[s.id] || ""}</section>`).join("");

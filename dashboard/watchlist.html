@@ -24,7 +24,7 @@ sitemap: false
     <form id="wl-add-form" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
       <div class="defi-form-group" style="flex:2;min-width:280px">
         <label for="wl-address">Wallet address</label>
-        <input class="defi-input" id="wl-address" placeholder="0x…" pattern="0x[0-9a-fA-F]{40}" required>
+        <input class="defi-input" id="wl-address" placeholder="0x…" pattern="0x[0-9a-fA-F]{40}" required aria-describedby="wl-error">
       </div>
       <div class="defi-form-group" style="flex:1;min-width:160px">
         <label for="wl-label">Label (optional)</label>
@@ -35,6 +35,7 @@ sitemap: false
         <button type="submit" class="defi-btn defi-btn--primary">Watch wallet</button>
       </div>
     </form>
+    <p id="wl-error" class="defi-card__delta" role="alert" style="margin-top:8px"></p>
     <div id="wl-quota" class="defi-card__delta" style="margin-top:8px;color:var(--defi-text-dim)"></div>
   </div>
 
