@@ -3,6 +3,7 @@ import * as S from "../worker/lib/usage-statement.js";
 import * as R from "../worker/lib/recurring-review.js";
 import * as P from "../worker/lib/usage-pricebook.js";
 import { PayerLedger } from "../worker/lib/usage-ledger.js";
+import * as A from "../worker/lib/price-acceptance.js";
 
 let pass = 0, fail = 0;
 const big = (_, v) => (typeof v === "bigint" ? String(v) : v);
@@ -30,6 +31,10 @@ check("with almost nothing left only the included calculation is offered", S.bui
 console.log("#860 receipt after the run");
 const L = new PayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n });
 const sc = { member_id: "m1", book_id: "b1", tariff_revision: "t5", rate_revision: P.PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 1, current_membership_version: 1, permission: true, quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: BigInt(q.maximum.nano), plan_hash: "p" };
+// The run's hold is made against the quote the member saw and explicitly accepted.
+sc.acceptance = A.acceptQuote(q, { member_id: "m1", tariff_revision: "t5", now: NOW, confirmed: true, shown_digest: A.quoteDigest(q) }).acceptance;
+// Other reservations below stand for separately accepted quotes of their own size.
+const own = (s) => ({ ...s, acceptance: { ...s.acceptance, ref: "fixture-quote", max_nano: String(s.max_nano) } });
 L.reserve({ key: "run1", scope: sc, now: NOW }); L.allocate("run1", [{ task: "all", max_nano: BigInt(q.maximum.nano) }]); L.dispatch("run1");
 const rc = (id, task, model, i, o, extra = {}) => ({ request_id: id, attempt: 1, model, status: "complete", usage: { prompt_tokens: i, completion_tokens: o, source: "provider" }, rate_revision: P.PRICE_BOOK.revision, task, ...extra });
 const receipts = [rc("r1", "portfolio", M20, 2000, 350), rc("r2", "trade_flow", M20, 2000, 350, { attempt: 1, status: "retried" }), rc("r2", "trade_flow", M20, 2000, 350, { attempt: 2 }), rc("r3", "source", M20, 2000, 350), rc("r4", "editor", M120, 3000, 450)];
@@ -39,16 +44,16 @@ const settle = L.settle("run1", { nano: priced.nano, accepted_digest: "sha256:ac
 const taskOf = (id) => receipts.find((r) => r.request_id === id).task;
 const receipt = S.buildReceipt(q, { lines: priced.lines, taskOf, settle, price_version: P.PRICE_BOOK.revision });
 check("receipt: three specialists, a shared editor, a waived internal retry", receipt.specialists.length === 3 && receipt.shared_editor.task === "editor" && receipt.waived_attempts.length === 1 && receipt.waived_attempts[0].reason.includes("retry"), receipt);
-check("billable total 0.0145125 (labelled less than one cent? no: above a cent) and unused hold 0.0084375", receipt.billable_total.usd === "0.0145125" && receipt.billable_total.label === null && receipt.unused_hold.usd === "0.0084375", receipt);
+check("billable total 0.0145125 carries no sub-cent label (it is above one cent); unused hold 0.0084375", receipt.billable_total.usd === "0.0145125" && receipt.billable_total.label === null && receipt.unused_hold.usd === "0.0084375", receipt);
 check("final price version is stated", receipt.final_price_version === P.PRICE_BOOK.revision, null);
 const specialistsSum = receipt.specialists.reduce((t, s) => t + BigInt(s.nano), 0n) + BigInt(receipt.shared_editor.nano);
 check("per-specialist amounts add up to the billable total", specialistsSum === BigInt(receipt.billable_total.nano), specialistsSum);
 
 console.log("#860 statement states");
-L.reserve({ key: "pending", scope: { ...sc, max_nano: 1_000_000n }, now: NOW }); L.allocate("pending", [{ task: "a", max_nano: 1_000_000n }]); L.dispatch("pending"); L.markUncertain("pending");
-L.reserve({ key: "canceled", scope: { ...sc, max_nano: 1_000_000n }, now: NOW }); L.cancel("canceled", NOW + 1);
+L.reserve({ key: "pending", scope: own({ ...sc, max_nano: 1_000_000n }), now: NOW }); L.allocate("pending", [{ task: "a", max_nano: 1_000_000n }]); L.dispatch("pending"); L.markUncertain("pending");
+L.reserve({ key: "canceled", scope: own({ ...sc, max_nano: 1_000_000n }), now: NOW }); L.cancel("canceled", NOW + 1);
 const dupReserve = L.reserve({ key: "run1", scope: sc, now: NOW });
-const capHit = L.reserve({ key: "huge", scope: { ...sc, max_nano: 59_000_000n }, now: NOW });
+const capHit = L.reserve({ key: "huge", scope: own({ ...sc, max_nano: 59_000_000n }), now: NOW });
 const revoked = L.reserve({ key: "nogrant", scope: { ...sc, permission: false }, now: NOW });
 L.refund("run1", "rf-1", 1_000_000n, NOW + 2);
 const owner = { payer_id: "pay_1", role: "payer_owner" };

@@ -11,6 +11,8 @@
 // counts (#857 acceptance 4); an unqualified route is nonbillable.
 // Wholesale cost (neurons) is a separate record and never a user tariff.
 
+import { hashOf } from './pi-hash.js';
+
 export const NANO_PER_USD = 1_000_000_000n;
 
 export const PRICE_BOOK = Object.freeze({
@@ -123,4 +125,41 @@ export function classifyReceiptAt(r, books, opts) {
   if (!book) return no('no price book in force at request time');
   if (r.rate_revision !== book.revision) return no('rate revision not in force at request time');
   return { ...classifyReceipt(r, book, opts), revision: book.revision };
+}
+
+/**
+ * Immutable price-book records (#857). A revision, once registered, names one
+ * content forever: registering the same revision with any different rate,
+ * model, date or qualification is refused, and the stored record is deeply
+ * frozen. A price change is a new revision with a later effective_from; it
+ * never edits an old one, so a job always reprices to the amount it was quoted.
+ */
+export function bookDigest(book) {
+  const models = Object.keys(book.models || {}).sort().map((m) => [m, book.models[m].input_usd_per_m, book.models[m].output_usd_per_m, book.models[m].qualified === true]);
+  return hashOf({ revision: book.revision, effective_from: book.effective_from, models });
+}
+
+const deepFreeze = (o) => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); } return o; };
+
+export function createBookRegistry(books = [PRICE_BOOK]) {
+  const byRevision = new Map();
+  const reg = {
+    register(book) {
+      if (!book || typeof book.revision !== 'string' || !book.revision) return { ok: false, code: 'revision_missing' };
+      if (!Number.isFinite(Date.parse(book.effective_from))) return { ok: false, code: 'effective_from_missing' };
+      for (const m of Object.values(book.models || {})) { try { nanoPerToken(m.input_usd_per_m); nanoPerToken(m.output_usd_per_m); } catch { return { ok: false, code: 'rate_not_whole_nano' }; } }
+      const digest = bookDigest(book);
+      const prior = byRevision.get(book.revision);
+      if (prior) return prior.digest === digest ? { ok: true, duplicate: true, digest } : { ok: false, code: 'revision_content_changed', revision: book.revision };
+      if ([...byRevision.values()].some((x) => x.book.effective_from === book.effective_from)) return { ok: false, code: 'effective_from_taken' };
+      byRevision.set(book.revision, { book: deepFreeze(structuredClone(book)), digest });
+      return { ok: true, digest };
+    },
+    get(revision) { return byRevision.get(revision)?.book ?? null; },
+    digest(revision) { return byRevision.get(revision)?.digest ?? null; },
+    list() { return [...byRevision.values()].map((x) => x.book); },
+    at(ms) { return bookAt(reg.list(), ms); },
+  };
+  for (const b of books) { const r = reg.register(b); if (!r.ok) throw new Error(`price book ${b?.revision}: ${r.code}`); }
+  return reg;
 }
