@@ -107,8 +107,28 @@ export async function rebuild({ state, fork, fetchBlock, threshold }) {
     blocks, projection: proj,
     retractions: fork.replaced.map((r) => ({ ...r, generation: state.generation })),
     affected_descendants: fork.replaced.map((r) => r.number),
+    affected_projections: affectedProjections(state.projection ?? project(state.blocks, { threshold }), proj),
     digest: await generationDigest(blocks, proj),
   };
+}
+
+/**
+ * What a rewind changes in the published projection: every account whose
+ * balance differs, and every alert that is retracted or newly raised. Alerts
+ * are matched on account, block and hash, so an alert re-raised at the same
+ * height on the new branch counts as one retraction plus one new alert.
+ * Downstream consumers revalidate exactly these, not the whole projection.
+ */
+export function affectedProjections(before, after) {
+  const accounts = [...new Set([...Object.keys(before.balances), ...Object.keys(after.balances)])].sort();
+  const balances = accounts
+    .filter((a) => (before.balances[a] ?? null) !== (after.balances[a] ?? null))
+    .map((a) => ({ account: a, before: before.balances[a] ?? null, after: after.balances[a] ?? null }));
+  const key = (x) => `${x.account}|${x.block}|${x.hash}`;
+  const had = new Set(before.alerts.map(key)), has = new Set(after.alerts.map(key));
+  const retracted = before.alerts.filter((x) => !has.has(key(x)));
+  const raised = after.alerts.filter((x) => !had.has(key(x)));
+  return { balances, alerts_retracted: retracted, alerts_raised: raised, unchanged: !balances.length && !retracted.length && !raised.length };
 }
 
 export function activate({ state, candidate, independentDigest, receipts, requiredShards, authorityEpoch, currentEpoch }) {

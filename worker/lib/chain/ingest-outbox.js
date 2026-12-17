@@ -78,7 +78,7 @@ export function createStores({ namespace = "simulated", productionBindings = [],
   }
   const prefix = `${namespace}/`;
   const r2 = new Map();          // key → { bytes, digest }
-  const d1 = { manifests: new Map(), pending: new Map(), effects: new Map(), receipts: [], orphans: [] };
+  const d1 = { manifests: new Map(), pending: new Map(), effects: new Map(), receipts: [], orphans: [], fork_signals: [] };
   const received = new Map();   // coordinator storage: windows fetched, before any D1 write
   return {
     namespace, prefix, r2, d1, received,
@@ -127,6 +127,21 @@ export function createQueue({ settings = SETTINGS, clock }) {
 export async function ingestWindow({ coord, stores, queue, fence, partition, window, filterVersion = "f1", schema = "chain-window/1", crashAt = null }) {
   if (!coord.valid(fence)) throw new Refused("expired_writer", { fence });
   const { from, to, block_hash, events = [] } = window;
+  // A window already recorded for this partition must arrive again with the
+  // same range and block hash. Anything else is a fork signal: refused before
+  // any byte is written, recorded, and handed to fork classification (#789).
+  const prior = stores.d1.manifests.get(`${partition}:${from}`);
+  const overlap = prior ? null : [...stores.d1.manifests.values()].find((m) => m.partition === partition && m.from <= to && from <= m.to);
+  if ((prior && (prior.to !== to || prior.block_hash !== block_hash)) || overlap) {
+    const held = prior ?? overlap;
+    const signal = {
+      kind: prior ? "conflicting_duplicate" : "overlapping_window", chain: coord.chain, partition,
+      range: [from, to], held_range: [held.from, held.to], held_hash: held.block_hash, incoming_hash: block_hash,
+      generation: coord.generation, route: "fork-recovery.classifyFork",
+    };
+    stores.d1.fork_signals.push(signal);
+    throw new Refused(signal.kind, signal);
+  }
   const bytes = JSON.stringify({ partition, from, to, block_hash, events });
   const digest = await digestOf(bytes);
   const key = `${stores.prefix}${coord.chain}/${partition}/${digest}`;
@@ -229,6 +244,32 @@ export function watermarks(stores, partition, { start = 0 } = {}) {
     out[s] = next - 1;
   }
   return out;
+}
+
+/**
+ * The missing block ranges of one partition between `start` and `through`
+ * (inclusive), per stage source: windows fetched (`received`) and windows
+ * with a manifest (`manifest`). A held watermark alone does not say what is
+ * missing; this does. `alert` is true whenever any range is missing.
+ */
+export function missingRanges(stores, partition, { start = 0, through } = {}) {
+  const spans = (list) => list.filter((w) => w.partition === partition).map((w) => [w.from, w.to]).sort((a, b) => a[0] - b[0]);
+  const holes = (list) => {
+    const out = [];
+    let next = start;
+    for (const [a, b] of list) {
+      if (b < next) continue;
+      if (a > next) out.push({ from: next, to: Math.min(a - 1, through ?? a - 1), blocks: Math.min(a - 1, through ?? a - 1) - next + 1 });
+      next = Math.max(next, b + 1);
+      if (through != null && next > through) break;
+    }
+    if (through != null && next <= through) out.push({ from: next, to: through, blocks: through - next + 1 });
+    return out.filter((g) => g.blocks > 0);
+  };
+  const received = holes(spans([...stores.received.values()]));
+  const manifest = holes(spans([...stores.d1.manifests.values()]));
+  const wm = watermarks(stores, partition, { start });
+  return { partition, start, through: through ?? null, received, manifest, held_at: wm, alert: received.length > 0 || manifest.length > 0 };
 }
 
 /** Move reconciled windows at or below the chain's finalized height to finalized. */
