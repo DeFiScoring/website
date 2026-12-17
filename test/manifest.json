@@ -230,6 +230,7 @@
   {"id":"protocol-score-status","file":"test/protocol-score-status.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#265","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"protocol-track","file":"test/protocol-track.mjs","lane":"runner","prerequisites":[],"owner":"#505","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"prototype-713","file":"test/prototype-713.mjs","lane":"runner","prerequisites":[],"owner":"#713","exit":{"code":0,"total":"suite-result"},"budget_s":60},
+  {"id":"prototype-713-pass4","file":"test/prototype-713-pass4.cjs","lane":"deferred","prerequisites":[],"owner":"#713","exit":{"code":0,"total":"none"},"budget_s":240,"deferred":{"reason":"Chromium sweep of the Session 06 pass-4 prototype boards (486 renders, 133 acceptance invariants); needs a browser, so it is not in npm test. Evidence: docs/design/issue-713/pass4/qa/sweep.json","issue":"#713"}},
   {"id":"provider-matrix","file":"test/provider-matrix.mjs","lane":"runner","prerequisites":[],"owner":"#329","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"provider-registry","file":"test/provider-registry.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#204","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"provider-scenarios","file":"test/provider-scenarios.mjs","lane":"runner","prerequisites":[],"owner":"#396","exit":{"code":0,"total":"count"},"budget_s":60},

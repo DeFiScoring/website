@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>22 phone · versions, batch, rotation, events, embeds</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible,input:focus-visible,pre:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+</style>
+</helmet>
+<div style="box-sizing: border-box; width: 100%; max-width: 430px; min-height: 844px; margin: 0 auto; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column">
+  <header style="padding: 6px 16px 10px 16px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+      <h1 style="margin: 0; font-size: 21px; line-height: 1.2">{{ title }}</h1>
+      <a href="{{ back.href }}" style="min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center">{{ back.label }}</a>
+    </div>
+    <div style="font-size: 16px; color: #A3A3A3">Research prototype · simulated data · {{ sub }}</div>
+    <sc-if value="{{ band }}" hint-placeholder-val="{{ true }}">
+      <div role="note" aria-label="{{ band.aria }}" style="border-radius: 4px; padding: 6px 10px; font-size: 16px; color: {{ band.fg }}; background: {{ band.bg }}; border: 2px solid {{ band.bd }}; overflow-wrap: anywhere"><strong>{{ band.t }}</strong> {{ band.sub }}</div>
+    </sc-if>
+  </header>
+  <div style="flex: 1; padding: 12px 16px 16px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0">
+    <sc-if value="{{ chipsOn }}" hint-placeholder-val="{{ true }}">
+    <div role="group" aria-labelledby="scn" style="display: flex; flex-direction: column; gap: 6px">
+      <span id="scn" style="font-size: 16px; color: #A3A3A3">Prototype state (review control, not product UI)</span>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <sc-for list="{{ chips }}" as="c" hint-placeholder-count="6">
+          <button type="button" onClick="{{ c.run }}" aria-pressed="{{ c.pr }}" style="min-height: 44px; min-width: 44px; font: inherit; font-size: 16px; border-radius: 4px; padding: 0 10px; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}">{{ c.label }}</button>
+        </sc-for>
+      </div>
+    </div>
+    </sc-if>
+    <div role="status" style="background: {{ st.bg }}; border: 1px solid {{ st.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+      <h2 style="margin: 0; font-size: 19px; color: {{ st.tc }}">{{ st.title }}</h2>
+      <sc-for list="{{ st.lines }}" as="l" hint-placeholder-count="2"><p style="margin: 0; color: {{ st.lc }}">{{ l }}</p></sc-for>
+    </div>
+    <sc-if value="{{ msg }}" hint-placeholder-val="{{ false }}">
+      <p role="alert" style="margin: 0; padding: 10px 12px; border-radius: 6px; background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A">{{ msg }}</p>
+    </sc-if>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 100%), 1fr)); gap: 12px; align-items: start">
+      <sc-for list="{{ cols }}" as="c" hint-placeholder-count="1">
+        <div style="display: flex; flex-direction: column; gap: 12px; min-width: 0">
+          <sc-for list="{{ c.secs }}" as="s" hint-placeholder-count="3">
+            <section aria-labelledby="{{ s.id }}" style="background: {{ s.bg }}; border: 1px solid {{ s.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0">
+              <h2 id="{{ s.id }}" style="margin: 0; font-size: 17px; color: {{ s.tc }}">{{ s.h }}</h2>
+              <sc-if value="{{ s.lead }}" hint-placeholder-val="{{ true }}"><p style="margin: 0; color: {{ s.lc }}">{{ s.lead }}</p></sc-if>
+              <sc-for list="{{ s.rows }}" as="r" hint-placeholder-count="2">
+                <div style="border-top: 1px solid #262626; padding-top: 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0">
+                  <div style="display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap"><span style="color: #C4C4C4; font-size: 16px">{{ r.k }}</span><sc-if value="{{ r.tag }}" hint-placeholder-val="{{ true }}"><span style="font-size: 14px; color: {{ r.tfg }}; border: 1px {{ r.tbs }} {{ r.tbd }}; border-radius: 4px; padding: 0 6px">{{ r.tag }}</span></sc-if></div>
+                  <sc-if value="{{ r.v }}" hint-placeholder-val="{{ true }}"><strong style="font-size: 16px; font-weight: 600; color: {{ r.vc }}; overflow-wrap: anywhere">{{ r.v }}</strong></sc-if>
+                  <sc-if value="{{ r.n }}" hint-placeholder-val="{{ true }}"><span style="font-size: 16px; color: #B5B5B5; overflow-wrap: anywhere">{{ r.n }}</span></sc-if>
+                </div>
+              </sc-for>
+              <sc-if value="{{ s.inp }}" hint-placeholder-val="{{ false }}">
+                <label style="display: flex; flex-direction: column; gap: 4px; font-size: 16px; color: #C4C4C4">{{ s.inp.label }}
+                  <input type="text" value="{{ s.inp.value }}" onInput="{{ s.inp.on }}" aria-describedby="{{ s.inp.hid }}" autocomplete="off" style="min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #0A0A0A; border: 1px solid #525252; border-radius: 4px; padding: 0 10px">
+                </label>
+                <span id="{{ s.inp.hid }}" style="font-size: 16px; color: {{ s.inp.hc }}">{{ s.inp.hint }}</span>
+              </sc-if>
+              <sc-if value="{{ s.pre }}" hint-placeholder-val="{{ false }}">
+                <pre tabindex="0" aria-label="{{ s.prel }}" style="margin: 0; background: #0A0A0A; border: 1px solid #262626; border-radius: 4px; padding: 8px; font-family: ui-monospace, Menlo, monospace; font-size: 16px; color: #D4D4D4; white-space: pre-wrap; overflow-wrap: anywhere">{{ s.pre }}</pre>
+              </sc-if>
+              <sc-if value="{{ s.acts }}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                  <sc-for list="{{ s.acts }}" as="a" hint-placeholder-count="2">
+                    <button type="button" onClick="{{ a.run }}" disabled="{{ a.off }}" aria-pressed="{{ a.pr }}" aria-label="{{ a.aria }}" style="min-height: 44px; font: inherit; font-size: 16px; font-weight: {{ a.fw }}; border-radius: 4px; padding: 6px 12px; text-align: left; color: {{ a.fg }}; background: {{ a.bg }}; border: 1px solid {{ a.bd }}; flex: {{ a.flex }}">{{ a.label }}</button>
+                  </sc-for>
+                </div>
+              </sc-if>
+              <sc-if value="{{ s.embeds }}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                  <sc-for list="{{ s.embeds }}" as="e" hint-placeholder-count="2">
+                    <figure style="margin: 0; width: 280px; max-width: 100%; box-sizing: border-box; background: {{ e.bg }}; color: {{ e.fg }}; border: 1px solid {{ e.bd }}; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 4px">
+                      <figcaption style="font-size: 14px; color: {{ e.mc }}">{{ e.cap }}</figcaption>
+                      <strong style="font-size: 18px">{{ e.main }}</strong>
+                      <sc-for list="{{ e.lines }}" as="l" hint-placeholder-count="3"><span style="font-size: 16px; color: {{ e.mc }}; overflow-wrap: anywhere">{{ l }}</span></sc-for>
+                      <a href="{{ e.href }}" style="color: {{ e.lk }}; font-size: 14px; min-height: 44px; display: flex; align-items: center">{{ e.link }}</a>
+                    </figure>
+                  </sc-for>
+                </div>
+              </sc-if>
+              <sc-if value="{{ s.links }}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; flex-direction: column; gap: 6px">
+                  <sc-for list="{{ s.links }}" as="k" hint-placeholder-count="2">
+                    <a href="{{ k.href }}" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">{{ k.label }}</a>
+                  </sc-for>
+                </div>
+              </sc-if>
+            </section>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+  <sc-if value="{{ act }}" hint-placeholder-val="{{ true }}">
+    <div style="position: sticky; bottom: 0; border-top: 1px solid #262626; padding: 10px 16px max(14px, env(safe-area-inset-bottom)) 16px; background: #0A0A0A">
+      <button type="button" onClick="{{ act.run }}" disabled="{{ act.off }}" style="width: 100%; max-width: 560px; display: block; margin: 0 auto; min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; color: {{ act.fg }}; background: {{ act.bg }}">{{ act.label }}</button>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["overview","batch","rotating","revoked","hardstop","failed","duplicate","strict","retracted","offline","loading"],"default":"overview"},"$preview":{"width":390,"height":844}}'>
+// Shared helpers for the pass-4 boards (Session 06). Copied into each board so every board stays self-contained.
+const PAL = {
+  ok: { bg: '#141414', bd: '#262626', tc: '#F5F5F5', lc: '#D4D4D4' },
+  warn: { bg: '#1C1A0C', bd: '#6B5A0A', tc: '#FDE68A', lc: '#FDE68A' },
+  deny: { bg: '#141414', bd: '#737373', tc: '#F5F5F5', lc: '#D4D4D4' },
+  info: { bg: '#170F21', bd: '#7E3AC4', tc: '#E9D5FF', lc: '#E9D5FF' },
+  breach: { bg: '#2A0E0E', bd: '#DC2626', tc: '#FECACA', lc: '#FECACA' }
+};
+const TAGS = {
+  Observed: ['#E5E5E5', '#737373', 'solid'], Finalized: ['#E5E5E5', '#737373', 'solid'], Provisional: ['#FDE68A', '#6B5A0A', 'solid'],
+  Estimated: ['#FDE68A', '#6B5A0A', 'dashed'], Inferred: ['#FDE68A', '#6B5A0A', 'dashed'], Assertion: ['#FDE68A', '#6B5A0A', 'dashed'],
+  Unavailable: ['#D4D4D4', '#737373', 'dashed'], Unsupported: ['#D4D4D4', '#737373', 'dashed'], Excluded: ['#D4D4D4', '#737373', 'dashed'],
+  Stale: ['#FDE68A', '#FACC15', 'solid'], Expired: ['#FDE68A', '#FACC15', 'solid'], Disputed: ['#FDE68A', '#FACC15', 'solid'],
+  Proposed: ['#E9D5FF', '#A855F7', 'dashed'], Placeholder: ['#E9D5FF', '#A855F7', 'dashed'], Unverified: ['#FDE68A', '#FACC15', 'dashed'],
+  Sandbox: ['#E9D5FF', '#A855F7', 'solid'], Legacy: ['#D4D4D4', '#737373', 'solid'], Production: ['#F5F5F5', '#E5E5E5', 'solid'],
+  Denied: ['#F5F5F5', '#737373', 'solid'], Breach: ['#FECACA', '#DC2626', 'solid'], Private: ['#E5E5E5', '#525252', 'dashed'],
+  Corrected: ['#E9D5FF', '#A855F7', 'solid'], Superseded: ['#D4D4D4', '#737373', 'solid'], Active: ['#E5E5E5', '#00A3AA', 'solid'],
+  Revoked: ['#D4D4D4', '#737373', 'solid'], Blocked: ['#F5F5F5', '#737373', 'solid'], Verified: ['#E5E5E5', '#737373', 'solid'], Public: ['#E5E5E5', '#737373', 'solid'], 'Book data': ['#E5E5E5', '#00A3AA', 'dashed']
+};
+function row(k, v, n, tag, vc) {
+  const t = TAGS[tag] || ['#E5E5E5', '#525252', 'solid'];
+  return { k, v: v == null ? '' : String(v), n: n || '', tag: tag || '', tfg: t[0], tbd: t[1], tbs: t[2], vc: vc || '#F5F5F5' };
+}
+function sec(id, h, o) {
+  o = o || {};
+  const p = PAL[o.tone || 'ok'];
+  return Object.assign({ id, h, bg: p.bg, bd: p.bd, tc: p.tc, lc: p.lc, lead: '', rows: [], acts: null, pre: '', prel: '', inp: null, links: null, embeds: null }, o);
+}
+function btn(label, run, o) {
+  o = o || {};
+  const prim = o.primary && !o.off, on = !!o.pressed;
+  return {
+    label, run, off: !!o.off, aria: o.aria, pr: o.pressed === undefined ? undefined : (on ? 'true' : 'false'),
+    fw: prim ? '600' : '400', fg: prim ? '#0A0A0A' : (o.off ? '#A3A3A3' : '#F5F5F5'),
+    bg: prim ? '#00F5FF' : (on ? '#1F1F1F' : 'transparent'),
+    bd: prim ? '#00F5FF' : (on ? '#00F5FF' : (o.warn ? '#FACC15' : (o.off ? '#333333' : '#525252'))),
+    flex: o.flex || '0 1 auto'
+  };
+}
+function primary(label, run, off) {
+  return { label, run, off: !!off, fg: off ? '#C4C4C4' : '#0A0A0A', bg: off ? '#262626' : '#00F5FF' };
+}
+function status(tone, title, lines) { const p = PAL[tone]; return { bg: p.bg, bd: p.bd, tc: p.tc, lc: p.lc, title, lines }; }
+function band(t, sub, tone, aria) {
+  const c = { book: ['#F5F5F5', '#0F1A1B', '#00A3AA'], warn: ['#FDE68A', '#1C1A0C', '#6B5A0A'], sandbox: ['#E9D5FF', '#170F21', '#7E3AC4'], prod: ['#F5F5F5', '#141414', '#E5E5E5'], deny: ['#F5F5F5', '#141414', '#737373'] }[tone || 'book'];
+  return { t, sub, fg: c[0], bg: c[1], bd: c[2], aria: aria || t };
+}
+function chips(self, list) {
+  const cur = self.state.sc;
+  return list.map(([k, label]) => btn(label, () => self.setState(Object.assign({ sc: k }, self.reset ? self.reset(k) : {})), { pressed: k === cur }));
+}
+function embed(theme, cap, main, lines, href, link) {
+  const L = theme === 'light';
+  return { cap, main, lines, href, link, bg: L ? '#FFFFFF' : '#0A0A0A', fg: L ? '#0A0A0A' : '#F5F5F5', mc: L ? '#404040' : '#C4C4C4', bd: L ? '#A3A3A3' : '#525252', lk: L ? '#0B5FA5' : '#E5E5E5' };
+}
+
+// #737 · P22 phone: batch jobs, API versions, subscription history, stale/retracted embed
+// (U162, U163, U166, U168 had no phone frame). Prior boards pass3/G22* are kept unchanged.
+const SC = [['overview', 'Overview'], ['batch', 'Batch job'], ['rotating', 'Rotation overlap'], ['revoked', 'Revoked now'], ['hardstop', 'Hard quota stop'], ['failed', 'Failed delivery'], ['duplicate', 'Duplicate event'], ['strict', 'Strict tenant'], ['retracted', 'Retracted embed'], ['offline', 'Offline'], ['loading', 'Loading']];
+class Component extends DCLogic {
+  constructor(p) { super(p); const sc = SC.some(s => s[0] === p.scenario) ? p.scenario : 'overview'; this.state = Object.assign({ sc, env: 'sandbox' }, this.reset(sc)); }
+  reset(k) { return { replayed: false, cancelled: false, msg: '' }; }
+  renderVals() {
+    const s = this.state, set = (o) => this.setState(o), k = s.sc, sbx = s.env === 'sandbox';
+    const loading = k === 'loading', offline = k === 'offline', strict = k === 'strict';
+    const envName = sbx ? 'Sandbox' : 'Production';
+    let st;
+    if (loading) st = status('ok', 'Loading integration…', ['Keys, quota and deliveries appear once loaded. Nothing is assumed healthy meanwhile.']);
+    else if (offline) st = status('warn', 'Offline · as of 12:01:10 UTC', ['Replays, rotation and revocation need a connection. No action is queued silently.']);
+    else if (k === 'batch') st = status(s.cancelled ? 'warn' : 'ok', s.cancelled ? 'Batch B-12 cancelled after 2 of 3 rows' : 'Batch B-12 complete · 3 of 3 rows processed', [s.cancelled ? 'Charged for 2 rows only. Cursor kept until 16 Dec 12:00 UTC.' : '1 value, 1 null with reason, 1 unsupported. Charged once per row: 3.']);
+    else if (k === 'rotating') st = status('ok', 'Rotation in progress · both keys work until 12:30 UTC', ['Old key …3f2a stops at 12:30. New key …9b10 is live now. Move your deployment, then end the overlap early if you like.']);
+    else if (k === 'revoked') st = status('deny', 'Key …3f2a revoked at 12:03:02 UTC · effective immediately', ['No grace period for revocation. Calls with it get 401 key_revoked.']);
+    else if (k === 'hardstop') st = status('warn', 'Monthly quota reached · hard stop', ['10,000 of 10,000 calls [NOT SET]. Calls get 429 quota_exhausted until [RESET DATE]. No overage is billed and no plan is upgraded automatically.']);
+    else if (k === 'failed') st = status(s.replayed ? 'ok' : 'warn', s.replayed ? 'evt_301 replayed once · delivered 12:04:11' : 'evt_301 failed 3 times · endpoint returned 500', [s.replayed ? 'Replay used idempotency key evt_301; your receiver can drop any repeat.' : 'Fix your receiver, then replay once.']);
+    else if (k === 'duplicate') st = status('ok', 'evt_302 arrived twice · processed once', ['Your receiver saw the same event id twice (network retry). Deduplicate by event id; the second copy changed nothing.']);
+    else if (strict) st = status('deny', 'Strict tenant · external delivery cannot be enabled', ['Events stay inside DeFi Scoring. Pull them with GET /v2/events (proposed). The switch below is locked.']);
+    else if (k === 'retracted') st = status('warn', 'A result your embed showed was retracted', ['At 12:00 the embed showed P-01 HF 1.25. At 12:05 evidence EX-104 was superseded; the embed now says retracted and shows no number.']);
+    else st = status('ok', envName + ' · healthy', ['2 keys · 37% of monthly quota · 1 failed delivery to review.']);
+    const secs = [];
+    if (!loading) {
+      secs.push(sec('vr', 'API versions and change log', {
+        rows: [row('Legacy /api/*', 'Live · unversioned', 'Unchanged by v2', 'Legacy'), row('/v2 (2026-12-proposed)', sbx ? 'Sandbox only' : 'Not available in production', 'No compatibility promise until approved', 'Proposed'),
+          row('15 Dec 2026', 'Added reason to every null value', 'Additive. No field repurposed.'), row('Deprecation rule', 'Deprecation and Sunset headers ≥ 180 days before removal', '')]
+      }));
+      if (k === 'batch' || k === 'overview') secs.push(sec('bj', 'Batch job B-12 · ' + envName, {
+        rows: [row('P-01', '1.25 · finalized', 'EX-104', 'Finalized'), row('P-02', s.cancelled ? 'Not run' : 'null · missing_oracle_price', '', 'Unavailable'), row('P-03', s.cancelled ? 'Not run' : 'unsupported · Base', '', 'Unsupported')],
+        acts: offline || k !== 'batch' ? null : [btn(s.cancelled ? 'Cancelled' : 'Cancel remaining rows', () => set({ cancelled: true }), { off: s.cancelled })]
+      }));
+      secs.push(sec('ky', 'Keys · ' + envName, {
+        rows: k === 'revoked' ? [row('…3f2a', 'Revoked 12:03:02', '401 key_revoked from now', 'Revoked'), row('…9b10', 'Active', 'rating:read · evidence:read', 'Active')]
+          : k === 'rotating' ? [row('…3f2a (old)', 'Works until 12:30 UTC', 'Overlap grace period', 'Expired'), row('…9b10 (new)', 'Active', 'rating:read · evidence:read', 'Active')]
+            : [row('…3f2a', 'Active', 'rating:read · evidence:read', 'Active')],
+        acts: offline ? null : k === 'rotating' ? [btn('End overlap now', () => set({ sc: 'revoked' }), { warn: true })] : k === 'revoked' ? null : [btn('Rotate with 30-minute overlap', () => set({ sc: 'rotating' })), btn('Revoke immediately', () => set({ sc: 'revoked' }), { warn: true })]
+      }));
+      secs.push(sec('qt', 'Quota · ' + envName, { tone: k === 'hardstop' ? 'warn' : 'ok', rows: [row('This month', k === 'hardstop' ? '10,000 of 10,000 · stopped' : '3,700 of 10,000', 'Limit is a placeholder [NOT SET]. Hard stop: no overage.', 'Placeholder')] }));
+      secs.push(sec('ev', 'Event deliveries · ' + envName, {
+        tone: strict ? 'deny' : 'ok',
+        lead: strict ? 'External destination: locked off by tenant policy.' : 'Each delivery is signed with your endpoint secret (masked, shown once at creation). Verify the signature header before trusting a payload.',
+        rows: strict ? [row('External destination', 'Off · cannot be enabled', 'Tenant setting, not yours to change here', 'Blocked')] : [
+          row('evt_301 · rating.changed', k === 'failed' && s.replayed ? 'Delivered on replay 12:04:11' : 'Failed ×3 · 500 from receiver', '12:00:20, 12:01:20, 12:03:20', k === 'failed' && s.replayed ? 'Finalized' : 'Unavailable'),
+          row('evt_302 · evidence.superseded', k === 'duplicate' ? 'Received twice · processed once' : 'Delivered 12:05:02', 'Idempotency key evt_302', ''),
+          row('Test fixture', 'evt_test_1 · sandbox only', 'Send to check your receiver', 'Sandbox')],
+        acts: strict || offline ? null : [btn(s.replayed ? 'Replayed once' : 'Replay evt_301 once', () => set({ sc: 'failed', replayed: true }), { off: s.replayed }), btn('Send test fixture', () => set({ msg: 'evt_test_1 sent to your sandbox receiver (simulated).' }), { off: !sbx })]
+      }));
+      secs.push(sec('sh', 'Subscription history', { rows: [row('15 Dec 11:50', 'Subscribed to rating.changed, evidence.superseded', 'By integration admin IA-1'), row('15 Dec 12:03', 'Receiver URL changed', 'Signing secret rotated with it'), strict ? row('15 Dec 12:06', 'Tenant switched to strict', 'External delivery disabled for all subscriptions', 'Blocked') : null].filter(Boolean) }));
+      const ret = k === 'retracted';
+      secs.push(sec('em', 'Embeds · light and dark', {
+        lead: ret ? 'After an earlier success, both embeds show the retraction with the same evidence path and method label.' : 'Each embed keeps as-of time, direction, method and missing-data status.',
+        embeds: ['light', 'dark'].map(t => embed(t, (t === 'light' ? 'Light' : 'Dark') + ' · 280 px · ' + envName,
+          ret ? 'Retracted · no current value' : 'P-01 health factor 1.25',
+          ret ? ['Showed 1.25 at 12:00; retracted 12:05 UTC', 'Higher is safer · method hf-demo.1', 'Evidence EX-104 superseded by EX-105'] : ['As of 12:00:00 UTC · finalized', 'Higher is safer · method hf-demo.1', 'P-02, P-03: not computed (shown, not hidden)'],
+          '../pass1/Evidence.html', 'Evidence and method'))
+      }));
+      secs.push(sec('mo', 'More', { links: [{ href: '../pass3/G22Desk.html', label: 'Full portal (desktop, pass 3)' }, { href: 'D10Phone.dc.html', label: 'Developer sandbox and responses' }] }));
+    }
+    const envChips = [['sandbox', 'Sandbox'], ['production', 'Production']].map(([e, l]) => btn(l, () => set({ env: e }), { pressed: e === s.env }));
+    secs.unshift(sec('env', 'Environment', { acts: envChips }));
+    return { title: 'Integrations', sub: 'masked keys, no real endpoints', back: { href: 'Main.dc.html', label: 'Hub' }, band: sbx ? band('Sandbox', '· fixture data', 'sandbox') : band('Production', '· contract PC-04 · simulated', 'prod'), chips: chips(this, SC), chipsOn: true, st, msg: s.msg, cols: [{ secs }], act: null };
+  }
+}
+</script>
+</body>
+</html>

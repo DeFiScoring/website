@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pass 4 hub</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible,input:focus-visible,pre:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+</style>
+</helmet>
+<div style="box-sizing: border-box; width: 100%; max-width: 430px; min-height: 844px; margin: 0 auto; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column">
+  <header style="padding: 6px 16px 10px 16px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+      <h1 style="margin: 0; font-size: 21px; line-height: 1.2">{{ title }}</h1>
+      <a href="{{ back.href }}" style="min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center">{{ back.label }}</a>
+    </div>
+    <div style="font-size: 16px; color: #A3A3A3">Research prototype · simulated data · {{ sub }}</div>
+    <sc-if value="{{ band }}" hint-placeholder-val="{{ true }}">
+      <div role="note" aria-label="{{ band.aria }}" style="border-radius: 4px; padding: 6px 10px; font-size: 16px; color: {{ band.fg }}; background: {{ band.bg }}; border: 2px solid {{ band.bd }}; overflow-wrap: anywhere"><strong>{{ band.t }}</strong> {{ band.sub }}</div>
+    </sc-if>
+  </header>
+  <div style="flex: 1; padding: 12px 16px 16px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0">
+    <sc-if value="{{ chipsOn }}" hint-placeholder-val="{{ true }}">
+    <div role="group" aria-labelledby="scn" style="display: flex; flex-direction: column; gap: 6px">
+      <span id="scn" style="font-size: 16px; color: #A3A3A3">Prototype state (review control, not product UI)</span>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <sc-for list="{{ chips }}" as="c" hint-placeholder-count="6">
+          <button type="button" onClick="{{ c.run }}" aria-pressed="{{ c.pr }}" style="min-height: 44px; min-width: 44px; font: inherit; font-size: 16px; border-radius: 4px; padding: 0 10px; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}">{{ c.label }}</button>
+        </sc-for>
+      </div>
+    </div>
+    </sc-if>
+    <div role="status" style="background: {{ st.bg }}; border: 1px solid {{ st.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+      <h2 style="margin: 0; font-size: 19px; color: {{ st.tc }}">{{ st.title }}</h2>
+      <sc-for list="{{ st.lines }}" as="l" hint-placeholder-count="2"><p style="margin: 0; color: {{ st.lc }}">{{ l }}</p></sc-for>
+    </div>
+    <sc-if value="{{ msg }}" hint-placeholder-val="{{ false }}">
+      <p role="alert" style="margin: 0; padding: 10px 12px; border-radius: 6px; background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A">{{ msg }}</p>
+    </sc-if>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 100%), 1fr)); gap: 12px; align-items: start">
+      <sc-for list="{{ cols }}" as="c" hint-placeholder-count="1">
+        <div style="display: flex; flex-direction: column; gap: 12px; min-width: 0">
+          <sc-for list="{{ c.secs }}" as="s" hint-placeholder-count="3">
+            <section aria-labelledby="{{ s.id }}" style="background: {{ s.bg }}; border: 1px solid {{ s.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0">
+              <h2 id="{{ s.id }}" style="margin: 0; font-size: 17px; color: {{ s.tc }}">{{ s.h }}</h2>
+              <sc-if value="{{ s.lead }}" hint-placeholder-val="{{ true }}"><p style="margin: 0; color: {{ s.lc }}">{{ s.lead }}</p></sc-if>
+              <sc-for list="{{ s.rows }}" as="r" hint-placeholder-count="2">
+                <div style="border-top: 1px solid #262626; padding-top: 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0">
+                  <div style="display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap"><span style="color: #C4C4C4; font-size: 16px">{{ r.k }}</span><sc-if value="{{ r.tag }}" hint-placeholder-val="{{ true }}"><span style="font-size: 14px; color: {{ r.tfg }}; border: 1px {{ r.tbs }} {{ r.tbd }}; border-radius: 4px; padding: 0 6px">{{ r.tag }}</span></sc-if></div>
+                  <sc-if value="{{ r.v }}" hint-placeholder-val="{{ true }}"><strong style="font-size: 16px; font-weight: 600; color: {{ r.vc }}; overflow-wrap: anywhere">{{ r.v }}</strong></sc-if>
+                  <sc-if value="{{ r.n }}" hint-placeholder-val="{{ true }}"><span style="font-size: 16px; color: #B5B5B5; overflow-wrap: anywhere">{{ r.n }}</span></sc-if>
+                </div>
+              </sc-for>
+              <sc-if value="{{ s.inp }}" hint-placeholder-val="{{ false }}">
+                <label style="display: flex; flex-direction: column; gap: 4px; font-size: 16px; color: #C4C4C4">{{ s.inp.label }}
+                  <input type="text" value="{{ s.inp.value }}" onInput="{{ s.inp.on }}" aria-describedby="{{ s.inp.hid }}" autocomplete="off" style="min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #0A0A0A; border: 1px solid #525252; border-radius: 4px; padding: 0 10px">
+                </label>
+                <span id="{{ s.inp.hid }}" style="font-size: 16px; color: {{ s.inp.hc }}">{{ s.inp.hint }}</span>
+              </sc-if>
+              <sc-if value="{{ s.pre }}" hint-placeholder-val="{{ false }}">
+                <pre tabindex="0" aria-label="{{ s.prel }}" style="margin: 0; background: #0A0A0A; border: 1px solid #262626; border-radius: 4px; padding: 8px; font-family: ui-monospace, Menlo, monospace; font-size: 16px; color: #D4D4D4; white-space: pre-wrap; overflow-wrap: anywhere">{{ s.pre }}</pre>
+              </sc-if>
+              <sc-if value="{{ s.acts }}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                  <sc-for list="{{ s.acts }}" as="a" hint-placeholder-count="2">
+                    <button type="button" onClick="{{ a.run }}" disabled="{{ a.off }}" aria-pressed="{{ a.pr }}" aria-label="{{ a.aria }}" style="min-height: 44px; font: inherit; font-size: 16px; font-weight: {{ a.fw }}; border-radius: 4px; padding: 6px 12px; text-align: left; color: {{ a.fg }}; background: {{ a.bg }}; border: 1px solid {{ a.bd }}; flex: {{ a.flex }}">{{ a.label }}</button>
+                  </sc-for>
+                </div>
+              </sc-if>
+              <sc-if value="{{ s.embeds }}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                  <sc-for list="{{ s.embeds }}" as="e" hint-placeholder-count="2">
+                    <figure style="margin: 0; width: 280px; max-width: 100%; box-sizing: border-box; background: {{ e.bg }}; color: {{ e.fg }}; border: 1px solid {{ e.bd }}; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 4px">
+                      <figcaption style="font-size: 14px; color: {{ e.mc }}">{{ e.cap }}</figcaption>
+                      <strong style="font-size: 18px">{{ e.main }}</strong>
+                      <sc-for list="{{ e.lines }}" as="l" hint-placeholder-count="3"><span style="font-size: 16px; color: {{ e.mc }}; overflow-wrap: anywhere">{{ l }}</span></sc-for>
+                      <a href="{{ e.href }}" style="color: {{ e.lk }}; font-size: 14px; min-height: 44px; display: flex; align-items: center">{{ e.link }}</a>
+                    </figure>
+                  </sc-for>
+                </div>
+              </sc-if>
+              <sc-if value="{{ s.links }}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; flex-direction: column; gap: 6px">
+                  <sc-for list="{{ s.links }}" as="k" hint-placeholder-count="2">
+                    <a href="{{ k.href }}" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">{{ k.label }}</a>
+                  </sc-for>
+                </div>
+              </sc-if>
+            </section>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+  <sc-if value="{{ act }}" hint-placeholder-val="{{ true }}">
+    <div style="position: sticky; bottom: 0; border-top: 1px solid #262626; padding: 10px 16px max(14px, env(safe-area-inset-bottom)) 16px; background: #0A0A0A">
+      <button type="button" onClick="{{ act.run }}" disabled="{{ act.off }}" style="width: 100%; max-width: 560px; display: block; margin: 0 auto; min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; color: {{ act.fg }}; background: {{ act.bg }}">{{ act.label }}</button>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["hub"],"default":"hub"},"$preview":{"width":390,"height":844}}'>
+// Shared helpers for the pass-4 boards (Session 06). Copied into each board so every board stays self-contained.
+const PAL = {
+  ok: { bg: '#141414', bd: '#262626', tc: '#F5F5F5', lc: '#D4D4D4' },
+  warn: { bg: '#1C1A0C', bd: '#6B5A0A', tc: '#FDE68A', lc: '#FDE68A' },
+  deny: { bg: '#141414', bd: '#737373', tc: '#F5F5F5', lc: '#D4D4D4' },
+  info: { bg: '#170F21', bd: '#7E3AC4', tc: '#E9D5FF', lc: '#E9D5FF' },
+  breach: { bg: '#2A0E0E', bd: '#DC2626', tc: '#FECACA', lc: '#FECACA' }
+};
+const TAGS = {
+  Observed: ['#E5E5E5', '#737373', 'solid'], Finalized: ['#E5E5E5', '#737373', 'solid'], Provisional: ['#FDE68A', '#6B5A0A', 'solid'],
+  Estimated: ['#FDE68A', '#6B5A0A', 'dashed'], Inferred: ['#FDE68A', '#6B5A0A', 'dashed'], Assertion: ['#FDE68A', '#6B5A0A', 'dashed'],
+  Unavailable: ['#D4D4D4', '#737373', 'dashed'], Unsupported: ['#D4D4D4', '#737373', 'dashed'], Excluded: ['#D4D4D4', '#737373', 'dashed'],
+  Stale: ['#FDE68A', '#FACC15', 'solid'], Expired: ['#FDE68A', '#FACC15', 'solid'], Disputed: ['#FDE68A', '#FACC15', 'solid'],
+  Proposed: ['#E9D5FF', '#A855F7', 'dashed'], Placeholder: ['#E9D5FF', '#A855F7', 'dashed'], Unverified: ['#FDE68A', '#FACC15', 'dashed'],
+  Sandbox: ['#E9D5FF', '#A855F7', 'solid'], Legacy: ['#D4D4D4', '#737373', 'solid'], Production: ['#F5F5F5', '#E5E5E5', 'solid'],
+  Denied: ['#F5F5F5', '#737373', 'solid'], Breach: ['#FECACA', '#DC2626', 'solid'], Private: ['#E5E5E5', '#525252', 'dashed'],
+  Corrected: ['#E9D5FF', '#A855F7', 'solid'], Superseded: ['#D4D4D4', '#737373', 'solid'], Active: ['#E5E5E5', '#00A3AA', 'solid'],
+  Revoked: ['#D4D4D4', '#737373', 'solid'], Blocked: ['#F5F5F5', '#737373', 'solid'], Verified: ['#E5E5E5', '#737373', 'solid'], Public: ['#E5E5E5', '#737373', 'solid'], 'Book data': ['#E5E5E5', '#00A3AA', 'dashed']
+};
+function row(k, v, n, tag, vc) {
+  const t = TAGS[tag] || ['#E5E5E5', '#525252', 'solid'];
+  return { k, v: v == null ? '' : String(v), n: n || '', tag: tag || '', tfg: t[0], tbd: t[1], tbs: t[2], vc: vc || '#F5F5F5' };
+}
+function sec(id, h, o) {
+  o = o || {};
+  const p = PAL[o.tone || 'ok'];
+  return Object.assign({ id, h, bg: p.bg, bd: p.bd, tc: p.tc, lc: p.lc, lead: '', rows: [], acts: null, pre: '', prel: '', inp: null, links: null, embeds: null }, o);
+}
+function btn(label, run, o) {
+  o = o || {};
+  const prim = o.primary && !o.off, on = !!o.pressed;
+  return {
+    label, run, off: !!o.off, aria: o.aria, pr: o.pressed === undefined ? undefined : (on ? 'true' : 'false'),
+    fw: prim ? '600' : '400', fg: prim ? '#0A0A0A' : (o.off ? '#A3A3A3' : '#F5F5F5'),
+    bg: prim ? '#00F5FF' : (on ? '#1F1F1F' : 'transparent'),
+    bd: prim ? '#00F5FF' : (on ? '#00F5FF' : (o.warn ? '#FACC15' : (o.off ? '#333333' : '#525252'))),
+    flex: o.flex || '0 1 auto'
+  };
+}
+function primary(label, run, off) {
+  return { label, run, off: !!off, fg: off ? '#C4C4C4' : '#0A0A0A', bg: off ? '#262626' : '#00F5FF' };
+}
+function status(tone, title, lines) { const p = PAL[tone]; return { bg: p.bg, bd: p.bd, tc: p.tc, lc: p.lc, title, lines }; }
+function band(t, sub, tone, aria) {
+  const c = { book: ['#F5F5F5', '#0F1A1B', '#00A3AA'], warn: ['#FDE68A', '#1C1A0C', '#6B5A0A'], sandbox: ['#E9D5FF', '#170F21', '#7E3AC4'], prod: ['#F5F5F5', '#141414', '#E5E5E5'], deny: ['#F5F5F5', '#141414', '#737373'] }[tone || 'book'];
+  return { t, sub, fg: c[0], bg: c[1], bd: c[2], aria: aria || t };
+}
+function chips(self, list) {
+  const cur = self.state.sc;
+  return list.map(([k, label]) => btn(label, () => self.setState(Object.assign({ sc: k }, self.reset ? self.reset(k) : {})), { pressed: k === cur }));
+}
+function embed(theme, cap, main, lines, href, link) {
+  const L = theme === 'light';
+  return { cap, main, lines, href, link, bg: L ? '#FFFFFF' : '#0A0A0A', fg: L ? '#0A0A0A' : '#F5F5F5', mc: L ? '#404040' : '#C4C4C4', bd: L ? '#A3A3A3' : '#525252', lk: L ? '#0B5FA5' : '#E5E5E5' };
+}
+
+// Pass 4 hub (Session 06). Lists the named variants and the prior boards they extend.
+const SC = [['hub', 'Hub']];
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { sc: 'hub' }; }
+  renderVals() {
+    const L = (href, label) => ({ href, label });
+    const secs = [
+      sec('ab', 'About this pass', { lead: 'Named variants added by Session 06. No pass 1–3 board was changed. Every screen uses the shared fixture: Book North, client C-017, P-01 HF 1.25, P-02 missing price, P-03 Base unsupported, evidence EX-104. Nothing here was tested with people, devices or assistive technology.' }),
+      sec('p07', '07 · Client books (#723)', { links: [L('A07Phone.dc.html', 'Phone · active book, switch, queue, approval'), L('A07Desk.dc.html', 'Desktop · bulk review, viewer isolation'), L('../pass2/AdvisorDesk.html', 'Prior desktop (pass 2)')] }),
+      sec('p10', '10 · Developer sandbox (#726)', { links: [L('D10Phone.dc.html', 'Phone · key, 200/422/429/503, null is not zero'), L('../pass2/DevDesk.html', 'Prior desktop (pass 2)'), L('../pass2/Embed.html', 'Partner embed (pass 2)')] }),
+      sec('p11', '11 · AI connections (#727)', { links: [L('M11Phone.dc.html', 'Phone · grant, egress, costs, revoke'), L('M11Desk.dc.html', 'Desktop · grants, conversation, compatibility'), L('../pass2/Connections.html', 'Prior phone (pass 2)')] }),
+      sec('p19', '19 · Review and reconstruction (#734)', { links: [L('V19Review.dc.html', 'Phone · disposition, replay, export history'), L('../pass3/V19Desk.html', 'Prior desktop (pass 3)')] }),
+      sec('p22', '22 · Integration lifecycle (#737)', { links: [L('G22Life.dc.html', 'Phone · versions, batch, rotation, events, embeds'), L('../pass3/G22Desk.html', 'Prior desktop (pass 3)')] }),
+      sec('rk', '14–18 · Risk boards (#729–#733)', { links: [L('R00States.dc.html', 'Shared loading, offline and retry states'), L('../pass3/W14Phone.html', 'Wallet (pass 3)'), L('../pass3/P15Phone.html', 'Protocol (pass 3)'), L('../pass3/C16Phone.html', 'Collateral (pass 3)'), L('../pass3/S17Phone.html', 'RWA dossier (pass 3)'), L('../pass3/F18Phone.html', 'Portfolio (pass 3)')] })
+    ];
+    return { title: 'Pass 4 · S06 variants', sub: 'hub', back: { href: '../screens.html', label: 'All screens' }, band: null, chips: [], st: status('ok', 'Session 06 · DFS-20261218-S06', ['Design research only. Approval of a design does not establish a working feature or authorize release.']), msg: '', cols: [{ secs }], act: null };
+  }
+}
+</script>
+</body>
+</html>
