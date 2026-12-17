@@ -73,4 +73,3 @@ No key, ciphertext, IV or digest is embedded. The page shows only outcomes ("sha
 The 320 px run found a grid column widened by the role table. A shared `.grid>*{min-width:0}` rule fixes it for every prototype.
 
 **Not run (labelled):** real screen readers; the Claude Design frames (owner); live routes and a D1 store (S03, #200); independent review of the release conditions (owner).
-
