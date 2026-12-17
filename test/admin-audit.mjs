@@ -132,6 +132,32 @@ function wellFormed(r, action, outcome) {
 
   const A = { cookie: admin.cookie };
   const userPath = `/api/admin/users/${target.id}`;
+
+  // ---- support view: the deliveries list shows where, never secrets or tenant content (S03 #759 task 19)
+  {
+    const HOOK = "https://hooks.example.test/services/T000/B000/fixtureSecretToken?sig=fixtureSig";
+    await q("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, secret, created_at) VALUES ('c_fx_hook', ?, 'webhook', ?, 1, 'whsec_fixture', ?)", target.id, HOOK, now).run();
+    await q("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES ('c_fx_mail', ?, 'email', 'tenant.private@example.test', 1, ?)", target.id, now).run();
+    await q("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json, error_message) VALUES ('d_fx_hook', 'r_fx', 'c_fx_hook', ?, ?, 'failed', '{\"text\":\"tenant position 123.45 USDC\"}', ?)", target.id, now, `POST ${HOOK} returned 500`).run();
+    await q("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d_fx_mail', 'r_fx', 'c_fx_mail', ?, ?, 'sent', '{\"text\":\"tenant position 123.45 USDC\"}')", target.id, now).run();
+    const list = await call("/api/admin/alerts/deliveries?limit=50", A);
+    const raw = JSON.stringify(list.json);
+    const byId = Object.fromEntries((list.json.deliveries || []).map((d) => [d.id, d]));
+    check("support view: the deliveries list answers 200 with the fixture rows", list.status === 200 && byId.d_fx_hook && byId.d_fx_mail && byId.d_fx, list.status);
+    check("support view: no webhook token, signature or channel secret in the response",
+      !/fixtureSecretToken|fixtureSig|whsec_fixture|"secret"/.test(raw), raw.slice(0, 400));
+    check("support view: no tenant alert content (payload_json) in the response",
+      !/payload_json|tenant position/.test(raw), raw.slice(0, 400));
+    check("support view: destinations are masked but still say where it went",
+      byId.d_fx_hook?.destination === "https://hooks.example.test/…" && byId.d_fx_mail?.destination === "t…@example.test" && byId.d_fx?.destination === "…2345",
+      [byId.d_fx_hook?.destination, byId.d_fx_mail?.destination, byId.d_fx?.destination]);
+    check("support view: a URL quoted in error text keeps only its origin",
+      byId.d_fx_hook?.error_message === "POST https://hooks.example.test/… returned 500", byId.d_fx_hook?.error_message);
+    const anon = await call("/api/admin/alerts/deliveries");
+    check("support view: without an admin session the list is refused", anon.status === 401 || anon.status === 403, anon.status);
+    await q("DELETE FROM alert_deliveries WHERE id IN ('d_fx_hook','d_fx_mail')").run();
+    await q("DELETE FROM alert_channels WHERE id IN ('c_fx_hook','c_fx_mail')").run();
+  }
   const subPath = `/api/admin/subscriptions/${target.id}`;
 
   // ---- critical without a reason: 400, nothing changes, nothing recorded ----

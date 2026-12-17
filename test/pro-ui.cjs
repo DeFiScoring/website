@@ -160,6 +160,7 @@ H.requireBuilt("dashboard/reports/index.html");
     await page.getByRole("button", { name: "Lending stress" }).click();
     await page.getByRole("button", { name: "Preview report" }).click();
     await page.waitForSelector("#pr-doc");
+    ok("a new draft's first preview makes no freshness claim (only a resumed draft does)", (await page.locator("#pr-freshness").count()) === 0);
     await page.getByRole("button", { name: "Save draft" }).click();
     await page.getByRole("button", { name: "Blank report" }).click().catch(() => null);
     await ctx.route("**/api/v2/reports/capabilities", (r) => r.fulfill({ status: 200, contentType: "application/json",
@@ -168,6 +169,12 @@ H.requireBuilt("dashboard/reports/index.html");
     await page.locator("[data-open]").first().click();
     await page.waitForSelector("#pr-doc", { timeout: 5000 }).catch(() => null);
     ok("lapsed plan: a previewed draft reopens after reload with its preview", (await page.locator("#pr-doc").count()) === 1 && /1\.0625/.test(await frameText(page)));
+    {
+      const fr = page.locator("#pr-freshness");
+      const age = (Date.now() - Date.parse(fixture.cutoff)) / 3600e3;
+      const want = age > 24 ? "stale" : "current";
+      ok(`resumed draft states whether its sources are stale (${want}), announced as a status`, (await fr.count()) === 1 && (await fr.getAttribute("data-freshness")) === want && (await fr.getAttribute("role")) === "status" && (want === "current" || /stale/.test(await fr.innerText())), await fr.count() ? await fr.innerText() : "absent");
+    }
     ok("lapsed plan: its local exports stay available", (await page.locator("[data-export=csv]").count()) === 1 && await page.locator("[data-export=csv]").isEnabled());
     ok("no page errors (lapse reopen)", errors.length === 0, errors);
     await ctx.close();

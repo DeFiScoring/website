@@ -25,7 +25,7 @@ import { reportInputFromPortfolio } from "../worker/lib/pro/portfolio-report.js"
 import { buildRevision, verifyRevision } from "../assets/js/pro/revision.js";
 import { createLibrary, memoryStorage, draftFromView, switchBook } from "../assets/js/pro/library.js";
 import { defaultLayout, moveSection, setNotes, previewModel, computedFacts } from "../assets/js/pro/composer.js";
-import { toJSON, toCSV, parseCSV, toPrintHTML, deliver, filenameFor } from "../assets/js/pro/export.js";
+import { toJSON, toCSV, parseCSV, toPrintHTML, deliver, filenameFor, verifyExport } from "../assets/js/pro/export.js";
 import { resolveCapabilities, can, PERSONAL_ACTIONS, RESTRICTED_ACTIONS } from "../assets/js/pro/capabilities.js";
 import { comparePeriods } from "../assets/js/pro/compare.js";
 import { availability } from "../assets/js/pro/exposure.js";
@@ -170,6 +170,19 @@ const runA = { metric: "leverage", snapshot_hash: REV.sources.snapshot_hash, mem
 check("#851 two model runs on this revision's basis are comparable; a run on the new membership is not, with the reason",
   incompatibilities(runA, { ...runA, metric: "exposure" }).length === 0 &&
   incompatibilities(runA, { ...runA, snapshot_hash: REV3.sources.snapshot_hash, membership_version: REV3.sources.membership_version }).includes("membership_version differs"));
+{
+  // Check 24 (#852): links from a transaction to its source receipts, and fees, survive into the revision and a local export.
+  const feeMv = { chain: "eip155:1", tx_hash: "0xswap", event_index: 9, kind: "fee", from: FX.accounts.A, to: "0x00000000000000000000000000000000000000f1", asset_id: "ast_eth", amount: "0.002" };
+  const fr = reconcile({ members, movements: [...FX.movements, feeMv], branch: { id: "main", head_hash: "0xh1" } });
+  const rv = buildRevision(bridge({ flows: { basis, result: fr } }).input).revision;
+  const tx = rv.flows.economic[0];
+  const csv = toCSV(previewModel(rv, defaultLayout(rv.sections), { audience: "owner" }));
+  check("#852 the swap keeps opaque links to each of its source receipts, matching the reconcile manifest",
+    tx.evidence.length === fr.economic[0].evidence.length && tx.evidence.length === 3 && tx.evidence.every((x) => /^mv_[0-9a-f]{16}$/.test(x)) && !JSON.stringify(rv.flows).includes("0xswap"));
+  check("#852 fees stay visible as their own rows in the revision and the CSV",
+    rv.flows.costs.length === 1 && rv.flows.costs[0].amount === "0.002" && csv.includes(",cost,") && csv.includes(tx.evidence[0]));
+  check("#852 the revision with links and fees has its own digest and still verifies", rv.digest !== REV.digest && verifyRevision(rv).ok);
+}
 check("#852 one-wallet view of the same revision does not mutate the membership or the revision",
   (() => { const before = REV.digest; const one = REV.positions.filter((p) => p.account_id === refOf("A")); return one.length > 0 && REV.digest === before && verifyRevision(REV).ok && M.snapshotAt(book, CUT).snapshot_hash === snapshot.snapshot_hash; })());
 
@@ -177,6 +190,25 @@ check("#852 one-wallet view of the same revision does not mutate the membership 
 section("§2 #775: every subtotal and source revision reconciles");
 const assessed = REV.positions.filter((p) => p.status === "assessed");
 check("section subtotals sum exactly to the assessed rows", dec.cmp(dec.sum(REV.subtotals.map((s) => s.value_assessed)), dec.sum(assessed.map((p) => p.value))) === 0);
+{
+  // Residual check 6: per included asset class (section), the class subtotal
+  // equals its assessed rows, rows not assessed add nothing but are counted, and
+  // the classes together give the book.
+  const classes = [...new Set(REV.positions.map((p) => p.section || "holdings"))].sort();
+  const per = classes.map((c) => {
+    const rows = REV.positions.filter((p) => (p.section || "holdings") === c);
+    const subs = REV.subtotals.filter((x) => x.section === c);
+    return { c, rows, subs, rowSum: dec.sum(rows.filter((p) => p.status === "assessed").map((p) => p.value)), subSum: dec.sum(subs.map((x) => x.value_assessed)) };
+  });
+  check("check 6: the fixture spans more than one asset class", classes.length >= 2, classes);
+  check("check 6: each asset class subtotal equals the sum of that class's assessed rows",
+    per.every((x) => dec.cmp(x.rowSum, x.subSum) === 0), per.map((x) => ({ c: x.c, rows: x.rowSum, subs: x.subSum })));
+  check("check 6: rows not assessed (excluded, unpriced) add no value to their class but are counted in its coverage",
+    per.every((x) => x.subs.reduce((n, s) => n + s.coverage.total, 0) === x.rows.length) && REV.positions.some((p) => p.status !== "assessed"));
+  check("check 6: the asset classes together reconcile to the book and to the account subtotals",
+    dec.cmp(dec.sum(per.map((x) => x.subSum)), dec.sum(assessed.map((p) => p.value))) === 0 &&
+    dec.cmp(dec.sum(per.map((x) => x.subSum)), dec.sum(REV.account_subtotals.flatMap((a) => [a.holdings_value_assessed, a.debt_value_assessed]))) === 0);
+}
 check("every row is in exactly one section subtotal", REV.positions.every((p) => REV.subtotals.filter((s) => s.position_ids.includes(p.id)).length === 1));
 check("every row is in exactly one account subtotal", REV.positions.every((p) => REV.account_subtotals.filter((a) => a.position_ids.includes(p.id)).length === 1));
 check("account subtotals (holdings + debt) sum exactly to the book",
@@ -237,6 +269,23 @@ for (const [kind, ext, mime] of [["json", "json", "application/json"], ["csv", "
 }
 check("print (PDF) has a document to print with the same revision", /<!DOCTYPE html>/.test(OUT.pdf) && OUT.pdf.includes(REV.digest));
 check("nothing in create, save, preview or export touched the network", networkCalls === 0, networkCalls);
+{
+  // Residual check 7: export is local only. Check 8: every exported file
+  // identifies its revision and snapshot.
+  check("check 7: export delivers through the device (download/print) only, with zero network calls and no upload target",
+    networkCalls === 0 && delivered.length === 2 && delivered.every((d) => !/^https?:/.test(d.name)));
+  const Jx = JSON.parse(OUT.json), Cx = parseCSV(OUT.csv);
+  const src = REV.sources;
+  check("check 8: JSON names the revision id, digest, snapshot hash, membership version and cutoff",
+    Jx.revision_id === REV.revision_id && Jx.revision_digest === REV.digest && Jx.sources.snapshot_hash === src.snapshot_hash && Jx.sources.membership_version === src.membership_version && Jx.cutoff === REV.cutoff);
+  check("check 8: CSV carries the digest on every row and the snapshot hash as a source record",
+    Cx.every((r) => r.revision_digest === REV.digest) && Cx.some((r) => r.record_type === "source" && r.id === "snapshot_hash" && r.detail === src.snapshot_hash));
+  check("check 8: print (PDF) states the revision id, digest and snapshot hash",
+    OUT.pdf.includes(REV.revision_id) && OUT.pdf.includes(REV.digest) && OUT.pdf.includes(src.snapshot_hash));
+  const dig12 = REV.digest.replace(/^sha256:/, "").slice(0, 12);
+  check("check 8: each file name carries the cutoff date and the revision digest prefix",
+    delivered.every((d) => d.name.includes(REV.cutoff.slice(0, 10)) && d.name.includes(dig12)), delivered.map((d) => d.name));
+}
 
 /* ================= §3 #776–#777 ================= */
 section("§3 #776–#777: draft state survives; privacy exceptions shown before export");
@@ -366,6 +415,20 @@ check("AC2 399.50 is never published as trade volume: only as labelled venue det
 check("AC2 all formats agree on revision, coverage, units, assumptions and missing observations",
   J.unit === owner.unit && C.every((r) => r.unit === owner.unit) && OUT.pdf.includes(owner.coverage.label) && J.exclusions.length === C.filter((r) => r.record_type === "exclusion").length &&
   J.exclusions.every((x) => OUT.pdf.includes(x.position_id)) && OUT.pdf.includes("Scenarios (assumption"));
+{
+  // Check 42 (#870): a portable copy detects modification and truncation offline.
+  const vj = verifyExport(OUT.json), vc = verifyExport(OUT.csv);
+  check("#870 untouched JSON and CSV exports verify and name their revision", vj.ok && vc.ok && vj.revision_digest === REV.digest && vc.revision_digest === REV.digest && vc.rows === C.length - 1, { vj, vc });
+  const someValue = J.positions.find((p) => p.value?.value)?.value.value;
+  const editedJ = OUT.json.replace(`"value": "${someValue}"`, `"value": "${someValue}1"`);
+  const editedC = OUT.csv.replace(`,${someValue},`, `,${someValue}1,`);
+  check("#870 one changed figure is reported as modified in JSON and CSV", editedJ !== OUT.json && editedC !== OUT.csv && verifyExport(editedJ).reason === "modified" && verifyExport(editedC).reason === "modified", { j: verifyExport(editedJ), c: verifyExport(editedC) });
+  const lines = OUT.csv.split("\r\n");
+  const droppedRow = [...lines.slice(0, 5), ...lines.slice(6)].join("\r\n");
+  check("#870 a CSV missing a row or its closing seal is detected", verifyExport(droppedRow).reason === "modified" && verifyExport(lines.slice(0, -3).join("\r\n") + "\r\n").reason === "truncated" && verifyExport(OUT.csv.slice(0, -40)).reason === "truncated", null);
+  check("#870 a JSON export cut short is reported as truncated", verifyExport(OUT.json.slice(0, Math.floor(OUT.json.length / 2))).reason === "truncated" && verifyExport(JSON.stringify({ ...J, integrity: undefined })).reason === "truncated", null);
+  check("#870 the seal is inside the file: no network, key or account is needed to verify", networkCalls === 0 && C.at(-1).record_type === "integrity" && J.integrity?.schema === "export-integrity/1", C.at(-1));
+}
 check("AC3 an accepted, authorized explanation appears with its evidence and method",
   J.commentary?.method === FX.commentary.method && J.commentary.evidence_ids.length > 0 && C.some((r) => r.record_type === "commentary" && r.kind === FX.commentary.method) && OUT.pdf.includes("Explanation — not a computed figure"));
 const off = previewModel(REV, layout, { audience: "owner", commentary: commentary(REV), include_commentary: false });

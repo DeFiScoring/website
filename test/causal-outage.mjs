@@ -302,6 +302,9 @@ for (const kind of ["timeout", "http", "malformed"]) {
   const b = await badge(p);
   const n = await nfts();
   const r = await rwaReport();
+  // Each failure kind must exercise its own upstream response. #551 now
+  // permits brief abstention replays, tested separately in unavailable-inputs.
+  await env.DEFI_CACHE.delete("score:abstain:v2:causal-unseen");
   const fresh = await call("/api/score/causal-unseen");   // a protocol with no last observed score
   const tag = `T1 ${kind}`;
   const cond = kind === "http" ? "error" : kind;

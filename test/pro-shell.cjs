@@ -115,7 +115,8 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
           : u.pathname === "/api/auth/me" ? { success: true, user: { id: "u1", primary_wallet: W } }
           : u.pathname === "/api/wallets" ? { success: true, wallets: [{ wallet_address: W, is_primary: true }] } : {}) }) });
       await r.ctx.addInitScript((w) => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); localStorage.setItem("defi.wallet", w); } catch (_) {} }, W);
-      await r.page.goto(base + "/dashboard/portfolio/");
+      const from809 = "/dashboard/portfolio/?chain=base";
+      await r.page.goto(base + from809);
       const btn = r.page.locator("#port-report-link");
       await btn.waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
       ok("portfolio: 'Create a report' appears once holdings load", await btn.isVisible());
@@ -129,6 +130,11 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
         !/sample/i.test(comp.split("\n").find((l) => /Cutoff/.test(l)) || "sample") && /2026-12-16/.test(comp) && !/from=/.test(r.page.url()), comp.slice(0, 300));
       ok("reports: the hand-off is read once", await r.page.evaluate(() => sessionStorage.getItem("defiscoring.pro.handoff")) === null);
       ok("reports: the wallet address is not on the page", !comp.toLowerCase().includes(W));
+      // #809: Back from the draft returns to the permitted route with its filter.
+      await r.page.goBack();
+      await r.page.waitForURL((u) => u.pathname === "/dashboard/portfolio/", { timeout: 10000 }).catch(() => {});
+      ok("#809: Back from the report draft returns to the original route and filter",
+        await r.page.evaluate(() => location.pathname + location.search) === from809, r.page.url());
       // A late response for a wallet that is no longer selected is not offered.
       await r.page.goto(base + "/dashboard/portfolio/");
       await btn.waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
@@ -214,7 +220,207 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok("recovery: nine states, trust link, outside return ignored", (await P.locator("#panel-recovery li").count()) === 9 && (await P.locator('#panel-recovery a[href="/trust/"]').count()) === 1 && /falls back to the dashboard \(\/dashboard\/\)/.test(rec));
       await r.ctx.close();
     }
-    for (const u of ["/dashboard/inbox/#coverage", "/dashboard/workspace/#admin"]) for (const w of [320, 390, 1440]) {
+    // ---- Attached sections into a report (#811, #813–#815) ----
+    const previewDoc = async (P) => {
+      await P.waitForSelector("#pr-comp-h", { timeout: 5000 }).catch(() => null);
+      await P.locator("#pr-preview-btn").click();
+      await P.waitForSelector("#pr-doc", { timeout: 5000 }).catch(() => null);
+      return (await P.locator("#pr-doc").getAttribute("srcdoc")) || "";
+    };
+    {
+      const r = await open("/dashboard/inbox/#cases", 390, 844);
+      const P = r.page;
+      await P.locator("[data-case]").first().click();
+      await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=inbox/), P.locator("#pc-to-report").click()]);
+      const doc = await previewDoc(P);
+      ok("#811 case → report: the incident section shows the original fire time and its evidence", doc.includes("2026-12-10T10:00:00Z") && doc.includes("ev_10_00"), doc.slice(0, 300));
+      ok("#811 case → report: gap, reorg replacement and blocked delivery are in the exported section", /Monitoring gap — nothing checked/.test(doc) && /reorg/.test(doc) && /Delivery to webhook/.test(doc));
+      await r.ctx.close();
+    }
+    {
+      const r = await open("/dashboard/dossiers/", 390, 844);
+      const P = r.page;
+      const t = await P.locator("#panel-protocol").innerText();
+      ok("#813 dossier: sample label, stale assessment withheld, proposed threshold not in effect", /Sample data/.test(await P.locator("#pd-notice").innerText()) && /Withheld/.test(t) && /Proposed — not in effect/.test(t));
+      ok("#813 dossier: TVL, withdrawals, credit limits and debt are separate; conflicting sources named", ["TVL", "Available withdrawals", "Credit limits", "Debt outstanding"].every((l) => t.includes(l)) && /Sources disagree/.test(t));
+      ok("#813 dossier: the audit does not cover the current version and is not a safety claim", /No — earlier implementation/.test(t) && /not a general safety guarantee/.test(t));
+      ok("#813 dossier: the affected book opens for a member", /book bk_sample, position p1/.test(await P.locator("#pd-affected").innerText()));
+      await P.selectOption("#pd-viewer", "nobody");
+      const aff = await P.locator("#pd-affected").innerText();
+      ok("#813 dossier: a viewer without book access sees no account information; focus stays on the control", /No book you can open is affected/.test(aff) && !/bk_|p1|p9/.test(aff) && (await P.evaluate(() => document.activeElement.id)) === "pd-viewer");
+      await P.locator("#tab-protocol").focus(); await P.keyboard.press("ArrowRight");
+      ok("dossiers: arrow key moves to Asset classes and the hash follows", (await P.locator("#tab-class").getAttribute("aria-selected")) === "true" && /#class$/.test(P.url()));
+      await P.keyboard.press("End");
+      ok("dossiers: End selects the last tab, News impact", (await P.locator("#tab-news").getAttribute("aria-selected")) === "true" && /#news$/.test(P.url()));
+      // Denied path: the browser refuses session storage, so nothing is carried and the page says so.
+      await P.locator("#tab-protocol").click();
+      await P.evaluate(() => { Storage.prototype.setItem = () => { throw new Error("blocked"); }; });
+      await P.locator("#pd-proto-report").click();
+      ok("#813 storage blocked: explained, nothing carried, still on the dossier", /could not be carried to Reports/.test(await P.locator("#pd-proto-status").innerText()) && /\/dashboard\/dossiers\//.test(P.url()));
+      await r.ctx.close();
+    }
+    {
+      const r = await open("/dashboard/dossiers/#protocol", 1440, 900);
+      const P = r.page;
+      await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=dossiers/), P.locator("#pd-proto-report").click()]);
+      const doc = await previewDoc(P);
+      ok("#813 dossier → report: a dated protocol evidence section, proposed value labelled", /Protocol evidence: syn-lend/.test(doc) && /as of 2026-12-10T00:00:00Z/.test(doc) && /Proposed — not in effect/.test(doc) && !/from=/.test(P.url()));
+      await r.ctx.close();
+    }
+    {
+      const r = await open("/dashboard/dossiers/#class", 390, 844);
+      const P = r.page;
+      ok("#814 hash opens Asset classes with the stablecoin sample", await P.locator("#panel-class").isVisible() && /Stablecoin redeemability/.test(await P.locator("#pd-class-h").innerText()));
+      const t = await P.locator("#panel-class").innerText();
+      ok("#814 disputed reserve withheld with its reason; issuer claim labelled", /The evidence is disputed/.test(t) && /Issuer claim/.test(t));
+      ok("#814 peers: four ranked, E and F incompatible, G not listed at the cutoff, D delisted", /Delisted 2026-10-01/.test(t) && /incompatible method/.test(t) && /not listed at cutoff/.test(t));
+      await P.selectOption("#pd-class", "rwa");
+      const t2 = await P.locator("#panel-class").innerText();
+      ok("#814 RWA: legal review and issuer claim stay separate; locked redemption withheld", /Legal review/.test(t2) && /Issuer claim/.test(t2) && /Redemption is currently locked/.test(t2));
+      await P.selectOption("#pd-class", "nft");
+      ok("#814 NFT: a thin floor is withheld", /Too few independent sales/.test(await P.locator("#panel-class").innerText()));
+      await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=dossiers/), P.locator("#pd-class-report").click()]);
+      const doc = await previewDoc(P);
+      ok("#814 class → report: the NFT section with its withheld floor", /NFT collections and items: NFT/.test(doc) && /Too few independent sales/.test(doc));
+      await r.ctx.close();
+    }
+    {
+      const r = await open("/dashboard/dossiers/#exposure", 390, 844);
+      const P = r.page;
+      ok("#815 shared wrapper and cycle: conclusion withheld, cycle listed, capacity shared once", /Conclusion withheld/.test(await P.locator("#pd-nav").innerText()) && /cycle/.test(await P.locator("#panel-exposure").innerText()) && (await P.locator("#panel-exposure").innerText()).match(/Shared exit capacity/g).length === 1);
+      ok("#815 junior tranche exhausted first", /junior\s+200\s+200\s+0\s+Exhausted/.test(await P.locator("#panel-exposure").innerText()));
+      await P.selectOption("#pd-fixture", "claims");
+      const t = await P.locator("#panel-exposure").innerText();
+      ok("#815 pending, receivable and restricted are not cash now", /Available now\s+2000/.test(t) && /Pending \(not cash now\)\s+4000/.test(t) && /Restricted \(not cash now\)\s+100/.test(t) && /leg inaccessible/.test(t));
+      await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=dossiers/), P.locator("#pd-lt-report").click()]);
+      const doc = await previewDoc(P);
+      ok("#815 look-through → report: availability split and the unresolved leg", /Position look-through/.test(doc) && /Pending \(not cash now\)/.test(doc) && /leg_inaccessible/.test(doc));
+      await r.ctx.close();
+    }
+    // ---- News impact (#853–#855) ----
+    {
+      const r = await open("/dashboard/dossiers/#news", 390, 844);
+      const P = r.page;
+      await P.waitForSelector("#pd-news-cmp", { timeout: 5000 }).catch(() => null);
+      const t = await P.locator("#panel-news").innerText();
+      ok("#855 news: synthetic, no feed; comparison available and the expired source hidden", /no news feed, no remote browsing/.test(t) && /available from \d admitted external item/.test(t) && /1 item\(s\) hidden/.test(t));
+      ok("#853 news: unknown times stay unknown in the evidence table", /unknown/.test(await P.locator("#panel-news table").first().innerText()));
+      ok("#855 news: the issuer change is applied (HF 1.4000 → 1.3300); the rumour is shown and not applied", /1\.4000 → 1\.3300/.test(t) && /A rumor never changes a valuation or a health factor/.test(t) && /Proposed impact — shown, not applied/.test(t));
+      ok("#855 news: exposure counted once (1500.00, not 2000.00)", /Exposure through all paths: 1500\.00 USD, each holding counted once/.test(t) && !/2000\.00/.test(t));
+      ok("#855 news: issuer statement beside the observation, unconfirmed figure and different windows labelled", /Unconfirmed figure/.test(t) && /Different time windows/.test(t));
+      ok("#855 news: correction flags the draft, links the approved version, revokes restricted replay", /Flagged for review/.test(t) && /version itself is unchanged/.test(t) && /Replay revoked/.test(t));
+      await P.selectOption("#pd-news-fixture", "onchain");
+      await P.waitForTimeout(100);
+      ok("#853 news: without an admitted external source the comparison is unavailable and on-chain evidence stays", /News comparison unavailable/.test(await P.locator("#pd-news-cmp").innerText()) && /On-chain redemptions paused/.test(await P.locator("#panel-news").innerText()) && (await P.evaluate(() => document.activeElement.id)) === "pd-news-fixture");
+      await P.selectOption("#pd-news-fixture", "none");
+      await P.waitForTimeout(100);
+      ok("#855 news: no-news state keeps monitoring and deterministic reports usable", /Monitoring and deterministic reports are unaffected/.test(await P.locator("#pd-news-state").innerText()));
+      await r.ctx.close();
+    }
+    {
+      const r = await open("/dashboard/dossiers/#news", 1440, 900);
+      const P = r.page;
+      await P.waitForSelector("#pd-news-report", { timeout: 5000 }).catch(() => null);
+      await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=dossiers/), P.locator("#pd-news-report").click()]);
+      const doc = await previewDoc(P);
+      ok("#855 news → report: a dated section with effective and proposed impacts kept apart", /News and corrections affecting this book/.test(doc) && /Effective: SYNUSD in wallet/.test(doc) && /Proposed — not applied/.test(doc), doc.slice(0, 300));
+      await r.ctx.close();
+    }
+    for (const w of [320, 768]) {
+      const r = await open("/dashboard/dossiers/#news", w, 900);
+      await r.page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+      await r.page.waitForTimeout(100);
+      ok(`dossiers news at ${w}px, 200% text: no document overflow`, (await H.horizontalOverflow(r.page)) <= 0);
+      await r.ctx.close();
+    }
+    // ---- Flow explorer (#852) ----
+    {
+      const r = await open("/dashboard/flows/", 390, 844);
+      const P = r.page;
+      await P.waitForSelector("#pf-flows", { timeout: 5000 }).catch(() => null);
+      const t = await P.locator("#pf-flows").innerText();
+      ok("#852 flows: sample labelled, source range says incomplete", /simulated data/.test(await P.locator("#pf-notice").innerText()) && /Incomplete: Base 2026-11-12/.test(await P.locator("#pf-range").innerText()));
+      ok("#852 flows: the 200-unit swap is one row; pool legs sit in its detail", (t.match(/Swap \(one transaction\)/g) || []).length === 1 && /Gave 200 USDC/.test(t) && (await P.locator("#pf-flows tbody tr").count()) === 11);
+      await P.locator(".pf-legs summary").focus();
+      await P.keyboard.press("Enter");
+      ok("#852 flows: pool-leg detail opens by keyboard and shows 399.50 as venue activity", /399\.50/.test(await P.locator(".pf-legs").innerText()) && /not member volume/.test(await P.locator(".pf-legs").innerText()));
+      ok("#852 flows: unknown intent stays visible; a labelled exchange deposit is not a sale", (t.match(/Purpose not established/g) || []).length === 3 && /does not make this a sale/.test(t));
+      const cell = await P.evaluate(() => { const td = document.querySelector("#pf-flows tbody td"); const b = td.getBoundingClientRect(); return { w: b.width, h: b.height }; });
+      ok("#852 flows at 390px: each flow is a readable card (date cell is wide and one line tall)", cell.w > 200 && cell.h < 60, cell);
+      ok("#852 flows: no address on the page", !/0x[0-9a-f]{40}/i.test(await P.locator("#pf-root").innerText()));
+      // One wallet: membership unchanged, boundary explained.
+      await P.selectOption("#pf-wallet", "wal_a");
+      await P.waitForTimeout(100);
+      const ta = await P.locator("#pf-flows").innerText();
+      ok("#852 one wallet: filters, says membership is unchanged, explains the boundary", /\?wallet=wal_a/.test(P.url()) && /membership version 4 \(2 wallets\), unchanged/.test(await P.locator("#pf-membership").innerText()) && /crosses that wallet's boundary/.test(ta) && /Combined: Internal transfer/.test(ta));
+      await P.fill("#pf-from", "2026-11-20");
+      await P.locator("#pf-from").dispatchEvent("change");
+      await P.waitForTimeout(100);
+      const dates = await P.locator("#pf-flows tbody tr td:first-child").allInnerTexts();
+      ok("#852 date filter: only rows on or after 2026-11-20 for Wallet A, kept in the URL", dates.length > 0 && dates.every((d) => d >= "2026-11-20") && /from=2026-11-20/.test(P.url()), dates);
+      // Evidence drawer: open, read, return focus, filters kept.
+      const btn = P.locator("[data-ev]").first();
+      await btn.focus();
+      await P.keyboard.press("Enter");
+      await P.waitForSelector("#pf-drawer[open]", { timeout: 3000 }).catch(() => null);
+      const dr = await P.locator("#pf-drawer").innerText().catch(() => "");
+      ok("#852 evidence drawer: opens with receipts and the revision", /eip155:1:0x/.test(dr) && /Revision rev_2/.test(dr) && await P.evaluate(() => document.getElementById("pf-drawer").contains(document.activeElement)));
+      await P.keyboard.press("Escape");
+      await P.waitForTimeout(100);
+      ok("#852 evidence drawer: Escape returns focus to the row's Evidence button and keeps the filters", await P.evaluate(() => document.activeElement?.dataset?.ev === "0") && /wallet=wal_a/.test(P.url()) && /from=2026-11-20/.test(P.url()));
+      // Superseded revision.
+      await P.selectOption("#pf-wallet", "all");
+      await P.fill("#pf-from", "");
+      await P.locator("#pf-from").dispatchEvent("change");
+      await P.locator("#pf-compare").click();
+      const cmp = await P.locator("#pf-cmp").innerText();
+      ok("#852 compare: the replaced receipt is named on each side, both manifests kept", /0xunk:0/.test(await P.locator("#pf-cmp-added").innerText()) && /0xunk_old:0/.test(await P.locator("#pf-cmp-removed").innerText()) && /never merged/.test(cmp) && (await P.locator("#pf-compare").getAttribute("aria-expanded")) === "true");
+      await P.selectOption("#pf-rev", "rev_1");
+      await P.waitForTimeout(100);
+      ok("#852 superseded revision can be viewed and is marked", /Superseded revision rev_1/.test(await P.locator("#pf-membership").innerText()) && /rev=rev_1/.test(P.url()));
+      await r.ctx.close();
+    }
+    {
+      // A deep link with filters is restored; Back from the report returns to it.
+      const route = "/dashboard/flows/?wallet=wal_b&from=2026-11-10";
+      const r = await open(route, 1440, 900);
+      const P = r.page;
+      await P.waitForSelector("#pf-flows", { timeout: 5000 }).catch(() => null);
+      ok("#852 deep link restores wallet and date filters", (await P.locator("#pf-wallet").inputValue()) === "wal_b" && (await P.locator("#pf-from").inputValue()) === "2026-11-10");
+      await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=flows/), P.locator("#pf-report").click()]);
+      const doc = await previewDoc(P);
+      ok("#852 flows → report: units, fees, omissions and membership version are in the section", /Wallet flows traced to receipts/.test(doc) && /token units/.test(doc) && /membership version 4/.test(doc) && /incomplete: Base/.test(doc), doc.slice(0, 300));
+      await P.goBack();
+      await P.waitForURL((u) => u.pathname === "/dashboard/flows/", { timeout: 10000 }).catch(() => {});
+      ok("#852 Back from the report returns to the same filtered view", await P.evaluate(() => location.pathname + location.search) === route, P.url());
+      await r.ctx.close();
+    }
+    {
+      const r = await open("/dashboard/flows/", 390, 844);
+      const P = r.page;
+      await P.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error("blocked"); }; });
+      await P.reload();
+      await P.waitForSelector("#pf-flows", { timeout: 5000 }).catch(() => null);
+      await P.locator("#pf-report").click();
+      await P.waitForTimeout(200);
+      ok("#852 storage blocked: explained, nothing carried, still on flows", /could not be carried to Reports/.test(await P.locator("#pf-report-status").innerText()) && /\/dashboard\/flows\//.test(P.url()));
+      await r.ctx.close();
+    }
+    for (const w of [320, 360, 390, 430, 768, 1440]) {
+      const r = await open("/dashboard/flows/?wallet=wal_a", w, 900);
+      await r.page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+      await r.page.waitForTimeout(100);
+      ok(`flows at ${w}px, 200% text: no document overflow`, (await H.horizontalOverflow(r.page)) <= 0);
+      await r.ctx.close();
+    }
+    for (const w of [320, 360, 390, 430, 768, 1440]) {
+      const r = await open("/dashboard/dossiers/#exposure", w, 900);
+      await r.page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+      await r.page.waitForTimeout(100);
+      ok(`dossiers at ${w}px, 200% text: no document overflow`, (await H.horizontalOverflow(r.page)) <= 0);
+      await r.ctx.close();
+    }
+    for (const u of ["/dashboard/inbox/#coverage", "/dashboard/workspace/#admin", "/dashboard/dossiers/#protocol", "/dashboard/dossiers/#class"]) for (const w of [320, 390, 1440]) {
       const r = await open(u, w, 900);
       await r.page.waitForTimeout(150);
       const ov = await H.horizontalOverflow(r.page);
@@ -235,7 +441,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
     const { ctx, page } = await open("/dashboard/", 390, 844);
     ok("flag off: no shell bar, legacy layout unchanged", (await page.locator(".pro-shell").count()) === 0);
     ok("flag off: no report link on the portfolio page", await (async () => { const p = await open("/dashboard/portfolio/", 390, 844); const n = await p.page.locator("#port-report").count(); await p.ctx.close(); return n === 0; })());
-    ok("flag off: no Inbox or Workspace item in the sidebar", (await page.locator('.defi-sidebar a[href="/dashboard/inbox/"], .defi-sidebar a[href="/dashboard/workspace/"]').count()) === 0);
+    ok("flag off: no Inbox, Workspace, Dossiers or Flows item in the sidebar", (await page.locator('.defi-sidebar a[href="/dashboard/inbox/"], .defi-sidebar a[href="/dashboard/workspace/"], .defi-sidebar a[href="/dashboard/dossiers/"], .defi-sidebar a[href="/dashboard/flows/"]').count()) === 0);
     ok("flag off: no Reports item in the sidebar", (await page.locator('.defi-sidebar a[href="/dashboard/reports/"]').count()) === 0);
     const pr = await open("/pricing/", 390, 844);
     ok("flag off: pricing page keeps today's rows, no reports comparison", (await pr.page.locator("#pr-reports-table").count()) === 0 && /PDF report export/.test(await pr.page.locator(".pr-compare__table").innerText()));

@@ -74,6 +74,10 @@ check("root causes include an explicit unknown", ROOT_CAUSES.unknown && Object.v
   check("an impossible calendar date (2026-02-30) is invalid, not rolled over to March",
     validateEvent(event({ confirmed_at: "2026-02-30" })).problems.includes("confirmed_at_invalid")
     && validateEvent(event({ first_seen_at: "2026-02-30T00:00:00Z" })).problems.includes("first_seen_at_missing"));
+  check("an end-of-day T24:00Z time and a leap day are valid; 2026-02-29 and 2026-04-31 are not",
+    !validateEvent(event({ confirmed_at: "2026-01-01T24:00Z" })).problems.includes("confirmed_at_invalid")
+    && !validateEvent(event({ confirmed_at: "2028-02-29" })).problems.includes("confirmed_at_invalid")
+    && ["2026-02-29", "2026-04-31", "2100-02-29"].every((d) => validateEvent(event({ confirmed_at: d })).problems.includes("confirmed_at_invalid")));
 }
 
 // ── validation: reviewer, review date, review-by, ≥1 source ───────────────
