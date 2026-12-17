@@ -116,6 +116,7 @@
   {"id":"endpoint-hosting","file":"test/endpoint-hosting.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#461","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"evidence","file":"test/evidence.mjs","lane":"runner","prerequisites":[],"owner":"#308","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"evidence-manifest","file":"test/evidence-manifest.mjs","lane":"runner","prerequisites":[],"owner":"#402","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"evidence-oracles","file":"test/evidence-oracles.mjs","lane":"deferred","prerequisites":[],"owner":"#747","exit":{"code":0,"total":"suite-result"},"budget_s":60,"deferred":{"reason":"passes standalone under the net guard (50 checks, exit 0); independent oracles for #747, #749, #750, #772, #773, #826, #828 (DFS-20261218-S02); SUITES line requested from S03 on #200","issue":"#200"}},
   {"id":"evidence-runtime","file":"test/evidence-runtime.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#377","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"evidence-store","file":"test/evidence-store.mjs","lane":"runner","prerequisites":[],"owner":"#369","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"evidence-types","file":"test/evidence-types.mjs","lane":"runner","prerequisites":[],"owner":"#194","exit":{"code":0,"total":"count"},"budget_s":60},
