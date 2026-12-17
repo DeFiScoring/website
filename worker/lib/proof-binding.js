@@ -20,6 +20,7 @@ import { hashOf } from './pi-hash.js';
 export const KINDS = Object.freeze(['eoa', 'delegated', 'contract', 'counterfactual']);
 export const PURPOSES = Object.freeze(['monitor', 'report', 'identity']);
 export const PROOF_POLICY = 'proof-binding/1';
+export const PROOF_TTL_MS = 30 * 86400e3;
 const BOUND = ['tenant_id', 'book_id', 'account_id', 'network', 'purpose', 'kind', 'generation'];
 
 export function createChallengeStore() {
@@ -64,13 +65,29 @@ export function issueChallenge(store, ctx, { now, ttl_ms = 10 * 60e3, random }) 
  */
 export function completeProof(store, challenge_id, completion, { now, book }) {
   const c = store.get(challenge_id);
+  const refused = precheckCompletion(c, completion, { now, book });
+  if (refused) return refused;
+  if (!store.consume(challenge_id)) return { ok: false, verified: false, reason: 'already_used' };
+  // From here the challenge is spent, whatever the outcome.
+  return settleCompletion(c, completion, now);
+}
+
+/**
+ * The checks made before a challenge is consumed, shared with the D1 store
+ * (membership-store-d1.js). Returns null when the completion may consume the
+ * challenge, otherwise the refusal. A refusal here leaves the challenge open.
+ */
+export function precheckCompletion(c, completion, { now, book } = {}) {
   if (!c) return { ok: false, verified: false, reason: 'unknown_challenge' };
   if (c.consumed) return { ok: false, verified: false, reason: c.invalidated ? 'invalidated:' + c.invalidated : 'already_used' };
   if (!(now < c.expires_at)) return { ok: false, verified: false, reason: 'expired' };
-  for (const k of BOUND) if (completion[k] !== c[k]) return { ok: false, verified: false, reason: 'mismatch:' + k };
+  for (const k of BOUND) if (completion?.[k] !== c[k]) return { ok: false, verified: false, reason: 'mismatch:' + k };
   if (book && generationOf(book, c.account_id) !== c.generation) return { ok: false, verified: false, reason: 'membership_changed' };
-  if (!store.consume(challenge_id)) return { ok: false, verified: false, reason: 'already_used' };
-  // From here the challenge is spent, whatever the outcome.
+  return null;
+}
+
+/** The outcome of a consumed challenge: a proof, or unverified control with a reason. */
+export function settleCompletion(c, completion, now) {
   if (completion.signature_ok !== true) return { ok: true, verified: false, reason: 'signature_invalid' };
   if (c.kind === 'counterfactual') return { ok: true, verified: false, reason: 'counterfactual_unsupported' };
   let effective_block = null;
@@ -83,7 +100,7 @@ export function completeProof(store, challenge_id, completion, { now, book }) {
   }
   return { ok: true, verified: true, proof: {
     tenant_id: c.tenant_id, book_id: c.book_id, account_id: c.account_id, network: c.network, purpose: c.purpose, kind: c.kind,
-    generation: c.generation, verified_at: now, expires_at: now + 30 * 86400e3, policy: c.policy, effective_block,
+    generation: c.generation, verified_at: now, expires_at: now + PROOF_TTL_MS, policy: c.policy, effective_block,
     code_hash: completion.state_read?.code_hash ?? null,
   } };
 }
