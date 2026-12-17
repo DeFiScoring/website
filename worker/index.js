@@ -47,6 +47,7 @@
  *                                   the Pro API (higher rate limit).
  */
 
+import { cacheProtocolAbstention, readProtocolAbstention } from "./lib/protocol-abstention.js";
 import { handlePortfolio }       from "./handlers/portfolio.js";
 import { handleDeFi }            from "./handlers/defi.js";
 import { handleNfts }            from "./handlers/nfts.js";
@@ -80,6 +81,7 @@ import {
 } from "./handlers/watched-wallets.js";
 import { handleScoreExplanation } from "./handlers/explain.js";
 import { authenticateApiKey, chargeApiRequest } from "./lib/api-keys.js";
+import { collectAccountExport } from "./lib/account-export.js";
 import {
   handleApiKeysList, handleApiKeysCreate, handleApiKeysRevoke,
 } from "./handlers/api-keys.js";
@@ -115,6 +117,7 @@ import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
 import { handleAdminBackfill } from "./handlers/admin/backfill.js";
 import { handleV1 } from "./handlers/v1/index.js";
 import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
+import { isInternalPath } from "./lib/internal-paths.js";
 
 // ---------------------------------------------------------------------------
 // CORS — origin allowlist driven by env.ALLOWED_ORIGINS (comma-separated).
@@ -657,7 +660,9 @@ async function protocolUnavailableOrStale(env, slug, reason, error) {
       });
     }
   }
-  return protocolUnavailable(reason, error);
+  const response = protocolUnavailable(reason, error);
+  await cacheProtocolAbstention(env, slug, await response.clone().json(), response.status);
+  return response;
 }
 
 // Does the stored labelled entry describe a later observation than `t` (ms)?
@@ -678,6 +683,8 @@ async function handleProtocolScore(slug, env) {
     // value (#124): it is ignored and the score is recomputed.
     if (hit && isLabelledEntry(hit)) return json({ ...hit, cached: true });
   }
+  const abstention = await readProtocolAbstention(env, slug);
+  if (abstention) return json({ ...abstention.body, cached: true }, abstention.http_status);
 
   let llama;
   try {
@@ -767,10 +774,8 @@ async function handleProtocolScore(slug, env) {
   };
   payload.as_of = new Date(observedAt).toISOString(); // Date.now so a test clock governs age
 
-  // Only a score is cached (SCORE_CACHE_TTL_SECONDS, 6h). A withheld score is
-  // not written at all, like every other answer without a number on this
-  // route, so the next request reads the upstream again. Whether abstentions
-  // may be cached briefly is an open decision: docs/data-status.md.
+  // Scored and last-good copies remain separate from brief numeric-free abstentions.
+  if (result.score === null) await cacheProtocolAbstention(env, slug, payload, 200);
   if (env.DEFI_CACHE && result.score != null) {
     const ttl = Number(env.SCORE_CACHE_TTL_SECONDS || "21600");
     // An older observation never replaces a newer stored one: two refreshes
@@ -2407,13 +2412,9 @@ async function handleAccountExport(request, env, url) {
   if (!url.searchParams.has("address")) {
     const auth = await requireSession(request, env);
     if (auth instanceof Response) return auth;
-    const [identityRows, wallets] = await Promise.all([
-      env.HEALTH_DB.prepare("SELECT provider, subject FROM account_identities WHERE user_id = ? ORDER BY provider").bind(auth.user.id).all(),
-      env.HEALTH_DB.prepare("SELECT wallet_address, label, is_primary FROM wallet_connections WHERE user_id = ? ORDER BY wallet_address").bind(auth.user.id).all(),
-    ]);
-    return Response.json({
-      success: true, profile: auth.user, sign_in_identities: identityRows.results, linked_wallets: wallets.results,
-    }, { headers: { "cache-control": "no-store", "content-disposition": 'attachment; filename="defiscoring-account.json"' } });
+    // Identities, wallets and personal-feature data (#255): worker/lib/account-export.js.
+    const data = await collectAccountExport(env.HEALTH_DB, auth.user.id);
+    return Response.json({ success: true, profile: auth.user, ...data }, { headers: { "cache-control": "no-store", "content-disposition": 'attachment; filename="defiscoring-account.json"' } });
   }
 
   const addr = (url.searchParams.get("address") || "").toLowerCase();
@@ -3315,6 +3316,16 @@ async function dispatch(request, env, peekedAddr) {
     // Anything not handled above is a static asset request – delegate to the
     // attached Pages-style assets binding so the Jekyll site is served from
     // the same Worker.
+    //
+    // Internal paths (worker/lib/internal-paths.js, the runtime side of
+    // scripts/publish-manifest.json; #555) are a real 404, never the assets
+    // binding's single-page fallback (the home page with 200), so /SECRETS.md
+    // or /docs/… cannot look served. Ordinary unknown pages keep that fallback.
+    if (isInternalPath(url.pathname)) {
+      return applySecurityHeaders(new Response(request.method === "HEAD" ? null : "Not found", {
+        status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+      }));
+    }
     if (env.ASSETS) {
       try {
         const r = await env.ASSETS.fetch(request);

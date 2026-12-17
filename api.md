@@ -131,8 +131,9 @@ A withheld score looks like this (abridged):
 `band` is `green` (80+), `yellow` (50–79) or `red` (below 50).
 
 **Caching and rate limits.** A computed score is cached for **6 hours**. A
-withheld score (`score: null`) is not cached: the next request reads the
-sources again.
+withheld score (`score: null`) is cached separately for **5 minutes**, labelled
+without a numeric score or band. Replay adds `cached: true`; after expiry the
+next request reads the sources again.
 Within the six hours every request returns the cached payload with
 `cached: true`, and `timestamp` stays the time the score was *computed*, not
 the time it was served. This route applies no per-request rate limit; polling
@@ -218,7 +219,8 @@ is not a protocol object (non-JSON, `null`, an array or a string), the route
 answers `502` with `"error": "DeFiLlama fetch failed: …"`, `"score": null`,
 `"status": "unavailable"` and a `reason` (`upstream_unreachable`,
 `upstream_http_<code>`, `upstream_non_json`, `upstream_null_body`,
-`upstream_malformed_body`). Nothing is cached in that case, so a retry fetches
+`upstream_malformed_body`). A numeric-free unavailable response is cached for
+up to five minutes, retaining HTTP 502 on replay. After expiry a retry fetches
 afresh.
 
 **Last observed score when the feed fails (#124).** Every scored response is

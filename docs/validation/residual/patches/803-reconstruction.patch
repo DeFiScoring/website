@@ -1,0 +1,79 @@
+diff --git a/test/consumers/reader-csv.mjs b/test/consumers/reader-csv.mjs
+index 34718b97..094b5e1b 100644
+--- a/test/consumers/reader-csv.mjs
++++ b/test/consumers/reader-csv.mjs
+@@ -35,6 +35,7 @@ export function replayNotifications(records, file) {
+   const cur = {}, hist = {}, dead = {};
+   for (const r of records) { cur[r.record] = r.revision; hist[r.record] = new Set([r.revision]); dead[r.record] = new Set(); }
+   const done = new Set(), acked = new Set(), acks = [];
++  lines.sort((p, q) => Date.parse(p.at) - Date.parse(q.at) || (p.event > q.event) - (p.event < q.event));
+   for (const ev of lines) {
+     if (done.has(ev.event) || !(ev.record in cur)) continue;
+     done.add(ev.event);
+@@ -42,7 +43,7 @@ export function replayNotifications(records, file) {
+     if (ev.kind === "withdrawal") {
+       dead[ev.record].add(ev.revision);
+       cur[ev.record] = Math.max(...[...hist[ev.record]].filter((v) => !dead[ev.record].has(v)));
+-    } else if (ev.revision >= cur[ev.record] && !acked.has(ev.record + "#" + ev.revision)) {
++    } else if (!dead[ev.record].has(ev.revision) && ev.revision >= cur[ev.record] && !acked.has(ev.record + "#" + ev.revision)) {
+       acked.add(ev.record + "#" + ev.revision); acks.push([ev.record, ev.revision]); cur[ev.record] = ev.revision;
+     }
+   }
+diff --git a/test/consumers/reader-json.mjs b/test/consumers/reader-json.mjs
+index f3473985..95091a9a 100644
+--- a/test/consumers/reader-json.mjs
++++ b/test/consumers/reader-json.mjs
+@@ -24,7 +24,8 @@ export function readEnvelope(path) {
+ export function applyNotifications(records, lines) {
+   const state = new Map(records.map((r) => [r.record, { current: r.revision, history: [r.revision], withdrawn: new Set() }]));
+   const seen = new Set(), acks = [];
+-  for (const n of lines) {
++  const ordered = [...lines].sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : x.event < y.event ? -1 : x.event > y.event ? 1 : 0));
++  for (const n of ordered) {
+     if (seen.has(n.event)) continue;
+     seen.add(n.event);
+     const s = state.get(n.record);
+@@ -37,6 +38,7 @@ export function applyNotifications(records, lines) {
+       s.current = live.length ? live[live.length - 1] : null;
+       continue;
+     }
++    if (s.withdrawn.has(n.revision)) continue;
+     if (n.revision > s.current || (n.revision === s.current && !acks.some(([r, v]) => r === n.record && v === n.revision))) {
+       if (n.revision >= s.current) { s.current = n.revision; acks.push([n.record, n.revision]); }
+     }
+diff --git a/test/risk-reconstruction.mjs b/test/risk-reconstruction.mjs
+index 5861edbd..74ba32e8 100644
+--- a/test/risk-reconstruction.mjs
++++ b/test/risk-reconstruction.mjs
+@@ -39,6 +39,20 @@ const norm = (r) => Object.fromEntries(FIELDS.map((f) => [f, r[f] ?? null]));
+   check("duplicate events: each consumer acknowledges the same successors once", JSON.stringify(na.acks) === JSON.stringify(key.acks) && JSON.stringify(nb.acks) === JSON.stringify(key.acks), { na: na.acks, nb: nb.acks });
+   check("an older revision after a correction is history, not current", na.current.r5 === 2 && nb.current.r5 === 2 && na.history.r5.includes(1));
+   check("a withdrawn revision restores the previous one and history is preserved", na.current.r2 === key.current_revision.r2 && nb.current.r2 === key.current_revision.r2 && JSON.stringify(na.history.r2) === JSON.stringify(key.history.r2) && JSON.stringify(nb.history.r2) === JSON.stringify(key.history.r2));
++  // #803 residual: delivery order must not change the reconstruction.
++  const os = await import("node:os");
++  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "recon-"));
++  let differ = 0, orders = 0;
++  const perm = (xs) => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perm([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])));
++  for (const order of perm(lines)) {
++    orders++;
++    const f = path.join(tmp, "n.jsonl");
++    fs.writeFileSync(f, order.map((l) => JSON.stringify(l)).join("\n") + "\n");
++    const oa = A.applyNotifications(a.records, order), ob = B.replayNotifications(b, f);
++    if (JSON.stringify(oa.current) !== JSON.stringify(na.current) || JSON.stringify(ob.current) !== JSON.stringify(na.current)) differ++;
++  }
++  fs.rmSync(tmp, { recursive: true, force: true });
++  check(`both consumers reconstruct the same current revisions in every delivery order (${orders} orders, #803 residual)`, differ === 0 && na.current.r2 === key.current_revision.r2, { differ });
+ }
+ {
+   const snaps = JSON.parse(fs.readFileSync(path.join(dir, "snapshots.json"), "utf8"));
+diff --git a/validation/reconstruction/contract.md b/validation/reconstruction/contract.md
+index 41460e0c..a1e26c34 100644
+--- a/validation/reconstruction/contract.md
++++ b/validation/reconstruction/contract.md
+@@ -10,4 +10,6 @@ The only document a consumer implementer receives, together with the fixtures in
+   - A consumer acknowledges each (record, revision) successor once and ignores duplicates.
+   - A revision older than the one it holds is kept as history and never made current.
+   - A withdrawal marks the revision withdrawn; the most recent non-withdrawn revision becomes current again.
++  - Notifications may arrive repeated and in any order. A consumer applies them in `(at, event)` order, whatever order they were delivered in, so two consumers given the same set reach the same state.
++  - A withdrawal is final: a correction for a withdrawn revision, however late it arrives, is kept as history and never made current.
+ - **Snapshots** (`snapshots.json`). Each case says which inputs are still retained. A consumer classifies it as `full_replay` only when every input is retained, as `reference_only` when the snapshot is retained but a source is missing, and otherwise as `unavailable`.

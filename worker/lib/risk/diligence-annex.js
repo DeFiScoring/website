@@ -1,0 +1,136 @@
+// worker/lib/risk/diligence-annex.js
+// ----------------------------------------------------------------------------
+// Validation S8 (#808): an optional institutional diligence annex for a
+// reviewed exposure report.
+//
+// Facts are typed per asset kind and each carries subject, source, observed
+// and effective dates, restriction, reviewer, verification state and recheck
+// date. Missing and conflicting attributes stay explicit. A wrapper's name
+// never implies enforceability, accounting treatment, investor protection or
+// legal immunity: such statements are rejected unless a reviewed fact says
+// exactly that. Unreviewed jurisdictional interpretations and rule mappings
+// past their recheck date are suppressed.
+//
+// The PDF and the machine-readable package are rendered from one permitted
+// annex. Restricted raw material is omitted and replaced by an explicit
+// limitation. Corrections are linked versions; a historical annex presented
+// as current is rejected. External use stays disabled until scope, source
+// rights, intended-use review and an independent sign-off all pass. The core
+// Pro report never depends on this module.
+// Contract: docs/data-contracts/risk-diligence-annex.md.
+// ----------------------------------------------------------------------------
+export const ANNEX_VERSION = "diligence-annex/1";
+export const ASSET_KINDS = Object.freeze({
+  native_asset: ["chain", "issuance_policy", "governance_role"],
+  stablecoin: ["issuer", "reserve_composition", "redemption_access", "transfer_restrictions", "governance_role"],
+  wrapped_claim: ["underlying", "custodian", "redemption_access", "transfer_restrictions"],
+  lending_receipt: ["underlying", "market", "redemption_access", "transfer_restrictions"],
+  tokenized_rwa: ["issuer", "legal_wrapper", "underlying", "redemption_access", "transfer_restrictions", "jurisdictional_interpretation"],
+  governance_token: ["issuer", "legal_wrapper", "governance_role", "transfer_restrictions"],
+});
+export const FACT_FIELDS = Object.freeze(["subject", "attribute", "source", "observed_at", "effective_at", "restriction", "reviewer", "verification", "recheck_at"]);
+export const VERIFICATION = Object.freeze(["verified", "unverified", "conflicting"]);
+export const MODEL_KINDS = Object.freeze(["deterministic_reconciliation", "statistical_model", "ai_explanation"]);
+const LEGAL_IMPLICATION = /\b(enforceab|bankruptcy[- ]remote|investor protection|legal(ly)? immun|accounting treatment|insured|guaranteed)\w*/i;
+
+export function validateFact(kind, f) {
+  const errs = [];
+  for (const k of FACT_FIELDS) if (f[k] === undefined) errs.push(`missing_${k}`);
+  if (!ASSET_KINDS[kind]?.includes(f.attribute)) errs.push("attribute_not_typed_for_kind");
+  if (f.verification && !VERIFICATION.includes(f.verification)) errs.push("bad_verification");
+  if (LEGAL_IMPLICATION.test(String(f.value ?? "")) && !f.reviewed_legal_statement) errs.push("legal_implication_from_name");
+  return errs;
+}
+
+export function validateInventory(inv) {
+  const errs = [];
+  for (const m of inv) {
+    if (!MODEL_KINDS.includes(m.kind)) errs.push({ id: m.id, error: "unknown_kind" });
+    for (const k of ["version", "validation_state", "approved_use", "owner"]) if (!m[k]) errs.push({ id: m.id, error: `missing_${k}` });
+  }
+  return errs;
+}
+
+/** Build the permitted annex as of a date. */
+export function buildAnnex({ subjects, facts, inventory, as_of, revision, supersedes = null }) {
+  const rejected = [];
+  for (const f of facts) {
+    const s = subjects.find((x) => x.id === f.subject);
+    if (!s) rejected.push({ subject: f.subject, attribute: f.attribute, errors: ["unknown_subject"] });
+    else if (!ASSET_KINDS[s.kind].includes(f.attribute)) rejected.push({ subject: f.subject, attribute: f.attribute, errors: ["attribute_not_typed_for_kind"] });
+  }
+  const sections = subjects.map((s) => {
+    const rows = ASSET_KINDS[s.kind].map((attr) => {
+      const fs = facts.filter((f) => f.subject === s.id && f.attribute === attr);
+      const valid = fs.filter((f) => { const e = validateFact(s.kind, f); if (e.length) rejected.push({ subject: s.id, attribute: attr, errors: e }); return !e.length; });
+      if (!valid.length) return { attribute: attr, state: "missing", value: null, note: "no admissible record" };
+      if (new Set(valid.map((f) => JSON.stringify(f.value))).size > 1 || valid.some((f) => f.verification === "conflicting")) return { attribute: attr, state: "conflicting", value: null, sources: valid.map((f) => f.source) };
+      const f = valid[0];
+      if (attr === "jurisdictional_interpretation" && f.verification !== "verified") return { attribute: attr, state: "suppressed", reason: "unreviewed_jurisdictional_interpretation" };
+      if (f.recheck_at < as_of) return { attribute: attr, state: "suppressed", reason: "stale_rule_mapping", recheck_at: f.recheck_at };
+      const restricted = f.restriction === "restricted_raw";
+      return {
+        attribute: attr, state: f.verification, value: restricted ? null : f.value,
+        limitation: restricted ? "source permits citation only; raw extract withheld" : null,
+        source: f.source, observed_at: f.observed_at, effective_at: f.effective_at, reviewer: f.reviewer, recheck_at: f.recheck_at,
+      };
+    });
+    return { subject: s.id, kind: s.kind, rows, classification_note: "Classification remains with the reviewer." };
+  });
+  return { version: ANNEX_VERSION, revision, supersedes, as_of, sections, inventory: inventory.map(({ id, kind, version, validation_state, approved_use, owner }) => ({ id, kind, version, validation_state, approved_use, owner })), inventory_errors: validateInventory(inventory), rejected };
+}
+
+/** Two renderings of the same annex. */
+export function renderPdfModel(annex) {
+  return { title: "Institutional diligence (optional appendix)", revision: annex.revision, as_of: annex.as_of, pages: annex.sections.map((s) => ({ heading: `${s.subject} (${s.kind})`, lines: s.rows.map((r) => [r.attribute, r.state, r.value ?? "", r.limitation ?? r.reason ?? r.note ?? ""]) })), inventory: annex.inventory.map((m) => [m.id, m.kind, m.version, m.validation_state, m.approved_use, m.owner]) };
+}
+export function renderPackage(annex) {
+  return JSON.stringify({ revision: annex.revision, as_of: annex.as_of, supersedes: annex.supersedes, sections: annex.sections, inventory: annex.inventory });
+}
+/** Export parity: read both renderings back and compare cell by cell. */
+export function exportParity(pdf, pkg) {
+  const p = JSON.parse(pkg);
+  const diffs = [];
+  if (pdf.revision !== p.revision || pdf.as_of !== p.as_of) diffs.push("header");
+  p.sections.forEach((s, i) => s.rows.forEach((r, j) => {
+    const l = pdf.pages[i]?.lines[j];
+    if (!l || l[0] !== r.attribute || l[1] !== r.state || l[2] !== (r.value ?? "") || l[3] !== (r.limitation ?? r.reason ?? r.note ?? "")) diffs.push(`${s.subject}.${r.attribute}`);
+  }));
+  if (pdf.inventory.length !== p.inventory.length) diffs.push("inventory");
+  return { equal: diffs.length === 0, diffs };
+}
+
+/** Present an annex: a superseded revision cannot be shown as current. */
+export function present(annex, { chain, as_current }) {
+  const latest = chain.at(-1);
+  if (as_current && annex.revision !== latest.revision) return { ok: false, reason: "historical_annex_presented_as_current", current: latest.revision };
+  return { ok: true, label: as_current ? "current" : `historical (revision ${annex.revision}, as of ${annex.as_of})` };
+}
+
+export function externalUse(gates = {}) {
+  const need = ["scope_review", "source_rights", "intended_use_review", "independent_signoff"];
+  const missing = need.filter((g) => gates[g] !== "passed");
+  return { enabled: missing.length === 0, missing };
+}
+
+/**
+ * The core report is built without the annex; the annex is appended only
+ * when present and entitled (#808 residual). The core is never changed: its
+ * fields are copied unaltered and `core_digest` is identical with or without
+ * the annex. An annex that would overwrite a core field, is dated after the
+ * report's cutoff, or covers a subject outside the report's scope is withheld
+ * with a reason instead of appended.
+ */
+const digest = (v) => JSON.stringify(v, Object.keys(v ?? {}).sort());
+export function buildReport(core, { annex = null, entitled = false } = {}) {
+  const base = { ...core, core_digest: digest(core) };
+  if (!annex || !entitled) return { ...base, appendix: "appendix" in core ? core.appendix : null, annex_status: annex ? "not_entitled" : "absent" };
+  const withheld = (reason) => ({ ...base, appendix: "appendix" in core ? core.appendix : null, annex_status: "withheld", annex_reason: reason });
+  if ("appendix" in core) return withheld("core_field_conflict");
+  if (!core.as_of) return withheld("report_cutoff_unknown");
+  if (annex.as_of > core.as_of) return withheld("annex_after_report_cutoff");
+  if (!Array.isArray(core.subjects)) return withheld("report_scope_unknown");
+  const outside = annex.sections.map((x) => x.subject).filter((x) => !core.subjects.includes(x));
+  if (outside.length) return withheld("annex_subject_outside_report_scope");
+  return { ...base, appendix: renderPdfModel(annex), annex_status: "appended" };
+}
