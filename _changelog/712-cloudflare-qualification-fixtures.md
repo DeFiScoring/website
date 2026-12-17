@@ -34,3 +34,12 @@ Fixture-only work for #785–#789, #791 and #793. Nothing is wired into a route,
   - Unpriced meters stay variables, so the totals are lower bounds.
   - Unit costs and D1-vs-R2 operation counts are included.
 - Contract: `docs/data-contracts/cloudflare-qualification.md`.
+
+Gap-fills (S12, stacked on this PR):
+
+- #785: the generated admission view escapes backslashes before pipes, which closes CodeQL alert js/incomplete-sanitization. The view's bytes are unchanged.
+- #788: `missingRanges()` (also exported as `gaps()`) reports each missing block range with an alert flag, instead of only a held watermark.
+- #788: when a window arrives again with a different hash or end, or overlaps a held window, it is refused before any write. The refusal is recorded as a fork signal and routed to fork classification.
+- #789: a rewind reports the balances and alerts it changes.
+- #788 and the related suites from #884 are registered in the runner. The new suite is `test/qualification-gaps.mjs`.
+- Verification record: `docs/verification/2026-12-18-qualification-s12.md`.
