@@ -48,6 +48,8 @@ groups:
       - { id: reports,   label: Reports,          path: /dashboard/reports/,   icon: file-text,        flag: pro_reports, match: reports }
       - { id: inbox,     label: Risk Inbox,       path: /dashboard/inbox/,     icon: inbox,            flag: pro_shell,   match: inbox }
       - { id: workspace, label: Workspace,        path: /dashboard/workspace/, icon: briefcase,        flag: pro_shell,   match: workspace }
+      - { id: dossiers,  label: Dossiers,         path: /dashboard/dossiers/,  icon: library,          flag: pro_shell,   match: dossiers }
+      - { id: flows,     label: Flows,            path: /dashboard/flows/,     icon: arrow-left-right, flag: pro_shell,   match: flows }
 
   - id: risk
     label: Risk Tools

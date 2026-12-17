@@ -29,7 +29,7 @@ import { serve } from "./sim/rpc-shim.mjs";
 import { createFollower } from "./sim/replay.mjs";
 import { createVault, gate } from "./sim/credentials.mjs";
 import { simulatorRegistry } from "./sim/registry-profile.mjs";
-import { steady, reorgAboveFinalized, globalLag, twoChains, HOLDERS } from "./sim/scenarios/node-acceptance.mjs";
+import * as scenarios from "./sim/scenarios/node-acceptance.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
@@ -37,7 +37,20 @@ const optional = async (rel) => (fs.existsSync(path.join(root, rel)) ? import(pa
 const registryLib = await optional("worker/lib/provider-registry.js");   // #204, PR #270
 const iface = await optional("worker/lib/chain/interface.js");          // #205, PR #307
 const freshnessLib = await optional("worker/lib/freshness.js");         // #146, PR #283
-const { A, B, C } = HOLDERS;
+const { A, B, C } = scenarios.HOLDERS;
+
+// ---- evidence provenance --------------------------------------------------------
+// Each outcome records the fixture scenarios it ran on and the endpoints it read,
+// so its result in the readiness report says where its evidence came from.
+let current = null;
+const scenario = (name, fn) => (...args) => {
+  if (current) current.scenarios.add(name + (typeof args[0] === "string" ? ":" + args[0] : ""));
+  return fn(...args);
+};
+const steady = scenario("steady", scenarios.steady);
+const reorgAboveFinalized = scenario("reorgAboveFinalized", scenarios.reorgAboveFinalized);
+const globalLag = scenario("globalLag", scenarios.globalLag);
+const twoChains = scenario("twoChains", scenarios.twoChains);
 
 // ---- outbound guard -----------------------------------------------------------
 // Only loopback shims started by this suite may be contacted. Every other
@@ -59,6 +72,7 @@ async function makeAdapter(ctx, kind, ep, expected) {
   const exp = ctx.mutation === "M2" ? { ...ep.identity().value } : expected;
   ctx.kinds.add(kind);
   ctx.endpoints.push({ id: ep.id, kind, backing: "fixture-chain" });
+  if (current) current.sources.set(kind + ":" + ep.id, { endpoint_id: ep.id, adapter_kind: kind, backing: "fixture-chain" });
   if (kind === "simulator") return createSimulatorAdapter(ep, { expected: exp });
   if (kind === "fake_rpc") {
     const srv = await serve(ep);
@@ -89,7 +103,7 @@ function firstDiff(a, b, p = "") {
 
 // ---- outcomes -------------------------------------------------------------------
 function outcome(id, title) {
-  const o = { id, title, checks: [], na: [], kinds: new Set(), notes: [] };
+  const o = { id, title, checks: [], na: [], kinds: new Set(), notes: [], scenarios: new Set(), sources: new Map() };
   o.check = (name, ok, detail) => o.checks.push({ name, ok: !!ok, detail });
   o.notApplicable = (name, why) => o.na.push({ name, why });
   return o;
@@ -338,7 +352,9 @@ async function runAll(mutation = null) {
   try {
     for (const [id, title, fn] of OUTCOMES) {
       const o = outcome(id, title);
+      current = o;
       try { await fn(ctx, o); } catch (e) { o.check("outcome ran without throwing", false, String(e && e.stack || e)); }
+      finally { current = null; }
       const failed = o.checks.some((c) => !c.ok);
       // An outcome with no executed check cannot pass.
       o.status = failed || o.checks.length === 0 ? "failed" : o.na.length ? "not-applicable-yet" : "passed";
@@ -369,6 +385,14 @@ function renderReadinessMarkdown(r) {
     `| # | Outcome | Result | Adapter kinds | Checks | Decided by | Not applicable yet |`,
     `|---|---|---|---|---|---|---|`,
     ...r.outcomes.map((o) => `| ${o.id} | ${o.title} | ${word[o.status] || o.status} | ${o.adapter_kinds.join(", ")} | ${o.checks_executed - o.checks_failed}/${o.checks_executed} | ${o.decided_by.map(mod).join("; ")} | ${o.not_applicable_yet.join("; ") || "None"} |`),
+    ``,
+    `## Evidence provenance`,
+    ``,
+    `Every result below comes from fixtures at commit \`${r.commit}\`. No live node, service or credential contributed.`,
+    ``,
+    `| # | Evidence | Fixture scenarios | Endpoints read | Guarded by mutation |`,
+    `|---|---|---|---|---|`,
+    ...r.outcomes.map((o) => `| ${o.id} | ${o.evidence.kind}${o.evidence.live_infrastructure ? " (live)" : ""} | ${o.evidence.scenarios.join(", ") || "None"} | ${o.evidence.sources.map((x) => `${x.endpoint_id} (${x.adapter_kind}, ${x.backing})`).join(", ") || "None"} | ${o.evidence.mutation_fixture || "None"} |`),
     ``,
     `## Production modules on this commit that this suite does not drive yet`,
     ``,
@@ -440,8 +464,9 @@ const NOT_YET_DRIVEN = [
 ].map((m) => ({ ...m, present: exists(m.module) }));
 const doubleDecided = Object.entries(DECIDED_BY).filter(([, ms]) => ms.some((m) => m.kind === "reference_double")).map(([id]) => id);
 
+const commitSha = commit();
 const report = {
-  suite: "node-acceptance", issue: "#215", commit: commit(), stage: "fixture-chain (pre-M3)",
+  suite: "node-acceptance", issue: "#215", commit: commitSha, stage: "fixture-chain (pre-M3)",
   ready: baseline.every((o) => o.status === "passed") ? "ready" : "not ready",
   m1_node_track_gate: ["1", "2", "7"].every((id) => baseStatus[id] === "passed") ? "pass" : "fail",
   outcomes: baseline.map((o) => ({
@@ -449,6 +474,17 @@ const report = {
     checks_executed: o.checks.length, checks_failed: o.checks.filter((c) => !c.ok).length,
     not_applicable_yet: o.na.map((n) => n.name), notes: o.notes,
     decided_by: DECIDED_BY[o.id] || [],
+    // Where this outcome's evidence came from. Fixture evidence only: no live
+    // node, service or credential contributed to it.
+    evidence: {
+      kind: "fixture",
+      live_infrastructure: false,
+      commit: commitSha,
+      scenarios: [...o.scenarios].sort(),
+      sources: [...o.sources.values()].sort((a, b) => (a.adapter_kind + a.endpoint_id).localeCompare(b.adapter_kind + b.endpoint_id)),
+      mutation_fixture: Object.keys(MUTATIONS).find((m) => m.slice(1) === o.id) || null,
+      collected_by: "test/node-acceptance.mjs",
+    },
   })),
   // "production" only when no outcome is decided by a reference double.
   decided_by_production: doubleDecided.length ? "partial" : "all",
@@ -465,6 +501,14 @@ record("readiness report contains no hostname, URL, port or credential reference
 record("readiness report (Markdown) contains no hostname, URL, port or credential reference", !LEAK.test(reportMd), null);
 record("readiness report names what decided every outcome, and says 'partial' while a reference double decides any", report.outcomes.every((o) => o.decided_by.length > 0) &&
   report.decided_by_production === (report.outcomes.some((o) => o.decided_by.some((m) => m.kind === "reference_double")) ? "partial" : "all"), report.outcomes_decided_by_a_double);
+record("readiness report gives every outcome's evidence provenance: fixture kind, commit, scenarios and endpoints, none live",
+  report.outcomes.every((o) => o.evidence && o.evidence.kind === "fixture" && o.evidence.live_infrastructure === false && o.evidence.commit === report.commit &&
+    o.evidence.scenarios.length > 0 && o.evidence.sources.length > 0 && o.evidence.sources.every((x) => x.backing === "fixture-chain") && /^M[1-7]$/.test(o.evidence.mutation_fixture || "")),
+  report.outcomes.map((o) => ({ id: o.id, evidence: o.evidence })));
+record("an endpoint appears in an outcome's provenance only if that outcome read from it",
+  report.outcomes.every((o) => o.evidence.sources.every((x) => o.adapter_kinds.includes(x.adapter_kind))), report.outcomes.map((o) => ({ id: o.id, kinds: o.adapter_kinds, sources: o.evidence.sources })));
+record("the Markdown report has an evidence provenance row for every outcome",
+  report.outcomes.every((o) => reportMd.includes(`| ${o.id} | fixture |`)), null);
 if (process.env.NODE_READINESS_OUT) fs.writeFileSync(process.env.NODE_READINESS_OUT, reportJson + "\n");
 if (process.env.NODE_READINESS_MD) fs.writeFileSync(process.env.NODE_READINESS_MD, reportMd);
 

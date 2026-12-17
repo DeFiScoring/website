@@ -6,6 +6,7 @@
 //   createIssueJob(db, req)          idempotency key + payload digest; reuse with a different payload → 409
 //   processIssueJob(db, job_id, deps) recheck everything, render (bounded), checksum, store (archive consent only), sign, finalize
 //   signManifest / verifyIssued       ed25519 over the canonical manifest; unknown key ≠ altered bytes
+//   approvalRecheck(db)               deps.recheck for the consumer: still approved, same revision
 //
 // deps = {
 //   now, recheck(job) → { ok, reason? },          role, policy, evidence status, revision and approval
@@ -124,6 +125,24 @@ export async function processIssueJob(db, job_id, deps) {
   const ch = await db.prepare(`UPDATE pro_issue_jobs SET usage_charged = 1 WHERE job_id = ? AND usage_charged = 0 AND state = 'finalized'`).bind(job.job_id).run();
   if (ch.meta.changes === 1 && deps.charge) await deps.charge(job);
   return { ok: true, state: "finalized", artifacts };
+}
+
+/**
+ * The approval check a queue consumer passes as deps.recheck. processIssueJob
+ * calls it before rendering and again before signing, so a copy is issued only
+ * while the review is still approved for the job's exact revision: a
+ * withdrawal ends the job as withdrawn; anything else (invalidated, a new
+ * revision, a review that is gone) ends it as denied.
+ */
+export function approvalRecheck(db) {
+  return async (job) => {
+    const rv = await db.prepare("SELECT state, revision_digest, book_id FROM pro_reviews WHERE review_id = ?").bind(job.review_id).first();
+    if (!rv || rv.book_id !== job.book_id) return { ok: false, reason: "approval_missing" };
+    if (rv.state === "withdrawn") return { ok: false, reason: "withdrawn" };
+    if (rv.state !== "approved") return { ok: false, reason: "approval_required" };
+    if (rv.revision_digest !== job.revision_digest) return { ok: false, reason: "revision_changed" };
+    return { ok: true };
+  };
 }
 
 /* ---------------- signing ---------------- */

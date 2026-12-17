@@ -15,6 +15,7 @@
 // ----------------------------------------------------------------------------
 
 import { digestOf } from "../../../assets/js/pro/canon.js";
+import { instant, stillValid } from "./instant.js";
 
 export const REVIEW_STATES = Object.freeze(["draft", "submitted", "changes_requested", "rejected", "approved", "withdrawn", "invalidated"]);
 
@@ -48,7 +49,7 @@ export async function authorizeBook(db, { user_id, book_id, action, now }) {
       WHERE m.user_id = ? AND m.book_id = ? ORDER BY m.grant_revision DESC LIMIT 1`).bind(user_id, book_id).first();
   if (!m) return nf;
   if (m.revoked_at) return nf;
-  if (!(m.expires_at > now)) return { ok: false, status: 403, reason: "mandate_expired" };
+  if (!stillValid(m.expires_at, now)) return { ok: false, status: 403, reason: "mandate_expired" };
   if (!ROLE_ACTIONS[m.role]?.includes(action)) return { ok: false, status: 403, reason: "role_not_permitted" };
   return { ok: true, role: m.role, mandate: { id: m.mandate_id, grant_revision: m.grant_revision, expires_at: m.expires_at } };
 }
@@ -58,15 +59,17 @@ export async function createBook(db, { book_id, org_id, owner_user_id, kind, cli
     db.prepare(`INSERT INTO pro_books (book_id, org_id, owner_user_id, kind, client_alias, purpose, created_at) VALUES (?,?,?,?,?,?,?)`)
       .bind(book_id, org_id, owner_user_id, kind, client_alias || null, purpose, now),
     db.prepare(`INSERT INTO pro_mandates (mandate_id, book_id, user_id, role, purpose, expires_at, grant_revision, created_at) VALUES (?,?,?,?,?,?,1,?)`)
-      .bind(`md_${book_id}_${owner_user_id}`, book_id, owner_user_id, "owner", purpose, "9999-12-31T00:00:00Z", now),
+      .bind(`md_${book_id}_${owner_user_id}`, book_id, owner_user_id, "owner", purpose, "9999-12-31T00:00:00.000Z", now),
   ]);
 }
 
 export async function grantMandate(db, { mandate_id, book_id, user_id, role, purpose, expires_at, now }) {
   const prev = await db.prepare(`SELECT MAX(grant_revision) AS r FROM pro_mandates WHERE book_id = ? AND user_id = ?`).bind(book_id, user_id).first();
   const rev = (prev?.r || 0) + 1;
+  const exp = instant(expires_at);
+  if (!exp) return { ok: false, reason: "invalid_expiry" };
   await db.prepare(`INSERT INTO pro_mandates (mandate_id, book_id, user_id, role, purpose, expires_at, grant_revision, created_at) VALUES (?,?,?,?,?,?,?,?)`)
-    .bind(mandate_id, book_id, user_id, role, purpose, expires_at, rev, now).run();
+    .bind(mandate_id, book_id, user_id, role, purpose, exp, rev, now).run();
   return { grant_revision: rev };
 }
 
@@ -135,13 +138,14 @@ export async function reviewHistory(db, review_id) {
 /** Inbox: reviews awaiting this reviewer, never across books the user lacks a mandate for. */
 export async function inbox(db, { user_id, now }) {
   const rows = (await db.prepare(
-    `SELECT r.review_id, r.book_id, r.revision_digest, r.state, r.version, r.author_user_id, r.updated_at, m.role
+    `SELECT r.review_id, r.book_id, r.revision_digest, r.state, r.version, r.author_user_id, r.updated_at, m.role, m.expires_at
        FROM pro_reviews r JOIN pro_mandates m ON m.book_id = r.book_id
-      WHERE m.user_id = ? AND m.revoked_at IS NULL AND m.expires_at > ?
+      WHERE m.user_id = ? AND m.revoked_at IS NULL
         AND ((m.role = 'reviewer' AND r.state = 'submitted' AND r.author_user_id <> ?)
           OR (m.role IN ('owner','analyst') AND r.state IN ('changes_requested','draft') AND (r.assignee_user_id = ? OR r.author_user_id = ?)))
-      ORDER BY r.updated_at`).bind(user_id, now, user_id, user_id, user_id).all()).results;
-  return rows.map((r) => ({ ...r, recusal_required: false }));
+      ORDER BY r.updated_at`).bind(user_id, user_id, user_id, user_id).all()).results;
+  // Expiry is compared as an instant here, not in SQL text order.
+  return rows.filter((r) => stillValid(r.expires_at, now)).map(({ expires_at: _e, ...r }) => ({ ...r, recusal_required: false }));
 }
 
 /* ---------------- consent receipts ---------------- */

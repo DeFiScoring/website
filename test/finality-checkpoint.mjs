@@ -49,6 +49,10 @@ const events = (store, type) => store.events.filter((e) => e.type === type);
     /method/.test(err({ chain_id: "x", max_reorg_depth: 1, source_ref: "doc" })) && /depth/.test(err({ chain_id: "x", method: "confirmation_depth", max_reorg_depth: 1, source_ref: "doc" }))
     && /source_ref/.test(err({ chain_id: "x", method: "finalized_tag", max_reorg_depth: 1 })) && /max_reorg_depth/.test(err({ chain_id: "x", method: "finalized_tag", source_ref: "doc" })));
   check("policy: approved needs an approver and time", /approval/.test(err({ chain_id: "x", method: "finalized_tag", max_reorg_depth: 1, source_ref: "doc", status: "approved" })));
+  check("policy: a version that is not a positive integer is refused", /version/.test(err({ chain_id: "x", method: "finalized_tag", max_reorg_depth: 1, source_ref: "doc", version: 0 }))
+    && /version/.test(err({ chain_id: "x", method: "finalized_tag", max_reorg_depth: 1, source_ref: "doc", version: "2" })));
+  check("policy: the version is kept (1 when not given)", validatePolicy({ chain_id: "x", method: "finalized_tag", max_reorg_depth: 1, source_ref: "doc", version: 3 }).version === 3
+    && validatePolicy({ chain_id: "x", method: "finalized_tag", max_reorg_depth: 1, source_ref: "doc" }).version === 1);
   check("policy: a tag policy carries no depth", /depth_not_used_with_tag/.test(err({ chain_id: "x", method: "finalized_tag", depth: 3, max_reorg_depth: 1, source_ref: "doc" })));
   const cov = coverage([{ id: "fx-a" }, { id: "fx-b" }, { id: "fx-c" }, { id: "fx-old", status: "retired" }],
     [policy("fx-a"), validatePolicy({ chain_id: "fx-b", method: "finalized_tag", max_reorg_depth: 2, source_ref: "doc" })]);
@@ -268,7 +272,10 @@ const events = (store, type) => store.events.filter((e) => e.type === type);
   const P = w.ep("primary"), S = w.ep("standby");
   const cp = mk([P])(createMemoryStore());
   await runUntil(cp, (x) => x.status === "waiting_for_finality");
+  const knownGood = { checkpoint: { ...cp.store.checkpoint }, rows: canonicalRows(cp.store).join("\n"), blocks: cp.store.blocks.size };
   const r = await rebuildFrom(cp.store, 20, mk([S]));
+  check("checkpoint status names the chain-specific policy it follows: chain, version and cited source",
+    JSON.stringify(cp.status().policy) === JSON.stringify({ chain_id: "fx", version: policy("fx").version, source_ref: policy("fx").source_ref, status: "approved" }), cp.status().policy);
   check("rebuild from block N (from another source) is byte-equal to the original run", r.equal && r.rows.current === r.rows.rebuilt && r.rows.current > 0, r.rows);
   const resolved = canonicalRows(r.store).join("\n") === canonicalRows(cp.store).join("\n");
   check("rebuild: canonical rows identical; lineage names the rebuild source from N", resolved && lineage(r.store, { from: 20 }).ranges.every((x) => x.endpoint_id === "standby"));
@@ -276,6 +283,10 @@ const events = (store, type) => store.events.filter((e) => e.type === type);
   const D = w.ep("divergent", { divergeFrom: 25 });
   const bad = await rebuildFrom(cp.store, 20, mk([D]));
   check("rebuild from a divergent source is not equal (must not be promoted)", !bad.equal, bad.rows);
+  check("rebuild keeps the previous known-good checkpoint: after a good and a divergent rebuild the original store's checkpoint, blocks and rows are unchanged",
+    cp.store.checkpoint.number === knownGood.checkpoint.number && cp.store.checkpoint.hash === knownGood.checkpoint.hash
+    && cp.store.blocks.size === knownGood.blocks && canonicalRows(cp.store).join("\n") === knownGood.rows && r.store !== cp.store && bad.store !== cp.store,
+    { before: knownGood.checkpoint, after: cp.store.checkpoint });
 
   // Same checkpoint, different sources → equal results.
   const one = mk([P])(createMemoryStore()), two = mk([S])(createMemoryStore());

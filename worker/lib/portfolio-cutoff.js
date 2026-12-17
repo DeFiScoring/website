@@ -23,7 +23,7 @@
 //   - Corrections make a new manifest that names the one it supersedes; the
 //     original stays as it was.
 
-import { hashOf } from './pi-hash.js';
+import { hashOf, opaqueRef } from './pi-hash.js';
 
 export const PARTITION_KINDS = Object.freeze(['wallet', 'market', 'token', 'fx']);
 export const OUTCOMES = Object.freeze(['ok', 'failed', 'missing', 'unsupported_chain', 'late']);
@@ -52,6 +52,11 @@ export function requiredPartitions(snapshot, policy) {
  */
 export function sealView(input) {
   const { snapshot, cutoff, policy } = input;
+  // A snapshot is sealed only for the tenant that owns its book (#847). A
+  // snapshot with no tenant binding is refused rather than trusted.
+  if (!snapshot?.tenant_ref || typeof input.tenant_id !== 'string' || opaqueRef('tref', input.tenant_id) !== snapshot.tenant_ref) {
+    return Object.freeze({ ok: false, code: 'not_found' });
+  }
   const required = requiredPartitions(snapshot, policy);
   const byKey = new Map((input.reads || []).map((r) => [r.kind + '|' + r.key, r]));
   const partitions = [];

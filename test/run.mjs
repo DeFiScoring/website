@@ -226,6 +226,7 @@ const SUITES = [
   // Asset classes, cohorts, capitalization and coverage.
   ["common-dimensions", "common asset risk dimensions reproduce fixture values; spec and registry agree (#177)"],
   ["class-stablecoin", "stablecoin class slice: peer groups, peg, reserve, collateral, redemption, abstention (#189)"],
+  ["comet-base-price", "Compound v3 base token valued at the market's observed price, unpriced never par (#189)"],
   ["class-rwa", "RWA class slice: six factor groups from dated evidence, review expiry, size never read for severity (#190)"],
   ["class-protocol-token", "protocol-token class slice: insufficient never defaults, capitalization never read (#188)"],
   ["class-native", "native asset class slice: observed custody, ladder liquidity, cohort status with nothing omitted (#187)"],
@@ -365,6 +366,22 @@ const SUITES = [
   ["reliability-alert-claim", "durable claim in the active alert scanner and reconcile uncertain sends; at-most-once; no auto-retry without idempotency (#757)"],
   ["reliability-contention", "protect live reads and Pro report jobs from replay saturation and tenant contention; fair inter-tenant progress (#758)"],
   ["reliability-release-gate", "gate release evidence on a seeded ranking journey; each semantic anomaly yields its own hold reason (#759)"],
+  ["pro-reports", "personal Pro reports: capabilities, frozen revision, local library, composer/preview, local PDF/CSV/JSON export (#743, #774-#778)"],
+  ["pro-review", "client books, approval, issuance, recipient access, corrections and recurring drafts on the D1 shim (#779-#782)"],
+  ["pro-product", "Pro product contracts: shell, risk inbox, alerts, coverage ledger, dossiers, look-through, scope, plans, admin, trust center (#809-#820)"],
+  ["pro-attachments", "Attached report sections: incident, protocol evidence, class section and look-through frozen into the revision and exported (#811, #813-#815)"],
+  ["pro-flows", "Flow explorer (#852): the frozen sample equals the reconcile and trace contracts; swap once, boundary re-read without changing membership, filters, superseded revision and the report section"],
+  ["pro-news", "News and governance evidence (#853-#855): permitted use, removal never reappears, grouping by origin, no averaging across windows or families, no look-ahead, holdings once, corrections, no-news state"],
+  ["portfolio-membership", "membership versioned across linked, watched and imported accounts; actor, revert, generation (#844)"],
+  ["portfolio-cutoff", "sealed portfolio view with one common cutoff; cross-tenant snapshots refused (#847)"],
+  ["flow-reconcile", "transfers, wallet boundaries, multi-hop swaps, fees and source evidence (#849, #852)"],
+  ["loan-health", "isolated loan breaches before any consolidation; numeric ordering (#850)"],
+  ["model-compare", "deterministic risk models compared only on identical inputs (#851)"],
+  ["usage-ledger", "price-book receipts, per-payer reservation and exactly-once settlement on a synthetic tariff (#856-#861)"],
+  ["agent-plan", "analysis plan over one frozen portfolio; scoped specialist calls, read-only tools (#862, #863, #869)"],
+  ["connector-boundary", "connector reads cannot reach the ledger, price book, plan compiler, fetch or an AI binding; assistant sees the browser projection (#843, #867, #869)"],
+  ["proof-binding", "proof of control bound to account, network, purpose and membership generation; one use; withdrawal and relink invalidate (#846)"],
+  ["pro-acceptance", "Pro acceptance over one frozen two-wallet fixture: reports, reconciliation, review and issuance end to end (#743-#782)"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
