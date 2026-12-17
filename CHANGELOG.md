@@ -2,6 +2,32 @@
 
 <!-- changelog-notes:start (assembled by scripts/changelog.mjs from _changelog/; edit the note files, not this block) -->
 
+## Unreleased — Flow explorer and news evidence on fixtures (#852)
+
+Covers #849–#861. Behind `pro_shell`, which stays off. Everything runs on
+simulated data: there is no feed, no remote browsing, no inference and no billing.
+
+- New flow explorer at `/dashboard/flows/` (#852). It filters by wallet, date
+  and asset, and the filters are kept in the URL. A swap shows as one row,
+  with its pool legs as detail. A one-wallet view explains why a transfer
+  changes class there; the book's membership does not change. An evidence
+  drawer shows the receipts behind each row. You can compare with a
+  superseded revision, and add the flows to a local report.
+- Flow reconciliation quarantines incomplete movement records instead of
+  dropping one as a duplicate. It also matches checksummed member addresses
+  (#849).
+- The joint shock now shocks debt as well, and lists positions it cannot
+  value as exclusions instead of failing (#851).
+- New news and governance evidence modules (#853–#855):
+  - each source is admitted for specific uses, and removing a source keeps
+    its items out of later exports, recaps and model contexts;
+  - copied reports count once, and observations taken over different windows
+    or from different source families are never averaged;
+  - claims are mapped to holdings, with each holding counted once, and a rumor
+    never changes a health factor.
+
+  The **News impact** tab on Dossiers shows this, including a no-news state.
+
 ## Unreleased — Residual verification for wallets, portfolio, usage and agents on fixtures (#844)
 
 Covers #844–#866 on fixture accounts only. Nothing here enables billing, hosted AI or a route.
@@ -38,6 +64,26 @@ Covers #844–#866 on fixture accounts only. Nothing here enables billing, hoste
 
   No key material or digest is embedded.
 - Browser checks at 390, 320 and 1440 px cover keyboard use, reflow, retry, revocation and the denied role. A shared grid rule stops wide tables from widening the page.
+
+## Unreleased — Incidents and research sections can be added to a report (#811)
+
+Covers #808–#815.
+
+Behind `pro_shell` and `pro_reports`, both still off. Everything runs on simulated fixtures.
+
+- An alert case can be added to a report from the risk inbox. The report keeps
+  the original time and evidence, every replacement, gap and false recovery,
+  the assignment and any blocked delivery. It is frozen in the revision and
+  appears the same way in the print preview, CSV and JSON (#811).
+- New `/dashboard/dossiers/` screen with three tabs: protocol dossier (#813),
+  asset-class sections (#814) and look-through exposure (#815). Each tab can
+  add its section to a report.
+- A failed sign-in, a rejected watch, a dismissed onboarding dialog and Back
+  from a report draft all return to the route and filters you started from.
+  A rejected watch now gives its reason in words and puts focus back on the
+  address (#809).
+- The diligence annex (#808) is in its own pull request and is not part of
+  this change. Reports still work without it.
 
 ## Unreleased — Validation residual checks: denominators, frozen calibration rule, shock membership (#772)
 
@@ -144,6 +190,43 @@ Option A of #598. Owner decision (2026-12-16): adopt it, list notes in merge ord
 - Cache labelled protocol abstentions for five minutes in a separate namespace, preserving HTTP 502 for unavailable inputs and leaving scored/last-good data intact. Wallet abstentions retain their 120-second default. The three call sites stay in `worker/index.js`; the entry-file ratchet records 3343 lines and 78 functions (#532).
 - Require wallet sign-in to be enabled on the Pages auth probe. The smoke matrix checks no-store and pairs unbound HEAD refusals with same-path GET proof.
 - Record the owner-confirmed shared-SHA default and explicit Worker-revision override.
+
+## Unreleased — Route weight checks run in CI (#537)
+
+- `test/perf-baseline.cjs` runs in the CI browser job. It fails when the
+  chart library is requested on a route that draws no chart, or when a route
+  asks for a third-party host not listed in `test/fixtures/perf-hosts.json`.
+  Its regression fixture is an injected third-party script. Timings are
+  reported only; no budget is set before the baseline is reviewed.
+
+## Unreleased — Every route is reachable or unlinked on purpose; index search contract tested (#536)
+
+- `test/nav.mjs` now fails when a non-admin dashboard or research page is
+  neither in the sidebar nor in a register that says why and which file links
+  to it. The named file is checked for the link. Four routes are reached
+  only by a direct link today: the states gallery, portfolio import, and
+  the reviewer incident and report pages. They are listed as known gaps for
+  the #536 navigation map.
+- `test/research-index-a11y.cjs` checks the index search at 1280px and 390px.
+  It runs by keyboard, announces the match count, never opens a match for
+  the reader, and every result shows its type and identifier.
+
+## Unreleased — Shared table checks run on every change; watchlist caps keep every digit (#535)
+
+- `test/data-table.mjs` and `test/table-markup-baseline.mjs` now run in
+  `npm test`, and `test/data-table-a11y.cjs` runs in the CI browser job. All
+  three were in the repository but ran nowhere.
+- The asset watchlist formats circulating cap with the shared table
+  formatter instead of `toLocaleString`, which rounded the API's decimal
+  string to three places. The watchlist suite checks that one asset's cap
+  reads the same on the watchlist, the public index and the comparison.
+
+## Unreleased — Score trend: a stretch with no snapshot is a break in the line (#534)
+
+- The wallet score trend used to draw two snapshots ten days apart as one
+  ordinary step. Such an interval now plots as a break labelled "no snapshot
+  (N days)", appears as its own row in the data table, and is counted in the
+  chart's summary sentence.
 
 ## Unreleased — Recovery classes, offline restore rehearsal and data-plane test gaps (#531, #144, #146, #196, #199)
 
@@ -325,6 +408,36 @@ Schemas and tests only; no runtime, migration, `test/run.mjs` or
   It requires 10 mutated copies to be refused and the schema enums to equal
   `ROW_STATUS`, `CAP_STATUS` and the corrections constants. The validator is
   `test/lib/schema-lite.mjs` (`allOf`, `oneOf` and `not` included).
+
+## Unreleased — Browser acceptance matrix runs in CI (#139)
+
+- The 390px, 200% zoom, keyboard, deep-link, state and chart matrix now runs
+  on Chromium in the browser job, on the default site and, for the research
+  views, on the `research_entry` rehearsal copy. Any failure not listed as a
+  linked known deviation fails the job, as does Chromium not running (#140).
+- Measured locally: about 140 s for the default views and 90 s for the
+  research views.
+
+## Unreleased — Watched wallets and wallet overview: a failed read says Unavailable or Partial, never empty, $0 or "no activity" (#138, #226)
+
+- `/dashboard/watchlist/` showed "No watched wallets yet" when `GET /api/watched-wallets` failed (500, 503, a body without `entries`, or a network error). It now shows an "Unavailable" alert that says the list is not empty, with a keyboard-reachable "Try again". A real empty list, a never-scanned wallet ("no scan yet") and the signed-out prompt are unchanged. `test/states-a11y.cjs` covers each case at 390px, 1280px and 200% zoom; 30 of its new checks fail on the previous page.
+- `/research/watchlists/` linked the unbuilt `/dashboard/watchlist.html`; it now links `/dashboard/watchlist/`, and `test/site-build.mjs` no longer allows any dead internal link.
+- When every chain fails, Portfolio Value, Open Positions and Active Alerts
+  read "Unavailable" instead of "$0.00" and "0". With 2 of 5 chains failed the
+  value carries "Partial · 2 of 5 chains unavailable"; a verified empty wallet
+  reads "No holdings".
+- The stats row is `aria-busy` while loading, and no card is left on its
+  placeholder dash afterwards. Watched Wallets says Unavailable or Signed out
+  when the quota call fails.
+- An unreachable alerts backend no longer counts as zero alerts.
+- When the score service and the chain reads both fail, the credential says
+  "Score unavailable" instead of "this wallet has no on-chain activity".
+- The score trend note uses the shared Unavailable state when the chart
+  cannot be drawn.
+- The pull-request template points contributors to `docs/state-vocabulary.md`.
+- When `/api/portfolio` fails, the on-chain fallback returns a snapshot marked
+  `partial` instead of throwing on an undefined variable, so the overview can
+  say the data is partial rather than show an error or an empty wallet.
 
 ## Unreleased — Research views: focus on the heading after navigation, not-found under the SPA fallback (#136, #139)
 
