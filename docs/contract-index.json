@@ -443,6 +443,15 @@
    "owner_issue": 507,
    "pr": 670,
    "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/loss-events/proposed-loss-events.sql here unchanged"
+  },
+  {
+   "slot": "0054",
+   "file": "0054_enrollment_transitions.sql",
+   "status": "main",
+   "owner_issue": 214,
+   "pr": 898,
+   "note": "claimed on #200 (comment 7801785679) at the repository owner's request, next free after 0053 (#956); triggers only: canary only from shadow, serving only from canary; the library rule is enrollmentTransition in worker/lib/provider-registry.js",
+   "sha256": "5f2d4b4d8d41d0bb75c526c71d16b0b40362424a03e9bf900e694b33187a7f30"
   }
  ],
  "tables": [

@@ -52,7 +52,7 @@ Verdicts: **Met**, **Partial** (the gap is named), **Not met**, **Owner** (only 
 | 29 | Credential references never appear in logs or manifests | Met |
 | 30 | Revocation closes existing connector sessions | Met |
 | 31 | Egress controls cover redirects and alternate endpoints | Met |
-| 32 | Node enrollment cannot skip its shadow stage | **Not met** |
+| 32 | Node enrollment cannot skip its shadow stage | **Fixed 2026-12-17** (library and migration 0054; not applied to a deployed database) |
 | 33 | Canary increase needs the issue-defined evidence | Partial: permission gates only |
 | 34 | Quarantine stops routing and keeps audit history | Met |
 | 35 | Retirement revokes credential references | Partial: detected, not performed |
@@ -224,7 +224,7 @@ Fixtures give exactly one observation per family. Severity is marked provisional
 - **Database trigger checks identity only.** `migrations/0017_provider_registry.sql` (`trg_provider_endpoints_identity_gate_upd`/`_ins`) blocks `canary` or `serving` only when genesis or network id does not match. An endpoint with verified identity can be updated from `registered` or `verifying` straight to `canary`, skipping `shadow`.
 - **Reproduced 2026-12-16** in an in-memory SQLite database with `migrations/0017_provider_registry.sql` applied: a seeded `registered` endpoint, once its observed network id and genesis matched the chain's, accepted `UPDATE … SET enrollment_state='canary'` with no shadow stage. Synthetic values; no deployed database was touched.
 - **Where the shadow gate lives.** It is documented as an activation gate (`docs/architecture/prerequisites.json`, gate `shadow`, approver "data steward"), and tests check only that the gate is listed.
-- **Maintainer:** a transition table (and trigger) requiring `shadow` with a recorded shadow report before `canary`.
+- **Fixed 2026-12-17 on this branch.** `enrollmentTransition` in `worker/lib/provider-registry.js` and `migrations/0054_enrollment_transitions.sql` (slot claimed on #200) refuse `canary` except from `shadow` (or stepping back from `serving`), and `serving` except from `canary`. Six new `provider-registry` checks. Inserts stay unrestricted so a D1 restore works. Still open: checking the shadow report itself; applying 0054 is an owner action.
 
 **33. Partial.**
 - **In code.** Traffic-increasing actions need step-up, and a proposer cannot approve their own canary (`ha-controller`, `node-ops-payloads`).
@@ -273,7 +273,7 @@ Fixtures give exactly one observation per family. Severity is marked provisional
 
 ## Maintainer follow-ups (no owner decision needed)
 
-1. **#214:** an enrollment transition table plus a database trigger, so `canary` requires a passed `shadow` with a report (§32).
+1. **#214:** ~~transition rule and trigger~~ (done, migration 0054); still to do: require a recorded shadow report before `canary` (§32).
 2. **#506:**
    - an implementation reference on authority observations (§4);
    - timelock scope (§5);

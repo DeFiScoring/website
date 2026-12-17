@@ -23,6 +23,17 @@ Budget, cost and freshness columns are nullable: they are set after baseline
 measurement, never guessed. Endpoint states follow #214: `registered → verifying
 → shadow → canary → serving`, with `quarantined` and `retired`.
 
+**Traffic only through shadow (0054).** `canary` may be entered only from
+`shadow` (or from `serving`, stepping back), and `serving` only from `canary`.
+`updateEndpoint` refuses other moves with `enrollment_shadow_required` or
+`enrollment_canary_required` (`enrollmentTransition`), and migration 0054's
+triggers refuse the same updates whoever writes them. Leaving a traffic state is
+never restricted, so quarantine stays fast; a quarantined endpoint returns to
+traffic only by passing shadow again. Inserts are not restricted, because
+restoring a D1 export re-inserts rows that are already in traffic. The shadow
+gate's evidence (a recorded shadow report, `prerequisites.json` gate `shadow`)
+is not yet checked by code.
+
 ### Hosting (0038)
 
 `provider_endpoints.hosting` records where an endpoint runs, for the console (#244) and the connector deployment shapes (#421):
