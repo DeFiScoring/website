@@ -25,6 +25,57 @@ Covers #844–#866 on fixture accounts only. Nothing here enables billing, hoste
 - `test/portfolio-usage-residual.mjs` verifies the 20 residual properties.
   The conclusions are in `docs/validation/portfolio-usage/2026-12-16.md`.
 
+## Unreleased — Organisation assurance panel prototype (#822)
+
+- `prototype/risk-pro/assurance.html` is generated from `worker/lib/risk/tenant-assurance.js` on a two-tenant synthetic store. It shows:
+  - role reviews;
+  - sign-in and region, with unsupported options disabled;
+  - the cross-tenant separation matrix over five channels;
+  - key rotation and restore;
+  - the portable export with exclusions;
+  - the offboarding checklist;
+  - states for export progress, failed verification with retry, retention hold, revocation and empty.
+
+  No key material or digest is embedded.
+- Browser checks at 390, 320 and 1440 px cover keyboard use, reflow, retry, revocation and the denied role. A shared grid rule stops wide tables from widening the page.
+
+## Unreleased — Validation residual checks: denominators, frozen calibration rule, shock membership (#772)
+
+- `scripts/validation/outcomes.mjs` `warningMetrics` returns `denominators`. Each rate names its numerator and denominator: `missed / events` and `false_alarms / warnings` (#249).
+- `scripts/validation/rare-event.mjs`: `preRegister` requires a `calibration_rule`. `registeredCalibration` calibrates under it, and `decisionRecord` refuses a result calibrated under any other rule (#772).
+- `validation/lib/invariants.js` adds `accountedRanking` and `checkShockMembership`. Under each market shock, every cohort member is ranked or abstains with reasons. Members cannot silently disappear, be added or be counted twice (#250).
+- Applied the reviewed #907 residual patch for #801–#808, #824 and #830–#831.
+- `scripts/verification/validation-probes.mjs` runs the 50 residual checks. The record is in `docs/verification/2026-12-16-validation.md`, and the risk records gained sections on limitations and unverified claims.
+
+## Unreleased — Risk completeness, claims, ledgers and validation studies (#760)
+
+Covers #760–#773, #783, #784, #801–#808 and #821–#831.
+
+- Wallet scans write to `health_scores` only when complete (default chains, no failed input). Filtered or interrupted scans are answered with a `scan_scope` and change neither the badge, the history nor the rescore watermark (#760). `test/causal-outage.mjs` and `test/wallet-score-inputs.mjs` now score default-scope scans.
+- Exact-rational risk modules under `worker/lib/risk/`, each with its own contract:
+  - scenario inputs, liquidation replay and governed change (#761–#763);
+  - redemption dossiers, bridge ledger, cash allocation and performance ledger (#764–#767);
+  - LP, staking, vault waterfall and synthetic leverage (#768–#771);
+  - Pro report sections (#783, #784), exit depth (#825), mandate editor (#827) and dated FX treasury (#829);
+  - tenant assurance (#822), review telemetry (#802), explanation evaluation and the research assistant (#804, #806), surface parity (#807) and the diligence annex (#808).
+- Validation harnesses under `scripts/validation/`: rare-event and alert-bias studies (#772, #773), the evidence register (#821), permitted use (#823), rating stability (#824), as-known replay (#826), rank stability (#828), willingness-to-pay (#801), the mobile study (#805), and pilot and renewal economics (#830, #831). Two independent consumers reconstruct the review interchange fixture (#803).
+- Research prototypes in `prototype/risk-pro/` (noindex, no network) for #783, #784, #805–#808, #827 and #829, with browser checks for reflow, keyboard use and recovery.
+- Owner-only steps are listed in each `docs/validation/risk/` record. They include recruitment, offers, model runs, independent sign-offs, migrations and production wiring.
+
+## Unreleased — Reliability reconciliation for incomplete telemetry (#753, #754, #755, #756, #757, #758, #759)
+
+Offline modules and suites. Missing telemetry does not raise the reported
+service level. Cached and historical reads follow the current publication
+authority. A restored timeline is fenced by generation. Mixed-version jobs
+apply once or are held. The alert scanner claims a row before it sends.
+Live reads keep a frozen envelope while replay is saturated. A seeded
+ranking journey fails release evidence on its own hold reason.
+
+Also recorded: the simulated enrollment walk in
+`docs/ops/enrollment-rehearsal.md` (#214), and the Cloudflare limits read
+into the connector design (#207). The independent security review is still
+open. No production setting, secret, or route changed.
+
 ## Unreleased — Personal reports, review boundary and Pro product contracts, behind flags (#743, #774–#782, #809–#820)
 
 Everything here is off by default. `pro_reports` and `pro_shell` are false in
@@ -67,89 +118,71 @@ unset. Turning either on is the owner's decision.
   Residual validation for #748, #772 and #801–#808, #824 is recorded in
   `docs/validation/residual/2026-12-16.md`, with patches for the owners.
 
-## Unreleased — Regenerate a report from its stored inputs and verify it (#234)
+## Unreleased — Changelog notes trial: one file per PR, assembled and checked (#598)
 
-- `worker/lib/report-regenerate.js`: `regenerateSnapshot(record, deps)` rebuilds a record's typed snapshot from its stored identifiers only, through the producer that made it: an `asset` report through research-export (`build`) from the stored published snapshot and the licence register stored under `registry_version`; a `portfolio_exposure` report through the #120 RWA report builder from stored holdings and module snapshots. Other report types answer `unsupported_kind`. A missing stored input answers `input_missing` naming it; a store that answers with another snapshot, register or model version answers `input_mismatch`. Current data is never used in their place.
-- `regenerateAndVerify(record, deps, { artifacts })` recomputes the content hash, compares it with the stored hash (`verifyStored`, `verifyRegeneration`), re-renders every format and compares each stored artifact byte for byte (`verifyArtifact`), with per-format field differences.
-- `test/report-regenerate.mjs` (41 checks, offline, on the committed Aurelia research fixture): two regenerations byte-identical with the stored hash; pruned snapshot or register gives `input_missing`; a changed register version or register content, a tampered artifact and an altered stored record give a mismatch with the differences listed. Runner line requested on #200.
+Option A of #598. Owner decision (2026-12-16): adopt it, list notes in merge order, keep the assembled `CHANGELOG.md` committed. A PR adds its note file only; the committed region is refreshed on `main` with `node scripts/changelog.mjs --write` (full history needed), so PRs never touch it and cannot conflict there.
 
-## Unreleased — Reviewer, saved-view and export workflow gaps (#232, #225, #231, #233, #234, #235, #224)
+- A PR adds its release note as `_changelog/<issue-or-pr-number>-<slug>.md`
+  instead of a section under the title of `CHANGELOG.md`, so two PRs no
+  longer conflict there.
+- `scripts/changelog.mjs` checks the notes (duplicate number or heading, bad
+  name, heading or front matter, empty body, conflict markers, a note that
+  repeats or contradicts a `CHANGELOG.md` section, a lost entry against
+  `--base`) and assembles them between two marker comments in merge order:
+  most recently landed on the first-parent history first, notes not yet
+  landed above them (`--order number` keeps the old rule). A shallow clone
+  cannot see landing order and is refused for `--write` and
+  `--require-current`. Text outside the markers is never changed.
+- `test/changelog.mjs`: fixture cases for each failure, shuffled-input
+  determinism, byte equality outside the markers, a two-branch Git merge,
+  merge order on a temporary repository, the shallow-clone refusal, and
+  publication guards for `dist/` and `_site/`.
+- Existing `CHANGELOG.md` sections are unchanged.
 
-- **Incidents (#232, #225):** an `assign` action (set or clear, audited, compare-and-set, reviewer only) under an `assign_policy` parameter; the default `self_only` is the least-privilege option until the owner decides who may assign others. A stored report can be attached to an incident: the report must name the incident in its hashed inputs, it is re-hashed before attaching, both sides are recorded, and every read re-verifies the attachment (`verified`, `hash_mismatch`, `deleted`, `missing`). `readIncident` serves the detail page.
-- **Review queue (#235):** each listed item says, per action, whether the caller can act and why not (`role_not_permitted`, `subject_unknown`, `final_state`, `claimed_by_other`, `already_holder`, `not_claimed`), by the same rules the transition applies.
-- **Saved views (#233):** parameter schemas for the watchlist, portfolio, incident queue and review queue. A pinned portfolio view is pinned to a stored look-through run (`lkt_…`); work queues are live only.
-- **Reports (#234):** `worker/lib/report-render.js` renders JSON, CSV, HTML and PDF from one stored record, refuses a record that fails its content hash, carries the same identity block in every format, and regenerates each format byte for byte. `test/report-render.mjs` (runner line requested on #200).
-- **Curated stress figures (#231):** the yield module's "95% VaR" drawdown figures and "Stress-test scenarios" chart are captioned as illustrative curated values with their date and source; `test/claims.mjs` fails an uncaptioned VaR, projected-drawdown or stress-test figure.
-- **Journeys (#224, #225):** `docs/portfolio-journey.md` and `docs/reviewer-journey.md` map each step to its module and suite. The owner walkthroughs and sign-offs are outstanding.
-- `docs/data-contracts/reviewer-api.md`: the store contract runs 11 checks (the text said 9).
+## Unreleased — abstention caching and Pages validation (#551, #552)
 
-## Unreleased — S07 read API v1 payload schemas (#166)
+- Cache labelled protocol abstentions for five minutes in a separate namespace, preserving HTTP 502 for unavailable inputs and leaving scored/last-good data intact. Wallet abstentions retain their 120-second default. The three call sites stay in `worker/index.js`; the entry-file ratchet records 3343 lines and 78 functions (#532).
+- Require wallet sign-in to be enabled on the Pages auth probe. The smoke matrix checks no-store and pairs unbound HEAD refusals with same-path GET proof.
+- Record the owner-confirmed shared-SHA default and explicit Worker-revision override.
 
-Schemas and tests only; no runtime, migration, `test/run.mjs` or
-`worker/index.js` change.
+## Unreleased — Recovery classes, offline restore rehearsal and data-plane test gaps (#531, #144, #146, #196, #199)
 
-- **Closed `$defs` for the cap and ranking reads:**
-  `docs/data-contracts/schemas/read-api-v1.schema.json` adds `rankingRow`,
-  `capitalizationDetail`, `historyPoint` and `correctionEntry`, built from
-  `decimalString`, `capValue`, `rankStatus` and `observationSummary`.
-  The nft cohort uses `indicative_value` instead of `circulating_market_cap`
-  on the row, the capitalization detail and each history point (#172).
-  Exactly one of those keys is accepted.
-- **Validation:** `test/v1-payloads.mjs` checks every pinned rankings,
-  capitalization, history and corrections payload against those definitions.
-  It requires 10 mutated copies to be refused and the schema enums to equal
-  `ROW_STATUS`, `CAP_STATUS` and the corrections constants. The validator is
-  `test/lib/schema-lite.mjs` (`allOf`, `oneOf` and `not` included).
+- #531: `docs/architecture/recovery.md` lists ten data classes. For each it gives:
+  - the system of record;
+  - what is immutable and how it is restored;
+  - what a code rollback leaves unchanged;
+  - an objective that is still to be set after a baseline measurement.
 
-## Unreleased — A Snapshot HTTP error is a failed input, not an observed score (#124, #551)
+  The platform features it relies on are cited with links and read dates.
+- #531: `node scripts/restore-rehearsal.mjs` restores a synthetic dump into an in-memory database and re-applies the corrective ledger.
+  - It checks immutable-table hashes, append-only triggers, snapshot evidence, audit continuity, re-revocation, re-deletion and billing that is not re-applied.
+  - Production targets are refused. Isolated targets are refused until the register approves them.
+  - The test is `test/restore-rehearsal.mjs`. A dated record is in `docs/rehearsals/`.
+- #144: a wallet scan writes to none of the observation tables.
+- #196: preflight refuses an isolated environment that reuses the production R2 bucket.
+- #199: the replay Queue shim drives `applyBatch` through retry and dead-letter.
+- #146: every dataset passed to the freshness registry must have a row.
 
-- `worker/lib/score.js` `pillarGovernance`: a non-2xx Snapshot answer now
-  carries `error: "http_<status>"`. `failedInputs` then lists it, so the result
-  is `partial` with `inputs_failed`, and is not persisted.
-  - Before: a 503 scored as `status: "observed"` and wrote a `health_scores` row.
-  - A thrown fetch or a GraphQL error body was already handled.
-- `test/legacy-health-score.mjs`:
-  - The abstention's `health:v2` entry is pinned at exactly 120 s (#551).
-    Before, a TTL mutation from 120 to 240 survived.
-  - Abstaining cases are checked for no `INSERT INTO health_scores` statement,
-    so the code guard is tested on its own, apart from the schema.
-  - A new one-provider-down case: the answer is partial, nothing is persisted,
-    and the cached copy replays as partial.
-  - Owner decision (#551): a partial result is to be cached for 120 s, like
-    an abstention, rather than the 1800 s score TTL. The TTL is set in
-    `worker/index.js`, which is shared, so the code change and its test are
-    requested from S03 on #200.
+## Unreleased — The wallet breakdown and protocol badge state the validation status (#524)
 
-## Unreleased — Routing, forwarding and security acceptance (#80, #134)
+- Wherever the wallet score breakdown or a protocol score badge shows a
+  number, it now says: "Not yet validated against outcomes. It does not
+  state a probability of default, loss or exploit." This is the sentence
+  each legacy model card states. On the badge it is in the tooltip and in
+  the accessible name, after the score.
 
-- New `test/routing-acceptance.mjs` (31/31, offline). It runs the real Worker and the Pages router source and covers:
-  - the CSRF guard on five mutating routes (three refusal reasons, plus the same-origin, GET and Stripe pass cases);
-  - the documented rate-limit groups (wallet-score 30/IP and 10/address; `POST /`, `/profile` and `/api/profile` at 20/IP), and that buckets are per client and per group;
-  - `/health` is liveness only, with a fixed shape and no store reads;
-  - legacy `POST /` and `POST /profile` answer byte for byte as `/api/profile`;
-  - HSTS and CSP on Worker JSON, SVG and refusal answers and on the router's 503;
-  - forwarding of PUT, PATCH and DELETE, auth and admin headers, binary and empty bodies, and GET and HEAD query strings;
-  - a docs lint so the workers.dev alias is never called staging.
-- Three expected failures are owned by S03 in `worker/index.js`:
-  - a non-GET on `/onchain`, `/badge/*.svg`, `/card`, `/share` and `/profile/` returns the site HTML;
-  - `/health` accepts every method;
-  - authenticated `/api` responses have no Cache-Control.
-- New `docs/routing-acceptance.md` records evidence for all 50 API, routing and export items.
-- `docs/smoke-checklist.md` no longer calls the workers.dev alias "staging". `docs/DEPLOYMENT.md` now says who answers the www redirect before and after the cutover (#570).
+## Unreleased — One shared RWA grade and tier table; no typed wallet or protocol cut-offs (#523)
 
-## Unreleased — Integration sweep: S02 release patch, account export, every test classified (#200)
-
-Session 03 applied the shared-file requests recorded on #200 for work already on main.
-
-- The rebuilt S02 workflow patch (#671): settle checks and schedule watch
-  after a deploy, Pages consent and superseded handling, Tests result and
-  Pages result jobs, and reserved paths answering 404 before the assets
-  binding (#548, #555, #569, #573, #582, #78).
-- Account export includes personal-feature data (#255).
-- `worker/index.js` may not grow in lines or top-level functions (#532).
-- 37 more suites run in `npm test`, plus two browser steps (#535, #537).
-  Every `test/` script is classified in `test/manifest.json`, and an
-  unclassified one now fails the suite (#556).
+- `assets/js/rwa-grade-bands.js` is the one 300–850 grade and tier table
+  (`rwa-asset-heuristic@browser-2026`). The ten RWA modules that kept a
+  private copy now call it. No displayed grade, tier or colour changes for
+  any score.
+- The dashboard headline reads the Excellent floor from the shared wallet
+  band table. Onboarding no longer says "ahead of most wallets we score",
+  a claim with no measured basis.
+- The wallet scanner takes each exposure's band and high-risk flag from
+  `/api/exposure`.
+- `test/browser-scorers.mjs` also fails on an unlisted band table.
 
 ## Unreleased — Dependency and price-shock templates, stress propagation prototype, oracle and bridge profiles (#519, #520, #521)
 
@@ -178,19 +211,120 @@ All three are fixture-only. There is no route, table or migration, and nothing i
 
   No score and no probability of compromise is given. New suite `test/dependency-profiles.mjs`, 44 checks.
 
-## Unreleased — Reliability reconciliation for incomplete telemetry (#753, #754, #755, #756, #757, #758, #759)
+## Unreleased — Tail-risk compute record: fit time and memory per asset (#511)
 
-Offline modules and suites. Missing telemetry does not raise the reported
-service level. Cached and historical reads follow the current publication
-authority. A restored timeline is fenced by generation. Mixed-version jobs
-apply once or are held. The alert scanner claims a row before it sends.
-Live reads keep a frozen envelope while replay is saturated. A seeded
-ranking journey fails release evidence on its own hold reason.
+- `scripts/validation/tail-risk-compute.mjs` measures each of the nine tail-risk methods, and all of them together, on four synthetic assets of 1000 returns. Each row gives the median and maximum fit time, the heap allocated, the heap retained, and the process peak RSS. The record names its runtime and venue: offline tooling, not measured on Workers, no #202 row needed.
+- `docs/models/tail-risk-compute.json` holds the record. `test/validation-tail-risk.mjs` refuses one with a missing row, no venue, or no exposed GC. The compute note in `docs/models/market-tail-risk.md` links it.
 
-Also recorded: the simulated enrollment walk in
-`docs/ops/enrollment-rehearsal.md` (#214), and the Cloudflare limits read
-into the connector design (#207). The independent security review is still
-open. No production setting, secret, or route changed.
+## Unreleased — Loss-event dates must be real calendar dates (#507)
+
+- `taxonomyChangelogProblems()` reports `invalid_date:<version>` for a
+  changelog entry whose date is present but is not a real date. An empty
+  date is still reported once, as unattributed.
+- Loss-event dates no longer accept impossible days such as `2026-02-30`,
+  which `Date.parse` silently rolls over to March. This applies to the
+  record, review and timeline fields as well as the changelog.
+
+## Unreleased — Regenerate a report from its stored inputs and verify it (#234)
+
+- `worker/lib/report-regenerate.js`: `regenerateSnapshot(record, deps)` rebuilds a record's typed snapshot from its stored identifiers only, through the producer that made it: an `asset` report through research-export (`build`) from the stored published snapshot and the licence register stored under `registry_version`; a `portfolio_exposure` report through the #120 RWA report builder from stored holdings and module snapshots. Other report types answer `unsupported_kind`. A missing stored input answers `input_missing` naming it; a store that answers with another snapshot, register or model version answers `input_mismatch`. Current data is never used in their place.
+- `regenerateAndVerify(record, deps, { artifacts })` recomputes the content hash, compares it with the stored hash (`verifyStored`, `verifyRegeneration`), re-renders every format and compares each stored artifact byte for byte (`verifyArtifact`), with per-format field differences.
+- `test/report-regenerate.mjs` (41 checks, offline, on the committed Aurelia research fixture): two regenerations byte-identical with the stored hash; pruned snapshot or register gives `input_missing`; a changed register version or register content, a tampered artifact and an altered stored record give a mismatch with the differences listed. Runner line requested on #200.
+
+## Unreleased — Reviewer, saved-view and export workflow gaps (#232, #225, #231, #233, #234, #235, #224)
+
+- **Incidents (#232, #225):** an `assign` action (set or clear, audited, compare-and-set, reviewer only) under an `assign_policy` parameter; the default `self_only` is the least-privilege option until the owner decides who may assign others. A stored report can be attached to an incident: the report must name the incident in its hashed inputs, it is re-hashed before attaching, both sides are recorded, and every read re-verifies the attachment (`verified`, `hash_mismatch`, `deleted`, `missing`). `readIncident` serves the detail page.
+- **Review queue (#235):** each listed item says, per action, whether the caller can act and why not (`role_not_permitted`, `subject_unknown`, `final_state`, `claimed_by_other`, `already_holder`, `not_claimed`), by the same rules the transition applies.
+- **Saved views (#233):** parameter schemas for the watchlist, portfolio, incident queue and review queue. A pinned portfolio view is pinned to a stored look-through run (`lkt_…`); work queues are live only.
+- **Reports (#234):** `worker/lib/report-render.js` renders JSON, CSV, HTML and PDF from one stored record, refuses a record that fails its content hash, carries the same identity block in every format, and regenerates each format byte for byte. `test/report-render.mjs` (runner line requested on #200).
+- **Curated stress figures (#231):** the yield module's "95% VaR" drawdown figures and "Stress-test scenarios" chart are captioned as illustrative curated values with their date and source; `test/claims.mjs` fails an uncaptioned VaR, projected-drawdown or stress-test figure.
+- **Journeys (#224, #225):** `docs/portfolio-journey.md` and `docs/reviewer-journey.md` map each step to its module and suite. The owner walkthroughs and sign-offs are outstanding.
+- `docs/data-contracts/reviewer-api.md`: the store contract runs 11 checks (the text said 9).
+
+## Unreleased — Alert digests: bounded size, cross-runtime limit checks, subject-rule library (#228, #227)
+
+- Quiet-period digests are split at `digest_max_items` (default 50, provisional),
+  oldest first. Each part is its own message and claim, and every event keeps its
+  original time.
+- `test/alert-store-d1-limits.mjs` checks the D1 alert store under D1's
+  100-parameter limit on the node shim and, with `--workerd`, on local workerd D1:
+  claims of 48 and 150 ids, 101-item reads and inserts, and a 120-event digest
+  through the pipeline. Both runtimes must give identical results.
+- The D1 alert store suite now checks that a send with an unknown outcome is never
+  resent across restarts, and that a durable retry is sent once.
+- `worker/lib/alert-rules-v1.js` (#227) adds a library, with no route yet, for
+  rules on assets, watchlists and portfolios. It offers only metrics whose data
+  source can produce events, and refuses the rest with a reason. It validates
+  rules, labels dry runs as replays of past data, and provides a CRUD service with
+  quota and version checks. Legacy wallet rules are unchanged.
+
+## Unreleased — Integration sweep: S02 release patch, account export, every test classified (#200)
+
+Session 03 applied the shared-file requests recorded on #200 for work already on main.
+
+- The rebuilt S02 workflow patch (#671): settle checks and schedule watch
+  after a deploy, Pages consent and superseded handling, Tests result and
+  Pages result jobs, and reserved paths answering 404 before the assets
+  binding (#548, #555, #569, #573, #582, #78).
+- Account export includes personal-feature data (#255).
+- `worker/index.js` may not grow in lines or top-level functions (#532).
+- 37 more suites run in `npm test`, plus two browser steps (#535, #537).
+  Every `test/` script is classified in `test/manifest.json`, and an
+  unclassified one now fails the suite (#556).
+
+## Unreleased — Recorded datasets carry their provenance; seeded property tests (#199)
+
+- `scripts/record-dataset.mjs`: a recorded manifest now names `source` (the
+  hosts read, from credential-free request identities), `captured_at` and
+  `permitted_use` (the fixed text for its licence class).
+- `test/lib/replay.mjs` `verifyDataset()`: refuses a recording missing any of
+  the three, and a synthetic dataset without its generator seed.
+- `test/lib/seed.mjs`: seeded randomness for property tests, with a
+  `TEST_SEED` override and failure details that name the seed and the replay
+  command. `test/ids.mjs` uses it; its stream is unchanged.
+- `scripts/verification/test-infra-probes.mjs` and
+  `docs/verification/2026-12-16-test-infra.md`: independent probes for the 20
+  test-infrastructure items of #199, #206, #556, #568, #579, #580 and
+  #593–#598, run on main and on #696 and #698.
+
+## Unreleased — Residual class-evidence checks for RWA, NFT, derivative and stablecoin models (#171)
+
+Covers #171, #172 and #187–#192 with synthetic fixtures only. Nothing is published, served or deployed.
+
+- New `test/class-evidence-residual.mjs` runs 49 probes against the class
+  models and cohort transforms. It lists 18 known gaps and fails when an
+  unlisted gap appears or a listed one closes.
+- New class evidence map at `docs/validation/class-evidence/2026-12-16.md`:
+  a verdict, source and remedy for each of the 50 checks.
+- Patches under `docs/validation/class-evidence/patches/` for files owned by
+  open PRs (#704, #933, #878). They cover the following:
+  - legal priority, instrument and custodian made visible;
+  - attestation type and period;
+  - evidence without a reviewer not read;
+  - review state of excluded NFT collections;
+  - leverage basis, staking and bridge edges, and LP valuation source;
+  - peg window, reserve period and scope, and oracle dependencies;
+  - as-of steward evidence in cohort replay.
+- New `docs/methodology/nft-indicative-cohort.md`, the file #172 names. It
+  defines eligible supply and the stale rule; the floor budget is still unset.
+
+## Unreleased — S07 read API v1 payload schemas (#166)
+
+Schemas and tests only; no runtime, migration, `test/run.mjs` or
+`worker/index.js` change.
+
+- **Closed `$defs` for the cap and ranking reads:**
+  `docs/data-contracts/schemas/read-api-v1.schema.json` adds `rankingRow`,
+  `capitalizationDetail`, `historyPoint` and `correctionEntry`, built from
+  `decimalString`, `capValue`, `rankStatus` and `observationSummary`.
+  The nft cohort uses `indicative_value` instead of `circulating_market_cap`
+  on the row, the capitalization detail and each history point (#172).
+  Exactly one of those keys is accepted.
+- **Validation:** `test/v1-payloads.mjs` checks every pinned rankings,
+  capitalization, history and corrections payload against those definitions.
+  It requires 10 mutated copies to be refused and the schema enums to equal
+  `ROW_STATUS`, `CAP_STATUS` and the corrections constants. The validator is
+  `test/lib/schema-lite.mjs` (`allOf`, `oneOf` and `not` included).
 
 ## Unreleased — Research views: focus on the heading after navigation, not-found under the SPA fallback (#136, #139)
 
@@ -203,24 +337,6 @@ open. No production setting, secret, or route changed.
   ring again, and the methodology score table scrolls inside its box on narrow
   screens instead of widening the page.
 
-## Unreleased — Recovery classes, offline restore rehearsal and data-plane test gaps (#531, #144, #146, #196, #199)
-
-- #531: `docs/architecture/recovery.md` lists ten data classes. For each it gives:
-  - the system of record;
-  - what is immutable and how it is restored;
-  - what a code rollback leaves unchanged;
-  - an objective that is still to be set after a baseline measurement.
-
-  The platform features it relies on are cited with links and read dates.
-- #531: `node scripts/restore-rehearsal.mjs` restores a synthetic dump into an in-memory database and re-applies the corrective ledger.
-  - It checks immutable-table hashes, append-only triggers, snapshot evidence, audit continuity, re-revocation, re-deletion and billing that is not re-applied.
-  - Production targets are refused. Isolated targets are refused until the register approves them.
-  - The test is `test/restore-rehearsal.mjs`. A dated record is in `docs/rehearsals/`.
-- #144: a wallet scan writes to none of the observation tables.
-- #196: preflight refuses an isolated environment that reuses the production R2 bucket.
-- #199: the replay Queue shim drives `applyBatch` through retry and dead-letter.
-- #146: every dataset passed to the freshness registry must have a row.
-
 ## Unreleased — Heartbeat secret in the dated prerequisites inventory (#126)
 
 - `docs/release-evidence-record-2026-12-14.md` §3.1 lists `ATTEST_HEARTBEAT_URL`
@@ -229,6 +345,25 @@ open. No production setting, secret, or route changed.
   `test/publishers.mjs` is back to 108/108.
 - The Ruby row now records that `.ruby-version` (3.3.5) and the CI
   workflows (`ruby-version: '3.3.14'`) disagree, and that CI builds on 3.3.14.
+
+## Unreleased — A Snapshot HTTP error is a failed input, not an observed score (#124, #551)
+
+- `worker/lib/score.js` `pillarGovernance`: a non-2xx Snapshot answer now
+  carries `error: "http_<status>"`. `failedInputs` then lists it, so the result
+  is `partial` with `inputs_failed`, and is not persisted.
+  - Before: a 503 scored as `status: "observed"` and wrote a `health_scores` row.
+  - A thrown fetch or a GraphQL error body was already handled.
+- `test/legacy-health-score.mjs`:
+  - The abstention's `health:v2` entry is pinned at exactly 120 s (#551).
+    Before, a TTL mutation from 120 to 240 survived.
+  - Abstaining cases are checked for no `INSERT INTO health_scores` statement,
+    so the code guard is tested on its own, apart from the schema.
+  - A new one-provider-down case: the answer is partial, nothing is persisted,
+    and the cached copy replays as partial.
+  - Owner decision (#551): a partial result is to be cached for 120 s, like
+    an abstention, rather than the 1800 s score TTL. The TTL is set in
+    `worker/index.js`, which is shared, so the code change and its test are
+    requested from S03 on #200.
 
 ## Unreleased — Smoke streak in the evidence report; no stale automation claims (#84)
 
@@ -279,64 +414,22 @@ open. No production setting, secret, or route changed.
   (`17 3`, `*/5`, `*/15`, `*/30`); `test/data-plane.mjs` pins the count and
   cadences against `wrangler.jsonc`.
 
-## Unreleased — The wallet breakdown and protocol badge state the validation status (#524)
+## Unreleased — Routing, forwarding and security acceptance (#80, #134)
 
-- Wherever the wallet score breakdown or a protocol score badge shows a
-  number, it now says: "Not yet validated against outcomes. It does not
-  state a probability of default, loss or exploit." This is the sentence
-  each legacy model card states. On the badge it is in the tooltip and in
-  the accessible name, after the score.
-
-## Unreleased — One shared RWA grade and tier table; no typed wallet or protocol cut-offs (#523)
-
-- `assets/js/rwa-grade-bands.js` is the one 300–850 grade and tier table
-  (`rwa-asset-heuristic@browser-2026`). The ten RWA modules that kept a
-  private copy now call it. No displayed grade, tier or colour changes for
-  any score.
-- The dashboard headline reads the Excellent floor from the shared wallet
-  band table. Onboarding no longer says "ahead of most wallets we score",
-  a claim with no measured basis.
-- The wallet scanner takes each exposure's band and high-risk flag from
-  `/api/exposure`.
-- `test/browser-scorers.mjs` also fails on an unlisted band table.
-
-## Unreleased — Alert digests: bounded size, cross-runtime limit checks, subject-rule library (#228, #227)
-
-- Quiet-period digests are split at `digest_max_items` (default 50, provisional),
-  oldest first. Each part is its own message and claim, and every event keeps its
-  original time.
-- `test/alert-store-d1-limits.mjs` checks the D1 alert store under D1's
-  100-parameter limit on the node shim and, with `--workerd`, on local workerd D1:
-  claims of 48 and 150 ids, 101-item reads and inserts, and a 120-event digest
-  through the pipeline. Both runtimes must give identical results.
-- The D1 alert store suite now checks that a send with an unknown outcome is never
-  resent across restarts, and that a durable retry is sent once.
-- `worker/lib/alert-rules-v1.js` (#227) adds a library, with no route yet, for
-  rules on assets, watchlists and portfolios. It offers only metrics whose data
-  source can produce events, and refuses the rest with a reason. It validates
-  rules, labels dry runs as replays of past data, and provides a CRUD service with
-  quota and version checks. Legacy wallet rules are unchanged.
-
-## Unreleased — Changelog notes trial: one file per PR, assembled and checked (#598)
-
-Option A of #598. Owner decision (2026-12-16): adopt it, list notes in merge order, keep the assembled `CHANGELOG.md` committed. A PR adds its note file only; the committed region is refreshed on `main` with `node scripts/changelog.mjs --write` (full history needed), so PRs never touch it and cannot conflict there.
-
-- A PR adds its release note as `_changelog/<issue-or-pr-number>-<slug>.md`
-  instead of a section under the title of `CHANGELOG.md`, so two PRs no
-  longer conflict there.
-- `scripts/changelog.mjs` checks the notes (duplicate number or heading, bad
-  name, heading or front matter, empty body, conflict markers, a note that
-  repeats or contradicts a `CHANGELOG.md` section, a lost entry against
-  `--base`) and assembles them between two marker comments in merge order:
-  most recently landed on the first-parent history first, notes not yet
-  landed above them (`--order number` keeps the old rule). A shallow clone
-  cannot see landing order and is refused for `--write` and
-  `--require-current`. Text outside the markers is never changed.
-- `test/changelog.mjs`: fixture cases for each failure, shuffled-input
-  determinism, byte equality outside the markers, a two-branch Git merge,
-  merge order on a temporary repository, the shallow-clone refusal, and
-  publication guards for `dist/` and `_site/`.
-- Existing `CHANGELOG.md` sections are unchanged.
+- New `test/routing-acceptance.mjs` (31/31, offline). It runs the real Worker and the Pages router source and covers:
+  - the CSRF guard on five mutating routes (three refusal reasons, plus the same-origin, GET and Stripe pass cases);
+  - the documented rate-limit groups (wallet-score 30/IP and 10/address; `POST /`, `/profile` and `/api/profile` at 20/IP), and that buckets are per client and per group;
+  - `/health` is liveness only, with a fixed shape and no store reads;
+  - legacy `POST /` and `POST /profile` answer byte for byte as `/api/profile`;
+  - HSTS and CSP on Worker JSON, SVG and refusal answers and on the router's 503;
+  - forwarding of PUT, PATCH and DELETE, auth and admin headers, binary and empty bodies, and GET and HEAD query strings;
+  - a docs lint so the workers.dev alias is never called staging.
+- Three expected failures are owned by S03 in `worker/index.js`:
+  - a non-GET on `/onchain`, `/badge/*.svg`, `/card`, `/share` and `/profile/` returns the site HTML;
+  - `/health` accepts every method;
+  - authenticated `/api` responses have no Cache-Control.
+- New `docs/routing-acceptance.md` records evidence for all 50 API, routing and export items.
+- `docs/smoke-checklist.md` no longer calls the workers.dev alias "staging". `docs/DEPLOYMENT.md` now says who answers the www redirect before and after the cutover (#570).
 
 <!-- changelog-notes:end -->
 ## Unreleased — NFT indicative value under its own key (#172)
