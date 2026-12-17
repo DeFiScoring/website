@@ -64,7 +64,7 @@ Each mutation below was made in the working tree, the harness was run, and the c
 
 ## Executed: the #771 fix branch under the oracle
 
-With `worker/lib/risk/synthetic-leverage.js` from `claude/s13-r12-boundaries` (`synthetic-leverage/2`), every `transfer_ceiling` and `stress_matched` case agrees with the oracle. As intended, the run fails only the stale-register check, because the four #771 entries no longer differ.
+With `worker/lib/risk/synthetic-leverage.js` from `claude/s13-r12-boundaries` (#977) (`synthetic-leverage/2`), every `transfer_ceiling` and `stress_matched` case agrees with the oracle. As intended, the run fails only the stale-register check, because the four #771 entries no longer differ.
 
 **Merge order.** Whichever of the two branches merges second must drop those four entries from the register.
 
@@ -80,6 +80,7 @@ With `worker/lib/risk/synthetic-leverage.js` from `claude/s13-r12-boundaries` (`
 
 | Check | Result | Note |
 |---|---|---|
+| Full `npm test` | 354/354 suites, 18,549 checks | `class-oracle` is deferred, so it is not in this count |
 | `test-manifest` | 25/25 | |
 | `class-gate` | 56/56 | Cards edited |
 | `claims` | 176/176 | |
