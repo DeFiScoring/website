@@ -1,21 +1,285 @@
 {
   "schema": "trust-processors/1",
   "status": "draft: not published; needs owner attestation per row (#541)",
-  "reviewed_at": "2026-12-14",
-  "source_note": "Rows come from code at df2de95 (hosts and bindings the Worker calls) and from privacy.md section 5. 'in_privacy_policy' records whether privacy.md lists the provider today. A row is publishable only when owner_attested is a date. Mismatches between code and privacy.md are listed in docs/trust/draft.md.",
+  "reviewed_at": "2026-12-17",
+  "source_note": "Rows come from code at df2de95 (hosts and bindings the Worker calls) and from privacy.md section 5. 'in_privacy_policy' records whether privacy.md lists the provider today. A row is publishable only when owner_attested is a date. Mismatches between code and privacy.md are listed in docs/trust/draft.md. 'hosts' lists every host the row covers; scripts/trust-hosts.mjs checks them against the hosts named in worker/ and the CSP (#541, 2026-12-17).",
   "processors": [
-    { "name": "Cloudflare", "purpose": "Hosting, Worker runtime, D1 database, KV cache, Workers AI inference", "data": "all requests; account and cached score data; AI prompts built from persisted data", "evidence": "wrangler.jsonc bindings ASSETS, AI, PROFILE_CACHE, DEFI_CACHE, HEALTH_DB", "in_privacy_policy": true, "owner_attested": null },
-    { "name": "Stripe", "purpose": "Checkout and subscription billing", "data": "billing customer and subscription identifiers; payment data stays with the processor", "evidence": "worker/lib/stripe.js (api.stripe.com)", "in_privacy_policy": false, "owner_attested": null },
-    { "name": "Google (sign-in)", "purpose": "Optional Google account sign-in", "data": "OAuth identity claims for the signing-in user", "evidence": "worker/handlers/auth-google.js (oauth2.googleapis.com, accounts.google.com)", "in_privacy_policy": false, "owner_attested": null },
-    { "name": "Google (Gmail API)", "purpose": "Delivering e-mail sign-in codes", "data": "recipient e-mail address and the code message", "evidence": "worker/lib/email.js (gmail.googleapis.com)", "in_privacy_policy": false, "owner_attested": null },
-    { "name": "Etherscan and chain explorers", "purpose": "Wallet transaction history and contract metadata", "data": "public wallet address queried", "evidence": "api.etherscan.io and explorer hosts in worker/", "in_privacy_policy": true, "owner_attested": null },
-    { "name": "DefiLlama", "purpose": "Protocol TVL and price fallback", "data": "no user data (protocol and token identifiers)", "evidence": "api.llama.fi, coins.llama.fi", "in_privacy_policy": true, "owner_attested": null },
-    { "name": "CoinGecko", "purpose": "Token prices and FX", "data": "no user data (token identifiers)", "evidence": "worker/lib/prices.js, worker/lib/fx.js", "in_privacy_policy": true, "owner_attested": null },
-    { "name": "Alchemy", "purpose": "Wallet portfolio and NFT reads", "data": "public wallet address queried", "evidence": "worker/lib/providers.js, worker/lib/nft.js", "in_privacy_policy": false, "owner_attested": null },
-    { "name": "Moralis", "purpose": "Wallet balance and NFT reads (fallback)", "data": "public wallet address queried", "evidence": "worker/lib/providers.js, worker/lib/nft.js", "in_privacy_policy": false, "owner_attested": null },
-    { "name": "Reservoir", "purpose": "NFT reads (keyless last tier)", "data": "public wallet address queried", "evidence": "worker/lib/nft.js", "in_privacy_policy": false, "owner_attested": null },
-    { "name": "Snapshot", "purpose": "Governance participation for the wallet score", "data": "public wallet address queried", "evidence": "hub.snapshot.org in worker/index.js", "in_privacy_policy": false, "owner_attested": null },
-    { "name": "Public RPC providers", "purpose": "Chain state reads", "data": "public wallet address and contract calls", "evidence": "publicnode endpoints in worker/lib/chains.js", "in_privacy_policy": false, "owner_attested": null },
-    { "name": "The Graph", "purpose": "Listed in privacy.md", "data": "unknown", "evidence": "no call to a Graph endpoint found in worker/ at df2de95", "in_privacy_policy": true, "owner_attested": null }
+    {
+      "name": "Cloudflare",
+      "purpose": "Hosting, Worker runtime, D1 database, KV cache, Workers AI inference",
+      "data": "all requests; account and cached score data; AI prompts built from persisted data",
+      "evidence": "wrangler.jsonc bindings ASSETS, AI, PROFILE_CACHE, DEFI_CACHE, HEALTH_DB",
+      "in_privacy_policy": true,
+      "owner_attested": null,
+      "hosts": []
+    },
+    {
+      "name": "Stripe",
+      "purpose": "Checkout and subscription billing",
+      "data": "billing customer and subscription identifiers; payment data stays with the processor",
+      "evidence": "worker/lib/stripe.js (api.stripe.com)",
+      "in_privacy_policy": false,
+      "owner_attested": null,
+      "hosts": [
+        "api.stripe.com"
+      ]
+    },
+    {
+      "name": "Google (sign-in)",
+      "purpose": "Optional Google account sign-in",
+      "data": "OAuth identity claims for the signing-in user",
+      "evidence": "worker/handlers/auth-google.js (oauth2.googleapis.com, accounts.google.com; signing keys from www.googleapis.com/oauth2/v3/certs)",
+      "in_privacy_policy": false,
+      "owner_attested": null,
+      "hosts": [
+        "oauth2.googleapis.com",
+        "accounts.google.com",
+        "www.googleapis.com"
+      ]
+    },
+    {
+      "name": "Google (Gmail API)",
+      "purpose": "Delivering e-mail sign-in codes",
+      "data": "recipient e-mail address and the code message",
+      "evidence": "worker/lib/email.js (gmail.googleapis.com)",
+      "in_privacy_policy": false,
+      "owner_attested": null,
+      "hosts": [
+        "gmail.googleapis.com"
+      ]
+    },
+    {
+      "name": "Etherscan and chain explorers",
+      "purpose": "Wallet transaction history and contract metadata",
+      "data": "public wallet address queried",
+      "evidence": "api.etherscan.io and explorer hosts in worker/",
+      "in_privacy_policy": true,
+      "owner_attested": null,
+      "hosts": [
+        "api.etherscan.io"
+      ]
+    },
+    {
+      "name": "DefiLlama",
+      "purpose": "Protocol TVL and price fallback",
+      "data": "no user data (protocol and token identifiers)",
+      "evidence": "api.llama.fi, coins.llama.fi",
+      "in_privacy_policy": true,
+      "owner_attested": null,
+      "hosts": [
+        "api.llama.fi",
+        "coins.llama.fi"
+      ]
+    },
+    {
+      "name": "CoinGecko",
+      "purpose": "Token prices and FX",
+      "data": "no user data (token identifiers)",
+      "evidence": "worker/lib/prices.js, worker/lib/fx.js (api.coingecko.com; pro-api.coingecko.com with a key)",
+      "in_privacy_policy": true,
+      "owner_attested": null,
+      "hosts": [
+        "api.coingecko.com",
+        "pro-api.coingecko.com"
+      ]
+    },
+    {
+      "name": "Alchemy",
+      "purpose": "Wallet portfolio and NFT reads",
+      "data": "public wallet address queried",
+      "evidence": "worker/lib/providers.js, worker/lib/nft.js",
+      "in_privacy_policy": false,
+      "owner_attested": null,
+      "hosts": [
+        "*.g.alchemy.com"
+      ]
+    },
+    {
+      "name": "Moralis",
+      "purpose": "Wallet balance and NFT reads (fallback)",
+      "data": "public wallet address queried",
+      "evidence": "worker/lib/providers.js, worker/lib/nft.js",
+      "in_privacy_policy": false,
+      "owner_attested": null,
+      "hosts": [
+        "deep-index.moralis.io"
+      ]
+    },
+    {
+      "name": "Reservoir",
+      "purpose": "NFT reads (keyless last tier)",
+      "data": "public wallet address queried",
+      "evidence": "worker/lib/nft.js",
+      "in_privacy_policy": false,
+      "owner_attested": null,
+      "hosts": [
+        "api.reservoir.tools",
+        "api-arbitrum.reservoir.tools",
+        "api-base.reservoir.tools",
+        "api-bsc.reservoir.tools",
+        "api-linea.reservoir.tools",
+        "api-optimism.reservoir.tools",
+        "api-polygon.reservoir.tools",
+        "api-scroll.reservoir.tools",
+        "api-zksync.reservoir.tools"
+      ]
+    },
+    {
+      "name": "Snapshot",
+      "purpose": "Governance participation for the wallet score",
+      "data": "public wallet address queried",
+      "evidence": "hub.snapshot.org in worker/lib/score.js (moved from worker/index.js by #173/#532)",
+      "in_privacy_policy": false,
+      "owner_attested": null,
+      "hosts": [
+        "hub.snapshot.org"
+      ]
+    },
+    {
+      "name": "Public RPC providers",
+      "purpose": "Chain state reads",
+      "data": "public wallet address and contract calls",
+      "evidence": "publicnode endpoints in worker/lib/chains.js",
+      "in_privacy_policy": false,
+      "owner_attested": null,
+      "hosts": [
+        "ethereum-rpc.publicnode.com",
+        "arbitrum-one-rpc.publicnode.com",
+        "polygon-bor-rpc.publicnode.com"
+      ]
+    },
+    {
+      "name": "The Graph",
+      "purpose": "Listed in privacy.md",
+      "data": "unknown",
+      "evidence": "no call to a Graph endpoint found in worker/ at df2de95",
+      "in_privacy_policy": true,
+      "owner_attested": null,
+      "hosts": []
+    },
+    {
+      "name": "GitHub (issue reports)",
+      "purpose": "The in-app report form opens an issue in the site repository",
+      "data": "Report title and text, page path, connected wallet address, browser User-Agent, time. The issue is public if the repository is public.",
+      "evidence": "worker/index.js issue-report handler (api.github.com/repos/{owner}/{repo}/issues)",
+      "in_privacy_policy": false,
+      "owner_attested": null,
+      "hosts": [
+        "api.github.com"
+      ]
+    },
+    {
+      "name": "Telegram",
+      "purpose": "Delivers alerts to users who link a Telegram chat",
+      "data": "Telegram chat id and the alert text (may name a wallet and its score)",
+      "evidence": "worker/lib/telegram.js (api.telegram.org)",
+      "in_privacy_policy": false,
+      "owner_attested": null,
+      "hosts": [
+        "api.telegram.org"
+      ]
+    },
+    {
+      "name": "Google Fonts",
+      "purpose": "Web fonts loaded by the page layouts",
+      "data": "Visitor's IP address and User-Agent, page as Referer, sent by the browser",
+      "evidence": "_layouts/default.html, _layouts/dashboard.html; CSP style-src and font-src",
+      "in_privacy_policy": false,
+      "owner_attested": null,
+      "hosts": [
+        "fonts.googleapis.com",
+        "fonts.gstatic.com"
+      ]
+    },
+    {
+      "name": "jsDelivr",
+      "purpose": "Serves Chart.js to dashboard pages",
+      "data": "Visitor's IP address and User-Agent, sent by the browser",
+      "evidence": "_layouts/dashboard.html (cdn.jsdelivr.net, chart.js 4.4.1); CSP script-src",
+      "in_privacy_policy": false,
+      "owner_attested": null,
+      "hosts": [
+        "cdn.jsdelivr.net"
+      ]
+    },
+    {
+      "name": "unpkg",
+      "purpose": "Allowed script origin in the CSP; no page found loading from it",
+      "data": "Would receive the visitor's IP address and User-Agent if used",
+      "evidence": "worker/lib/edge-headers.js CSP script-src only",
+      "in_privacy_policy": false,
+      "owner_attested": null,
+      "hosts": [
+        "unpkg.com"
+      ]
+    },
+    {
+      "name": "Public RPC providers (browser)",
+      "purpose": "On-chain reads made from the visitor's browser",
+      "data": "Visitor's IP address and the wallet addresses being read",
+      "evidence": "assets/js/defi-onchain.js; CSP connect-src",
+      "in_privacy_policy": false,
+      "owner_attested": null,
+      "hosts": [
+        "eth.llamarpc.com",
+        "arb1.arbitrum.io",
+        "polygon-rpc.com"
+      ]
+    }
+  ],
+  "not_processors": [
+    {
+      "hosts": [
+        "defiscoring.com"
+      ],
+      "reason": "this site"
+    },
+    {
+      "hosts": [
+        "www.w3.org",
+        "json-schema.org"
+      ],
+      "reason": "XML and JSON Schema namespace identifiers; never requested"
+    },
+    {
+      "hosts": [
+        "ingest-fixture.invalid"
+      ],
+      "reason": "reserved test domain in a fixture"
+    },
+    {
+      "hosts": [
+        "etherscan.io",
+        "optimistic.etherscan.io",
+        "arbiscan.io",
+        "basescan.org",
+        "bscscan.com",
+        "polygonscan.com",
+        "lineascan.build",
+        "scrollscan.com",
+        "gnosisscan.io",
+        "snowtrace.io",
+        "explorer.zksync.io"
+      ],
+      "reason": "block-explorer web pages linked for the visitor to open; the Worker does not call them"
+    },
+    {
+      "hosts": [
+        "ethereum.org",
+        "eips.ethereum.org",
+        "docs.arbitrum.io",
+        "docs.base.org",
+        "docs.bnbchain.org",
+        "docs.gnosischain.com",
+        "docs.linea.build",
+        "docs.optimism.io",
+        "docs.polygon.technology",
+        "docs.reservoir.tools",
+        "docs.scroll.io",
+        "docs.zksync.io",
+        "build.avax.network"
+      ],
+      "reason": "documentation links cited in code comments or shown as sources; never requested"
+    }
   ]
 }

@@ -48,6 +48,12 @@ Excluded by rule: certification, "audited", uptime and compliance wording; inter
 
 - privacy.md lists **The Graph**, but no call to a Graph endpoint exists in `worker/` at `df2de95`.
 - privacy.md does **not** list Stripe (billing), Google sign-in, the Gmail API (sign-in e-mails), Alchemy, Moralis, Reservoir, Snapshot or public RPC providers. All of them are called from `worker/`.
+- **Added 2026-12-17 (#541 host drift check).** `scripts/trust-hosts.mjs` maps every host named in `worker/` and in the CSP to a row (`hosts`) or to a listed non-processor with a reason. `test/trust-processors.mjs` fails and names any unlisted or stale host. The scan found six providers that were missing from processors.json. All are now draft rows with `owner_attested: null`, and none is in privacy.md:
+  - **GitHub (issue reports).** The in-app report form (`worker/index.js`) sends the report text, page path, connected wallet address and browser User-Agent to `api.github.com`. These become an issue in the configured repository, which is public if that repository is public. The **owner** must decide whether the wallet and User-Agent should be sent at all, and whether privacy.md must name GitHub.
+  - **Telegram** (`api.telegram.org`) receives the chat id and the alert text.
+  - **Google Fonts**, **jsDelivr** (Chart.js) and **unpkg**: the browser sends these the visitor's IP address. unpkg is allowed in the CSP, but no page loads from it. Removing it from `script-src` is a security-header change for S03.
+  - **Browser-side public RPCs** (`eth.llamarpc.com`, `arb1.arbitrum.io`, `polygon-rpc.com`) receive the visitor's IP address and the wallet addresses being read.
+  - The CoinGecko row now also lists `pro-api.coingecko.com`. Google sign-in lists `www.googleapis.com`, where its signing keys are fetched. The Snapshot call moved to `worker/lib/score.js`.
 - Changing privacy.md is a legal-text change: owner review is needed (#544 legal-review list). S15 has not edited it. Once approved, privacy.md §5 and this page render from one file (#541 acceptance: "test compares them").
 
 ## Status-page promise (footer against api.md)

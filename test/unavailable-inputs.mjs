@@ -441,10 +441,13 @@ fault = null;
     all.length >= 4 && all.every((r) => { try { return JSON.parse(r.source_json).model === SCORE_MODEL_VERSION; } catch { return false; } }),
     all.map((r) => r.source_json.slice(0, 80)));
   // The writer the legacy route used stored rows with no model. It must have
-  // no caller left: every INSERT goes through the wallet-score handler.
+  // no caller left: every INSERT goes through the wallet-score handler. Since
+  // #532 (2026-12-17) it is not defined either, and no INSERT into
+  // health_scores remains in the entry file.
   const index = fs.readFileSync(path.join(root, "worker/index.js"), "utf8");
-  const callers = [...index.matchAll(/^.*\bpersistScore\(.*$/gm)].map((m) => m[0].trim()).filter((l) => !/^async function persistScore\(/.test(l));
-  check("the unversioned legacy writer has no caller", callers.length === 0, callers);
+  const callers = [...index.matchAll(/^.*\bpersistScore\(.*$/gm)].map((m) => m[0].trim());
+  check("the unversioned legacy writer is gone from the entry file (no definition, no caller)", callers.length === 0, callers);
+  check("the entry file has no INSERT INTO health_scores of its own", !/INSERT INTO health_scores/.test(index));
 }
 
 const failed = results.filter((r) => !r.ok).length;
