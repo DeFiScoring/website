@@ -1,4 +1,4 @@
-## Unreleased — Security and trust page: statements are checked against the code, and every outside service the site calls is listed (#541)
+## Unreleased — Security and trust register, outside-service disclosure gate, and error-text hardening (#541)
 
 No page is published yet. That needs the owner's attestation and a recorded
 security review of the text.
@@ -25,3 +25,31 @@ security review of the text.
   because it is legal text (#544).
 - `docs/trust/confirmation-record.md` is generated from the register. The
   test fails if it is out of date.
+
+Security fixes found while listing outside services:
+
+- **Billing checkout and portal** (`worker/handlers/billing.js`): when Stripe
+  refuses a request, the signed-in caller gets only `stripe_checkout_failed`
+  or `stripe_portal_failed`.
+  - Before, the response carried Stripe's own message. That message can name
+    customer and price identifiers, and for a rejected key it quotes the key
+    in masked form.
+  - The log line now records only Stripe's status, type and code, so the
+    message is kept out of the logs too.
+- **`test/error-exposure.mjs`** (18 checks) lists every place in `worker/`
+  that puts exception text into a response (CWE-209), with who can receive it.
+  - A new place fails. A fixed place must be removed from the list, so the
+    list only shrinks.
+  - 12 public places remain, all in `worker/index.js`, including the top-level
+    catch that S12 recorded (#944). Their fixes are requested from S03.
+- **In-app issue reports:** `worker/lib/report-issue.js` builds the GitHub
+  issue payload. Only the title and body come from the reporter:
+  - labels come from a fixed list;
+  - the page, wallet and user-agent fields cannot inject markdown, and the
+    wallet is marked as not verified;
+  - mentions are defused;
+  - GitHub's response text is not returned to the caller.
+
+  `test/report-issue.mjs` has 30 checks, plus 5 router checks that print GAP
+  until S03 applies `docs/handoffs/2026-12-17/S17-report-issue-wiring.patch`
+  to `worker/index.js`. With the patch applied, all 35 pass.
