@@ -32,11 +32,11 @@ const T0 = "2026-11-30T12:00:00Z";
 const plus = (iso, ms) => new Date(Date.parse(iso) + ms).toISOString().replace(".000Z", "Z");
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
-// Evaluator with the #146 result shape: stale after 1 h, withheld after 24 h.
+// Evaluator with the #146 result shape (inclusive stale budget, #759): stale after 1 h, withheld after 24 h.
 function evaluator(nowIso, { staleAfter = HOUR, withholdAfter = DAY } = {}) {
   return (asOf) => {
     const age = Date.parse(nowIso) - Date.parse(asOf);
-    const f = age < staleAfter ? "fresh" : age < withholdAfter ? "stale" : "expired";
+    const f = age <= staleAfter ? "fresh" : age < withholdAfter ? "stale" : "expired";
     return { freshness: f, status: f === "fresh" ? null : f === "stale" ? "stale" : "unavailable", usable: f !== "expired", age_ms: age };
   };
 }

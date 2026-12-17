@@ -68,7 +68,7 @@ for (const [area, variable, op, limits, tail] of [
 flip("Wallet band", SCORE, "score >= b.floor");
 flip("Asset band", "worker/lib/asset-bands.js", "severity >= b.floor");
 flip("Quote age", "worker/lib/freshness.js", "age < -CLOCK_SKEW_MS");
-flip("Quote age", "worker/lib/freshness.js", "a < b.stale_after_ms");
+flip("Quote age", "worker/lib/freshness.js", "a <= b.stale_after_ms"); // inclusive budget (#759)
 flip("Quote age", "worker/lib/freshness.js", "a < b.withhold_after_ms");
 flip("Alarm HF", "worker/lib/alert-state.js", "v < cfg.trigger");
 flip("Clear HF", "worker/lib/alert-state.js", "v >= cfg.clear");

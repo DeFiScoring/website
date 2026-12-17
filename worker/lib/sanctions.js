@@ -176,8 +176,8 @@ export async function refreshSanctionsList(env, now = Date.now()) {
  * stale — silence is the failure mode that matters here.
  *
  * The threshold is the registry's, not a local constant. Boundary change
- * (#146): the old local check was `age > 48h`; the registry treats an age
- * equal to its stale budget as stale, so a feed exactly 48 h old is now stale.
+ * (#146): the old local check was `age > 48h`. The registry's budget is
+ * inclusive (#759), so a feed exactly 48 h old is fresh and older is stale.
  * Anything other than `fresh` (stale, expired, unknown-age for a missing
  * updated_at, invalid-age for a future one) counts as stale here. An
  * unconfigured feed is never stale: there is nothing to refresh.
