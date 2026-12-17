@@ -459,7 +459,8 @@
    "status": "main",
    "owner_issue": 154,
    "note": "requested by DFS-20261218-S14 on #200 (issuecomment-7824548349): first free after #898's 0054-0055; crosswalk_runs (append-only run ledger) and crosswalk_findings (one open row per dedupe key, closed rows frozen); renamed if session 03 allocates another number",
-   "sha256": "c440ea99fcff4db5913e17dd7d64a610b9c5a1b70445fec876087914af3b8445"
+   "sha256": "c440ea99fcff4db5913e17dd7d64a610b9c5a1b70445fec876087914af3b8445",
+   "pr": 983
   }
  ],
  "tables": [
@@ -4067,7 +4068,8 @@
    "entry": "crosswalk-store",
    "test": "test/crosswalk-store.mjs",
    "status": "requested",
-   "note": "DFS-20261218-S14: crosswalk findings and run ledger (#154), migration 0056; line text on #200 issuecomment-7824548349"
+   "note": "DFS-20261218-S14: crosswalk findings and run ledger (#154), migration 0056; line text on #200 issuecomment-7824548349",
+   "pr": 983
   }
  ]
 }
