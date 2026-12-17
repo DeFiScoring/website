@@ -264,6 +264,9 @@ jobs:
       - name: Shared accessible table (browser, #535)
         run: node test/data-table-a11y.cjs
 
+      - name: Design P20 and P25 phone boards (browser, #735, #740)
+        run: node test/prototype-713-p20-p25.cjs
+
       - name: Performance baseline, structure only (browser, #537)
         run: node test/perf-baseline.cjs
 
