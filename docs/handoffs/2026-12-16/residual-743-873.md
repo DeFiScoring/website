@@ -135,6 +135,6 @@ Still open:
 
 ## Not changed, for the owner to decide
 
-- **Deferred suites.** The seven portfolio suites are still `deferred` in `test/manifest.json`, pending a #200 runner request: portfolio-membership, portfolio-cutoff, flow-reconcile, loan-health, model-compare, usage-ledger and agent-plan. They all pass under the net guard and now hold most of the checks above. Moving them into the runner is a one-line manifest change each.
+- **Deferred suites: resolved on 2026-12-17.** The seven portfolio suites (portfolio-membership, portfolio-cutoff, flow-reconcile, loan-health, model-compare, usage-ledger and agent-plan) moved from `deferred` to the runner lane in `test/manifest.json` and run in `npm test` under the enforcing net guard.
 - **Flags.** `pro_reports` and `pro_shell` stay off in `_config.yml`.
 - **Real-device and design evidence.** No real-device results, design frames or #833 evidence were collected. All UI evidence comes from Playwright against a local build.
