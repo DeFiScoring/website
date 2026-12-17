@@ -72,12 +72,17 @@ export function priceRun(receipts, book = PRICE_BOOK, opts) {
   const seen = new Set();
   let nano = 0n;
   const lines = [];
+  const billed = new Set();
   for (const r of receipts) {
-    if (seen.has(r.request_id)) { lines.push({ request_id: r.request_id, billable: false, nano: 0n, reason: 'duplicate receipt', price_book_revision: book.revision }); continue; }
-    seen.add(r.request_id);
+    // A receipt is identified by request and attempt; the same pair twice is a duplicate delivery.
+    const k = `${r.request_id}#${r.attempt ?? 1}`;
+    if (seen.has(k)) { lines.push({ request_id: r.request_id, attempt: r.attempt ?? 1, billable: false, nano: 0n, reason: 'duplicate receipt', price_book_revision: book.revision }); continue; }
+    seen.add(k);
     const c = classifyReceipt(r, book, opts);
-    lines.push({ request_id: r.request_id, ...c });
-    if (c.billable) nano += c.nano;
+    // At most one attempt per request is ever charged (S15, #857): an internal retry is not billed again.
+    if (c.billable && billed.has(r.request_id)) { lines.push({ request_id: r.request_id, attempt: r.attempt ?? 1, billable: false, nano: 0n, reason: 'request already charged', price_book_revision: book.revision }); continue; }
+    lines.push({ request_id: r.request_id, attempt: r.attempt ?? 1, ...c });
+    if (c.billable) { nano += c.nano; billed.add(r.request_id); }
   }
   return { nano, lines, price_book_revision: book.revision };
 }
