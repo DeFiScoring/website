@@ -178,13 +178,46 @@ export function linkedEvidenceState(item, evidenceLookup) {
 /**
  * For the reviewer list: whether this role can act on the item. Items the
  * role can't act on are still shown, with the reason.
+ *
+ * The top-level booleans and `reason` say what the ROLE may do with this item
+ * type. `actions` says, per action, whether THIS user can do it now and, if
+ * not, why, using the same rules as transition() (so the list never offers an
+ * action the server would refuse):
+ *   role_not_permitted  the role may not take this action on this item type
+ *   subject_unknown     the subject is not in the registry (registry injected)
+ *   final_state         the item is resolved or dismissed
+ *   claimed_by_other    another reviewer holds it (`holder` names them)
+ *   already_holder      claim on an item this user already holds
+ *   not_claimed         release on an item nobody holds
+ * opts: { user_id?, registry?(subject_id) } — without user_id, holder checks
+ * treat the caller as not the holder.
  */
-export function itemPermissions(item, role, authorize, now) {
+export const NOT_ACTIONABLE_REASONS = Object.freeze([
+  "role_not_permitted", "subject_unknown", "final_state", "claimed_by_other", "already_holder", "not_claimed",
+]);
+export function itemPermissions(item, role, authorize, now, { user_id = null, registry = null } = {}) {
   const can = Object.fromEntries(Object.keys(ACTIONS).map((a) => [a, !!authorize(role, a, item.type)]));
+  const subjectKnown = !registry || subjectView(item, registry).actionable;
+  const mine = user_id != null && item.holder === user_id;
+  const why = (a) => {
+    if (!can[a]) return "role_not_permitted";
+    if (!subjectKnown) return "subject_unknown";
+    if (!ACTIVE.has(item.state)) return "final_state";
+    if (item.state === STATE.CLAIMED && !mine) return "claimed_by_other";
+    if (a === "claim" && item.state === STATE.CLAIMED) return "already_holder";
+    if (a === "release" && item.state === STATE.OPEN) return "not_claimed";
+    return null;
+  };
+  const actions = Object.fromEntries(Object.keys(ACTIONS).map((a) => {
+    const r = why(a);
+    return [a, r ? { allowed: false, reason: r, ...(r === "claimed_by_other" ? { holder: item.holder } : {}) } : { allowed: true, reason: null }];
+  }));
   return {
     ...can,
     overdue: item.due_at != null && ACTIVE.has(item.state) && item.due_at < now,
     reason: Object.values(can).some(Boolean) ? null : `role ${role} cannot act on ${item.type} items`,
+    actionable: Object.values(actions).some((x) => x.allowed),
+    actions,
   };
 }
 
