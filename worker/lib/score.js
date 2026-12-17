@@ -635,8 +635,14 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain }
     // transaction was today has ageDays === 0 but very much has a footprint.
     (Ag.real && (Ag.firstTxAt != null || (Ag.ageDays || 0) > 0));
 
+  // "No history" is a claim about the chain, so it needs a chain source that
+  // answered. Snapshot alone answering "zero votes" while the explorer and
+  // every portfolio tier were down is an outage, not an empty wallet (#119,
+  // #124): it used to be withheld as no_onchain_history.
+  const chainAnswered = Ph.real || Lr.real || Lp.real || (Ag.real && !Ag.cached);
+
   if (!anyLiveSignal || !hasFootprint) {
-    const reason = anyLiveSignal ? "no_onchain_history" : "data_unavailable";
+    const reason = anyLiveSignal && chainAnswered ? "no_onchain_history" : "data_unavailable";
     return {
       success: true,
       wallet,

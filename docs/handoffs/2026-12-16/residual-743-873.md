@@ -47,19 +47,19 @@ Still open:
 |---|---|---|---|---|
 | 15 | Membership changes are auditable and reversible | #844 | fixed | Events had no actor and there was no revert. Events now record an opaque actor, and `revertChange()` appends an inverse event that names its target (`portfolio-membership` check 15). |
 | 16 | Watched accounts never imply proof of ownership | #844 | pass | `portfolio-membership` check 16. The shell label reads "Watched address — not verified as yours". |
-| 17 | Recovery does not lose membership choices | #845 | gap | Nothing of #845 is built: no wallet chooser and no mobile recovery flow. |
+| 17 | Recovery does not lose membership choices | #845 | core landed on main | Corrected 2026-12-17: when this register was written the code was not on this branch. Commit 359a7dc5 on main added `assets/js/pro/book-return.js` (save before the wallet hand-off, one-use recovery to the same book, selection and filters; a changed wallet asks for confirmation). Covered by `test/portfolio-usage-residual.mjs` T3 (fixtures, no device run). |
 | 18 | Proof expires or is invalidated when its binding changes | #846 | fixed (core) | New `worker/lib/proof-binding.js`. A proof binds tenant, book, account, network, purpose, kind and membership generation. It can be used once, it expires, and a withdrawal or relink invalidates it (`proof-binding`). |
 | 48b | A wallet-link revocation stays in force after a restore | #844, #846 | fixed | A restored backup brought back a removed link, and a proof bound to it became valid again. New `removalsOf()` and `reconcileAfterRestore()` re-apply removals from the outside log, which also invalidates the proof again (`proof-binding` check 48). |
 | 49 | Mobile account and portfolio recovery preserves tenant boundaries | #845, #847 | partial | The recovery path, revert, restore reconcile and proof completion each refuse another tenant (`proof-binding` check 49). There is no mobile recovery UI to exercise. |
 | 19 | Endpoints reject cross-tenant portfolio ids | #847 | fixed (core) | `sealView` would seal any snapshot under any tenant id. Snapshots now carry an opaque `tenant_ref`, and a mismatch returns `not_found`. `bookForTenant()` answers a foreign id exactly like an unknown id (`portfolio-cutoff` check 19). |
-| 20 | Shared observations do not start tenant-specific paid work | #848 | gap | No observation-job code exists. Check 46 pins the related rule that connector reads cannot reach the ledger. |
+| 20 | Shared observations do not start tenant-specific paid work | #848 | core landed on main | Corrected 2026-12-17: commit 359a7dc5 on main added `worker/lib/shared-observation.js`, which groups jobs with no tenant, book or payer and projects alerts and AI runs per book. Covered by `test/portfolio-usage-residual.mjs` T6. Check 46 still pins that connector reads cannot reach the ledger. |
 
 Still open:
 
-- **#845:** the whole issue.
+- **#845:** wiring `book-return.js` into the Pro shell and a real-device run (none collected).
 - **#846:** UI, persistence, SIWE wiring and live contract-state reads.
 - **#847:** authenticated routes, which need the account boundary (#255) and the purpose binding (#745).
-- **#848:** the whole issue.
+- **#848:** storage and a scheduler for the shared jobs; the projection contract exists.
 - **Membership:** the event log and the removal log need storage. The restore guarantee depends on the removal log being kept outside the book's backups.
 
 ## Portfolio (#849–#852)
