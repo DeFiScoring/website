@@ -14,9 +14,12 @@
 // OAuth flow; it is never shown to the user or pasted into a chat.
 //
 // Storage: the functions take a grant store with Maps (proposals, grants,
-// byToken) and a log array. Tests use emptyGrantStore(). A revocation that
-// must survive restore needs a persisted store (D1), which waits on a
-// migration slot (S12 #800 gap 28; requested on #200).
+// byToken), a log array and an append-only revocation journal. Tests use
+// emptyGrantStore(). The journal is kept apart from the grant backup
+// (snapshotGrants), so a restore from an older backup re-applies every later
+// revocation (restoreGrants) and refuses to run without the journal. Durable
+// storage for both needs a persisted store (D1), which waits on a migration
+// slot (S12 #800 gap 28; requested on #200).
 // ----------------------------------------------------------------------------
 
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -75,7 +78,7 @@ export const NEVER_SHARED = Object.freeze(['wallet address', 'email or account i
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 export const tokenHash = (t) => bytesToHex(sha256(utf8ToBytes(t)));
 
-export function emptyGrantStore() { return { proposals: new Map(), grants: new Map(), byToken: new Map(), log: [] }; }
+export function emptyGrantStore() { return { proposals: new Map(), grants: new Map(), byToken: new Map(), log: [], revocations: [] }; }
 
 /** What the user sees before saying yes. */
 export function preview({ host, books, scopes, expires_at, purpose = 'ratings_lookup', revision = 'latest' }) {
@@ -130,8 +133,32 @@ export function confirmGrant(gs, proposal_id, { user, now, random }) {
 export function revokeGrant(gs, grant_id, { user, now }) {
   const g = gs.grants.get(grant_id);
   if (!g || g.user !== user) return fail('not_found');
-  if (g.revoked_at == null) g.revoked_at = now;
+  if (g.revoked_at == null) { g.revoked_at = now; (gs.revocations ??= []).push({ grant_id, at: now }); }
   return { ok: true };
+}
+
+/** Backup of grants and token hashes. Proposals are not kept (they expire in minutes); the revocation journal is kept apart. */
+export function snapshotGrants(gs) {
+  return JSON.parse(JSON.stringify({ grants: [...gs.grants.values()], byToken: [...gs.byToken.entries()] }));
+}
+
+/**
+ * Restore a backup and re-apply the revocation journal, so a grant revoked
+ * after the backup stays revoked. Without the journal the restore is refused:
+ * an older backup alone would bring revoked hosts back.
+ */
+export function restoreGrants(snapshot, { revocations } = {}) {
+  if (!Array.isArray(revocations)) return fail('revocations_unavailable');
+  const gs = emptyGrantStore();
+  for (const g of snapshot.grants) gs.grants.set(g.grant_id, { ...g, host: { ...g.host }, books: [...g.books], scopes: [...g.scopes] });
+  for (const [h, id] of snapshot.byToken) gs.byToken.set(h, id);
+  let reapplied = 0;
+  for (const r of revocations) {
+    const g = gs.grants.get(r.grant_id);
+    if (g && (g.revoked_at == null || g.revoked_at > r.at)) { g.revoked_at = r.at; reapplied++; }
+  }
+  gs.revocations = revocations.map((r) => ({ ...r }));
+  return { ok: true, store: gs, reapplied };
 }
 
 /** Bearer token → live grant, or a refusal. `resource` must match the token audience. */

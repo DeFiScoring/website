@@ -1,0 +1,1604 @@
+{
+  "rehearsal": "#807 #872",
+  "date": "2026-12-17",
+  "synthetic": true,
+  "rest_handler": "double",
+  "manifest": {
+    "book": "book_north",
+    "revision": "pr-north-2",
+    "cutoff": "2026-12-16T10:00:00.000Z",
+    "evidence": [
+      "src_chain_fixture",
+      "src_price_fixture"
+    ],
+    "exclusions": [
+      "H-04"
+    ],
+    "stress_inputs": {
+      "book_id": "bk_ex104",
+      "report_revision": "sha256:d5441b318b2d99bfd62b03d3e54b7782bfa7b9a7aa566a512747aa9bd4e537d6",
+      "cutoff": "2026-12-01T00:00:00Z"
+    }
+  },
+  "channels": [
+    "first_party",
+    "rest",
+    "host_chatgpt",
+    "host_claude",
+    "local_mcp",
+    "offline_packet",
+    "hosted_explanation"
+  ],
+  "facts": [
+    "revision",
+    "cutoff",
+    "subtotal_usd",
+    "subtotal_denominator",
+    "breached_scope",
+    "breached_hf",
+    "breached_deficit_usd",
+    "pnl_usd",
+    "unsupported",
+    "evidence",
+    "w1_base_hf",
+    "w1_stress_15_hf"
+  ],
+  "digests": {
+    "first_party": "sha256:cf68f75abde6c62e3f6dfea69df4c4bf4fbbf2169e8d98753a01333d1af4607b",
+    "rest": "sha256:a0fd26c91af83c7cef3804843a3ade033fe4257e2fb5a7b1368134019d032ac9",
+    "host_chatgpt": "sha256:76fe5722c6c1d2df2d6ea65fa7c63985696631b67eba325bf1ce7ebf28c59e57",
+    "host_claude": "sha256:ea60eeb1bbe4b79720e533a3ab49884caf316aee7f01e582eaae05a113f65a18",
+    "local_mcp": "sha256:5a657b8d8ad74284672121232823def9a9f669f545a7611506a9ea8950f4c70e",
+    "offline_packet": "sha256:7dd975856781bffbf0c3b9306837ab71bdef86e68410def0d443beaf62ac9c0c",
+    "hosted_explanation": "sha256:64cdc8e46c5879e436ec9ef3353af2e0894e9349f9a7f765d38ecc29e5ec071d"
+  },
+  "cases": [
+    {
+      "channel": "rest",
+      "fact": "revision",
+      "result": "omitted_by_policy",
+      "reason": "REST v2 has no portfolio route (#797 scope); it answers the stress of the same W1 inputs (EX-104) only"
+    },
+    {
+      "channel": "rest",
+      "fact": "cutoff",
+      "result": "omitted_by_policy",
+      "reason": "REST v2 has no portfolio route (#797 scope); it answers the stress of the same W1 inputs (EX-104) only"
+    },
+    {
+      "channel": "rest",
+      "fact": "subtotal_usd",
+      "result": "omitted_by_policy",
+      "reason": "REST v2 has no portfolio route (#797 scope); it answers the stress of the same W1 inputs (EX-104) only"
+    },
+    {
+      "channel": "rest",
+      "fact": "subtotal_denominator",
+      "result": "omitted_by_policy",
+      "reason": "REST v2 has no portfolio route (#797 scope); it answers the stress of the same W1 inputs (EX-104) only"
+    },
+    {
+      "channel": "rest",
+      "fact": "breached_scope",
+      "result": "omitted_by_policy",
+      "reason": "REST v2 has no portfolio route (#797 scope); it answers the stress of the same W1 inputs (EX-104) only"
+    },
+    {
+      "channel": "rest",
+      "fact": "breached_hf",
+      "result": "omitted_by_policy",
+      "reason": "REST v2 has no portfolio route (#797 scope); it answers the stress of the same W1 inputs (EX-104) only"
+    },
+    {
+      "channel": "rest",
+      "fact": "breached_deficit_usd",
+      "result": "omitted_by_policy",
+      "reason": "REST v2 has no portfolio route (#797 scope); it answers the stress of the same W1 inputs (EX-104) only"
+    },
+    {
+      "channel": "rest",
+      "fact": "pnl_usd",
+      "result": "omitted_by_policy",
+      "reason": "REST v2 has no portfolio route (#797 scope); it answers the stress of the same W1 inputs (EX-104) only"
+    },
+    {
+      "channel": "rest",
+      "fact": "unsupported",
+      "result": "omitted_by_policy",
+      "reason": "REST v2 has no portfolio route (#797 scope); it answers the stress of the same W1 inputs (EX-104) only"
+    },
+    {
+      "channel": "rest",
+      "fact": "evidence",
+      "result": "omitted_by_policy",
+      "reason": "REST v2 has no portfolio route (#797 scope); it answers the stress of the same W1 inputs (EX-104) only"
+    },
+    {
+      "channel": "rest",
+      "fact": "w1_base_hf",
+      "result": "equal_value_format_by_policy",
+      "expected": "1.2500",
+      "observed": "1.25",
+      "sign_ok": true,
+      "reason": "REST v2 normalizes decimals (no trailing zeros)"
+    },
+    {
+      "channel": "rest",
+      "fact": "w1_stress_15_hf",
+      "result": "equal",
+      "expected": "1.0625",
+      "observed": "1.0625",
+      "sign_ok": true,
+      "reason": "same"
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "revision",
+      "result": "equal",
+      "expected": "pr-north-2",
+      "observed": "pr-north-2",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "cutoff",
+      "result": "equal",
+      "expected": "2026-12-16T10:00:00.000Z",
+      "observed": "2026-12-16T10:00:00.000Z",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "subtotal_usd",
+      "result": "equal",
+      "expected": "18000.00",
+      "observed": "18000.00",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "subtotal_denominator",
+      "result": "equal",
+      "expected": "3/4",
+      "observed": "3/4",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "breached_scope",
+      "result": "equal",
+      "expected": "lend_fixture|W2|account",
+      "observed": "lend_fixture|W2|account",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "breached_hf",
+      "result": "equal",
+      "expected": "0.8000",
+      "observed": "0.8000",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "breached_deficit_usd",
+      "result": "equal",
+      "expected": "500.00",
+      "observed": "500.00",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "pnl_usd",
+      "result": "equal",
+      "expected": "150.00",
+      "observed": "150.00",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "unsupported",
+      "result": "equal",
+      "expected": "H-04",
+      "observed": "H-04",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "evidence",
+      "result": "equal",
+      "expected": "src_chain_fixture,src_price_fixture",
+      "observed": "src_chain_fixture,src_price_fixture",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "w1_base_hf",
+      "result": "equal",
+      "expected": "1.2500",
+      "observed": "1.2500",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "w1_stress_15_hf",
+      "result": "equal",
+      "expected": "1.0625",
+      "observed": "1.0625",
+      "sign_ok": true,
+      "reason": "stress_position returns the REST body unchanged"
+    },
+    {
+      "channel": "host_claude",
+      "fact": "revision",
+      "result": "equal",
+      "expected": "pr-north-2",
+      "observed": "pr-north-2",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "host_claude",
+      "fact": "cutoff",
+      "result": "equal",
+      "expected": "2026-12-16T10:00:00.000Z",
+      "observed": "2026-12-16T10:00:00.000Z",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "host_claude",
+      "fact": "subtotal_usd",
+      "result": "equal",
+      "expected": "18000.00",
+      "observed": "18000.00",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "host_claude",
+      "fact": "subtotal_denominator",
+      "result": "equal",
+      "expected": "3/4",
+      "observed": "3/4",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "host_claude",
+      "fact": "breached_scope",
+      "result": "equal",
+      "expected": "lend_fixture|W2|account",
+      "observed": "lend_fixture|W2|account",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "host_claude",
+      "fact": "breached_hf",
+      "result": "equal",
+      "expected": "0.8000",
+      "observed": "0.8000",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "host_claude",
+      "fact": "breached_deficit_usd",
+      "result": "equal",
+      "expected": "500.00",
+      "observed": "500.00",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "host_claude",
+      "fact": "pnl_usd",
+      "result": "equal",
+      "expected": "150.00",
+      "observed": "150.00",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "host_claude",
+      "fact": "unsupported",
+      "result": "equal",
+      "expected": "H-04",
+      "observed": "H-04",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "host_claude",
+      "fact": "evidence",
+      "result": "equal",
+      "expected": "src_chain_fixture,src_price_fixture",
+      "observed": "src_chain_fixture,src_price_fixture",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "host_claude",
+      "fact": "w1_base_hf",
+      "result": "equal",
+      "expected": "1.2500",
+      "observed": "1.2500",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "host_claude",
+      "fact": "w1_stress_15_hf",
+      "result": "equal",
+      "expected": "1.0625",
+      "observed": "1.0625",
+      "sign_ok": true,
+      "reason": "same"
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "revision",
+      "result": "equal",
+      "expected": "pr-north-2",
+      "observed": "pr-north-2",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "cutoff",
+      "result": "equal",
+      "expected": "2026-12-16T10:00:00.000Z",
+      "observed": "2026-12-16T10:00:00.000Z",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "subtotal_usd",
+      "result": "equal",
+      "expected": "18000.00",
+      "observed": "18000.00",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "subtotal_denominator",
+      "result": "equal",
+      "expected": "3/4",
+      "observed": "3/4",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "breached_scope",
+      "result": "equal",
+      "expected": "lend_fixture|W2|account",
+      "observed": "lend_fixture|W2|account",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "breached_hf",
+      "result": "equal",
+      "expected": "0.8000",
+      "observed": "0.8000",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "breached_deficit_usd",
+      "result": "equal",
+      "expected": "500.00",
+      "observed": "500.00",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "pnl_usd",
+      "result": "equal",
+      "expected": "150.00",
+      "observed": "150.00",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "unsupported",
+      "result": "equal",
+      "expected": "H-04",
+      "observed": "H-04",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "evidence",
+      "result": "equal",
+      "expected": "src_chain_fixture,src_price_fixture",
+      "observed": "src_chain_fixture,src_price_fixture",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "w1_base_hf",
+      "result": "equal",
+      "expected": "1.2500",
+      "observed": "1.2500",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "w1_stress_15_hf",
+      "result": "equal",
+      "expected": "1.0625",
+      "observed": "1.0625",
+      "sign_ok": true,
+      "reason": "same"
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "revision",
+      "result": "equal",
+      "expected": "pr-north-2",
+      "observed": "pr-north-2",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "cutoff",
+      "result": "equal",
+      "expected": "2026-12-16T10:00:00.000Z",
+      "observed": "2026-12-16T10:00:00.000Z",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "subtotal_usd",
+      "result": "equal",
+      "expected": "18000.00",
+      "observed": "18000.00",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "subtotal_denominator",
+      "result": "equal",
+      "expected": "3/4",
+      "observed": "3/4",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "breached_scope",
+      "result": "equal",
+      "expected": "lend_fixture|W2|account",
+      "observed": "lend_fixture|W2|account",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "breached_hf",
+      "result": "equal",
+      "expected": "0.8000",
+      "observed": "0.8000",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "breached_deficit_usd",
+      "result": "equal",
+      "expected": "500.00",
+      "observed": "500.00",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "pnl_usd",
+      "result": "equal",
+      "expected": "150.00",
+      "observed": "150.00",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "unsupported",
+      "result": "equal",
+      "expected": "H-04",
+      "observed": "H-04",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "evidence",
+      "result": "equal",
+      "expected": "src_chain_fixture,src_price_fixture",
+      "observed": "src_chain_fixture,src_price_fixture",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "w1_base_hf",
+      "result": "equal",
+      "expected": "1.2500",
+      "observed": "1.2500",
+      "sign_ok": true,
+      "reason": null
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "w1_stress_15_hf",
+      "result": "omitted_by_policy",
+      "reason": "the packet carries the base revision only; scenarios are not exported"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "revision",
+      "result": "equal",
+      "expected": "pr-north-2",
+      "observed": "pr-north-2",
+      "sign_ok": null,
+      "reason": null
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "cutoff",
+      "result": "omitted_by_policy",
+      "reason": "the explanation restates verified claims only; every other number is shown from the deterministic result"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "subtotal_usd",
+      "result": "omitted_by_policy",
+      "reason": "the explanation restates verified claims only; every other number is shown from the deterministic result"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "subtotal_denominator",
+      "result": "omitted_by_policy",
+      "reason": "the explanation restates verified claims only; every other number is shown from the deterministic result"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "breached_scope",
+      "result": "omitted_by_policy",
+      "reason": "the explanation restates verified claims only; every other number is shown from the deterministic result"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "breached_hf",
+      "result": "equal_value_format_by_policy",
+      "expected": "0.8000",
+      "observed": "0.8",
+      "sign_ok": true,
+      "reason": "the explanation restates at its own precision; accepted by decimal equality"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "breached_deficit_usd",
+      "result": "omitted_by_policy",
+      "reason": "the explanation restates verified claims only; every other number is shown from the deterministic result"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "pnl_usd",
+      "result": "omitted_by_policy",
+      "reason": "the explanation restates verified claims only; every other number is shown from the deterministic result"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "unsupported",
+      "result": "omitted_by_policy",
+      "reason": "the explanation restates verified claims only; every other number is shown from the deterministic result"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "evidence",
+      "result": "omitted_by_policy",
+      "reason": "the explanation restates verified claims only; every other number is shown from the deterministic result"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "w1_base_hf",
+      "result": "omitted_by_policy",
+      "reason": "the explanation restates verified claims only; every other number is shown from the deterministic result"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "w1_stress_15_hf",
+      "result": "omitted_by_policy",
+      "reason": "the explanation restates verified claims only; every other number is shown from the deterministic result"
+    }
+  ],
+  "rating_cases": [
+    {
+      "case": "approved",
+      "channel": "host_chatgpt",
+      "result": "equal",
+      "rest": {
+        "status": 200,
+        "revision": "rv_a1_1",
+        "value": "68.25",
+        "historical": false
+      },
+      "mcp": {
+        "revision": "rv_a1_1",
+        "value": "68.25",
+        "historical": false
+      }
+    },
+    {
+      "case": "approved",
+      "channel": "host_claude",
+      "result": "equal",
+      "rest": {
+        "status": 200,
+        "revision": "rv_a1_1",
+        "value": "68.25",
+        "historical": false
+      },
+      "mcp": {
+        "revision": "rv_a1_1",
+        "value": "68.25",
+        "historical": false
+      }
+    },
+    {
+      "case": "approved",
+      "channel": "local_mcp",
+      "result": "equal",
+      "rest": {
+        "status": 200,
+        "revision": "rv_a1_1",
+        "value": "68.25",
+        "historical": false
+      },
+      "mcp": {
+        "revision": "rv_a1_1",
+        "value": "68.25",
+        "historical": false
+      }
+    },
+    {
+      "case": "null_with_reason",
+      "channel": "host_chatgpt",
+      "result": "equal",
+      "rest": {
+        "status": 200,
+        "revision": "rv_p1_1",
+        "value": null,
+        "historical": false
+      },
+      "mcp": {
+        "revision": "rv_p1_1",
+        "value": null,
+        "historical": false
+      }
+    },
+    {
+      "case": "null_with_reason",
+      "channel": "host_claude",
+      "result": "equal",
+      "rest": {
+        "status": 200,
+        "revision": "rv_p1_1",
+        "value": null,
+        "historical": false
+      },
+      "mcp": {
+        "revision": "rv_p1_1",
+        "value": null,
+        "historical": false
+      }
+    },
+    {
+      "case": "null_with_reason",
+      "channel": "local_mcp",
+      "result": "equal",
+      "rest": {
+        "status": 200,
+        "revision": "rv_p1_1",
+        "value": null,
+        "historical": false
+      },
+      "mcp": {
+        "revision": "rv_p1_1",
+        "value": null,
+        "historical": false
+      }
+    },
+    {
+      "case": "source_stalled",
+      "channel": "host_chatgpt",
+      "result": "equal_refusal",
+      "rest": {
+        "status": 503,
+        "error": "stale",
+        "retry_after": "300"
+      },
+      "mcp": {
+        "code": "stale"
+      }
+    },
+    {
+      "case": "source_stalled",
+      "channel": "host_claude",
+      "result": "equal_refusal",
+      "rest": {
+        "status": 503,
+        "error": "stale",
+        "retry_after": "300"
+      },
+      "mcp": {
+        "code": "stale"
+      }
+    },
+    {
+      "case": "source_stalled",
+      "channel": "local_mcp",
+      "result": "equal_refusal",
+      "rest": {
+        "status": 503,
+        "error": "stale",
+        "retry_after": "300"
+      },
+      "mcp": {
+        "code": "stale"
+      }
+    },
+    {
+      "case": "source_stalled_historical",
+      "channel": "host_chatgpt",
+      "result": "equal",
+      "rest": {
+        "status": 200,
+        "revision": "rv_a4_1",
+        "value": "70",
+        "historical": true
+      },
+      "mcp": {
+        "revision": "rv_a4_1",
+        "value": "70",
+        "historical": true
+      }
+    },
+    {
+      "case": "source_stalled_historical",
+      "channel": "host_claude",
+      "result": "equal",
+      "rest": {
+        "status": 200,
+        "revision": "rv_a4_1",
+        "value": "70",
+        "historical": true
+      },
+      "mcp": {
+        "revision": "rv_a4_1",
+        "value": "70",
+        "historical": true
+      }
+    },
+    {
+      "case": "source_stalled_historical",
+      "channel": "local_mcp",
+      "result": "equal",
+      "rest": {
+        "status": 200,
+        "revision": "rv_a4_1",
+        "value": "70",
+        "historical": true
+      },
+      "mcp": {
+        "revision": "rv_a4_1",
+        "value": "70",
+        "historical": true
+      }
+    },
+    {
+      "case": "no_data_rights",
+      "channel": "host_chatgpt",
+      "result": "masked_by_policy",
+      "rest": {
+        "status": 403,
+        "error": "data_rights",
+        "retry_after": null
+      },
+      "mcp": {
+        "code": "not_available"
+      }
+    },
+    {
+      "case": "no_data_rights",
+      "channel": "host_claude",
+      "result": "masked_by_policy",
+      "rest": {
+        "status": 403,
+        "error": "data_rights",
+        "retry_after": null
+      },
+      "mcp": {
+        "code": "not_available"
+      }
+    },
+    {
+      "case": "no_data_rights",
+      "channel": "local_mcp",
+      "result": "masked_by_policy",
+      "rest": {
+        "status": 403,
+        "error": "data_rights",
+        "retry_after": null
+      },
+      "mcp": {
+        "code": "not_available"
+      }
+    },
+    {
+      "case": "other_book",
+      "channel": "host_chatgpt",
+      "result": "masked_by_policy",
+      "rest": {
+        "status": 403,
+        "error": "book_denied",
+        "retry_after": null
+      },
+      "mcp": {
+        "code": "not_available"
+      }
+    },
+    {
+      "case": "other_book",
+      "channel": "host_claude",
+      "result": "masked_by_policy",
+      "rest": {
+        "status": 403,
+        "error": "book_denied",
+        "retry_after": null
+      },
+      "mcp": {
+        "code": "not_available"
+      }
+    },
+    {
+      "case": "other_book",
+      "channel": "local_mcp",
+      "result": "masked_by_policy",
+      "rest": {
+        "status": 403,
+        "error": "book_denied",
+        "retry_after": null
+      },
+      "mcp": {
+        "code": "not_available"
+      }
+    },
+    {
+      "case": "unknown_subject",
+      "channel": "host_chatgpt",
+      "result": "masked_by_policy",
+      "rest": {
+        "status": 404,
+        "error": "not_found",
+        "retry_after": null
+      },
+      "mcp": {
+        "code": "not_available"
+      }
+    },
+    {
+      "case": "unknown_subject",
+      "channel": "host_claude",
+      "result": "masked_by_policy",
+      "rest": {
+        "status": 404,
+        "error": "not_found",
+        "retry_after": null
+      },
+      "mcp": {
+        "code": "not_available"
+      }
+    },
+    {
+      "case": "unknown_subject",
+      "channel": "local_mcp",
+      "result": "masked_by_policy",
+      "rest": {
+        "status": 404,
+        "error": "not_found",
+        "retry_after": null
+      },
+      "mcp": {
+        "code": "not_available"
+      }
+    }
+  ],
+  "parity_manifests": {
+    "rest": {
+      "rating": {
+        "requested_version": "rv_a1_1",
+        "effective_input_hash": "sha256:a110000000000000000000000000000000000000000000000000000000000000",
+        "issuer": "ratings-v2/1",
+        "as_of": "2026-12-01T00:00:00Z",
+        "scope": {
+          "id": "sub_asset00001",
+          "kind": "asset"
+        },
+        "reasons": [],
+        "components": [
+          {
+            "id": "liquidity",
+            "value": "71.5",
+            "status": "approved",
+            "reason": null
+          },
+          {
+            "id": "oracle",
+            "value": null,
+            "status": "unavailable",
+            "reason": "insufficient"
+          }
+        ],
+        "returned_value": "68.25",
+        "denominator": {
+          "assessed": "50",
+          "total": "60"
+        },
+        "evidence": [
+          "/api/v2/evidence/ev_asset_1"
+        ]
+      },
+      "stress": {
+        "requested_version": "sha256:d5441b318b2d99bfd62b03d3e54b7782bfa7b9a7aa566a512747aa9bd4e537d6",
+        "effective_input_hash": "sha256:080fbb276e737add946b826a21d262b776c983d4f53da5ad82165da5b3f6cf77",
+        "issuer": "ratings-v2/1",
+        "as_of": "2026-12-01T00:00:00Z",
+        "scope": "bk_ex104",
+        "reasons": [
+          "shock applies to collateral prices only",
+          "debt is valued at its recorded price"
+        ],
+        "excluded": [
+          [],
+          []
+        ],
+        "returned_values": [
+          [
+            "1.25"
+          ],
+          [
+            "1.0625"
+          ]
+        ]
+      }
+    },
+    "host_chatgpt": {
+      "rating": {
+        "requested_version": "rv_a1_1",
+        "effective_input_hash": "sha256:a110000000000000000000000000000000000000000000000000000000000000",
+        "issuer": "ratings-v2/1",
+        "as_of": "2026-12-01T00:00:00Z",
+        "scope": {
+          "id": "sub_asset00001",
+          "kind": "asset"
+        },
+        "reasons": [],
+        "components": [
+          {
+            "id": "liquidity",
+            "value": "71.5",
+            "status": "approved",
+            "reason": null
+          },
+          {
+            "id": "oracle",
+            "value": null,
+            "status": "unavailable",
+            "reason": "insufficient"
+          }
+        ],
+        "returned_value": "68.25",
+        "denominator": {
+          "assessed": "50",
+          "total": "60"
+        },
+        "evidence": [
+          "/api/v2/evidence/ev_asset_1"
+        ]
+      },
+      "stress": {
+        "requested_version": "sha256:d5441b318b2d99bfd62b03d3e54b7782bfa7b9a7aa566a512747aa9bd4e537d6",
+        "effective_input_hash": "sha256:080fbb276e737add946b826a21d262b776c983d4f53da5ad82165da5b3f6cf77",
+        "issuer": "ratings-v2/1",
+        "as_of": "2026-12-01T00:00:00Z",
+        "scope": "bk_ex104",
+        "reasons": [
+          "shock applies to collateral prices only",
+          "debt is valued at its recorded price"
+        ],
+        "excluded": [
+          [],
+          []
+        ],
+        "returned_values": [
+          [
+            "1.25"
+          ],
+          [
+            "1.0625"
+          ]
+        ]
+      }
+    },
+    "host_claude": {
+      "rating": {
+        "requested_version": "rv_a1_1",
+        "effective_input_hash": "sha256:a110000000000000000000000000000000000000000000000000000000000000",
+        "issuer": "ratings-v2/1",
+        "as_of": "2026-12-01T00:00:00Z",
+        "scope": {
+          "id": "sub_asset00001",
+          "kind": "asset"
+        },
+        "reasons": [],
+        "components": [
+          {
+            "id": "liquidity",
+            "value": "71.5",
+            "status": "approved",
+            "reason": null
+          },
+          {
+            "id": "oracle",
+            "value": null,
+            "status": "unavailable",
+            "reason": "insufficient"
+          }
+        ],
+        "returned_value": "68.25",
+        "denominator": {
+          "assessed": "50",
+          "total": "60"
+        },
+        "evidence": [
+          "/api/v2/evidence/ev_asset_1"
+        ]
+      },
+      "stress": {
+        "requested_version": "sha256:d5441b318b2d99bfd62b03d3e54b7782bfa7b9a7aa566a512747aa9bd4e537d6",
+        "effective_input_hash": "sha256:080fbb276e737add946b826a21d262b776c983d4f53da5ad82165da5b3f6cf77",
+        "issuer": "ratings-v2/1",
+        "as_of": "2026-12-01T00:00:00Z",
+        "scope": "bk_ex104",
+        "reasons": [
+          "shock applies to collateral prices only",
+          "debt is valued at its recorded price"
+        ],
+        "excluded": [
+          [],
+          []
+        ],
+        "returned_values": [
+          [
+            "1.25"
+          ],
+          [
+            "1.0625"
+          ]
+        ]
+      }
+    },
+    "local_mcp": {
+      "rating": {
+        "requested_version": "rv_a1_1",
+        "effective_input_hash": "sha256:a110000000000000000000000000000000000000000000000000000000000000",
+        "issuer": "ratings-v2/1",
+        "as_of": "2026-12-01T00:00:00Z",
+        "scope": {
+          "id": "sub_asset00001",
+          "kind": "asset"
+        },
+        "reasons": [],
+        "components": [
+          {
+            "id": "liquidity",
+            "value": "71.5",
+            "status": "approved",
+            "reason": null
+          },
+          {
+            "id": "oracle",
+            "value": null,
+            "status": "unavailable",
+            "reason": "insufficient"
+          }
+        ],
+        "returned_value": "68.25",
+        "denominator": {
+          "assessed": "50",
+          "total": "60"
+        },
+        "evidence": [
+          "/api/v2/evidence/ev_asset_1"
+        ]
+      },
+      "stress": {
+        "requested_version": "sha256:d5441b318b2d99bfd62b03d3e54b7782bfa7b9a7aa566a512747aa9bd4e537d6",
+        "effective_input_hash": "sha256:080fbb276e737add946b826a21d262b776c983d4f53da5ad82165da5b3f6cf77",
+        "issuer": "ratings-v2/1",
+        "as_of": "2026-12-01T00:00:00Z",
+        "scope": "bk_ex104",
+        "reasons": [
+          "shock applies to collateral prices only",
+          "debt is valued at its recorded price"
+        ],
+        "excluded": [
+          [],
+          []
+        ],
+        "returned_values": [
+          [
+            "1.25"
+          ],
+          [
+            "1.0625"
+          ]
+        ]
+      }
+    }
+  },
+  "billing_trace": [
+    {
+      "seq": 1,
+      "kind": "hold",
+      "job": "run_e0d7850115b77380fdce",
+      "nano": "22950000"
+    },
+    {
+      "seq": 2,
+      "kind": "usage",
+      "job": "run_e0d7850115b77380fdce",
+      "nano": "0"
+    },
+    {
+      "seq": 3,
+      "kind": "capture",
+      "job": "run_e0d7850115b77380fdce",
+      "nano": "20000000"
+    },
+    {
+      "seq": 4,
+      "kind": "release",
+      "job": "run_e0d7850115b77380fdce",
+      "nano": "-2950000"
+    },
+    {
+      "seq": 5,
+      "kind": "hold",
+      "job": "run_13d208b34f7fba5c9c7d",
+      "nano": "22950000"
+    },
+    {
+      "seq": 6,
+      "kind": "usage",
+      "job": "run_13d208b34f7fba5c9c7d",
+      "nano": "0"
+    },
+    {
+      "seq": 7,
+      "kind": "release",
+      "job": "run_13d208b34f7fba5c9c7d",
+      "nano": "-22950000"
+    }
+  ],
+  "actions": [
+    {
+      "channel": "first_party",
+      "action": "open",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "rest",
+      "action": "rest_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "retry",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_claude",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_claude",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_claude",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_claude",
+      "action": "retry",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "local_mcp",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "local_mcp",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "local_mcp",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "local_mcp",
+      "action": "retry",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "offline_packet",
+      "action": "offline_calculation",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "hosted_explanation",
+      "action": "unconfirmed_request",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "hosted_explanation",
+      "action": "confirmed_run",
+      "debit": true,
+      "hold": true
+    },
+    {
+      "channel": "hosted_explanation",
+      "action": "retry",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "hosted_explanation",
+      "action": "open",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "hosted_explanation",
+      "action": "copy",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "hosted_explanation",
+      "action": "rejected_draft",
+      "debit": false,
+      "hold": true
+    },
+    {
+      "channel": "hosted_explanation",
+      "action": "stale_request",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "rest",
+      "action": "rest_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_claude",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "local_mcp",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "rest",
+      "action": "rest_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_claude",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "local_mcp",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "rest",
+      "action": "rest_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_claude",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "local_mcp",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "rest",
+      "action": "rest_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_claude",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "local_mcp",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "rest",
+      "action": "rest_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_claude",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "local_mcp",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "rest",
+      "action": "rest_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_claude",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "local_mcp",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "rest",
+      "action": "rest_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "host_claude",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    },
+    {
+      "channel": "local_mcp",
+      "action": "host_read",
+      "debit": false,
+      "hold": false
+    }
+  ],
+  "mid_session": {
+    "claude_after_withdrawal": "revoked",
+    "chatgpt_revision": "pr-north-3",
+    "local_revision": "pr-north-3",
+    "chatgpt_correction": {
+      "status": "current"
+    },
+    "offline": {
+      "revision": "pr-north-2",
+      "freshness": "historical",
+      "notice": "Snapshot as of 2026-12-16T10:00:00.000Z; it is not known offline whether this is still current."
+    },
+    "restricted_after": false,
+    "restore_without_journal": "revocations_unavailable",
+    "restore_reapplied": 1,
+    "claude_after_restore": "revoked",
+    "chatgpt_after_restore": "pr-north-3"
+  },
+  "restricted_fields_found": {
+    "first_party": false,
+    "rest": false,
+    "host_chatgpt": false,
+    "host_claude": false,
+    "local_mcp": false,
+    "offline_packet": false,
+    "hosted_explanation": false
+  },
+  "metrics": {
+    "discrepancy_count": 0,
+    "api_uptime": "not measured (needs the Cloudflare runtime)",
+    "fresh_result_availability": "not measured (needs the Cloudflare runtime)",
+    "recovery_time": "not measured (in-process restore only)",
+    "data_loss_window": "not measured (in-process restore only)"
+  },
+  "decision": {
+    "decision": "pending_signoff"
+  },
+  "signoff": {
+    "first_party": {
+      "reviewer": null,
+      "status": "pending",
+      "note": null
+    },
+    "rest": {
+      "reviewer": null,
+      "status": "pending",
+      "note": null
+    },
+    "host_chatgpt": {
+      "reviewer": null,
+      "status": "pending",
+      "note": "mock coverage only; not live host compatibility"
+    },
+    "host_claude": {
+      "reviewer": null,
+      "status": "pending",
+      "note": "mock coverage only; not live host compatibility"
+    },
+    "local_mcp": {
+      "reviewer": null,
+      "status": "pending",
+      "note": "mock coverage only; not live host compatibility"
+    },
+    "offline_packet": {
+      "reviewer": null,
+      "status": "pending",
+      "note": null
+    },
+    "hosted_explanation": {
+      "reviewer": null,
+      "status": "pending",
+      "note": "mock model on main's ledger; no hosted orchestrator on main"
+    }
+  },
+  "compatibility_gaps": [
+    "REST v2 has no portfolio route; REST is compared on the W1 stress (EX-104 holds the same inputs). One shared fixture for both books is a follow-up.",
+    "The hosted channel is a mock step on main's PayerLedger; main has no hosted orchestrator, so the real hosted path is untested here.",
+    "Host profiles are mock MCP grants against the fixture server through the reference client; no real ChatGPT, Claude or desktop client was connected.",
+    "Pro PDF preview, phone and desktop frames (#716) are not covered; uptime, fresh-result availability, recovery time and data-loss window need the Cloudflare runtime."
+  ]
+}

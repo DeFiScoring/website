@@ -62,7 +62,8 @@ There is no export, signing, lending, trading or write tool. A host request cann
 - **Cancelling** a proposal issues nothing. **Revoking** takes effect on the next request.
 - **Strict tenants** cannot grant an external host. A tenant that turns strict blocks its existing external grants at once.
 - **The activity log** records the time, grant, host, tool, outcome and an opaque reference only: no token, subject id or values.
-- **Persistence (blocked).** Grants and revocations live in an injected store, which is in memory in tests. A revocation that survives a restore needs a D1 table, which waits on a migration slot from S03 (S12 #800 gap 28; requested on #200).
+- **Restore keeps revocations.** `revokeGrant` appends to a revocation journal kept apart from the grant backup. `snapshotGrants` backs up grants and token hashes. `restoreGrants(backup, { revocations })` re-applies every later revocation and refuses to run without the journal (`revocations_unavailable`), so an older backup cannot bring a revoked host back. `test/cross-channel.mjs` covers this.
+- **Persistence (blocked).** Grants and the journal live in an injected store, which is in memory in tests. Durable storage needs a D1 table, which waits on a migration slot from S03 (S12 #800 gap 28; requested on #200).
 
 ## Protocol
 
@@ -140,6 +141,41 @@ Offline packet (#870):
 - OAuth authorization server and deployment config;
 - issuer signing keys;
 - phone and desktop frames and #833 evidence (Claude Design).
+
+## Cross-channel rehearsal (#807, #872). Fixtures only
+
+`test/cross-channel.mjs` (49 checks) runs one decision through seven channels, each by its own code path. The evidence is in `docs/rehearsals/2026-12-17-cross-channel.json`.
+
+- **Channels.**
+  - the app's revision;
+  - REST `/api/v2` over HTTP (#898's handler when present);
+  - two remote MCP host profiles and the local reference-client profile;
+  - the offline packet, read by the isolated reader;
+  - a **mock** hosted explanation on main's `PayerLedger`.
+- **Comparison.** Every channel is normalized to the same facts and compared with the app's value:
+  - exact text, sign and decimal value;
+  - revision, cutoff, denominator, evidence and exclusions.
+
+  An omission or a format difference passes only if `OMISSIONS` or `FORMATS` names a policy for it. Anything else counts as a discrepancy. Tampering with one value, flipping a sign, an unexplained omission and an unexplained format change are each caught.
+- **Ratings.** REST and every host agree exactly on approved and null ratings. When a source stalls, both suppress the live value and keep the historical read. REST returns its refusal code, while hosts get the single masked code `not_available`. The parity manifest is identical on REST and every host: version, input hash, issuer, as-of, scope, reasons and values. The report-status tool returns only the id, status and version.
+- **Charges.** Exactly one debit, for the user-confirmed hosted run. These create no charge and no hold:
+  - an unconfirmed request;
+  - reads, retries and replays;
+  - REST calls;
+  - offline calculation;
+  - an expired quote.
+
+  A rejected draft releases its hold in full. The billing trace holds the sequence, kind, job and amount only.
+- **Mid-session.** Claude's grant is withdrawn and a block is replaced:
+  - Claude is denied.
+  - ChatGPT and the local profile read the corrected revision.
+  - The offline file says it cannot know whether it is current.
+  - After a cold restore from a backup taken before the withdrawal, Claude stays denied.
+- **Decision.** The discrepancy count is 0, so the decision is "pending sign-off" (main's `goNoGo`), not "go". Uptime, fresh-result availability, recovery time and the data-loss window are labelled not measured, because they need the Cloudflare runtime.
+- **Not covered.**
+  - live hosts and a live hosted model (main has no hosted orchestrator);
+  - the Pro PDF and the phone and desktop frames (#716);
+  - reviewer sign-offs, one per channel, all pending.
 
 ## Owner steps before any deployment
 
