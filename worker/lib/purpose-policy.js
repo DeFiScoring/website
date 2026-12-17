@@ -129,7 +129,18 @@ export const SUGGESTIVE_EVIDENCE = Object.freeze(['behavior_similarity', 'shared
  * for a purpose permits nothing. Retention 0 = not stored beyond the request.
  * Sensitive inference fields are never permitted anywhere.
  */
-export const FIELD_POLICY = Object.freeze({
+// The field policy is the allowlist itself, so every stage record and its
+// `fields` array is frozen: a consumer cannot widen `project()` or lengthen
+// `retentionDays()` by mutating an export (#745 review).
+function deepFreeze(o) {
+  for (const v of Object.values(o)) if (v && typeof v === 'object') deepFreeze(v);
+  return Object.freeze(o);
+}
+
+/** Own-property lookup: an inherited name (`__proto__`, `constructor`) is unknown, not a policy entry. */
+const own = (table, k) => (typeof k === 'string' && Object.hasOwn(table, k) ? table[k] : undefined);
+
+export const FIELD_POLICY = deepFreeze({
   protocol_monitoring: Object.freeze({
     chain_observation: { fields: ['chain_id', 'block', 'tx_hash', 'contract', 'event', 'amount'], retention_days: 400 },
     behavior_feature: { fields: ['feature_id', 'window', 'value', 'subject_ref'], retention_days: 400 },
@@ -161,8 +172,9 @@ export function grantProblems(g) {
     const v = g[k];
     if (v == null || v === '' || (Array.isArray(v) && v.length === 0)) out.push(`missing:${k}`);
   }
-  if (g.purpose && !PURPOSES[g.purpose]) out.push('unknown_purpose');
+  if (g.purpose && !own(PURPOSES, g.purpose)) out.push('unknown_purpose');
   if (g.expires_at && Number.isNaN(Date.parse(g.expires_at))) out.push('bad:expires_at');
+  if (g.subjects != null && !Array.isArray(g.subjects)) out.push('bad:subjects');
   if (Array.isArray(g.subjects)) {
     for (const s of g.subjects) if (parseSubject(s).status !== SUBJECT_STATUS.valid) out.push('bad:subjects');
   }
@@ -211,9 +223,9 @@ function deny(code, req, extra = {}) {
  */
 export function decide(req, ctx = {}) {
   if (!req || !CHANNELS.includes(req.channel)) return deny(DENIALS.unknown_channel, req);
-  const purpose = PURPOSES[req.purpose];
+  const purpose = own(PURPOSES, req.purpose);
   if (!purpose) return deny(DENIALS.unknown_purpose, req);
-  const stage = ACTIONS[req.action];
+  const stage = own(ACTIONS, req.action);
   if (!stage) return deny(DENIALS.unknown_action, req);
   if (DOWNSTREAM.has(req.action)) return deny(DENIALS.unsupported_decision, req);
   if (!purpose.enabled) return deny(DENIALS.purpose_disabled, req);
@@ -233,7 +245,7 @@ export function decide(req, ctx = {}) {
     return Object.freeze({ allowed: true, policy_version: PURPOSE_POLICY_VERSION, channel: req.channel, stage, grant_id: null, challenge_route: null });
   }
 
-  const grants = (ctx.grants || []).filter((g) => grantProblems(g).length === 0 && g.purpose === req.purpose);
+  const grants = (Array.isArray(ctx.grants) ? ctx.grants : []).filter((g) => grantProblems(g).length === 0 && g.purpose === req.purpose);
   if (grants.length === 0) return deny(DENIALS.no_decision, req);
   const bound = grants.filter((g) => g.tenant === req.tenant
     && g.recipient === req.recipient
@@ -251,7 +263,7 @@ export function decide(req, ctx = {}) {
   }
 
   if (subj.subject_type === 'wallet') {
-    const state = linkState((ctx.links || {})[key(subj)], req.purpose);
+    const state = linkState(ctx.links && typeof ctx.links === 'object' ? own(ctx.links, key(subj)) : undefined, req.purpose);
     if (state === LINK_STATES.restricted) return deny(DENIALS.restricted, req);
     if (stage === 'entity_hypothesis' && state !== LINK_STATES.verified_for_use) {
       return deny(DENIALS.identity_not_verified, req);
@@ -282,8 +294,8 @@ export function auditRecord(req, decision) {
   return Object.freeze({
     policy_version: decision.policy_version,
     at: typeof req?.at === 'string' ? req.at : null,
-    purpose: PURPOSES[req?.purpose] ? req.purpose : 'unknown',
-    action: ACTIONS[req?.action] ? req.action : 'unknown',
+    purpose: own(PURPOSES, req?.purpose) ? req.purpose : 'unknown',
+    action: own(ACTIONS, req?.action) ? req.action : 'unknown',
     channel: decision.channel,
     allowed: decision.allowed,
     code: decision.allowed ? null : decision.code,
@@ -294,14 +306,15 @@ export function auditRecord(req, decision) {
 
 /** Fields a stage may carry for a purpose; [] when nothing is permitted. */
 export function permittedFields(stage, purpose) {
-  const p = FIELD_POLICY[purpose];
-  const s = p && p[stage];
+  const p = own(FIELD_POLICY, purpose);
+  const s = p && own(p, stage);
   return s ? s.fields.filter((f) => !SENSITIVE_FIELDS.includes(f)) : [];
 }
 
 export function retentionDays(stage, purpose) {
-  const p = FIELD_POLICY[purpose];
-  return p && p[stage] ? p[stage].retention_days : 0;
+  const p = own(FIELD_POLICY, purpose);
+  const s = p && own(p, stage);
+  return s ? s.retention_days : 0;
 }
 
 /** Keep only permitted fields; report what was dropped (names only). */

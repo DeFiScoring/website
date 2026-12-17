@@ -57,11 +57,15 @@ A grant binds all ten of the following. If any one is missing, the grant is not 
 
 Reuse under any other tenant, subject or recipient is `unapproved_reuse`.
 
+A subject set that is not an array is `bad:subjects`, so the grant is not a decision. A `grants` context that is not an array counts as no grants. In both cases `decide()` returns `no_authorization_decision`; it does not throw.
+
 The role decision is injected as `ctx.roleAllows(role, action)`. It stays injected until the #239 role model merges. While no role decision is present, requests are denied with `role_denied`.
 
 ## Typed denials
 
 `unknown_purpose` · `unknown_action` · `unknown_channel` · `invalid_subject` · `purpose_disabled_pending_review` · `unsupported_decision` · `action_not_in_purpose` · `subject_type_not_in_purpose` · `identity_not_permitted` · `no_authorization_decision` · `unapproved_reuse` · `authorization_expired` · `role_denied` · `identity_not_verified_for_use` · `restricted` · `suspended_by_dispute`
+
+Purposes, actions, link entries and field-policy stages are looked up as own properties only. An inherited name such as `__proto__`, `constructor` or `toString` is `unknown_purpose` or `unknown_action`. It is never `purpose_disabled_pending_review`, which would imply that the purpose exists. The audit record stores `unknown` for such a name, not the name itself.
 
 A denial carries only the code, the policy version and the channel, plus the challenge route for a dispute. It never carries the address, tenant, account, subject or link state. The test checks this on every denial in the fixture.
 
@@ -70,6 +74,8 @@ A denial carries only the code, the policy version and the channel, plus the cha
 `auditRecord(request, decision)` has nine keys: `policy_version`, `at`, `purpose`, `action`, `channel`, `allowed`, `code`, `grant_id` and `challenge_ref`. It records no subject, tenant, account or address.
 
 ## Fields and retention
+
+`FIELD_POLICY` is frozen to the leaves: every purpose, every stage record and every `fields` array. A consumer that pushes a field or edits `retention_days` changes nothing that `project()`, `permittedFields()` or `retentionDays()` return.
 
 | Purpose | Stage | Permitted fields | Retention |
 |---|---|---|---|

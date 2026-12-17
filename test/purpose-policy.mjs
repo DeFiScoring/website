@@ -102,8 +102,41 @@ for (const c of fx.cases) {
   check("disabled purposes have no retention", ["natural_person_credit", "marketing", "counterparty_diligence"].every((p) => P.STAGES.every((s) => P.retentionDays(s, p) === 0)));
 }
 
+// ── malformed context fails closed, never throws (#895 review; DFS-20261218-S02) ──
+{
+  const live = fx.cases.find((c) => c.expected.allowed && c.request.purpose === "customer_portfolio_analysis");
+  const req = { ...live.request, channel: "read" };
+  const g0 = fx.grants.find((g) => g.purpose === req.purpose && g.tenant === req.tenant);
+  const safe = (f) => { try { return f(); } catch (e) { return { threw: e.message }; } };
+  check("baseline: the live portfolio case is allowed with the fixture grants", P.decide(req, ctx).allowed === true);
+  for (const [label, subjects] of [["a string", "wallet:x"], ["an object", { 0: g0.subjects[0] }], ["a number", 7]]) {
+    check(`a grant whose subject set is ${label} is invalid`, P.grantProblems({ ...g0, subjects }).includes("bad:subjects"));
+    const d = safe(() => P.decide(req, { ...ctx, grants: [{ ...g0, subjects }] }));
+    check(`…and decide() returns a typed denial instead of throwing (${label})`, d.allowed === false && d.code === P.DENIALS.no_decision, d);
+  }
+  const d2 = safe(() => P.decide(req, { ...ctx, grants: { only: g0 } }));
+  check("grants given as a non-array object deny with no_authorization_decision", d2.allowed === false && d2.code === P.DENIALS.no_decision, d2);
+  // Inherited property names are unknown, not policy entries.
+  for (const name of ["__proto__", "constructor", "hasOwnProperty", "toString"]) {
+    const dp = P.decide({ ...req, purpose: name }, ctx);
+    check(`purpose "${name}" is unknown_purpose, not a disabled or known purpose`, dp.code === P.DENIALS.unknown_purpose, dp);
+    const da = P.decide({ ...req, action: name }, ctx);
+    check(`action "${name}" is unknown_action`, da.code === P.DENIALS.unknown_action, da);
+    const a = P.auditRecord({ ...req, purpose: name, action: name }, da);
+    check(`the audit record stores "unknown", never the inherited name "${name}"`, a.purpose === "unknown" && a.action === "unknown", a);
+    check(`no fields and no retention for stage or purpose "${name}"`, P.permittedFields(name, req.purpose).length === 0 && P.permittedFields("assessment", name).length === 0 && P.retentionDays("assessment", name) === 0);
+  }
+  check("a grant with purpose \"constructor\" is unknown_purpose", P.grantProblems({ ...g0, purpose: "constructor" }).includes("unknown_purpose"));
+  // The allowlist itself cannot be widened by a consumer.
+  const st = P.FIELD_POLICY.customer_portfolio_analysis.assessment;
+  check("every field-policy stage record and its fields array is frozen",
+    Object.values(P.FIELD_POLICY).every((p) => Object.isFrozen(p) && Object.values(p).every((s) => Object.isFrozen(s) && Object.isFrozen(s.fields))));
+  safe(() => st.fields.push("email_hash")); safe(() => { st.retention_days = 99999; });
+  check("…so a consumer push or retention edit changes nothing", !P.permittedFields("assessment", "customer_portfolio_analysis").includes("email_hash") && P.retentionDays("assessment", "customer_portfolio_analysis") === 90);
+}
+
 // ── published matrix ──
-const table = ["| Case | Purpose | Action | Result (all four channels) |", "|---|---|---|---|",
+const table =["| Case | Purpose | Action | Result (all four channels) |", "|---|---|---|---|",
   ...rows.map((r) => `| \`${r.id}\` | ${r.purpose} | ${r.action} | ${r.result === "allowed" ? "allowed" : "`" + r.result + "`"} |`)].join("\n");
 const docPath = path.join(root, DOC);
 let doc = fs.readFileSync(docPath, "utf8");
