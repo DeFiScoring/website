@@ -94,7 +94,7 @@ These fields are optional. They are added to the digest only when present, so re
 
 The bridge `worker/lib/pro/portfolio-report.js` (`reportInputFromPortfolio`, `portfolio-report/1`) builds these inputs from a sealed view and refuses mixed bases. Its refusals are listed in `docs/handoffs/2026-12-16/pro-acceptance.md`.
 
-### Attached sections (#811, #813–#815)
+### Attached sections (#811, #813–#815, #852, #855)
 
 `input.attachments[]` is optional. It is added to the digest only when non-empty, so revisions made without it keep their digest. Each attachment is a section frozen from another screen and is built by `assets/js/pro/attachments.js`:
 
@@ -104,6 +104,8 @@ The bridge `worker/lib/pro/portfolio-report.js` (`reportInputFromPortfolio`, `po
 | `protocol_evidence` | `appendix` | the protocol dossier (`dossier.js`) |
 | `class_section` | `appendix` | the asset-class section (`asset-sections.js`), with peers ranked or unranked by the shared fields |
 | `lookthrough` | `appendix` | the look-through (`exposure.js`): every path, unresolved claims, shared capacity, availability and the tranche waterfall |
+| `flow_trace` | `appendix` | the flow explorer (`flow-view.js` over the reconcile and trace contracts): flows in view with token units, fees, boundary reasons and left-out receipts (#852) |
+| `news_incident` | `incidents` | the news impact view (`news-impact.js`): effective and proposed impacts kept apart, the side-by-side comparison and dissent (#855) |
 
 An attachment has `{id, kind, title, as_of, book_id, source_route, rows[], notes[]}`. A row may hold only `label`, `value`, `state`, `at`, `evidence_id` and `reason`. `buildRevision` refuses the attachment, and so the revision, when any of these is true:
 
@@ -122,7 +124,7 @@ An attachment has `{id, kind, title, as_of, book_id, source_route, rows[], notes
 
 An attachment selects its section. `source_route` must be a same-site path, otherwise it is set to `null`. Attachments are sorted by id. The preview keeps only those whose section the layout shows. Every export carries them: the JSON as `attachments`, the CSV as `attachment`, `attachment_row` and `attachment_note` records, and the print HTML as a "frozen in this revision" table. `computedFacts` includes them, so a changed attachment breaks the seal.
 
-The screens hand an attachment to Reports through `sessionStorage["defiscoring.pro.handoff"]` (`attachmentHandoff`) and open `/dashboard/reports/?from=<inbox|dossiers>&template=personal_risk_review`. Where storage is blocked, the screen says so and nothing is saved. Pinned by `test/pro-attachments.mjs` and the browser checks in `test/pro-shell.cjs`.
+The screens hand an attachment to Reports through `sessionStorage["defiscoring.pro.handoff"]` (`attachmentHandoff`) and open `/dashboard/reports/?from=<inbox|dossiers|flows>&template=personal_risk_review`. Where storage is blocked, the screen says so and nothing is saved. Pinned by `test/pro-attachments.mjs` and the browser checks in `test/pro-shell.cjs`.
 
 ### Field-to-evidence map
 

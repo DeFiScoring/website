@@ -18,12 +18,39 @@ import { hashOf } from './pi-hash.js';
 
 const key = (m) => `${m.chain}:${m.tx_hash}:${m.event_index}`;
 
+const KINDS = new Set(['transfer', 'swap_leg', 'fee']);
+const DECIMAL = /^\d+(\.\d+)?$/;
+
+/**
+ * The fields every movement needs before it can be keyed or classified.
+ * Returns the list of problems; empty means the movement is complete. An
+ * incomplete record is quarantined with these reasons, never keyed: two
+ * records both missing an event index must not collapse into one "duplicate".
+ */
+export function movementProblems(m) {
+  const p = [];
+  if (!m || typeof m !== 'object') return ['not a movement record'];
+  if (typeof m.chain !== 'string' || !m.chain) p.push('missing chain');
+  if (typeof m.tx_hash !== 'string' || !m.tx_hash) p.push('missing transaction hash');
+  if (!Number.isInteger(m.event_index) || m.event_index < 0) p.push('missing or invalid event index');
+  if (!KINDS.has(m.kind)) p.push('unknown movement kind');
+  if (typeof m.asset_id !== 'string' || !m.asset_id) p.push('missing asset');
+  if (typeof m.amount !== 'string' || !DECIMAL.test(m.amount)) p.push('amount is not a decimal string');
+  if (m.from == null || m.to == null) p.push('missing origin or destination');
+  return p;
+}
+
 export function reconcile({ members, movements, branch }) {
-  const inBook = (a) => members.has(String(a).toLowerCase());
+  // Membership is matched case-insensitively: a checksummed address is the same wallet.
+  const book = new Set([...members].map((a) => String(a).toLowerCase()));
+  const inBook = (a) => book.has(String(a).toLowerCase());
   const seen = new Set();
   const out = { internal: [], contributions: [], withdrawals: [], unresolved: [], legs: [], economic: [], costs: [], quarantine: [], duplicates: [] };
   const routes = new Map();
+  let incomplete = 0;
   for (const m of movements) {
+    const problems = movementProblems(m);
+    if (problems.length) { out.quarantine.push({ ref: `incomplete_${++incomplete}`, reason: `incomplete movement record: ${problems.join(', ')}` }); continue; }
     const k = key(m);
     if (seen.has(k)) { out.duplicates.push(k); continue; } // duplicated receipt: one event
     seen.add(k);

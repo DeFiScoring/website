@@ -92,14 +92,22 @@ export function tailMeasure(samples, metric = 'conditional_tail', q = 0.05) {
  * positions: [{ id, asset_id, collateral_units: "d", price: "d", debt_usd: "d", threshold: "d" }]
  * depth: { asset_id: "usd available before price impact" }
  */
-export function jointShock(positions, { price_shock = {}, depth = {} }) {
+export function jointShock(positions, { price_shock = {}, debt_shock = {}, depth = {} }) {
   const left = Object.fromEntries(Object.entries(depth).map(([k, v]) => [k, dec(v)]));
   const rows = [];
+  // A position that cannot be valued is excluded with its reason: it never
+  // throws, never counts as safe and never draws on the shared depth.
+  const exclusions = [];
   for (const p of [...positions].sort((a, b) => (a.id < b.id ? -1 : 1))) {
-    const px = (dec(p.price) * (S + (dec(price_shock[p.asset_id] ?? '0')))) / S;
+    const missing = ['price', 'collateral_units', 'debt_usd', 'threshold'].filter((f) => dec(p[f]) === null);
+    const pShock = dec(price_shock[p.asset_id] ?? '0'), dShock = dec(debt_shock[p.debt_asset_id] ?? '0');
+    if (pShock === null || dShock === null) missing.push('shock');
+    if (missing.length) { exclusions.push({ id: p.id, reason: `cannot value: missing ${missing.join(', ')}` }); continue; }
+    const px = (dec(p.price) * (S + pShock)) / S;
     const colUsd = (dec(p.collateral_units) * px) / S;
     const weighted = (colUsd * dec(p.threshold)) / S;
-    const debt = dec(p.debt_usd);
+    // Debt shock: a debt denominated in an asset that moves raises (or lowers) the USD owed.
+    const debt = (dec(p.debt_usd) * (S + dShock)) / S;
     const needs = weighted < debt;
     let sold = 0n, shortfall = 0n;
     if (needs) {
@@ -109,9 +117,9 @@ export function jointShock(positions, { price_shock = {}, depth = {} }) {
       left[p.asset_id] = avail - sold;
       shortfall = debt - sold;
     }
-    rows.push({ id: p.id, driver: needs ? 'collateral below threshold after shock' : 'none', denominator: 'debt_usd', collateral_usd: str(colUsd, 2), debt_usd: str(debt, 2), liquidated_usd: str(sold, 2), shortfall_usd: str(shortfall, 2) });
+    rows.push({ id: p.id, driver: needs ? (dShock > 0n && (colUsd * dec(p.threshold)) / S >= dec(p.debt_usd) ? 'debt shock pushed debt above weighted collateral' : 'collateral below threshold after shock') : 'none', denominator: 'debt_usd', debt_shock: str(dShock, 4), collateral_usd: str(colUsd, 2), debt_usd: str(debt, 2), liquidated_usd: str(sold, 2), shortfall_usd: str(shortfall, 2) });
   }
-  return { rows, depth_remaining: Object.fromEntries(Object.entries(left).map(([k, v]) => [k, str(v, 2)])) };
+  return { rows, exclusions, depth_remaining: Object.fromEntries(Object.entries(left).map(([k, v]) => [k, str(v, 2)])) };
 }
 
 /** Run a registered deterministic model. Hosted AI is never used. */

@@ -4,13 +4,13 @@ title: Dossiers – DeFi Scoring
 permalink: /dashboard/dossiers/
 dashboard_section: dossiers
 dashboard_title: Dossiers
-dashboard_subtitle: Protocol evidence, class-specific asset sections and position look-through, each with its dates and what is unknown.
+dashboard_subtitle: Protocol evidence, class-specific asset sections, position look-through and news impact, each with its dates and what is unknown.
 description: "Protocol dossiers, asset class sections and exposure look-through (Pro preview)."
 sitemap: false
 noindex: true
 ---
 <!-- Pro dossiers (#813), class sections and peer comparison (#814) and
-     exposure look-through (#815). Behind the `pro_shell` flag: linked only
+     exposure look-through (#815), and news impact with corrections (#853–#855). Behind the `pro_shell` flag: linked only
      from the Pro navigation. It runs on synthetic sample data until the
      research services exist, and says so. -->
 {% include dashboard/pro-styles.html %}
@@ -23,11 +23,13 @@ noindex: true
       <button class="pr-btn pr-tab" role="tab" id="tab-protocol" aria-controls="panel-protocol" aria-selected="true">Protocol</button>
       <button class="pr-btn pr-tab" role="tab" id="tab-class" aria-controls="panel-class" aria-selected="false" tabindex="-1">Asset classes</button>
       <button class="pr-btn pr-tab" role="tab" id="tab-exposure" aria-controls="panel-exposure" aria-selected="false" tabindex="-1">Look-through</button>
+      <button class="pr-btn pr-tab" role="tab" id="tab-news" aria-controls="panel-news" aria-selected="false" tabindex="-1">News impact</button>
     </div>
   </section>
   <section class="pr-card" role="tabpanel" id="panel-protocol" aria-labelledby="tab-protocol" tabindex="0"></section>
   <section class="pr-card" role="tabpanel" id="panel-class" aria-labelledby="tab-class" tabindex="0" hidden></section>
   <section class="pr-card" role="tabpanel" id="panel-exposure" aria-labelledby="tab-exposure" tabindex="0" hidden></section>
+  <section class="pr-card" role="tabpanel" id="panel-news" aria-labelledby="tab-news" tabindex="0" hidden></section>
 </div>
 <noscript><p>Dossiers are built in your browser and need JavaScript.</p></noscript>
 <script type="module" src="{{ '/assets/js/pro/dossiers-app.js' | relative_url }}"></script>

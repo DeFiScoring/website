@@ -335,6 +335,8 @@ const SUITES = [
   ["pro-review", "client books, approval, issuance, recipient access, corrections and recurring drafts on the D1 shim (#779-#782)"],
   ["pro-product", "Pro product contracts: shell, risk inbox, alerts, coverage ledger, dossiers, look-through, scope, plans, admin, trust center (#809-#820)"],
   ["pro-attachments", "Attached report sections: incident, protocol evidence, class section and look-through frozen into the revision and exported (#811, #813-#815)"],
+  ["pro-flows", "Flow explorer (#852): the frozen sample equals the reconcile and trace contracts; swap once, boundary re-read without changing membership, filters, superseded revision and the report section"],
+  ["pro-news", "News and governance evidence (#853-#855): permitted use, removal never reappears, grouping by origin, no averaging across windows or families, no look-ahead, holdings once, corrections, no-news state"],
   ["portfolio-membership", "membership versioned across linked, watched and imported accounts; actor, revert, generation (#844)"],
   ["portfolio-cutoff", "sealed portfolio view with one common cutoff; cross-tenant snapshots refused (#847)"],
   ["flow-reconcile", "transfers, wallet boundaries, multi-hop swaps, fees and source evidence (#849, #852)"],

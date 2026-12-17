@@ -36,6 +36,20 @@ check("first liquidation uses 700 of the 1,000 depth", js.rows[0].liquidated_usd
 check("second gets only the remaining 300: shortfall 400", js.rows[1].liquidated_usd === "300.00" && js.rows[1].shortfall_usd === "400.00", js.rows[1]);
 check("depth is exhausted, never reused", js.depth_remaining.ast_eth === "0.00", js.depth_remaining);
 check("each row states driver and denominator", js.rows.every((r) => r.driver && r.denominator === "debt_usd"), null);
+check("no exclusions when every position can be valued", Array.isArray(js.exclusions) && js.exclusions.length === 0, js.exclusions);
+{
+  // #851: a joint shock moves collateral, debt and depth together.
+  const jd = C.jointShock([
+    { id: "d1", asset_id: "ast_eth", debt_asset_id: "ast_eur", collateral_units: "1", price: "1000", debt_usd: "700", threshold: "0.80" },
+    { id: "d2", asset_id: "ast_eth", collateral_units: "1", price: null, debt_usd: "100", threshold: "0.80" },
+  ], { price_shock: {}, debt_shock: { ast_eur: "0.25" }, depth: { ast_eth: "1000" } });
+  const d1 = jd.rows.find((r) => r.id === "d1");
+  check("a 25% debt shock lifts 700 to 875 owed and breaches 800 weighted collateral; the driver names the debt", d1.debt_usd === "875.00" && /debt shock/.test(d1.driver) && d1.debt_shock === "0.2500", d1);
+  check("a position with no price is excluded with its reason, not valued and not safe", jd.exclusions.length === 1 && jd.exclusions[0].id === "d2" && /price/.test(jd.exclusions[0].reason) && !jd.rows.some((r) => r.id === "d2"), jd);
+  check("an excluded position draws nothing from the shared depth", jd.depth_remaining.ast_eth === "125.00", jd.depth_remaining);
+  const run2 = C.runModel("leverage", () => jd, { ...base, baseline: "rev-3", exclusions: jd.exclusions });
+  check("the run records the exclusions next to its version and baseline", run2.ok && run2.exclusions.length === 1 && run2.model_version && run2.baseline === "rev-3", run2.exclusions);
+}
 
 console.log("no inference; pinned comparisons");
 const run = C.runModel("leverage", () => ({ value: "1.85" }), { ...base, baseline: "rev-3" });

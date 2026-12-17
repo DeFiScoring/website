@@ -100,5 +100,21 @@ console.log("check 24: transaction links preserve source evidence (#852)");
   check("a quarantined route still names the receipts it holds", bad.quarantine.some((q) => q.ref === "rE" && q.evidence.length === 2), bad.quarantine);
 }
 
+console.log("incomplete records and address case (#849)");
+{
+  // Two records both missing an event index must not collapse into one "duplicate".
+  const a = { chain: "eip155:1", tx_hash: "0xnoidx", kind: "transfer", from: W1, to: EXT, asset_id: "ast_usdc", amount: "10" };
+  const b = { ...a, amount: "20" };
+  const r = F.reconcile({ members, movements: [a, b] });
+  check("records missing an event index are quarantined, not merged as duplicates", r.duplicates.length === 0 && r.quarantine.length === 2 && r.quarantine.every((q) => /event index/.test(q.reason)), r);
+  const r2 = F.reconcile({ members, movements: [mv({ from: W1, to: W2, amount: "1e3" }), mv({ from: W1, to: W2, asset_id: "", amount: "5" }), mv({ kind: "airdrop", from: EXT, to: W1, amount: "5" })] });
+  check("a non-decimal amount, a missing asset and an unknown kind are each quarantined with the reason",
+    r2.quarantine.length === 3 && /decimal/.test(r2.quarantine.map((q) => q.reason).join()) && /missing asset/.test(r2.quarantine.map((q) => q.reason).join()) && /unknown movement kind/.test(r2.quarantine.map((q) => q.reason).join()) && r2.internal.length === 0, r2.quarantine);
+  check("movementProblems lists every missing field", F.movementProblems({}).length === 7 && F.movementProblems(mv({ from: W1, to: W2, amount: "1" })).length === 0, F.movementProblems({}));
+  const mixed = new Set([W1.toUpperCase().replace("0X", "0x"), W2]);
+  const r3 = F.reconcile({ members: mixed, movements: [mv({ from: W1, to: W2, amount: "300" })] });
+  check("a checksummed member address still makes member→member internal", r3.internal.length === 1 && r3.unresolved.length === 0, r3);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

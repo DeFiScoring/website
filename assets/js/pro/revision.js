@@ -129,7 +129,7 @@ export function valueOf(p) {
 // here, and the digest covers them. Kind decides the report section it
 // renders in.
 export const ATTACHMENT_KINDS = Object.freeze({
-  incident: "incidents", protocol_evidence: "appendix", class_section: "appendix", lookthrough: "appendix",
+  incident: "incidents", protocol_evidence: "appendix", class_section: "appendix", lookthrough: "appendix", flow_trace: "appendix", news_incident: "incidents",
 });
 const ATTACHMENT_ROW_FIELDS = ["label", "value", "state", "at", "evidence_id", "reason"];
 
