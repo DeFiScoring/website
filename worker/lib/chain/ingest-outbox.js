@@ -272,6 +272,9 @@ export function missingRanges(stores, partition, { start = 0, through } = {}) {
   return { partition, start, through: through ?? null, received, manifest, held_at: wm, alert: received.length > 0 || manifest.length > 0 };
 }
 
+/** The name S14's probe suggested (docs/verification/2026-12-16-qualification.md, task 8). */
+export const gaps = missingRanges;
+
 /** Move reconciled windows at or below the chain's finalized height to finalized. */
 export function markFinalized(stores, partition, finalizedHeight) {
   let n = 0;

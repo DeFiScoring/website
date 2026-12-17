@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { esc } from "../worker/lib/network-admission.js";
 import {
   Refused, advanceRelease, consumeBatch, createCoordinator, createQueue, createStores, ingestWindow, markFinalized,
-  missingRanges, watermarks,
+  gaps as gapsHelper, missingRanges, watermarks,
 } from "../worker/lib/chain/ingest-outbox.js";
 import { affectedProjections, classifyFork, project, rebuild } from "../worker/lib/chain/fork-recovery.js";
 
@@ -71,6 +71,7 @@ const ingest = (w, window, partition = "p0") => ingestWindow({ coord: w.coord, s
   const closed = missingRanges(w.stores, "p0", { through: 89 });
   check("once the gaps are filled no range is missing and no alert is raised", closed.manifest.length === 0 && closed.received.length === 0 && !closed.alert, closed);
   check("an empty partition up to 9 is one missing range 0–9", JSON.stringify(missingRanges(w.stores, "p1", { through: 9 }).manifest) === JSON.stringify([{ from: 0, to: 9, blocks: 10 }]));
+  check("gaps() is the same helper", gapsHelper === missingRanges);
   check("without `through` only interior gaps are reported", missingRanges(w.stores, "p1").manifest.length === 0);
 }
 
