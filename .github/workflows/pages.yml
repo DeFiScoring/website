@@ -7,9 +7,14 @@ name: Pages
 #
 #   pull_request  build + tests + Jekyll parity, always, with no secrets.
 #                 A preview upload runs only when requested (below).
-#   push to main  same build; after the current-main guard, published to the
-#                 Pages production branch (defiscoring-web.pages.dev). The apex
+#   push to main  same build; after the current-main guard, verify then
+#                 promote (#81): the artifact is uploaded to the release-
+#                 candidate preview branch rc-<sha12>, verified there (job
+#                 `verify-rc`, no secret), and only then is the SAME artifact
+#                 (digest re-checked) uploaded to the Pages production branch
+#                 (defiscoring-web.pages.dev) and verified again. The apex
 #                 stays on the Worker until the cutover in docs/pages-migration.md.
+#                 Model and owner steps: docs/release-promote.md.
 #
 # Build revision: one SHA, `git rev-parse HEAD` of the exact checkout. On a
 # pull_request run that is GitHub's merge commit, not the PR head; the head is
@@ -33,7 +38,7 @@ name: Pages
 # (neutral, nothing uploaded), not as a failure (#134).
 #
 # Current main (#582): job `current` (no environment, no secret) checks that
-# the build revision is still main's head before `production` requests
+# the build revision is still main's head before `rc` requests
 # `pages-production`; `production` checks again right before upload. Either
 # way a superseded run uploads nothing, verifies nothing and is not a
 # failure; an unreadable head fails closed. Job `result` states one end state.
@@ -42,7 +47,8 @@ name: Pages
 #   CLOUDFLARE_PAGES_API_TOKEN — Account › Cloudflare Pages › Edit only.
 #     Separate from the Worker deploy token. Stored as an environment secret in
 #     `pages-preview` (required reviewers) and `pages-production` (deployment
-#     branches: main only). Preview deployments carry no service bindings.
+#     branches: main only; used by `rc` and `production`). Preview
+#     deployments, rc-<sha12> included, carry no service bindings.
 #   The credentialed jobs run only the base branch's lockfile Wrangler
 #   (`npm ci --ignore-scripts`), jq and the shell, on the downloaded artifact
 #   as data; the PR's own code runs in the secretless jobs.
@@ -398,10 +404,180 @@ jobs:
             echo "### Pages production: **superseded** by \`$tip\`; nothing was uploaded" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-  production:
-    name: Production upload (credentialed)
+  # Release candidate (#81): the build's artifact goes first to the preview
+  # branch rc-<first 12 hex of the revision>, a Pages preview deployment with
+  # no bindings, so nothing reaches the production branch before it has been
+  # verified. Same pre-upload checks as `production`; same environment.
+  rc:
+    name: Release candidate upload (credentialed)
     needs: [build, parity, current]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.current.outputs.superseded == ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    environment: pages-production
+    outputs:
+      branch: ${{ steps.branch.outputs.branch }}
+      record: ${{ steps.upload.outputs.record }}
+      digest: ${{ steps.upload.outputs.digest }}
+      upload: ${{ steps.upload.outcome }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.build.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: npm ci --ignore-scripts
+      - name: Toolchain preflight (base lockfile Wrangler)
+        run: node scripts/toolchain-check.mjs --summary
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: ${{ runner.temp }}/site
+      - name: Pre-upload — the downloaded tree is the verified build
+        id: artifact
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          REVISION: ${{ needs.build.outputs.revision }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+        run: |
+          # Identity first, in the log and the summary, before any request to Cloudflare.
+          echo "source revision $REVISION · Actions artifact ${ARTIFACT_ID:-unknown} · digest $DIGEST"
+          echo "### Upload candidate: revision \`$REVISION\`, artifact \`${ARTIFACT_ID:-unknown}\`, digest \`$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+          [ -n "$ARTIFACT_ID" ] || { echo "::error title=pre-upload::the build exported no artifact id"; exit 1; }
+          got=$(cd "$RUNNER_TEMP/site" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+          [ -n "$DIGEST" ] && [ "$got" = "$DIGEST" ] || { echo "::error title=pre-upload::artifact digest $got is not the build's $DIGEST"; exit 1; }
+          stamped=$(jq -r .sha "$RUNNER_TEMP/site/release.json")
+          [ "$stamped" = "$REVISION" ] || { echo "::error title=pre-upload::release.json says $stamped, build revision is $REVISION"; exit 1; }
+      - name: Pre-upload — release-candidate branch
+        id: branch
+        env:
+          REVISION: ${{ needs.build.outputs.revision }}
+        run: node scripts/pages-promote.mjs branch --revision "$REVISION" >> "$GITHUB_OUTPUT"
+      - name: Pre-upload — credential present
+        id: credential
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error title=pre-upload::CLOUDFLARE_PAGES_API_TOKEN is not set in the 'pages-production' environment; nothing was uploaded"
+            exit 1
+          fi
+      # A preview branch of the same project: never the production branch,
+      # always this revision's rc-<sha12>.
+      - name: Upload to Pages (release-candidate branch)
+        id: upload
+        working-directory: ${{ runner.temp }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+          BRANCH: ${{ steps.branch.outputs.branch }}
+          REVISION: ${{ needs.build.outputs.revision }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
+        run: |
+          if ! [[ "$BRANCH" =~ ^rc-[0-9a-f]{12}$ ]] || [ "$BRANCH" != "rc-${REVISION:0:12}" ] || [ "$BRANCH" = "$PAGES_PRODUCTION_BRANCH" ]; then
+            echo "::error title=pre-upload::refusing release-candidate branch '$BRANCH'"; exit 1
+          fi
+          "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" pages deploy site \
+            --project-name "$PAGES_PROJECT" --branch "$BRANCH" --no-bundle \
+            --commit-hash "$REVISION" --commit-message "release candidate $REVISION" --commit-dirty=true
+          record=$(jq -c 'select(.type == "pages-deploy-detailed")' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)
+          if [ -z "$record" ]; then
+            echo "::error title=post-upload::Wrangler finished but wrote no deployment record"; exit 1
+          fi
+          echo "record=$record" >> "$GITHUB_OUTPUT"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Report failed phase
+        if: failure()
+        env:
+          ARTIFACT: ${{ steps.artifact.outcome }}
+          BRANCH: ${{ steps.branch.outcome }}
+          CREDENTIAL: ${{ steps.credential.outcome }}
+          UPLOAD: ${{ steps.upload.outcome }}
+        run: |
+          if [ "$ARTIFACT" != success ] || [ "$BRANCH" != success ] || [ "$CREDENTIAL" != success ]; then phase="pre-upload (nothing was sent)"
+          elif [ "$UPLOAD" != success ]; then phase="upload or post-upload of the release candidate (production unchanged)"
+          else phase="unknown"; fi
+          echo "### ❌ Release candidate failed at: $phase" >> "$GITHUB_STEP_SUMMARY"
+
+  # The release candidate, verified on its immutable deployment URL before
+  # anything is promoted (#81). No secret, no environment; the build
+  # revision's verifier. A preview has no bindings, so always `unbound`.
+  verify-rc:
+    name: Verify release candidate
+    needs: [build, rc]
+    if: needs.rc.result == 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      revision: ${{ steps.verified.outputs.revision }}
+      branch: ${{ steps.verified.outputs.branch }}
+      digest: ${{ steps.verified.outputs.digest }}
+      deployment_id: ${{ steps.verified.outputs.deployment_id }}
+      evidence: ${{ steps.verified.outputs.evidence }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.build.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Post-upload — deployment record
+        id: meta
+        env:
+          DEPLOY_RECORD: ${{ needs.rc.outputs.record }}
+          BRANCH: ${{ needs.rc.outputs.branch }}
+          REVISION: ${{ needs.build.outputs.revision }}
+        run: |
+          node scripts/pages-deploy-meta.mjs --project "$PAGES_PROJECT" --environment preview \
+            --branch "$BRANCH" --revision "$REVISION" >> "$GITHUB_OUTPUT"
+      - name: Verification — immutable release-candidate URL
+        id: immutable
+        env:
+          DEPLOY_URL: ${{ steps.meta.outputs.url }}
+          REVISION: ${{ needs.build.outputs.revision }}
+        run: node scripts/verify-pages.mjs --base "$DEPLOY_URL" --sha "$REVISION" --api unbound --project "$PAGES_PROJECT"
+      # Only after the verifier passed: the identity production may promote.
+      - name: Verified candidate
+        id: verified
+        env:
+          REVISION: ${{ needs.build.outputs.revision }}
+          BRANCH: ${{ needs.rc.outputs.branch }}
+          DIGEST: ${{ needs.rc.outputs.digest }}
+          DEPLOYMENT_ID: ${{ steps.meta.outputs.deployment_id }}
+        run: >
+          node scripts/pages-promote.mjs verified --revision "$REVISION" --branch "$BRANCH"
+          --digest "$DIGEST" --deployment-id "$DEPLOYMENT_ID" >> "$GITHUB_OUTPUT"
+      # The candidate's smoke record, whatever happened (kept apart from the
+      # production lane's pages-release-* artifacts).
+      - name: Candidate smoke record
+        if: always()
+        env:
+          REVISION: ${{ needs.build.outputs.revision }}
+          DEPLOYMENT_ID: ${{ steps.meta.outputs.deployment_id }}
+          DEPLOY_URL: ${{ steps.meta.outputs.url }}
+          META: ${{ steps.meta.outcome }}
+          IMMUTABLE: ${{ steps.immutable.outcome }}
+        run: >
+          node scripts/release-record.mjs pages-verify --revision "$REVISION"
+          --deployment-id "$DEPLOYMENT_ID" --url "$DEPLOY_URL"
+          --check "deployment-record=$META" --check "candidate-immutable-url=$IMMUTABLE"
+          --attempt "$GITHUB_RUN_ATTEMPT" --out "pages-candidate-verify-$GITHUB_RUN_ATTEMPT.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: pages-candidate-verify-${{ github.run_attempt }}
+          path: pages-candidate-verify-${{ github.run_attempt }}.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # Promote (#81): only the verified candidate's artifact, by digest.
+  production:
+    name: Production upload (credentialed)
+    needs: [build, parity, current, rc, verify-rc]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.current.outputs.superseded == '' && needs.verify-rc.result == 'success'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     environment: pages-production
@@ -442,6 +618,20 @@ jobs:
           [ -n "$DIGEST" ] && [ "$got" = "$DIGEST" ] || { echo "::error title=pre-upload::artifact digest $got is not the build's $DIGEST"; exit 1; }
           stamped=$(jq -r .sha "$RUNNER_TEMP/site/release.json")
           [ "$stamped" = "$REVISION" ] || { echo "::error title=pre-upload::release.json says $stamped, build revision is $REVISION"; exit 1; }
+      # The artifact just re-checked is the one verify-rc passed: same
+      # revision, same digest, a well-formed candidate identity (#81).
+      - name: Pre-upload — the verified candidate is this artifact
+        id: promote
+        env:
+          REVISION: ${{ needs.build.outputs.revision }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          RC_REVISION: ${{ needs.verify-rc.outputs.revision }}
+          RC_BRANCH: ${{ needs.verify-rc.outputs.branch }}
+          RC_DIGEST: ${{ needs.verify-rc.outputs.digest }}
+          RC_DEPLOYMENT_ID: ${{ needs.verify-rc.outputs.deployment_id }}
+        run: >
+          node scripts/pages-promote.mjs check --revision "$REVISION" --digest "$DIGEST"
+          --rc-revision "$RC_REVISION" --rc-branch "$RC_BRANCH" --rc-digest "$RC_DIGEST" --rc-deployment-id "$RC_DEPLOYMENT_ID"
       # Late current-main guard (#582): main can move while this job waits for
       # the environment. Superseded: skip the credential and upload steps and
       # end green; an unreadable head fails closed. The deployment GitHub
@@ -476,11 +666,13 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
           REVISION: ${{ needs.build.outputs.revision }}
+          RC_EVIDENCE: ${{ needs.verify-rc.outputs.evidence }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
         run: |
+          # The Pages deployment names the verified candidate it promotes (#81).
           "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" pages deploy site \
             --project-name "$PAGES_PROJECT" --branch "$PAGES_PRODUCTION_BRANCH" --no-bundle \
-            --commit-hash "$REVISION" --commit-message "main $REVISION" --commit-dirty=true
+            --commit-hash "$REVISION" --commit-message "main $REVISION, verified as $RC_EVIDENCE" --commit-dirty=true
           record=$(jq -c 'select(.type == "pages-deploy-detailed")' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)
           if [ -z "$record" ]; then
             echo "::error title=post-upload::Wrangler finished but wrote no deployment record"; exit 1
@@ -490,11 +682,12 @@ jobs:
         if: failure()
         env:
           ARTIFACT: ${{ steps.artifact.outcome }}
+          PROMOTE: ${{ steps.promote.outcome }}
           CURRENT: ${{ steps.current.outcome }}
           CREDENTIAL: ${{ steps.credential.outcome }}
           UPLOAD: ${{ steps.upload.outcome }}
         run: |
-          if [ "$ARTIFACT" != success ] || [ "$CURRENT" != success ] || [ "$CREDENTIAL" != success ]; then phase="pre-upload (nothing was sent)"
+          if [ "$ARTIFACT" != success ] || [ "$PROMOTE" != success ] || [ "$CURRENT" != success ] || [ "$CREDENTIAL" != success ]; then phase="pre-upload (nothing was sent)"
           elif [ "$UPLOAD" != success ]; then phase="upload or post-upload (see the step's annotation)"
           else phase="unknown"; fi
           echo "### ❌ Production failed at: $phase" >> "$GITHUB_STEP_SUMMARY"
@@ -630,12 +823,13 @@ jobs:
           retention-days: 90
 
   # One end state per run, and the stable check name to require on main
-  # (#78). Fails for code, upload and verification failures; neutral states
+  # (#78). Fails for code, upload and verification failures (a release
+  # candidate that fails is `candidate-failed`); neutral states
   # (disabled, skipped-fork, withdrawn, not-configured, superseded) pass.
   # test/workflow-guards.mjs fails if a job is added above and not listed.
   result:
     name: Pages result
-    needs: [build, parity, intent, preview, verify-preview, current, production, verify-production, pages-release-record]
+    needs: [build, parity, intent, preview, verify-preview, current, rc, verify-rc, production, verify-production, pages-release-record]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5

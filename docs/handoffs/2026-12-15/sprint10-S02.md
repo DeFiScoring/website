@@ -105,7 +105,7 @@ Hosted CI on `29462abc` (2026-12-15, finished 15:34Z): every check that ran pass
 | 8 | #573 scheduled attestation and heartbeat | code done in #681 (scheduled runs not cancelled, findings fail, both files and upload required, heartbeat after upload only on schedule) and the patch's `schedule-watch` | Owner: provision the external monitor, store `ATTEST_HEARTBEAT_URL` (repository secret), run the missed-ping and recovery rehearsal in `docs/release-evidence.md`. The GitHub schedule gaps above show this is needed |
 | 9 | #132 upload vs verify | done (#671) | Owner-dispatched `verify_only` re-run (creates no version) |
 | 10 | #133 attestation, ledger, rollback target | done (#671); `rollback-target` wired by the patch | Patch; live rollback rehearsal (owner) |
-| 11 | #78 main-only publication | guards done; patch adds "Tests result" and the pinned Ruby action | OWNER-78-1 (required checks "Tests result", "Pages result"), OWNER-78-2 (`production` environment: branch `main`) |
+| 11 | #78 main-only publication | guards done; patch adds "Tests result" and the pinned Ruby action | OWNER-78-1 (decided 2026-12-15: the single required check is `CI verdict`, #698; "Tests result" and "Pages result" stay workflow-internal aggregates), OWNER-78-2 (`production` environment: branch `main`) |
 | 12 | #81 / #554 one artifact, evidence gates | done (#671); `--validation-evidence` slot empty | S01 #571 record; S04 dated exceptions expire 2027-01-12 |
 | 13 | #134 Pages preview states | done (#671) | Token scope UNKNOWN; OWNER-134-1/2; rehearsals R134-a/b/c |
 | 14 | #569 revalidation before preview | done in code; the workflow half is in the patch (`merged_onto`) | S03 applies; rehearsal R569 |

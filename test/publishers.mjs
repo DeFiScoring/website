@@ -177,8 +177,8 @@ for (const f of fs.readdirSync(wfDir).filter((f) => /\.ya?ml$/.test(f)).sort()) 
 }
 const unlisted = found.filter((h) => !listed.has(`${h.workflow}#${h.job}`));
 check("workflows: every job that deploys or uploads (ignoring --dry-run) has an inventory row", unlisted.length === 0, unlisted);
-check("workflows: the detector sees deploy.yml upload and pages.yml preview/production",
-  ["deploy.yml#upload", "pages.yml#preview", "pages.yml#production"].every((k) => found.some((h) => `${path.basename(h.workflow)}#${h.job}` === k)),
+check("workflows: the detector sees deploy.yml upload and pages.yml preview/rc/production",
+  ["deploy.yml#upload", "pages.yml#preview", "pages.yml#rc", "pages.yml#production"].every((k) => found.some((h) => `${path.basename(h.workflow)}#${h.job}` === k)),
   found.map((h) => `${h.workflow}#${h.job}`));
 check("workflows: tests.yml's `wrangler deploy --dry-run` is not counted as a publication",
   !found.some((h) => h.workflow.endsWith("tests.yml")));

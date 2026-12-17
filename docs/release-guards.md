@@ -25,15 +25,40 @@ re-checks consent with `scripts/preview-consent.mjs`.
 | `failed-upload` | PR | the preview job failed: consent withdrawn, artifact mismatch, or Wrangler failed | consent and artifact: no; Wrangler: unknown | red | no |
 | `uploaded-unverified` | PR | uploaded; verification did not run or did not finish | yes | red | no |
 | `failed-verify` | PR | uploaded; `verify-pages.mjs` failed (wrong commit, a bound API, a non-Pages host, ...) | yes | red | no |
-| `verified` | PR | uploaded and verified on the immutable URL and the `pr-<n>` alias | yes | green | input to #81, not yet a promotion rule |
+| `verified` | PR | uploaded and verified on the immutable URL and the `pr-<n>` alias | yes | green | no: a PR preview is a merge-ref build; main promotes its own release candidate (below) |
 | `superseded` | push | main's head is a newer commit (early or late check, §2) | no | green | — |
-| `not-published` | push | build/parity failed, main's head could not be read, or a pre-upload check failed | no | red | — |
+| `not-published` | push | build/parity failed, main's head could not be read, or a pre-upload check failed (the promote check included) | no | red | — |
+| `candidate-failed` | push | the release candidate `rc-<sha12>` failed to upload or did not pass `verify-pages.mjs`; nothing was promoted (#81) | candidate: maybe; production: no | red | — |
 | `outcome-uncertain` | push | the upload step failed or was interrupted | maybe | red | — |
 | `published-unverified` | push | uploaded; verify-production failed or did not run | yes | red | — |
 | `published-verified` | push | uploaded and verified | yes | green | — |
 
-A missing token in `pages-production` stays a failure (`not-published`): a
-push to main must not go quietly unpublished.
+A missing token in `pages-production` stays a failure (`candidate-failed` at
+the release-candidate upload, or `not-published` at production): a push to
+main must not go quietly unpublished.
+
+### Verify, then promote (#81)
+
+A push to main uploads the build's artifact twice, and the second upload
+happens only after the first one verified:
+
+1. `rc` (in `pages-production`): artifact re-check, then
+   `scripts/pages-promote.mjs branch` names `rc-<first 12 hex of the
+   revision>`, then the upload to that **preview** branch. Previews carry no
+   bindings.
+2. `verify-rc` (no secret, no environment): the deployment record, then
+   `verify-pages.mjs --api unbound` on the candidate's immutable URL, then
+   `pages-promote.mjs verified` hands over revision, branch, digest,
+   deployment id and evidence `<branch>/<deployment id>`.
+3. `production` (in `pages-production`, only if `verify-rc` succeeded):
+   artifact re-check, then `pages-promote.mjs check` (same revision, same
+   digest as the verified candidate), then the late current-main check, then
+   the upload to the production branch, whose Pages commit message names the
+   candidate (`verified as <rc branch>/<deployment id>`). The candidate's
+   smoke record is the artifact `pages-candidate-verify-<attempt>`.
+4. `verify-production`: unchanged, two steps (immutable URL, then alias).
+
+Model, limits and owner steps: `docs/release-promote.md`.
 
 ### Consent re-check (#569)
 
@@ -126,20 +151,26 @@ evidence is:
 
 ## 3. Required checks and secret-bearing jobs (#78)
 
-- Aggregate checks: **"Tests result"** (tests.yml) and **"Pages result"**
-  (pages.yml). Each runs `if: always()` and needs every other job in its
-  workflow, so a job added later and left out of `needs` fails
-  `test/workflow-guards.mjs`. "Tests result" fails on any job that did not
-  succeed. "Pages result" fails only for the failing states in §1.
-- Only three jobs hold a secret:
+- Required check: **`CI verdict`** (`ci.yml`, #698) is the single required
+  status check on `main` (owner decision, 2026-12-15, #78). The Pages build
+  and parity must reach it as a `ci-verdict.json` prerequisite; the wiring
+  is an S03/#698 requirement in `docs/release-promote.md` §4.
+- Workflow-internal aggregates, **not** required checks: **"Tests result"**
+  (tests.yml) and **"Pages result"** (pages.yml). Each runs `if: always()`
+  and needs every other job in its workflow, so a job added later and left
+  out of `needs` fails `test/workflow-guards.mjs`. "Tests result" fails on
+  any job that did not succeed. "Pages result" fails only for the failing
+  states in §1.
+- Only four jobs hold a secret:
 
   | Workflow | Job | Environment |
   |---|---|---|
   | deploy.yml | `upload` | `production` |
   | pages.yml | `preview` | `pages-preview` |
+  | pages.yml | `rc` | `pages-production` |
   | pages.yml | `production` | `pages-production` |
 
-  No other job names an environment. In each of the three, every guard
+  No other job names an environment. In each of the four, every guard
   step precedes every step whose env holds the token.
 
   One non-publisher secret: `ATTEST_HEARTBEAT_URL` (#573), read only by the
