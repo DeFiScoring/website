@@ -522,6 +522,14 @@ await group("B", "static responses vs API fallback (assets binding, run_worker_f
     /max-age=0, must-revalidate/.test(css.res.headers.get("cache-control") || ""), "finding: worker/index.js withAssetCaching vs the assets binding (owner to confirm on production headers)", css.res.headers.get("cache-control"));
   const deep = await get("/dashboard/some/deep/link");
   check("GET an unknown page → 200 index (SPA fallback, today's production per #86)", deep.res.status === 200 && isSpaHtml(deep.type, deep.body), deep.res.status);
+  // #555: internal paths answer a real 404 in the runtime, for GET and HEAD,
+  // never the SPA home page (worker/lib/internal-paths.js).
+  for (const p of ["/SECRETS.md", "/threat_model.md", "/AUDIT.md", "/CHANGELOG.md", "/package.json", "/package-lock.json", "/docs/DEPLOYMENT.md", "/docs/"]) {
+    for (const method of ["GET", "HEAD"]) {
+      const x = await get(p, { method });
+      check(`${method} ${p} → 404, not the home page (#555)`, x.res.status === 404 && !isSpaHtml(x.type, x.body), [x.res.status, x.type]);
+    }
+  }
   const api = await get("/api/auth/methods");
   const apiOk = api.res.status === 200 && /application\/json/.test(api.type) && !isSpaHtml(api.type, api.body);
   check("GET /api/auth/methods → JSON from the Worker, never the static page", apiOk, [api.res.status, api.type]); if (!apiOk) await capture("B_api_methods", api.res, api.body);
