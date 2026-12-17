@@ -101,6 +101,7 @@ import {
 import { scanAlertRules } from "./handlers/cron.js";
 import { runScheduledIngest } from "./handlers/ingest.js";
 import { runScheduledJob } from "./lib/scheduled-run.js";
+import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
 import { pruneJobRuns } from "./lib/jobs.js";
 import { optionalSession, requireSession, buildLogoutCookie, isCrossSiteRequest } from "./lib/auth.js";
 import { getSubscription, tierLimit } from "./lib/tiers.js";
@@ -2340,7 +2341,7 @@ export default {
     }
   },
   // Cron Trigger handler. Configured in wrangler.jsonc `triggers.crons`:
-  //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4)
+  //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4), sanctions refresh, review-queue producers (#235)
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
   //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
   //   "*/30 * * * *"  — every 30 min: runScheduledIngest (asset ingestion, #144; off by default)
@@ -2369,9 +2370,8 @@ export default {
 
     if (event.cron === "17 3 * * *") {
       track("retention-prune", () => runRetentionPrune(env));
-      // Same daily tick refreshes the sanctions overlay. Independent of the
-      // prune: a failure in either must not skip the other, and the refresh
-      // reports rather than throws.
+      // Same tick: sanctions overlay and review-queue producers, each independent (a failure skips no other).
+      track("review-queue", () => runReviewQueueProducers(env));
       track("sanctions-refresh", () =>
         refreshSanctionsList(env).then((r) => {
           if (!r.ok && !r.skipped) console.warn("[sanctions] refresh failed:", JSON.stringify(r));

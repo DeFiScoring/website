@@ -33,6 +33,31 @@ export const ROUTE_CLASS = Object.freeze({
 });
 
 /**
+ * The expected response to each semantic failure (#759). Every hold reason
+ * and every non-ok route class has one: what happens to the release or
+ * publication, and the owner's first step. gateRelease() attaches it to each
+ * hold so a responder does not have to work it out under pressure.
+ *   effect   hold_release      the candidate release does not ship
+ *            hold_publication  the affected payload is not published; the
+ *                              last good one stays up, marked by its age
+ *            investigate       nothing is held; a route is degraded
+ */
+export const SEMANTIC_RESPONSE = Object.freeze({
+  [HOLD_REASON.DUPLICATE_RANK]: { effect: "hold_publication", action: "Keep the last good ranking; rebuild the ranking from its snapshot and find the job step that emitted the duplicate." },
+  [HOLD_REASON.REORDERED_RANKS]: { effect: "hold_publication", action: "Keep the last good ranking; compare the payload with the snapshot ordering before republishing." },
+  [HOLD_REASON.MISSING_TIMESTAMP]: { effect: "hold_publication", action: "Do not publish an undated ranking; restore the as-of from the snapshot record or withhold." },
+  [HOLD_REASON.CHANGED_DENOMINATOR]: { effect: "hold_publication", action: "Confirm whether the cohort change was approved; if not, republish from the approved cohort, otherwise update the expected value through review." },
+  [HOLD_REASON.UNEXPECTED_POLICY_REVISION]: { effect: "hold_publication", action: "Find which policy revision produced the payload; publish only under the approved revision." },
+  [HOLD_REASON.MISMATCHED_SNAPSHOT_HASH]: { effect: "hold_publication", action: "Treat the payload as not from its snapshot; reconstruct from the snapshot and compare before anything is served." },
+  [HOLD_REASON.MISSING_APPLICABLE_RESULT]: { effect: "hold_release", action: "Run the missing journey checks against the candidate; a release does not ship on missing evidence." },
+  [HOLD_REASON.INCONSISTENT_REVISION_IDENTITY]: { effect: "hold_release", action: "Rebuild the evidence against one revision; never combine evidence from two builds." },
+  [ROUTE_CLASS.API_HTML_FAILURE]: { effect: "investigate", action: "The API returned HTML (an error page): check the Worker route and the upstream error before trusting any data." },
+  [ROUTE_CLASS.RENDER_BROKEN]: { effect: "investigate", action: "The API is healthy but the page does not render: roll back the site build, not the data." },
+  [ROUTE_CLASS.SESSION_EXPIRED]: { effect: "investigate", action: "Not a service failure: the probe's session expired. Refresh the probe identity; count nothing against users." },
+});
+export const SEMANTIC_OWNER = "#759";
+
+/**
  * Freshness against an inclusive budget: a fact at exactly the budget passes,
  * one past it fails. Publication time never renews fact age.
  *
@@ -105,7 +130,7 @@ export function gateRelease({ results, revision_identity, expected_revision, see
   }
   return {
     pass: holds.length === 0,
-    holds,
+    holds: holds.map((h) => ({ ...h, expected_response: { ...SEMANTIC_RESPONSE[h.reason], owner_issue: SEMANTIC_OWNER } })),
     route_verdicts: results.map((r) => ({ route: r.route, verdict: inspectRanking(r) ?? "ok" })),
     seeded_clock,
   };
