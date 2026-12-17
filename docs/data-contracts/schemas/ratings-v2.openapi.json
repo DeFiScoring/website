@@ -1,0 +1,757 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "DeFi Scoring ratings, evidence and stress API",
+    "version": "ratings-v2/1",
+    "description": "Proposed (#797). Not routed; off unless RATINGS_V2_ENABLED is \"true\". Tenant-scoped; every answer is no-store. Versioned independently of /api/* and /api/v1/*. Contract: docs/data-contracts/ratings-v2.md. Examples are generated from the handler on test/fixtures/ratings-v2/publications.json and checked by test/ratings-v2.mjs."
+  },
+  "paths": {
+    "/api/v2/ratings/{kind}/{subject}": {
+      "get": {
+        "summary": "Rating of one subject, current or at a UTC as-of",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "wallet",
+                "protocol",
+                "asset",
+                "portfolio"
+              ]
+            }
+          },
+          {
+            "name": "subject",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^sub_[a-z0-9]{8,40}$"
+            },
+            "description": "opaque subject id; never an address"
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "UTC (Z); returns the revision published at or before it, labelled historical"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "rating",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rating"
+                },
+                "example": {
+                  "schema": "ratings-v2/1",
+                  "subject": {
+                    "id": "sub_protocol01",
+                    "kind": "protocol"
+                  },
+                  "revision": "rv_p1_1",
+                  "status": "superseded",
+                  "superseded_by": "rv_p1_2",
+                  "historical": true,
+                  "rating": {
+                    "value": "58",
+                    "scale": {
+                      "min": "0",
+                      "max": "100",
+                      "places": 1
+                    },
+                    "direction": "higher_is_safer"
+                  },
+                  "assessed_denominator": {
+                    "assessed": "9",
+                    "total": "10"
+                  },
+                  "components": [],
+                  "reasons": [],
+                  "timing": {
+                    "observed_at": "2026-11-19T00:00:00Z",
+                    "published_at": "2026-11-20T00:00:00Z",
+                    "block": "21200000",
+                    "deployment": null,
+                    "served_at": "2026-12-02T00:00:00.000Z"
+                  },
+                  "method": {
+                    "id": "protocol-risk",
+                    "version": "1.0.0"
+                  },
+                  "source": "fixture",
+                  "digest": "sha256:bbbb000000000000000000000000000000000000000000000000000000000001",
+                  "evidence": [
+                    "/api/v2/evidence/ev_proto_1"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "not_authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "grant_missing, book_denied, data_rights",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found, feature_disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "unsupported_kind, invalid_subject, invalid_as_of",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "quota_exhausted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "stale, store_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/evidence/{id}": {
+      "get": {
+        "summary": "One evidence record behind a rating (pointer only; no raw upstream body)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^ev_[a-z0-9_]{2,60}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Evidence"
+                },
+                "example": {
+                  "schema": "ratings-v2/1",
+                  "id": "ev_pos_c1",
+                  "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+                  "observed_at": "2026-12-01T00:00:00Z",
+                  "block": "21300000",
+                  "final": true,
+                  "source": "fixture",
+                  "method": {
+                    "id": "position-read",
+                    "version": "1.0.0"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "not_authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "grant_missing, book_denied, data_rights",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found, feature_disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "quota_exhausted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "store_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/stress": {
+      "post": {
+        "summary": "Health factor of a frozen report revision under bounded collateral shocks",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StressRequest"
+              },
+              "example": {
+                "book_id": "bk_ex104",
+                "report_revision": "sha256:d5441b318b2d99bfd62b03d3e54b7782bfa7b9a7aa566a512747aa9bd4e537d6",
+                "scenarios": [
+                  {
+                    "id": "shock_15",
+                    "shock": "-0.15"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "stress result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StressResult"
+                },
+                "example": {
+                  "schema": "ratings-v2/1",
+                  "book_id": "bk_ex104",
+                  "report_revision": "sha256:d5441b318b2d99bfd62b03d3e54b7782bfa7b9a7aa566a512747aa9bd4e537d6",
+                  "cutoff": "2026-12-01T00:00:00Z",
+                  "currency": "USD",
+                  "assumptions": [
+                    "shock applies to collateral prices only",
+                    "debt is valued at its recorded price",
+                    "each collateral position keeps its recorded liquidation threshold",
+                    "positions that are not assessed are excluded and listed",
+                    "health factor = Σ(collateral value × (1 + shock) × liquidation threshold) / Σ debt value"
+                  ],
+                  "scenarios": [
+                    {
+                      "id": "shock_15",
+                      "shock": "-0.15",
+                      "markets": [
+                        {
+                          "market": "aave-v3:ethereum",
+                          "status": "computed",
+                          "health_factor": "1.0625",
+                          "buffer": "500",
+                          "at_or_below_threshold": false,
+                          "reason": null
+                        }
+                      ],
+                      "excluded": []
+                    }
+                  ],
+                  "served_at": "2026-12-02T00:00:00.000Z"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "not_authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "grant_missing, book_denied, cross_book_evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found, feature_disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "body_too_large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_scenario, finality_missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "quota_exhausted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "store_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Decimal": {
+        "type": "string",
+        "pattern": "^-?\\d+(\\.\\d+)?$",
+        "description": "exact decimal string"
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "schema",
+          "error"
+        ],
+        "properties": {
+          "schema": {
+            "const": "ratings-v2/1"
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "not_authenticated",
+              "grant_missing",
+              "book_denied",
+              "data_rights",
+              "cross_book_evidence",
+              "not_found",
+              "feature_disabled",
+              "unsupported_kind",
+              "invalid_subject",
+              "invalid_as_of",
+              "invalid_scenario",
+              "finality_missing",
+              "body_too_large",
+              "quota_exhausted",
+              "stale",
+              "store_unavailable",
+              "method_not_allowed"
+            ]
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Rating": {
+        "type": "object",
+        "required": [
+          "schema",
+          "subject",
+          "revision",
+          "status",
+          "rating",
+          "timing",
+          "method",
+          "source",
+          "digest"
+        ],
+        "properties": {
+          "schema": {
+            "const": "ratings-v2/1"
+          },
+          "subject": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "wallet",
+                  "protocol",
+                  "asset",
+                  "portfolio"
+                ]
+              }
+            }
+          },
+          "revision": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "unavailable",
+              "superseded",
+              "withdrawn"
+            ]
+          },
+          "superseded_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "historical": {
+            "type": "boolean"
+          },
+          "rating": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Decimal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "null when unavailable; never converted to a score"
+              },
+              "scale": {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "string",
+                    "pattern": "^-?\\d+(\\.\\d+)?$",
+                    "description": "exact decimal string"
+                  },
+                  "max": {
+                    "type": "string",
+                    "pattern": "^-?\\d+(\\.\\d+)?$",
+                    "description": "exact decimal string"
+                  },
+                  "places": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "higher_is_safer",
+                  "higher_is_riskier"
+                ]
+              }
+            }
+          },
+          "assessed_denominator": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "assessed": {
+                "type": "string",
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "description": "exact decimal string"
+              },
+              "total": {
+                "type": "string",
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "description": "exact decimal string"
+              }
+            }
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?\\d+(\\.\\d+)?$",
+                      "description": "exact decimal string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "timing": {
+            "type": "object",
+            "properties": {
+              "observed_at": {
+                "type": "string"
+              },
+              "published_at": {
+                "type": "string"
+              },
+              "block": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "deployment": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "served_at": {
+                "type": "string"
+              }
+            }
+          },
+          "method": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            }
+          },
+          "source": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Evidence": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "const": "ratings-v2/1"
+          },
+          "id": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "observed_at": {
+            "type": "string"
+          },
+          "block": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "final": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "method": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        }
+      },
+      "StressRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "book_id",
+          "report_revision",
+          "scenarios"
+        ],
+        "properties": {
+          "book_id": {
+            "type": "string",
+            "pattern": "^bk_[a-z0-9_]{1,60}$"
+          },
+          "report_revision": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "scenarios": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "shock"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9_]{1,40}$"
+                },
+                "shock": {
+                  "type": "string",
+                  "pattern": "^-?\\d+(\\.\\d+)?$",
+                  "description": "collateral price change, -0.95 to 0.5, at most 4 places"
+                }
+              }
+            }
+          }
+        }
+      },
+      "StressResult": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "const": "ratings-v2/1"
+          },
+          "book_id": {
+            "type": "string"
+          },
+          "report_revision": {
+            "type": "string"
+          },
+          "cutoff": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "assumptions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scenarios": {
+            "type": "array"
+          },
+          "served_at": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

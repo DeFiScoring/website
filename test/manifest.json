@@ -235,6 +235,7 @@
   {"id":"rating-citation","file":"test/rating-citation.mjs","lane":"runner","prerequisites":[],"owner":"#403","exit":{"code":0,"total":"suite-result"},"budget_s":60},
   {"id":"read-api-v1","file":"test/read-api-v1.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#378","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"read-api-v1-caps","file":"test/read-api-v1-caps.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#394","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"ratings-v2","file":"test/ratings-v2.mjs","lane":"runner","prerequisites":[],"owner":"#797","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"reconcile","file":"test/reconcile.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#349","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"refusal-metrics","file":"test/refusal-metrics.mjs","lane":"deferred","prerequisites":[],"owner":"#223","exit":{"code":0,"total":"suite-result"},"budget_s":60,"deferred":{"reason":"passes standalone under the net guard (24 checks, exit 0); merged in #903 without a runner request on #200, so it is not yet in npm test","issue":"#200"}},
   {"id":"registry","file":"test/registry.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#266","exit":{"code":0,"total":"count"},"budget_s":60},
