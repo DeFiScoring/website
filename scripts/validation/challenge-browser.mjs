@@ -1,4 +1,4 @@
-// Browser check for the #752 prototype (prototype/challenge/index.html).
+// Browser check for the #752 prototype (prototype/challenge/journey.html).
 // Not part of npm test: it needs Chromium. Opens the file directly (no server,
 // no network) at 320, 390, 768 and 1440 px and checks:
 //   gate off by default; no horizontal overflow (320 px also stands for 400% zoom of 1280);
@@ -19,7 +19,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const page0 = pathToFileURL(path.join(root, "prototype/challenge/index.html")).href;
+const page0 = pathToFileURL(path.join(root, "prototype/challenge/journey.html")).href;
 const shotsAt = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
 let pass = 0, fail = 0;
 const results = [];

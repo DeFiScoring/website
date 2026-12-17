@@ -1,4 +1,4 @@
-// Builds prototype/challenge/index.html (#752) from worker/lib/challenge-journey.js
+// Builds prototype/challenge/journey.html (#752) from worker/lib/challenge-journey.js
 // and the synthetic fixture test/fixtures/challenge-journey/fixture.json, so every
 // value and status line on the page is what the module returns.
 //
@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import * as J from "../worker/lib/challenge-journey.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const OUT = path.join(root, "prototype/challenge/index.html");
+const OUT = path.join(root, "prototype/challenge/journey.html");
 const FX = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/challenge-journey/fixture.json"), "utf8"));
 const T = (hm) => `2026-12-01T${hm}:00Z`;
 const V1 = "rpt_a_2026-12-01_v1", V2 = "rpt_a_2026-12-01_v2";
@@ -326,7 +326,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const html = buildPage();
   if (process.argv.includes("--check")) {
     const ok = fs.existsSync(OUT) && fs.readFileSync(OUT, "utf8") === html;
-    console.log(ok ? "prototype/challenge/index.html is current" : "prototype/challenge/index.html is stale: run node scripts/build-challenge-prototype.mjs");
+    console.log(ok ? "prototype/challenge/journey.html is current" : "prototype/challenge/journey.html is stale: run node scripts/build-challenge-prototype.mjs");
     process.exit(ok ? 0 : 1);
   }
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
