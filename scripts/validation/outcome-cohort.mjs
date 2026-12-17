@@ -36,7 +36,7 @@ export const OUTCOME_CLASSES = Object.freeze(['event', 'non_event', 'unknown']);
 export const LABEL_DICTIONARY = Object.freeze({
   event: 'An adjudicated lending outcome (the registered outcome) with block, receipt or state evidence inside the horizon.',
   non_event: 'Repaid or closed with evidence, horizon ended inside the data range, no outcome adjudicated. The only source of confirmed non-events.',
-  unknown: 'Unresolved, censored (horizon past the data range), delisted without adjudication, or adjudication pending. Never counted as a non-event.',
+  unknown: 'Missing status, unresolved, censored (horizon past the data range), delisted without adjudication, or adjudication pending. Never counted as a non-event.',
   unscored: 'Eligible but the model produced no prediction. Kept in the population; a missing score is not an exclusion.',
   excluded: 'Outside the registered eligibility, or a duplicate receipt of an episode already in the ledger. Reason recorded.',
 });
@@ -106,13 +106,15 @@ export function buildLedger(plan, episodes) {
     const receipt = (e.evidence || []).find((x) => x.kind === 'receipt')?.ref;
     let reason = eligibilityReason(plan, e);
     if (!reason && receipt && seenReceipts.has(receipt)) reason = 'duplicate_receipt';
-    if (!reason && !STATUSES.includes(e.status)) reason = 'unknown_status';
+    // A missing status is retained as eligible with an unknown outcome (#748):
+    // only a status that is present but outside the dictionary is excluded.
+    if (!reason && e.status != null && !STATUSES.includes(e.status)) reason = 'unknown_status';
     if (!reason && !EVIDENCE_CLASSES.includes(e.evidence_class)) reason = 'unknown_evidence_class';
     if (reason) { rows.push({ id: e.id, eligible: false, reason, evidence_class: e.evidence_class ?? null }); continue; }
     if (receipt) seenReceipts.set(receipt, e.id);
     const horizon_end = new Date(ms(e.opened_at) + plan.horizon_days * DAY).toISOString();
     rows.push({
-      id: e.id, eligible: true, status: e.status, outcome: outcomeOf(plan, e),
+      id: e.id, eligible: true, status: e.status ?? 'missing', outcome: e.status == null ? 'unknown' : outcomeOf(plan, e),
       scored: e.prediction != null, evidence_class: e.evidence_class,
       shock_id: e.shock_id ?? null, event_time: e.event_time ?? null, first_known_at: e.first_known_at ?? null,
       horizon_end, adjudicated_at: e.adjudicated_at ?? null, evidence: e.evidence || [],
@@ -232,7 +234,11 @@ export function descriptiveBounds(balance) {
  * The published cohort report. Below the registered support rule it returns
  * descriptive bounds and a blocked calibration decision, never a rate.
  */
-export function cohortReport(plan, ledger, adjudication) {
+export function cohortReport(plan, ledger, adjudication, { sealed = null } = {}) {
+  // Cohort rules are fixed before outcomes are measured: the plan must match
+  // the sealed pre-registration, and no outcome may be adjudicated before it.
+  const plan_changed = !!sealed && sealed.plan_hash !== contentHash(plan);
+  const adjudicated_early = ledger.rows.filter((r) => r.eligible && r.adjudicated_at && plan.registered_at && ms(r.adjudicated_at) < ms(plan.registered_at)).map((r) => r.id);
   const indep = independentEvents(ledger);
   const minEv = plan.min_precision.min_independent_events;
   const eligible = ledger.rows.filter((r) => r.eligible);
@@ -243,24 +249,38 @@ export function cohortReport(plan, ledger, adjudication) {
     unknown: eligible.filter((r) => r.evidence_class === c && r.outcome === 'unknown').length,
   }]));
   const observedOnly = byClass.observed;
-  const supported = indep >= minEv && adjudication?.status === 'adjudicated';
+  // Reviewer finals must agree with the ledger they adjudicate (#899 review):
+  // a final label that differs from the row's outcome, or names a row that is
+  // not eligible, means the counts below do not reflect the adjudication.
+  const rowById = new Map(ledger.rows.map((r) => [r.id, r]));
+  const unreconciled = Object.entries(adjudication?.final ?? {})
+    .filter(([id, label]) => { const r = rowById.get(id); return !r || !r.eligible || r.outcome !== label; })
+    .map(([id, label]) => ({ id, final: label, ledger: rowById.get(id)?.eligible ? rowById.get(id).outcome : 'not_eligible' }))
+    .sort((x, y) => (x.id < y.id ? -1 : 1));
+  const supported = indep >= minEv && adjudication?.status === 'adjudicated' && unreconciled.length === 0 && !plan_changed && adjudicated_early.length === 0 && !!sealed;
   const cell = calibrationCell({ events: indep, subjects_at_risk: ledger.balance.event + ledger.balance.non_event, horizon: `P${plan.horizon_days}D`, min_events: minEv });
-  const empirical = observedOnly.eligible > 0 && byClass.synthetic.eligible === 0;
+  // `eligible_for_review` opens a review; it does not publish a rate. The
+  // probability stays withheld until that review is approved (#899 review).
+  const reviewCell = { status: cell.status, horizon: cell.horizon, counts: cell.counts, probability: null, probability_withheld: 'pending_calibration_review' };
+  // Observed-only means no synthetic and no unresolved rows (#899 review).
+  const empirical = observedOnly.eligible > 0 && byClass.synthetic.eligible === 0 && byClass.unresolved.eligible === 0;
   return {
     contract: COHORT_CONTRACT_VERSION,
     outcomes_version: OUTCOMES_VERSION,
     study_id: plan.study_id,
     plan_hash: contentHash(plan),
+    sealed_plan_hash: sealed?.plan_hash ?? null,
+    registration: { sealed: !!sealed, plan_changed, adjudicated_before_registration: adjudicated_early },
     cohort_digest: contentHash(ledger.rows),
     label_dictionary: LABEL_DICTIONARY,
     attrition: { ...ledger.balance, by_reason: ledger.by_reason, by_status: ledger.by_status, unscored: eligible.filter((r) => !r.scored).length },
     outcome_counts: { event: ledger.balance.event, independent_events: indep, non_event: ledger.balance.non_event, unknown: ledger.balance.unknown },
     by_evidence_class: byClass,
-    adjudication: { status: adjudication?.status ?? 'pending', agreement_rate: adjudication?.agreement_rate ?? null, open: adjudication?.open ?? [] },
+    adjudication: { status: adjudication?.status ?? 'pending', agreement_rate: adjudication?.agreement_rate ?? null, open: adjudication?.open ?? [], unreconciled },
     support: { min_independent_events: minEv, independent_events: indep, met: supported },
     calibration: supported && cell.status === 'estimated'
-      ? { decision: 'eligible_for_review', cell }
-      : { decision: 'blocked', reason: indep < minEv ? 'below_support_rule' : 'adjudication_incomplete', bounds: descriptiveBounds(ledger.balance) },
-    empirical_benchmark: empirical ? 'observed_evidence_only' : 'not_complete (synthetic or mixed evidence validates mechanics only)',
+      ? { decision: 'eligible_for_review', cell: reviewCell }
+      : { decision: 'blocked', reason: plan_changed ? 'plan_changed_after_registration' : adjudicated_early.length ? 'adjudicated_before_registration' : !sealed ? 'not_preregistered' : indep < minEv ? 'below_support_rule' : adjudication?.status === 'adjudicated' && unreconciled.length ? 'adjudication_not_reconciled' : 'adjudication_incomplete', bounds: descriptiveBounds(ledger.balance) },
+    empirical_benchmark: empirical ? 'observed_evidence_only' : 'not_complete (synthetic, unresolved or mixed evidence validates mechanics only)',
   };
 }

@@ -102,7 +102,7 @@ const ALL = { ids: L.rows.filter((r) => r.eligible).map((r) => r.id).sort(), dig
 
 // ── report ──
 const adj = C.adjudicate(ALL, fx.reviewers.a, fx.reviewers.b, fx.resolutions);
-const R = C.cohortReport(plan, L, adj);
+const R = C.cohortReport(plan, L, adj, { sealed: reg });
 check("below the support rule (2 < 5 independent events) calibration is blocked with descriptive bounds",
   R.calibration.decision === "blocked" && R.calibration.reason === "below_support_rule" && R.calibration.bounds.low === 4 / 13 && R.calibration.bounds.high === 9 / 13, R.calibration);
 check("the report publishes dictionary, attrition, digest and outcome counts",
@@ -113,10 +113,53 @@ check("synthetic, observed and unresolved evidence are counted separately",
 check("a synthetic-only run does not complete the empirical benchmark", /^not_complete/.test(R.empirical_benchmark));
 {
   const big = clone(plan); big.min_precision.min_independent_events = 2;
-  const R2 = C.cohortReport(big, L, adj);
+  const bigReg = C.preregister(big);
+  const R2 = C.cohortReport(big, L, adj, { sealed: bigReg });
   check("meeting the support rule with complete adjudication opens calibration to review, not publication", R2.calibration.decision === "eligible_for_review" && R2.calibration.cell.status === "estimated");
-  const R3 = C.cohortReport(big, L, C.adjudicate(ALL, fx.reviewers.a, fx.reviewers.b, {}));
+  const R3 = C.cohortReport(big, L, C.adjudicate(ALL, fx.reviewers.a, fx.reviewers.b, {}), { sealed: bigReg });
   check("open disagreements block calibration even when the support rule is met", R3.calibration.decision === "blocked" && R3.calibration.reason === "adjudication_incomplete");
+  const R4 = C.cohortReport(big, L, adj, { sealed: reg });
+  check("a plan edited after sealing blocks calibration (#748 residual)", R4.calibration.decision === "blocked" && R4.calibration.reason === "plan_changed_after_registration" && R4.registration.plan_changed);
+  const R5 = C.cohortReport(big, L, adj);
+  check("an unsealed plan blocks calibration (#748 residual)", R5.calibration.reason === "not_preregistered");
+  const earlyL = { ...L, rows: L.rows.map((r) => (r.eligible && r.adjudicated_at ? { ...r, adjudicated_at: "2026-01-01T00:00:00Z" } : r)) };
+  const R6 = C.cohortReport(big, earlyL, adj, { sealed: bigReg });
+  check("an outcome adjudicated before registration blocks calibration (#748 residual)", R6.calibration.reason === "adjudicated_before_registration" && R6.registration.adjudicated_before_registration.length > 0);
+
+  // #899 review (DFS-20261218-S02): no rate before the calibration review is approved.
+  check("eligible_for_review withholds the probability until the calibration review is approved",
+    R2.calibration.cell.probability === null && R2.calibration.cell.probability_withheld === "pending_calibration_review" && !JSON.stringify(R2).includes('"probability":0.'), R2.calibration);
+  check("…while keeping the counts the reviewer needs", R2.calibration.cell.counts.events === 2 && R2.calibration.cell.counts.subjects_at_risk === 8, R2.calibration.cell.counts);
+  // Reviewer finals must reconcile with ledger outcomes.
+  check("the fixture's adjudicated finals reconcile with the ledger", R2.adjudication.unreconciled.length === 0, R2.adjudication.unreconciled);
+  const evId = L.rows.find((r) => r.eligible && r.outcome === "event").id;
+  const flipped = { ...adj, final: { ...adj.final, [evId]: "non_event" } };
+  const R7 = C.cohortReport(big, L, flipped, { sealed: bigReg });
+  check("a reviewer final that differs from the ledger outcome blocks calibration (adjudication_not_reconciled)",
+    R7.calibration.decision === "blocked" && R7.calibration.reason === "adjudication_not_reconciled" && R7.support.met === false, R7.calibration);
+  check("…and names the row, the final label and the ledger outcome",
+    R7.adjudication.unreconciled.length === 1 && R7.adjudication.unreconciled[0].id === evId && R7.adjudication.unreconciled[0].final === "non_event" && R7.adjudication.unreconciled[0].ledger === "event", R7.adjudication.unreconciled);
+  const exId = L.rows.find((r) => !r.eligible).id;
+  const R8 = C.cohortReport(big, L, { ...adj, final: { ...adj.final, [exId]: "event" } }, { sealed: bigReg });
+  check("a final label on an excluded row is unreconciled too", R8.calibration.reason === "adjudication_not_reconciled" && R8.adjudication.unreconciled.some((u) => u.id === exId && u.ledger === "not_eligible"), R8.adjudication.unreconciled);
+}
+{
+  // #899 review: observed + unresolved, with no synthetic rows, is mixed, not empirical.
+  const asClass = (cls) => (e) => ({ ...e, evidence_class: cls(e) });
+  const mixed = fx.episodes.map(asClass((e) => (e.evidence_class === "unresolved" ? "unresolved" : "observed")));
+  const Lmx = C.buildLedger(plan, mixed);
+  const Rmx = C.cohortReport(plan, Lmx, adj, { sealed: reg });
+  check("observed plus unresolved rows (no synthetic) do not complete the empirical benchmark",
+    Rmx.by_evidence_class.synthetic.eligible === 0 && Rmx.by_evidence_class.unresolved.eligible > 0 && /^not_complete/.test(Rmx.empirical_benchmark), Rmx.by_evidence_class);
+  const pure = C.cohortReport(plan, C.buildLedger(plan, fx.episodes.map(asClass(() => "observed"))), adj, { sealed: reg });
+  check("…while an observed-only cohort is labelled observed_evidence_only (mechanics only: these rows are synthetic relabelled)",
+    pure.empirical_benchmark === "observed_evidence_only");
+}
+{
+  const src = fx.episodes.find((e) => e.status === "repaid");
+  const Lm = C.buildLedger(plan, [...fx.episodes, { ...src, id: "ep_zz_missing", status: undefined, evidence: [{ kind: "receipt", ref: "rcpt-missing-status" }] }]);
+  const row = Lm.rows.find((r) => r.id === "ep_zz_missing");
+  check("a missing status is retained as eligible with an unknown outcome (#748 residual)", row.eligible && row.status === "missing" && row.outcome === "unknown" && Lm.balance.balanced);
 }
 
 // ── replay ──

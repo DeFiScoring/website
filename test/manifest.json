@@ -193,6 +193,7 @@
   {"id":"onboarding-a11y","file":"test/onboarding-a11y.cjs","lane":"workflow-step","workflows":[".github/workflows/deploy.yml",".github/workflows/tests.yml"],"prerequisites":["chromium","site-build"],"owner":"unassigned","exit":{"code":0,"total":"none"},"budget_s":120},
   {"id":"onchain","file":"test/onchain.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"ops-trace","file":"test/ops-trace.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#614","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"outcome-cohort","file":"test/outcome-cohort.mjs","lane":"deferred","prerequisites":[],"owner":"#748","exit":{"code":0,"total":"suite-result"},"budget_s":60,"deferred":{"reason":"passes standalone under the net guard (52 checks, exit 0); SUITES line requested from S03 on #200 (PR #899 body)","issue":"#200"}},
   {"id":"outcomes","file":"test/outcomes.mjs","lane":"runner","prerequisites":[],"owner":"#302","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"overrides","file":"test/overrides.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#331","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"pages-outcome","file":"test/pages-outcome.mjs","lane":"runner","prerequisites":[],"owner":"#78","exit":{"code":0,"total":"count"},"budget_s":30},

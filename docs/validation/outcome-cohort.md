@@ -75,6 +75,14 @@ Adjudication is **pending** until two qualified, different reviewers have labell
 
 Below the registered support rule, or while disagreements are open, the report gives **descriptive bounds** and `calibration.decision: "blocked"`. The low bound treats every unknown as a non-event; the high bound treats every unknown as an event. Meeting the rule only makes the cell `eligible_for_review`. It does not publish a rate.
 
+The calibration stays blocked in these cases too:
+
+- **Unreconciled adjudication** (`adjudication_not_reconciled`). A reviewer's final label differs from the ledger outcome for that row, or names a row that is not eligible. `adjudication.unreconciled` lists each one with the row id, the final label and the ledger outcome. The counts come from the ledger, so they cannot be used until the two agree.
+- **Withheld probability.** Even when the cell is `eligible_for_review`, it carries the counts but `probability: null` and `probability_withheld: "pending_calibration_review"`. A rate appears only after the review approves it, and that approval is not part of this module.
+- **Empirical label.** `empirical_benchmark` is `observed_evidence_only` only when no eligible row is synthetic **or unresolved**. Observed plus unresolved evidence is mixed evidence.
+
+The cohort-rule and missing-status checks from the residual patch (`docs/validation/residual/patches/899-outcome-cohort.patch`) are applied. The plan must match the sealed registration, nothing may be adjudicated before registration, and a missing status stays eligible with an `unknown` outcome.
+
 ## Synthetic fixture result
 
 Hand count, also recorded in the fixture's `$comment`:
