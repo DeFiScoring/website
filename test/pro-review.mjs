@@ -9,7 +9,7 @@ import { D1 } from "./d1.mjs";
 import { buildRevision } from "../assets/js/pro/revision.js";
 import { defaultLayout, previewModel } from "../assets/js/pro/composer.js";
 import { toCSV, toJSON } from "../assets/js/pro/export.js";
-import { can } from "../assets/js/pro/capabilities.js";
+import { can, resolveCapabilities, ALL_ACTIONS, PERSONAL_ACTIONS, RESTRICTED_ACTIONS } from "../assets/js/pro/capabilities.js";
 import { comparePeriods } from "../assets/js/pro/compare.js";
 import { createLibrary, memoryStorage } from "../assets/js/pro/library.js";
 import * as B from "../worker/lib/pro/books.js";
@@ -316,6 +316,62 @@ const noArchQuota = await callG("POST", "", { body: issueBody("k5", true), flags
 check("handler: archive quota exhausted refuses an archived job", noArchQuota.status === 403 && noArchQuota.body.error === "quota_exhausted" && noArchQuota.body.action === "archive", noArchQuota);
 const archived = await callG("POST", "", { body: issueBody("k4", true), flags: fl, extra: withGrant });
 check("handler: with a consent receipt the archived job is accepted", archived.status >= 200 && archived.status < 300, archived);
+
+/* ============ #774 residual: UI capability hints = server decisions, every plan state × every action ============ */
+{
+  const dbM = freshDb();
+  const NOWMS = Date.parse(NOW), DAY = 86400e3;
+  // Each subscription row (or its absence / a read failure) and the account the browser would hold for it.
+  const SCEN = [
+    { id: "none", row: null, ui: { plan: "free", plan_status: "active" } },
+    { id: "free", row: ["free", "active", NOWMS + DAY, 0], ui: { plan: "free", plan_status: "active" } },
+    { id: "pro", row: ["pro", "active", NOWMS + DAY, 0], ui: { plan: "pro", plan_status: "active" } },
+    { id: "pro_trialing", row: ["pro", "trialing", NOWMS + DAY, 0], ui: { plan: "pro", plan_status: "trialing" } },
+    { id: "pro_past_due_in_period", row: ["pro", "past_due", NOWMS + DAY, 0], ui: { plan: "pro", plan_status: "past_due" } },
+    { id: "pro_past_due_lapsed", row: ["pro", "past_due", NOWMS - 1000, 0], ui: { plan: "pro", plan_status: "expired" } },
+    { id: "pro_cancelled_lapsed", row: ["pro", "active", NOWMS - 1000, 1], ui: { plan: "pro", plan_status: "expired" } },
+    { id: "pro_canceled_status", row: ["pro", "canceled", NOWMS + DAY, 0], ui: { plan: "pro", plan_status: "canceled" } },
+    { id: "plus", row: ["plus", "active", NOWMS + DAY, 0], ui: { plan: "plus", plan_status: "active" } },
+    { id: "enterprise", row: ["enterprise", "active", NOWMS + DAY, 0], ui: { plan: "enterprise", plan_status: "active" } },
+    // The schema refuses unknown tiers (CHECK in migration 0006); "incomplete" is the stored status the UI cannot map.
+    { id: "pro_incomplete", row: ["pro", "incomplete", NOWMS + DAY, 0], ui: { plan: "pro", plan_status: "incomplete" } },
+    { id: "read_failure", row: "throw", ui: { plan: null, plan_status: null } },
+  ];
+  const FLAGSETS = [{}, { report_sync: true, client_books: true, report_issuance: true, report_sharing: true }];
+  const QUOTAS = [{}, { "issued.reports": { remaining: 5 }, "sync.objects": { unavailable: true } }];
+  const throwingDb = { prepare: () => { throw new Error("D1 unavailable"); } };
+  const mismatches = [];
+  let compared = 0;
+  for (const sc of SCEN) {
+    const user = "m_" + sc.id;
+    await dbM.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES (?, ?, 0, 0)").bind(user, "0x" + String(SCEN.indexOf(sc) + 1).padStart(40, "0")).run();
+    if (Array.isArray(sc.row)) await dbM.prepare("INSERT INTO subscriptions (user_id, tier, status, current_period_end, cancel_at_period_end, created_at, updated_at) VALUES (?,?,?,?,?,0,0)").bind(user, ...sc.row).run();
+    for (const flags of FLAGSETS) for (const quota of QUOTAS) {
+      const env = { HEALTH_DB: sc.row === "throw" ? throwingDb : dbM, PRO_REPORT_FLAGS: JSON.stringify(flags) };
+      const res = await handleReportsV2(new Request("https://x.test/api/v2/reports/capabilities"), env, { session: async () => ({ user: { id: user } }), now: () => NOW, quota });
+      const server = await res.json();
+      // The browser has no server-side grants: issuance and archive consent are false unless the server says otherwise.
+      const ui = resolveCapabilities({ account: { id: user, ...sc.ui }, flags, quota, grants: { issuance: false, archive_consent: false } });
+      for (const a of ALL_ACTIONS) {
+        compared++;
+        const sOk = server.allowed.includes(a), uOk = ui.allowed.includes(a);
+        if (sOk !== uOk || (!sOk && server.denied[a] !== ui.denied[a])) mismatches.push({ scenario: sc.id, flags: Object.keys(flags).length ? "on" : "off", quota: Object.keys(quota).length ? "set" : "none", action: a, server: sOk || server.denied[a], ui: uOk || ui.denied[a] });
+      }
+      if (server.plan_state !== ui.plan_state) mismatches.push({ scenario: sc.id, plan_state: { server: server.plan_state, ui: ui.plan_state } });
+      if (res.status !== 200) mismatches.push({ scenario: sc.id, status: res.status });
+    }
+  }
+  check(`#774 residual: UI hint = server decision for ${SCEN.length} plan states × ${FLAGSETS.length} flag sets × ${QUOTAS.length} quota states × ${ALL_ACTIONS.length} actions (${compared} comparisons, allow and reason)`, mismatches.length === 0 && compared === SCEN.length * FLAGSETS.length * QUOTAS.length * ALL_ACTIONS.length, mismatches.slice(0, 5));
+  const caps = async (user, env = { HEALTH_DB: dbM }) => (await (await handleReportsV2(new Request("https://x.test/api/v2/reports/capabilities"), env, { session: async () => ({ user: { id: user } }), now: () => NOW })).json());
+  const rf = await caps("m_read_failure", { HEALTH_DB: throwingDb });
+  check("#774 residual: a subscription read failure is unknown, never Free, and starts nothing personal", rf.plan_state === "unknown" && PERSONAL_ACTIONS.every((a) => !rf.allowed.includes(a) || rf.preserved.includes(a)) && rf.allowed.includes("public_read"));
+  const ut = await caps("m_pro_incomplete");
+  check("#774 residual: an incomplete subscription is unknown, not Free or Pro, and starts nothing new", ut.plan_state === "unknown" && !ut.allowed.includes("create"));
+  const lapsed = await caps("m_pro_past_due_lapsed"), canc = await caps("m_pro_cancelled_lapsed");
+  check("#774 residual: both lapse paths deny new work with the same reason the UI shows", lapsed.plan_state === "lapsed" && canc.plan_state === "lapsed" && lapsed.denied.create === canc.denied.create && lapsed.denied.create === can({ account: { id: "x", plan: "pro", plan_status: "expired" } }, "create").reason);
+  const pro = await caps("m_pro");
+  check("#774 residual: restricted actions are never implied by a paid plan on the server either", RESTRICTED_ACTIONS.every((a) => !pro.allowed.includes(a)) && RESTRICTED_ACTIONS.every((a) => !!pro.denied[a]));
+}
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\npro-review: ${results.length - failed}/${results.length} passed`);
