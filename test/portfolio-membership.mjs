@@ -104,9 +104,12 @@ console.log("residual check 15: membership changes are auditable and reversible"
   check("check 15: two different actors are told apart in the audit trail", bk.events[0].actor === bk.events[1].actor && bk.events[1].actor !== bk.events[2].actor);
   const v = bk.version;
   const undo = M.revertChange(bk, 3, { tenant_id: "tenant_a", expected_version: v, actor: "user_7", effective_at: T(5), known_at: T(5) });
-  check("check 15: reverting the removal restores A with its source and proof, as a new versioned event naming what it reverts",
+  // Proof is not carried across a relink (#846): reverting a removal restores
+  // membership and source, but control must be proved again.
+  check("check 15: reverting the removal restores A with its source, as a new versioned event naming what it reverts; proof must be renewed",
     undo.ok && undo.book.version === v + 1 && undo.book.events.at(-1).reverts === 3 && undo.log.reverts === 3 &&
-    M.membersAt(undo.book, T(6)).some((m) => m.account_id.endsWith(A.slice(-4).toLowerCase()) && m.source === "linked" && m.flags.proof === true), undo);
+    M.membersAt(undo.book, T(6)).some((m) => m.account_id.endsWith(A.slice(-4).toLowerCase()) && m.source === "linked" && m.flags.proof === false) &&
+    undo.book.events.at(-1).proof_binding === null, undo);
   check("check 15: history is kept: the removal and its reversal are both in the log, and the past is unchanged",
     undo.book.events.length === 4 && undo.book.events[2].op === "remove" && M.snapshotAt(undo.book, T(4)).members.length === 1 &&
     M.snapshotAt(undo.book, T(6)).members.map((m) => m.account_id).join() === beforeRemove.members.map((m) => m.account_id).join());

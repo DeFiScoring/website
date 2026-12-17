@@ -75,6 +75,10 @@ export function reconcile({ members, movements, branch }) {
       evidence: legs.slice().sort((x, y) => x.event_index - y.event_index).map(key),
     });
   }
+  // Canonical order (#852): the manifest, and every chart point built from
+  // it, must not depend on the order the movements arrived in.
+  const byRef = (a, b) => (String(a.ref ?? a.route_id ?? a) < String(b.ref ?? b.route_id ?? b) ? -1 : String(a.ref ?? a.route_id ?? a) > String(b.ref ?? b.route_id ?? b) ? 1 : 0);
+  for (const k of Object.keys(out)) out[k].sort(byRef);
   const body = { schema: 'flow-reconcile/1', branch: branch ?? null, ...out };
   return { ...body, manifest_hash: hashOf(body) };
 }

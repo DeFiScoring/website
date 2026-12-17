@@ -18,7 +18,10 @@
 //
 // Watching an address grants nothing: no signing authority, no identity
 // inference, no access to another book (authorityOf). Proof of control
-// (#846) is a separate flag, bound elsewhere.
+// (#846) is bound to the exact account (chain + address) and purpose it was
+// given for: a relink, a removal, a change of source or a change of purpose
+// drops it, and only a fresh proof naming that same account and purpose
+// restores it (see proofFor).
 
 import { hashOf, opaqueRef } from './pi-hash.js';
 
@@ -54,7 +57,9 @@ export function emptyBook(book_id, tenant_id) {
 
 /** What membership confers. Watching or importing confers nothing. */
 export function authorityOf(member) {
-  const proven = member?.source === 'linked' && member?.flags?.proof === true;
+  const b = member?.proof_binding;
+  const bound = !b || (b.account_id === member.account_id && b.purpose === member.purpose);
+  const proven = member?.source === 'linked' && member?.flags?.proof === true && bound;
   return { sign: false, identity: proven, other_books: false, read_this_book: true };
 }
 
@@ -78,16 +83,19 @@ export function applyChange(book, change, { tenant_id, expected_version, recover
     const cur = currentMember(book, account_id);
     if (cur?.role === 'primary_login' && !recovery_path) return refuse('primary_login_requires_recovery');
   }
+  const purpose = change.purpose ?? 'monitor';
+  const proof = change.op === 'remove' ? null : proofFor(book, account_id, change, purpose);
   const ev = {
     seq: book.events.length + 1,
     op: change.op,
     account_id,
     source: change.source ?? null,
-    purpose: change.purpose ?? 'monitor',
+    purpose,
     role: change.role ?? 'member',
+    proof_binding: proof,
     flags: {
       watch: change.source === 'watched',
-      proof: change.source === 'linked' && change.flags?.proof === true,
+      proof: proof !== null,
       include: change.flags?.include !== false,
       monitor: change.flags?.monitor !== false,
     },
@@ -165,6 +173,28 @@ export function reconcileAfterRestore(book, removals, { tenant_id } = {}) {
 function stateOf(book, account_id) {
   const last = book.events.filter((e) => e.account_id === account_id).sort((x, y) => x.effective_at - y.effective_at || x.seq - y.seq).pop();
   return last && last.op !== 'remove' ? last : null;
+}
+
+/**
+ * Proof of control for this event (#846), or null. On an account's first
+ * join a linked change may carry flags.proof. After that the proof survives
+ * only an unchanged linked account and purpose; a relink, an earlier removal,
+ * a source change or a purpose change needs a fresh proof object that names
+ * exactly this account_id and purpose. A proof never confers signing,
+ * transfer or fee authority (authorityOf).
+ */
+function proofFor(book, account_id, change, purpose) {
+  if (change.source !== 'linked' || change.flags?.proof !== true) return null;
+  const seq = book.events.length + 1;
+  const history = book.events.filter((e) => e.account_id === account_id);
+  if (!history.length) return { account_id, purpose, since_seq: seq };
+  const last = history.reduce((a, e) => (e.seq > a.seq ? e : a));
+  const carried = last.op !== 'remove' && change.op !== 'relink' && last.source === 'linked' && last.flags?.proof === true
+    && last.purpose === purpose && last.proof_binding?.account_id === account_id;
+  if (carried) return { account_id, purpose, since_seq: last.proof_binding.since_seq };
+  const fresh = change.proof;
+  if (fresh && fresh.account_id === account_id && fresh.purpose === purpose) return { account_id, purpose, since_seq: seq };
+  return null;
 }
 
 function currentMember(book, account_id) {

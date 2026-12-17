@@ -1,0 +1,90 @@
+diff --git a/docs/data-contracts/risk-surface-parity.md b/docs/data-contracts/risk-surface-parity.md
+index e7a93dbe..e4a409e4 100644
+--- a/docs/data-contracts/risk-surface-parity.md
++++ b/docs/data-contracts/risk-surface-parity.md
+@@ -1,6 +1,6 @@
+ # Surface parity after recovery (I6 #807)
+ 
+-`worker/lib/risk/surface-parity.js` holds dated result versions in one store and renders them as a Pro file (rows), API v2 JSON and MCP text blocks. `readBack` parses each surface independently and `compare` checks the version, the as-of, the label, and every value and missing reason.
++`worker/lib/risk/surface-parity.js` holds dated result versions in one store and renders them as a Pro file (rows), API v2 JSON and MCP text blocks. `readBack` parses each surface independently and `compare` checks the version, the as-of, the label, and every value and missing reason. After a recovery it is called with `expected_version` (from `expectedVersion` before the outage), so surfaces that agree on a stale restored version still fail. MCP values are JSON-encoded, so numbers keep their type and a value cannot forge the delimiter; an unavailable surface is a mismatch.
+ 
+ - `statusTool` returns state and counts only, never contents.
+ - `stall` suppresses live values on every surface (`missing: source_stalled`). Historical renders stay readable and are labelled `historical as of …`.
+diff --git a/test/risk-surface-parity.mjs b/test/risk-surface-parity.mjs
+index 83e78df8..2e9a4944 100644
+--- a/test/risk-surface-parity.mjs
++++ b/test/risk-surface-parity.mjs
+@@ -44,6 +44,23 @@ check('the status tool is denied too, with no private content', JSON.stringify(S
+ const naive = S.restore(snap, []);
+ check('control: a restore without the revocation log would wrongly re-admit the client', !S.render(naive, 'api_v2', { client: 'c2', subject: 'w1', scenario: 'baseline' }).denied);
+ 
++{
++  // #807 residual: compare against the version captured before the outage.
++  const st2 = S.createStore();
++  S.publish(st2, { subject: 'w1', scenario: 'baseline', as_of: '2026-12-01T00:00Z', branch: 'b1', values: { health: { value: 1.42 }, note: { value: 'a;missing=x' }, debt: { missing: 'debt_unread' } } });
++  const early = S.snapshot(st2);
++  S.replaceBranch(st2, { dropped: 'b1', at: '2026-12-03T00:00Z', recompute: () => ({ branch: 'b2', values: { health: { value: 1.4 }, note: { value: 'a;missing=x' }, debt: { missing: 'debt_unread' } } }) });
++  const expected = S.expectedVersion(st2, 'w1', 'baseline');
++  const r2 = S.restore(early, []);
++  const outs = S.SURFACES.map((s) => S.render(r2, s, { client: 'c1', subject: 'w1', scenario: 'baseline' }));
++  check('control: surfaces agree with each other on the stale restored version', S.compare(outs).discrepancy_count === 0);
++  const cmp = S.compare(outs, { expected_version: expected });
++  check('a restore that lost a correction is a mismatch against the expected version (#807 residual)', cmp.discrepancy_count === 3 && cmp.mismatches.every((x) => x.field === 'expected_version') && S.goNoGo({ discrepancy_count: cmp.discrepancy_count, signoff: { reviewer: 'r' } }).decision === 'no_go');
++  const live = S.SURFACES.map((s) => S.render(st2, s, { client: 'c1', subject: 'w1', scenario: 'baseline' }));
++  check('numbers keep their type and a value cannot forge the MCP delimiter (#807 residual)', S.compare(live, { expected_version: expected }).discrepancy_count === 0 && S.readBack(live[2]).fields.note.value === 'a;missing=x' && S.readBack(live[2]).fields.health.value === 1.4);
++  check('an unavailable surface is a mismatch, not a crash (#807 residual)', S.compare([{ surface: 'pro_file', unavailable: true }, ...live.slice(1)]).mismatches.some((x) => x.field === 'unavailable'));
++}
++
+ const m = S.metrics({ probes: [{ ok: true }, { ok: true }, { ok: false }, { ok: true }], fresh_checks: [{ fresh: true }, { fresh: false }], outage_start: '2026-12-02T00:00:00Z', recovered_at: '2026-12-02T00:20:00Z', last_durable_write: '2026-12-01T23:55:00Z' });
+ check('uptime, fresh availability, recovery time and data-loss window are separate', m.api_uptime === 0.75 && m.fresh_result_availability === 0.5 && m.recovery_time_s === 1200 && m.data_loss_window_s === 300 && !('score' in m));
+ 
+diff --git a/worker/lib/risk/surface-parity.js b/worker/lib/risk/surface-parity.js
+index 62f5ecda..e98050fb 100644
+--- a/worker/lib/risk/surface-parity.js
++++ b/worker/lib/risk/surface-parity.js
+@@ -67,7 +67,8 @@ export function render(store, surface, { client, subject, scenario, historical =
+   const label = historical && store.stalled.has(subject) ? `historical as of ${v.as_of}` : null;
+   if (surface === "pro_file") return { surface, rows: fields.map((f) => [f.k, f.value ?? "", f.missing ?? ""]), header: { version: v.id, as_of: v.as_of, label } };
+   if (surface === "api_v2") return { surface, body: { version: v.id, as_of: v.as_of, label, data: Object.fromEntries(fields.map((f) => [f.k, { value: f.value, missing_reason: f.missing }])) } };
+-  if (surface === "mcp") return { surface, content: [{ type: "text", text: `version=${v.id} as_of=${v.as_of}${label ? " label=" + label : ""}` }, ...fields.map((f) => ({ type: "text", text: `${f.k}=${f.value ?? "-"};missing=${f.missing ?? "-"}` }))] };
++  // Values are JSON-encoded so numbers keep their type and a value cannot forge the delimiter (#807 residual).
++  if (surface === "mcp") return { surface, content: [{ type: "text", text: `version=${v.id} as_of=${v.as_of}${label ? " label=" + label : ""}` }, ...fields.map((f) => ({ type: "text", text: `${f.k}=${JSON.stringify(f.value)};missing=${JSON.stringify(f.missing)}` }))] };
+   throw new Error("unknown surface");
+ }
+ 
+@@ -80,21 +81,33 @@ export function statusTool(store, { client, subject }) {
+ /** Independent read-back of each surface into { version, as_of, label, fields }. */
+ export function readBack(out) {
+   if (out.denied) return { denied: true };
++  if (out.unavailable) return { unavailable: true };
+   if (out.surface === "pro_file") return { version: out.header.version, as_of: out.header.as_of, label: out.header.label, fields: Object.fromEntries(out.rows.map(([k, v, m]) => [k, { value: v === "" ? null : v, missing: m === "" ? null : m }])) };
+   if (out.surface === "api_v2") return { version: out.body.version, as_of: out.body.as_of, label: out.body.label, fields: Object.fromEntries(Object.entries(out.body.data).map(([k, x]) => [k, { value: x.value, missing: x.missing_reason }])) };
+   const [head, ...rest] = out.content.map((c) => c.text);
+   const h = Object.fromEntries(head.split(" ").map((p) => p.split("=")));
+   const label = /label=(.*)$/.exec(head)?.[1] ?? null;
+-  return { version: h.version, as_of: h.as_of, label, fields: Object.fromEntries(rest.map((t) => { const [kv, m] = t.split(";missing="); const i = kv.indexOf("="); const v = kv.slice(i + 1); return [kv.slice(0, i), { value: v === "-" ? null : v, missing: m === "-" ? null : m }]; })) };
++  return { version: h.version, as_of: h.as_of, label, fields: Object.fromEntries(rest.map((t) => { const m = /^([^=]+)=(.*);missing=(null|"(?:[^"\\]|\\.)*")$/s.exec(t); return [m[1], { value: JSON.parse(m[2]), missing: JSON.parse(m[3]) }]; })) };
+ }
+ 
+-export function compare(outs) {
++/** The version every surface must serve: capture it from the durable log before the outage. */
++export function expectedVersion(store, subject, scenario) { return current(store, subject, scenario)?.id ?? null; }
++
++/**
++ * Field-by-field comparison. After a recovery pass `expected_version` (#807
++ * residual): surfaces that agree with each other on an older version (a
++ * restore that lost a later correction) are still a mismatch.
++ */
++export function compare(outs, { expected_version = null } = {}) {
+   const rb = outs.map((o) => ({ surface: o.surface, ...readBack(o) }));
+   const mismatches = [];
+   const ref = rb[0];
++  if (expected_version) for (const r of rb) if (!r.denied && r.version !== expected_version) mismatches.push({ surface: r.surface, field: "expected_version", a: expected_version, b: r.version ?? null });
+   for (const r of rb.slice(1)) {
+     if (!!r.denied !== !!ref.denied) { mismatches.push({ surface: r.surface, field: "denied" }); continue; }
+     if (r.denied) continue;
++    if (!!r.unavailable !== !!ref.unavailable) { mismatches.push({ surface: r.surface, field: "unavailable" }); continue; }
++    if (r.unavailable) continue;
+     for (const k of ["version", "as_of", "label"]) if (r[k] !== ref[k]) mismatches.push({ surface: r.surface, field: k, a: ref[k], b: r[k] });
+     const keys = new Set([...Object.keys(ref.fields), ...Object.keys(r.fields)]);
+     for (const k of keys) for (const p of ["value", "missing"]) if (ref.fields[k]?.[p] !== r.fields[k]?.[p]) mismatches.push({ surface: r.surface, field: `${k}.${p}`, a: ref.fields[k]?.[p], b: r.fields[k]?.[p] });

@@ -30,7 +30,8 @@ export function incompatibilities(a, b) {
     else if (a[k] !== b[k]) p.push(`${k} differs`);
   }
   // Runs carry the hash of the inputs they actually read; a run without one is compared on its labels only.
-  if ('input_hash' in a || 'input_hash' in b) {
+  // Both without one: compared on labels only. One with and one without: refused.
+  if (!absent(a.input_hash) || !absent(b.input_hash)) {
     if (absent(a.input_hash) || absent(b.input_hash)) p.push('input_hash missing');
     else if (a.input_hash !== b.input_hash) p.push('input_hash differs');
   }
