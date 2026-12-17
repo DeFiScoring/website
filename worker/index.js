@@ -53,6 +53,7 @@ import { handleNfts }            from "./handlers/nfts.js";
 import { handleWalletScore, scoreAndPersistWallet } from "./handlers/wallet-score.js";
 import { handleRecommendations } from "./handlers/recommendations.js";
 import { handleProtocols }       from "./handlers/protocols.js";
+import { reportTrailer } from "./lib/report-issue.js";
 
 // T6 / T6.5 — auth, billing, alerts. See worker/lib/{auth,tiers,stripe,email,
 // telegram,alerts}.js for the implementation. Routed below in dispatch().
@@ -1584,17 +1585,14 @@ async function handleVotesDelete(slug, env, url) {
 // ---------------------------------------------------------------------------
 // POST /api/report-issue → create a GitHub issue from in-app feedback.
 //
-// Body: { title, body, labels?: string[], page?, wallet?, userAgent? }
+// Body: { title, body, labels?: string[], page? }
 //
 // Required env:
 //   env.GITHUB_TOKEN        – classic PAT with "repo" scope (CF Worker secret)
 //   env.GITHUB_REPO_OWNER   – default repo owner (CF Worker var)
 //   env.GITHUB_REPO_NAME    – default repo name  (CF Worker var)
 //
-// We deliberately accept `page`, `wallet`, and `userAgent` as separate fields
-// (rather than letting the client splice them into `body`) so the server is
-// always the one that formats the trailer. This stops a malicious client
-// from spoofing a different reporter's wallet in the issue body.
+// The issue is public: worker/lib/report-issue.js puts only the page path in it.
 // ---------------------------------------------------------------------------
 async function handleReportIssue(request, env) {
   if (!env.GITHUB_TOKEN) {
@@ -1626,15 +1624,7 @@ async function handleReportIssue(request, env) {
     ? data.labels.filter((l) => typeof l === "string").slice(0, 10)
     : ["user-report"];
 
-  const trailer = [
-    "",
-    "---",
-    "**Reported via DeFi Scoring in-app form**",
-    "Page: " + (data.page ? "`" + String(data.page).slice(0, 500) + "`" : "(unknown)"),
-    "Wallet: " + (data.wallet ? "`" + String(data.wallet).slice(0, 64) + "`" : "(not connected)"),
-    "User-Agent: `" + String(data.userAgent || request.headers.get("user-agent") || "(unknown)").slice(0, 300) + "`",
-    "Submitted: " + new Date().toISOString(),
-  ].join("\n");
+  const trailer = reportTrailer(data);
 
   const ghRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/issues`, {
     method: "POST",

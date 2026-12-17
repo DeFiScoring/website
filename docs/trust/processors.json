@@ -160,8 +160,8 @@
     {
       "name": "GitHub (issue reports)",
       "purpose": "The in-app report form opens an issue in the site repository",
-      "data": "Report title and text, page path, connected wallet address, browser User-Agent, time. The issue is public if the repository is public.",
-      "evidence": "worker/index.js issue-report handler (api.github.com/repos/{owner}/{repo}/issues)",
+      "data": "Report title and text, the path of the page it was sent from, and the time. The issue is public if the repository is public. Wallet address and User-Agent are no longer sent (owner decision 2026-12-17).",
+      "evidence": "worker/index.js handleReportIssue and worker/lib/report-issue.js (api.github.com/repos/{owner}/{repo}/issues)",
       "in_privacy_policy": false,
       "owner_attested": null,
       "hosts": [
@@ -243,9 +243,10 @@
     },
     {
       "hosts": [
-        "ingest-fixture.invalid"
+        "ingest-fixture.invalid",
+        "report.invalid"
       ],
-      "reason": "reserved test domain in a fixture"
+      "reason": "reserved .invalid domains used as a fixture host or as a URL-parsing base; never requested"
     },
     {
       "hosts": [
