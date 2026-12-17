@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Standalone browser acceptance matrix for the public slice (#139; engine
-// record for #140). Not part of `npm test` or any workflow: wiring it into
-// the browser job belongs to the #139/#267 owners (session 06) and session 03.
+// record for #140). Not part of `npm test`; CI runs it on Chromium in the
+// browser job of .github/workflows/tests.yml, on _site/ and with
+// views-research.json on the research_entry rehearsal copy.
 //
 //   bundle exec jekyll build            # _site/ (or SITE_DIR=dist after #86)
 //   node test/acceptance/browser-matrix.cjs [--json report.json] [--views table.json]

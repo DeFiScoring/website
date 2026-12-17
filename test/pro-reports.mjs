@@ -6,9 +6,9 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { sha256Hex, canonicalJson, digestOf } from "../assets/js/pro/canon.js";
 import { resolveCapabilities, can, PERSONAL_ACTIONS, RESTRICTED_ACTIONS, EVALUATED_FIELDS } from "../assets/js/pro/capabilities.js";
-import { buildRevision, verifyRevision, SECTION_SCHEMAS } from "../assets/js/pro/revision.js";
+import { buildRevision, verifyRevision, SECTION_SCHEMAS, SECTION_IDS } from "../assets/js/pro/revision.js";
 import { createLibrary, memoryStorage, draftFromView, switchBook, TEMPLATES } from "../assets/js/pro/library.js";
-import { defaultLayout, moveSection, setNotes, previewModel, computedFacts, currencySwitch, MANDATORY_DISCLOSURES } from "../assets/js/pro/composer.js";
+import { defaultLayout, moveSection, setNotes, previewModel, computedFacts, currencySwitch, MANDATORY_DISCLOSURES, sourceFreshness, normalizeLayout } from "../assets/js/pro/composer.js";
 import { portfolioHandoff, numberToDecimal, writeHandoff, HANDOFF_KEY } from "../assets/js/pro/handoff.js";
 import { toJSON, toCSV, parseCSV, toPrintHTML, filenameFor, deliver, printReport, csvCell } from "../assets/js/pro/export.js";
 
@@ -17,6 +17,7 @@ function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
+const SECTION_LABELS_FOR_TEST = { summary: "Summary", exposure: "Exposure", loans: "Loans", scenarios: "Scenario comparison", incidents: "Incidents", coverage: "Coverage exceptions", notes: "Notes", methodology: "Methodology", appendix: "Appendix" };
 const EX = JSON.parse(fs.readFileSync(new URL("./fixtures/pro-reports/ex-104.json", import.meta.url), "utf8"));
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const NOW = "2026-12-01T06:00:00Z";
@@ -144,6 +145,73 @@ check("#777 dated FX allows the switch", previewModel(R, defaultLayout(), { curr
 const staleR = buildRevision({ ...clone(EX), evidence: EX.evidence.map((e, i) => i === 0 ? { ...e, status: "stale" } : e) }).revision;
 check("#777 stale evidence requires historical mode or refresh", previewModel(staleR, defaultLayout()).status === "choose_historical_or_refresh" && previewModel(staleR, defaultLayout(), { mode: "historical" }).status === "ready");
 check("#777 evidence older than the limit is stale at preview time", previewModel(R, defaultLayout(), { now: "2026-12-05T00:00:00Z", maxAgeHours: 24 }).status === "choose_historical_or_refresh");
+
+// Residual checks 1–3: a resumed draft keeps its selected revision, saving
+// never refreshes its inputs, and resuming says whether the sources are stale.
+{
+  let t = Date.parse("2026-12-01T06:00:00Z");
+  const later = () => new Date((t += 3 * 86400e3)).toISOString();
+  const fetches = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u) => { fetches.push(String(u)); throw new Error("network disabled"); };
+  try {
+    const rl = createLibrary({ storage: memoryStorage(), accountId: "user-r", now: later });
+    const draft = { ...draftFromView(view), input: clone(EX), revision_digest: R.digest, revision_id: R.revision_id,
+      sources: { membership_version: 3, snapshot_hash: "sha256:" + "ab".repeat(32), cutoff: R.cutoff } };
+    const first = rl.save(draft);
+    const second = rl.save({ ...rl.get(first.draft.id), name: "renamed three days later" });
+    const back = rl.get(first.draft.id);
+    check("check 1: a resumed draft keeps its selected revision digest, revision id and membership revision",
+      back.revision_digest === R.digest && back.revision_id === R.revision_id && back.sources.membership_version === 3 && back.sources.snapshot_hash === draft.sources.snapshot_hash, back);
+    check("check 1: the resumed draft's input still freezes to the selected revision", buildRevision(back.input).revision.digest === R.digest);
+    check("check 2: saving days later leaves the inputs byte-identical (only name and updated_at change)",
+      second.ok && JSON.stringify(back.input) === JSON.stringify(EX) && back.scope.cutoff === view.cutoff && back.updated_at > first.draft.updated_at, back.updated_at);
+    check("check 2: saving and resuming make no network request (nothing is re-read)", fetches.length === 0, fetches);
+  } finally { globalThis.fetch = realFetch; }
+
+  const resumedLate = previewModel(R, defaultLayout(R.sections), { audience: "owner", freshnessAt: "2026-12-20T00:00:00Z" });
+  check("check 3: resuming a draft weeks later states that its sources are stale, naming the oldest observation",
+    resumedLate.freshness?.status === "stale" && resumedLate.freshness.stale_evidence.length === R.evidence.length && resumedLate.freshness.oldest_observed_at === "2026-12-01T00:00:00Z" && /stale/.test(resumedLate.freshness.message), resumedLate.freshness);
+  check("check 3: the stale notice does not refresh or replace the revision (same digest, same figures)",
+    resumedLate.revision_digest === R.digest && computedFacts(resumedLate) === computedFacts(previewModel(R, defaultLayout(R.sections), { audience: "owner" })));
+  const resumedSoon = previewModel(R, defaultLayout(R.sections), { audience: "owner", freshnessAt: "2026-12-01T06:00:00Z" });
+  check("check 3: resuming within the freshness limit states the sources are current", resumedSoon.freshness?.status === "current" && resumedSoon.freshness.stale_evidence.length === 0, resumedSoon.freshness);
+  check("check 3: without a resume time no freshness claim is made", previewModel(R, defaultLayout()).freshness === null && sourceFreshness(R, {}) === null);
+}
+// Residual check 4: a template or saved layout cannot add anything outside the
+// permitted sections and fields.
+{
+  check("check 4: every template lists only known sections and carries no field list, audience or restriction override",
+    TEMPLATES.every((t) => t.sections.every((x) => SECTION_IDS.includes(x)) && !("fields" in t) && !("restricted_fields" in t) && !("audience" in t)));
+  const extra = ["client_wallets", "ai_spend_usd", "grant_id"];
+  const tampered = { ...defaultLayout(R.sections), sections: [...defaultLayout(R.sections).sections, ...extra], fields: ["grant_id"], restricted_fields: [] };
+  const tm = previewModel(R, tampered, { audience: "recipient", restricted_fields: ["quantity"] });
+  const outs = [toJSON(tm), toCSV(tm), toPrintHTML(tm)];
+  check("check 4: sections outside the permitted set are refused and reported, never rendered",
+    tm.status === "ready" && tm.refused_sections.join() === extra.join() && tm.sections.every((x) => SECTION_IDS.includes(x.id)) && tm.sections.every((x) => x.label), tm.refused_sections);
+  check("check 4: no refused name or label reaches JSON, CSV or print", outs.every((o) => !/client_wallets|ai_spend|grant_id|undefined/.test(o)));
+  check("check 4: a layout cannot lift the recipient's field restriction (quantity stays redacted)", tm.positions.every((x) => x.quantity === null) && tm.redactions.length > 0);
+  const norm = normalizeLayout({ ...tampered, settings: { title: "T", unit: "7", paper: "Tabloid" } });
+  check("check 4: a resumed layout is normalized to known sections and valid settings", norm.sections.every((x) => SECTION_IDS.includes(x)) && !("fields" in norm) && norm.settings.unit === "1" && norm.settings.paper === "A4" && norm.settings.title === "T", norm);
+  check("check 4: a template id that is not offered falls back to the blank template", draftFromView(view, { template: "everything_including_other_books" }).template_id === "blank");
+}
+
+// Residual check 5: an exceptions-only preview states which sections it omits.
+{
+  const exT = TEMPLATES.find((t) => t.id === "exceptions");
+  const em = previewModel(R, defaultLayout(exT.sections), { audience: "owner" });
+  const want = R.sections.filter((x) => !exT.sections.includes(x));
+  check("check 5: the exceptions-only template names every omitted section with a reason",
+    em.omitted_sections.map((x) => x.id).join() === want.join() && em.omitted_sections.every((x) => x.reason === "not_in_layout" && x.label), em.omitted_sections);
+  const j = JSON.parse(toJSON(em));
+  check("check 5: JSON lists the omitted sections", j.omitted_sections.map((x) => x.id).join() === want.join());
+  check("check 5: CSV carries an omitted_sections record naming each one", parseCSV(toCSV(em)).some((r) => r.id === "omitted_sections" && want.every((w) => r.detail.includes(w))));
+  const html = toPrintHTML(em);
+  check("check 5: the print header states which sections are omitted", /Sections omitted from this report:/.test(html) && want.every((w) => html.includes(SECTION_LABELS_FOR_TEST[w])));
+  const off = previewModel(R, setNotes(defaultLayout(R.sections), false), { audience: "owner" });
+  check("check 5: notes switched off are named as omitted (notes_turned_off)", off.omitted_sections.some((x) => x.id === "notes" && x.reason === "notes_turned_off"));
+  check("check 5: a complete layout omits nothing and prints no omission line", m1.omitted_sections.length === 0 && !/Sections omitted/.test(toPrintHTML(m1)));
+}
 const recip = previewModel(R, defaultLayout(R.sections), { audience: "recipient", restricted_fields: ["quantity"] });
 check("#777 preview-as-recipient removes owner notes and restricted values before render", recip.notes.length === 1 && recip.notes[0].id === "n2" && recip.positions.every((p) => p.quantity === null) && recip.redactions.length > 0);
 check("#777 mandatory disclosures locked", m1.disclosures.length === MANDATORY_DISCLOSURES.length && m1.disclosures.every((d) => d.locked));

@@ -233,6 +233,13 @@ jobs:
       # by keyboard at 1280 and 390 px: discover, inspect, compare, export.
       # Its dates are covered offline by test/workerd-flow-util.mjs (npm test).
       # The name is quoted: unquoted, YAML reads " #565)" as a comment.
+      # Reflow at 390px and 200%, keyboard reach, deep links, data states and
+      # charts over every view in test/acceptance/views.json. Fails on any
+      # failure not listed as a linked known deviation, and when Chromium did
+      # not run (#139, #140). About 140 s.
+      - name: Browser acceptance matrix (browser, #139)
+        run: node test/acceptance/browser-matrix.cjs --engines chromium --require-engines chromium
+
       - name: 'Keyboard flow on the Worker in workerd (browser, #565)'
         run: node test/workerd-flow.cjs
 
@@ -292,6 +299,23 @@ jobs:
 
       - name: Access states on the rehearsal copy (browser, #597)
         run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/access-state-a11y.cjs
+
+      # The research views of the matrix exist only on the rehearsal copy. About 90 s.
+      - name: Browser acceptance matrix, research views on the rehearsal copy (browser, #139)
+        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/acceptance/browser-matrix.cjs --views test/acceptance/views-research.json --engines chromium --require-engines chromium
+
+      - name: Pro reports page (browser, #743, #774-#778)
+        run: node test/pro-ui.cjs
+
+      # pro_shell and pro_reports stay off in _config.yml. A flag-on copy is
+      # built into its own directory; the suite also checks the default _site/.
+      - name: Build the Pro shell rehearsal copy (#809)
+        run: |
+          printf 'pro_shell: true\npro_reports: true\n' > "$RUNNER_TEMP/pro-flags.yml"
+          bundle exec jekyll build --config _config.yml,"$RUNNER_TEMP/pro-flags.yml" --destination "$RUNNER_TEMP/site-pro"
+
+      - name: Pro responsive shell, flag on and off (browser, #809)
+        run: PRO_SHELL_SITE="$RUNNER_TEMP/site-pro" node test/pro-shell.cjs
 
       - name: Upload first browser failure (#579)
         if: failure()

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>#822 organisation assurance · research prototype</title>
+<style>
+:root{--bg:#0A0A0A;--fg:#F5F5F5;--mut:#A3A3A3;--line:#2A2A2A;--ok:#4ADE80;--warn:#FBBF24;--bad:#F87171;--acc:#00F5FF}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 Inter,system-ui,sans-serif}
+.bar{background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;padding:8px 16px;font-size:14px}
+main{max-width:1400px;margin:0 auto;padding:16px}
+h1{font-size:24px;margin:8px 0}h2{font-size:18px;margin:24px 0 8px}
+.k{color:var(--mut);font-size:14px}
+button,select{min-height:44px;min-width:44px;padding:8px 14px;border-radius:8px;border:1px solid #3A3A3A;background:#171717;color:var(--fg);font:inherit;cursor:pointer}
+button:focus-visible,summary:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+a{color:var(--acc)}
+.grid{display:grid;gap:16px}
+.grid>*{min-width:0}
+@media(min-width:1024px){.grid{grid-template-columns:1fr 1fr}}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:#111}
+details{border:1px solid var(--line);border-radius:12px;margin:8px 0;background:#111}
+summary{min-height:44px;padding:12px 16px;cursor:pointer;list-style-position:inside}
+details>div{padding:0 16px 12px}
+.s-ok::before{content:"✓ ";color:var(--ok)}.s-bad::before{content:"✕ ";color:var(--bad)}.s-warn::before{content:"! ";color:var(--warn)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.tablewrap{overflow-x:auto}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+[role=status]{min-height:24px}
+@media print{.toolbar,.bar button{display:none}body{background:#fff;color:#000}.card,details{border-color:#999;background:#fff}}
+</style>
+</head>
+<body>
+<div class="bar" role="note"><strong>Research prototype</strong> · Simulated data · not the DeFi Scoring product. Nothing here moves money or places a trade. Add <code>?role=free</code>, <code>?role=denied</code> or <code>?state=…</code> to see other states.</div>
+<main id="main">
+
+<h1>Organisation assurance</h1>
+<p class="k">As of <time datetime="2026-12-15T00:00:00Z">15 Dec 2026 00:00 UTC</time> · coverage: Tenant A only · 5 channels · 3 records · synthetic · tenant-assurance/1</p>
+<div role="status" aria-live="polite" id="live"></div>
+<p id="statebox" class="card" hidden></p>
+<div class="grid">
+<section class="card" aria-labelledby="h-roles"><h2 id="h-roles">Role assignments</h2><div class="tablewrap"><table id="roles"><thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Last reviewed</th><th scope="col">Status</th></tr></thead><tbody></tbody></table></div></section>
+<section class="card" aria-labelledby="h-policy"><h2 id="h-policy">Sign-in and region</h2><ul id="policy"></ul></section>
+</div>
+<section aria-labelledby="h-matrix"><h2 id="h-matrix">Separation check</h2><p class="k">Analyst in Tenant A reading its own record, a Tenant B record and a missing one.</p><div class="tablewrap"><table id="matrix"><thead><tr><th scope="col">Channel</th><th scope="col">Own record</th><th scope="col">Other tenant</th><th scope="col">Same as missing</th><th scope="col" class="num">Visible count</th></tr></thead><tbody></tbody></table></div></section>
+<section aria-labelledby="h-keys"><h2 id="h-keys">Encryption and restore</h2><ul id="keys"></ul></section>
+<section aria-labelledby="h-exit"><h2 id="h-exit">Portable export</h2><div id="exit"></div><div class="toolbar"><button type="button" id="export">Prepare export</button></div></section>
+<section aria-labelledby="h-off"><h2 id="h-off">Offboarding checklist · Analyst 1</h2><ul id="off"></ul><div class="toolbar"><button type="button" id="revoke">Revoke access</button></div></section>
+<section aria-labelledby="h-states"><h2 id="h-states">Other states</h2><ul><li><a href="?state=export_progress">export progress</a></li><li><a href="?state=verification_failed">verification failed</a></li><li><a href="?state=retention_hold">retention hold</a></li><li><a href="?state=revoked">revoked</a></li><li><a href="?state=empty">empty</a></li></ul></section>
+<section aria-labelledby="h-unrun"><h2 id="h-unrun">Not run (labelled)</h2><ul><li>Real screen readers (VoiceOver, TalkBack, NVDA)</li><li>Claude Design frames from #716 (owner design work)</li><li>Server routes and a D1 store (S03 binding, #200)</li><li>Independent review of release conditions (owner)</li></ul></section>
+</main>
+<script type="application/json" id="data">{"version":"tenant-assurance/1","as_of":"2026-12-15T00:00:00Z","coverage":"Tenant A only · 5 channels · 3 records · synthetic","roles":[{"person":"Analyst 1","role":"analyst","reviewed":"2026-12-01","status":"current"},{"person":"Admin 1","role":"tenant_admin","reviewed":"2026-12-01","status":"current until 2027-01-01"},{"person":"Admin 2","role":"tenant_admin","reviewed":"2026-11-01","status":"review overdue: admin reads refused (HTTP 403)"}],"signin":{"policy":"Email sign-in with second factor","enterprise_sso":"disabled"},"regions":{"processing":"Single region (default)","regional_processing":"disabled","customer_managed_keys":"disabled"},"matrix":[{"channel":"ui","own":200,"cross":404,"same_as_missing":true,"leaks":false,"count":2},{"channel":"api","own":200,"cross":404,"same_as_missing":true,"leaks":false,"count":2},{"channel":"queue","own":200,"cross":404,"same_as_missing":true,"leaks":false,"count":2},{"channel":"viewer","own":200,"cross":404,"same_as_missing":true,"leaks":false,"count":2},{"channel":"admin","own":200,"cross":404,"same_as_missing":true,"leaks":false,"count":2}],"revocation":[{"channel":"ui","status":404},{"channel":"api","status":404},{"channel":"queue","status":404},{"channel":"viewer","status":404},{"channel":"admin","status":404}],"rotation":{"from":"k1","to":"k2","resealed":5,"total":5,"rotated_opens":true,"old_envelope":"key_unavailable"},"restore":{"deleted_stays_deleted":true,"restricted_stays_hidden":true,"permitted_restored":true},"exit":{"version":"tenant-assurance/1","format":"json-lines","requested_at":"2026-12-15T00:00:00Z","included":[{"id":"RPT-A1","kind":"report","digest":"sha256 present"}],"excluded":[{"ref":"restricted_record","reason":"restricted"},{"ref":"deleted_record","reason":"deleted"}],"unsupported":{"enterprise_sso":"disabled","regional_processing":"disabled","customer_managed_keys":"disabled"}},"offboarding":[{"step":"Sessions and roles revoked","done":true},{"step":"Denied on every channel (UI, API, queue, viewer, admin)","done":true},{"step":"Portable export prepared","done":true},{"step":"Retention holds reviewed","done":false,"note":"needs a named reviewer"}],"states":{"export_progress":{"cls":"s-warn","text":"Export EXP-7 in progress: 1 of 2 portable records written. You can leave this page; nothing is lost.","retry":false},"verification_failed":{"cls":"s-bad","text":"Export EXP-7 failed verification: a digest did not match. The file was not released. Retry builds it again from stored records.","retry":true},"retention_hold":{"cls":"s-warn","text":"Retention hold H-3 applies to RPT-A1 until 2027-03-31. It is excluded from deletion, not from export.","retry":false},"revoked":{"cls":"s-ok","text":"Access revoked for Analyst 1 on every channel. Their next request on any channel is denied.","retry":false},"empty":{"cls":"s-warn","text":"No records in this workspace yet. Nothing to export.","retry":false}},"unrun":["Real screen readers (VoiceOver, TalkBack, NVDA)","Claude Design frames from #716 (owner design work)","Server routes and a D1 store (S03 binding, #200)","Independent review of release conditions (owner)"]}</script>
+<script>
+
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const P = new URLSearchParams(location.search);
+const role = P.get("role") || "pro";
+const fmt = (s) => s == null ? "—" : (/^-?\d+$/.test(s) ? Number(s).toLocaleString("en-US") : esc(s));
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+function say(msg){ document.getElementById("live").textContent = msg; }
+function reportControls(kind){
+  const box = document.getElementById("report");
+  if (role === "denied") { box.innerHTML = '<p class="s-bad">You do not have access to this portfolio’s reports. <a href="#main">Return to the calendar</a>.</p>'; return; }
+  if (role === "free") { box.innerHTML = '<p class="s-warn">Pro feature. ' + esc(DATA.preview.value) + '</p><button type="button" disabled aria-disabled="true">Export locked</button> <a href="/pricing/">See plans</a>'; return; }
+  box.innerHTML = '<div class="toolbar"><button type="button" id="add">Add to Pro report</button><button type="button" id="pdf">Export PDF</button><button type="button" id="rows">Export rows (CSV)</button></div>';
+  let tries = 0;
+  document.getElementById("add").onclick = () => say("Section added to report RPT-0042 as a frozen copy. Section hash " + currentSection().section_hash.slice(0, 19) + "…");
+  document.getElementById("pdf").onclick = () => { tries++; say(tries === 1 ? "Export failed: renderer unavailable. Nothing was charged or sent. Press Export PDF to retry." : "PDF ready (simulated). Retrying returns the same file."); };
+  document.getElementById("rows").onclick = () => say("CSV with " + currentSection().rows.length + " rows ready (simulated). Columns include UTC and local cutoffs, policy version and scenario.");
+}
+
+if (role === "denied") { document.getElementById("main").innerHTML = '<h1>No access</h1><p class="s-bad">You do not have access to this workspace. No private content is shown.</p><p><a href="?">Return</a></p><div role="status" aria-live="polite" id="live"></div>'; }
+if (role !== "denied") {
+const yes = (b, t, f) => '<span class="' + (b ? "s-ok" : "s-bad") + '">' + (b ? t : f) + '</span>';
+document.querySelector("#roles tbody").innerHTML = DATA.roles.map((r) => '<tr><td>' + esc(r.person) + '</td><td>' + esc(r.role) + '</td><td>' + esc(r.reviewed) + '</td><td><span class="' + (/overdue/.test(r.status) ? "s-warn" : "s-ok") + '">' + esc(r.status) + '</span></td></tr>').join("");
+document.getElementById("policy").innerHTML = ['<li>Sign-in: ' + esc(DATA.signin.policy) + '</li>', '<li><span class="s-warn">Enterprise SSO: ' + esc(DATA.signin.enterprise_sso) + ' (not offered)</span></li>', '<li>Processing: ' + esc(DATA.regions.processing) + '</li>', '<li><span class="s-warn">Regional processing: ' + esc(DATA.regions.regional_processing) + '</span></li>', '<li><span class="s-warn">Customer-managed keys: ' + esc(DATA.regions.customer_managed_keys) + '</span></li>'].join("");
+document.querySelector("#matrix tbody").innerHTML = DATA.matrix.map((m) => '<tr><th scope="row">' + esc(m.channel) + '</th><td>' + yes(m.own === 200, "allowed", "denied") + '</td><td>' + yes(m.cross === 404 && !m.leaks, "not found (nothing leaked)", "LEAK") + '</td><td>' + yes(m.same_as_missing, "identical", "differs") + '</td><td class="num">' + esc(m.count) + '</td></tr>').join("");
+const R = DATA.rotation, S = DATA.restore;
+document.getElementById("keys").innerHTML = ['<li>' + yes(R.resealed === R.total, "Key version " + esc(R.from) + " → " + esc(R.to) + ": " + esc(R.resealed) + " of " + esc(R.total) + " records re-sealed", "Rotation incomplete") + '</li>',
+  '<li>' + yes(R.rotated_opens && R.old_envelope === "key_unavailable", "After retiring " + esc(R.from) + ", rotated records open; an old copy is unavailable", "Retired key still opens data") + '</li>',
+  '<li>' + yes(S.deleted_stays_deleted, "Restoring an older snapshot keeps the deleted record deleted", "Deleted record reappeared") + '</li>',
+  '<li>' + yes(S.restricted_stays_hidden && S.permitted_restored, "Restricted material stays hidden; permitted evidence is restored", "Restore exposed restricted material") + '</li>'].join("");
+const X = DATA.exit;
+document.getElementById("exit").innerHTML = '<p>' + esc(X.included.length) + ' portable record(s), ' + esc(X.format) + ', ' + esc(X.version) + '. Requested ' + esc(X.requested_at) + '.</p><ul>' + X.included.map((i) => '<li>' + esc(i.id) + ' (' + esc(i.kind) + ') · ' + esc(i.digest) + '</li>').join("") + X.excluded.map((e) => '<li><span class="s-warn">Excluded: ' + esc(e.ref.replace(/_/g, " ")) + ' (' + esc(e.reason) + ')</span></li>').join("") + '</ul>';
+const off = () => DATA.offboarding.map((o) => '<li><span class="' + (o.done ? "s-ok" : "s-warn") + '">' + esc(o.step) + (o.done ? '' : ' · pending' + (o.note ? ': ' + esc(o.note) : '')) + '</span></li>').join("");
+document.getElementById("off").innerHTML = off();
+const box = document.getElementById("statebox");
+function showState(k, focus){ const s = DATA.states[k]; box.hidden = false; box.className = "card " + s.cls; box.innerHTML = esc(s.text) + (s.retry ? ' <button type="button" id="retry">Retry export</button>' : '') + ' <a href="?">Return to the panel</a>'; if (s.retry) document.getElementById("retry").onclick = () => { showState("export_progress"); say("Export rebuilt from stored records. Verification runs again before release."); }; if (focus) box.querySelector("button,a").focus(); }
+let attempts = 0;
+document.getElementById("export").onclick = () => { attempts++; if (attempts === 1) { showState("verification_failed", true); say("Export failed verification. Nothing was released."); } else { showState("export_progress"); say("Export in progress."); } };
+document.getElementById("revoke").onclick = () => { showState("revoked"); say("Access revoked on every channel."); };
+const st = P.get("state"); if (st && DATA.states[st]) showState(st);
+}
+
+</script>
+</body>
+</html>

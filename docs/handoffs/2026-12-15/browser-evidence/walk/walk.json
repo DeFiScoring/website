@@ -1,0 +1,458 @@
+{
+  "run": {
+    "browser": "chromium 158.0.8127.88",
+    "playwright": "1.65.2",
+    "site": "/tmp/claude-0/s/260967295606/scratchpad/site-research-on",
+    "started": "2026-12-15T23:57:51.758Z",
+    "finished": "2026-12-15T23:58:06.533Z"
+  },
+  "log": [
+    {
+      "vp": "1280",
+      "name": "home offers 'Browse the asset index'",
+      "ok": true
+    },
+    {
+      "vp": "1280",
+      "name": "home: no horizontal scroll",
+      "ok": true
+    },
+    {
+      "vp": "1280",
+      "name": "index reached",
+      "ok": true,
+      "detail": "http://127.0.0.1:33511/research/"
+    },
+    {
+      "vp": "1280",
+      "name": "index heading",
+      "ok": true,
+      "detail": "Asset research index"
+    },
+    {
+      "vp": "1280",
+      "name": "index carries the demo label",
+      "ok": true
+    },
+    {
+      "vp": "1280",
+      "name": "index: no horizontal scroll",
+      "ok": true
+    },
+    {
+      "vp": "1280",
+      "name": "index links an asset detail",
+      "ok": true,
+      "detail": "/research/asset/?id=ast_xbc6mpn38wyyrvmpfhx3q9hfzr&as_of=2026-12-01"
+    },
+    {
+      "vp": "1280",
+      "name": "detail reached with an id",
+      "ok": true,
+      "detail": {
+        "url": "http://127.0.0.1:33511/research/asset/?id=ast_xbc6mpn38wyyrvmpfhx3q9hfzr&as_of=2026-12-01",
+        "h1": "Aurelia (AUR)"
+      }
+    },
+    {
+      "vp": "1280",
+      "name": "detail shows a rating out of 100 or a withheld state",
+      "ok": true
+    },
+    {
+      "vp": "1280",
+      "name": "detail: no horizontal scroll",
+      "ok": true
+    },
+    {
+      "vp": "1280",
+      "name": "detail links the methodology",
+      "ok": true,
+      "detail": "/methodology/"
+    },
+    {
+      "vp": "1280",
+      "name": "detail offers an evidence export control",
+      "ok": true,
+      "detail": {
+        "controls": 2
+      }
+    },
+    {
+      "vp": "1280",
+      "name": "export downloads parse",
+      "ok": true,
+      "detail": [
+        {
+          "label": "Download JSON\nfor Aurelia",
+          "file": "1280-export-0-AUR_ast_xbc6mpn38wyyrvmpfhx3q9hfzr_ds-demo-2026-12-01.json",
+          "bytes": 8891,
+          "parsed": true
+        },
+        {
+          "label": "Download CSV\nfor Aurelia",
+          "file": "1280-export-1-AUR_ast_xbc6mpn38wyyrvmpfhx3q9hfzr_ds-demo-2026-12-01.csv",
+          "bytes": 6430,
+          "parsed": true
+        }
+      ]
+    },
+    {
+      "vp": "1280",
+      "name": "detail links a comparison",
+      "ok": true,
+      "detail": "/research/compare/?ids=ast_xbc6mpn38wyyrvmpfhx3q9hfzr%2Cast_r1mf4gvxceey4pc2ntybgas549&as_of=2026-12-01"
+    },
+    {
+      "vp": "1280",
+      "name": "compare reached with ids",
+      "ok": true,
+      "detail": "http://127.0.0.1:33511/research/compare/?ids=ast_xbc6mpn38wyyrvmpfhx3q9hfzr%2Cast_r1mf4gvxceey4pc2ntybgas549&as_of=2026-12-01"
+    },
+    {
+      "vp": "1280",
+      "name": "compare shows comparability checks",
+      "ok": true
+    },
+    {
+      "vp": "1280",
+      "name": "compare table scrolls in its own focusable region",
+      "ok": true,
+      "detail": {
+        "tabindex": "0",
+        "label": "rc-cap"
+      }
+    },
+    {
+      "vp": "1280",
+      "name": "compare: no horizontal page scroll",
+      "ok": true
+    },
+    {
+      "vp": "1280",
+      "name": "methodology #asset-risk anchor exists",
+      "ok": true
+    },
+    {
+      "vp": "1280",
+      "name": "methodology: no horizontal scroll",
+      "ok": true
+    },
+    {
+      "vp": "1280",
+      "name": "no uncaught script errors on the walk",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "vp": "1280",
+      "name": "info: console errors come from requests the harness refuses",
+      "ok": true,
+      "detail": {
+        "consoleErrors": 6,
+        "refused_or_4xx": [
+          "fonts.googleapis.com",
+          "404 /api/v1/views"
+        ]
+      }
+    },
+    {
+      "vp": "390",
+      "name": "home offers 'Browse the asset index'",
+      "ok": true
+    },
+    {
+      "vp": "390",
+      "name": "home: no horizontal scroll",
+      "ok": true
+    },
+    {
+      "vp": "390",
+      "name": "index reached",
+      "ok": true,
+      "detail": "http://127.0.0.1:33511/research/"
+    },
+    {
+      "vp": "390",
+      "name": "index heading",
+      "ok": true,
+      "detail": "Asset research index"
+    },
+    {
+      "vp": "390",
+      "name": "index carries the demo label",
+      "ok": true
+    },
+    {
+      "vp": "390",
+      "name": "index: no horizontal scroll",
+      "ok": true
+    },
+    {
+      "vp": "390",
+      "name": "index links an asset detail",
+      "ok": true,
+      "detail": "/research/asset/?id=ast_xbc6mpn38wyyrvmpfhx3q9hfzr&as_of=2026-12-01"
+    },
+    {
+      "vp": "390",
+      "name": "detail reached with an id",
+      "ok": true,
+      "detail": {
+        "url": "http://127.0.0.1:33511/research/asset/?id=ast_xbc6mpn38wyyrvmpfhx3q9hfzr&as_of=2026-12-01",
+        "h1": "Aurelia (AUR)"
+      }
+    },
+    {
+      "vp": "390",
+      "name": "detail shows a rating out of 100 or a withheld state",
+      "ok": true
+    },
+    {
+      "vp": "390",
+      "name": "detail: no horizontal scroll",
+      "ok": true
+    },
+    {
+      "vp": "390",
+      "name": "detail links the methodology",
+      "ok": true,
+      "detail": "/methodology/"
+    },
+    {
+      "vp": "390",
+      "name": "detail offers an evidence export control",
+      "ok": true,
+      "detail": {
+        "controls": 2
+      }
+    },
+    {
+      "vp": "390",
+      "name": "export downloads parse",
+      "ok": true,
+      "detail": [
+        {
+          "label": "Download JSON\nfor Aurelia",
+          "file": "390-export-0-AUR_ast_xbc6mpn38wyyrvmpfhx3q9hfzr_ds-demo-2026-12-01.json",
+          "bytes": 8891,
+          "parsed": true
+        },
+        {
+          "label": "Download CSV\nfor Aurelia",
+          "file": "390-export-1-AUR_ast_xbc6mpn38wyyrvmpfhx3q9hfzr_ds-demo-2026-12-01.csv",
+          "bytes": 6430,
+          "parsed": true
+        }
+      ]
+    },
+    {
+      "vp": "390",
+      "name": "detail links a comparison",
+      "ok": true,
+      "detail": "/research/compare/?ids=ast_xbc6mpn38wyyrvmpfhx3q9hfzr%2Cast_r1mf4gvxceey4pc2ntybgas549&as_of=2026-12-01"
+    },
+    {
+      "vp": "390",
+      "name": "compare reached with ids",
+      "ok": true,
+      "detail": "http://127.0.0.1:33511/research/compare/?ids=ast_xbc6mpn38wyyrvmpfhx3q9hfzr%2Cast_r1mf4gvxceey4pc2ntybgas549&as_of=2026-12-01"
+    },
+    {
+      "vp": "390",
+      "name": "compare shows comparability checks",
+      "ok": true
+    },
+    {
+      "vp": "390",
+      "name": "compare table scrolls in its own focusable region",
+      "ok": true,
+      "detail": {
+        "tabindex": "0",
+        "label": "rc-cap"
+      }
+    },
+    {
+      "vp": "390",
+      "name": "compare: no horizontal page scroll",
+      "ok": true
+    },
+    {
+      "vp": "390",
+      "name": "methodology #asset-risk anchor exists",
+      "ok": true
+    },
+    {
+      "vp": "390",
+      "name": "methodology: no horizontal scroll",
+      "ok": false
+    },
+    {
+      "vp": "390",
+      "name": "no uncaught script errors on the walk",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "vp": "390",
+      "name": "info: console errors come from requests the harness refuses",
+      "ok": true,
+      "detail": {
+        "consoleErrors": 6,
+        "refused_or_4xx": [
+          "fonts.googleapis.com",
+          "404 /api/v1/views"
+        ]
+      }
+    },
+    {
+      "vp": "zoom200",
+      "name": "home offers 'Browse the asset index'",
+      "ok": true
+    },
+    {
+      "vp": "zoom200",
+      "name": "home: no horizontal scroll",
+      "ok": true
+    },
+    {
+      "vp": "zoom200",
+      "name": "index reached",
+      "ok": true,
+      "detail": "http://127.0.0.1:33511/research/"
+    },
+    {
+      "vp": "zoom200",
+      "name": "index heading",
+      "ok": true,
+      "detail": "Asset research index"
+    },
+    {
+      "vp": "zoom200",
+      "name": "index carries the demo label",
+      "ok": true
+    },
+    {
+      "vp": "zoom200",
+      "name": "index: no horizontal scroll",
+      "ok": true
+    },
+    {
+      "vp": "zoom200",
+      "name": "index links an asset detail",
+      "ok": true,
+      "detail": "/research/asset/?id=ast_xbc6mpn38wyyrvmpfhx3q9hfzr&as_of=2026-12-01"
+    },
+    {
+      "vp": "zoom200",
+      "name": "detail reached with an id",
+      "ok": true,
+      "detail": {
+        "url": "http://127.0.0.1:33511/research/asset/?id=ast_xbc6mpn38wyyrvmpfhx3q9hfzr&as_of=2026-12-01",
+        "h1": "Aurelia (AUR)"
+      }
+    },
+    {
+      "vp": "zoom200",
+      "name": "detail shows a rating out of 100 or a withheld state",
+      "ok": true
+    },
+    {
+      "vp": "zoom200",
+      "name": "detail: no horizontal scroll",
+      "ok": true
+    },
+    {
+      "vp": "zoom200",
+      "name": "detail links the methodology",
+      "ok": true,
+      "detail": "/methodology/"
+    },
+    {
+      "vp": "zoom200",
+      "name": "detail offers an evidence export control",
+      "ok": true,
+      "detail": {
+        "controls": 2
+      }
+    },
+    {
+      "vp": "zoom200",
+      "name": "export downloads parse",
+      "ok": true,
+      "detail": [
+        {
+          "label": "Download JSON\nfor Aurelia",
+          "file": "zoom200-export-0-AUR_ast_xbc6mpn38wyyrvmpfhx3q9hfzr_ds-demo-2026-12-01.json",
+          "bytes": 8891,
+          "parsed": true
+        },
+        {
+          "label": "Download CSV\nfor Aurelia",
+          "file": "zoom200-export-1-AUR_ast_xbc6mpn38wyyrvmpfhx3q9hfzr_ds-demo-2026-12-01.csv",
+          "bytes": 6430,
+          "parsed": true
+        }
+      ]
+    },
+    {
+      "vp": "zoom200",
+      "name": "detail links a comparison",
+      "ok": true,
+      "detail": "/research/compare/?ids=ast_xbc6mpn38wyyrvmpfhx3q9hfzr%2Cast_r1mf4gvxceey4pc2ntybgas549&as_of=2026-12-01"
+    },
+    {
+      "vp": "zoom200",
+      "name": "compare reached with ids",
+      "ok": true,
+      "detail": "http://127.0.0.1:33511/research/compare/?ids=ast_xbc6mpn38wyyrvmpfhx3q9hfzr%2Cast_r1mf4gvxceey4pc2ntybgas549&as_of=2026-12-01"
+    },
+    {
+      "vp": "zoom200",
+      "name": "compare shows comparability checks",
+      "ok": true
+    },
+    {
+      "vp": "zoom200",
+      "name": "compare table scrolls in its own focusable region",
+      "ok": true,
+      "detail": {
+        "tabindex": "0",
+        "label": "rc-cap"
+      }
+    },
+    {
+      "vp": "zoom200",
+      "name": "compare: no horizontal page scroll",
+      "ok": true
+    },
+    {
+      "vp": "zoom200",
+      "name": "methodology #asset-risk anchor exists",
+      "ok": true
+    },
+    {
+      "vp": "zoom200",
+      "name": "methodology: no horizontal scroll",
+      "ok": true
+    },
+    {
+      "vp": "zoom200",
+      "name": "no uncaught script errors on the walk",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "vp": "zoom200",
+      "name": "info: console errors come from requests the harness refuses",
+      "ok": true,
+      "detail": {
+        "consoleErrors": 6,
+        "refused_or_4xx": [
+          "fonts.googleapis.com",
+          "404 /api/v1/views"
+        ]
+      }
+    }
+  ]
+}

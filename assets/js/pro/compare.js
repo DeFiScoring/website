@@ -7,16 +7,38 @@
 // currency, every row assessed on both sides. Otherwise it is suppressed with the
 // reasons, never silently computed.
 //
-//   comparePeriods(a, b) → { pinned, attribution[], totals, trend, unresolved[], exclusions }
+//   comparePeriods(a, b, { maxLagHours }) → { pinned, cutoffs_comparable, attribution[], totals, trend, unresolved[], exclusions }
+//   cutoffComparability(older, newer)    → reasons the two cutoffs are not comparable ([] if they are)
 // ----------------------------------------------------------------------------
 
 import { dec } from "./canon.js";
 
 export const COMPARISON_SCHEMA = "report-comparison/1";
 
-export function comparePeriods(a, b) {
+/**
+ * Why two cutoffs cannot be compared as periods, if they cannot. Cutoffs are
+ * instants (never compared as text); each side's sources must be sealed at its
+ * own cutoff, nothing may be observed after it, and each side must have been
+ * observed within maxLagHours of its cutoff, so one period is not a stale read.
+ */
+export function cutoffComparability(older, newer, { maxLagHours = 24 } = {}) {
+  const reasons = [];
+  const t = (x) => Date.parse(x);
+  const [ca, cb] = [t(older.cutoff), t(newer.cutoff)];
+  if (!Number.isFinite(ca) || !Number.isFinite(cb)) return ["cutoff_unreadable"];
+  if (ca === cb) reasons.push("same_cutoff");
+  for (const r of [older, newer]) {
+    const c = t(r.cutoff);
+    if (r.sources?.cutoff && t(r.sources.cutoff) !== c) reasons.push("source_cutoff_mismatch");
+    if ((r.positions || []).some((p) => p.observed_at && t(p.observed_at) > c) || t(r.observed_at) > c) reasons.push("observed_after_cutoff");
+    if (Number.isFinite(t(r.observed_at)) && c - t(r.observed_at) > maxLagHours * 3600e3) reasons.push("stale_at_cutoff");
+  }
+  return [...new Set(reasons)];
+}
+
+export function comparePeriods(a, b, opts = {}) {
   if (!a?.digest || !b?.digest) throw new TypeError("both revisions must be pinned by digest");
-  const [older, newer] = a.cutoff <= b.cutoff ? [a, b] : [b, a];
+  const [older, newer] = Date.parse(a.cutoff) <= Date.parse(b.cutoff) ? [a, b] : [b, a];
   const byId = (r) => new Map(r.positions.map((p) => [p.id, p]));
   const A = byId(older), B = byId(newer);
   const ids = [...new Set([...A.keys(), ...B.keys()])].sort();
@@ -47,6 +69,8 @@ export function comparePeriods(a, b) {
   if (membershipChanged) attribution.push({ id: "*", cause: "membership_revision", from: older.sources.membership_version, to: newer.sources.membership_version });
 
   const suppress = [];
+  const cutoffReasons = cutoffComparability(older, newer, opts);
+  suppress.push(...cutoffReasons);
   if (membershipChanged) suppress.push("membership_changed");
   const assessedA = older.positions.filter((p) => p.status === "assessed").map((p) => p.id).sort().join();
   const assessedB = newer.positions.filter((p) => p.status === "assessed").map((p) => p.id).sort().join();
@@ -64,7 +88,8 @@ export function comparePeriods(a, b) {
 
   return {
     schema: COMPARISON_SCHEMA,
-    pinned: { from: { digest: older.digest, cutoff: older.cutoff }, to: { digest: newer.digest, cutoff: newer.cutoff } },
+    pinned: { from: { digest: older.digest, cutoff: older.cutoff, observed_at: older.observed_at }, to: { digest: newer.digest, cutoff: newer.cutoff, observed_at: newer.observed_at } },
+    cutoffs_comparable: cutoffReasons.length === 0,
     totals: { from: { assessed_value: totA, coverage: older.coverage.label }, to: { assessed_value: totB, coverage: newer.coverage.label } },
     attribution, unresolved, trend,
     exclusions: { from: older.exclusions, to: newer.exclusions },
