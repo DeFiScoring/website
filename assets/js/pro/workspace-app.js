@@ -8,14 +8,15 @@
 // Synthetic sample data, labelled. No request is made, nothing is enabled.
 // ----------------------------------------------------------------------------
 
-import { saveReturn, resumeReturn, switchWorkspace, inviteState, notesFor, consentCenter, draftLocationLabel } from "./scope.js";
+import { saveReturn, resumeReturn, switchWorkspace, inviteState, notesFor, consentCenter, draftLocationLabel, currencyOnReturn, dataRightsReceipt, teamRoster, notificationSettings, enterpriseSignInReadiness } from "./scope.js";
+import { seatState } from "./plans.js";
 import { comparisonRows, reportButton, billingState, requestOnce } from "./plans.js";
 import { can } from "./capabilities.js";
 import { CONTROLS_LIVE, ADMIN_DESTINATIONS, destinationAccess, sourceCatalog, requestControl, incidentClosure, promoteModel, usageView, supportView } from "./admin-console.js";
 import { RECOVERY_STATES, recoveryFor } from "./trust.js";
 import { memoryStorage } from "./library.js";
 import { esc } from "./export.js";
-import { SAMPLE_NOTICE, NOW, CONSENT_RECEIPTS, PLAN_FIXTURES, ADMISSION, ADMIN_ROLES } from "./screen-samples.js";
+import { SAMPLE_NOTICE, NOW, CONSENT_RECEIPTS, PLAN_FIXTURES, ADMISSION, ADMIN_ROLES, DELETION_SCENARIOS, TEAM_SAMPLE, RETURN_RATES, SSO_SAMPLE } from "./screen-samples.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const live = $("#pro-live");
@@ -72,7 +73,9 @@ async function renderScope() {
     ${c.receipt ? `<span class="pr-muted"> · receipt ${esc(c.receipt.id)} from ${esc(c.receipt.granted_at)}${c.receipt.revoked_at ? `, withdrawn ${esc(c.receipt.revoked_at)}` : ""}</span>` : ""}
     <br><span class="pr-muted">${esc(c.retention)}</span>
     <br>${c.granted ? `<button type="button" class="pr-btn" data-withdraw="${esc(c.scope)}">Withdraw</button>` : ""}<button type="button" class="pr-btn" data-try="${esc(c.scope)}">Try a request that needs it</button></li>`).join("")}</ul>
-  <div id="ps-receipt" role="status">${lastReceipt ? `<p class="pr-ok">Receipt ${esc(lastReceipt.id)}: “${esc(LABEL[lastReceipt.scope])}” withdrawn at ${esc(lastReceipt.at)}. ${esc(lastReceipt.retention)}</p>` : ""}</div>`;
+  <div id="ps-receipt" role="status">${lastReceipt ? `<p class="pr-ok">Receipt ${esc(lastReceipt.id)}: “${esc(LABEL[lastReceipt.scope])}” withdrawn at ${esc(lastReceipt.at)}. ${esc(lastReceipt.retention)}</p>` : ""}</div>
+  ${accountCenter(cc)}`;
+  wireAccountCenter();
   $("#panel-scope").querySelectorAll("[data-withdraw]").forEach((b) => (b.onclick = () => {
     const scope = b.dataset.withdraw;
     const r = receipts.find((x) => x.scope === scope && !x.revoked_at);
@@ -86,6 +89,58 @@ async function renderScope() {
     say(c.granted ? `${LABEL[c.scope]}: allowed.` : `${LABEL[c.scope]}: refused — ${c.effect}.`);
     b.insertAdjacentHTML("afterend", `<span class="pr-muted"> ${c.granted ? "Allowed." : "Refused: consent is off."}</span>`);
   }));
+}
+
+/* #816 account center (S04): currency on return, data rights, team, notifications, company sign-in */
+const acc = { del: 0, receipt: null, currency: "EUR" };
+function receiptHtml(r) {
+  const rows = Object.entries(r.deleted || {}).map(([k, n]) => `<li>${esc(k.replace(/_/g, " "))}: ${esc(n)} removed</li>`).join("");
+  const kept = (r.kept || []).map((k) => `<li>${esc(k.category)}${k.until ? ` — kept until ${esc(k.until)}` : ""}: ${esc(k.reason)}</li>`).join("");
+  return `<h4 class="pr-h3" id="pd-receipt-h" tabindex="-1">${r.receipt_id ? `Receipt ${esc(r.receipt_id)}` : "No receipt"} · ${esc(r.state.replace(/_/g, " "))}</h4>
+  <p>${esc(r.message)}</p>
+  ${rows ? `<p class="pr-muted">Removed</p><ul class="pr-list">${rows}</ul>` : ""}
+  ${r.failed && r.failed.length ? `<p class="pr-muted">Not removed</p><ul class="pr-list">${r.failed.map((f) => `<li>${esc(f.replace(/_/g, " "))}</li>`).join("")}</ul>` : ""}
+  ${kept ? `<p class="pr-muted">Kept, and why</p><ul class="pr-list">${kept}</ul>` : ""}
+  ${r.kept_on_devices ? `<p class="pr-muted">${esc(r.kept_on_devices)}</p>` : ""}
+  ${r.challenge ? `<p><a class="pr-btn" style="display:inline-block;text-decoration:none" href="${esc(r.challenge.href)}">${esc(r.challenge.label)}</a></p>` : ""}`;
+}
+function accountCenter(cc) {
+  const cur = currencyOnReturn({ currency: acc.currency }, RETURN_RATES, NOW);
+  const team = teamRoster(TEAM_SAMPLE.members, { viewer: TEAM_SAMPLE.viewer, seats: seatState(TEAM_SAMPLE.seats) });
+  const notes = notificationSettings({ alerts_email: true, ai_digest: true }, cc);
+  const sso = enterpriseSignInReadiness(SSO_SAMPLE);
+  const corr = dataRightsReceipt("correction", {});
+  return `
+  <h3 class="pr-h3" id="pc-cur-h">Currency after you return</h3>
+  <label class="pr-label" for="pc-cur">Display currency saved with the return path</label>
+  <select id="pc-cur" class="pr-input" style="max-width:200px">${["USD", "EUR", "GBP", "CHF"].map((c) => `<option${c === acc.currency ? " selected" : ""}>${c}</option>`).join("")}</select>
+  <p id="pc-cur-out">${cur.fx === "dated" ? `Values in ${esc(cur.currency)} at ${esc(cur.rate)} per USD, rate dated ${esc(cur.as_of)}.` : cur.fx === "not_needed" ? "Values in USD; no conversion needed." : `<span class="pr-state pr-state--unknown">Withheld</span> ${esc(cur.message)}`}</p>
+  <h3 class="pr-h3">Your data</h3>
+  <p class="pr-muted">Export, correction and deletion use the existing account endpoints. These are sample answers; nothing is sent.</p>
+  <ul class="pr-list"><li><strong>Download a copy</strong>: ${esc(dataRightsReceipt("export", { status: 200, body: {}, now: NOW }).message)}</li>
+  <li><strong>Correct a report figure</strong>: ${esc(corr.message)} <a class="pr-btn" style="display:inline-block;text-decoration:none" href="${esc(corr.next.href)}">${esc(corr.next.label)}</a></li></ul>
+  <label class="pr-label" for="pd-scn">Sample deletion answer</label>
+  <select id="pd-scn" class="pr-input" style="max-width:340px">${DELETION_SCENARIOS.map((d, i) => `<option value="${i}"${i === acc.del ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select>
+  <p><button type="button" class="pr-btn" id="pd-go">Show deletion receipt</button></p>
+  <div id="pd-receipt" role="status">${acc.receipt ? receiptHtml(acc.receipt) : ""}</div>
+  <h3 class="pr-h3">Team and seats</h3>
+  <p>${team.seats && team.seats.state !== "not_applicable" ? `Seats: ${esc(team.seats.used)} of ${esc(team.seats.total)} in use.` : ""} ${team.can_manage ? "" : "Only owners and admins see full email addresses."}</p>
+  <div class="pr-table-wrap"><table class="pr-table" id="pt-team"><caption class="pr-muted" style="text-align:left">Members and roles</caption><thead><tr><th scope="col">Member</th><th scope="col">Role</th><th scope="col">State</th></tr></thead>
+  <tbody>${team.rows.map((m) => `<tr><th scope="row">${esc(m.email)}</th><td>${esc(m.role.replace(/_/g, " "))}</td><td>${esc(m.state)}</td></tr>`).join("")}</tbody></table></div>
+  <h3 class="pr-h3">Notifications</h3>
+  <ul class="pr-list" id="pn-list">${notes.map((n) => `<li><strong>${esc(n.label)}</strong>: ${n.on ? "On" : "Off"}${n.reason ? ` <span class="pr-muted">— ${esc(n.reason)}</span>` : ""}</li>`).join("")}</ul>
+  <h3 class="pr-h3">Company sign-in</h3>
+  <p id="pe-sso"><span class="pr-state pr-state--unknown">${sso.state === "ready_for_review" ? "Ready for review" : "Not ready"}</span> ${esc(sso.message)}</p>
+  <ul class="pr-list">${sso.items.map((i) => `<li>${i.done ? "Done" : "To do"}: ${esc(i.label)}</li>`).join("")}</ul>`;
+}
+function wireAccountCenter() {
+  $("#pc-cur").onchange = (e) => { acc.currency = e.target.value; renderScope().then(() => { $("#pc-cur").focus(); say($("#pc-cur-out").textContent); }); };
+  $("#pd-scn").onchange = (e) => { acc.del = Number(e.target.value); acc.receipt = null; renderScope().then(() => $("#pd-scn").focus()); };
+  $("#pd-go").onclick = () => {
+    const d = DELETION_SCENARIOS[acc.del];
+    acc.receipt = dataRightsReceipt("deletion", { status: d.status, body: d.body, holds: d.holds, now: NOW });
+    renderScope().then(() => { $("#pd-receipt-h").focus(); say(acc.receipt.message); });
+  };
 }
 
 /* ---------------- #817 plan ---------------- */

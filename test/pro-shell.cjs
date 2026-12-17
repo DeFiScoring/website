@@ -216,6 +216,23 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await P.locator('[data-withdraw="ai"]').click();
       const sc2 = await P.locator("#panel-scope").innerText();
       ok("workspace: withdrawing the assistant leaves sharing on and shows a receipt with retention", /wd_ai/.test(sc2) && /Send book data to the assistant: Off/.test(sc2) && /Share reports with recipients: On/.test(sc2) && /No further book data is sent/.test(sc2));
+      // #816 account center (S04)
+      ok("account: EUR return path shows values with the dated rate", /0\.95 per USD, rate dated 2026-12-10T08:00:00Z/.test(await P.locator("#pc-cur-out").innerText()));
+      await P.selectOption("#pc-cur", "CHF");
+      ok("account: missing CHF rate → values withheld, label kept, no USD fallback; focus stays on the picker", /Withheld/.test(await P.locator("#pc-cur-out").innerText()) && /not shown in USD under a CHF label/.test(await P.locator("#pc-cur-out").innerText()) && await P.evaluate(() => document.activeElement?.id === "pc-cur"));
+      await P.selectOption("#pc-cur", "GBP");
+      ok("account: stale GBP rate → withheld", /older than 24 hours/.test(await P.locator("#pc-cur-out").innerText()));
+      await P.selectOption("#pd-scn", { label: "Deletion with records under retention" });
+      await P.locator("#pd-go").focus(); await P.keyboard.press("Enter");
+      const delRec = await P.locator("#pd-receipt").innerText();
+      ok("account: restricted deletion receipt by keyboard — id, removed, kept until a date with reason, challenge link; focus on the receipt", /Receipt del_20261210120000/.test(delRec) && /users: 1 removed/.test(delRec) && /Issued report copies — kept until 2027-06-30/.test(delRec) && /cannot reach or delete them/.test(delRec) && (await P.locator('#pd-receipt a[href="/dashboard/report-issue/"]').count()) === 1 && await P.evaluate(() => document.activeElement?.id === "pd-receipt-h"));
+      await P.selectOption("#pd-scn", { label: "Deletion did not finish" }); await P.locator("#pd-go").click();
+      ok("account: partial deletion names what failed and keeps sign-in for retry", /alert rules/.test(await P.locator("#pd-receipt").innerText()) && /retry/.test(await P.locator("#pd-receipt").innerText()));
+      await P.selectOption("#pd-scn", { label: "Deletion service unavailable" }); await P.locator("#pd-go").click();
+      ok("account: unavailable deletion says nothing was deleted", /Nothing was deleted/.test(await P.locator("#pd-receipt").innerText()));
+      const teamTxt = await P.locator("#pt-team").innerText();
+      ok("account: analyst sees masked emails except their own, removed and invited states", /o•••@example\.test/.test(teamTxt) && /analyst@example\.test/.test(teamTxt) && !/owner@example\.test/.test(teamTxt) && /removed/.test(teamTxt) && /invited/.test(teamTxt));
+      ok("account: AI digest off because the assistant permission was withdrawn; company sign-in not ready, never enabled", /Assistant-written weekly digest: Off — Off because the assistant permission is withdrawn/.test(await P.locator("#pn-list").innerText()) && /Not ready/.test(await P.locator("#pe-sso").innerText()));
       await P.locator("#tab-plan").click();
       await P.selectOption("#pp-fixture", { label: "Free" });
       ok("plan: Free account sees a disabled New report with the reason", await P.locator("#pp-new").isDisabled() && (await P.locator("#pp-why").innerText()).length > 0 && /they agree/.test(await P.locator("#panel-plan").innerText()));

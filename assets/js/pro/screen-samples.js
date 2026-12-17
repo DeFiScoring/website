@@ -309,3 +309,28 @@ export const LOOKTHROUGH = {
   tranches: [{ id: "senior", principal: "800" }, { id: "junior", principal: "200" }],
   loss: "250",
 };
+
+/* ---------------- #816 account center samples (synthetic, S04) ---------------- */
+/** Bodies in the shape POST /api/account/delete returns (worker/index.js handleAccountDelete). */
+export const DELETION_SCENARIOS = [
+  { id: "complete", label: "Deletion finished", status: 200, holds: [],
+    body: { success: true, deleted: { sessions: 2, alert_rules: 3, users: 1 }, wallets_erased: ["0xsample"], notes: ["Aggregated, non-identifying rollups (intel_daily_aggregates) are retained", "by design and contain no wallet address — see /privacy/."] } },
+  { id: "restricted", label: "Deletion with records under retention", status: 200,
+    holds: [{ category: "Issued report copies", until: "2027-06-30", reason: "Kept for the agreed retention period of reports you issued to clients." }],
+    body: { success: true, deleted: { sessions: 2, alert_rules: 3, users: 1 }, wallets_erased: [], notes: [] } },
+  { id: "partial", label: "Deletion did not finish", status: 207, holds: [],
+    body: { success: false, deleted: { sessions: 2 }, errors: { alert_rules: "delete_query_failed" }, wallets_erased: [], notes: [] } },
+  { id: "unavailable", label: "Deletion service unavailable", status: 503, holds: [], body: { success: false, error: "HEALTH_DB binding unavailable" } },
+];
+export const TEAM_SAMPLE = {
+  viewer: "m2",
+  members: [
+    { id: "m1", role: "owner", email: "owner@example.test", joined_at: "2026-01-02" },
+    { id: "m2", role: "analyst", email: "analyst@example.test", joined_at: "2026-03-04" },
+    { id: "m3", role: "reviewer", email: "reviewer@example.test", joined_at: "2026-05-06", removed_at: "2026-12-09" },
+    { id: "m4", role: "client_viewer", email: "client@example.test", invited: true },
+  ],
+  seats: { total: 5, used: 3 },
+};
+export const RETURN_RATES = { EUR: { rate: "0.95", as_of: "2026-12-10T08:00:00Z" }, GBP: { rate: "0.80", as_of: "2026-12-08T08:00:00Z" } };
+export const SSO_SAMPLE = { domain_verified: true, roles_mapped: false, recovery_owners: 1 };

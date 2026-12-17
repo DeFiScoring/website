@@ -11,7 +11,8 @@ import { createLedger } from "../assets/js/pro/coverage-ledger.js";
 import { buildDossier, affectedPositions, evidenceSection, AUDIT_NOTE } from "../assets/js/pro/dossier.js";
 import { classSection, comparePeers, CLASS_TEMPLATES } from "../assets/js/pro/asset-sections.js";
 import { lookThroughClaims, applyWaterfall, availability } from "../assets/js/pro/exposure.js";
-import { saveReturn, resumeReturn, switchWorkspace, inviteState, notesFor, consentCenter, draftLocationLabel } from "../assets/js/pro/scope.js";
+import { saveReturn, resumeReturn, switchWorkspace, inviteState, notesFor, consentCenter, draftLocationLabel, currencyOnReturn, dataRightsReceipt, teamRoster, notificationSettings, enterpriseSignInReadiness } from "../assets/js/pro/scope.js";
+import { DELETION_SCENARIOS } from "../assets/js/pro/screen-samples.js";
 import { memoryStorage } from "../assets/js/pro/library.js";
 import { comparisonRows, reportButton, billingState, requestOnce, seatState, aiUsage } from "../assets/js/pro/plans.js";
 import { PLAN_FIXTURES } from "../assets/js/pro/screen-samples.js";
@@ -225,6 +226,37 @@ check("#816 FX withheld when the dated rate is missing", exR.state === "withheld
 check("#816 local vs synced drafts labelled", draftLocationLabel({ storage: "local" }) === "Only on this device" && draftLocationLabel({ storage: "synced" }) === "Synced to your account");
 const cc = consentCenter([{ receipt_id: "r1", scope: "client_share", granted_at: "2026-12-01", revoked_at: "2026-12-05" }, { receipt_id: "r2", scope: "ai", granted_at: "2026-12-01" }]);
 check("#816 sharing and AI withdrawn separately with receipts and retention text", cc.find((c) => c.scope === "client_share").granted === false && cc.find((c) => c.scope === "ai").granted === true && cc.every((c) => c.retention) && cc.find((c) => c.scope === "client_share").effect === "subsequent requests are refused");
+
+/* #816 account center (S04 gap-fill) */
+{
+  const R = { EUR: { rate: "0.95", as_of: "2026-12-10T08:00:00Z" }, GBP: { rate: "0.80", as_of: "2026-12-08T08:00:00Z" }, JPY: { rate: "150", as_of: "2026-12-11T08:00:00Z" } };
+  check("#816 FX on return: USD needs no rate", currencyOnReturn({}, R, NOW).fx === "not_needed");
+  check("#816 FX on return: a dated rate within 24h is used with its date", (() => { const c = currencyOnReturn({ currency: "eur" }, R, NOW); return c.fx === "dated" && c.currency === "EUR" && c.as_of === R.EUR.as_of; })());
+  check("#816 FX on return: no rate → withheld, the currency label is kept, no USD fallback", (() => { const c = currencyOnReturn({ currency: "CHF" }, R, NOW); return c.fx === "withheld" && c.reason === "no_dated_rate" && c.currency === "CHF" && /not shown in USD/.test(c.message); })());
+  check("#816 FX on return: a stale rate is withheld", currencyOnReturn({ currency: "GBP" }, R, NOW).reason === "rate_stale");
+  check("#816 FX on return: a rate dated after now is withheld", currencyOnReturn({ currency: "JPY" }, R, NOW).reason === "rate_after_now");
+  check("#816 FX on return: an undated or zero rate is withheld", currencyOnReturn({ currency: "EUR" }, { EUR: { rate: "0.95" } }, NOW).fx === "withheld" && currencyOnReturn({ currency: "EUR" }, { EUR: { rate: "0", as_of: NOW } }, NOW).fx === "withheld");
+  const [complete, restricted, partial, unavailable] = DELETION_SCENARIOS.map((d) => dataRightsReceipt("deletion", { status: d.status, body: d.body, holds: d.holds, now: NOW }));
+  check("#816 deletion receipts: complete, restricted, partial and unavailable are distinct states", complete.state === "complete" && restricted.state === "restricted" && partial.state === "partial" && unavailable.state === "unavailable");
+  check("#816 restricted deletion: receipt id, what was removed, what is kept with its date and reason, and a challenge path", !!restricted.receipt_id && restricted.deleted.users === 1 && restricted.kept[0].until === "2027-06-30" && /retention/.test(restricted.kept[0].reason) && restricted.challenge.href === "/dashboard/report-issue/");
+  check("#816 partial deletion (207) names what failed and says the sign-in was kept for a retry", partial.failed.includes("alert_rules") && /retry/.test(partial.message));
+  check("#816 unavailable deletion says nothing was deleted", /Nothing was deleted/.test(unavailable.message) && !unavailable.receipt_id);
+  check("#816 retained aggregates from the Worker's notes appear as kept", complete.kept.some((k) => k.category === "aggregates" && /no wallet address/.test(k.reason)));
+  check("#816 no receipt claims a downloaded file was deleted", [complete, restricted, partial].every((r) => /cannot reach or delete them/.test(r.kept_on_devices)) && [complete, restricted, partial, unavailable].every((r) => !/downloaded (file|copy|copies) (was|were|is|are) (deleted|removed)/i.test(JSON.stringify(r))));
+  check("#816 signed-out deletion changes nothing", dataRightsReceipt("deletion", { status: 401 }).state === "sign_in_required");
+  check("#816 export ready and unavailable", dataRightsReceipt("export", { status: 200, body: {}, now: NOW }).state === "ready" && dataRightsReceipt("export", { status: 500, now: NOW }).state === "unavailable");
+  check("#816 correction is routed to a challenge on the report version", dataRightsReceipt("correction", {}).next.href === "/dashboard/report-issue/");
+  const members = [{ id: "o", role: "owner", email: "owner@example.test" }, { id: "a", role: "analyst", email: "analyst@example.test" }, { id: "r", role: "reviewer", email: "rev@example.test", removed_at: "2026-12-09" }, { id: "c", role: "client_viewer", email: "c@example.test", invited: true }];
+  const asAnalyst = teamRoster(members, { viewer: "a" }), asOwner = teamRoster(members, { viewer: "o" });
+  check("#816 team: analyst sees masked emails except their own; owner sees all", asAnalyst.can_manage === false && asAnalyst.rows.find((m) => m.id === "o").email === "o•••@example.test" && asAnalyst.rows.find((m) => m.id === "a").email === "analyst@example.test" && asOwner.rows.every((m) => m.email.includes("@") && !m.email.includes("•")));
+  check("#816 team: removed reviewer and pending invite have their own states", asOwner.rows.find((m) => m.id === "r").state === "removed" && asOwner.rows.find((m) => m.id === "c").state === "invited");
+  check("#816 team: an unknown viewer manages nothing and sees no full email", (() => { const t = teamRoster(members, { viewer: "zz" }); return !t.can_manage && t.rows.every((m) => m.email.includes("•")); })());
+  const ccOn = consentCenter([{ scope: "ai", receipt_id: "r1", granted_at: "2026-01-01" }]);
+  const ccOff = consentCenter([{ scope: "ai", receipt_id: "r1", granted_at: "2026-01-01", revoked_at: "2026-12-01" }]);
+  check("#816 notifications: the AI digest follows the AI consent and says why it is off", notificationSettings({ ai_digest: true }, ccOn).find((n) => n.id === "ai_digest").on === true && (() => { const d = notificationSettings({ ai_digest: true }, ccOff).find((n) => n.id === "ai_digest"); return d.on === false && d.available === false && /withdrawn/.test(d.reason); })());
+  check("#816 notifications: withdrawing AI leaves the other channels unchanged", notificationSettings({}, ccOff).filter((n) => n.id !== "ai_digest").every((n) => n.on === true));
+  check("#816 company sign-in: never enabled; not ready until all three items; email recovery owner required", enterpriseSignInReadiness({ domain_verified: true, roles_mapped: true, recovery_owners: 0 }).state === "not_ready" && enterpriseSignInReadiness({ domain_verified: true, roles_mapped: true, recovery_owners: 1 }).state === "ready_for_review" && [enterpriseSignInReadiness({}), enterpriseSignInReadiness({ domain_verified: true, roles_mapped: true, recovery_owners: 2 })].every((x) => x.enabled === false));
+}
 
 /* ============ #817 plans ============ */
 const cmp = comparisonRows();
