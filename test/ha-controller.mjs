@@ -213,6 +213,49 @@ const baseLive = (seed) => {
     !r.ok && co.events.some((e) => e.reason === "checkpoint_hash_mismatch") && co.observations.size === 0, { r, ev: co.events.slice(-3) });
 }
 {
+  // Late replies: a reply dispatched under an earlier fencing epoch is rejected,
+  // even when the instance that sent it is still online in the same session.
+  const { co } = baseLive("late-replies");
+  for (const id of ["a1", "a2", "b1"]) await co.connect(id);
+  const first = co.route.serving;
+  const e0 = co.route.epoch;
+  const d1 = co.dispatch(HOLDERS.C);
+  await co.disconnect(first);                         // failover: a new serving instance, epoch raised
+  await co.connect(first);                            // the old instance comes back in a new session
+  const second = co.route.serving;
+  const r1 = await co.deliver(d1.id);
+  check("a late reply from the instance that lost the route is rejected (fenced_epoch), nothing stored",
+    second !== first && co.route.epoch > e0 && !r1.ok && r1.reason === "fenced_epoch" && co.observations.size === 0, { r1, first, second, epoch: co.route.epoch });
+
+  const d2 = co.dispatch(HOLDERS.C);                  // dispatched to the new serving instance
+  const fb = await co.failback(first);                // verified failback raises the epoch again
+  const stillOpen = co.instances.get(second).state === "online" && co.instances.get(second).session.id === d2.session;
+  const r2 = await co.deliver(d2.id);
+  check("a late reply from an instance still online in its own session is rejected once the epoch moved (fenced_epoch)",
+    fb.ok && stillOpen && !r2.ok && r2.reason === "fenced_epoch" && co.observations.size === 0, { fb, r2 });
+  check("every rejected late reply is logged with the stale and the current epoch",
+    co.events.filter((e) => e.type === "reply_rejected" && e.reason === "fenced_epoch").every((e) => e.epoch < e.current) &&
+    co.events.filter((e) => e.type === "reply_rejected" && e.reason === "fenced_epoch").length === 2, co.events.filter((e) => e.type === "reply_rejected"));
+
+  const replay = await co.deliver(d2.id);
+  check("delivering the same reply again is refused (unknown_request), never accepted on a second try", !replay.ok && replay.reason === "unknown_request", replay);
+
+  const d3 = co.dispatch(HOLDERS.C);
+  const r3 = await co.deliver(d3.id);
+  check("a reply under the current epoch is accepted and carries that epoch", r3.ok && r3.epoch === co.route.epoch && r3.instance === co.route.serving, r3);
+
+  // A draining instance may finish reads in its own session; once that session is gone, the same late reply is refused.
+  const { co: dco } = baseLive("late-after-drain");
+  for (const id of ["a1", "a2", "b1"]) await dco.connect(id);
+  const dServing = dco.route.serving;
+  const inflight = dco.dispatch(HOLDERS.C);
+  const dr = await dco.startDrain(dServing, { reason: "upgrade", force: true });
+  await dco.disconnect(dServing);
+  const r4 = await dco.deliver(inflight.id);
+  check("a reply from a drained instance whose session closed is refused, not accepted under the drain exception",
+    dr.ok && dco.route.serving !== dServing && !r4.ok && ["fenced_epoch", "session_closed"].includes(r4.reason) && dco.observations.size === 0, { dr: dr.ok, r4 });
+}
+{
   // Persistence: a restarted controller over the same store keeps the epoch, drains and disabled routing.
   const { chain, credentials, store, nodes, co } = baseLive("restart");
   for (const id of ["a1", "a2", "b1"]) await co.connect(id);

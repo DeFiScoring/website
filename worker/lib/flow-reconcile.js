@@ -18,12 +18,39 @@ import { hashOf } from './pi-hash.js';
 
 const key = (m) => `${m.chain}:${m.tx_hash}:${m.event_index}`;
 
+const KINDS = new Set(['transfer', 'swap_leg', 'fee']);
+const DECIMAL = /^\d+(\.\d+)?$/;
+
+/**
+ * The fields every movement needs before it can be keyed or classified.
+ * Returns the list of problems; empty means the movement is complete. An
+ * incomplete record is quarantined with these reasons, never keyed: two
+ * records both missing an event index must not collapse into one "duplicate".
+ */
+export function movementProblems(m) {
+  const p = [];
+  if (!m || typeof m !== 'object') return ['not a movement record'];
+  if (typeof m.chain !== 'string' || !m.chain) p.push('missing chain');
+  if (typeof m.tx_hash !== 'string' || !m.tx_hash) p.push('missing transaction hash');
+  if (!Number.isInteger(m.event_index) || m.event_index < 0) p.push('missing or invalid event index');
+  if (!KINDS.has(m.kind)) p.push('unknown movement kind');
+  if (typeof m.asset_id !== 'string' || !m.asset_id) p.push('missing asset');
+  if (typeof m.amount !== 'string' || !DECIMAL.test(m.amount)) p.push('amount is not a decimal string');
+  if (m.from == null || m.to == null) p.push('missing origin or destination');
+  return p;
+}
+
 export function reconcile({ members, movements, branch }) {
-  const inBook = (a) => members.has(String(a).toLowerCase());
+  // Membership is matched case-insensitively: a checksummed address is the same wallet.
+  const book = new Set([...members].map((a) => String(a).toLowerCase()));
+  const inBook = (a) => book.has(String(a).toLowerCase());
   const seen = new Set();
   const out = { internal: [], contributions: [], withdrawals: [], unresolved: [], legs: [], economic: [], costs: [], quarantine: [], duplicates: [] };
   const routes = new Map();
+  let incomplete = 0;
   for (const m of movements) {
+    const problems = movementProblems(m);
+    if (problems.length) { out.quarantine.push({ ref: `incomplete_${++incomplete}`, reason: `incomplete movement record: ${problems.join(', ')}` }); continue; }
     const k = key(m);
     if (seen.has(k)) { out.duplicates.push(k); continue; } // duplicated receipt: one event
     seen.add(k);
@@ -35,8 +62,14 @@ export function reconcile({ members, movements, branch }) {
       routes.get(m.route_id).push(m);
       continue;
     }
-    if (m.kind === 'fee') { out.costs.push({ ref: k, asset_id: m.asset_id, amount: m.amount, kind: 'explicit_fee' }); continue; }
     const f = inBook(m.from), t = inBook(m.to);
+    if (m.kind === 'fee') {
+      // A fee is a cost of the book only when a member paid it. A fee paid by
+      // anyone else is neither a book cost nor a transfer: it stays unresolved.
+      if (f) out.costs.push({ ref: k, asset_id: m.asset_id, amount: m.amount, kind: 'explicit_fee' });
+      else out.unresolved.push({ ref: k, direction: t ? 'in' : 'none', asset_id: m.asset_id, amount: m.amount, reason: 'fee not paid by a member' });
+      continue;
+    }
     if (m.on_behalf_of && inBook(m.on_behalf_of) && !f) {
       // A third party repaid a member's debt: an external contribution to the book, labelled as such.
       out.contributions.push({ ref: k, asset_id: m.asset_id, amount: m.amount, kind: 'delegated_repayment' });
@@ -44,7 +77,10 @@ export function reconcile({ members, movements, branch }) {
     }
     if (f && t) {
       const recv = m.received_amount ?? m.amount;
-      const lost = dec(m.amount) - dec(recv);
+      const sent = dec(m.amount), got = dec(recv);
+      // More received than sent is not a fee: it is unexplained value, quarantined.
+      if (sent === null || got === null || got > sent) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); continue; }
+      const lost = sent - got;
       out.internal.push({ ref: k, asset_id: m.asset_id, amount: m.amount, received: recv });
       if (lost > 0n) out.costs.push({ ref: k, asset_id: m.asset_id, amount: str(lost, 2), kind: 'fee_on_transfer' });
       continue;
@@ -57,11 +93,13 @@ export function reconcile({ members, movements, branch }) {
   for (const [route_id, legs] of [...routes.entries()].sort()) {
     const userIn = legs.filter((l) => inBook(l.from));
     const userOut = legs.filter((l) => inBook(l.to));
-    if (userIn.length !== 1 || userOut.length !== 1) { out.quarantine.push({ ref: route_id, reason: `route has ${userIn.length} member inputs and ${userOut.length} member outputs` }); continue; }
+    if (userIn.length !== 1 || userOut.length !== 1) { out.quarantine.push({ ref: route_id, reason: `route has ${userIn.length} member inputs and ${userOut.length} member outputs`, evidence: legs.map(key) }); continue; }
     const poolInputs = legs.filter((l) => !inBook(l.to) && l.asset_id).reduce((s, l) => s + (dec(l.amount) ?? 0n), 0n);
     out.economic.push({
       route_id, kind: 'swap', gave: { asset_id: userIn[0].asset_id, amount: userIn[0].amount }, received: { asset_id: userOut[0].asset_id, amount: userOut[0].amount },
       hops: legs.length, pool_leg_inputs_total: str(poolInputs, 2), note: 'pool-leg totals are venue activity, not member volume',
+      // Source evidence (#852): every receipt the transaction was derived from, in event order.
+      evidence: legs.slice().sort((x, y) => x.event_index - y.event_index).map(key),
     });
   }
   // Canonical order (#852): the manifest, and every chart point built from
