@@ -1,0 +1,694 @@
+{
+ "$comment": "Synthetic. Wallet addresses are repeated-digit placeholders; tenants, accounts, grants and routes are invented. The role table stands in for #239 until its model merges. Each case is evaluated on every channel (read, report_job, partner_api, ai_tool) and must give the same result.",
+ "policy_version": "purpose-policy/1.0.0",
+ "grants": [
+  {
+   "grant_id": "grt_x",
+   "tenant": "ten_a",
+   "subjects": [
+    {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    },
+    {
+     "subject_type": "wallet",
+     "subject_id": "0x3333333333333333333333333333333333333333"
+    },
+    {
+     "subject_type": "wallet",
+     "subject_id": "0x4444444444444444444444444444444444444444"
+    },
+    {
+     "subject_type": "wallet",
+     "subject_id": "0x6666666666666666666666666666666666666666"
+    },
+    {
+     "subject_type": "wallet",
+     "subject_id": "0x7777777777777777777777777777777777777777"
+    },
+    {
+     "subject_type": "portfolio",
+     "subject_id": "pfo_00000000000000000000000001"
+    }
+   ],
+   "purpose": "customer_portfolio_analysis",
+   "recipient": "acct_a",
+   "expires_at": "2027-01-01T00:00:00Z",
+   "decision_maker": "synthetic:account-owner-a",
+   "basis": "synthetic:signed-portfolio-authorization",
+   "role": "analyst",
+   "review": "synthetic:review-2026-12-01",
+   "challenge_route": "chg_portfolio_a"
+  },
+  {
+   "grant_id": "grt_old",
+   "tenant": "ten_a",
+   "subjects": [
+    {
+     "subject_type": "wallet",
+     "subject_id": "0x5555555555555555555555555555555555555555"
+    }
+   ],
+   "purpose": "customer_portfolio_analysis",
+   "recipient": "acct_a",
+   "expires_at": "2026-11-01T00:00:00Z",
+   "decision_maker": "synthetic:account-owner-a",
+   "basis": "synthetic:signed-portfolio-authorization",
+   "role": "analyst",
+   "review": "synthetic:review-2026-12-01",
+   "challenge_route": "chg_old"
+  },
+  {
+   "grant_id": "grt_aud",
+   "tenant": "ten_a",
+   "subjects": [
+    {
+     "subject_type": "portfolio",
+     "subject_id": "pfo_00000000000000000000000001"
+    }
+   ],
+   "purpose": "customer_portfolio_analysis",
+   "recipient": "acct_aud",
+   "expires_at": "2027-01-01T00:00:00Z",
+   "decision_maker": "synthetic:account-owner-a",
+   "basis": "synthetic:signed-portfolio-authorization",
+   "role": "auditor",
+   "review": "synthetic:review-2026-12-01",
+   "challenge_route": "chg_aud"
+  }
+ ],
+ "links": {
+  "wallet:0x1111111111111111111111111111111111111111": [
+   {
+    "kind": "behavior_similarity",
+    "confidence": 0.97
+   },
+   {
+    "kind": "shared_ownership_guess"
+   },
+   {
+    "kind": "model_score",
+    "confidence": 0.999
+   }
+  ],
+  "wallet:0x6666666666666666666666666666666666666666": [
+   {
+    "kind": "signed_message",
+    "use": "customer_portfolio_analysis"
+   }
+  ],
+  "wallet:0x7777777777777777777777777777777777777777": [
+   {
+    "kind": "signed_message",
+    "use": "counterparty_diligence"
+   }
+  ],
+  "wallet:0x4444444444444444444444444444444444444444": [
+   {
+    "kind": "signed_message",
+    "use": "customer_portfolio_analysis"
+   },
+   {
+    "kind": "owner_attestation",
+    "contradicts": true
+   }
+  ],
+  "wallet:0x3333333333333333333333333333333333333333": [
+   {
+    "kind": "owner_attestation",
+    "use": "customer_portfolio_analysis"
+   },
+   {
+    "kind": "restriction",
+    "restricted": true
+   }
+  ]
+ },
+ "disputes": [
+  "lbl_disputed"
+ ],
+ "roles": {
+  "analyst": [
+   "read_chain_fact",
+   "compute_feature",
+   "read_feature",
+   "read_hypothesis",
+   "read_assessment",
+   "export_assessment"
+  ],
+  "auditor": [
+   "read_chain_fact",
+   "read_feature",
+   "read_assessment"
+  ]
+ },
+ "cases": [
+  {
+   "id": "pa_read_book_x",
+   "why": "A authorized book X for portfolio analysis",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    }
+   },
+   "expected": {
+    "allowed": true
+   }
+  },
+  {
+   "id": "pa_export_book_x",
+   "why": "export under the same grant",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "export_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    }
+   },
+   "expected": {
+    "allowed": true
+   }
+  },
+  {
+   "id": "pa_portfolio_x",
+   "why": "portfolio subject in the grant",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "portfolio",
+     "subject_id": "pfo_00000000000000000000000001"
+    }
+   },
+   "expected": {
+    "allowed": true
+   }
+  },
+  {
+   "id": "pa_book_y",
+   "why": "book Y is not in A's subject set",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x2222222222222222222222222222222222222222"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "unapproved_reuse"
+   }
+  },
+  {
+   "id": "pa_other_tenant",
+   "why": "same book, different tenant",
+   "request": {
+    "tenant": "ten_b",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "unapproved_reuse"
+   }
+  },
+  {
+   "id": "pa_other_recipient",
+   "why": "same book, different recipient",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_c",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "unapproved_reuse"
+   }
+  },
+  {
+   "id": "pa_book_y_pro",
+   "why": "Pro status grants nothing",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x2222222222222222222222222222222222222222"
+    },
+    "tier": "pro"
+   },
+   "expected": {
+    "allowed": false,
+    "code": "unapproved_reuse"
+   }
+  },
+  {
+   "id": "marketing_x",
+   "why": "marketing is disabled pending review",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "marketing",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "purpose_disabled_pending_review"
+   }
+  },
+  {
+   "id": "marketing_x_pro",
+   "why": "Pro does not enable marketing",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "marketing",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    },
+    "tier": "pro"
+   },
+   "expected": {
+    "allowed": false,
+    "code": "purpose_disabled_pending_review"
+   }
+  },
+  {
+   "id": "underwriting_x",
+   "why": "natural-person credit is disabled pending review",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "natural_person_credit",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "purpose_disabled_pending_review"
+   }
+  },
+  {
+   "id": "diligence_x",
+   "why": "counterparty diligence is disabled pending review",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "counterparty_diligence",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "purpose_disabled_pending_review"
+   }
+  },
+  {
+   "id": "credit_decision_x",
+   "why": "no credit decision is made here",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "credit_decision",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "unsupported_decision"
+   }
+  },
+  {
+   "id": "access_decision_x",
+   "why": "no access decision is made here",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "access_decision",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "unsupported_decision"
+   }
+  },
+  {
+   "id": "marketing_decision_x",
+   "why": "no marketing decision is made here",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "marketing_decision",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "unsupported_decision"
+   }
+  },
+  {
+   "id": "protocol_only",
+   "why": "protocol computation needs no identity or grant",
+   "request": {
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "protocol_monitoring",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "protocol",
+     "subject_id": "prt_00000000000000000000000001"
+    }
+   },
+   "expected": {
+    "allowed": true
+   }
+  },
+  {
+   "id": "protocol_wallet",
+   "why": "protocol monitoring may not touch a wallet",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "protocol_monitoring",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "identity_not_permitted"
+   }
+  },
+  {
+   "id": "unknown_purpose",
+   "why": "unknown purpose",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "risk_appetite",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "unknown_purpose"
+   }
+  },
+  {
+   "id": "unknown_action",
+   "why": "unknown action",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "score_person",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "unknown_action"
+   }
+  },
+  {
+   "id": "expired",
+   "why": "authorization expired",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x5555555555555555555555555555555555555555"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "authorization_expired"
+   }
+  },
+  {
+   "id": "hypothesis_suggestive",
+   "why": "similar behaviour, ownership guess and 0.999 model score stay possibly_linked",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "read_hypothesis",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "identity_not_verified_for_use"
+   }
+  },
+  {
+   "id": "hypothesis_verified",
+   "why": "signed message bound to portfolio analysis",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "read_hypothesis",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x6666666666666666666666666666666666666666"
+    }
+   },
+   "expected": {
+    "allowed": true
+   }
+  },
+  {
+   "id": "hypothesis_other_use",
+   "why": "verified for diligence only",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "read_hypothesis",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x7777777777777777777777777777777777777777"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "identity_not_verified_for_use"
+   }
+  },
+  {
+   "id": "hypothesis_contradicted",
+   "why": "contradicted link",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "read_hypothesis",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x4444444444444444444444444444444444444444"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "identity_not_verified_for_use"
+   }
+  },
+  {
+   "id": "restricted",
+   "why": "restricted wallet",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x3333333333333333333333333333333333333333"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "restricted"
+   }
+  },
+  {
+   "id": "disputed_assessment",
+   "why": "label under dispute suspends its assessment",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    },
+    "label_id": "lbl_disputed"
+   },
+   "expected": {
+    "allowed": false,
+    "code": "suspended_by_dispute"
+   }
+  },
+  {
+   "id": "disputed_export",
+   "why": "and its export",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "export_assessment",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    },
+    "label_id": "lbl_disputed"
+   },
+   "expected": {
+    "allowed": false,
+    "code": "suspended_by_dispute"
+   }
+  },
+  {
+   "id": "disputed_chain_fact",
+   "why": "the chain fact stays readable",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_a",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "read_chain_fact",
+    "subject": {
+     "subject_type": "wallet",
+     "subject_id": "0x1111111111111111111111111111111111111111"
+    },
+    "label_id": "lbl_disputed"
+   },
+   "expected": {
+    "allowed": true
+   }
+  },
+  {
+   "id": "auditor_export",
+   "why": "auditor role may read but not export",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_aud",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "export_assessment",
+    "subject": {
+     "subject_type": "portfolio",
+     "subject_id": "pfo_00000000000000000000000001"
+    }
+   },
+   "expected": {
+    "allowed": false,
+    "code": "role_denied"
+   }
+  },
+  {
+   "id": "auditor_read",
+   "why": "auditor role may read",
+   "request": {
+    "tenant": "ten_a",
+    "recipient": "acct_aud",
+    "at": "2026-12-10T00:00:00Z",
+    "purpose": "customer_portfolio_analysis",
+    "action": "read_assessment",
+    "subject": {
+     "subject_type": "portfolio",
+     "subject_id": "pfo_00000000000000000000000001"
+    }
+   },
+   "expected": {
+    "allowed": true
+   }
+  }
+ ]
+}

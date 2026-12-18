@@ -7,6 +7,9 @@
 //   node test/node-ops-payloads.mjs --print routing|maintenance|score [--variant no_spare|outage|stale]
 //   NODE_OPS_PAYLOADS_OUT=<dir>                              write every payload as JSON
 //
+// The design role map vs #292 comparison is strict: the 14 owner-decided
+// changes (#214, 2026-12-10 and 2026-12-13) are applied, so any PEND fails.
+//
 // Checks: readable health (every produced code has words), four separate
 // dimensions, no-spare and stale/withhold effects, role differences (#292,
 // when present), the provider-chain choice the router actually made, 390px is
@@ -135,7 +138,15 @@ if (optional.permissions) {
   check("#292 has no disagreement with the design beyond the owner-decided pending changes", cmp.new_drift.length === 0, cmp.new_drift);
   for (const d of cmp.pending) console.log(`PEND  #292 to change (owner decision): ${d.role} for "${d.action}" (${d.permission}) — design ${d.design}, #292 ${d.code}`);
   for (const k of cmp.resolved) console.log(`DONE  pending #292 change now matches the design: ${k}`);
-  if (process.env.NODE_OPS_STRICT_ROLES === "1") check("strict: #292 matches the design map exactly", cmp.pending.length === 0, cmp.pending.length);
+  // Strict by default since the 14 owner-decided changes landed in permissions.js (S09):
+  // any pair still pending is a regression.
+  check("strict: #292 matches the design map exactly (all 14 owner-decided changes applied)", cmp.pending.length === 0 && cmp.resolved.length === 14, { pending: cmp.pending.length, resolved: cmp.resolved.length });
+  check("retire has its own permission, separate from register, and the infrastructure operator holds register but not retire",
+    optional.permissions.RETIRE_PERMISSION === "registry.endpoint.retire" && optional.permissions.PERMISSIONS[optional.permissions.RETIRE_PERMISSION]
+      && optional.permissions.RETIRE_PERMISSION !== "registry.endpoint.update"
+      && allowed("infra_operator", "registry.endpoint.update") && !allowed("infra_operator", optional.permissions.RETIRE_PERMISSION)
+      && allowed("owner", optional.permissions.RETIRE_PERMISSION),
+    { retire: optional.permissions.RETIRE_PERMISSION });
   pendingCount = cmp.pending.length;
 } else {
   na("support/customer denial and server_allows (#292)", "worker/lib/permissions.js absent on this base");

@@ -1,0 +1,31 @@
+diff --git a/worker/lib/heldout-eval.js b/worker/lib/heldout-eval.js
+index 88d2faae..ec128330 100644
+--- a/worker/lib/heldout-eval.js
++++ b/worker/lib/heldout-eval.js
+@@ -62,6 +62,7 @@ export function scoreArm(cases, key, outputs) {
+   const totalCost = rows.reduce((t, x) => t + x.cost_nano, 0n);
+   const dis = rows.filter((x) => x.disagreement_detected !== null);
+   return {
++    case_set_digest: caseSetDigest(cases, key),
+     rows,
+     metrics: {
+       correct: rows.filter((x) => x.correct).length, n,
+@@ -103,8 +104,18 @@ export function pairedClusterBootstrap(rowsA, rowsB, { resamples = DECISION.resa
+   return { point_pp: point, ci: [lo, hi], level, resamples, seed, clusters: clusters.length, method: 'paired incident-cluster percentile bootstrap' };
+ }
+
++/** One digest for the held-out cases and their key: every arm must be scored on the same one. */
++export function caseSetDigest(cases, key) {
++  return hashOf({ cases: cases.map((c) => ({ id: c.id, category: c.category, cluster: c.cluster, decomposable: c.decomposable, prompt: c.prompt })), key: hashOf(key) });
++}
++
+ /** Pre-registered decision. Blockers override everything; inconclusive keeps the simpler approach. */
+ export function decide(scores, { stubs }) {
++  // Template, single-model and panel arms are compared only on the same held-out set.
++  const digests = Object.fromEntries(Object.entries(scores).map(([arm, s]) => [arm, s.case_set_digest ?? null]));
++  if (new Set(Object.values(digests)).size !== 1 || Object.values(digests).includes(null)) {
++    return { outcome: 'refused', code: 'case_set_mismatch', case_sets: digests };
++  }
+   const blocked = Object.entries(scores).filter(([, s]) => Object.values(s.blockers).some((v) => v > 0)).map(([arm, s]) => ({ arm, ...s.blockers }));
+   const singles = ['single_small', 'single_large'];
+   const best = singles.reduce((a, b) => (scores[b].metrics.correct > scores[a].metrics.correct ? b : a));

@@ -1,0 +1,88 @@
+{
+  "schema": "gateway-qualification/1",
+  "issue": 787,
+  "kind": "fixture",
+  "revision": "2026-12-16.1",
+  "note": "Produced offline from test/sim/gateway-fixture.mjs. Not a measurement of any live gateway.",
+  "network": {
+    "requested": "eip155:1",
+    "observed": "eip155:1",
+    "genesis": "0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3",
+    "genesis_known": true
+  },
+  "head": {
+    "latest": {
+      "number": 1000,
+      "hash": "0xeec31ed5d05a1f513c458f45b43d8fd8ffa848b69565eeb0add048923917bab8"
+    },
+    "finalized": {
+      "number": 936,
+      "hash": "0xaf917b15eeb11613d813cc12ac96493cfa00c4bdea7b52fdaeb20e0380a17202"
+    },
+    "latest_minus_finalized": 64,
+    "head_age_s": 0
+  },
+  "capabilities": {
+    "latest_block": true,
+    "finalized_block": true,
+    "state_at_block": true,
+    "archive": false,
+    "logs": true,
+    "batch": true,
+    "max_log_range": 500,
+    "earliest_block": null,
+    "verified_at": 1797379200000
+  },
+  "lookbacks": {
+    "1": "served",
+    "127": "served",
+    "128": "served",
+    "129": "incomplete_history"
+  },
+  "log_splits_at_800": {
+    "799": 1,
+    "800": 1,
+    "801": 2
+  },
+  "errors": {
+    "http_429": {
+      "failure_class": "http_429",
+      "attempts": 4,
+      "backoff_ms": [
+        250,
+        500,
+        1000
+      ],
+      "alternate_provider": false
+    },
+    "http_200_rpc_error": {
+      "failure_class": "http_200_rpc_error",
+      "attempts": 1,
+      "backoff_ms": [],
+      "alternate_provider": false
+    },
+    "malformed": {
+      "failure_class": "malformed",
+      "attempts": 1,
+      "backoff_ms": [],
+      "alternate_provider": false
+    }
+  },
+  "response_bytes": {
+    "latest_block": 91,
+    "finalized_block": 90
+  },
+  "observed_at": 1797379200000,
+  "usage": {
+    "day": 20803,
+    "count": 40,
+    "refused": 0,
+    "byMethod": {
+      "eth_chainId": 8,
+      "eth_getBlockByNumber": 19,
+      "eth_getLogs": 7,
+      "eth_getBalance": 5,
+      "eth_blockNumber": 1
+    }
+  }
+}

@@ -1,8 +1,15 @@
 /* DeFi Scoring – yield-risk-adjusted.js
  *
  * Module 7 — Yield & Risk-Adjusted Performance.
- * Sharpe-like risk-adjusted yield scoring, projected drawdown, correlation
- * to crypto-beta, and stress-test scenarios for the detected RWA issuer.
+ * Sharpe-like risk-adjusted yield scoring, curated drawdown figures,
+ * correlation to crypto-beta, and five curated illustrative drawdown values
+ * for the detected RWA issuer.
+ *
+ * The drawdown figures are curated research values, not a modelled stress
+ * test: no horizon, assumptions, confidence level or uncertainty stands
+ * behind them (#231). They are always shown with the illustrative caption,
+ * the record date and its source; test/claims.mjs fails an uncaptioned one.
+ * Scenario runs with a horizon and assumptions are worker/lib/scenarios.js.
  *
  * Public API:
  *   window.DefiYieldRiskAdjusted.render()        -> Promise<void>
@@ -19,9 +26,9 @@
   // -------- Curated yield dossier ---------------------------------------
   // annualYield: net APY after fees
   // sharpeRatio: trailing-12-month Sharpe vs. risk-free (3M T-bill)
-  // projectedDrawdown: 95% VaR drawdown under stress
+  // projectedDrawdown: curated illustrative drawdown figure (%); not a modelled risk measure
   // riskCorrelation: 90-day correlation to BTC (proxy for crypto beta)
-  // stressTestResults: drawdown % under [Mild, Moderate, Severe, Extreme, Recovery] scenarios
+  // stressTestResults: curated illustrative drawdown % labelled [Mild, Moderate, Severe, Extreme, Recovery]
   // yieldHistory / correlationHistory: trailing 5-month series
   const YIELD_DATA = {
     "BlackRock / Securitize": {
@@ -162,11 +169,19 @@
   function renderShell(container) {
     container.innerHTML = `
       <div class="defi-card" style="text-align:center;padding:30px 20px">
-        <div class="defi-empty" style="border:none;padding:0">Calculating Sharpe-like risk-adjusted yield and running stress-test scenarios…</div>
+        <div class="defi-empty" style="border:none;padding:0">Loading the curated yield research record…</div>
       </div>`;
   }
 
-  function buildHtml(issuerDisplay, r, matched) {
+  // The caption every curated drawdown figure carries (#231): what it is,
+  // where it came from, and when.
+  function illustrativeCaption(g) {
+    return `<p data-caption="illustrative-curated" style="margin:8px 0 0;font-size:11px;color:var(--defi-text-dim);line-height:1.5">` +
+      `Illustrative curated values from ${esc(g.source)}, as of ${esc(g.as_of)}. They are research judgements, not the output ` +
+      `of a scenario run or a risk model: no horizon, assumptions or uncertainty range stands behind them.</p>`;
+  }
+
+  function buildHtml(issuerDisplay, r, matched, g) {
     const c = color(r.score);
     const yieldDisplay = r.annualYield > 0 ? r.annualYield.toFixed(2) + "%" : "n/a (non-yield-bearing)";
 
@@ -199,15 +214,17 @@
           <div class="defi-card__title">📊 Risk-adjusted metrics</div>
           <div style="margin-top:8px">
             ${factsRow("Sharpe ratio (12M)", r.sharpeRatio.toFixed(2))}
-            ${factsRow("Projected max drawdown", r.projectedDrawdown.toFixed(1) + "%", "#fc6464")}
+            ${factsRow("Curated drawdown figure (illustrative)", r.projectedDrawdown.toFixed(1) + "%", "#fc6464")}
             ${factsRow("BTC correlation (90d)", r.riskCorrelation.toFixed(2) + " · " + r.correlationTier)}
             ${factsRow("Net APY", yieldDisplay, r.annualYield > 0 ? "#2bd4a4" : "")}
           </div>
+          ${illustrativeCaption(g)}
         </div>
 
         <div class="defi-card">
-          <div class="defi-card__title">Stress-test scenarios</div>
-          <div style="height:240px;margin-top:10px"><canvas id="yield-stress-chart"></canvas></div>
+          <div class="defi-card__title">Illustrative curated drawdowns</div>
+          <div style="height:240px;margin-top:10px"><canvas id="yield-stress-chart" role="img" aria-label="${esc(stressAria(r.stressTestResults))}"></canvas></div>
+          ${illustrativeCaption(g)}
         </div>
 
       </div>
@@ -221,26 +238,32 @@
 
       <div class="defi-card">
         <div style="font-size:11px;color:var(--defi-text-dim);line-height:1.5">
-          Risk-adjusted scoring rewards Sharpe ratio (+30 / unit) and penalizes 95% VaR drawdown (−4 / pp) and
-          BTC correlation above 0.5 (−50, with an additional −30 above 0.7). Stress scenarios show projected drawdown
-          under Mild / Moderate / Severe / Extreme conditions plus a Recovery shock. Non-yield-bearing stablecoins
+          Risk-adjusted scoring rewards Sharpe ratio (+30 / unit) and penalizes the curated drawdown figure (−4 / pp) and
+          BTC correlation above 0.5 (−50, with an additional −30 above 0.7). The five drawdown bars (Mild, Moderate,
+          Severe, Extreme and Recovery) are illustrative curated values from the research record, not a modelled
+          stress test. Non-yield-bearing stablecoins
           (USDC, USDT, USDP) are scored on capital preservation rather than APY. Not investment advice.
           Full methodology in /methodology/.
         </div>
       </div>`;
   }
 
+  const STRESS_LABELS = ["Mild", "Moderate", "Severe", "Extreme", "Recovery"];
+  function stressAria(values) {
+    return "Illustrative curated drawdowns: " + STRESS_LABELS.map((l, i) => l + " " + values[i] + "%").join(", ");
+  }
+
   function renderStressChart(values) {
     const canvas = document.getElementById("yield-stress-chart");
     if (!canvas || typeof Chart === "undefined") return;
     if (chartStress) { try { chartStress.destroy(); } catch (_) {} chartStress = null; }
-    const labels = ["Mild", "Moderate", "Severe", "Extreme", "Recovery"];
+    const labels = STRESS_LABELS;
     chartStress = new Chart(canvas, {
       type: "bar",
       data: {
         labels,
         datasets: [{
-          label: "Drawdown %",
+          label: "Curated drawdown % (illustrative)",
           data: values,
           backgroundColor: values.map((v) => v < 2 ? "#2bd4a4" : v < 5 ? "#5b8cff" : v < 10 ? "#f5b042" : "#fc6464"),
           borderRadius: 6,
@@ -330,7 +353,7 @@
           return;
         }
         const result = calculate(g.key);
-        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, result, true);
+        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, result, true, g);
         lastResult = R().publish("yieldRiskAdjusted", R().result(g, result.score));
         const btn = document.getElementById("yield-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));
