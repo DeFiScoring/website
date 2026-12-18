@@ -153,7 +153,8 @@ export function pegFeatures(points, { reference_currency, reference_value = 1, t
 /** Reserve evidence age against two limits (confidence, abstention). Limits unset → parameters_unset. */
 export function reserveEvidence(attestations, { as_of, confidence_age_days, abstain_age_days }) {
   if (!Number.isFinite(confidence_age_days) || !Number.isFinite(abstain_age_days)) return { state: 'parameters_unset' };
-  const dated = (attestations || []).filter((a) => a.date && !Number.isNaN(ms(a.date)) && ms(a.date) <= ms(as_of));
+  // An attestation counts only with a source (#189): an unsourced one is not evidence, whatever its date.
+  const dated = (attestations || []).filter((a) => a.source && a.date && !Number.isNaN(ms(a.date)) && ms(a.date) <= ms(as_of));
   if (!dated.length) return { state: 'insufficient', reason: 'no_dated_reserve_evidence' };
   const latest = dated.sort((a, b) => ms(b.date) - ms(a.date))[0];
   const age_days = (ms(as_of) - ms(latest.date)) / 86400000;
@@ -238,7 +239,9 @@ export function evaluateStablecoin(d, params, { as_of, hybrid_rules = {} }) {
     dims.push({ key: 'redemption', state: 'assessed', as_of: red.as_of, severity: suspended ? 100 : clamp(P.redemption.access_severity[red.access] ?? 100) });
   }
   const fr = d.freeze;
-  if (factOk(fr, as_of)) {
+  // An absent, unsourced or undated freeze fact is shown as insufficient, never omitted (an omitted capability reads as none).
+  if (!factOk(fr, as_of)) dims.push({ key: 'freeze_controls', state: 'insufficient', reason: !fr ? 'freeze_fact_missing' : fr.as_of && ms(fr.as_of) > ms(as_of) ? 'fact_after_evaluation_time' : 'freeze_fact_unsourced_or_undated' });
+  else {
     const used = (fr.events || []).filter((e) => ms(e.t) >= ms(window.start) && ms(e.t) <= ms(window.end));
     features.freeze = { ...fr, events_in_window: used.length };
     dims.push({ key: 'freeze_controls', state: 'assessed', as_of: fr.as_of,

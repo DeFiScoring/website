@@ -291,7 +291,9 @@ function abiEncodedByteLength(bytes) {
  * revert, or non-contract address returns false.
  */
 export async function verifyErc1271Signature(env, { address, message, signature, chainId }) {
-  const chain = CHAINS_BY_CHAINID[chainId] || CHAINS_BY_CHAINID[1];
+  // #846: an unsupported chain is unverified control. Never judge a proof made
+  // on one chain by another chain's contract state (no mainnet fallback).
+  const chain = CHAINS_BY_CHAINID[chainId];
   if (!chain) return false;
 
   let sigBytes;

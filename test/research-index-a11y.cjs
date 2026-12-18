@@ -383,6 +383,41 @@ async function snapshotJourney(browser, base, vp) {
   await ctx.close();
 }
 
+// #222 scope 3: cohort export of one ranking snapshot. Keyboard-reachable named
+// controls; the file holds every row the index shows (all pages), each with the
+// snapshot id; completion and failure are announced.
+async function cohortExport(browser, base, vp) {
+  const { ctx, page, errors } = await open(browser, base, vp, "/research/");
+  await settled(page);
+  const names = await page.$$eval("#rs-export [data-cohort-export]", (bs) => bs.map((b) => b.textContent.replace(/\s+/g, " ").trim()));
+  ok(`${vp.name} cohort export: two named controls once the table is shown`, !(await page.$eval("#rs-export", (e) => e.hidden)) &&
+    names.join("|") === "Download CSV of this ranking snapshot|Download JSON of this ranking snapshot", names);
+  await page.focus("#rs-export [data-cohort-export='csv']");
+  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 5000 }), page.keyboard.press("Enter")]);
+  const text = fs.readFileSync(await dl.path(), "utf8");
+  const lines = text.trim().split("\r\n");
+  ok(`${vp.name} cohort export CSV: named by cohort and snapshot, every row of the snapshot (both pages), each with the snapshot id`,
+    dl.suggestedFilename() === "ranking_fungible_ds-demo-2026-12-01.csv" && lines.length === FIX.rows.length + 1 &&
+    lines.slice(1).every((l) => l.startsWith('"ds-demo-2026-12-01","fungible","2026-12-01T00:00:00Z"')), [dl.suggestedFilename(), lines.length]);
+  await page.waitForFunction(() => /Exported 30 rows of snapshot 2026-12-01 as CSV/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
+  ok(`${vp.name} cohort export: completion announced`, /Exported 30 rows of snapshot 2026-12-01 as CSV\./.test(await liveText(page)), await liveText(page));
+  const [dj] = await Promise.all([page.waitForEvent("download", { timeout: 5000 }), page.click("#rs-export [data-cohort-export='json']")]);
+  const j = JSON.parse(fs.readFileSync(await dj.path(), "utf8"));
+  const shown = await rowIds(page);
+  ok(`${vp.name} cohort export JSON: the rows the index shows, in its order, snapshot named`, j.snapshot.snapshot_id === "ds-demo-2026-12-01" &&
+    JSON.stringify(j.rows.slice(0, shown.length).map((r) => r.asset_id)) === JSON.stringify(shown));
+  ok(`${vp.name} cohort export: no horizontal page scroll`, (await fits(page, vp)).ok);
+  // Failure: page 2 cannot be loaded → announced, nothing downloaded.
+  await ctx.route("**/assets/fixtures/research/rankings-*", (r) => r.abort());
+  let downloaded = false;
+  page.once("download", () => { downloaded = true; });
+  await page.click("#rs-export [data-cohort-export='csv']");
+  await page.waitForFunction(() => /Export failed/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
+  ok(`${vp.name} cohort export: failure announced, nothing downloaded`, /Export failed/.test(await liveText(page)) && !downloaded, await liveText(page));
+  ok(`${vp.name} cohort export: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
 (async () => {
   H.requireBuilt("research/index.html");
   const server = await H.serve();
@@ -398,6 +433,7 @@ async function snapshotJourney(browser, base, vp) {
       await compareTray(browser, base, vp);
       await snapshotJourney(browser, base, vp);
       await asOfMismatch(browser, base, vp);
+      await cohortExport(browser, base, vp);
     }
     console.log("\n200% zoom");
     await zoom(browser, base);

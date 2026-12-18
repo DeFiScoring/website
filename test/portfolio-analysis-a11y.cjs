@@ -12,6 +12,11 @@
 // interaction, a rule with coverage lost reads "No data since" and is not
 // styled as breached, keyboard reach of scroll regions and route details, the
 // load announcement, no horizontal overflow, no browser storage written.
+// #230 look-through states on variants of the same payload: all held
+// directly, relationships unavailable (partial), stale relationships, cycle
+// shown and cut, depth limit, bridge unknown, issuer unknown, custodian and
+// class tables, historical as-of (passed to the API and said first), and a
+// metric id on concentration rows for #227.
 //
 // Not part of `npm test` (needs a built site and a browser). CI runs it in the
 // tests.yml site build job. Locally: npm run build && node test/portfolio-analysis-a11y.cjs
@@ -53,6 +58,7 @@ function stub(o) {
     st.calls.push({ method: route.request().method(), path: u.pathname + u.search });
     const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
     if (u.pathname === "/api/v1/alerts/rules") return o.rulesStatus ? json(o.rulesStatus, { error: "server_error" }) : json(200, RULES);
+    if (u.pathname === `/api/v1/portfolios/${ID}/analysis`) st.query = u.search;
     if (u.pathname === `/api/v1/portfolios/${ID}/analysis`) return o.status ? json(o.status, o.body || {}) : json(200, o.payload || G);
     return json(404, { error: "stubbed" });
   };
@@ -179,6 +185,61 @@ async function partialFailures(browser, base, vp) {
   await r.ctx.close();
 }
 
+async function lookthroughStates(browser, base, vp) {
+  const BRIDGED = "pos_7667a3c13bd67093a38d0595";
+  const notes = async (payload, u) => {
+    const r = await open(browser, base, vp, u || url(ID), stub({ payload }));
+    const keys = await r.page.$$eval("[data-note]", (l) => l.map((x) => x.dataset.note));
+    return Object.assign(r, { keys });
+  };
+
+  const direct = clone(G);
+  direct.lookthrough.edges = [];
+  direct.lookthrough.legs.forEach((l) => { l.direct = true; l.lineage = []; l.bridges = []; l.path = [l.path[l.path.length - 1]]; });
+  let r = await notes(direct);
+  ok(`${vp.name} all held directly: said, and no counted-once route`, r.keys.includes("all-direct") && !(await r.page.$("[data-counted-once]")), r.keys);
+  await r.ctx.close();
+
+  r = await notes(G);
+  ok(`${vp.name} golden payload: no look-through warning states`, !r.keys.some((k) => ["all-direct", "relationships-unavailable", "stale-relationships", "cycle", "depth", "bridge-unknown", "issuer-unknown"].includes(k)), r.keys);
+  ok(`${vp.name} no historical banner without a requested as-of`, !(await r.page.$("[data-historical]")));
+  await r.ctx.close();
+
+  const partial = clone(G);
+  partial.lookthrough.edges.push({ from: "ast_rcpt1", to: "ast_stab1", relation: "receipt_for", share: "0.5", as_of: "2026-06-01T00:00:00Z", source: "registry", status: "unavailable", bridge_id: null });
+  partial.lookthrough.edges.push({ from: "ast_wstab1", to: "ast_stab1", relation: "wraps", share: "1", as_of: "2025-01-01T00:00:00Z", source: "registry", status: "stale", bridge_id: null });
+  partial.lookthrough.guards = { max_depth_hit: true, cycles: [["ast_cyca", "ast_cycb", "ast_cyca"]] };
+  partial.lookthrough.legs.find((l) => l.position_id === BRIDGED).bridges = [];
+  partial.concentration.issuer.rows.push({ key: "unknown", label: "unknown", value: "0", share_of_valued: "0", positions: 1, paths: [] });
+  partial.concentration.custodian = clone(partial.concentration.issuer);
+  partial.concentration.custodian.by = "custodian";
+  partial.concentration["class"] = clone(partial.concentration.issuer);
+  partial.concentration.issuer.rows[0].metric_id = "portfolio.concentration.issuer.share.ent_ssr1";
+  r = await notes(partial);
+  ok(`${vp.name} partial: relationships unavailable, stale, cycle, depth, bridge and issuer unknown each said`,
+    ["relationships-unavailable", "stale-relationships", "depth", "cycle", "bridge-unknown", "issuer-unknown"].every((k) => r.keys.includes(k)), r.keys);
+  const cyc = await r.page.textContent('[data-note="cycle"]');
+  ok(`${vp.name} cycle: shown as a path, cut, value not dropped`, /ast_cyca → ast_cycb → ast_cyca/.test(cyc) && /cut/.test(cyc) && /cannot look through/.test(cyc), cyc);
+  ok(`${vp.name} stale relationship names when it was recorded`, /recorded 2025-01-01 00:00 UTC/.test(await r.page.textContent('[data-note="stale-relationships"]')));
+  ok(`${vp.name} unknown rows labelled per dimension`,
+    /Issuer unknown/.test(await r.page.textContent('[data-dimension="issuer"] [data-row="unknown"] th')) &&
+    /Custodian unknown/.test(await r.page.textContent('[data-dimension="custodian"] [data-row="unknown"] th')) &&
+    /Class unknown/.test(await r.page.textContent('[data-dimension="class"] [data-row="unknown"] th')));
+  ok(`${vp.name} custodian and class tables headed in words, with denominators`,
+    /By custodian/.test(await r.page.textContent('[data-dimension="custodian"] h3')) && /By asset class/.test(await r.page.textContent('[data-dimension="class"] h3')) &&
+    !!(await r.page.$('[data-dimension="class"] [data-denominator]')));
+  ok(`${vp.name} concentration row carries its #227 metric id`, !!(await r.page.$('[data-dimension="issuer"] [data-metric-id="portfolio.concentration.issuer.share.ent_ssr1"]')));
+  ok(`${vp.name} partial: no horizontal page overflow`, !(await H.horizontalOverflow(r.page)));
+  await r.ctx.close();
+
+  const st = stub();
+  const h = await open(browser, base, vp, url(ID) + "&as_of=2026-06-02T00%3A00%3A00Z&depth=3", st);
+  const banner = await h.page.$eval("[data-historical]", (e) => ({ t: e.textContent, first: e === document.getElementById("pf-body").firstElementChild }));
+  ok(`${vp.name} historical as-of: said first, in words`, banner.first && /Historical view: figures as of 2026-06-02 00:00 UTC/.test(banner.t) && /not today's figures/.test(banner.t), banner);
+  ok(`${vp.name} historical as-of and depth passed to the API`, /as_of=2026-06-02T00%3A00%3A00Z/.test(st.query) && /depth=3/.test(st.query), st.query);
+  await h.ctx.close();
+}
+
 (async () => {
   const srv = await H.serve();
   const base = `http://127.0.0.1:${srv.address().port}`;
@@ -188,6 +249,7 @@ async function partialFailures(browser, base, vp) {
       await states(browser, base, vp);
       await loaded(browser, base, vp);
       await partialFailures(browser, base, vp);
+      await lookthroughStates(browser, base, vp);
     }
   } finally {
     await browser.close();

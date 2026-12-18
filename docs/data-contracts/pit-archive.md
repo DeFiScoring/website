@@ -82,7 +82,12 @@ Freshness budgets per dataset are #109/#146's. `valueAt` takes the budget as an 
 
 - `subjects[]` and `inputs[]` (content hashes) are sorted.
 - `manifest_hash` is the canonical hash of the rest of the manifest.
-- `resolveManifest` must resolve 100% of `inputs` to archive entries.
+- `resolveManifest` must resolve 100% of `inputs` to archive entries, and each entry must be one the snapshot could use (#588, applied to the archive):
+  - **Identity:** an observation of a subject in `subjects[]`. A membership record, or an observation of another subject, is `foreign`.
+  - **Availability:** `ingested_at` at or before `cutoff`. Anything later is `late`.
+  - **Superseded inputs:** an input that a restatement ingested before the cutoff had already superseded is accepted when the manifest cites it explicitly and both checks pass (owner decision on #588, recorded in #684). It is listed under `superseded` with the newer hash.
+  - `ok` is true only when nothing is `missing`, `foreign` or `late`.
+- **Publication gate:** `publicationGate({archive, manifest, write, lastComplete})` publishes only when the archive write succeeded and `resolveManifest` is `ok`. Otherwise publication is blocked, with reasons `archive_write_failed`, `inputs_unresolved` or `no_manifest`, and the last complete cohort stays served with status `stale` from the blocked date. With no complete cohort yet, the status is `unavailable`, never an empty or partial cohort.
 - `lateArrivals(manifest)` lists entries observed on or before the snapshot date but ingested after its cutoff, flagging restatements.
 
 ## 7. Storage classes (licence constraint)
@@ -119,7 +124,8 @@ Covered by `test/validation-archive.mjs`, against the format and the fixture:
 - The restatement is hidden before its ingestion time.
 - Identical manifests across duplicates and out-of-order delivery.
 - Explicit outage gap with no silent carry-forward.
-- 100% manifest resolution.
+- 100% manifest resolution, with identity and ingestion-time checks. An explicitly cited superseded input is accepted (#588).
+- A failed archive write or an unresolved input blocks publication and keeps the last complete cohort, labelled stale.
 - Hash-only licence.
 - No wallet field.
 

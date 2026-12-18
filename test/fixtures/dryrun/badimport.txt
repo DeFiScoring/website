@@ -1,5 +1,5 @@
 
- ⛅️ wrangler 4.172.1
+ ⛅️ wrangler 4.173.1
 ────────────────────
 
 ✘ [ERROR] Build failed with 1 error:

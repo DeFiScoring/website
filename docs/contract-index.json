@@ -388,10 +388,11 @@
   {
    "slot": "0045",
    "file": "0045_model_monitoring.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 526,
    "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/model-monitoring/proposed-model-monitoring.sql here unchanged; first of the eight: S08 marked it the priority (#526 activation rule needs it)"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/model-monitoring/proposed-model-monitoring.sql here unchanged; first of the eight: S08 marked it the priority (#526 activation rule needs it); S08 moved it in on #670 with only the first header line rewritten (the DDL is unchanged)",
+   "sha256": "84fab6e1b22e1f2bc5652bd3d510103968e5d1f85c764f05dfd4a0dba1407134"
   },
   {
    "slot": "0046",
@@ -1234,19 +1235,19 @@
    "name": "model_version_reviews",
    "owner_issue": 526,
    "migration": "0045",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "model_monitoring_indicators",
    "owner_issue": 526,
    "migration": "0045",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "model_governance_cutover",
    "owner_issue": 526,
    "migration": "0045",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "evidence_items",
@@ -1491,6 +1492,14 @@
    "status": "implemented",
    "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4",
    "merged_via": 394
+  },
+  {
+   "route": "/api/v1/assets/{id}/evidence",
+   "method": "GET",
+   "owner_issue": 222,
+   "pr": 934,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#222)"
   },
   {
    "route": "/api/v1/coverage",

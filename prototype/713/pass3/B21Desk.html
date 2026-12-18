@@ -19,12 +19,17 @@ input[type=checkbox],input[type=radio]{accent-color:#E5E5E5;width:18px;height:18
 .p713-bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 16px;background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;font:14px/1.4 Inter,system-ui,sans-serif}
 .p713-bar a{color:#FDE68A;min-height:32px;display:inline-flex;align-items:center}
 .p713-stage{padding:16px 0}
+html{scroll-padding-top:64px}
+@media (max-width:760px){.p713-bar{position:static}html{scroll-padding-top:0}}
 .p713-fixed{margin:0 auto;width:max-content}
+.p713-fixed.p713-phone{max-width:100%}
+.p713-fixed.p713-phone>*{max-width:100%}
+.p713-stage.p713-wide{overflow-x:auto;position:relative}
 </style>
 </head>
 <body>
 <div class="p713-bar" role="note"><strong>Research prototype</strong><span>Simulated data · not the DeFi Scoring product · issue #713</span><a href="../screens.html">All prototype screens</a><a href="Main.html">Pass 3 hub</a></div>
-<main class="p713-stage" aria-label="21 desktop · entitlement lifecycle, quote, restrictions"><div id="dc-root"></div></main>
+<main class="p713-stage p713-wide" aria-label="21 desktop · entitlement lifecycle, quote, restrictions" tabindex="0"><div id="dc-root"></div></main>
 <script src="../dc-lite.js"></script>
 <script>DC.links({"51GYGgS6yphZkZp9eHcY5d":"pass1","Pf2TDCdGSNkda7Y4UmWFnP":"pass2","KjGZjDsSMXfovPv2PaD3bc":"pass3","WwbTwofCwtJLwZpPW23py2":"pass5"}, "pass3");</script>
 

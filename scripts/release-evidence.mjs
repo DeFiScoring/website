@@ -310,7 +310,7 @@ export function workerIdentity(probe) {
   } catch { r = { unknown: "/health body is not a JSON object" }; }
   if (r.unreachable) return { state: "unreachable", detail: r.unreachable };
   if (r.unknown) return { state: "missing", detail: r.unknown };
-  return { state: "stamped", sha: r.sha };
+  return { state: "stamped", sha: r.sha, version_id: r.version_id ?? null };
 }
 
 // ---------------------------------------------------------------- a second publisher (#548)
@@ -791,7 +791,7 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
   // never a Worker version id, so the serving run above is the ledger's
   // reading of that commit: its newest published entry. Nothing read from
   // production tells two versions of one commit apart. Until something does
-  // (the open decision in #585), the report states what is on record and
+  // (decision A in #585: the /health `version` field, once deployed), the report states what is on record and
   // never calls the release verified on the commit alone:
   //   - more than one published version of the served commit: identity is
   //     unverified. `unknown` unless every one of them is verified, in which
@@ -810,31 +810,52 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
     // An entry can end verified and still not count here: its latest check
     // failed, or its check was about another upload or another host.
     const standing = (c) => (c.verified ? "" : VERIFIED.has(c.end_state) ? ", which does not count here" : ", not verified");
-    const several = candidates.length > 1;
+    // Decision A (#585, 2026-12-16): production names its Worker version id on
+    // /health once the version_metadata binding is deployed. With it, the
+    // record is matched by version id; without it, by commit as before.
+    const servedVid = serving.served_version_id ?? null, vmatch = serving.version_match ?? null;
+    const byVersion = vmatch === "matched";
+    const several = candidates.length > 1 && !byVersion;
     const since = timeMs(serving.published_at);
     const lastActive = (r) => { const t = [timeMs(r.created_at), timeMs(r.updated_at)].filter((x) => x != null); return t.length ? Math.max(...t) : null; };
-    const unrecorded = runs.filter((r) => KNOWN_GAPS.has(r.state) && ofCommit(r.head_sha) && (since == null || lastActive(r) == null || lastActive(r) > since));
+    // A version production names and a record carries cannot be another run's
+    // unrecorded upload, so with a matched version id no unrecorded run counts.
+    const unrecorded = byVersion ? [] : runs.filter((r) => KNOWN_GAPS.has(r.state) && ofCommit(r.head_sha) && (since == null || lastActive(r) == null || lastActive(r) > since));
     servingVersion = {
       // `by-commit`: the one published version of the served commit on
       // record, named by the commit and not read from production.
       // `unverified`: more than one, and nothing says which.
-      identity: several ? "unverified" : "by-commit", commit: serving.commit, run_id: several ? null : serving.run_id ?? null,
-      version_id: several ? null : serving.version_id ?? null, candidates, unrecorded_runs: unrecorded.map((r) => r.run_id),
-      // Whether the version id that serves was read and compared with the
-      // record's. Nothing reads one today, so this is always `unverified`
-      // until the owner's decision in #585 (A/B/C) is recorded and built.
-      version_identity: "unverified",
-      version_identity_reason: "production names no Worker version id; owner decision #585 (A/B/C) not recorded",
+      // `by-version`: production named a version id and a record of the
+      // served commit carries it. `unrecorded`: production named a version id
+      // no record of that commit carries.
+      identity: byVersion ? "by-version" : servedVid ? "unrecorded" : several ? "unverified" : "by-commit", commit: serving.commit,
+      run_id: byVersion || (!several && !servedVid) ? serving.run_id ?? null : null,
+      version_id: byVersion ? serving.version_id ?? null : servedVid ? servedVid : several ? null : serving.version_id ?? null,
+      served_version_id: servedVid, candidates, unrecorded_runs: unrecorded.map((r) => r.run_id),
+      // Whether the version id that serves was read and compared with the record's.
+      version_identity: byVersion ? "verified" : servedVid ? "unrecorded" : "unverified",
+      version_identity_reason: byVersion ? null : servedVid
+        ? (vmatch === "other-commit" ? `production names version ${servedVid}, which the ledger records for another commit` : `production names version ${servedVid}, which no release record carries`)
+        : "production names no Worker version id yet; owner decision #585 is A (2026-12-16): the version_metadata binding and the /health `version` field are not deployed",
     };
+    if (servedVid && !byVersion) {
+      if (vmatch === "other-commit") add("served-version-commit-mismatch", "attention",
+        `production serves commit ${short(serving.commit)} as Worker version ${servedVid}, but the ledger records that version for another commit: the two stamps disagree`);
+      else add("served-version-unrecorded", "attention",
+        `production serves Worker version ${servedVid} (commit ${short(serving.commit)}), which no release record names: it was not uploaded by a recorded deploy run`
+        + (candidates.length ? ` (on record for that commit: ${candidates.map((c) => c.version_id ?? "no version id").join(", ")})` : ""));
+    }
+    if (workerId?.state === "stamped" && workerId.version_id && servedVid && workerId.version_id !== servedVid)
+      add("worker-version-changed", "attention", `/health named version ${servedVid} to the attestation and ${workerId.version_id} to the report's own read`);
     // The single-version case says so too (#585): the commit is known, the
     // version is the ledger's, and nothing read from production confirms it.
     // `info`: it neither blocks nor gives `verified` (the open decision's C
     // reading); the several-versions case has its own finding above.
-    if (!several) add("served-version-identity-unverified", "info",
+    if (!several && !servedVid) add("served-version-identity-unverified", "info",
       `production names commit ${short(serving.commit)} and no Worker version id, so version identity is unverified: `
       + `${serving.version_id ? `version ${serving.version_id}` : "a version with no id on record"} (run ${serving.run_id ?? "(no run id)"}) is the ledger's one published version of that commit, known by commit only `
-      + "(owner decision #585 A/B/C not recorded)");
-    if (several) {
+      + "(owner decision #585: A, not deployed yet)");
+    if (several && !servedVid) {
       const all = candidates.every((c) => c.verified);
       add("served-version-unverified", all ? "info" : "unknown",
         `${candidates.length} published versions of ${short(serving.commit)} are on record: `
@@ -1045,6 +1066,8 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
 // never a version id read from production (#585).
 function servingVersionCell(v) {
   if (!v) return "—";
+  if (v.identity === "by-version") return `\`${v.version_id}\` (run ${v.run_id ?? "—"}), named by production on /health and matched to its release record`;
+  if (v.identity === "unrecorded") return `\`${v.served_version_id}\` named by production: no release record of this commit carries it`;
   if (v.identity === "unverified") return `identity unverified: ${v.candidates.length} published versions of this commit on record (${v.candidates.map((c) => `run ${c.run_id ?? "—"}${c.version_id ? ` \`${c.version_id}\`` : ""}`).join(", ")})`;
   return `version identity unverified: ${v.version_id ? `\`${v.version_id}\`` : "no version id on record"} (run ${v.run_id ?? "—"}), by commit: production names no version id`;
 }

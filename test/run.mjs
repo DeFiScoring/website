@@ -279,6 +279,7 @@ const SUITES = [
   // /api/v1 and research clients.
   ["read-api-v1", "public directory read projection /api/v1 over a synthetic registry (#157)"],
   ["v1-dispatch", "/api/v1 dispatcher: one owning handler per route, typed 404s, public reads, submissions fail closed (#157, #158, #166, #167)"],
+  ["v1-evidence", "signed-out published-snapshot evidence and JSON/CSV export parity (#222)"],
   ["v1-payloads", "pinned /api/v1 example payloads for every route in V1_ROUTES (#157, #158, #166, #167)"],
   ["registry-record", "registry record panel renders recorded Read API v1 responses: null never 0, withheld labelled, FDV apart (#157, #166)"],
   ["research-compare", "peer comparison: each comparability rule pinned to a fixture case (#219)"],
@@ -367,6 +368,7 @@ const SUITES = [
   ["s18-pro-report-oracle", "Independent oracle (#871, S18): exact-rational HF, buffer, LTV, subtotals, look-through and flows against JSON, CSV and print; transformed-leak probes."],
   ["s18-assurance-probes", "Independent probes (#821, #823, #808, S18): evidence-register, permitted-use and diligence-annex controls, with a strict known-defect list."],
   ["s18-independent-reconstruction", "Independent verification (#803, S18): consumer C from the contract alone; differential cases against A and B with strict known-defect list."],
+  ["risk-release-gates", "Release decisions (#832, #833, #834): Ethereum pilot record, UI release gate and per-product matrix on fixtures."],
   ["risk-research-assistant", "Distribution I5 (#806): cited research assistant scenarios with synthetic providers."],
   ["risk-review-telemetry", "Validation S2 (#802): completed-review measurement without client holdings. Synthetic events."],
   ["workload-isolation", "lane admission over shared provider budgets: customer reserve, backfill share, shedding, replay to an isolated sink at zero provider cost; duplicate, out-of-order and interrupted cases (#144, #145, #197)"],
@@ -434,6 +436,7 @@ const SUITES = [
   ["proof-binding", "proof of control bound to account, network, purpose and membership generation; one use; withdrawal and relink invalidate (#846)"],
   ["pro-acceptance", "Pro acceptance over one frozen two-wallet fixture: reports, reconciliation, review and issuance end to end (#743-#782)"],
   ["preview-isolation", "preview isolation: Pages binds only ASSETS/API; each Worker binding has a non-production counterpart or a recorded gap (#80)"],
+  ["field-permissions", "field permissions from preview through distribution and source exit (#744)"],
 ];
 
 // Time limits from test/manifest.json (#556): a suite still running after its

@@ -26,6 +26,7 @@ import {
 import { CHAINS } from "../worker/lib/chains.js";
 import { BAND_META, UNKNOWN_BAND, MARK_PATHS, fractionOf } from "../worker/lib/bands.js";
 import { builtSite, BUILT_SITE_TIME } from "./lib/built-site.mjs";
+import { publishedFiles } from "./lib/claims-lint.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -592,6 +593,59 @@ for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.h
     const missingRange = BAND_META.filter((b) => !landingOut.includes(`<em>${b.floor}–${b.ceil}</em>`)).map((b) => b.label);
     check("generated: the home page's band legend states every band range from the table", missingRange.length === 0, missingRange);
   } finally { site.cleanup(); }
+}
+/* ---------- #510: no claim that the platform runs code analysis ----------
+ * Deployment-level code analysis (static analysis, fuzzing, symbolic
+ * execution, formal verification) is an open owner decision (#510). Under
+ * every option on the table today, and while it is undecided, no published
+ * page may say the platform itself performs it. Third parties' own services
+ * (the audit-firm directory) are descriptive and allowed. */
+{
+  const methods = "(?:static analysis|static analy[sz]er|fuzz(?:ing|er|es|ed)?|symbolic execution|formal(?:ly)? verif(?:y|ies|ied|ication))";
+  const selfClaim = new RegExp(
+    `\\b(?:we|our (?:platform|engine|scanner|pipeline|team)|DeFi Scoring|the platform)\\s+(?:also\\s+|now\\s+)?(?:run|runs|perform|performs|use|uses|apply|applies|conduct|conducts|ha[sv]e|offer|offers|provide|provides)\\s+(?:[a-z-]+\\s+){0,3}${methods}` +
+    `|\\bour (?:own )?${methods}` +
+    `|\\b(?:fuzzed|formally verified|statically analy[sz]ed) by (?:us|DeFi Scoring)\\b`, "i");
+  const hits = [];
+  for (const f of publishedFiles(root)) {
+    if (f.startsWith("prototype/")) continue; // design R&D boards, simulated copy (#713)
+    read(f).split("\n").forEach((line, i) => { if (selfClaim.test(line)) hits.push(`${f}:${i + 1}`); });
+  }
+  check("#510: no published page claims the platform runs static analysis, fuzzing, symbolic execution or formal verification", hits.length === 0, hits);
+  check("#510: the self-claim pattern catches a claim and lets a third-party description and a negation through",
+    selfClaim.test("We also run static analysis on every deployment.") && selfClaim.test("Our fuzzing harness covers each vault.") &&
+    selfClaim.test("DeFi Scoring performs formal verification of lending contracts.") &&
+    !selfClaim.test("Formal verification specialists. Used by Aave, Compound, Lido and others") &&
+    !selfClaim.test("Program-analysis specialists offering bytecode decompilation and static analysis on top of manual review.") &&
+    !selfClaim.test("it does not perform static analysis of contract logic."));
+  check("#510: the methodology states that the protocol score does not perform static analysis",
+    /does not perform static analysis of contract logic/.test(methodology));
+}
+
+/* ---------- decision cards (#539, #542, #543, #544, #545) ----------
+ * The decisions are the owner's. These checks keep the prepared records fit
+ * to decide on: an outcome table the owner fills in, a revisit trigger, the
+ * legal-review status where the issue asks for one (never left implicit), and
+ * nothing personal or secret in a public file. */
+{
+  const CARDS = { "public-positioning": 539, "customer-discovery": 542, "live-config-verification": 543, "regulatory-perimeter": 544, "wallet-score-naming": 545 };
+  for (const [name, issue] of Object.entries(CARDS)) {
+    const t = read(`docs/decisions/${name}.md`);
+    check(`decision card #${issue}: names its issue and has an owner-filled outcome table`,
+      new RegExp(`\\(#${issue}\\)`).test(t.split("\n")[0]) && /^## Outcome \(owner fills in\)/m.test(t) && /\n\|[^\n]*\|\n\|[-| :]+\|\n/.test(t.slice(t.indexOf("## Outcome"))));
+    check(`decision card #${issue}: carries no e-mail address, phone number or key-shaped string`,
+      !/[\w.+-]+@[\w-]+\.[\w.]+/.test(t) && !/\+?\d[\d ()-]{9,}\d/.test(t.replace(/\b(?:15 U\.S\.C\.|20\d\d-\d\d-\d\d)[^|\n]*/g, "")) &&
+      !/\b(?:sk|pk|rk)_(?:live|test)_\w+|\bAKIA[0-9A-Z]{16}\b|\bghp_\w{20,}/.test(t));
+  }
+  const rev = (n) => /revisit trigger/i.test(read(`docs/decisions/${n}.md`));
+  check("decision cards #543 and #544 ask for a revisit trigger", rev("live-config-verification") && rev("regulatory-perimeter"));
+  const legal = (n) => /not obtained|not commissioned/i.test(read(`docs/decisions/${n}.md`)) && /legal review/i.test(read(`docs/decisions/${n}.md`));
+  check("decision cards #544 and #545 record the legal-review status explicitly (not obtained / not commissioned)", legal("regulatory-perimeter") && legal("wallet-score-naming"));
+  // #543: the owner records outcomes, never the configuration itself.
+  const live = read("docs/decisions/live-config-verification.md");
+  const header = live.split("\n").find((l) => /^\|\s*#\s*\|\s*Item/.test(l)) || "";
+  check("#543 checklist asks for outcomes only: no value, hostname, key, secret or ID column",
+    /Outcome/.test(header) && !/\b(?:value|hostname|host|key|secret|token|id|price id|client id)\b/i.test(header.replace(/Issue if it differs/i, "")), header);
 }
 
 const failed = results.filter((r) => !r.ok).length;
