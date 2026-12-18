@@ -15,6 +15,7 @@
 // dashboard.js + health-score.js consumers.
 // ----------------------------------------------------------------------------
 
+import { scanScope } from "../lib/risk/scan-scope.js";
 import { CHAINS } from '../lib/chains.js';
 import { handlePortfolio } from './portfolio.js';
 import { getAllDeFiPositions } from '../lib/defi.js';
@@ -117,7 +118,16 @@ export async function scoreAndPersistWallet(env, origin, address, { chainFilter 
   // scanning a wallet through this (newer, multi-chain) endpoint left
   // /badge/{addr}.svg and /api/health-score/{addr}/history permanently empty.
   // Best-effort: a write failure must never fail the score response.
-  const persisted = await persistWalletScore(env, address, result, source);
+  // #760: only a complete scan enters health_scores, which is the badge, the
+  // history and the rescore watermark. A filtered or interrupted scan is
+  // answered with its own scope and time and stored nowhere.
+  const scope = scanScope({
+    filter: chainFilter, chains: chainsToScan.map((c) => c.id),
+    defaultChains: (allChains ? CHAINS : CHAINS.filter((c) => c.tier === 1)).map((c) => c.id),
+    failed: hasFailedInputs(result), scored: result.scored !== false,
+  });
+  const persisted = scope.complete ? await persistWalletScore(env, address, result, source) : false;
+  result.scan_scope = { ...scope, persisted };
   return { result, persisted };
 }
 

@@ -5,6 +5,7 @@
 // user, revoked and expired. The model below is invented for the test.
 import {
   STATUS, DISPOSITION_CODES, groupIncidents, attribute, evidenceDiff, applyAction,
+  ASSIGN_POLICIES, DEFAULT_ASSIGN_POLICY,
 } from "../worker/lib/incidents.js";
 
 const results = [];
@@ -185,6 +186,75 @@ const inc0 = groupIncidents([{ id: "ev_a", type: "breached", subject: "asset:ast
     !failed.ok && failed.error === "audit_write_failed" && !("incident" in failed) && JSON.stringify(inc0) === before, failed);
   check("unknown action: 400", applyAction(inc0, { type: "delete" }, ctx(SESS.reviewer, 1)).http === 400);
   check("the disposition vocabulary is published", DISPOSITION_CODES.includes("unresolved") && DISPOSITION_CODES.length === 7);
+}
+
+/* ---------- assignment (#232/#225): policy parameter, least privilege by default ---------- */
+{
+  check("assign policies: self_only is the default", DEFAULT_ASSIGN_POLICY === "self_only" &&
+    eq([...ASSIGN_POLICIES], ["self_only", "any_reviewer"]));
+  for (const who of ["user", "revoked", "expired"]) {
+    const r = applyAction(inc0, { type: "assign", assignee: SESS[who].user_id }, ctx(SESS[who], 1));
+    check(`assign: ${who} session refused with no incident data`, !r.ok && (r.http === 401 || r.http === 403) && !("incident" in r), r);
+  }
+  const self = applyAction(inc0, { type: "assign", assignee: "u_rev" }, ctx(SESS.reviewer, 1));
+  check("assign (self_only default): a reviewer takes an unassigned incident; status kept, version advances, audited with before/after assignee",
+    self.ok && self.incident.assignee === "u_rev" && self.incident.status === STATUS.OPEN && self.incident.version === 2 &&
+    eq(self.audit.before, { status: "open", version: 1, assignee: null }) &&
+    eq(self.audit.after, { status: "open", version: 2, assignee: "u_rev" }) && audit.at(-1) === self.audit, self);
+  const other = applyAction(inc0, { type: "assign", assignee: "u_rev2" }, ctx(SESS.reviewer, 1));
+  check("assign (self_only): naming another reviewer is 403 assign_not_permitted", other.http === 403 && other.error === "assign_not_permitted", other);
+  const takeover = applyAction(self.incident, { type: "assign", assignee: "u_rev2" }, ctx(SESS.reviewer2, 2));
+  const clearOther = applyAction(self.incident, { type: "assign", assignee: null }, ctx(SESS.reviewer2, 2));
+  check("assign (self_only): nobody takes over or clears another reviewer's incident (409 assigned_to_other, holder named)",
+    takeover.error === "assigned_to_other" && takeover.assignee === "u_rev" && clearOther.error === "assigned_to_other", [takeover, clearOther]);
+  const clear = applyAction(self.incident, { type: "assign", assignee: null, reason: "handing back" }, ctx(SESS.reviewer, 2));
+  check("assign: the holder clears their own assignment, with the reason recorded",
+    clear.ok && clear.incident.assignee === null && clear.audit.reason === "handing back" && clear.audit.after.assignee === null, clear);
+  const stale = applyAction(self.incident, { type: "assign", assignee: null }, ctx(SESS.reviewer, 1));
+  check("assign: compare-and-set on the version (409 stale_version)", stale.http === 409 && stale.error === "stale_version", stale);
+  check("assign: no change and malformed assignees are 422",
+    applyAction(self.incident, { type: "assign", assignee: "u_rev" }, ctx(SESS.reviewer, 2)).error === "no_change" &&
+    applyAction(inc0, { type: "assign" }, ctx(SESS.reviewer, 1)).error === "assignee_invalid" &&
+    applyAction(inc0, { type: "assign", assignee: "<script>" }, ctx(SESS.reviewer, 1)).error === "assignee_invalid");
+  check("assign: an unknown policy fails closed",
+    applyAction(inc0, { type: "assign", assignee: "u_rev" }, ctx(SESS.reviewer, 1, { assign_policy: "anyone" })).error === "assign_policy_invalid");
+  const anyNoCheck = applyAction(inc0, { type: "assign", assignee: "u_rev2" }, ctx(SESS.reviewer, 1, { assign_policy: "any_reviewer" }));
+  const anyNotEligible = applyAction(inc0, { type: "assign", assignee: "u_plain" }, ctx(SESS.reviewer, 1,
+    { assign_policy: "any_reviewer", isAssignable: (u) => u === "u_rev2" }));
+  const anyOk = applyAction(self.incident, { type: "assign", assignee: "u_rev2" }, ctx(SESS.reviewer2, 2,
+    { assign_policy: "any_reviewer", isAssignable: (u) => u === "u_rev2" }));
+  check("assign (any_reviewer): eligibility is injected; without it, or for an ineligible user, 422 assignee_not_eligible",
+    anyNoCheck.error === "assignee_not_eligible" && anyNotEligible.error === "assignee_not_eligible", [anyNoCheck, anyNotEligible]);
+  check("assign (any_reviewer): an eligible reviewer can take over", anyOk.ok && anyOk.incident.assignee === "u_rev2" &&
+    anyOk.audit.before.assignee === "u_rev", anyOk);
+  const disp = applyAction(applyAction(inc0, { type: "acknowledge" }, ctx(SESS.reviewer, 1)).incident,
+    { type: "disposition", code: "market_movement", reason: "r" }, ctx(SESS.reviewer, 2)).incident;
+  check("assign: a dispositioned incident must be reopened first (409 invalid_transition)",
+    applyAction(disp, { type: "assign", assignee: "u_rev" }, ctx(SESS.reviewer, 3)).error === "invalid_transition");
+  const failing = applyAction(inc0, { type: "assign", assignee: "u_rev" }, ctx(SESS.reviewer, 1, { writeAudit: () => { throw new Error("down"); } }));
+  check("assign: audit write fails → error, nothing assigned", failing.error === "audit_write_failed" && !("incident" in failing) && inc0.assignee === undefined);
+}
+
+/* ---------- report attachment (#232 → #234) ---------- */
+{
+  const H = "sha256:" + "ab".repeat(32);
+  const rid = "rpt_" + "0123456789abcdefghjkmnpqrs";
+  const att = applyAction(inc0, { type: "attach_report", report: { id: rid, content_hash: H, incident_id: inc0.id } }, ctx(SESS.reviewer, 1));
+  check("attach: the incident lists the report id with its content hash, who and when; status kept; audited",
+    att.ok && att.incident.status === STATUS.OPEN && att.incident.version === 2 &&
+    eq(att.incident.reports, [{ report_id: rid, content_hash: H, attached_at: NOW, attached_by: "u_rev" }]) &&
+    att.audit.action === "attach_report" && att.audit.report_id === rid && att.audit.content_hash === H, att);
+  check("attach: the same report twice is 409 already_attached",
+    applyAction(att.incident, { type: "attach_report", report: { id: rid, content_hash: H, incident_id: inc0.id } }, ctx(SESS.reviewer, 2)).error === "already_attached");
+  check("attach: a report that does not name this incident in its inputs is 422 report_not_for_incident",
+    applyAction(inc0, { type: "attach_report", report: { id: rid, content_hash: H, incident_id: "inc_other" } }, ctx(SESS.reviewer, 1)).error === "report_not_for_incident");
+  check("attach: a malformed id or hash is 422 report_required",
+    applyAction(inc0, { type: "attach_report", report: { id: "rpt_x", content_hash: H, incident_id: inc0.id } }, ctx(SESS.reviewer, 1)).error === "report_required" &&
+    applyAction(inc0, { type: "attach_report", report: { id: rid, content_hash: "md5:x", incident_id: inc0.id } }, ctx(SESS.reviewer, 1)).error === "report_required");
+  check("attach: an ordinary session is refused", applyAction(inc0, { type: "attach_report", report: { id: rid, content_hash: H, incident_id: inc0.id } }, ctx(SESS.user, 1)).http === 403);
+  check("attach: the original three actions keep their audit shape (no assignee or report fields)",
+    !("assignee" in applyAction(inc0, { type: "acknowledge" }, ctx(SESS.reviewer, 1)).audit.before) &&
+    !("report_id" in applyAction(inc0, { type: "acknowledge" }, ctx(SESS.reviewer, 1)).audit));
 }
 
 const failedCount = results.filter((r) => !r.ok).length;

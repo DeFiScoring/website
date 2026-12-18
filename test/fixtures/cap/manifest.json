@@ -14,13 +14,14 @@
     "5-spam-collection",
     "6-delisting",
     "7-cross-chain-stablecoin",
-    "8-rank-replay"
+    "8-rank-replay",
+    "9-duplicate-ticker-stale-floor"
   ],
   "format_note": "Minimal manifest pending the shared #199 dataset format; fields will be renamed to match it when it lands.",
   "files": [
     {
       "path": "universe.mjs",
-      "sha256": "8c9e7ea137cc2c78af72dcde5de016ee8d486c57bacec602591952986bf92de4"
+      "sha256": "eb26482a6fb51c9fc82a7ceca5111878bb75d46aed8b79306ff9d6476e1353af"
     },
     {
       "path": "netting-universe.mjs",

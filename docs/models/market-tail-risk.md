@@ -100,6 +100,14 @@ The fits were measured per asset on 1000 returns, on the CI-class container used
 - POT: about 1 ms.
 - Process peak RSS: about 86 MB for the whole test process.
 
+The reproducible record is `docs/models/tail-risk-compute.json`, written by `node --expose-gc scripts/validation/tail-risk-compute.mjs --write`. It covers four synthetic assets (constant, GARCH, GJR-t and Student-t, 1000 returns each) and each of the nine methods plus all methods together. For each it gives:
+- median and maximum fit time over the runs, after a warm-up;
+- heap allocated by one call (a lower bound if a collection ran mid-call);
+- heap still retained by the result;
+- process peak RSS, runtime and venue.
+
+`test/validation-tail-risk.mjs` refuses a record with a missing row, no venue, or no exposed GC. On 2026-12-17 (Node 22, linux-x64, CI-class container) every row was under 25 ms, and peak RSS was about 82 MB. These figures are evidence of scale, not service objectives; rerun the script on the machine that matters.
+
 Every fit runs as offline tooling on a contributor machine or in CI. It would also fit inside a Cloudflare-hosted job's limits at this size, but that is unmeasured on Workers and not claimed. No row for #202 is needed for these candidates.
 
 ## Selection record

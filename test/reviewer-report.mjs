@@ -57,6 +57,14 @@ const cor = clone(own); cor.status = P.report_read_corrected.body.status;
 const ch = V.view(cor);
 ok("corrected: banner before the content, with changelog link, says the report is unchanged", ch.indexOf('data-banner="corrected"') >= 0 && ch.indexOf('data-banner="corrected"') < ch.indexOf("Holdings as issued") &&
   ch.includes('href="/changelog#c1"') && /unchanged, as issued/.test(text(ch)));
+ok("corrected: the banner names the challenged input version (#752)", /Changed input: snap_a \./.test(text(ch)) && !/data-banner-link="decision"/.test(ch));
+{
+  const linked = clone(cor);
+  linked.status.banner = { ...linked.status.banner, replacement_snapshot_id: "snap_a2", case_id: "case_<1>", decision_ref: "notice:case_1:v2" };
+  const lh = V.view(linked);
+  ok("corrected: the banner links the replacement, the case and the decision, escaped",
+    /Changed input: snap_a , replaced by snap_a2 \. Case case_&lt;1&gt; , decision notice:case_1:v2 \./.test(text(lh)) && lh.includes("case_&lt;1&gt;") && !lh.includes("case_<1>"), text(lh));
+}
 const nr = clone(own); nr.status = { status: "inputs_not_retained", banner: null, can_regenerate: false, regenerate_disabled_reason: "inputs not retained: snap_a" };
 const nh = V.view(nr);
 ok("not retained: says why, regenerate disabled", /Cannot be regenerated : inputs not retained: snap_a/.test(text(nh)) && /data-regen disabled/.test(nh));
