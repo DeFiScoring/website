@@ -1,4 +1,4 @@
-// worker/mcp/server.js — read-only MCP server for ratings and portfolio reads (#800, #867). PROPOSED.
+// worker/mcp/server.js — read-only MCP server for ratings (#800). PROPOSED.
 // ----------------------------------------------------------------------------
 // A separate Worker entry. It is NOT referenced by wrangler.jsonc, so nothing
 // here is deployed; publishing it needs its own config, an OAuth
@@ -8,54 +8,27 @@
 // stream). One endpoint, POST /mcp, JSON-RPC 2.0. Protected-resource
 // metadata (RFC 9728) at /.well-known/oauth-protected-resource.
 //
-// Ratings tools are answered by the SAME resolver as the REST API, injected
-// as `deps.ratings` with the /api/v2 contract of #797 (PR #898,
-// worker/lib/ratings-v2.js): getRating, getEvidence, postStress. A grant is
-// turned into that resolver's `tenant` object, so MCP can never read more
-// than a REST key with the same books and kinds.
-//
+// Four tools, each authorized on its own scope, each answered by the same
+// resolver as the REST API (worker/lib/ratings-v2.js):
 //   get_rating, get_evidence, stress_position, get_report_status
-//   (+ portfolio reads, #867, when deps.portfolio is given)
-//
 // There is no write, export, signing, lending or trading tool, and no tool
-// can change a grant, a publication or a customer permission. No Workers AI
-// binding, inference ledger or payment dependency is accepted.
-//
-// Refusals an external host could use to probe another tenant (not_found,
-// book_denied, grant_missing, data_rights, cross_book_evidence) all answer
-// `not_available`, so a host cannot tell "exists elsewhere" from "absent".
-//
-// Recovered from S15's branch claude/eloquent-lamport-b2r2wt (0ba3f75c,
-// 1047c0af), which never reached main, and ported to #898's contract (S10).
+// can change a grant, a publication or a customer permission.
 // ----------------------------------------------------------------------------
 
-import { grantFor, TOOL_SCOPE } from '../lib/mcp-grants.js';
+import { getRating, getEvidence, postStress, RATING_KINDS } from '../lib/ratings-v2.js';
+import { grantFor, MCP_SCOPES, TOOL_SCOPE } from '../lib/mcp-grants.js';
 import { PORTFOLIO_TOOLS, PORTFOLIO_TOOL_NAMES, callPortfolioTool, portfolioText } from './portfolio-tools.js';
 import { opaqueRef } from '../lib/pi-hash.js';
 
-export const SERVER_VERSION = '0.2.0-proposed';
-export const RATING_KINDS = Object.freeze(['wallet', 'protocol', 'asset', 'portfolio']);
-export const PUBLIC_KINDS = Object.freeze(['protocol', 'asset']);
-/** Refusals collapsed for external hosts (no cross-tenant existence oracle). */
-export const MASKED = Object.freeze(['not_found', 'book_denied', 'denied_book', 'grant_missing', 'data_rights', 'cross_book_evidence']);
+export const SERVER_VERSION = '0.1.0-proposed';
 export const PROTOCOL_VERSIONS = Object.freeze(['2025-11-25', '2025-06-18', '2025-03-26']);
-const SUBJECT = { type: 'string', pattern: '^sub_[a-z0-9]{8,40}$', description: 'Opaque subject id' };
-
-/**
- * What each ratings tool declares (#867): scope, data budget (one unit of the
- * grant tenant's quota per call; a refusal before the quota step costs none)
- * and where status, coverage, cutoff, revision and provenance sit in the body.
- */
-const RATINGS_META = Object.freeze({
-  get_rating: { scope: 'rating:read', data_budget: { units: 1, counter: 'tenant quota' },
-    result: { status: 'status', coverage: 'assessed_denominator', cutoff: 'timing.observed_at', revision: 'revision', provenance: 'source, method, evidence[]' } },
-  get_evidence: { scope: 'evidence:read', data_budget: { units: 1, counter: 'tenant quota' },
-    result: { status: 'final', coverage: null, cutoff: 'observed_at', revision: 'digest', provenance: 'source, method, block' } },
-  stress_position: { scope: 'stress:run', data_budget: { units: 1, counter: 'tenant quota' },
-    result: { status: 'scenarios[].markets[].status', coverage: 'scenarios[].excluded[]', cutoff: 'cutoff', revision: 'report_revision', provenance: 'assumptions[]' } },
-  get_report_status: { scope: 'report:status', data_budget: { units: 0, counter: 'none' },
-    result: { status: 'status', coverage: null, cutoff: null, revision: 'version', provenance: null } },
-});
+// Refusals an external host could use to learn that another tenant's subject,
+// book, evidence or report exists (S12 criteria 23-24). Hosts get one code,
+// not_available; the activity log keeps the real code.
+export const MASKED = Object.freeze(['not_found', 'denied_book', 'cross_book_evidence', 'unsupported_kind']);
+// A read-only connector can never start paid work: these dependencies are refused at construction.
+export const REFUSED_DEPS = Object.freeze(['AI', 'ai', 'inference', 'ledger', 'payments', 'billing']);
+const SUBJECT = { type: 'string', pattern: '^subj_[0-9a-f]{16}$', description: 'Opaque subject id' };
 
 export const TOOLS = Object.freeze([
   { name: 'get_rating', title: 'Get rating',
@@ -64,16 +37,15 @@ export const TOOLS = Object.freeze([
       properties: { kind: { type: 'string', enum: [...RATING_KINDS] }, subject: SUBJECT, as_of: { type: 'string', format: 'date-time' } } } },
   { name: 'get_evidence', title: 'Get evidence',
     description: 'Evidence record (block, inputs, exclusions, digest) behind a rating revision.',
-    inputSchema: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string', pattern: '^ev_[a-z0-9_]{2,60}$' } } } },
-  { name: 'stress_position', title: 'Stress one book',
-    description: 'Health factor per lending market of one frozen report revision, at baseline and after one collateral price shock between -0.95 and 0 (decimal fraction, e.g. "-0.15"), with assumptions. Read-only; no transaction.',
-    inputSchema: { type: 'object', additionalProperties: false, required: ['book', 'report_revision', 'shock'],
-      properties: { book: { type: 'string', pattern: '^bk_[a-z0-9_]{1,60}$' }, report_revision: { type: 'string', pattern: '^sha256:[0-9a-f]{64}$' },
-        shock: { type: 'string', pattern: '^-0(\\.[0-9]{1,4})?$|^0$' } } } },
+    inputSchema: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string', pattern: '^ev_[0-9a-f]{16}$' } } } },
+  { name: 'stress_position', title: 'Stress one position',
+    description: 'Health factor after one collateral price shock between -95 and 0 percent, with assumptions. Read-only; no transaction.',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['position', 'shock_pct'],
+      properties: { position: SUBJECT, shock_pct: { type: 'string', pattern: '^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$' } } } },
   { name: 'get_report_status', title: 'Report status',
     description: 'Status and version of a report. The report content and files are never returned.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['report_id'], properties: { report_id: { type: 'string', pattern: '^rpt_[a-z0-9_]{1,40}$' } } } },
-].map((t) => ({ ...t, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, _meta: RATINGS_META[t.name] })));
+].map((t) => ({ ...t, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } })));
 
 const json = (status, body, headers = {}) => new Response(body === null ? null : JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers },
@@ -96,20 +68,13 @@ function checkArgs(tool, args) {
 }
 
 /**
- * deps: { resource, authorizationServers, allowedOrigins,
- *         ratings: { getRating, getEvidence, postStress },   // #797 resolver (PR #898)
- *         store,            // #797 store: subject, revisions, evidence, report
- *         reports,          // Map report_id → { book, tenant, status, version }
- *         grants, tenants: Map, quota: { take() }, now: () => ms,
+ * deps: { resource, authorizationServers, allowedOrigins, store, grants,
+ *         tenants: Map, quota, now: () => ms,
  *         portfolio?: { pstore, dataQuota } }   // #867 tools only when given
- * No AI binding, ledger or payment dependency is accepted: a deps object
- * carrying one is refused at construction.
+ * No AI binding, ledger or payment dependency is accepted.
  */
 export function createMcpServer(deps) {
-  for (const k of ['AI', 'ai', 'inference', 'ledger', 'payments', 'billing']) {
-    if (deps[k] !== undefined) throw new TypeError(`read-only MCP server refuses a ${k} dependency`);
-  }
-  if (!deps.ratings || typeof deps.ratings.getRating !== 'function') throw new TypeError('deps.ratings (the #797 resolver) is required');
+  for (const k of REFUSED_DEPS) if (deps && deps[k] !== undefined) throw new TypeError(`MCP server refuses a ${k} dependency: read-only tools cannot start paid inference or billing`);
   const tools = deps.portfolio ? [...TOOLS, ...PORTFOLIO_TOOLS] : [...TOOLS];
   const cursors = new Map();
   const metaUrl = new URL('/.well-known/oauth-protected-resource', deps.resource).toString();
@@ -117,48 +82,37 @@ export function createMcpServer(deps) {
   const log = (e) => deps.grants.log.push({ at: new Date(deps.now()).toISOString(), ...e });
 
   function reportStatus(grant, report_id) {
-    const r = deps.reports?.get(report_id);
-    // Another tenant's report, a book outside the grant and a missing id all answer the same.
-    if (!r || r.tenant !== grant.tenant || !grant.books.includes(r.book)) return { ok: false, error: 'not_found' };
-    return { ok: true, body: { report_id, status: r.status, version: r.version } };
+    for (const r of deps.store.reports.values()) {
+      if (r.report_id !== report_id) continue;
+      const book = deps.store.books.get(r.book);
+      if (!book || book.tenant !== grant.tenant) return { ok: false, code: 'not_found' };
+      if (!grant.books.includes(r.book)) return { ok: false, code: 'denied_book' };
+      return { ok: true, body: { report_id: r.report_id, status: r.status, version: r.version } };
+    }
+    return { ok: false, code: 'not_found' };
   }
 
-  /** The #797 `tenant` object a grant stands for: never wider than the grant. */
-  function tenantFor(grant) {
-    const kinds = grant.books.length ? [...RATING_KINDS] : [...PUBLIC_KINDS];
-    return { tenant_id: grant.tenant, kinds, books: [...grant.books], quota: deps.quota };
-  }
-
-  async function callTool(grant, name, args) {
+  function callTool(grant, name, args) {
     if (PORTFOLIO_TOOL_NAMES.includes(name)) {
-      const r = callPortfolioTool(grant, name, args, { pstore: deps.portfolio.pstore, dataQuota: deps.portfolio.dataQuota, cursors, now: deps.now() });
-      return r.ok ? r : { ok: false, error: r.code, retry_after_s: r.retry_after_s };
+      return callPortfolioTool(grant, name, args, { pstore: deps.portfolio.pstore, dataQuota: deps.portfolio.dataQuota, cursors, now: deps.now() });
     }
-    const tenant = tenantFor(grant);
-    const nowMs = deps.now();
-    const R = deps.ratings;
-    if (name === 'get_rating') return R.getRating({ tenant, store: deps.store, kind: args.kind, subjectId: args.subject, asOf: args.as_of ?? null, nowMs });
-    if (name === 'get_evidence') return R.getEvidence({ tenant, store: deps.store, id: args.id });
-    if (name === 'stress_position') {
-      const rawBody = JSON.stringify({ book_id: args.book, report_revision: args.report_revision, scenarios: [{ id: 'baseline', shock: '0' }, { id: 'shock', shock: args.shock }] });
-      return R.postStress({ tenant, store: deps.store, rawBody, nowMs });
-    }
+    const ctx = {
+      auth: { tenant: grant.tenant, key_id: grant.grant_id, env: deps.store.environment,
+        scopes: grant.scopes.map((s) => MCP_SCOPES[s]), books: [...grant.books] },
+      quota: deps.quota, now: deps.now(),
+    };
+    if (name === 'get_rating') return getRating(ctx, deps.store, args);
+    if (name === 'get_evidence') return getEvidence(ctx, deps.store, args);
+    if (name === 'stress_position') return postStress(ctx, deps.store, { position: args.position, shock_pct: args.shock_pct });
     return reportStatus(grant, args.report_id);
-  }
-
-  /** Mask refusals that could reveal another tenant's data to an external host. */
-  function refusal(grant, r) {
-    const external = grant.host.external !== false;
-    const code = external && MASKED.includes(r.error) ? 'not_available' : r.error;
-    return { code, retry_after_s: r.retry_after_s ?? null };
   }
 
   function toolResult(grant, name, r) {
     if (!r.ok) {
-      // No private payload on any refusal: only the (possibly masked) code.
-      const e = refusal(grant, r);
-      return { isError: true, content: [{ type: 'text', text: `Not available: ${e.code}${e.retry_after_s ? ` (retry after ${e.retry_after_s}s)` : ''}` }],
-        structuredContent: { error: e } };
+      // No private payload on any refusal: only the code, masked for external hosts.
+      const code = grant.host.external !== false && MASKED.includes(r.code) ? 'not_available' : r.code;
+      return { isError: true, content: [{ type: 'text', text: `Not available: ${code}${r.retry_after_s ? ` (retry after ${r.retry_after_s}s)` : ''}` }],
+        structuredContent: { error: { code, retry_after_s: r.retry_after_s ?? null } } };
     }
     const b = r.body;
     let text;
@@ -166,15 +120,14 @@ export function createMcpServer(deps) {
       text = portfolioText(name, b);
     } else if (name === 'get_rating') {
       text = b.rating.value === null
-        ? `No rating value (${b.status}): ${b.reasons.join(', ') || 'unavailable'}. Observed ${b.timing.observed_at}, revision ${b.revision}.`
-        : `Deterministic DeFi Scoring value: ${b.rating.value} on ${b.rating.scale.min}–${b.rating.scale.max} (${b.rating.direction}), status ${b.status}, observed ${b.timing.observed_at}, revision ${b.revision}, coverage ${b.assessed_denominator ? b.assessed_denominator.assessed + '/' + b.assessed_denominator.total : 'unknown'}, digest ${b.digest}.`;
+        ? `No rating value: ${b.rating.value_reason}. As of ${b.timing.as_of}.`
+        : `Deterministic DeFi Scoring value: ${b.rating.value} on ${b.rating.scale} (${b.rating.direction}), as of ${b.timing.as_of}, revision ${b.revision.id}, evidence ${b.evidence?.id ?? 'none'}.`;
     } else if (name === 'stress_position') {
-      const line = (sc) => sc.markets.map((m) => `${m.market} ${m.health_factor ?? 'none (' + m.reason + ')'}`).join('; ');
-      text = `Deterministic health factor for ${b.book_id} at cutoff ${b.cutoff}, report ${b.report_revision}: baseline ${line(b.scenarios[0])}; after ${b.scenarios[1].shock} collateral shock ${line(b.scenarios[1])}. Assumptions: ${b.assumptions.join('; ')}.`;
+      text = `Deterministic health factor after ${b.shock.pct}% collateral shock: ${b.health_factor.value ?? 'none (' + b.health_factor.value_reason + ')'} (baseline ${b.baseline.value}), evidence ${b.evidence.id}, block ${b.timing.block}. Assumptions: ${b.assumptions.join('; ')}.`;
     } else if (name === 'get_report_status') {
       text = `Report ${b.report_id}: ${b.status}, version ${b.version}.`;
     } else {
-      text = `Evidence ${b.id}: block ${b.block}, final ${b.final}, observed ${b.observed_at}, digest ${b.digest}.`;
+      text = `Evidence ${b.id}: block ${b.block}, ${b.inputs.length} inputs, ${b.exclusions.length} exclusions, digest ${b.digest}.`;
     }
     text += ' Any explanation added by the assistant is not part of the DeFi Scoring result.';
     return { content: [{ type: 'text', text }], structuredContent: b };
@@ -230,10 +183,9 @@ export function createMcpServer(deps) {
       }
       const args = params.arguments || {};
       if (!checkArgs(tool, args)) return rpcError(id, -32602, 'invalid arguments');
-      let r;
-      try { r = await callTool(grant, tool.name, args); } catch { r = { ok: false, error: 'store_unavailable', retry_after_s: 60 }; }
-      const ref = args.subject || args.id || args.report_id || args.book || args.run_id || 'list';
-      log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: tool.name, outcome: r.ok ? 'ok' : r.error, ref: opaqueRef('ref', ref) });
+      const r = callTool(grant, tool.name, args);
+      const ref = args.subject || args.position || args.id || args.report_id || args.book || args.run_id || 'list';
+      log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: tool.name, outcome: r.ok ? 'ok' : r.code, ref: opaqueRef('ref', ref) });
       return rpcResult(id, toolResult(grant, tool.name, r));
     }
     return rpcError(id, -32601, 'method not found');

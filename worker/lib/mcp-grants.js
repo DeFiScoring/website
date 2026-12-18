@@ -1,5 +1,4 @@
 // worker/lib/mcp-grants.js — per-book, revocable consent for MCP hosts (#800).
-// Recovered from S15's branch claude/eloquent-lamport-b2r2wt (S10).
 // ----------------------------------------------------------------------------
 // A grant lets ONE external host (ChatGPT, Claude, another MCP client) read
 // through the MCP Worker on behalf of one user in one tenant.
@@ -47,15 +46,13 @@ export const PROPOSAL_TTL_MS = 10 * 60_000;
 // Exactly the fields each tool can return. test/mcp-server.mjs checks that
 // real responses never carry a key outside this list.
 export const OUTGOING_FIELDS = Object.freeze({
-  // Ratings tools return the /api/v2 bodies of #797 (PR #898) unchanged.
-  get_rating: ['schema', 'subject.id', 'subject.kind', 'revision', 'status', 'superseded_by', 'historical', 'rating.value', 'rating.scale.min',
-    'rating.scale.max', 'rating.scale.places', 'rating.direction', 'assessed_denominator.assessed', 'assessed_denominator.total',
-    'components[].id', 'components[].value', 'components[].status', 'components[].reason', 'reasons[]', 'timing.observed_at', 'timing.published_at',
-    'timing.block', 'timing.deployment', 'timing.served_at', 'method.id', 'method.version', 'source', 'digest', 'evidence[]'],
-  get_evidence: ['schema', 'id', 'digest', 'observed_at', 'block', 'final', 'source', 'method.id', 'method.version'],
-  stress_position: ['schema', 'book_id', 'report_revision', 'cutoff', 'currency', 'assumptions[]', 'scenarios[].id', 'scenarios[].shock',
-    'scenarios[].markets[].market', 'scenarios[].markets[].status', 'scenarios[].markets[].health_factor', 'scenarios[].markets[].buffer',
-    'scenarios[].markets[].at_or_below_threshold', 'scenarios[].markets[].reason', 'scenarios[].excluded[].id', 'scenarios[].excluded[].reason', 'served_at'],
+  get_rating: ['api_version', 'kind', 'subject (opaque id)', 'status', 'rating.value', 'rating.value_reason', 'rating.scale', 'rating.direction',
+    'components[].name', 'components[].value', 'components[].reason', 'assessed_denominator', 'reason_codes', 'timing', 'revision', 'method',
+    'source[].id', 'source[].class', 'source_reason', 'evidence.id', 'evidence.digest', 'digest'],
+  get_evidence: ['api_version', 'id', 'subject (opaque id)', 'revision', 'block', 'deployment', 'captured_at', 'final', 'method',
+    'inputs[].name', 'inputs[].value', 'inputs[].reason', 'inputs[].unit', 'exclusions', 'digest'],
+  stress_position: ['api_version', 'position (opaque id)', 'shock', 'health_factor', 'baseline', 'inputs.collateral_usd', 'inputs.debt_usd',
+    'inputs.liquidation_threshold', 'excluded', 'assumptions', 'revision', 'timing', 'method', 'evidence', 'parity', 'digest'],
   get_report_status: ['report_id', 'status', 'version'],
   list_portfolios: ['status', 'items[].book', 'items[].alias', 'items[].revision', 'items[].cutoff', 'next_cursor', 'coverage', 'cutoff', 'revision', 'provenance', 'data_budget'],
   get_portfolio_snapshot: ['status', 'book', 'alias', 'revision', 'cutoff', 'holdings[].id', 'holdings[].alias', 'holdings[].asset', 'holdings[].value_usd',

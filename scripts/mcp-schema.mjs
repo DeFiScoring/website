@@ -25,7 +25,7 @@ export function mcpSchema() {
     protocol_versions: [...PROTOCOL_VERSIONS],
     transport: 'streamable-http, POST /mcp, JSON responses only',
     authorization: 'OAuth 2.1 bearer from an approved authorization server; RFC 9728 metadata at /.well-known/oauth-protected-resource; never an API key in chat',
-    ratings_resolver: '/api/v2 contract of #797 (PR #898): MCP structured content equals the REST body for the same tenant, books and kinds',
+    ratings_resolver: 'worker/lib/ratings-v2.js, the same resolver as REST /api/v2: MCP structured content is the REST body for the same tenant, books and scopes',
     grants: { max_days: MAX_GRANT_MS / 86_400_000, purposes: [...PURPOSES], default_mode: 'public_only' },
     masked_refusals: { codes: [...MASKED], answer: 'not_available', applies_to: 'external hosts' },
     never_shared: [...NEVER_SHARED],

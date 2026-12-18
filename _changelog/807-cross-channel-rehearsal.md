@@ -1,7 +1,5 @@
-## Unreleased — Cross-channel rehearsal across app, REST, MCP hosts, offline file and a mock hosted explanation (#807, #872)
+## Unreleased — Cross-channel rehearsal fixes: price acceptance and restore that keeps revocations (#807, #872)
 
-- **One decision, seven channels.** `test/cross-channel.mjs` (49 checks, synthetic) compares exact values, signs, denominators, timestamps, evidence and exclusions with the app's revision. An omission or format difference passes only if a policy is recorded for it. The discrepancy count is 0, and the decision is "pending reviewer sign-off", not "go".
-- **Ratings parity.** REST `/api/v2` and the MCP hosts return the same body for approved and null ratings. When a source stalls, both suppress the live value and keep the historical read. External hosts get one masked refusal code. The parity manifest matches on every channel.
-- **One debit only.** Only the user-confirmed hosted run (a mock on main's `PayerLedger`) is charged. Reads, retries, REST, offline calculation, rejected drafts and stale requests are not. The billing trace is content-free.
-- **Restore keeps revocations.** Grant backups no longer bring a revoked host back: `restoreGrants` re-applies the revocation journal and refuses to run without it.
-- **Not covered.** Live hosts, a live hosted model, the Pro PDF and design frames, runtime uptime and recovery metrics, and reviewer sign-offs.
+- **The rehearsal runs again.** `test/cross-channel.mjs` crashed on main because the confirmed hosted run reserved spend without the explicit price acceptance now required by #856–#861 (`price_not_accepted`). The fixture now accepts exactly the quote it reserves. The one-debit and no-charge checks pass again.
+- **Restore keeps revocations.** Grant backups no longer bring a revoked host back. Revocations go to an append-only journal, and `restoreGrants` re-applies it and refuses to run without it. Three new checks cover this: the withdrawn Claude grant stays revoked after a restore, ChatGPT stays live, and a restore without the journal is refused. The store is in memory until a migration slot is assigned.
+- **Not covered.** Live hosts, a live hosted model, the Pro PDF and design frames, durable (D1) grant storage, and reviewer sign-offs.
