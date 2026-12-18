@@ -18,9 +18,14 @@
   var BAND_LABEL = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
   var BAND_MARK = { low: "○", moderate: "◔", elevated: "◑", high: "◕", severe: "●" };
   var REASON = {
+    subject_tombstoned: "Asset merged, migrated or removed",
+    subject_excluded: "Outside what the class model covers",
+    subject_model_mismatch: "The model does not cover this kind of asset",
     override_withholding: "Withheld by a reviewer while evidence is checked",
+    class_model_not_ready: "No approved model for this class yet",
     below_onboarding_threshold: "Below the evidence threshold to be rated",
     required_dimension_insufficient: "A required dimension lacks evidence",
+    sources_in_conflict: "Sources disagree beyond tolerance",
     input_stale: "A required input is out of date",
     missing_circulating_supply: "Circulating supply is not published",
   };
