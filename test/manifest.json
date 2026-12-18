@@ -166,6 +166,7 @@
   {"id":"lending-pilot","file":"test/lending-pilot.mjs","lane":"runner","prerequisites":["network-guard"],"owner":"#712","exit":{"code":0,"total":"suite-result"},"budget_s":60},
   {"id":"licence-register","file":"test/licence-register.mjs","lane":"runner","prerequisites":[],"owner":"#195","exit":{"code":0,"total":"passed-failed"},"budget_s":60},
   {"id":"lineage","file":"test/lineage.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#331","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"liquidation-cascade","file":"test/liquidation-cascade.mjs","lane":"deferred","prerequisites":[],"owner":"#509","exit":{"code":0,"total":"count"},"budget_s":60,"deferred":{"reason":"liquidation cascade research prototype (#509 gap-fill, DFS-20261218-S22), fixture-only (52 checks, exit 0, offline; the Python oracle block needs python3 and prints NOT RUN without it); runner line requested from session 03","issue":"#200"}},
   {"id":"loadtest","file":"test/loadtest.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#356","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"loan-health","file":"test/loan-health.mjs","lane":"runner","prerequisites":[],"owner":"#850","exit":{"code":0,"total":"passed-failed"},"budget_s":60},
   {"id":"lookthrough","file":"test/lookthrough.mjs","lane":"runner","prerequisites":[],"owner":"#310","exit":{"code":0,"total":"count"},"budget_s":60},
