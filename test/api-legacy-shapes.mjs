@@ -171,9 +171,13 @@ const importsOf = (file) => {
 const indexFile = path.join(root, "worker/index.js");
 const indexSrc = fs.readFileSync(indexFile, "utf8");
 const assetAbs = new Set(ASSET_MODULES.map((m) => path.join(root, "worker", m)));
+// The /api/v1 dispatcher answers only /api/v1 paths (handleV1 returns null for any
+// other), so the asset-risk modules its handlers reach (#222 evidence) are checked
+// like a direct import: by the guard on its dispatch below.
+const V1_ENTRY = path.join(root, "worker/handlers/v1/index.js");
 const viaLegacy = [];
 for (const dep of importsOf(indexFile)) {
-  if (assetAbs.has(dep)) continue; // a direct import is checked by its dispatch below
+  if (assetAbs.has(dep) || dep === V1_ENTRY) continue; // a direct import is checked by its dispatch below
   const seen = new Set(), stack = [dep];
   while (stack.length) {
     const f = stack.pop();
@@ -185,7 +189,7 @@ for (const dep of importsOf(indexFile)) {
 }
 check("no legacy handler imports asset-risk code", viaLegacy.length === 0, viaLegacy);
 const direct = [...indexSrc.matchAll(/^\s*import\s*\{([^}]*)\}\s*from\s*['"](\.[^'"]+)['"]/gm)]
-  .filter((m) => assetAbs.has(path.resolve(path.dirname(indexFile), m[2])))
+  .filter((m) => assetAbs.has(path.resolve(path.dirname(indexFile), m[2])) || path.resolve(path.dirname(indexFile), m[2]) === V1_ENTRY)
   .flatMap((m) => m[1].split(",").map((s) => s.trim().split(/\s+as\s+/).pop()).filter(Boolean));
 const lines = indexSrc.split("\n");
 const badDispatch = direct.flatMap((name) => lines.map((l, i) => [l, i]).filter(([l]) => new RegExp(`\\b${name}\\(`).test(l) && !/^\s*import/.test(l))

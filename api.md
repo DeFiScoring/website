@@ -671,7 +671,7 @@ The `/api/v1` namespace serves the asset directory (#157), corrections (#158), c
 
 ### Envelope
 
-Every `/api/v1` response, error or not, has the same four keys:
+Every `/api/v1` response from the directory, corrections, rankings, capitalization and coverage routes, error or not, has the same four keys. Snapshot reads use the body described under Snapshot reads.
 
 - `data`: the item, the list, or `{ "error": { "code", "message" } }`.
 - `meta`:
@@ -708,6 +708,10 @@ A value that is not known is `null`, and its reason is in `null_reasons` or `rea
 | `GET /api/v1/assets/{id}/capitalization` | Cap, price and supply, with source ids and observation times, for one snapshot. |
 | `GET /api/v1/assets/{id}/capitalization/history` | The asset in each published snapshot revision. |
 | `GET /api/v1/coverage` | Entity and cap-weighted coverage. Filter by `cohort` or `snapshot`, plus `chain`, `metric`, and `from`/`to` for a time range. |
+| `GET /api/v1/snapshots/latest` | The cohort's current snapshot. `cohort` is required. With none published yet the status is `no_snapshot_yet`. |
+| `GET /api/v1/snapshots/{id}` | One snapshot and its items. An unknown id answers `unknown_id`. |
+| `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}` | One published item. |
+| `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct` | The published item beside the values recomputed from its inputs. |
 
 **Measures stay separate.** A ranking row carries one measure:
 - `circulating_market_cap`: circulating supply × price;
@@ -1234,6 +1238,48 @@ Content-Type: application/json
 ```
 
 A request is recorded only when the answer says `"recorded": true`. If storage is down, the answer is an error and nothing was recorded.
+
+### Snapshot reads
+
+These four routes answer with this handler's own JSON body: a string `status` or `error`. A rating body also carries `snapshot_id` and `as_of`. The synthetic registry below has no published risk snapshot, so the examples are the empty and unknown answers.
+
+`GET /api/v1/snapshots/latest` needs `cohort`. While nothing is published it is cached for 60 seconds. An unknown snapshot id, and an item or reconstruction under that id, is `no-store`.
+
+```http
+GET /api/v1/snapshots/latest?cohort=fungible
+```
+
+```json
+// 404
+{ "status": "no_snapshot_yet", "cohort_id": "fungible" }
+```
+
+```http
+GET /api/v1/snapshots/0000000000000000000000000000000000000000000000000000000000000000
+```
+
+```json
+// 404
+{ "status": "unknown_id" }
+```
+
+```http
+GET /api/v1/snapshots/0000000000000000000000000000000000000000000000000000000000000000/items/asset/ast_5nq739atpdgetmqt0shkh58pwb
+```
+
+```json
+// 404
+{ "status": "unknown_id" }
+```
+
+```http
+GET /api/v1/snapshots/0000000000000000000000000000000000000000000000000000000000000000/items/asset/ast_5nq739atpdgetmqt0shkh58pwb/reconstruct
+```
+
+```json
+// 404
+{ "status": "unknown_id" }
+```
 
 ### Unknown routes
 

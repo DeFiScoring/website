@@ -138,7 +138,7 @@ for (let sev = 0; sev <= 100; sev += 5) for (let floor = 0; floor <= 100; floor 
 check("over a grid of severities and caps, no override lowers a severity", improved === 0);
 const all = [s0, s1, s2].flatMap((s) => s.items.filter((i) => i.overrides.length));
 check("100% of affected items carry the marker in API output", all.length === 3 + 3 + 2 && all.every((i) => i.overrides.every((m) => m.reason_code && m.expires_at)), all.length);
-const apiBody = await (await handleSnapshots(new Request(`https://x/api/v1/snapshots/${s0.snapshot.snapshot_id}`), { DB: db })).json();
+const apiBody = await (await handleSnapshots(new Request(`https://x/api/v1/snapshots/${s0.snapshot.snapshot_id}`), { HEALTH_DB: db })).json();
 check("the snapshot endpoint returns the markers", apiBody.items.filter((i) => i.overrides.length).length === 3);
 
 // ── #184 wiring: the reviewer export carries the overrides and recomputes with the cap ──
@@ -334,7 +334,7 @@ check("#525: markers differ only by the condition keys",
 
 // 100% of items with an active condition carry the code: snapshot, item API and export, for each state.
 const day0 = [R, P, Wd].map((i) => item(pubB[0], i));
-const apiB = await (await handleSnapshots(new Request(`https://x/api/v1/snapshots/${pubB[0].snapshot.snapshot_id}`), { DB: dB })).json();
+const apiB = await (await handleSnapshots(new Request(`https://x/api/v1/snapshots/${pubB[0].snapshot.snapshot_id}`), { HEALTH_DB: dB })).json();
 const apiItems = [R, P, Wd].map((i) => apiB.items.find((x) => x.subject.id === SUBJECTS[i].subject_id));
 const exportRows = day0.map((i) => overrideExportFields(i));
 const carried = [R, P, Wd].map((_, k) => day0[k].overrides[0].condition_code === codes[k] && apiItems[k].overrides[0].condition_code === codes[k] &&

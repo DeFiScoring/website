@@ -1530,32 +1530,32 @@
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/snapshots/{id}",
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}",
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct",
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/watchlists/assets",
@@ -4428,6 +4428,13 @@
    "status": "requested",
    "note": "DFS-20261218-S27: requested on #200 with the 0060 claim; anchor after account-export",
    "pr": 1009
+  },
+  {
+   "file": ".github/workflows/tests.yml",
+   "entry": "perf-baseline browser step, structure only (#537)",
+   "pr": 694,
+   "status": "main",
+   "note": "S05 7740829931 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
   }
  ]
 }
