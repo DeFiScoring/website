@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-  <title>{{ page.title }} — DeFi Scoring</title>
+  <title>{{ page.title | remove: " – DeFi Scoring" }} — DeFi Scoring</title>
   <meta name="description" content="{{ page.description | default: 'On-chain credit scoring and portfolio risk for DeFi.' }}">
   {%- comment -%}
     _config.yml sets noindex: true for everything under dashboard/, but only
@@ -28,6 +28,7 @@
   <meta http-equiv="Expires" content="0">
 </head>
 <body class="defi-body">
+  <a class="defi-skip" href="#defi-main">Skip to content</a>
   <header class="defi-mobile-header" role="banner">
     <a href="/dashboard/" class="defi-mobile-header__brand">
       <img src="{{ '/assets/defiscoring-logo-white-100x100.png' | relative_url }}" alt="" width="28" height="28">
@@ -39,7 +40,7 @@
   </header>
   <div class="defi-shell">
     {% include dashboard/sidebar.html %}
-    <main id="defi-main" class="defi-main">
+    <main id="defi-main" class="defi-main" tabindex="-1">
       {% include dashboard/wallet-bar.html %}
       <div class="defi-content">
         {{ content }}
@@ -47,6 +48,7 @@
       {% include dashboard/intel-consent.html %}
       {% include site-footer.html %}
     </main>
+    {% include dashboard/pro-shell.html %}
   </div>
   <script>
     (function () {

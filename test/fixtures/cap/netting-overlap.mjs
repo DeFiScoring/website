@@ -125,7 +125,7 @@ export const TOLERANCE = { base: "1000000", decimals: 6 };
 //       + CAN 7,000 + WCAN 3,000 + DUP 250 + BRX bridged 400
 //
 // Without TOLERANCE (zero): USX's 0.5 shortfall is unreconciled; under rules
-// v1.0.0 rule 4 the row is flagged, kept in the total, status unreconciled.
+// 1.1.0 rule 4 the row is withheld (no counted supply, out of the total).
 //
 // Before the WNAT wraps-edge is valid (BEFORE_WRAP; every other edge and the
 // EARLY observation round already are), WNAT is not yet a known

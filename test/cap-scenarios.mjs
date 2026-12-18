@@ -2,10 +2,12 @@
 //
 // Every assertion states its mode:
 //   real          every stage it reads is production code (cap-math #163, netting #164)
-//   fixture-only  at least one stage is this file's reference model, standing in
-//                 for a module that does not exist yet (named with its issue)
-//   skipped       needs a stage with no stand-in (the /api/v1 responses); listed with
-//                 its blocking issue and never counted as a pass
+//   fixture-only  at least one stage is this file's reference model. The real
+//                 module for that stage is on main now, and test/cap-scenarios-api.mjs
+//                 runs the same scenarios through it (named per stage below)
+//   skipped       needs the /api/v1 responses, which this file does not build;
+//                 checked integrated by test/cap-scenarios-api.mjs and never
+//                 counted as a pass here
 //
 // Every scenario runs in input order, in shuffled order and with every event
 // replayed twice, and must publish byte-identical snapshots. One mutant per
@@ -23,15 +25,15 @@ const { T0, T1, T2, DAY, L, C, Dp } = UV;
 // ---- stages ------------------------------------------------------------------------
 const exists = (rel) => existsSync(new URL(rel, import.meta.url));
 export const STAGES = {
-  registry:      { mode: "fixture-only", blocker: "#152 resolve/lifecycle (PR #282) on #150 tables (PR #274)", probe: "../worker/lib/registry-lifecycle.js" },
-  observations:  { mode: "fixture-only", blocker: "#160 observation tables; #146 freshness budgets" },
-  sourcePolicy:  { mode: "fixture-only", blocker: "#161 source hierarchy" },
+  registry:      { mode: "fixture-only", blocker: "reference model; real: worker/lib/registry-lifecycle.js (#152) on the #150 tables, integrated in cap-scenarios-api.mjs", probe: "../worker/lib/registry-lifecycle.js" },
+  observations:  { mode: "fixture-only", blocker: "reference model; real: worker/lib/observations.js (#160), freshness.js (#146), integrated in cap-scenarios-api.mjs" },
+  sourcePolicy:  { mode: "fixture-only", blocker: "reference model; real: worker/lib/source-policy.js (#161), integrated in cap-scenarios-api.mjs" },
   netting:       { mode: "real", module: "worker/lib/supply-netting.js (#164)" },
   arithmetic:    { mode: "real", module: "worker/lib/cap-math.js (#163)" },
-  inclusion:     { mode: "fixture-only", blocker: "#153 inclusion policy" },
+  inclusion:     { mode: "fixture-only", blocker: "reference model; real: worker/lib/inclusion.js (#153), integrated in cap-scenarios-api.mjs" },
   nftCohort:     { mode: "real", module: "worker/lib/cohort-transforms.js nftIndicativeCohort (#172)" },
-  snapshot:      { mode: "fixture-only", blocker: "#165 rank snapshots and tie policy" },
-  api:           { mode: "skipped", blocker: "#157 /api/v1/assets + /resolve, #166 /api/v1/rankings, /api/v1/excluded" },
+  snapshot:      { mode: "fixture-only", blocker: "reference model; real: worker/lib/rank-snapshot.js (#165), integrated in cap-scenarios-api.mjs" },
+  api:           { mode: "skipped", blocker: "/api/v1 responses (#157, #166) and the NFT indicative measure (#172), checked integrated in cap-scenarios-api.mjs" },
 };
 for (const s of Object.values(STAGES)) if (s.probe) s.present = exists(s.probe);
 
@@ -96,9 +98,13 @@ export function publish(st, asOf, m = {}) {
   }
   // netting + arithmetic (real)
   const uni = nettedUniverse(assets, relationships, supply, prices, { asOf });
-  // snapshot stage: ranks by exact sort key, descending; exact ties broken by canonical ID.
+  // snapshot stage: ranks by the published value (6 dp, half-even), descending;
+  // values equal at that precision are broken by canonical ID ascending. This
+  // is the #165 tie policy (owner decision 2026-12-16, the same order as
+  // worker/lib/rank-snapshot.js TIE_POLICY).
+  const pub = (r) => BigInt(r.cap.value.replace(".", ""));
   const ranked = uni.rows.filter((r) => r.inUniverseTotal && r.cap && r.cap.status === CAP_STATUS.computed)
-    .sort((a, b) => (a.cap.sortKey > b.cap.sortKey ? -1 : a.cap.sortKey < b.cap.sortKey ? 1 : a.assetId < b.assetId ? -1 : 1))
+    .sort((a, b) => (pub(a) > pub(b) ? -1 : pub(a) < pub(b) ? 1 : a.assetId < b.assetId ? -1 : 1))
     .map((r, i) => ({ rank: i + 1, assetId: r.assetId, cap: r.cap.value, sortKey: r.cap.sortKey, counted: r.counted, status: r.status,
       observations: r.legs.filter((l) => l.counted).map((l) => ({ deploymentId: l.deploymentId, observedAt: l.observedAt })) }));
   const withheld = uni.rows.filter((r) => !ranked.some((x) => x.assetId === r.assetId))
@@ -263,13 +269,29 @@ const SCENARIOS = {
       ["API: archived snapshot JSON served by /api/v1/rankings/{id}?as_of= matches the content hash", ["api"]],
     ];
   },
+  "9-duplicate-ticker-stale-floor": (ev, m) => {
+    const st = UV.fold(ev);
+    const fresh = publish(st, T0 + DAY, m), s = publish(st, T1, m);
+    const res = resolveTicker(st, "TWIN");
+    const w = s.nft.withheld.find((x) => x.collectionId === C("STL2"));
+    const ok = (x) => x.nft.ranked.find((r) => r.collectionId === C("FRS2"));
+    return [
+      ["both conditions are in one dataset: a shared ticker and a floor older than budget at T1", ["registry", "nftCohort"], res.status === "ambiguous" && res.candidates.length === 2 && w && w.status === "stale-floor"],
+      ["the shared ticker resolves ambiguous while the stale floor is withheld; neither condition masks the other", ["registry", "nftCohort"], res.status === "ambiguous" && !s.nft.ranked.some((r) => r.collectionId === C("STL2"))],
+      ["each duplicate is priced by its own ID (1000 × 4 and 1000 × 0.03)", ["sourcePolicy", "arithmetic"], capOf(s, L("TWNA")) === "4000.000000" && capOf(s, L("TWNB")) === "30.000000", [capOf(s, L("TWNA")), capOf(s, L("TWNB"))]],
+      ["the stale collection keeps its dated history; the fresh one stays ranked (6 × 700)", ["nftCohort"], w && w.history.floor === "2" && w.history.observedAt === T0 && ok(s) && ok(s).value === "4200.000000"],
+      ["before the floor went stale both collections were ranked", ["nftCohort"], fresh.nft.ranked.some((r) => r.collectionId === C("STL2")) && !!ok(fresh)],
+      ["API: /api/v1/resolve?q=TWIN is ambiguous and /api/v1/rankings/nft-indicative shows STL2 stale-floor", ["api"]],
+    ];
+  },
 };
 
+// Each mutant must fail exactly the scenarios listed for it.
 const MUTANTS = {
   parPricing: "1-depeg",
-  tickerKeying: "2-duplicate-ticker",
+  tickerKeying: ["2-duplicate-ticker", "9-duplicate-ticker-stale-floor"],
   zeroForMissing: "3-missing-supply",
-  ignoreStale: "4-stale-floor",
+  ignoreStale: ["4-stale-floor", "9-duplicate-ticker-stale-floor"],
   ignoreSpam: "5-spam-collection",
   delistRewritesHistory: "6-delisting",
   noNetting: "7-cross-chain-stablecoin",
@@ -306,7 +328,7 @@ function check(name, cond, detail) {
 
 const t0 = process.hrtime.bigint();
 console.log("Stages:");
-for (const [k, s] of Object.entries(STAGES)) console.log(`  ${k.padEnd(13)} ${s.mode.padEnd(13)} ${s.module || s.blocker}${s.probe ? ` (module ${s.present ? "present on this branch, not yet wired" : "absent on this branch"})` : ""}`);
+for (const [k, s] of Object.entries(STAGES)) console.log(`  ${k.padEnd(13)} ${s.mode.padEnd(13)} ${s.module || s.blocker}${s.probe ? ` (module ${s.present ? "present; this file keeps its reference model" : "absent on this branch"})` : ""}`);
 
 const tally = { real: 0, "fixture-only": 0, skipped: 0 };
 for (const name of Object.keys(SCENARIOS)) {
@@ -314,7 +336,7 @@ for (const name of Object.keys(SCENARIOS)) {
   const r = runScenario(name);
   for (const l of r.lines) {
     tally[l.mode]++;
-    if (l.status === "SKIP") { console.log(`SKIP  [skipped] ${l.label}  (blocked by ${l.blocker})`); continue; }
+    if (l.status === "SKIP") { console.log(`SKIP  [skipped] ${l.label}  (not run here: ${l.blocker})`); continue; }
     check(`[${l.mode}] ${name}: ${l.label}`, l.status === "PASS", l.detail);
   }
   // Order independence and idempotency: identical published snapshots.
@@ -329,9 +351,10 @@ for (const name of Object.keys(SCENARIOS)) {
 }
 
 console.log("\n── mutation check: each broken pipeline fails exactly its own scenario");
-for (const [mut, target] of Object.entries(MUTANTS)) {
+for (const [mut, t] of Object.entries(MUTANTS)) {
+  const target = [t].flat();
   const failing = Object.keys(SCENARIOS).filter((n) => runScenario(n, { [mut]: true }).fail > 0);
-  check(`mutant ${mut} fails exactly ${target}`, failing.length === 1 && failing[0] === target, failing);
+  check(`mutant ${mut} fails exactly ${target.join(" and ")}`, failing.join(",") === target.join(","), failing);
 }
 
 // ---- cross-cutting -----------------------------------------------------------------------
@@ -341,8 +364,8 @@ for (const [mut, target] of Object.entries(MUTANTS)) {
     all.every((s) => s.ranked.every((r) => r.cap !== "0.000000") && s.nft.ranked.every((r) => r.value !== "0.000000")));
   check("[real] every snapshot carries the netting rules and cap-math versions",
     all.every((s) => s.rulesVersion === NETTING_RULES_VERSION && s.capMathVersion === CAP_MATH_VERSION));
-  check("[fixture-only] snapshot invariants: ranks are 1..n, unique, ordered by exact sort key",
-    all.every((s) => s.ranked.every((r, i) => r.rank === i + 1 && (i === 0 || s.ranked[i - 1].sortKey >= r.sortKey))));
+  check("[fixture-only] snapshot invariants: ranks are 1..n, unique, ordered by published value then canonical ID",
+    all.every((s) => s.ranked.every((r, i) => { if (r.rank !== i + 1 || i === 0) return r.rank === i + 1; const p = BigInt(s.ranked[i - 1].cap.replace(".", "")), c = BigInt(r.cap.replace(".", "")); return p > c || (p === c && s.ranked[i - 1].assetId < r.assetId); })));
   check("[fixture-only] base universe has no accidental ties (so only scenario 8 tests tie-breaking)",
     (() => { const s = publish(UV.fold(UV.baseUniverse()), T1); return new Set(s.ranked.map((r) => r.sortKey)).size === s.ranked.length; })());
   const a = UV.baseUniverse(168), b = UV.baseUniverse(168), c = UV.baseUniverse(169);
@@ -359,7 +382,7 @@ for (const [mut, target] of Object.entries(MUTANTS)) {
 
 const ms = Number(process.hrtime.bigint() - t0) / 1e6;
 const failed = results.filter((r) => !r.ok).length;
-console.log(`\nAssertion modes: real ${tally.real}, fixture-only ${tally["fixture-only"]}, skipped ${tally.skipped} (API stage, see blockers above)`);
+console.log(`\nAssertion modes: real ${tally.real}, fixture-only ${tally["fixture-only"]}, skipped ${tally.skipped} (API stage, run integrated in cap-scenarios-api.mjs)`);
 console.log(`Runtime: ${ms.toFixed(0)} ms (budget to be set after baseline measurement)`);
 console.log(`${results.length - failed}/${results.length} passed, ${tally.skipped} skipped`);
 process.exit(failed ? 1 : 0);

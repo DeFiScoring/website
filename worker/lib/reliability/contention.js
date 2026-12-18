@@ -45,9 +45,15 @@ export function readWithinEnvelope(envelope, observed) {
  */
 export function admit(state, req) {
   if (req.kind === "live_read") return { decision: ADMISSION.ADMIT, lane: "live" };
-  const signalled = req.cycle - state.lastSignalCycle;
+  // An exhausted budget with no recorded signal cycle sheds at once: a missing
+  // signal must not keep replay admitting.
+  const signalled = state.lastSignalCycle == null ? Infinity : req.cycle - state.lastSignalCycle;
   if (state.budgetRemaining <= 0 && signalled >= 1) {
-    return { decision: ADMISSION.SHED, lane: "replay", reason: "budget_exhausted", stopped_within_cycles: signalled };
+    return { decision: ADMISSION.SHED, lane: "replay", reason: "budget_exhausted", stopped_within_cycles: Number.isFinite(signalled) ? signalled : 0 };
+  }
+  // Optional bound on replay concurrency, independent of the budget.
+  if (state.maxReplayInFlight != null && (state.replayInFlight ?? 0) >= state.maxReplayInFlight) {
+    return { decision: ADMISSION.SHED, lane: "replay", reason: "replay_concurrency" };
   }
   return { decision: ADMISSION.ADMIT, lane: "replay" };
 }
@@ -64,8 +70,10 @@ export function schedule(jobs, capacityPerCycle) {
   const byKey = new Map();
   const deduped = [];
   for (const j of jobs) {
-    if (byKey.has(j.idempotency_key)) continue;   // one job per idempotency key
-    byKey.set(j.idempotency_key, j);
+    // One job per idempotency key *within a tenant*: another tenant's identical key is a different job.
+    const k = `${j.tenant}\u0000${j.idempotency_key}`;
+    if (byKey.has(k)) continue;
+    byKey.set(k, j);
     deduped.push(j);
   }
   // Round-robin across tenants for fairness.
