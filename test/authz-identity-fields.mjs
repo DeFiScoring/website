@@ -31,7 +31,7 @@ function check(name, cond, detail) {
 
 // ---- 1. static ---------------------------------------------------------------------
 export const AUTHZ_MODULES = ["worker/lib/permissions.js", "worker/lib/roles.js", "worker/lib/admin.js", "worker/lib/step-up.js", "worker/lib/owner.js",
-  "worker/lib/identity-link.js"];
+  "worker/lib/identity-link.js", "worker/lib/ratings-v2.js"];
 export const FORBIDDEN = [
   [/\bemail\b/i, "email"],
   [/display_name|displayName/, "display name"],
