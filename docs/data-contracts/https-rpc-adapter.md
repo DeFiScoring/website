@@ -4,39 +4,10 @@
 over the typed read-only interface (#205, `worker/lib/chain/interface.js`).
 There is one instance per registry endpoint (#204).
 
-This slice covers the adapter module, the environment compatibility profile
-(below) and their offline tests. Route wiring and the `SECRETS.md`/`DEPLOYMENT.md`
-notes depend on a #200 slot and on #210 (egress, in PR #359); they come later.
-
-## Environment compatibility profile
-
-`worker/lib/chain/compat-profile.js` describes the existing environment RPC
-overrides as registry rows. It writes nothing and changes no caller. The sign-in
-EIP-1271 check, the gas ticker and `publicRpcFor` still read the variables
-directly: they are mapped here, not removed.
-
-| Variable | Chain | Precedence |
-|---|---|---|
-| `RPC_URL_<chainId>` (any chain in `chains.js`) | that chain | 1 |
-| `ETH_RPC_URL` | `ethereum` | 2 (after `RPC_URL_1`, as in `publicRpcFor`) |
-| `ARB_RPC_URL`, `POLY_RPC_URL` (gas ticker) | `arbitrum`, `polygon` | 2 |
-
-- `compatProfile(env, { now })` returns `{ providers, endpoints, capabilities,
-  mapping }`. Each configured variable gets its own provider row
-  (`prov_env_<name>`, kind `https_rpc`, `third_party`). The registry allows one
-  endpoint per provider and chain, and `RPC_URL_1` and `ETH_RPC_URL` can both
-  name chain 1.
-- The endpoint id is `compat_<name>` and `locator_ref` is `bind:<NAME>`. A row
-  never holds the URL. Rows start `registered`, with `traffic_bps` 0, no
-  verification and declared (not verified) capabilities, so `routability()`
-  refuses them until the #212 probes and the #214 workflow admit them. Every
-  mapping is marked `deprecated`.
-- `envTransport(env, NAME, { fetchImpl })` is a transport for
-  `createHttpsRpcAdapter`. The caller must pass `fetchImpl` (the egress-governed
-  fetch, #210), so the module makes no network call of its own. It reads the
-  variable at send time and sends with `redirect: "manual"`. A redirect, an
-  unreachable host or an unset variable gives `unavailable`, and HTTP 429 gives
-  `rate_limited`. Errors carry a code only, never the URL.
+This slice covers the adapter module and its offline tests only. Route wiring,
+the registry seed for the `ETH_RPC_URL` compatibility profile, and the
+`SECRETS.md`/`DEPLOYMENT.md` notes depend on a #200 slot and on #210 (PR #360);
+they come later.
 
 ## Construction
 
@@ -117,20 +88,12 @@ Endpoint states are `unverified`, `verified`, `wrong-network`,
 - #215 parity with the simulator adapter at the same finalized block: head,
   block, native balances, nonce, token `balanceOf`/`totalSupply` and transfer
   logs;
-- the compatibility profile:
-  - mapping and precedence;
-  - no URL or key in the rows;
-  - rows not routable;
-  - rows accepted by the 0017 schema in D1;
-- EIP-1271 parity: the legacy `ETH_RPC_URL` sign-in check and the adapter over
-  `bind:ETH_RPC_URL` agree for an accepting and a rejecting contract;
-- `envTransport` errors and redirect refusal;
 - a leak scan of every envelope for the runtime-built fake credential and the
   shim URLs.
 
 Not covered here:
 
-- Parity with the managed-provider adapter on #199 replay data (S06).
-- Switching the sign-in path to the adapter. `test/flow2.mjs` still checks
-  the legacy path unchanged. The switch needs the egress fetch (#210) and an
-  owner decision.
+- Parity with the managed-provider adapter on #199 replay data.
+- The `test/flow2.mjs` `ETH_RPC_URL` compatibility check.
+
+Both belong to the compatibility-profile follow-up.
