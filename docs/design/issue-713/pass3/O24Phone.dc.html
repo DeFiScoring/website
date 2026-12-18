@@ -48,7 +48,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
     <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}">
       <section aria-labelledby="sm" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
         <h2 id="sm" style="margin: 0; font-size: 17px">Ethereum · candidate-live</h2>
-        <p style="margin: 0; color: #C4C4C4">Admitted after documented gate GATE-ETH-01. The other 24 production candidates are blocked by research-mode policy, which is expected and not an alert. Sepolia is test scope only.</p>
+        <p style="margin: 0; color: #C4C4C4">Admitted after documented gate GATE-ETH-01. The other 24 production candidates are blocked by research-mode policy, which is expected and not an alert. The two test modes, Sepolia and fixture mode, are never published and have no live switch.</p>
         <dl style="margin: 0; display: flex; flex-direction: column; gap: 4px">
           <sc-for list="{{ facts }}" as="f" hint-placeholder-count="4">
             <div style="display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid #222; padding-top: 4px"><dt style="flex: none; font-size: 14px; color: #A3A3A3">{{ f.k }}</dt><dd style="margin: 0; text-align: right; color: {{ f.fg }}">{{ f.v }}</dd></div>

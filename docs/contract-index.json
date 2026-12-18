@@ -239,29 +239,32 @@
   {
    "slot": "0029",
    "file": "0029_roles.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 239,
    "pr": 359,
    "merged_via": 292,
-   "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing"
+   "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing",
+   "sha256": "f564288c34d207037bbcd8e5e1015ec97f6ab0ec4a318ac5cbac4260960e390e"
   },
   {
    "slot": "0030",
    "file": "0030_step_up.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 242,
    "pr": 359,
    "merged_via": 340,
-   "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing"
+   "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing",
+   "sha256": "29ff3057d04111256bdcebfda7703998efb05cc58841da21bac0ee8be72b7ab0"
   },
   {
    "slot": "0031",
    "file": "0031_owner_lifecycle.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 243,
    "pr": 359,
    "merged_via": 358,
-   "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing"
+   "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing",
+   "sha256": "c8b0468f6bfc4f652584135db5835629c0e13009f9cb44a868e670ab58823697"
   },
   {
    "slot": "0032",
@@ -276,11 +279,12 @@
   {
    "slot": "0033",
    "file": "0033_chain_credentials.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 210,
    "pr": 359,
    "merged_via": 360,
-   "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing"
+   "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing",
+   "sha256": "2e26cb6accd208f5cd7a01124a7b556d65ce09a1eca1fad5d7a6e401bc78ee91"
   },
   {
    "slot": "0034",
@@ -293,10 +297,11 @@
   {
    "slot": "0035",
    "file": "0035_endpoint_enrollment.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 214,
    "pr": 359,
-   "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing"
+   "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing",
+   "sha256": "2ec921e16d24a38f12781f393da8474395c6dcae9d4138758b4679a568270858"
   },
   {
    "slot": "0036",
@@ -443,6 +448,51 @@
    "owner_issue": 507,
    "pr": 670,
    "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/loss-events/proposed-loss-events.sql here unchanged"
+  },
+  {
+   "slot": "0053",
+   "file": "0053_review_queue.sql",
+   "status": "main",
+   "owner_issue": 235,
+   "pr": 956,
+   "note": "allocated by session 03 for the #235 review-queue producers (first after 0052); review_queue_items with one active item per cause, and the append-only hash-chained review_queue_history; posted on the #200 ledger (issuecomment-7788127142)",
+   "sha256": "4dca3de83252a3a25fa195c912e1187dde9d1acdddb228bd7174c363735fbe4e"
+  },
+  {
+   "slot": "0056",
+   "file": "0056_portfolio_membership.sql",
+   "status": "main",
+   "owner_issue": 844,
+   "note": "claimed by DFS-20261218-S07 on #200 (issuecomment-7824412429), first free after 0055; append-only membership events with a SQL next-seq guard, a removal log not keyed to the portfolio row, one-use proof challenges and proofs (#846); additive, 0041 unchanged",
+   "sha256": "c90c690ea1907b37b32ab54bfbde33e0e71fdd42ab0e0240ee99d0265bfce893",
+   "pr": 973
+  },
+  {
+   "slot": "0058",
+   "file": "0058_crosswalk_findings.sql",
+   "status": "main",
+   "owner_issue": 154,
+   "pr": 983,
+   "note": "DFS-20261218-S14 request on #200 (issuecomment-7824548349) moved from 0056 under the first-request rule (0056 S07 #973, 0057 S10; see issuecomment-7826236168); crosswalk_runs (append-only run ledger) and crosswalk_findings (one open row per dedupe key, closed rows frozen); renamed if session 03 allocates another number",
+   "sha256": "95d41dee214f8f7147a637af6bbfab100956cddeb5e5a0bd8f3b50628cc504d9"
+  },
+  {
+   "slot": "0059",
+   "file": "0059_shared_observations.sql",
+   "status": "main",
+   "owner_issue": 848,
+   "note": "claimed by DFS-20261218-S07 on #200 (issuecomment-7826236168): 0056 was S07's (#973), 0057 requested by S10, 0058 left for S14 under the first-request rule; shared jobs with no tenant, book or payer column, a membership-aware subscription index, append-only observations kept as evidence, per-book projections; additive",
+   "sha256": "ba9c3866606bfa9f27718b84a2bae70e4d73cb5cb654328873a10237c5e02e68",
+   "pr": 998
+  },
+  {
+   "slot": "0060",
+   "file": "0060_asset_watchlists_alert_preferences.sql",
+   "status": "main",
+   "owner_issue": 226,
+   "note": "claimed by DFS-20261218-S27 on #200 (issuecomment-7826567223), first free after 0057 (S10), 0058 (S14) and 0059 (S07); #226 asset-watchlist tables promoted unchanged from #897's proposal, subject_alert_rules (#227) and alert_preferences (#228); additive, 0002/0007/0012/0040 unchanged",
+   "sha256": "528218244cb7f5703c65a4fff6e263d0babaf45f3eab21d666c9719904f63c52",
+   "pr": 1009
   }
  ],
  "tables": [
@@ -1109,6 +1159,54 @@
    "status": "implemented"
   },
   {
+   "name": "portfolio_membership_events",
+   "owner_issue": 844,
+   "migration": "0056",
+   "status": "implemented"
+  },
+  {
+   "name": "portfolio_membership_removals",
+   "owner_issue": 844,
+   "migration": "0056",
+   "status": "implemented"
+  },
+  {
+   "name": "wallet_proof_challenges",
+   "owner_issue": 846,
+   "migration": "0056",
+   "status": "implemented"
+  },
+  {
+   "name": "wallet_proofs",
+   "owner_issue": 846,
+   "migration": "0056",
+   "status": "implemented"
+  },
+  {
+   "name": "shared_observation_jobs",
+   "owner_issue": 848,
+   "migration": "0059",
+   "status": "implemented"
+  },
+  {
+   "name": "shared_observation_subscriptions",
+   "owner_issue": 848,
+   "migration": "0059",
+   "status": "implemented"
+  },
+  {
+   "name": "shared_observations",
+   "owner_issue": 848,
+   "migration": "0059",
+   "status": "implemented"
+  },
+  {
+   "name": "shared_observation_projections",
+   "owner_issue": 848,
+   "migration": "0059",
+   "status": "implemented"
+  },
+  {
    "name": "compute_runs",
    "owner_issue": 529,
    "migration": "0044",
@@ -1215,6 +1313,65 @@
    "owner_issue": 507,
    "migration": "0052",
    "status": "planned"
+  },
+  {
+   "name": "review_queue_items",
+   "owner_issue": 235,
+   "migration": "0053",
+   "status": "implemented"
+  },
+  {
+   "name": "review_queue_history",
+   "owner_issue": 235,
+   "migration": "0053",
+   "status": "implemented"
+  },
+  {
+   "name": "crosswalk_runs",
+   "owner_issue": 154,
+   "migration": "0058",
+   "status": "implemented"
+  },
+  {
+   "name": "crosswalk_findings",
+   "owner_issue": 154,
+   "migration": "0058",
+   "status": "implemented"
+  },
+  {
+   "name": "asset_watchlists",
+   "owner_issue": 226,
+   "migration": "0060",
+   "status": "implemented",
+   "pr": 1009
+  },
+  {
+   "name": "asset_watchlist_items",
+   "owner_issue": 226,
+   "migration": "0060",
+   "status": "implemented",
+   "pr": 1009
+  },
+  {
+   "name": "asset_watchlist_visits",
+   "owner_issue": 226,
+   "migration": "0060",
+   "status": "implemented",
+   "pr": 1009
+  },
+  {
+   "name": "subject_alert_rules",
+   "owner_issue": 227,
+   "migration": "0060",
+   "status": "implemented",
+   "pr": 1009
+  },
+  {
+   "name": "alert_preferences",
+   "owner_issue": 228,
+   "migration": "0060",
+   "status": "implemented",
+   "pr": 1009
   }
  ],
  "routes": [
@@ -1399,6 +1556,126 @@
    "pr": 331,
    "status": "planned",
    "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+  },
+  {
+   "route": "/api/v1/watchlists/assets",
+   "method": "GET",
+   "owner_issue": 226,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
+   "pr": 1009
+  },
+  {
+   "route": "/api/v1/watchlists/assets",
+   "method": "POST",
+   "owner_issue": 226,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
+   "pr": 1009
+  },
+  {
+   "route": "/api/v1/watchlists/assets/import",
+   "method": "POST",
+   "owner_issue": 226,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
+   "pr": 1009
+  },
+  {
+   "route": "/api/v1/watchlists/assets/{list_id}",
+   "method": "PATCH",
+   "owner_issue": 226,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
+   "pr": 1009
+  },
+  {
+   "route": "/api/v1/watchlists/assets/{list_id}",
+   "method": "DELETE",
+   "owner_issue": 226,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
+   "pr": 1009
+  },
+  {
+   "route": "/api/v1/watchlists/assets/{list_id}/items/{asset_id}",
+   "method": "PUT",
+   "owner_issue": 226,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
+   "pr": 1009
+  },
+  {
+   "route": "/api/v1/watchlists/assets/{list_id}/items/{asset_id}",
+   "method": "DELETE",
+   "owner_issue": 226,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
+   "pr": 1009
+  },
+  {
+   "route": "/api/v1/alerts/metrics",
+   "method": "GET",
+   "owner_issue": 227,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
+   "pr": 1009
+  },
+  {
+   "route": "/api/v1/alerts/rules",
+   "method": "GET",
+   "owner_issue": 227,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
+   "pr": 1009
+  },
+  {
+   "route": "/api/v1/alerts/rules",
+   "method": "POST",
+   "owner_issue": 227,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
+   "pr": 1009
+  },
+  {
+   "route": "/api/v1/alerts/rules/dry-run",
+   "method": "POST",
+   "owner_issue": 227,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
+   "pr": 1009
+  },
+  {
+   "route": "/api/v1/alerts/rules/{id}",
+   "method": "PUT",
+   "owner_issue": 227,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
+   "pr": 1009
+  },
+  {
+   "route": "/api/v1/alerts/rules/{id}",
+   "method": "DELETE",
+   "owner_issue": 227,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
+   "pr": 1009
+  },
+  {
+   "route": "/api/v1/alerts/preferences",
+   "method": "GET",
+   "owner_issue": 228,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
+   "pr": 1009
+  },
+  {
+   "route": "/api/v1/alerts/preferences",
+   "method": "PUT",
+   "owner_issue": 228,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
+   "pr": 1009
   }
  ],
  "contracts": [
@@ -1551,6 +1828,12 @@
    "owner_issue": 759,
    "status": "merged",
    "doc": "docs/data-contracts/reliability-reconciliation.md"
+  },
+  {
+   "id": "universe-change",
+   "owner_issue": 241,
+   "status": "draft",
+   "doc": "docs/data-contracts/universe-change.md"
   }
  ],
  "shared_files": [
@@ -1682,8 +1965,8 @@
    "entry": "admin-authz",
    "test": "test/admin-authz.mjs",
    "pr": 296,
-   "status": "unrequested",
-   "note": "#296 merged into roles @4a155f8; carried to main by #359 @b530f45c"
+   "status": "main",
+   "note": "#296 merged into roles @4a155f8; carried to main by #359 @b530f45c; runner line added on #359's branch (enrollment) at the owner's request"
   },
   {
    "file": "test/run.mjs",
@@ -1862,7 +2145,8 @@
    "entry": "chain-credentials",
    "test": "test/chain-credentials.mjs",
    "pr": 360,
-   "status": "requested"
+   "status": "main",
+   "note": "runner line added on #359's branch (enrollment) at the owner's request"
   },
   {
    "file": "test/run.mjs",
@@ -2089,7 +2373,8 @@
    "entry": "endpoint-enrollment",
    "test": "test/endpoint-enrollment.mjs",
    "pr": 359,
-   "status": "requested"
+   "status": "main",
+   "note": "runner line added on #359's branch (enrollment) at the owner's request"
   },
   {
    "file": "test/run.mjs",
@@ -2112,7 +2397,8 @@
    "entry": "enrollment-actions-conformance",
    "test": "test/enrollment-actions-conformance.mjs",
    "pr": 434,
-   "status": "requested"
+   "status": "main",
+   "note": "runner line added on #359's branch (enrollment) at the owner's request"
   },
   {
    "file": "test/run.mjs",
@@ -2528,7 +2814,8 @@
    "entry": "owner-lifecycle",
    "test": "test/owner-lifecycle.mjs",
    "pr": 358,
-   "status": "requested"
+   "status": "main",
+   "note": "runner line added on #359's branch (enrollment) at the owner's request"
   },
   {
    "file": "test/run.mjs",
@@ -2852,7 +3139,8 @@
    "entry": "roles",
    "test": "test/roles.mjs",
    "pr": 292,
-   "status": "requested"
+   "status": "main",
+   "note": "runner line added on #359's branch (enrollment) at the owner's request"
   },
   {
    "file": "test/run.mjs",
@@ -2928,6 +3216,30 @@
    "pr": 471,
    "status": "main",
    "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "security-authz-control-plane",
+   "test": "test/security-authz-control-plane.mjs",
+   "pr": 944,
+   "status": "main",
+   "note": "passes on current main (47 checks, 13 gaps); runner line added with the manifest classification"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "security-authz-identity",
+   "test": "test/security-authz-identity.mjs",
+   "pr": 944,
+   "status": "main",
+   "note": "passes on current main (86 checks, 4 gaps); runner line added with the manifest classification"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "security-authz-routes",
+   "test": "test/security-authz-routes.mjs",
+   "pr": 944,
+   "status": "main",
+   "note": "passes on current main (135 checks); runner line added with the manifest classification"
   },
   {
    "file": "test/run.mjs",
@@ -3014,7 +3326,8 @@
    "entry": "step-up",
    "test": "test/step-up.mjs",
    "pr": 340,
-   "status": "requested"
+   "status": "main",
+   "note": "runner line added on #359's branch (enrollment) at the owner's request"
   },
   {
    "file": "test/run.mjs",
@@ -3944,10 +4257,17 @@
   },
   {
    "file": ".github/workflows/tests.yml",
-   "entry": "perf-baseline browser step, structure only (#537)",
+   "entry": "perf-baseline browser step, budgets and structure (#537)",
    "pr": 694,
    "status": "main",
-   "note": "S05 7740829931 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+   "note": "S05 7740829931 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200); budgets approved and enforced 2026-12-18 (DFS-20261218-S23)"
+  },
+  {
+   "file": ".github/workflows/tests.yml",
+   "entry": "pro-risk-print browser step (#783, #784)",
+   "pr": 985,
+   "status": "main",
+   "note": "node test/pro-risk-print.cjs; needs Chromium, no site build; a visual baseline from another Chromium major is skipped with a label (DFS-20261218-S11); applied by session 03 (DFS-20261218-S03)"
   },
   {
    "file": "test/run.mjs",
@@ -3983,11 +4303,131 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "residual-verification",
+   "test": "test/residual-verification.mjs",
+   "status": "main",
+   "note": "session 03 residual verification of #222, #234, #746, #750 and #752 (2026-12-16); lands with the integration branch",
+   "pr": 919
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "operational-verification",
+   "test": "test/operational-verification.mjs",
+   "status": "main",
+   "note": "session 03 operational verification of #148, #201, #235, #241, #531 and #753-#759 (2026-12-16); frozen fixtures only, lands with PR 956",
+   "pr": 956
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "review-queue-producers",
+   "test": "test/review-queue-producers.mjs",
+   "status": "main",
+   "note": "session 03: daily review-queue producers and migration 0053 (#235), lands with PR 956",
+   "pr": 956
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "market-data-verification",
+   "test": "test/market-data-verification.mjs",
+   "status": "main",
+   "note": "session 03: market-data residual checks across #153-#172 and #512, lands with PR 956",
+   "pr": 956
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "licence-register",
    "test": "test/licence-register.mjs",
    "status": "main",
    "note": "requested in docs/handoffs/2026-12-14/S15.md (Hand-offs, S03); registered by session 03 in the 2026-12-15 integration sweep",
    "pr": 874
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "membership-store-d1",
+   "test": "test/membership-store-d1.mjs",
+   "status": "requested",
+   "note": "DFS-20261218-S07: requested on #200 after the 0056 claim; anchor after proof-binding",
+   "pr": 973
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-risk-exports",
+   "test": "test/pro-risk-exports.mjs",
+   "pr": 985,
+   "status": "main",
+   "note": "node suite, no network; listed as deferred in test/manifest.json until applied (DFS-20261218-S11); applied by session 03 (DFS-20261218-S03)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "crosswalk-store",
+   "test": "test/crosswalk-store.mjs",
+   "status": "requested",
+   "pr": 983,
+   "note": "DFS-20261218-S14: crosswalk findings and run ledger (#154), migration 0058; line text on #200 issuecomment-7824548349"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "shared-observation-store-d1",
+   "test": "test/shared-observation-store-d1.mjs",
+   "status": "requested",
+   "note": "DFS-20261218-S07: requested on #200 after the 0059 claim; anchor after membership-store-d1",
+   "pr": 998
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "universe-change",
+   "test": "test/universe-change.mjs",
+   "status": "requested",
+   "note": "DFS-20261218-S32: requested on #200; anchor after admin-sources-view",
+   "pr": 1012
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "admin-acceptance-s08",
+   "test": "test/admin-acceptance-s08.mjs",
+   "pr": 457,
+   "status": "main",
+   "note": "runner line added on #359's branch (enrollment) at the owner's request"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "admin-stack-upgrade",
+   "test": "test/admin-stack-upgrade.mjs",
+   "pr": 457,
+   "status": "main",
+   "note": "runner line added on #359's branch (enrollment) at the owner's request"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "authz-identity-fields",
+   "test": "test/authz-identity-fields.mjs",
+   "pr": 442,
+   "status": "main",
+   "note": "runner line added on #359's branch (enrollment) at the owner's request"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "restore-guards",
+   "test": "test/restore-guards.mjs",
+   "pr": 359,
+   "status": "main",
+   "note": "runner line added on #359's branch (enrollment) at the owner's request"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "roles-restore",
+   "test": "test/roles-restore.mjs",
+   "pr": 359,
+   "status": "main",
+   "note": "runner line added on #359's branch (enrollment) at the owner's request"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "account-risk-v1",
+   "test": "test/account-risk-v1.mjs",
+   "status": "requested",
+   "note": "DFS-20261218-S27: requested on #200 with the 0060 claim; anchor after account-export",
+   "pr": 1009
   }
  ]
 }
