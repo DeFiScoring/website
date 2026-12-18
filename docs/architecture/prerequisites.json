@@ -255,6 +255,10 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "A named workload whose measured time or memory does not fit in-repository tooling, CI or Cloudflare-hosted jobs; figures to be set after baseline measurement",
+      "activation_gate": "M3 gate",
+      "external_party": "compute provider",
       "consumers": [
         { "issue": "#528", "milestone": null, "relation": "later" },
         { "issue": "#529", "milestone": "M2", "relation": "later" },
@@ -271,6 +275,10 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "The same job and dataset benchmarked on CPU and accelerator, after a named workload has already outgrown in-repository tooling; figures to be set after baseline measurement",
+      "activation_gate": "M3 gate",
+      "external_party": "compute provider",
       "consumers": [
         { "issue": "#528", "milestone": null, "relation": "later" },
         { "issue": "#516", "milestone": null, "relation": "later" }
@@ -285,6 +293,10 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "History and backtest scans whose measured size or scan time exceeds the limits recorded in the data-plane decision; figures to be set after baseline measurement",
+      "activation_gate": "M3 gate",
+      "external_party": "analytical store provider",
       "consumers": [
         { "issue": "#528", "milestone": null, "relation": "later" },
         { "issue": "#203", "milestone": null, "relation": "later" },

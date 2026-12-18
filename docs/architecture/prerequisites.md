@@ -53,6 +53,9 @@ Relations:
 | `peer-comparison-access` | live activation | The #253 criteria that cannot be assessed without access are listed | M3 gate | peer product |
 | `device-testing-service` | live activation | The recorded manual real-device and assistive-technology pass (#140) lists the devices it could not cover | M2 gate | device-testing service |
 | `operations-cover` | live activation | Per-chain failback to managed providers is rehearsed, and the owner records who responds outside working hours | canary | none (owner-side) |
+| `outside-cpu-batch-compute` | live activation | A named workload whose measured time or memory does not fit in-repository tooling, CI or Cloudflare-hosted jobs; figures to be set after baseline measurement | M3 gate | compute provider |
+| `outside-accelerator-compute` | live activation | The same job and dataset benchmarked on CPU and accelerator, after a named workload has already outgrown in-repository tooling; figures to be set after baseline measurement | M3 gate | compute provider |
+| `outside-analytical-store` | live activation | History and backtest scans whose measured size or scan time exceeds the limits recorded in the data-plane decision; figures to be set after baseline measurement | M3 gate | analytical store provider |
 
 ## Repository deliverables for fixture work
 

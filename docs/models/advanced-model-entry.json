@@ -599,6 +599,10 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "A source whose terms allow publishing results built on per-borrower collateral and debt for each lending market in scope",
+      "activation_gate": "M3 gate",
+      "external_party": "data source",
       "consumers": [
         {
           "issue": "#509",
