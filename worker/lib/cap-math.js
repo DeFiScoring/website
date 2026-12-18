@@ -229,7 +229,11 @@ export function sumCaps(results) {
     if (r.currency !== 'USD' || r.measure !== measure) {
       return { status: CAP_STATUS.unitMismatch, reason: `cannot add ${r.measure}/${r.currency} to ${measure}/USD` };
     }
-    const d = parseDecimal(r.exact);
+    // Only the exact value is ever added. A term that carries just the
+    // published (rounded) `value` is refused, so a formatted figure can never
+    // feed back into a total.
+    const d = typeof r.exact === 'string' ? parseDecimal(r.exact) : null;
+    if (!d) return reject('sum-term-not-exact');
     const [x, y, sc] = align(acc, d);
     acc = { int: x + y, scale: sc };
   }

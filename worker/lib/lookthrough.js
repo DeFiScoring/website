@@ -67,10 +67,16 @@ export function normalizePosition(row) {
   return base(row, row.stale ? POSITION_STATUS.STALE : POSITION_STATUS.OBSERVED, row.quantity, row.value);
 }
 
+// An EVM address is one holder whatever its letter case (EIP-55 checksum case
+// is a display form). Address sources store it lower-case, so a file or a
+// wallet reference naming the same wallet in checksum case must dedupe with it.
+const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const holderKey = (h) => (h == null ? null : typeof h === "string" && EVM_ADDRESS.test(h) ? h.toLowerCase() : h);
+
 function base(row, status, quantity, value) {
   const p = {
     position_id: row.position_id, source_id: row.source_id,
-    holder_ref: row.holder_ref ?? null, chain: row.chain ?? null,
+    holder_ref: holderKey(row.holder_ref), chain: row.chain ?? null,
     asset_id: row.asset_id ?? null, quantity, value, status,
     price_as_of: value == null ? null : row.price_as_of ?? null,
   };

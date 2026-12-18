@@ -25,12 +25,23 @@ for (const [name, setup, expectReason] of [
   ["cancellation before dispatch", (L) => { L.reserve({ key: "k", scope: scope(), now: NOW }); return L.cancel("k", NOW + 1); }, "canceled before dispatch"],
   ["internal retry / failed validation (no accepted output)", (L) => { run(L); return L.settle("k", good({ accepted_digest: null }), NOW + 1); }, "no accepted output"],
   ["undelivered partial output", (L) => { run(L); return L.settle("k", good({ accepted_digest: null, callback_id: "cbp" }), NOW + 1); }, "no accepted output"],
-  ["price change between quote and settlement", (L) => { run(L); return L.settle("k", good({ rate_revision: "synthetic-2027-01-01" }), NOW + 1); }, "rate revision mismatch"],
 ]) {
   const L = mk();
   const r = setup(L);
   check(`${name}: charged 0, whole hold released`, r.charged_nano === 0n && r.released_nano === 22_950_000n && L.journal.some((e) => e.reason === expectReason), r);
   check(`${name}: journal reconciles, statement 0.00`, L.reconcile().ok && L.statement().total_usd === "0.00", L.reconcile());
+}
+{
+  // Price change between quote and settlement: PR #898's rule (owner decision 2026-12-18). The settlement
+  // is refused, nothing is charged or released, the hold stays open, and the callback id stays free.
+  const L = mk();
+  run(L);
+  const r = L.settle("k", good({ rate_revision: "synthetic-2027-01-01", callback_id: "cb-price" }), NOW + 1);
+  check("price change between quote and settlement: refused, hold kept, nothing charged or released",
+    r.ok === false && r.code === "rate_revision_mismatch" && L.jobs.get("k").state === "dispatched" && !L.journal.some((e) => e.kind === "capture" || e.kind === "release"), r);
+  const again = L.settle("k", good({ callback_id: "cb-price" }), NOW + 2);
+  check("price change: the same callback id, priced on the reserved book, then settles once; journal reconciles",
+    again.ok && !again.duplicate && L.jobs.get("k").state === "settled" && L.reconcile().ok, again);
 }
 {
   const L = mk(); run(L);

@@ -23,6 +23,43 @@
 - **CI (#84):** obsolete claims removed from tests.yml; the release steps
   report even after a suite failure.
 
+## Unreleased — Universe configuration gate and a fixture identity fix (#241, #237)
+
+No route, table, migration, binding or flag changes. No source is enabled.
+
+- A universe change (include, exclude or unrank a subject; switch a source on
+  or off for one use) is decided by a pure gate. It needs the
+  `universe.configure` permission, a reason and step-up, and refuses a change
+  made against a stale version. Analysts and auditors can preview a change
+  and cannot make one.
+- A source cannot be switched on without a recorded licence basis, and the
+  refusal names the missing field. A recorded basis is a record that a review
+  took place, not a statement that a use is compliant.
+- The sign-in test no longer uses the deployed admin address. It uses an
+  address from a throwaway test key, and a check now fails if any test reuses
+  an address or e-mail from the deployed configuration.
+
+## Unreleased — Agent security pass: injection, exfiltration and fabricated citations (#863, #864)
+
+Fixtures and a mock Workers AI binding only. Nothing enables hosted AI, a route or billing.
+
+- Specialists get fixed instructions as a system message. Evidence is sent as
+  `untrusted_evidence`, with whitelisted fields and bounded text.
+- Model output has a closed schema. `tool_calls` and `actions` are refused at
+  any depth, claim fields are whitelisted and sizes are bounded.
+- The editor narrative is normalized before its numbers are checked (Unicode
+  minus, full-width digits, digit groups). It is refused if it carries links,
+  markup, addresses, hidden characters, instructions, number words or an
+  unaccepted scope.
+- Claim ids are looked up per task. An output with no supported or contested
+  claim is not charged. Cancellation reaches the editor call, and a run-level
+  deadline caps every call.
+- Model output can no longer crash the coordinator after dispatch and leave
+  the payer hold open.
+- `test/agent-security.mjs` has 84 checks. On the S15 base it gives 36/84. The
+  record is in `docs/validation/agent-security/2026-12-18.md`, and the diagram
+  in `docs/architecture/agent-orchestration.md`.
+
 ## Unreleased — Portfolio intelligence: cross-feature seam checks and acceptance matrix (#843, #715)
 
 Fixtures only. No route, flag, binding, price, model call or charge changes.
