@@ -18,7 +18,7 @@ Nothing about a price or a supply is stored today. This section is new.
 
 ### Rules
 
-- **Append-only.** Triggers forbid `UPDATE` and `DELETE` on all six tables. A restatement is a new row whose `supersedes` names the row it replaces. `superseded` (for an observation) and `restated` (for a cap or FDV) are derived when the table is read, from that link.
+- **Append-only.** Triggers forbid `UPDATE` and `DELETE` on all six tables. A restatement is a new row whose `supersedes` names the row it replaces. The replaced row must belong to the same series, or the write is a `TypeError` and nothing is stored. A series is defined per table: subject and quote currency (price), subject and definition (supply), pair (FX), subject (TVL), and subject and measure (cap and FDV). A correction therefore keeps the prior value and source in their own row, and it cannot hide another subject's or another definition's row. (Added 2026-12-16.) `superseded` (for an observation) and `restated` (for a cap or FDV) are derived when the table is read, from that link.
 - **No REAL columns.** Money and quantities are exact TEXT strings: decimals for prices, rates and values, and integer strings in base units for supply. A JavaScript number given to a helper is a `TypeError`, because numbers lose integer precision above 2^53 − 1. Whether D1 returns large INTEGER values to Worker code exactly is still to be confirmed against the Cloudflare D1 documentation. This contract does not rely on it: every exact quantity is TEXT.
 - **Times.** All times are unix ms UTC. An observation time later than the ingestion time is stored as given, with `clock_skew = 1`.
 - **Statuses.** Observation statuses are the #119 vocabulary as frozen by #265: `observed`, `observed_zero`, `stale`, `partial`, `unavailable`, `insufficient` and `conflicting`. `unpriced` and `demo` never describe a stored observation. The documented extensions are `superseded`, `computed`, `withheld` and `restated`.
@@ -229,8 +229,8 @@ A JavaScript `number` (or `bigint`) passed for any money or quantity is a progra
   - `exact`, the unrounded canonical decimal string;
   - `sortKey`, an order-preserving string built from the exact value: a 3-digit integer-part length, the integer digits, then the fraction padded to 96 places.
 
-  Two caps that are equal at 6 places still order deterministically. #165 owns the tie policy.
-- Sums (`sumCaps`) add exact values, so they are exact and order-independent. A term that is not `computed` or `observed-zero` makes the whole sum `rejected-input`, so a total never silently drops a member. Mixed measures or currencies give `unit-mismatch`.
+  Two caps that are equal at 6 places still order deterministically. #165 owns the tie policy. Ranking compares the published value, not `sortKey` (owner decision, 2026-12-16).
+- Sums (`sumCaps`) add exact values, so they are exact and order-independent. A term that is not `computed` or `observed-zero` makes the whole sum `rejected-input`, so a total never silently drops a member. Mixed measures or currencies give `unit-mismatch`. A term without an `exact` string is `rejected-input` with reason `sum-term-not-exact`, so a published or formatted `value` never feeds back into a total. (Added 2026-12-16.)
 - No floating-point operation touches money or quantity. The test scans the module for `Number(`, `parseFloat`, `parseInt` and `Math.`.
 
 ### Measures
@@ -291,7 +291,7 @@ Tombstoned rows are kept in later snapshots and counted with `n_excluded`.
 
 ### Tie policy (version 1.0.0)
 
-- **Comparison.** Caps are compared on the published value, rounded half-even to 6 decimal places.
+- **Comparison.** Caps are compared on the published value, rounded half-even to 6 decimal places. The owner confirmed this precision on 2026-12-16: two caps that differ only below the 6th place are a tie, even though their `exact` values differ. `test/cap-scenarios.mjs` uses the same rule in its reference ranking.
 - **Equal values.** They get distinct ranks: the tiebreak is `subject_id` ascending, in byte order.
 - **Result.** Ranks are dense, unique and form one total order. The order does not depend on member input order.
 
