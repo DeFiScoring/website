@@ -15,6 +15,7 @@
 // dashboard.js + health-score.js consumers.
 // ----------------------------------------------------------------------------
 
+import { scanScope } from "../lib/risk/scan-scope.js";
 import { CHAINS } from '../lib/chains.js';
 import { handlePortfolio } from './portfolio.js';
 import { getAllDeFiPositions } from '../lib/defi.js';
@@ -22,6 +23,7 @@ import { computeWalletScore, SCORE_MODEL_VERSION } from '../lib/score.js';
 import { failedInputs, markFailedInputs, hasFailedInputs } from '../lib/score-inputs.js';
 import { scoringBudgetExhausted } from '../lib/scoring-fetch.js';
 import { walletSubject } from '../lib/subject.js';
+import { walletAdditive } from '../lib/legacy-additive.js';
 
 // The unit the score is computed in. Not a preference — a property of the
 // model. pillarPortfolioHealth buckets portfolio size against fixed dollar
@@ -71,7 +73,9 @@ export async function handleWalletScore(request, env, baseHeaders = {}) {
   }
 
   const { result } = await scoreAndPersistWallet(env, url.origin, address, { chainFilter, allChains, chainsToScan, requestedFiat });
-  return jsonRes(result, 200, baseHeaders);
+  // Additive fields only (#180): quantity and scale, stated scored or not.
+  // The result itself is what was persisted; it is not changed.
+  return jsonRes(walletAdditive(result), 200, baseHeaders);
 }
 
 /**
@@ -117,7 +121,16 @@ export async function scoreAndPersistWallet(env, origin, address, { chainFilter 
   // scanning a wallet through this (newer, multi-chain) endpoint left
   // /badge/{addr}.svg and /api/health-score/{addr}/history permanently empty.
   // Best-effort: a write failure must never fail the score response.
-  const persisted = await persistWalletScore(env, address, result, source);
+  // #760: only a complete scan enters health_scores, which is the badge, the
+  // history and the rescore watermark. A filtered or interrupted scan is
+  // answered with its own scope and time and stored nowhere.
+  const scope = scanScope({
+    filter: chainFilter, chains: chainsToScan.map((c) => c.id),
+    defaultChains: (allChains ? CHAINS : CHAINS.filter((c) => c.tier === 1)).map((c) => c.id),
+    failed: hasFailedInputs(result), scored: result.scored !== false,
+  });
+  const persisted = scope.complete ? await persistWalletScore(env, address, result, source) : false;
+  result.scan_scope = { ...scope, persisted };
   return { result, persisted };
 }
 

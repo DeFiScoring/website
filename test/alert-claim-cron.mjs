@@ -48,7 +48,11 @@ function transports(mode = {}) {
   const sent = { webhook: 0, telegram: 0, other: 0 };
   const fetch = async (url) => {
     const u = String(url);
-    const kind = u.startsWith(HOOK) ? "webhook" : u.includes("telegram.org") ? "telegram" : "other";
+    let host = "";
+    try { host = new URL(u).hostname.toLowerCase(); } catch { host = ""; }
+    // The host is telegram.org itself, not a string that merely contains that name.
+    const telegram = host === "telegram.org" || host.endsWith(".telegram.org");
+    const kind = u.startsWith(HOOK) ? "webhook" : telegram ? "telegram" : "other";
     if (kind === "other") throw new Error("no network in this test");
     sent[kind]++;
     const m = mode[kind] || "ok";

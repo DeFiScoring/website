@@ -15,7 +15,7 @@
  * guessing when it cannot tell.
  */
 
-import { requireAdmin } from "../../lib/admin.js";
+import { requirePermission } from "../../lib/admin.js";
 import { isConfigured as emailConfigured } from "../../lib/email.js";
 import { isConfigured as telegramConfigured } from "../../lib/telegram.js";
 import { sanctionsStatus } from "../../lib/sanctions.js";
@@ -92,7 +92,7 @@ async function count(env, sql, ...binds) {
 }
 
 export async function handleAdminHealth(request, env) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "health.read");
   if (auth instanceof Response) return auth;
 
   const now = Date.now();
