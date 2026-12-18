@@ -9,6 +9,18 @@
 - **#157:** the `/api/v1/excluded` list now states `matched` (rows under its filters) and the catalogue wording beside the queue totals, like the directory list. `excluded.json` is re-pinned; the change is additive.
 - **#166:** `handleV1` takes an optional `readRateLimit` (the router's per-IP limiter). A refused read gets the typed v1 `rate_limited` error with 429, `Retry-After` and `no-store`. Reads fail open, and corrections keep their own limit. The router line is for session 03.
 
+## Unreleased — Workload isolation for shared provider budgets (#144)
+
+- `worker/lib/workload-isolation.js`: lane admission for customer, ingest, backfill and replay work on one provider window.
+  - A customer reserve that background work cannot take.
+  - A backfill share capped beneath forward ingestion (#145).
+  - Background shedding under customer pressure.
+  - Replay at zero provider cost, from dataset transport into a `replay:*` sink only, never started from a request (#197).
+  - Two-phase reserve/commit/release with idempotent op ids, per-window booking for out-of-order charges, and lapsing holds for interrupted jobs.
+- `docs/data-contracts/workload-isolation.md`: the contract, the observability fields and the proposed alerts.
+- `test/workload-isolation.mjs` with `test/fixtures/workload-isolation/scenarios.json`: 12 failure fixtures, 200 seeded interleavings, and a `clean-cohort-25` replay that leaves provider windows and the published store byte-identical.
+- Unrouted and off by default. A durable shared ledger needs an owner-approved binding.
+
 ## Unreleased — #803 consumers: unknown notification kinds and restricted amounts (#1011)
 
 Test code only (`test/consumers/`). Nothing in the product changes.
