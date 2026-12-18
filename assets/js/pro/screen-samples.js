@@ -235,14 +235,19 @@ export const CONSENT_RECEIPTS = [
   { receipt_id: "rc_ai_1", scope: "ai", granted_at: "2026-12-01T09:00:00Z" },
 ];
 export const PLAN_FIXTURES = [
-  { label: "Free", ctx: { account: { id: "u", plan: "free", plan_status: "active" } }, billing: { plan: "free", status: "active" } },
-  { label: "Solo Pro", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active" } },
-  { label: "Plus", ctx: { account: { id: "u", plan: "plus", plan_status: "active" } }, billing: { plan: "plus", status: "active" } },
-  { label: "Enterprise, restricted source", ctx: { account: { id: "u", plan: "enterprise", plan_status: "active" }, sources: [{ id: "s", permits: ["client"] }] }, billing: { plan: "enterprise", status: "active" } },
-  { label: "Pro, downgraded", ctx: { account: { id: "u", plan: "pro", plan_status: "canceled" } }, billing: { plan: "pro", status: "canceled" } },
-  { label: "Pro, suspended", ctx: { account: { id: "u", plan: "pro", plan_status: "suspended" } }, billing: { plan: "pro", status: "suspended" } },
-  { label: "Pro, allowance exhausted", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, quota: { remaining: 0 } }, billing: { plan: "pro", status: "active", allowance: { remaining: 0 } } },
-  { label: "Pro, invoice status unknown", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", invoice_status: "unrecognised" } },
+  { label: "Free", ctx: { account: { id: "u", plan: "free", plan_status: "active" } }, billing: { plan: "free", status: "active", ai: null } },
+  { label: "Solo Pro", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", renews_at: "2027-01-10", invoice_status: "paid", ai: null } },
+  { label: "Plus", ctx: { account: { id: "u", plan: "plus", plan_status: "active" } }, billing: { plan: "plus", status: "active", renews_at: "2027-01-03", invoice_status: "paid", ai: { included: 200, used: 57 } } },
+  { label: "Enterprise, restricted source", ctx: { account: { id: "u", plan: "enterprise", plan_status: "active" }, sources: [{ id: "s", permits: ["client"] }] }, billing: { plan: "enterprise", status: "active", renews_at: "2027-06-30", invoice_status: "open", seats: { total: 25, used: 18 }, ai: { included: 2000, used: 640 } } },
+  { label: "Pro, downgraded", ctx: { account: { id: "u", plan: "pro", plan_status: "canceled" } }, billing: { plan: "pro", status: "canceled", invoice_status: "paid", ai: null } },
+  { label: "Pro, restored after a lapse", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", restored_at: "2026-12-11T09:00:00Z", renews_at: "2027-01-11", invoice_status: "paid", ai: null } },
+  { label: "Pro, suspended", ctx: { account: { id: "u", plan: "pro", plan_status: "suspended" } }, billing: { plan: "pro", status: "suspended", invoice_status: "uncollectible", ai: null } },
+  { label: "Pro, trial ending", ctx: { account: { id: "u", plan: "pro", plan_status: "trialing" } }, billing: { plan: "pro", status: "trialing", trial_ends_at: "2026-12-12T12:00:00Z", ai: null } },
+  { label: "Pro, renewal cancelled", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", cancel_at_period_end: true, period_end: "2026-12-31", invoice_status: "paid", ai: null } },
+  { label: "Pro, allowance exhausted", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, quota: { remaining: 0 } }, billing: { plan: "pro", status: "active", allowance: { remaining: 0 }, ai: null } },
+  { label: "Pro, invoice status unknown", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", invoice_status: "unrecognised", ai: null } },
+  { label: "Plus team, all seats in use, assistant over allowance", ctx: { account: { id: "u", plan: "plus", plan_status: "active" } }, billing: { plan: "plus", status: "active", renews_at: "2027-01-03", invoice_status: "paid", seats: { total: 5, used: 5 }, ai: { included: 200, used: 230 } } },
+  { label: "Plan record unreadable", ctx: { account: { id: "u", plan: "pro", plan_status: "incomplete" } }, billing: null },
 ];
 export const ADMIN_ROLES = ["operator", "reviewer", "ops_viewer", "research_lead", "research", "finance", "admin", "support", "member"];
 
@@ -304,3 +309,28 @@ export const LOOKTHROUGH = {
   tranches: [{ id: "senior", principal: "800" }, { id: "junior", principal: "200" }],
   loss: "250",
 };
+
+/* ---------------- #816 account center samples (synthetic, S04) ---------------- */
+/** Bodies in the shape POST /api/account/delete returns (worker/index.js handleAccountDelete). */
+export const DELETION_SCENARIOS = [
+  { id: "complete", label: "Deletion finished", status: 200, holds: [],
+    body: { success: true, deleted: { sessions: 2, alert_rules: 3, users: 1 }, wallets_erased: ["0xsample"], notes: ["Aggregated, non-identifying rollups (intel_daily_aggregates) are retained", "by design and contain no wallet address — see /privacy/."] } },
+  { id: "restricted", label: "Deletion with records under retention", status: 200,
+    holds: [{ category: "Issued report copies", until: "2027-06-30", reason: "Kept for the agreed retention period of reports you issued to clients." }],
+    body: { success: true, deleted: { sessions: 2, alert_rules: 3, users: 1 }, wallets_erased: [], notes: [] } },
+  { id: "partial", label: "Deletion did not finish", status: 207, holds: [],
+    body: { success: false, deleted: { sessions: 2 }, errors: { alert_rules: "delete_query_failed" }, wallets_erased: [], notes: [] } },
+  { id: "unavailable", label: "Deletion service unavailable", status: 503, holds: [], body: { success: false, error: "HEALTH_DB binding unavailable" } },
+];
+export const TEAM_SAMPLE = {
+  viewer: "m2",
+  members: [
+    { id: "m1", role: "owner", email: "owner@example.test", joined_at: "2026-01-02" },
+    { id: "m2", role: "analyst", email: "analyst@example.test", joined_at: "2026-03-04" },
+    { id: "m3", role: "reviewer", email: "reviewer@example.test", joined_at: "2026-05-06", removed_at: "2026-12-09" },
+    { id: "m4", role: "client_viewer", email: "client@example.test", invited: true },
+  ],
+  seats: { total: 5, used: 3 },
+};
+export const RETURN_RATES = { EUR: { rate: "0.95", as_of: "2026-12-10T08:00:00Z" }, GBP: { rate: "0.80", as_of: "2026-12-08T08:00:00Z" } };
+export const SSO_SAMPLE = { domain_verified: true, roles_mapped: false, recovery_owners: 1 };
