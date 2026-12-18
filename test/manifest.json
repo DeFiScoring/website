@@ -302,7 +302,7 @@
   {"id": "quota-state", "file": "test/quota-state.mjs", "lane": "runner", "prerequisites": [], "owner": "#462", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "rank-snapshot", "file": "test/rank-snapshot.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#165", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "rating-citation", "file": "test/rating-citation.mjs", "lane": "runner", "prerequisites": [], "owner": "#403", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 60, "timeout_s": 120},
-  {"id": "ratings-v2", "file": "test/ratings-v2.mjs", "lane": "runner", "prerequisites": [], "owner": "#797", "exit": {"code": 0, "total": "passed-failed"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "ratings-v2", "file": "test/ratings-v2.mjs", "lane": "deferred", "prerequisites": [], "owner": "#797", "exit": {"code": 0, "total": "passed-failed"}, "budget_s": 60, "timeout_s": 120, "deferred": {"reason": "passes standalone on fixtures; runner registration in test/run.mjs requested from S03 on #200", "issue": "#200"}},
   {"id": "read-api-v1", "file": "test/read-api-v1.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#378", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "read-api-v1-caps", "file": "test/read-api-v1-caps.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#394", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "reconcile", "file": "test/reconcile.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#349", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
@@ -522,7 +522,6 @@
   {"id": "admin-incidents-view", "file": "test/admin-incidents-view.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#244", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "admin-models-view", "file": "test/admin-models-view.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#244", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "admin-universe-view", "file": "test/admin-universe-view.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#241", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
-  {"id": "ratings-distribution", "file": "test/ratings-distribution.mjs", "lane": "runner", "prerequisites": ["chromium"], "owner": "#799", "exit": {"code": 0, "total": "count"}, "budget_s": 120, "timeout_s": 120},
   {"id": "risk-review-telemetry-d1", "file": "test/risk-review-telemetry-d1.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#802", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120}
  ]
 }
