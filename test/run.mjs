@@ -384,6 +384,8 @@ const SUITES = [
   ["reliability-release-gate", "gate release evidence on a seeded ranking journey; each semantic anomaly yields its own hold reason (#759)"],
   ["pro-reports", "personal Pro reports: capabilities, frozen revision, local library, composer/preview, local PDF/CSV/JSON export (#743, #774-#778)"],
   ["pro-review", "client books, approval, issuance, recipient access, corrections and recurring drafts on the D1 shim (#779-#782)"],
+  ["reports-v2-route", "/api/v2/reports through worker/index.js: session, server capability decision, flagged routes off without a pro_* query, CSRF first (#774)"],
+  ["challenge-journey", "challenge a figure, blind review and corrected report on fixtures (#752)"],
   ["pro-product", "Pro product contracts: shell, risk inbox, alerts, coverage ledger, dossiers, look-through, scope, plans, admin, trust center (#809-#820)"],
   ["pro-attachments", "Attached report sections: incident, protocol evidence, class section and look-through frozen into the revision and exported (#811, #813-#815)"],
   ["pro-flows", "Flow explorer (#852): the frozen sample equals the reconcile and trace contracts; swap once, boundary re-read without changing membership, filters, superseded revision and the report section"],
