@@ -194,7 +194,23 @@ A release is only shown to stay if production still serves it some minutes later
    `--offset-minutes <n>` (a whole number, 0 or more) and `--after-run <run id>` are written to `attestation.json` as `observation: { offset_minutes, after_run_id, label }` and shown as an "Observation" row in its summary and on the report's "Production" row. They change neither the state nor the exit code: anything but `match` exits 1 (`unreachable` exits 0 with a warning, as always, and proves nothing). A value that is not one is a usage error (exit 2).
 3. Read the result: `match` at +5 and +30 min with the same commit. A `release-displaced` finding, `unknown-release`, or another commit within 30 minutes means a second publisher replaced the release; `--second-publisher` names its build.
 
-Until the S03 patch adds the `workflow_run` settle jobs to `attest.yml`, steps 1 and 2 are run by hand (`workflow_dispatch` of `deploy.yml` with `verify_only`, or the command above).
+The `settle` job in `attest.yml` runs steps 2 and 3 after every completed `Deploy to Cloudflare` run on `main` (`workflow_run`). By hand: `workflow_dispatch` of `deploy.yml` with `verify_only`, or the command above.
+
+**Settle verdict (2026-12-17).** The job's colour comes from `scripts/settle-verdict.mjs`, not from the attestation's own exit code. The attestation compares production with `main`'s head at +5 or +30 min, and that raised false alarms on 16 Dec (runs 49933340008 and 49934699705, +5 min, `behind`):
+- deploy run 49931893124 (`415a3acc`) skipped `upload` because main had moved on, still completed `success`, and triggered a settle check;
+- production then rightly still served the last release, while the next deploy (`1e3b4946`) was still running.
+
+The verdict judges the release the triggering run published, `github.event.workflow_run.head_sha`:
+
+| Verdict | When | Exit |
+|---|---|---|
+| `not-published` | the run's `upload` job did not succeed; the attestation, ledger and report steps are skipped | 0 |
+| `settled` | production serves the released commit (even if `main` has moved on) | 0 |
+| `superseded` | production serves a later commit on `main`: a later release replaced it and settles itself | 0 |
+| `displaced` | production serves an older commit, a build with no release stamp (`unknown-release`), a commit not on `main`, or mixed commits | 1 |
+| `unknown` | production or the GitHub compare API did not answer; never clean, never displaced | 0, with a warning |
+
+A job list that cannot be read fails the job: it is never taken as "published nothing". `settle.json` is uploaded with the other evidence. Tests: `test/settle-verdict.mjs`, which also runs the publish check as the runner does.
 
 ## Open for review (#586)
 

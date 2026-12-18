@@ -371,6 +371,7 @@
   {"id":"score-mutants","file":"test/score-mutants.mjs","lane":"runner","prerequisites":[],"owner":"#592","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"script-paths","file":"test/script-paths.mjs","lane":"workflow-step","workflows":[".github/workflows/attest.yml"],"prerequisites":[],"owner":"#563","exit":{"code":0,"total":"none"},"budget_s":120},
   {"id":"security-quality","file":"test/security-quality.mjs","lane":"runner","prerequisites":["git-history"],"owner":"#471","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"settle-verdict","file":"test/settle-verdict.mjs","lane":"workflow-step","workflows":[".github/workflows/attest.yml"],"prerequisites":[],"owner":"#548","exit":{"code":0,"total":"passed-failed"},"budget_s":60},
   {"id":"share-card","file":"test/share-card.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"shim-semantics","file":"test/shim-semantics.mjs","lane":"deferred","prerequisites":["node-sqlite"],"owner":"#82","exit":{"code":0,"total":"count"},"budget_s":30,"deferred":{"reason":"D1 shim batch atomicity, KV shim TTL expiry with an injectable clock, D1+KV expired/unexpired fixture, KV-fake inventory (29 checks, exit 0, offline); runner line requested from session 03","issue":"#200"}},
   {"id":"sim-chain","file":"test/sim-chain.mjs","lane":"runner","prerequisites":[],"owner":"#312","exit":{"code":0,"total":"count"},"budget_s":60},

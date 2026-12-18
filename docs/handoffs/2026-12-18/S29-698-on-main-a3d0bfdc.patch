@@ -1,0 +1,1926 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+new file mode 100644
+index 00000000..8a8b0a25
+--- /dev/null
++++ b/.github/workflows/ci.yml
+@@ -0,0 +1,73 @@
++name: CI
++
++# One verdict for a pull request and for a merge-queue commit (#572).
++#
++# The workflows that gate a change (tests.yml, security-quality.yml) are
++# called from here as reusable workflows, so the job `verdict` can read every
++# result through `needs`. "CI verdict" runs always(): it reports success or
++# failure, never `skipped`, also when a prerequisite failed or was cancelled.
++# The rules (which prerequisite is required on which event, and which skips
++# are allowed with a reason) are in .github/ci-verdict.json; the logic and the
++# merge_group evidence check are in scripts/ci-verdict.mjs, with fixtures in
++# test/ci-verdict.mjs. `node scripts/ci-verdict.mjs --shape` checks this file
++# against the rule table.
++#
++# Check names on a pull request become "<caller job name> / <job name>", for
++# example "Tests / Worker integration suite". The one name meant to be
++# required is "CI verdict" (docs/branch-policy.json). Requiring it, and any
++# merge-queue setting, is the designated owner's step (#549); this file
++# changes no repository setting.
++#
++# Credential-free (#131): no `secrets:` are passed to a called workflow, so
++# fork and Dependabot pull requests run the same jobs with the same read-only
++# token. The pull_request trigger has no branch or path filter: stacked pull
++# requests are gated too, as tests.yml was before it was called from here.
++#
++# merge_group is inert until the owner enables a merge queue on main.
++
++on:
++  pull_request:
++  merge_group:
++    types: [checks_requested]
++
++permissions:
++  contents: read
++
++concurrency:
++  group: ci-${{ github.ref }}
++  cancel-in-progress: true
++
++jobs:
++  tests:
++    name: Tests
++    uses: ./.github/workflows/tests.yml
++
++  security:
++    name: Security and quality
++    uses: ./.github/workflows/security-quality.yml
++
++  verdict:
++    name: CI verdict
++    needs: [tests, security]
++    if: always()
++    runs-on: ubuntu-latest
++    timeout-minutes: 10
++    # Read-only. checks/pull-requests: the merge_group evidence reads each
++    # constituent pull request and the check runs on its head commit.
++    permissions:
++      contents: read
++      checks: read
++      pull-requests: read
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
++        with:
++          node-version-file: .node-version
++      # No npm ci: the verdict uses Node built-ins only.
++      - name: CI verdict
++        env:
++          NEEDS_JSON: ${{ toJSON(needs) }}
++          GITHUB_TOKEN: ${{ github.token }}
++        run: node scripts/ci-verdict.mjs
+diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+index 045356a2..f4bf9fee 100644
+--- a/.github/workflows/deploy.yml
++++ b/.github/workflows/deploy.yml
+@@ -12,6 +12,9 @@ name: Deploy to Cloudflare
+ # Jobs (#132 and the deploy audit):
+ #   test            worker suite, toolchain, release-record and release-assets
+ #                   tests. Blocking: nothing below runs unless it passes.
++#                   Writes validation evidence (#571): the full commit SHA,
++#                   lockfile digest, runtime and assertion totals, as an
++#                   immutable artifact whose digest is a job output.
+ #   build           NO credential. Builds the candidate once, through the same
+ #                   `wrangler deploy --dry-run` gate pull requests run
+ #                   (scripts/check-dryrun.mjs: lockfile CLI, Jekyll via
+@@ -96,6 +99,12 @@ jobs:
+     # purpose, once the pinned Playwright supports the new image.
+     runs-on: ubuntu-24.04
+     timeout-minutes: 10
++    # Recorded by Actions with the run: build verifies the evidence artifact
++    # against these, so a record from another run, commit or attempt is refused.
++    outputs:
++      evidence_digest: ${{ steps.evidence.outputs.digest }}
++      evidence_attempt: ${{ steps.evidence.outputs.attempt }}
++      evidence_artifact_id: ${{ steps.evidence-artifact.outputs.artifact-id }}
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+         with:
+@@ -104,12 +113,45 @@ jobs:
+         with:
+           node-version-file: .node-version
+           cache: 'npm'
+-      - run: npm ci
+-      - run: npm test
+-      - run: node test/toolchain.mjs
+-      - run: node test/release-record.mjs
+-      - run: node test/release-assets.mjs
+-      - run: node test/worker-release-contract.mjs
++      - id: install
++        run: npm ci
++      - id: suite
++        env:
++          RUN_SUMMARY_JSON: ${{ runner.temp }}/run-summary.json
++        run: npm test
++      - id: toolchain
++        run: node test/toolchain.mjs
++      - id: release-record
++        run: node test/release-record.mjs
++      - id: release-assets
++        run: node test/release-assets.mjs
++      - id: release-contract
++        run: node test/worker-release-contract.mjs
++      # Written whatever the outcome above (a failed or skipped step is on
++      # record and refused by the verifier); create-only, never overwritten.
++      - name: Validation evidence
++        id: evidence
++        if: ${{ always() && steps.install.outcome == 'success' }}
++        env:
++          INSTALL: ${{ steps.install.outcome }}
++          SUITE: ${{ steps.suite.outcome }}
++          TOOLCHAIN: ${{ steps.toolchain.outcome }}
++          RELEASE_RECORD: ${{ steps.release-record.outcome }}
++          RELEASE_ASSETS: ${{ steps.release-assets.outcome }}
++          RELEASE_CONTRACT: ${{ steps.release-contract.outcome }}
++        run: >
++          node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/validation-evidence.json"
++          --summary-json "$RUNNER_TEMP/run-summary.json"
++          --prereq "install=$INSTALL" --prereq "suite=$SUITE" --prereq "toolchain=$TOOLCHAIN"
++          --prereq "release-record=$RELEASE_RECORD" --prereq "release-assets=$RELEASE_ASSETS" --prereq "release-contract=$RELEASE_CONTRACT"
++      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        id: evidence-artifact
++        if: ${{ always() && steps.evidence.outcome == 'success' }}
++        with:
++          name: validation-evidence-${{ github.run_attempt }}
++          path: ${{ runner.temp }}/validation-evidence.json
++          if-no-files-found: error
++          retention-days: 90
+ 
+   # The deploy candidate, built once and with no credential. This is the
+   # dry-run gate from tests.yml, run here on the exact commit being deployed,
+@@ -128,6 +170,8 @@ jobs:
+       # exactly this artifact (download-artifact fails on a digest mismatch).
+       artifact_id: ${{ steps.candidate-artifact.outputs.artifact-id }}
+       artifact_digest: ${{ steps.candidate-artifact.outputs.artifact-digest }}
++      # The validation evidence this candidate was verified against (#571).
++      validation_evidence: ${{ needs.test.outputs.evidence_digest }}
+     env:
+       # Belt and braces: no secret is referenced in this job, and
+       # check-dryrun.mjs also strips Cloudflare credentials from wrangler's env.
+@@ -153,6 +197,28 @@ jobs:
+       - name: Toolchain preflight
+         run: node scripts/toolchain-check.mjs --summary
+ 
++      # The test job's evidence, by immutable artifact id; download-artifact
++      # fails on a digest mismatch.
++      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
++        with:
++          artifact-ids: ${{ needs.test.outputs.evidence_artifact_id }}
++          path: ${{ runner.temp }}/evidence
++          digest-mismatch: error
++
++      # Nothing is built unless the evidence is about this exact commit, this
++      # lockfile, this run and the attempt whose test job passed, every runner
++      # suite is in it and every check passed (#571). Stale or mismatched
++      # evidence stops the job here with a named reason.
++      - name: Validation evidence for this commit
++        env:
++          EVIDENCE_DIGEST: ${{ needs.test.outputs.evidence_digest }}
++          EVIDENCE_ATTEMPT: ${{ needs.test.outputs.evidence_attempt }}
++        run: >
++          node scripts/validation-evidence.mjs verify --evidence "$RUNNER_TEMP/evidence/validation-evidence.json"
++          --sha "$GITHUB_SHA" --lockfile package-lock.json --digest "$EVIDENCE_DIGEST"
++          --run-id "$GITHUB_RUN_ID" --attempt "$EVIDENCE_ATTEMPT" --suites-from runner
++          --require-prereq install,suite,toolchain,release-record,release-assets,release-contract
++
+       # Stamp the static build with the commit it came from. Jekyll copies
+       # this file into _site as-is, and scripts/smoke.mjs reads it back from
+       # production to prove the site being served is THIS build. The file is
+@@ -393,6 +459,7 @@ jobs:
+           --artifact-id "${{ needs.build.outputs.artifact_id }}" --artifact-digest "${{ needs.build.outputs.artifact_digest }}"
+           --site-sha256 "${{ needs.build.outputs.site_sha256 }}" --bundle-sha256 "${{ needs.build.outputs.bundle_sha256 }}"
+           --wrangler-config wrangler.release.jsonc
++          --validation-evidence "sha256:${{ needs.build.outputs.validation_evidence }}"
+           --superseded "${{ steps.current.outputs.superseded }}"
+           --wrangler-output "$RUNNER_TEMP/wrangler-output.ndjson" --log "$RUNNER_TEMP/upload.log"
+           --out "upload-$GITHUB_RUN_ATTEMPT.json"
+diff --git a/.github/workflows/pages.yml b/.github/workflows/pages.yml
+index 45b9c6c3..e931b14a 100644
+--- a/.github/workflows/pages.yml
++++ b/.github/workflows/pages.yml
+@@ -84,6 +84,8 @@ jobs:
+       merged_onto: ${{ steps.rev.outputs.merged_onto }}
+       digest: ${{ steps.digest.outputs.digest }}
+       artifact_id: ${{ steps.dist-artifact.outputs.artifact-id }}
++      # The validation evidence this build was checked against (#571).
++      validation_evidence: ${{ steps.evidence.outputs.digest }}
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+         with:
+@@ -92,10 +94,15 @@ jobs:
+         with:
+           node-version-file: .node-version
+           cache: 'npm'
+-      - run: npm ci
++      - id: install
++        run: npm ci
+       - name: Toolchain preflight (Node from .node-version, lockfile Wrangler)
++        id: toolchain
+         run: node scripts/toolchain-check.mjs --summary
+       - name: Worker + site test suites
++        id: suite
++        env:
++          RUN_SUMMARY_JSON: ${{ runner.temp }}/run-summary.json
+         run: npm test
+       - name: Build revision (the exact checkout)
+         id: rev
+@@ -119,6 +126,36 @@ jobs:
+           echo "head_sha=$PR_HEAD_SHA" >> "$GITHUB_OUTPUT"
+           echo "merged_onto=$merged_onto" >> "$GITHUB_OUTPUT"
+           echo "### Build revision \`$revision\` (PR head \`$PR_HEAD_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
++      # Evidence of the suite run above (#571), written once, then checked
++      # before dist/ is built: the build revision, this lockfile, this run and
++      # attempt, every runner suite present and every check passed. Stale or
++      # mismatched evidence stops the build with a named reason.
++      - name: Validation evidence
++        id: evidence
++        env:
++          PR_HEAD_SHA: ${{ steps.rev.outputs.head_sha }}
++          INSTALL: ${{ steps.install.outcome }}
++          TOOLCHAIN: ${{ steps.toolchain.outcome }}
++          SUITE: ${{ steps.suite.outcome }}
++        run: >
++          node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/validation-evidence.json"
++          --summary-json "$RUNNER_TEMP/run-summary.json"
++          --prereq "install=$INSTALL" --prereq "toolchain=$TOOLCHAIN" --prereq "suite=$SUITE"
++      - name: Validation evidence matches the build revision
++        env:
++          REVISION: ${{ steps.rev.outputs.revision }}
++          EVIDENCE_DIGEST: ${{ steps.evidence.outputs.digest }}
++        run: >
++          node scripts/validation-evidence.mjs verify --evidence "$RUNNER_TEMP/validation-evidence.json"
++          --sha "$REVISION" --lockfile package-lock.json --digest "$EVIDENCE_DIGEST"
++          --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --suites-from runner
++          --require-prereq install,toolchain,suite
++      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        with:
++          name: validation-evidence-${{ github.run_attempt }}
++          path: ${{ runner.temp }}/validation-evidence.json
++          if-no-files-found: error
++          retention-days: 14
+       - name: Build dist/
+         env:
+           RELEASE_SHA: ${{ steps.rev.outputs.revision }}
+diff --git a/.github/workflows/security-quality.yml b/.github/workflows/security-quality.yml
+index 0ec7ba7f..a213a42a 100644
+--- a/.github/workflows/security-quality.yml
++++ b/.github/workflows/security-quality.yml
+@@ -1,19 +1,22 @@
+ name: Security and quality
+ 
+-# Owner: Session 06 (#469). The check names "Dependency review" and
++# Owner: Session 06 (#469). The job names "Dependency review" and
+ # "Source quality" are stable: branch protection and any merge queue key on
+ # them. CodeQL runs as GitHub's managed default setup (javascript-typescript,
+ # python, ruby, actions); do not add a second CodeQL workflow here.
+ # What these checks cover, and each exclusion with its reason:
+ # docs/security-quality.md.
++#
++# Pull requests and merge-queue commits reach this workflow through ci.yml
++# (#572), whose "CI verdict" reads its result; the check names there are
++# "Security and quality / Dependency review" and "Security and quality /
++# Source quality". On a queue commit the verdict also requires a successful
++# Dependency review on the head of every pull request in the group, so the
++# skip below is backed by evidence instead of counting as satisfied.
+ 
+ on:
+-  pull_request:
+-    branches: [main]
+-  # Inert until a merge queue is enabled on main. Both checks then report on
+-  # the queue commit, so required checks never wait on a check that cannot run.
+-  merge_group:
+-    types: [checks_requested]
++  # pull_request (any base branch) and merge_group, through ci.yml.
++  workflow_call:
+ 
+ permissions:
+   contents: read
+@@ -26,7 +29,7 @@ jobs:
+   dependency-review:
+     name: Dependency review
+     # The review compares a PR with its base. A queue commit holds PRs that
+-    # were each reviewed already; the skipped job satisfies a required check.
++    # were each reviewed already; ci.yml's verdict checks that evidence.
+     if: github.event_name == 'pull_request'
+     runs-on: ubuntu-latest
+     timeout-minutes: 10
+diff --git a/.github/workflows/tests.yml b/.github/workflows/tests.yml
+index d5ebe3d7..58c3831b 100644
+--- a/.github/workflows/tests.yml
++++ b/.github/workflows/tests.yml
+@@ -2,6 +2,17 @@ name: Tests
+ 
+ # Runs the worker integration suite on every PR and on every push to main.
+ #
++# Pull requests and merge-queue commits reach this workflow through ci.yml
++# (`workflow_call`), whose job "CI verdict" reads its result (#572). It has no
++# pull_request trigger of its own, so it never runs twice for one change.
++# Pushes to main still start it directly. The check names on a pull request
++# are "Tests / Worker integration suite" and "Tests / Site build, deploy
++# dry-run and browser checks".
++#
++# Both jobs write validation evidence (#571, scripts/validation-evidence.mjs):
++# the tested commit, the lockfile digest, the runtime and the totals, as an
++# artifact. Both also name the revision they tested in the job summary (#596).
++#
+ # The suite boots the real worker/index.js against a node:sqlite-backed D1
+ # shim running the real migrations/, so it exercises actual routing, actual
+ # SQL, and actual signature verification — only third-party HTTP is stubbed.
+@@ -13,7 +24,9 @@ name: Tests
+ # workflow declares its own Node version.
+ 
+ on:
+-  pull_request:
++  # Pull requests (any base branch) and merge_group, through ci.yml. No
++  # secrets are passed in: fork and Dependabot pull requests run as is (#131).
++  workflow_call:
+   push:
+     branches: [main]
+ 
+@@ -32,6 +45,16 @@ jobs:
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+ 
++      # The revision this job tested, beside the base and head it came from
++      # (#596). On a pull request the checkout is GitHub's merge commit.
++      - name: Revision under test
++        env:
++          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
++          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
++        run: |
++          tested=$(git rev-parse HEAD)
++          echo "### Tested revision \`$tested\` ($GITHUB_EVENT_NAME; base \`${BASE_SHA:-none}\`, head \`$HEAD_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
++
+       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+         with:
+           node-version-file: .node-version
+@@ -80,9 +103,11 @@ jobs:
+       # its check count and first failing check, and writes the per-suite
+       # table to the job summary (test/lib/run-summary.mjs).
+       - name: Run test suites
++        id: suite
+         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+         env:
+           CONTRACT_INDEX_BASE: ${{ github.event.pull_request.base.sha }}
++          RUN_SUMMARY_JSON: ${{ runner.temp }}/run-summary.json
+         run: npm test
+ 
+       # The #215 node readiness report as an artifact and in the job summary
+@@ -109,21 +134,52 @@ jobs:
+       # is never hidden behind a suite failure (or the reverse). The job still
+       # fails if either step fails.
+       - name: Deploy toolchain (Node + lockfile Wrangler, workflows agree)
++        id: toolchain
+         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+         run: node test/toolchain.mjs
+ 
+       # Deploy end states and the upload/verify job split (#132).
+       - name: Release record (upload vs verify)
++        id: release-record
+         run: node test/release-record.mjs
+ 
+       # Build once, upload exactly that: release config and asset digests (deploy audit).
+       - name: Release assets (build-free upload config, digests)
++        id: release-assets
+         run: node test/release-assets.mjs
+ 
+       # Release contract fixtures: stale/cancelled candidate, wrong artifact, partial upload, smoke mismatch, missing stamp, rollback record.
+       - name: Release contract (exact revision)
++        id: release-contract
+         run: node test/worker-release-contract.mjs
+ 
++      # Evidence of what this job validated (#571): written once, whatever
++      # the outcome, so a failed, cancelled or skipped step is on record and a
++      # verifier refuses it. A skipped step is recorded as `skipped`.
++      - name: Validation evidence
++        if: ${{ always() && steps.install.outcome == 'success' }}
++        env:
++          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
++          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
++          INSTALL: ${{ steps.install.outcome }}
++          SUITE: ${{ steps.suite.outcome }}
++          TOOLCHAIN: ${{ steps.toolchain.outcome }}
++          RELEASE_RECORD: ${{ steps.release-record.outcome }}
++          RELEASE_ASSETS: ${{ steps.release-assets.outcome }}
++          RELEASE_CONTRACT: ${{ steps.release-contract.outcome }}
++        run: >
++          node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/validation-evidence.json"
++          --summary-json "$RUNNER_TEMP/run-summary.json"
++          --prereq "install=$INSTALL" --prereq "suite=$SUITE" --prereq "toolchain=$TOOLCHAIN"
++          --prereq "release-record=$RELEASE_RECORD" --prereq "release-assets=$RELEASE_ASSETS" --prereq "release-contract=$RELEASE_CONTRACT"
++      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        if: ${{ always() && steps.install.outcome == 'success' }}
++        with:
++          name: validation-evidence-suite-${{ github.run_attempt }}
++          path: ${{ runner.temp }}/validation-evidence.json
++          if-no-files-found: error
++          retention-days: 30
++
+   # Builds the static site exactly once, the way production does: through
+   # `wrangler deploy --dry-run`, whose build.command (wrangler.jsonc) runs the
+   # Jekyll build. So the PR exercises the deploy toolchain — lockfile CLI,
+@@ -144,6 +200,16 @@ jobs:
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+ 
++      # The revision this job tested, beside the base and head it came from
++      # (#596). On a pull request the checkout is GitHub's merge commit.
++      - name: Revision under test
++        env:
++          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
++          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
++        run: |
++          tested=$(git rev-parse HEAD)
++          echo "### Tested revision \`$tested\` ($GITHUB_EVENT_NAME; base \`${BASE_SHA:-none}\`, head \`$HEAD_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
++
+       # runner.temp is not available in a job-level env. Later steps, including
+       # the failure upload, read this directory (#579).
+       - name: Browser failure directory
+@@ -160,6 +226,7 @@ jobs:
+           cache: 'npm'
+ 
+       - name: Install dependencies
++        id: install
+         run: npm ci
+ 
+       # Same preflight as the deploy job: a Node outside engines.node or a CLI
+@@ -320,6 +387,28 @@ jobs:
+           if-no-files-found: ignore
+           retention-days: 14
+ 
++      # Evidence of this job (#571): every browser script above with the job's
++      # status. No step in this job has continue-on-error, so `success` means
++      # each one ran and passed; a script under continue-on-error would be
++      # recorded as `unknown` and refused by the verifier.
++      - name: Validation evidence (site and browser checks)
++        if: ${{ always() && steps.install.outcome == 'success' }}
++        env:
++          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
++          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
++          JOB_STATUS: ${{ job.status }}
++        run: >
++          node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/validation-evidence.json"
++          --prereq "job=$JOB_STATUS"
++          --browser-workflow .github/workflows/tests.yml --browser-job jekyll-build --job-status "$JOB_STATUS"
++      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        if: ${{ always() && steps.install.outcome == 'success' }}
++        with:
++          name: validation-evidence-site-${{ github.run_attempt }}
++          path: ${{ runner.temp }}/validation-evidence.json
++          if-no-files-found: error
++          retention-days: 30
++
+   # The one stable check to require on main (#78): green only when every job
+   # above succeeded. Skipped or cancelled jobs count as failures here.
+   # test/workflow-guards.mjs fails if a job is added above and not listed.
+diff --git a/docs/architecture/integration-evidence.md b/docs/architecture/integration-evidence.md
+index d34b0363..3807f0c1 100644
+--- a/docs/architecture/integration-evidence.md
++++ b/docs/architecture/integration-evidence.md
+@@ -35,6 +35,29 @@ node scripts/integration-evidence.mjs --base 727df06 \
+ 
+ The branch heads move as PRs are updated. To pin a run, pass commit SHAs instead of branch names.
+ 
++## Reading open pull requests: stale results versus conflicts (#596)
++
++`scripts/pr-readiness.mjs` reports, for a base and a set of open pull requests, which revision each was last tested on and whether that result still says anything about merging it now.
++
++```bash
++git fetch origin main 'refs/pull/*/head:refs/remotes/pr/*'
++node scripts/pr-readiness.mjs --base origin/main --prs prs.json
++```
++
++`prs.json` holds, per pull request, its number, head SHA, the base it was last tested on (`tested_base`), its workflow runs and its check runs, built from three read-only REST calls listed in the script header. Per pull request it prints the merge result with the conflicting files, pair conflicts among the heads that merge cleanly, commits behind on the first-parent line, each counted workflow, the other failing checks, and one state:
++
++| State | Meaning |
++|---|---|
++| `ready` | merges cleanly into the current base, and the newest run of every counted workflow succeeded on that base |
++| `conflict` | a genuine merge conflict with the current base; staleness is listed as well |
++| `failing` | the newest run of a counted workflow failed, was cancelled or was skipped |
++| `missing-evidence` | a counted workflow has no run (`no_run`) or is still running; never counted as a failure or a success |
++| `stale` | green, but only on an older base: update the branch and rerun |
++
++- **Which checks count.** `readiness.counted_workflows` in `docs/branch-policy.json` (CI and Pages). Code scanning, the Cloudflare app and other check runs are listed and never change the state.
++- **Before `ci.yml` is on main**, pull request runs are still named Tests and Security and quality, so CI shows `no_run` everywhere. Pass a copy of the policy with `"counted_workflows": ["Tests", "Pages", "Security and quality"]` via `--policy`. Run that way on 15 December 2026 against the 17 open pull requests into main (base `4f50091a`): 5 ready, 1 failing (#359), 1 stale (#684, one first-parent commit behind), 10 still running or without a Pages run, no merge conflicts, and pair conflicts listed for #359/#687/#692, #684/#685/#691, #670/#690 and #681/#682/#687.
++- **Nothing is written to the repository.** Git runs with a temporary object directory and the repository's objects as an alternate. Pair merges wrap each clean tree in a throwaway commit with the base as parent, because Git 2.43 refuses bare trees as merge inputs. A Git error (missing object, unknown ref) exits 2 and is never recorded as a conflict.
++- **Which revision a run tested.** Both Tests jobs write "Tested revision `<merge commit>` (base `<sha>`, head `<sha>`)" to their job summary, as the Pages build already did.
+ ## Changelog notes (trial, #598)
+ 
+ Every PR that adds a section directly under the title of `CHANGELOG.md` conflicts with every other PR that does the same, so most stacked runs above needed `--union CHANGELOG.md`. #598 trials option A: one note file per PR, assembled in a fixed order and checked. It is a trial. Adopting it, and the open choices listed below, are the designated owner's decision.
+diff --git a/docs/branch-policy.json b/docs/branch-policy.json
+new file mode 100644
+index 00000000..6c658f56
+--- /dev/null
++++ b/docs/branch-policy.json
+@@ -0,0 +1,38 @@
++{
++  "$comment": "Proposed protection policy for main, as data (#549, #572). Nothing here is applied by the repository: the designated owner creates the ruleset (docs/release-publisher.md step 2). Fields whose value is null carry a decision that only the owner makes. scripts/branch-policy.mjs checks this file against the workflows (every required check is a job that always reports, from GitHub Actions) and compares it, offline, with what the GitHub API reports for main. scripts/pr-readiness.mjs reads readiness.counted_workflows.",
++  "schema": 1,
++  "status": "proposed",
++  "branch": "main",
++  "require_pull_request": true,
++  "required_approvals": { "value": null, "decision": "owner", "options": [0, 1] },
++  "required_checks": [
++    {
++      "name": "CI verdict",
++      "producer": "github-actions",
++      "integration_id": 15368,
++      "workflow": "ci.yml",
++      "job": "verdict",
++      "note": "The only check to require. It runs always() on pull_request and merge_group and fails unless every prerequisite in .github/ci-verdict.json succeeded. Do not require individual job names: they are prefixed by the calling job and some are skipped by design."
++    }
++  ],
++  "not_required": [
++    { "name": "Workers Builds: defiscoring", "reason": "third-party Cloudflare app; a status of that name is not produced by GitHub Actions (CI01)" },
++    { "name": "Attestation fixtures", "reason": "attest.yml's pull_request trigger is path-filtered, so it is missing on most pull requests" },
++    { "name": "build", "reason": "ambiguous: deploy.yml and GitHub's own Pages workflow both produce a check named build" }
++  ],
++  "strict_up_to_date": { "value": null, "decision": "owner", "alternative": "merge_queue" },
++  "merge_queue": {
++    "enabled": false,
++    "decision": "owner",
++    "prerequisite": "ci.yml runs on merge_group and CI verdict checks Dependency review evidence for every pull request in a group. Turn the queue on only after the verdict has run on a real queue commit (#572)."
++  },
++  "enforce_admins": true,
++  "block_force_pushes": true,
++  "restrict_deletions": true,
++  "bypass": [],
++  "exceptions": [],
++  "readiness": {
++    "counted_workflows": ["CI", "Pages"],
++    "note": "Workflow runs whose result decides whether a pull request is ready (scripts/pr-readiness.mjs). Other check runs (code scanning, third-party apps) are listed but do not change the verdict."
++  }
++}
+diff --git a/docs/release-guards.md b/docs/release-guards.md
+index 9e751d2c..7b7e6d5f 100644
+--- a/docs/release-guards.md
++++ b/docs/release-guards.md
+@@ -157,13 +157,38 @@ evidence is:
+   shell, no checkout of the triggering head, read permissions only, and no
+   secret in any job that can run on that event (the heartbeat's `attest` job
+   is gated to `schedule` and `workflow_dispatch`).
++- **CI verdict (#572).** For pull requests and merge-queue commits the one
++  aggregate is "CI verdict" in `.github/workflows/ci.yml`, which calls
++  tests.yml and security-quality.yml and reads both through `needs`. Rules:
++  `.github/ci-verdict.json`; fixtures: `test/ci-verdict.mjs`. No secret is
++  passed to the called workflows, so fork and Dependabot pull requests run
++  the same credential-free jobs, including the Worker dry-run (#131).
++- **Validation evidence (#571).** The deploy `test` job, both Tests jobs and
++  the Pages build write `scripts/validation-evidence.mjs` records: full commit
++  SHA, `package-lock.json` sha256, Node, runner image, run id and attempt,
++  suite and check totals, each prerequisite and each browser script with its
++  result, and a digest of all of it. The file is create-only and uploaded
++  without `overwrite`; its digest is a job output. Deploy `build` downloads
++  the record by artifact id and refuses to stamp or build unless it names
++  `$GITHUB_SHA`, this lockfile, this run, the attempt whose test job passed,
++  every runner suite, and only successes. The Pages build checks its own
++  record against the build revision before `dist/` is built. The Worker
++  upload receipt names the digest. Not yet done: the deploy candidate runs one
++  of the pull-request browser scripts, not all of them, and the duplicate
++  `npm test` runs are not removed (phase 2).
+ 
+ ## 4. Owner actions
+ 
+-- **OWNER-78-1** (after the patch merges, so the names exist): Settings →
+-  Rules → Rulesets → new branch ruleset on `main`. Require status checks
+-  "Tests result" and "Pages result", optionally "Source quality" and
+-  "Dependency review". Block force pushes and deletion.
++- **OWNER-78-1** (after `.github/workflows/ci.yml` has merged and shown one
++  green and one red pull request): Settings → Rules → Rulesets → new branch
++  ruleset on `main`. Require the single status check **"CI verdict"**, source
++  GitHub Actions (#572), instead of individual job names: on a pull request
++  those are prefixed by the calling job ("Tests / …", "Security and quality /
++  …") and some are skipped by design. Block force pushes and deletion. The
++  proposed policy, with the owner's open decisions, is
++  `docs/branch-policy.json`; `node scripts/branch-policy.mjs compare` checks
++  the result offline (docs/release-publisher.md step 2). Pages checks are not
++  yet inside the verdict (`.github/ci-verdict.json` `uncovered`).
+ - **OWNER-78-2:** environment `production` → deployment branches `main`
+   only. Keep the Worker token there, then delete the repository-level secret
+   of the same name.
+diff --git a/docs/release-publisher.md b/docs/release-publisher.md
+index abde008d..98f52702 100644
+--- a/docs/release-publisher.md
++++ b/docs/release-publisher.md
+@@ -248,12 +248,38 @@ each one is safe on its own.
+ 1. **Fix `main`:** merge #328 (the coverage-inventory entry for
+    `worker/handlers/auth-google.js`). Every deploy run since #72 stops on that
+    one assertion.
+-2. **Require the checks on `main`.** In Settings → Rules → Rulesets (or Branch
+-   protection) for `main`, require the status checks **"Worker integration
+-   suite"** and **"Site build, deploy dry-run and browser checks"**, and
+-   require branches to be up to date before merging (or use a merge queue).
++2. **Require the checks on `main`** (#549, #572). In Settings → Rules →
++   Rulesets for `main`, require a pull request and the single status check
++   **"CI verdict"** with source GitHub Actions. It is the job `verdict` in
++   `.github/workflows/ci.yml`: it runs on every pull request and on
++   `merge_group`, never reports `skipped`, and fails when any prerequisite in
++   `.github/ci-verdict.json` failed, was cancelled, was skipped without a rule
++   allowing it, or is missing. Do not require the individual job names: on a
++   pull request they read "Tests / Worker integration suite" and so on, and
++   they change when a job moves. Choose up-to-date branches or a merge queue;
++   leave the queue off until the verdict has run on a real queue commit.
+    Today `main` has no protection and no ruleset: the API reports
+    `protected: false`, and that is how red commits landed.
++
++   The proposed policy is data in `docs/branch-policy.json`; the values that
++   are `null` there (required approvals, up-to-date versus queue) are the
++   owner's decisions. Rehearse first on an isolated branch with one clean
++   pull request and one with a deliberately failing test. To check the
++   result, save three read-only responses and compare them offline:
++
++   ```bash
++   gh api repos/DeFiScoring/website/branches/main            > branch.json
++   gh api repos/DeFiScoring/website/rules/branches/main      > rules.json
++   gh api repos/DeFiScoring/website/branches/main/protection > protection.json  # may answer 403
++   node scripts/branch-policy.mjs compare --branch branch.json --rules rules.json --protection protection.json
++   node scripts/branch-policy.mjs shape   # the required name is an always() job on pull_request and merge_group
++   ```
++
++   On 15 December 2026 this reports `main-unprotected`,
++   `pull-request-not-required`, `required-check-missing:CI verdict`,
++   `force-push-allowed` and `deletion-allowed`, and the protection endpoint
++   as unknown (403 for a read-only integration token). An unreadable
++   endpoint is never reported as matching.
+ 3. **Create the `production` environment** (Settings → Environments → New):
+    - Deployment branches and tags: **Selected branches**, rule `main` only.
+    - Optional: required reviewers, if the owner wants a manual gate before
+diff --git a/scripts/branch-policy.mjs b/scripts/branch-policy.mjs
+new file mode 100644
+index 00000000..3b9a37ae
+--- /dev/null
++++ b/scripts/branch-policy.mjs
+@@ -0,0 +1,160 @@
++#!/usr/bin/env node
++// The proposed protection policy for main (docs/branch-policy.json, #549):
++// check it against the workflows, and compare it offline with what the GitHub
++// API reports. Read-only: it changes no setting and calls no API itself.
++//
++//   node scripts/branch-policy.mjs shape
++//       every required check is a job `name` in its workflow that runs on
++//       pull_request and merge_group, unfiltered, with if: always(), and is
++//       produced by GitHub Actions; no check listed as not_required is required.
++//   node scripts/branch-policy.mjs compare --branch <branch.json> --rules <rules.json> [--protection <protection.json>] [--json] [--strict]
++//       compares the API's view of main with the policy. Inputs are saved
++//       responses of these read-only calls (a file holding an error body, for
++//       example a 403, is reported as unknown, never as matching):
++//         gh api repos/{owner}/{repo}/branches/main               > branch.json
++//         gh api repos/{owner}/{repo}/rules/branches/main         > rules.json
++//         gh api repos/{owner}/{repo}/branches/main/protection    > protection.json   (often 403)
++//       Findings (attention): main-unprotected, pull-request-not-required,
++//       required-check-missing:<name>, required-check-wrong-producer:<name>,
++//       not-up-to-date-and-no-queue, force-push-allowed, deletion-allowed,
++//       not-required-is-required:<name>. Findings (unknown): <source>-unreadable.
++//       Exit 0 unless --strict and a finding exists (then 1).
++//
++// Pure functions are exported for test/branch-policy.mjs.
++import fs from "node:fs";
++import path from "node:path";
++import { fileURLToPath } from "node:url";
++
++export const POLICY_FILE = "docs/branch-policy.json";
++export const ACTIONS_APP_ID = 15368;
++
++export function validatePolicy(pol) {
++  const problems = [];
++  const p = (code, detail) => problems.push({ code, detail });
++  if (!pol || pol.schema !== 1) return [{ code: "bad-schema", detail: pol?.schema ?? null }];
++  if (typeof pol.branch !== "string" || !pol.branch) p("missing-field", "branch");
++  if (pol.require_pull_request !== true) p("pull-request-not-required", null);
++  const checks = Array.isArray(pol.required_checks) ? pol.required_checks : [];
++  if (!checks.length) p("no-required-checks", null);
++  const seen = new Set();
++  for (const c of checks) {
++    if (!c || typeof c.name !== "string" || !c.name) { p("bad-check", c); continue; }
++    if (seen.has(c.name)) p("duplicate-check", c.name);
++    seen.add(c.name);
++    if (c.producer !== "github-actions" || c.integration_id !== ACTIONS_APP_ID) p("check-not-pinned-to-actions", c.name);
++    if (typeof c.workflow !== "string" || typeof c.job !== "string") p("check-without-source", c.name);
++  }
++  for (const n of pol.not_required || []) {
++    if (!n?.name || typeof n.reason !== "string" || n.reason.length < 10) p("not-required-without-reason", n?.name ?? null);
++    if (seen.has(n?.name)) p("required-and-not-required", n.name);
++  }
++  for (const k of ["required_approvals", "strict_up_to_date"]) {
++    const v = pol[k];
++    if (!v || (v.value === null && v.decision !== "owner")) p("undecided-without-owner", k);
++  }
++  if (!Array.isArray(pol.bypass)) p("missing-field", "bypass");
++  for (const e of pol.exceptions || []) if (!e?.reason) p("exception-without-reason", e);
++  if (!Array.isArray(pol.readiness?.counted_workflows) || !pol.readiness.counted_workflows.length) p("no-counted-workflows", null);
++  return problems;
++}
++
++// Every required check must be a job that always reports on a pull request
++// and on a queue commit; otherwise a required check would wait forever or be
++// satisfied by a skip. files: { "ci.yml": text }, load: js-yaml's load.
++export function checkPolicyShape({ policy, files, load }) {
++  const problems = [];
++  const p = (code, detail) => problems.push({ code, detail });
++  for (const c of policy.required_checks || []) {
++    const text = files[c.workflow];
++    if (text == null) { p("check-workflow-missing", c); continue; }
++    let w;
++    try { w = load(text); } catch (e) { p("yaml-error", { workflow: c.workflow, error: e.message }); continue; }
++    const on = w && typeof w.on === "object" && w.on ? w.on : typeof w?.on === "string" ? { [w.on]: null } : {};
++    for (const e of ["pull_request", "merge_group"]) {
++      if (!(e in on)) p("check-not-on-event", { name: c.name, event: e });
++      else if (on[e] && (on[e].paths || on[e]["paths-ignore"] || on[e].branches || on[e]["branches-ignore"])) p("check-event-filtered", { name: c.name, event: e });
++    }
++    const job = w?.jobs?.[c.job];
++    if (!job) { p("check-job-missing", c); continue; }
++    if (job.name !== c.name) p("check-name-mismatch", { expected: c.name, job: job.name ?? null });
++    if (!/^\$\{\{\s*always\(\)\s*\}\}$|^always\(\)$/.test(String(job.if ?? ""))) p("check-not-always", { name: c.name, if: job.if ?? null });
++    if (job["continue-on-error"] !== undefined) p("check-continue-on-error", c.name);
++  }
++  // A not_required name must not be the name of a required check.
++  const req = new Set((policy.required_checks || []).map((c) => c.name));
++  for (const n of policy.not_required || []) if (req.has(n.name)) p("required-and-not-required", n.name);
++  return problems;
++}
++
++const isError = (x) => x == null || (typeof x === "object" && !Array.isArray(x) && (typeof x.status === "string" || typeof x.status === "number") && typeof x.message === "string");
++
++// branch: GET branches/{b}; rules: GET rules/branches/{b} (array);
++// protection: GET branches/{b}/protection (optional, often 403).
++export function compare({ policy, branch, rules, protection }) {
++  const findings = [];
++  const f = (level, code, detail = null) => findings.push({ level, code, detail });
++  const branchOk = !isError(branch) && typeof branch?.protected === "boolean";
++  const rulesOk = Array.isArray(rules);
++  if (!branchOk) f("unknown", "branch-unreadable", branch?.message ?? null);
++  if (!rulesOk) f("unknown", "rules-unreadable", rules?.message ?? null);
++  if (protection !== undefined && isError(protection)) f("unknown", "protection-unreadable", `${protection?.status ?? ""} ${protection?.message ?? ""}`.trim());
++  if (!branchOk && !rulesOk) return findings;
++
++  const rule = (type) => (rulesOk ? rules.filter((r) => r?.type === type) : []);
++  const prot = branchOk ? branch.protection || {} : {};
++  const classic = prot.enabled ? prot.required_status_checks || {} : {};
++  // Required checks from rulesets (with their integration) and from classic protection.
++  const required = new Map();
++  for (const r of rule("required_status_checks")) {
++    for (const c of r.parameters?.required_status_checks || []) required.set(c.context, c.integration_id ?? null);
++  }
++  for (const c of classic.checks || []) if (!required.has(c.context)) required.set(c.context, c.app_id ?? null);
++  for (const ctx of classic.contexts || []) if (!required.has(ctx)) required.set(ctx, null);
++
++  if (branchOk && !branch.protected && !rule("pull_request").length && !required.size) f("attention", "main-unprotected");
++  if (policy.require_pull_request && !rule("pull_request").length && !(protection && !isError(protection) && protection.required_pull_request_reviews)) f("attention", "pull-request-not-required");
++  for (const c of policy.required_checks || []) {
++    if (!required.has(c.name)) f("attention", `required-check-missing:${c.name}`);
++    else if (required.get(c.name) !== c.integration_id) f("attention", `required-check-wrong-producer:${c.name}`, { expected: c.integration_id, got: required.get(c.name) });
++  }
++  for (const n of policy.not_required || []) if (required.has(n.name)) f("attention", `not-required-is-required:${n.name}`, n.reason);
++  const strict = rule("required_status_checks").some((r) => r.parameters?.strict_required_status_checks_policy === true) || classic.strict === true;
++  const queue = rule("merge_queue").length > 0;
++  if (required.size && !strict && !queue) f("attention", "not-up-to-date-and-no-queue");
++  if (policy.block_force_pushes && rulesOk && !rule("non_fast_forward").length && !(protection && !isError(protection) && protection.allow_force_pushes?.enabled === false)) f("attention", "force-push-allowed");
++  if (policy.restrict_deletions && rulesOk && !rule("deletion").length && !(protection && !isError(protection) && protection.allow_deletions?.enabled === false)) f("attention", "deletion-allowed");
++  if (queue && !policy.merge_queue?.enabled) f("attention", "merge-queue-on-but-not-agreed");
++  return findings;
++}
++
++export function readPolicy(root) { return JSON.parse(fs.readFileSync(path.join(root, POLICY_FILE), "utf8")); }
++
++async function main(argv) {
++  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
++  const arg = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
++  const policy = readPolicy(root);
++  const cmd = argv[0];
++  if (cmd === "shape") {
++    const { load } = await import("js-yaml");
++    const dir = path.join(root, ".github/workflows");
++    const files = Object.fromEntries(fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")]));
++    const problems = [...validatePolicy(policy), ...checkPolicyShape({ policy, files, load })];
++    if (!problems.length) console.log(`branch policy: ok (${policy.required_checks.map((c) => c.name).join(", ")})`);
++    for (const q of problems) console.log(`${q.code}: ${JSON.stringify(q.detail)}`);
++    return problems.length ? 1 : 0;
++  }
++  if (cmd === "compare") {
++    const read = (f) => { if (!f) return undefined; try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { return { status: "unreadable", message: e.message }; } };
++    const findings = compare({ policy, branch: read(arg("--branch")), rules: read(arg("--rules")), protection: read(arg("--protection")) });
++    if (argv.includes("--json")) console.log(JSON.stringify(findings, null, 2));
++    else if (!findings.length) console.log("branch policy: the API's view of " + policy.branch + " matches " + POLICY_FILE);
++    else for (const x of findings) console.log(`${x.level.toUpperCase().padEnd(9)} ${x.code}${x.detail == null ? "" : "  " + JSON.stringify(x.detail)}`);
++    return argv.includes("--strict") && findings.length ? 1 : 0;
++  }
++  console.error("usage: branch-policy.mjs shape | compare --branch <f> --rules <f> [--protection <f>] [--json] [--strict]");
++  return 2;
++}
++
++if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
++  main(process.argv.slice(2)).then((c) => { process.exitCode = c; }, (e) => { console.error(e); process.exitCode = 2; });
++}
+diff --git a/scripts/ci-verdict.mjs b/scripts/ci-verdict.mjs
+index d3ce462a..e8cea26d 100644
+--- a/scripts/ci-verdict.mjs
++++ b/scripts/ci-verdict.mjs
+@@ -186,6 +186,7 @@ export function checkWorkflowShape({ files, rules, load }) {
+   const on = triggers(ci);
+   for (const e of rules.events) if (!(e in on)) p("verdict-trigger-missing", e);
+   for (const e of rules.events) if (on[e] && (on[e].paths || on[e]["paths-ignore"])) p("verdict-path-filtered", e);
++  if ("pull_request_target" in on) p("verdict-on-pull_request_target", null);
+   const job = ci.jobs?.[rules.verdict_job];
+   if (!job) { p("verdict-job-missing", rules.verdict_job); return problems; }
+   if (job.name !== rules.verdict_name) p("verdict-name", job.name);
+@@ -204,6 +205,9 @@ export function checkWorkflowShape({ files, rules, load }) {
+     const want = "./.github/workflows/" + r.workflow;
+     if (j.uses !== want) { p("prerequisite-not-called", { id: r.id, uses: j.uses ?? null, want }); continue; }
+     called.add(r.workflow);
++    // Credential-free (#131): fork and Dependabot pull requests run the same
++    // calls, so no secret is handed to a called workflow.
++    if (j.secrets !== undefined) p("secrets-passed", { id: r.id, secrets: j.secrets });
+     if (!(r.workflow in files)) { p("called-workflow-missing", r.workflow); continue; }
+     const w = parse(r.workflow);
+     const ton = triggers(w);
+diff --git a/scripts/pr-readiness.mjs b/scripts/pr-readiness.mjs
+new file mode 100644
+index 00000000..25ab9be7
+--- /dev/null
++++ b/scripts/pr-readiness.mjs
+@@ -0,0 +1,191 @@
++#!/usr/bin/env node
++// Merge readiness that knows which revision was tested (#596).
++//
++// For a base commit and a set of open pull requests it reports, per PR: the
++// head, the base it was last tested on, the current base, how many
++// first-parent commits that is behind, whether the head merges cleanly into
++// the current base (and the conflicting files if not), pair conflicts among
++// the heads that merge cleanly, and each counted workflow as success,
++// failure, cancelled, skipped, pending or no_run. It separates a genuine
++// merge conflict from a green result on an older base (stale), and a missing
++// run from a failed one.
++//
++// A PR is `ready` only if it merges cleanly into the current base and the
++// newest run of every counted workflow (docs/branch-policy.json
++// readiness.counted_workflows) succeeded on that base. Other check runs
++// (code scanning, third-party apps) are listed and never change the verdict.
++//
++// Offline. Git runs with GIT_OBJECT_DIRECTORY pointed at a temporary directory
++// and the repository's objects as an alternate, so nothing is written to the
++// repository. Pair merges wrap each clean tree in a throwaway commit with the
++// base as parent (bare trees are refused as merge inputs by Git 2.43). A Git
++// error (missing object, unsupported input) ends the command; it is never
++// recorded as a conflict.
++//
++//   node scripts/pr-readiness.mjs --base <ref> --prs <prs.json> [--repo <dir>] [--policy <file>] [--json]
++//
++// prs.json is an array of
++//   { number, head, tested_base, runs: [{ workflow, conclusion, status, run_number, head_sha }],
++//     check_runs: [{ name, conclusion, status, app }] }
++// built from read-only REST calls (heads fetched first with
++// `git fetch origin 'refs/pull/*/head:refs/remotes/pr/*'`):
++//   gh api 'repos/{o}/{r}/pulls?state=open&base=main&per_page=100' --paginate      number, head.sha, base.sha (tested_base)
++//   gh api 'repos/{o}/{r}/actions/runs?event=pull_request&head_sha={sha}'          runs: name → workflow, conclusion, status, run_number
++//   gh api 'repos/{o}/{r}/commits/{sha}/check-runs?per_page=100'                   check_runs: name, conclusion, status, app.slug
++// `tested_base` is the base the newest pull_request run merged with. GitHub's
++// PR `base.sha` is that base until the PR is updated; when it is unknown the
++// evidence is reported as `unknown`, never as current.
++//
++// Exit: 0 when every PR is ready, 1 when any is not, 2 on a Git or input error.
++import { execFileSync, spawnSync } from "node:child_process";
++import fs from "node:fs";
++import os from "node:os";
++import path from "node:path";
++import { fileURLToPath } from "node:url";
++
++export class GitError extends Error {}
++
++// A Git runner that writes objects only to a temporary directory.
++export function isolatedGit(repo) {
++  const objects = path.resolve(repo, execFileSync("git", ["rev-parse", "--git-common-dir"], { cwd: repo, encoding: "utf8" }).trim(), "objects");
++  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pr-readiness-"));
++  const env = {
++    ...process.env, GIT_OBJECT_DIRECTORY: tmp, GIT_ALTERNATE_OBJECT_DIRECTORIES: objects,
++    GIT_AUTHOR_NAME: "pr-readiness", GIT_AUTHOR_EMAIL: "pr-readiness@invalid", GIT_COMMITTER_NAME: "pr-readiness", GIT_COMMITTER_EMAIL: "pr-readiness@invalid",
++    GIT_AUTHOR_DATE: "2000-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2000-01-01T00:00:00Z",
++  };
++  const run = (args) => {
++    const r = spawnSync("git", args, { cwd: repo, env, encoding: "utf8" });
++    return { code: r.status, out: r.stdout || "", err: r.stderr || "" };
++  };
++  const ok = (args) => { const r = run(args); if (r.code !== 0) throw new GitError(`git ${args.join(" ")}: exit ${r.code}: ${r.err.trim()}`); return r.out.trim(); };
++  return { run, ok, cleanup: () => fs.rmSync(tmp, { recursive: true, force: true }), tmp };
++}
++
++// merge-tree result: exit 0 clean, exit 1 with an empty stderr a conflict,
++// anything else a Git error.
++function mergeTree(g, args) {
++  const r = g.run(["merge-tree", "--write-tree", "--name-only", "--no-messages", ...args]);
++  if (r.code === 0 && !r.err.trim()) return { clean: true, tree: r.out.split("\n")[0].trim(), files: [] };
++  if (r.code === 1 && !r.err.trim()) {
++    const [tree, ...rest] = r.out.split("\n");
++    return { clean: false, tree: tree.trim(), files: [...new Set(rest.map((s) => s.trim()).filter(Boolean))].sort() };
++  }
++  throw new GitError(`git merge-tree ${args.join(" ")}: exit ${r.code}: ${r.err.trim() || "no output"}`);
++}
++
++// heads: [{ number, head }]. Returns { base, results: { [number]: {clean, files} }, pairs: [{a, b, files}] }.
++export function mergeMatrix({ repo, base, heads }) {
++  const g = isolatedGit(repo);
++  try {
++    const baseSha = g.ok(["rev-parse", "--verify", `${base}^{commit}`]);
++    const results = {};
++    const wrapped = [];
++    for (const h of heads) {
++      const sha = g.ok(["rev-parse", "--verify", `${h.head}^{commit}`]);
++      const m = mergeTree(g, [baseSha, sha]);
++      results[h.number] = { clean: m.clean, files: m.files };
++      if (m.clean) wrapped.push({ number: h.number, commit: g.ok(["commit-tree", m.tree, "-p", baseSha, "-m", `pr-readiness #${h.number}`]) });
++    }
++    const pairs = [];
++    for (let i = 0; i < wrapped.length; i++) for (let j = i + 1; j < wrapped.length; j++) {
++      const m = mergeTree(g, [`--merge-base=${baseSha}`, wrapped[i].commit, wrapped[j].commit]);
++      if (!m.clean) pairs.push({ a: wrapped[i].number, b: wrapped[j].number, files: m.files });
++    }
++    return { base: baseSha, results, pairs };
++  } finally { g.cleanup(); }
++}
++
++// First-parent commits from `from` to `to` (how far behind a tested base is).
++export function firstParentBehind(repo, from, to) {
++  const g = isolatedGit(repo);
++  try { return Number(g.ok(["rev-list", "--first-parent", "--count", `${from}..${to}`])); } finally { g.cleanup(); }
++}
++
++const OUTCOME = { success: "success", failure: "failure", timed_out: "failure", startup_failure: "failure", action_required: "failure", cancelled: "cancelled", skipped: "skipped", neutral: "skipped", stale: "skipped" };
++
++// Pure. base: current base SHA. counted: workflow names. prs: as in prs.json,
++// plus merge results (integration, pair_conflicts) and `behind` per PR.
++export function classify({ base, counted, prs }) {
++  return prs.map((pr) => {
++    const reasons = [];
++    const workflows = {};
++    for (const w of counted) {
++      const runs = (pr.runs || []).filter((r) => r.workflow === w && (!r.head_sha || r.head_sha === pr.head));
++      runs.sort((a, b) => (b.run_number ?? 0) - (a.run_number ?? 0));
++      const newest = runs[0];
++      workflows[w] = !newest ? "no_run" : newest.status && newest.status !== "completed" ? "pending" : OUTCOME[newest.conclusion] || "failure";
++    }
++    const evidence = !pr.tested_base ? "unknown" : pr.tested_base === base ? "current" : "stale";
++    const other = (pr.check_runs || []).filter((c) => c.status === "completed" && !["success", "skipped", "neutral"].includes(c.conclusion))
++      .map((c) => ({ name: c.name, conclusion: c.conclusion, app: c.app ?? null }));
++    const integration = pr.integration || { clean: null, files: [] };
++    const failing = Object.entries(workflows).filter(([, s]) => ["failure", "cancelled", "skipped"].includes(s));
++    const missing = Object.entries(workflows).filter(([, s]) => ["no_run", "pending"].includes(s));
++    let state;
++    if (integration.clean === false) { state = "conflict"; reasons.push(`merge conflict with the current base in ${integration.files.join(", ") || "(files not listed)"}`); }
++    if (failing.length) { state ??= "failing"; reasons.push(...failing.map(([w, s]) => `${w}: ${s}` + (evidence === "current" ? "" : " (on an older base)"))); }
++    if (missing.length) { state ??= "missing-evidence"; reasons.push(...missing.map(([w, s]) => `${w}: ${s === "no_run" ? "no run (missing, not a failure)" : "still running"}`)); }
++    if (evidence !== "current") {
++      state ??= "stale";
++      reasons.push(evidence === "stale" ? `last tested on ${pr.tested_base.slice(0, 12)}, ${pr.behind ?? "?"} first-parent commit(s) behind the current base` : "the base it was tested on is unknown");
++    }
++    if (integration.clean == null) { state ??= "unknown"; reasons.push("merge into the current base not computed"); }
++    state ??= "ready";
++    for (const pc of pr.pair_conflicts || []) reasons.push(`pairs: conflicts with #${pc.with} in ${pc.files.join(", ")} (informational)`);
++    return { number: pr.number, head: pr.head, tested_base: pr.tested_base ?? null, base, behind: pr.behind ?? null, evidence,
++      integration, pair_conflicts: pr.pair_conflicts || [], workflows, other_checks: other, state, ready: state === "ready", reasons };
++  });
++}
++
++export function render(rows) {
++  const lines = ["| PR | Head | Tested base | Behind | Merge | Pair conflicts | " + Object.keys(rows[0]?.workflows || {}).join(" | ") + " | Other checks not passing | State |",
++    "|---|---|---|---|---|---|" + Object.keys(rows[0]?.workflows || {}).map(() => "---|").join("") + "---|---|"];
++  for (const r of rows) {
++    lines.push(`| #${r.number} | \`${String(r.head).slice(0, 12)}\` | ${r.tested_base ? "`" + r.tested_base.slice(0, 12) + "`" : "unknown"} | ${r.behind ?? "—"} | ` +
++      `${r.integration.clean === true ? "clean" : r.integration.clean === false ? "conflict: " + r.integration.files.join(", ") : "—"} | ` +
++      `${r.pair_conflicts.map((p) => "#" + p.with).join(", ") || "—"} | ${Object.values(r.workflows).join(" | ")} | ` +
++      `${r.other_checks.map((c) => `${c.name} (${c.conclusion})`).join(", ") || "—"} | **${r.state}** |`);
++  }
++  return lines.join("\n") + "\n";
++}
++
++// Runs the matrix and classification for a prs.json input.
++export function readiness({ repo, base, prs, counted }) {
++  const m = mergeMatrix({ repo, base, heads: prs.map((p) => ({ number: p.number, head: p.head })) });
++  const withMerge = prs.map((p) => {
++    const pair_conflicts = m.pairs.filter((x) => x.a === p.number || x.b === p.number).map((x) => ({ with: x.a === p.number ? x.b : x.a, files: x.files }));
++    let behind = null;
++    if (p.tested_base && p.tested_base !== m.base) behind = firstParentBehind(repo, p.tested_base, m.base);
++    return { ...p, integration: m.results[p.number], pair_conflicts, behind };
++  });
++  return classify({ base: m.base, counted, prs: withMerge });
++}
++
++async function main(argv) {
++  const arg = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
++  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
++  const repo = path.resolve(arg("--repo") || root);
++  const base = arg("--base"), prsFile = arg("--prs");
++  if (!base || !prsFile) { console.error("usage: pr-readiness.mjs --base <ref> --prs <prs.json> [--repo <dir>] [--policy <file>] [--json]"); return 2; }
++  const policy = JSON.parse(fs.readFileSync(arg("--policy") || path.join(root, "docs/branch-policy.json"), "utf8"));
++  const counted = policy.readiness?.counted_workflows;
++  if (!Array.isArray(counted) || !counted.length) { console.error("the policy names no readiness.counted_workflows"); return 2; }
++  const prs = JSON.parse(fs.readFileSync(prsFile, "utf8"));
++  let rows;
++  try { rows = readiness({ repo, base, prs, counted }); } catch (e) {
++    if (e instanceof GitError) { console.error("git error (not a conflict): " + e.message); return 2; }
++    throw e;
++  }
++  if (argv.includes("--json")) console.log(JSON.stringify(rows, null, 2));
++  else {
++    process.stdout.write(render(rows));
++    const n = (s) => rows.filter((r) => r.state === s).length;
++    console.log(`\n${rows.length} PRs: ${n("ready")} ready, ${n("conflict")} conflict, ${n("failing")} failing, ${n("missing-evidence")} missing evidence, ${n("stale")} stale (green only on an older base)`);
++  }
++  return rows.every((r) => r.ready) ? 0 : 1;
++}
++
++if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
++  main(process.argv.slice(2)).then((c) => { process.exitCode = c; }, (e) => { console.error(e); process.exitCode = 2; });
++}
+diff --git a/scripts/validation-evidence.mjs b/scripts/validation-evidence.mjs
+new file mode 100644
+index 00000000..56b51c03
+--- /dev/null
++++ b/scripts/validation-evidence.mjs
+@@ -0,0 +1,243 @@
++#!/usr/bin/env node
++// Validation evidence (#571): one immutable record of what was validated, and
++// a verifier that the Worker and Pages builds run before they produce or
++// upload anything.
++//
++// A record names
++//   commit       the full 40-hex SHA of the tested checkout (git rev-parse HEAD)
++//   lockfile     sha256 of package-lock.json as tested
++//   runtime      Node version, platform/arch, runner OS/arch, runner image
++//   run          repository, workflow, job, event, run id and run attempt
++//   assertions   suite and check totals from test/run.mjs (RUN_SUMMARY_JSON)
++//   prerequisites  each named step or job with its result
++//   browser      each browser script the job ran, with its result
++//   digest       sha256 of the canonical JSON of everything above
++// It is written once (create-only: an existing file is never overwritten) and
++// uploaded as an Actions artifact without `overwrite`, so a later step cannot
++// replace it. The digest is also a job output, recorded by Actions.
++//
++// The verifier refuses, with a named reason:
++//   bad-schema, missing-field, digest-mismatch, digest-not-expected,
++//   sha-not-full, sha-mismatch, lockfile-mismatch, run-mismatch,
++//   attempt-older, attempt-newer, prerequisite-not-success,
++//   assertions-missing, assertions-failed, assertions-incomplete,
++//   assertions-zero, suites-mismatch, browser-missing, browser-not-success.
++//
++//   node scripts/validation-evidence.mjs write --out <file> [--summary-json <run-summary.json>]
++//        [--prereq <name>=<result> ...] [--browser-workflow <file> --browser-job <id> --job-status <status>]
++//   node scripts/validation-evidence.mjs verify --evidence <file> --sha <40-hex> --lockfile <path>
++//        [--digest <hex>] [--run-id <id>] [--attempt <n>] [--suites-from runner|<file>]
++//        [--require-prereq a,b] [--require-browser a,b | --require-browser-from <workflow>:<job>]
++//
++// Pure functions (buildEvidence, digestOf, canonical, verifyEvidence,
++// browserScripts) are exported for test/validation-evidence.mjs.
++import { execFileSync } from "node:child_process";
++import crypto from "node:crypto";
++import fs from "node:fs";
++import path from "node:path";
++import { fileURLToPath } from "node:url";
++
++export const SCHEMA = "validation-evidence/1";
++const FULL_SHA = /^[0-9a-f]{40}$/;
++const HEX64 = /^[0-9a-f]{64}$/;
++
++// Sorted keys at every level, so the digest does not depend on key order.
++export function canonical(v) {
++  if (Array.isArray(v)) return "[" + v.map(canonical).join(",") + "]";
++  if (v && typeof v === "object") return "{" + Object.keys(v).sort().map((k) => JSON.stringify(k) + ":" + canonical(v[k])).join(",") + "}";
++  return JSON.stringify(v ?? null);
++}
++export const sha256 = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
++export function digestOf(evidence) {
++  const { digest, ...body } = evidence || {};
++  return sha256(canonical(body));
++}
++
++// Browser scripts a workflow job runs: `node test/<name>.cjs` (and .mjs files
++// whose name ends in -ui or -a11y), in step order, with any SITE_DIR prefix
++// kept so the flag-on rehearsal runs count separately.
++export function browserScripts(workflow, jobId) {
++  const job = workflow?.jobs?.[jobId];
++  if (!job) throw new Error(`job ${jobId} not found`);
++  const out = [];
++  for (const st of job.steps || []) {
++    const run = String(st.run || "");
++    for (const m of run.matchAll(/(?:^|\n)\s*((?:SITE_DIR="[^"]*"\s+)?)node\s+(test\/[A-Za-z0-9_.-]+\.(?:cjs|mjs))((?:\s+--[a-z-]+)*)/g)) {
++      const file = m[2];
++      if (!/\.cjs$/.test(file) && !/-(ui|a11y)\.mjs$/.test(file)) continue;
++      const id = (m[1] ? "rehearsal:" : "") + file + (m[3] ? m[3].replace(/\s+/g, " ") : "");
++      out.push({ id: id.trim(), continue_on_error: st["continue-on-error"] === true || typeof st["continue-on-error"] === "string" });
++    }
++  }
++  return out;
++}
++
++export function buildEvidence({ commit, lockSha256, runtime, run, summary, prerequisites = {}, browser = [], createdAt }) {
++  const body = {
++    schema: SCHEMA,
++    commit,
++    lockfile: { path: "package-lock.json", sha256: lockSha256 },
++    runtime,
++    run,
++    assertions: summary ? {
++      suites: summary.suites, suites_passed: summary.suites_passed,
++      failed_suites: summary.failed_suites, incomplete_suites: summary.incomplete_suites,
++      checks_passed: summary.checks_passed, checks_total: summary.checks_total,
++      suite_names: (summary.rows || []).map((r) => r.name),
++    } : null,
++    prerequisites,
++    browser,
++    created_at: createdAt,
++  };
++  return { ...body, digest: sha256(canonical(body)) };
++}
++
++// expect: { sha, lockSha256, digest?, runId?, attempt?, suites? (names),
++//           requirePrereq? [names], requireBrowser? [ids], requireAssertions? (default true when suites given) }
++export function verifyEvidence(ev, expect = {}) {
++  const problems = [];
++  const p = (code, detail) => problems.push({ code, detail });
++  if (!ev || typeof ev !== "object") return [{ code: "bad-schema", detail: "not an object" }];
++  if (ev.schema !== SCHEMA) p("bad-schema", ev.schema ?? null);
++  for (const k of ["commit", "lockfile", "runtime", "run", "digest", "created_at"]) if (ev[k] == null) p("missing-field", k);
++  if (typeof ev.digest === "string" && ev.digest !== digestOf(ev)) p("digest-mismatch", "the record was changed after it was written");
++  if (expect.digest != null && String(expect.digest).replace(/^sha256:/, "") !== ev.digest) p("digest-not-expected", { expected: expect.digest, got: ev.digest ?? null });
++  const fullExpected = FULL_SHA.test(String(expect.sha || ""));
++  if (!fullExpected) p("sha-not-full", { expected: expect.sha ?? null });
++  if (!FULL_SHA.test(String(ev.commit || ""))) p("sha-not-full", { evidence: ev.commit ?? null });
++  else if (fullExpected && ev.commit !== expect.sha) p("sha-mismatch", { expected: expect.sha, evidence: ev.commit });
++  if (!HEX64.test(String(expect.lockSha256 || ""))) p("lockfile-mismatch", { expected: expect.lockSha256 ?? null, reason: "no lockfile digest to compare" });
++  else if (ev.lockfile?.sha256 !== expect.lockSha256) p("lockfile-mismatch", { expected: expect.lockSha256, evidence: ev.lockfile?.sha256 ?? null });
++  if (expect.runId != null && String(ev.run?.run_id) !== String(expect.runId)) p("run-mismatch", { expected: String(expect.runId), evidence: ev.run?.run_id ?? null });
++  if (expect.attempt != null) {
++    const want = Number(expect.attempt), got = Number(ev.run?.run_attempt);
++    if (!Number.isInteger(got) || got < want) p("attempt-older", { expected: want, evidence: ev.run?.run_attempt ?? null });
++    else if (got > want) p("attempt-newer", { expected: want, evidence: got });
++  }
++  for (const [name, result] of Object.entries(ev.prerequisites || {})) if (result !== "success") p("prerequisite-not-success", { name, result });
++  for (const name of expect.requirePrereq || []) if (!(name in (ev.prerequisites || {}))) p("prerequisite-not-success", { name, result: "absent" });
++  if (expect.suites || expect.requireAssertions) {
++    const a = ev.assertions;
++    if (!a) p("assertions-missing", null);
++    else {
++      if ((a.failed_suites || []).length) p("assertions-failed", { failed_suites: a.failed_suites });
++      if ((a.incomplete_suites || []).length) p("assertions-incomplete", { incomplete_suites: a.incomplete_suites });
++      if (!(a.checks_total > 0) || !(a.suites > 0)) p("assertions-zero", { suites: a.suites, checks_total: a.checks_total });
++      else if (a.checks_passed !== a.checks_total || a.suites_passed !== a.suites) p("assertions-failed", { checks: `${a.checks_passed}/${a.checks_total}`, suites: `${a.suites_passed}/${a.suites}` });
++      if (expect.suites) {
++        const got = new Set(a.suite_names || []);
++        const missing = expect.suites.filter((s) => !got.has(s));
++        const extra = [...got].filter((s) => !expect.suites.includes(s));
++        if (missing.length || extra.length) p("suites-mismatch", { missing, extra });
++      }
++    }
++  }
++  const ran = new Map((ev.browser || []).map((b) => [b.id, b.result]));
++  for (const id of expect.requireBrowser || []) {
++    if (!ran.has(id)) p("browser-missing", id);
++    else if (ran.get(id) !== "success") p("browser-not-success", { id, result: ran.get(id) });
++  }
++  for (const b of ev.browser || []) if (b.result !== "success" && !(expect.requireBrowser || []).includes(b.id)) p("browser-not-success", { id: b.id, result: b.result });
++  return problems;
++}
++
++// ── CLI ──────────────────────────────────────────────────────────────────────
++function args(argv) {
++  const o = { _: [], prereq: [] };
++  for (let i = 0; i < argv.length; i++) {
++    const a = argv[i];
++    if (!a.startsWith("--")) { o._.push(a); continue; }
++    const k = a.slice(2), v = argv[i + 1];
++    if (k === "prereq") { o.prereq.push(v); i++; continue; }
++    o[k] = v; i++;
++  }
++  return o;
++}
++const lockDigest = (file) => sha256(fs.readFileSync(file));
++async function loadYaml(file) { const { load } = await import("js-yaml"); return load(fs.readFileSync(file, "utf8")); }
++async function runnerSuiteNames(file) {
++  const { runnerSuites } = await import("./test-manifest.mjs");
++  return runnerSuites(fs.readFileSync(file, "utf8"));
++}
++
++async function write(o, env = process.env) {
++  if (!o.out) throw new Error("--out is required");
++  const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
++  const summary = o["summary-json"] && fs.existsSync(o["summary-json"]) ? JSON.parse(fs.readFileSync(o["summary-json"], "utf8")) : null;
++  const prerequisites = {};
++  for (const kv of o.prereq) { const i = kv.indexOf("="); prerequisites[kv.slice(0, i)] = kv.slice(i + 1) || "absent"; }
++  if (o["summary-json"] && !summary) prerequisites["run-summary"] = "absent";
++  let browser = [];
++  if (o["browser-workflow"]) {
++    const status = o["job-status"] || "unknown";
++    // A step with continue-on-error could fail without failing the job, so its
++    // result cannot be inferred from the job status; it is recorded as unknown.
++    browser = browserScripts(await loadYaml(o["browser-workflow"]), o["browser-job"]).map((b) => ({ id: b.id, result: b.continue_on_error ? "unknown" : status }));
++  }
++  const ev = buildEvidence({
++    commit,
++    lockSha256: lockDigest(o.lockfile || "package-lock.json"),
++    runtime: {
++      node: process.version, platform: process.platform, arch: process.arch,
++      runner_os: env.RUNNER_OS || null, runner_arch: env.RUNNER_ARCH || null,
++      image_os: env.ImageOS || null, image_version: env.ImageVersion || null,
++    },
++    run: {
++      repository: env.GITHUB_REPOSITORY || null, workflow: env.GITHUB_WORKFLOW || null, job: env.GITHUB_JOB || null,
++      event: env.GITHUB_EVENT_NAME || null, event_sha: env.GITHUB_SHA || null,
++      head_sha: env.PR_HEAD_SHA || null, base_sha: env.PR_BASE_SHA || null,
++      run_id: env.GITHUB_RUN_ID || null, run_attempt: env.GITHUB_RUN_ATTEMPT || null,
++    },
++    summary, prerequisites, browser, createdAt: new Date().toISOString(),
++  });
++  // Create-only: a record that exists is never replaced.
++  fs.writeFileSync(o.out, JSON.stringify(ev, null, 2) + "\n", { flag: "wx" });
++  if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `digest=${ev.digest}\nattempt=${ev.run.run_attempt ?? ""}\ncommit=${ev.commit}\n`);
++  const a = ev.assertions;
++  const md = [`### Validation evidence \`sha256:${ev.digest}\``, "",
++    `| Commit | Lockfile sha256 | Node | Image | Run / attempt | Checks | Suites |`, `|---|---|---|---|---|---|---|`,
++    `| \`${ev.commit}\` | \`${ev.lockfile.sha256.slice(0, 16)}…\` | ${ev.runtime.node} | ${ev.runtime.image_os ?? "—"} ${ev.runtime.image_version ?? ""} | ${ev.run.run_id ?? "—"} / ${ev.run.run_attempt ?? "—"} | ${a ? `${a.checks_passed}/${a.checks_total}` : "—"} | ${a ? `${a.suites_passed}/${a.suites}` : "—"} |`, ""].join("\n");
++  if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, md + "\n");
++  console.log(md);
++  return 0;
++}
++
++async function verify(o, env = process.env) {
++  if (!o.evidence) throw new Error("--evidence is required");
++  let ev;
++  try { ev = JSON.parse(fs.readFileSync(o.evidence, "utf8")); } catch (e) { ev = null; console.log(`::error title=validation evidence::cannot read ${o.evidence}: ${e.message}`); }
++  const list = (s) => (s ? String(s).split(",").map((x) => x.trim()).filter(Boolean) : undefined);
++  let requireBrowser = list(o["require-browser"]);
++  if (o["require-browser-from"]) {
++    const [wf, job] = o["require-browser-from"].split(":");
++    requireBrowser = browserScripts(await loadYaml(wf), job).map((b) => b.id);
++  }
++  const problems = ev ? verifyEvidence(ev, {
++    sha: o.sha, lockSha256: o.lockfile ? lockDigest(o.lockfile) : undefined, digest: o.digest || undefined,
++    runId: o["run-id"], attempt: o.attempt, requirePrereq: list(o["require-prereq"]), requireBrowser,
++    // "runner" is the SUITES list of test/run.mjs at this checkout.
++    suites: o["suites-from"] ? await runnerSuiteNames(o["suites-from"] === "runner" ? "test/run.mjs" : o["suites-from"]) : undefined,
++  }) : [{ code: "bad-schema", detail: "unreadable" }];
++  const head = `validation evidence ${ev?.digest ? "sha256:" + ev.digest : "(none)"} for ${o.sha}`;
++  if (!problems.length) {
++    console.log(`${head}: accepted`);
++    if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `### Validation evidence accepted: \`sha256:${ev.digest}\` for \`${o.sha}\`\n`);
++    return 0;
++  }
++  console.log(`${head}: refused`);
++  for (const q of problems) console.log(`::error title=validation evidence ${q.code}::${typeof q.detail === "string" ? q.detail : JSON.stringify(q.detail)}`);
++  return 1;
++}
++
++async function main(argv) {
++  const o = args(argv);
++  const cmd = o._[0];
++  if (cmd === "write") return write(o);
++  if (cmd === "verify") return verify(o);
++  console.error("usage: validation-evidence.mjs write|verify …");
++  return 2;
++}
++
++if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
++  main(process.argv.slice(2)).then((c) => { process.exitCode = c; }, (e) => { console.error(e.message || e); process.exitCode = 2; });
++}
+diff --git a/test/branch-policy.mjs b/test/branch-policy.mjs
+new file mode 100644
+index 00000000..b48e0d75
+--- /dev/null
++++ b/test/branch-policy.mjs
+@@ -0,0 +1,90 @@
++// The proposed protection policy for main (#549): the policy file, the
++// required-check names against the workflows, and the offline comparison with
++// GitHub API responses (fixtures; no network, no setting changed).
++// Standalone: node test/branch-policy.mjs
++import fs from "node:fs";
++import path from "node:path";
++import { fileURLToPath } from "node:url";
++import { load } from "js-yaml";
++import { validatePolicy, checkPolicyShape, compare, readPolicy, ACTIONS_APP_ID } from "../scripts/branch-policy.mjs";
++import { readRules } from "../scripts/ci-verdict.mjs";
++
++const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
++let passed = 0, failed = 0;
++function check(name, ok, detail) {
++  if (ok) { passed++; console.log("PASS  " + name); }
++  else { failed++; console.log("FAIL  " + name + (detail === undefined ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 600))); }
++}
++const clone = (o) => JSON.parse(JSON.stringify(o));
++const codes = (xs) => xs.map((x) => x.code).sort();
++
++const POLICY = readPolicy(ROOT);
++check("policy: docs/branch-policy.json is valid", validatePolicy(POLICY).length === 0, validatePolicy(POLICY));
++check("policy: the one required check is CI verdict, from GitHub Actions", POLICY.required_checks.length === 1 && POLICY.required_checks[0].name === "CI verdict" &&
++  POLICY.required_checks[0].producer === "github-actions" && POLICY.required_checks[0].integration_id === ACTIONS_APP_ID);
++check("policy: its name is the verdict name in .github/ci-verdict.json", POLICY.required_checks[0].name === readRules(ROOT).verdict_name && POLICY.required_checks[0].job === readRules(ROOT).verdict_job);
++check("policy: Workers Builds is listed as not required", POLICY.not_required.some((n) => n.name === "Workers Builds: defiscoring"));
++check("policy: owner decisions stay open (approvals, up to date vs queue) and the queue is off", POLICY.required_approvals.decision === "owner" && POLICY.strict_up_to_date.decision === "owner" && POLICY.merge_queue.enabled === false);
++const bad = (mut) => { const p = clone(POLICY); mut(p); return codes(validatePolicy(p)); };
++check("policy rejects: a check not pinned to GitHub Actions", bad((p) => { p.required_checks[0].integration_id = 1; }).includes("check-not-pinned-to-actions"));
++check("policy rejects: a name both required and not required", bad((p) => { p.not_required.push({ name: "CI verdict", reason: "conflicting entry here" }); }).includes("required-and-not-required"));
++check("policy rejects: an undecided value with no owner", bad((p) => { p.required_approvals = { value: null }; }).includes("undecided-without-owner"));
++check("policy rejects: no counted workflows for readiness", bad((p) => { p.readiness.counted_workflows = []; }).includes("no-counted-workflows"));
++
++// ── Names against the workflows ──────────────────────────────────────────────
++const DIR = path.join(ROOT, ".github/workflows");
++const FILES = Object.fromEntries(fs.readdirSync(DIR).filter((f) => /\.ya?ml$/.test(f)).map((f) => [f, fs.readFileSync(path.join(DIR, f), "utf8")]));
++check("shape: every required check is an always() job in its workflow, on pull_request and merge_group, unfiltered",
++  checkPolicyShape({ policy: POLICY, files: FILES, load }).length === 0, checkPolicyShape({ policy: POLICY, files: FILES, load }));
++const shape = (mutFiles, mutPolicy) => { const f = { ...FILES }; const p = clone(POLICY); mutFiles?.(f); mutPolicy?.(p); return codes(checkPolicyShape({ policy: p, files: f, load })); };
++check("shape: a renamed verdict job fails (the required check would never report)", shape((f) => { f["ci.yml"] = f["ci.yml"].replace("name: CI verdict", "name: Verdict"); }).includes("check-name-mismatch"));
++check("shape: a verdict without always() fails", shape((f) => { f["ci.yml"] = f["ci.yml"].replace("    if: always()\n", ""); }).includes("check-not-always"));
++check("shape: a verdict workflow without merge_group fails", shape((f) => { f["ci.yml"] = f["ci.yml"].replace("  merge_group:\n    types: [checks_requested]\n", ""); }).includes("check-not-on-event"));
++check("shape: a branch- or path-filtered pull_request trigger fails", shape((f) => { f["ci.yml"] = f["ci.yml"].replace("  pull_request:\n", "  pull_request:\n    paths: [src/**]\n"); }).includes("check-event-filtered"));
++check("shape: a check whose workflow is gone fails", shape((f) => { delete f["ci.yml"]; }).includes("check-workflow-missing"));
++check("shape: requiring a job name that is not in the workflow fails", shape(null, (p) => { p.required_checks.push({ name: "Worker integration suite", producer: "github-actions", integration_id: ACTIONS_APP_ID, workflow: "tests.yml", job: "worker-tests" }); }).includes("check-not-on-event"));
++
++// ── Comparison with the API ──────────────────────────────────────────────────
++// Today's responses (read 2026-12-15): unprotected, no rules, protection 403.
++const TODAY = {
++  branch: { name: "main", protected: false, protection: { enabled: false, required_status_checks: { enforcement_level: "off", contexts: [], checks: [] } } },
++  rules: [],
++  protection: { message: "Resource not accessible by integration", status: "403" },
++};
++let got = compare({ policy: POLICY, ...TODAY });
++check("compare (today): main-unprotected, no pull-request rule, CI verdict missing, protection unknown",
++  ["main-unprotected", "pull-request-not-required", "required-check-missing:CI verdict", "protection-unreadable"].every((c) => codes(got).includes(c)) &&
++  got.find((x) => x.code === "protection-unreadable").level === "unknown", got);
++const RULESET = [
++  { type: "pull_request", parameters: { required_approving_review_count: 0 } },
++  { type: "required_status_checks", parameters: { strict_required_status_checks_policy: true, required_status_checks: [{ context: "CI verdict", integration_id: ACTIONS_APP_ID }] } },
++  { type: "non_fast_forward" }, { type: "deletion" },
++];
++const PROTECTED = { name: "main", protected: true, protection: { enabled: true, required_status_checks: { enforcement_level: "everyone", contexts: ["CI verdict"], checks: [{ context: "CI verdict", app_id: ACTIONS_APP_ID }] } } };
++got = compare({ policy: POLICY, branch: PROTECTED, rules: RULESET });
++check("compare: a ruleset with the pull-request rule, CI verdict from Actions, up to date, no force push or deletion → no finding", got.length === 0, got);
++got = compare({ policy: POLICY, branch: PROTECTED, rules: RULESET, protection: TODAY.protection });
++check("compare: an unreadable protection endpoint is unknown, never matching", codes(got).join() === "protection-unreadable" && got[0].level === "unknown", got);
++{
++  const r = clone(RULESET); r[1].parameters.required_status_checks = [{ context: "Tests / Worker integration suite", integration_id: ACTIONS_APP_ID }];
++  got = compare({ policy: POLICY, branch: { ...PROTECTED, protection: { enabled: false } }, rules: r });
++  check("compare: a ruleset missing CI verdict names it", codes(got).join() === "required-check-missing:CI verdict", got);
++  r[1].parameters.required_status_checks = [{ context: "CI verdict", integration_id: 99 }];
++  got = compare({ policy: POLICY, branch: { ...PROTECTED, protection: { enabled: false } }, rules: r });
++  check("compare: CI verdict from another app is a wrong producer (a same-named status would satisfy it)", codes(got).join() === "required-check-wrong-producer:CI verdict", got);
++  r[1].parameters.required_status_checks = [{ context: "CI verdict", integration_id: ACTIONS_APP_ID }, { context: "Workers Builds: defiscoring", integration_id: 5 }];
++  got = compare({ policy: POLICY, branch: { ...PROTECTED, protection: { enabled: false } }, rules: r });
++  check("compare: Workers Builds required → attention", codes(got).join() === "not-required-is-required:Workers Builds: defiscoring", got);
++  const s = clone(RULESET); s[1].parameters.strict_required_status_checks_policy = false;
++  got = compare({ policy: POLICY, branch: { ...PROTECTED, protection: { enabled: false } }, rules: s });
++  check("compare: not up to date and no merge queue → attention", codes(got).join() === "not-up-to-date-and-no-queue", got);
++  got = compare({ policy: POLICY, branch: { ...PROTECTED, protection: { enabled: false } }, rules: [...s, { type: "merge_queue" }] });
++  check("compare: a merge queue the policy has not agreed → attention", codes(got).join() === "merge-queue-on-but-not-agreed", got);
++  got = compare({ policy: POLICY, branch: { ...PROTECTED, protection: { enabled: false } }, rules: RULESET.slice(0, 2) });
++  check("compare: force pushes and deletion not blocked → attention", codes(got).join() === "deletion-allowed,force-push-allowed", got);
++}
++got = compare({ policy: POLICY, branch: { message: "Not Found", status: "404" }, rules: { message: "Forbidden", status: "403" } });
++check("compare: both main sources unreadable → unknown only, never a match", codes(got).join() === "branch-unreadable,rules-unreadable" && got.every((x) => x.level === "unknown"), got);
++
++console.log(`\n${passed}/${passed + failed} passed`);
++process.exit(failed ? 1 : 0);
+diff --git a/test/ci-verdict.mjs b/test/ci-verdict.mjs
+index 8ea8a6ab..cfb0c276 100644
+--- a/test/ci-verdict.mjs
++++ b/test/ci-verdict.mjs
+@@ -222,15 +222,12 @@ check("shape: an uncovered entry for a deleted workflow fails", shape((f) => { d
+ check("shape: a missing ci.yml is reported", shape((f) => { delete f["ci.yml"]; }).includes("verdict-workflow-missing"));
+ check("shape: invalid YAML is reported", shape((f) => { f["tests.yml"] = "on: [\n"; }).includes("yaml-error"));
+ 
+-// The real tree. Until session 03 adds ci.yml (#200), the only problem allowed
+-// is that it is missing; once it exists the tree must conform exactly.
++check("shape: a called workflow handed secrets (secrets: inherit) fails (#131)", shape(edit("    uses: ./.github/workflows/tests.yml\n", "    uses: ./.github/workflows/tests.yml\n    secrets: inherit\n")).includes("secrets-passed"));
++check("shape: a verdict workflow on pull_request_target fails (#131)", shape(edit("  merge_group:\n", "  pull_request_target:\n  merge_group:\n")).includes("verdict-on-pull_request_target"));
++
++// The real tree: ci.yml exists (#572) and must conform exactly.
+ const realShape = checkWorkflowShape({ files: readWorkflows(ROOT), rules: RULES, load });
+-if (realShape.length === 1 && realShape[0].code === "verdict-workflow-missing") {
+-  console.log("NOTE  the workflow " + RULES.workflow + " is not in the tree yet (session 03 patch, #572); shape checks ran on fixtures only");
+-  check("real tree: the only gap is the missing verdict workflow", true);
+-} else {
+-  check("real tree: workflows match " + RULES_FILE, realShape.length === 0, realShape);
+-}
++check("real tree: workflows match " + RULES_FILE, realShape.length === 0, realShape);
+ 
+ // ── CLI ──────────────────────────────────────────────────────────────────────
+ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ci-verdict-"));
+diff --git a/test/dependabot-config.mjs b/test/dependabot-config.mjs
+index 0eac411a..ef74aef6 100644
+--- a/test/dependabot-config.mjs
++++ b/test/dependabot-config.mjs
+@@ -184,8 +184,16 @@ export function prSafety(t) {
+   }
+   return problems;
+ }
++// Workflows reached on a pull request through a reusable call (ci.yml calls
++// tests.yml and security-quality.yml, #572) run with the same bot and fork
++// token, so they are held to the same rule.
++const onPr = (t) => /^\s*pull_request(_target)?\s*:/m.test(t) || /^on:\s*\[?[^\n]*pull_request/m.test(t);
++const calledOnPr = new Set();
++for (const [w, t] of Object.entries(wf)) if (onPr(t)) for (const m of t.matchAll(/^\s+uses:\s*\.\/\.github\/workflows\/([A-Za-z0-9_.-]+\.ya?ml)\s*$/gm)) calledOnPr.add(m[1]);
++check("reusable workflows called on pull requests are found (tests.yml, security-quality.yml via ci.yml)",
++  ["tests.yml", "security-quality.yml"].every((f) => calledOnPr.has(f)), [...calledOnPr]);
+ for (const [w, t] of Object.entries(wf)) {
+-  if (!/^\s*pull_request(_target)?\s*:/m.test(t) && !/^on:\s*\[?[^\n]*pull_request/m.test(t)) continue;
++  if (!onPr(t) && !calledOnPr.has(path.basename(w))) continue;
+   const problems = prSafety(t);
+   check(`${path.basename(w)} (runs on PRs): pull_request only, read-only token, secrets only in gated environment jobs`, problems.length === 0, problems);
+ }
+diff --git a/test/dryrun.mjs b/test/dryrun.mjs
+index dd2bfd9f..7cbadd06 100644
+--- a/test/dryrun.mjs
++++ b/test/dryrun.mjs
+@@ -80,8 +80,33 @@ check("summary: CLI, Node, bundle size and output digest rows", /wrangler \| `4\
+ 
+ // ---- the workflow: one credential-free job that builds once and dry-runs ----
+ const tests = fs.readFileSync(path.join(root, ".github/workflows/tests.yml"), "utf8");
+-check("tests.yml: runs on every pull_request", /^on:\s*\n\s+pull_request:/m.test(tests));
++// Every pull request reaches tests.yml through ci.yml (#572): ordinary, fork
++// and Dependabot pull requests alike, with no secret on the path (#131).
++const ciYml = fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
++const code = (t) => t.replace(/^\s*#.*$/gm, "");
++check("tests.yml: runs on every pull_request (called from ci.yml, whose pull_request trigger has no branch or path filter)",
++  /^on:\s*\n(?:\s+#[^\n]*\n)*\s+workflow_call:/m.test(tests) && /^on:\n  pull_request:\n  merge_group:/m.test(ciYml) &&
++  /^  tests:\n    name: Tests\n    uses: \.\/\.github\/workflows\/tests\.yml\n/m.test(ciYml) && !/^\s+(branches|branches-ignore|paths|paths-ignore):/m.test(ciYml.split(/^permissions:/m)[0]));
+ check("tests.yml: references no secrets", !/secrets\./.test(tests));
++check("ci.yml: passes no secrets to the called workflows and never runs on pull_request_target", !/secrets/.test(code(ciYml)) && !/pull_request_target/.test(code(ciYml)));
++// No condition that would skip the gate for a fork or a Dependabot pull
++// request: those runs have no secrets, and none are needed.
++const forkOrBot = /github\.actor|dependabot|head\.repo|\.fork\b|github\.triggering_actor/i;
++check("tests.yml and ci.yml: no job or step is conditioned on the actor, Dependabot or a fork", !forkOrBot.test(code(tests)) && !forkOrBot.test(code(ciYml)));
++{
++  const pages = fs.readFileSync(path.join(root, ".github/workflows/pages.yml"), "utf8");
++  const job = (id) => (pages.split(/^jobs:\s*$/m)[1] || "").split(/^  (?=[a-z-]+:\s*$)/m).find((x) => x.startsWith(id + ":")) || "";
++  const build = job("build"), parity = job("parity");
++  // A closed pull request is withdrawn and builds nothing (#569). That is the
++  // only condition on the secretless build; parity has none. Forks and open
++  // pull requests still build, with no secret and no environment.
++  const closedSkip = /^    if: github\.event\.action != 'closed'\s*$/m;
++  const gated = /secrets\.|^    environment:|^    if:/m;
++  check("pages.yml: the Pages bundle (dist/_worker.js) build, suites and parity run on every open pull_request, forks included, with no secret or environment; a closed PR skips the build",
++    /^on:\n  pull_request:/m.test(pages) && build && parity &&
++    closedSkip.test(code(build)) && !/secrets\.|^    environment:/m.test(code(build)) && !forkOrBot.test(code(build)) &&
++    !gated.test(code(parity)) && !forkOrBot.test(code(parity)) && /npm run build/.test(build), { build: build.slice(0, 120) });
++}
+ check("tests.yml: dry-run gate present", /node scripts\/check-dryrun\.mjs --run/.test(tests));
+ const iPre = tests.indexOf("scripts/toolchain-check.mjs"), iDry = tests.indexOf("scripts/check-dryrun.mjs --run"), iA11y = tests.indexOf("test/onboarding-a11y.cjs");
+ check("tests.yml: toolchain preflight → dry-run (builds _site) → browser test, in that order",
+diff --git a/test/lib/run-summary.mjs b/test/lib/run-summary.mjs
+index 639d2a4e..567ec9eb 100644
+--- a/test/lib/run-summary.mjs
++++ b/test/lib/run-summary.mjs
+@@ -222,3 +222,21 @@ export function report(results, { env = process.env, log = console.log } = {}) {
+   }
+   return bad.length;
+ }
++
++// Machine-readable totals for validation evidence (#571): one row per suite
++// with its verdict and counts, and the run totals. test/run.mjs writes it to
++// $RUN_SUMMARY_JSON when that is set; scripts/validation-evidence.mjs reads it.
++export function summaryRecord(results) {
++  const rows = results.map((r) => ({ ...r, ...verdict(r) }));
++  const names = (s) => rows.filter((r) => r.status === s).map((r) => r.name);
++  return {
++    schema: "run-summary/1",
++    suites: rows.length,
++    suites_passed: names("passed").length,
++    failed_suites: names("failed"),
++    incomplete_suites: names("incomplete"),
++    checks_passed: rows.reduce((a, r) => a + (r.passed || 0), 0),
++    checks_total: rows.reduce((a, r) => a + (r.total || 0), 0),
++    rows: rows.map((r) => ({ name: r.name, status: r.status, passed: r.passed ?? null, total: r.total ?? null })),
++  };
++}
+diff --git a/test/manifest.json b/test/manifest.json
+index b75af606..605b9298 100644
+--- a/test/manifest.json
++++ b/test/manifest.json
+@@ -48,6 +48,7 @@
+   {"id":"badge-score-cases","file":"test/badge-score-cases.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#591","exit":{"code":0,"total":"count"},"budget_s":60},
+   {"id":"baseline-comparison","file":"test/baseline-comparison.mjs","lane":"runner","prerequisites":["site-build"],"owner":"#302","exit":{"code":0,"total":"count"},"budget_s":60},
+   {"id":"billing-webhook","file":"test/billing-webhook.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"count"},"budget_s":60},
++  {"id":"branch-policy","file":"test/branch-policy.mjs","lane":"runner","prerequisites":[],"owner":"#549","exit":{"code":0,"total":"count"},"budget_s":30},
+   {"id":"browser-env","file":"test/browser-env.mjs","lane":"runner","prerequisites":[],"owner":"#579","exit":{"code":0,"total":"count"},"budget_s":60},
+   {"id":"browser-harness","file":"test/browser-harness.cjs","lane":"helper","prerequisites":["chromium","site-build"],"owner":"#108","role":"Playwright harness required by the *-a11y.cjs browser tests"},
+   {"id":"browser-scorers","file":"test/browser-scorers.mjs","lane":"runner","prerequisites":[],"owner":"unassigned","exit":{"code":0,"total":"count"},"budget_s":60},
+@@ -222,6 +223,7 @@
+   {"id":"portfolio-sources","file":"test/portfolio-sources.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#229","exit":{"code":0,"total":"count"},"budget_s":60},
+   {"id":"portfolio-store-d1","file":"test/portfolio-store-d1.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#624","exit":{"code":0,"total":"count"},"budget_s":60},
+   {"id":"portfolio-usage-residual","file":"test/portfolio-usage-residual.mjs","lane":"deferred","prerequisites":[],"owner":"#200","exit":{"code":0,"total":"count"},"budget_s":60,"deferred":{"reason":"residual verification of #844-#866 on fixture accounts (80 checks on main; 133 with PU_S15_ROOT and PU_LEDGER_ROOT); no runner request on #200 yet, so it is not in npm test","issue":"#200"}},
++  {"id":"pr-readiness","file":"test/pr-readiness.mjs","lane":"runner","prerequisites":["git-history"],"owner":"#596","exit":{"code":0,"total":"count"},"budget_s":30},
+   {"id":"prerequisites","file":"test/prerequisites.mjs","lane":"runner","prerequisites":[],"owner":"#353","exit":{"code":0,"total":"count"},"budget_s":60},
+   {"id":"preview-consent","file":"test/preview-consent.mjs","lane":"runner","prerequisites":[],"owner":"#569","exit":{"code":0,"total":"count"},"budget_s":30},
+   {"id":"price-identity","file":"test/price-identity.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#260","exit":{"code":0,"total":"count"},"budget_s":60},
+@@ -408,6 +410,7 @@
+   {"id":"validation-benchmark","file":"test/validation-benchmark.mjs","lane":"runner","prerequisites":["site-build"],"owner":"#334","exit":{"code":0,"total":"count"},"budget_s":60},
+   {"id":"validation-benchmark-rehearsal","file":"test/validation-benchmark-rehearsal.mjs","lane":"runner","prerequisites":[],"owner":"#429","exit":{"code":0,"total":"count"},"budget_s":60},
+   {"id":"validation-class-robustness","file":"test/validation-class-robustness.mjs","lane":"runner","prerequisites":[],"owner":"#414","exit":{"code":0,"total":"count"},"budget_s":60},
++  {"id":"validation-evidence","file":"test/validation-evidence.mjs","lane":"runner","prerequisites":["git-history"],"owner":"#571","exit":{"code":0,"total":"count"},"budget_s":30},
+   {"id":"validation-history","file":"test/validation-history.mjs","lane":"runner","prerequisites":[],"owner":"#343","exit":{"code":0,"total":"count"},"budget_s":60},
+   {"id":"validation-history-ledger","file":"test/validation-history-ledger.mjs","lane":"runner","prerequisites":[],"owner":"#428","exit":{"code":0,"total":"count"},"budget_s":60},
+   {"id":"validation-ops-adapter","file":"test/validation-ops-adapter.mjs","lane":"runner","prerequisites":[],"owner":"#373","exit":{"code":0,"total":"count"},"budget_s":60},
+diff --git a/test/pr-readiness.mjs b/test/pr-readiness.mjs
+new file mode 100644
+index 00000000..661ee2c2
+--- /dev/null
++++ b/test/pr-readiness.mjs
+@@ -0,0 +1,125 @@
++// Revision-aware merge readiness (#596): the merge matrix on a throwaway Git
++// repository, the classification of stale, conflicting, failing and missing
++// evidence, and the CLI. Offline.
++// Standalone: node test/pr-readiness.mjs
++import fs from "node:fs";
++import os from "node:os";
++import path from "node:path";
++import { execFileSync, spawnSync } from "node:child_process";
++import { fileURLToPath } from "node:url";
++import { mergeMatrix, classify, readiness, render, GitError } from "../scripts/pr-readiness.mjs";
++
++const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
++const SCRIPT = path.join(ROOT, "scripts/pr-readiness.mjs");
++let passed = 0, failed = 0;
++function check(name, ok, detail) {
++  if (ok) { passed++; console.log("PASS  " + name); }
++  else { failed++; console.log("FAIL  " + name + (detail === undefined ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 600))); }
++}
++const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
++
++const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pr-readiness-test-"));
++try {
++  const repo = path.join(tmp, "repo");
++  fs.mkdirSync(repo);
++  const git = (...a) => execFileSync("git", a, { cwd: repo, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@invalid" } }).trim();
++  const write = (f, s) => fs.writeFileSync(path.join(repo, f), s);
++  const commit = (msg) => { git("add", "-A"); git("commit", "-qm", msg); return git("rev-parse", "HEAD"); };
++  git("init", "-q", "-b", "main");
++  write("CHANGELOG.md", "# Changelog\n\n## Unreleased\n\n- base entry\n");
++  write("x.txt", "one\ntwo\nthree\n");
++  const old = commit("base");
++  // Branches off the old base.
++  git("checkout", "-qb", "clean"); write("a.txt", "a\n"); const clean = commit("clean");
++  git("checkout", "-q", "main"); git("checkout", "-qb", "changelog"); write("CHANGELOG.md", "# Changelog\n\n## Unreleased\n\n- entry from the PR\n- base entry\n"); const changelog = commit("changelog");
++  git("checkout", "-q", "main"); git("checkout", "-qb", "left"); write("x.txt", "one\nLEFT\nthree\n"); const left = commit("left");
++  git("checkout", "-q", "main"); git("checkout", "-qb", "right"); write("x.txt", "one\nRIGHT\nthree\n"); const right = commit("right");
++  // main moves on: another changelog entry lands (the CI51 shape) and one more commit.
++  git("checkout", "-q", "main");
++  write("CHANGELOG.md", "# Changelog\n\n## Unreleased\n\n- entry already merged\n- base entry\n"); commit("landed");
++  write("b.txt", "b\n"); const base = commit("more");
++  const objectsBefore = git("count-objects", "-v");
++
++  const heads = [{ number: 1, head: clean }, { number: 2, head: changelog }, { number: 3, head: left }, { number: 4, head: right }];
++  const m = mergeMatrix({ repo, base: "main", heads });
++  check("matrix: a clean branch merges", m.results[1].clean === true && m.base === base, m.results[1]);
++  check("matrix: a branch that conflicts with the base names the file", m.results[2].clean === false && same(m.results[2].files, ["CHANGELOG.md"]), m.results[2]);
++  check("matrix: two branches clean alone", m.results[3].clean === true && m.results[4].clean === true);
++  check("matrix: the pair check finds exactly the two that conflict with each other (trees wrapped in commits, works on Git 2.43)",
++    same(m.pairs, [{ a: 3, b: 4, files: ["x.txt"] }]), m.pairs);
++  check("matrix: nothing was written to the repository's object store", git("count-objects", "-v") === objectsBefore, git("count-objects", "-v"));
++  let err = null;
++  try { mergeMatrix({ repo, base: "main", heads: [{ number: 9, head: "0".repeat(40) }] }); } catch (e) { err = e; }
++  check("matrix: a missing object is a Git error, never a conflict", err instanceof GitError, String(err));
++  err = null;
++  try { mergeMatrix({ repo, base: "no-such-ref", heads }); } catch (e) { err = e; }
++  check("matrix: an unknown base is a Git error", err instanceof GitError, String(err));
++
++  // ── Classification (pure) ─────────────────────────────────────────────────
++  const COUNTED = ["CI", "Pages"];
++  const ok = (wf, n = 5, sha) => ({ workflow: wf, conclusion: "success", status: "completed", run_number: n, head_sha: sha });
++  const pr = (o) => ({ number: 1, head: "h", tested_base: base, runs: [ok("CI", 5, "h"), ok("Pages", 5, "h")], check_runs: [], integration: { clean: true, files: [] }, pair_conflicts: [], behind: 0, ...o });
++  const one = (o) => classify({ base, counted: COUNTED, prs: [pr(o)] })[0];
++  let r = one({});
++  check("classify: clean, green on the current base → ready", r.ready && r.state === "ready" && r.evidence === "current", r);
++  r = one({ tested_base: old, behind: 2 });
++  check("classify: green on an older base is stale, with commits behind (the #300 shape)", !r.ready && r.state === "stale" && r.evidence === "stale" && r.reasons.some((x) => /2 first-parent commit/.test(x)), r);
++  r = one({ tested_base: old, behind: 2, integration: { clean: false, files: ["CHANGELOG.md"] } });
++  check("classify: a genuine conflict is reported as conflict, not as stale; staleness is still listed", r.state === "conflict" && r.reasons[0].includes("CHANGELOG.md") && r.reasons.some((x) => /behind/.test(x)), r);
++  r = one({ runs: [ok("CI", 5, "h")] });
++  check("classify: no Pages run is no_run — neither a failure nor a success (the #307 shape)", r.workflows.Pages === "no_run" && r.state === "missing-evidence" && !r.ready && !r.reasons.some((x) => /: failure/.test(x)) && !Object.values(r.workflows).includes("failure"), r);
++  r = one({ check_runs: [{ name: "CodeQL", conclusion: "failure", status: "completed", app: "github-advanced-security" }] });
++  check("classify: a failing check outside the counted list is shown but does not change the verdict (the #307 CodeQL shape)", r.ready && r.other_checks.length === 1 && r.other_checks[0].name === "CodeQL", r);
++  r = one({ runs: [ok("CI", 4, "h"), { workflow: "CI", conclusion: "failure", status: "completed", run_number: 6, head_sha: "h" }, ok("Pages", 5, "h")] });
++  check("classify: the newest run of a counted workflow decides; a failing one is failing", r.workflows.CI === "failure" && r.state === "failing", r);
++  r = one({ runs: [{ workflow: "CI", conclusion: "cancelled", status: "completed", run_number: 7, head_sha: "h" }, ok("Pages", 5, "h")] });
++  check("classify: cancelled is its own outcome and not ready", r.workflows.CI === "cancelled" && !r.ready, r);
++  r = one({ runs: [ok("CI", 5, "older-head"), ok("Pages", 5, "h")] });
++  check("classify: a run for another head is not evidence for this one", r.workflows.CI === "no_run", r);
++  r = one({ runs: [{ workflow: "CI", conclusion: null, status: "in_progress", run_number: 8, head_sha: "h" }, ok("Pages", 5, "h")] });
++  check("classify: a running workflow is pending, not failure", r.workflows.CI === "pending" && r.state === "missing-evidence", r);
++  r = one({ tested_base: null });
++  check("classify: an unknown tested base is never current", r.evidence === "unknown" && !r.ready, r);
++  r = one({ pair_conflicts: [{ with: 4, files: ["x.txt"] }] });
++  check("classify: a pair conflict is listed with the other PR and file, and is informational", r.ready && r.reasons.some((x) => /#4 in x\.txt/.test(x)), r);
++  check("render: one row per PR with the state", /\| #1 \|[^\n]*\*\*ready\*\* \|/.test(render([one({})])));
++
++  // ── End to end on the throwaway repository ────────────────────────────────
++  const runs = (h) => [ok("CI", 3, h), ok("Pages", 3, h)];
++  const input = [
++    { number: 1, head: clean, tested_base: base, runs: runs(clean), check_runs: [] },
++    { number: 2, head: changelog, tested_base: old, runs: runs(changelog), check_runs: [] },
++    { number: 3, head: left, tested_base: old, runs: runs(left), check_runs: [] },
++    { number: 4, head: right, tested_base: base, runs: [ok("CI", 3, right)], check_runs: [] },
++  ];
++  const rows = readiness({ repo, base: "main", prs: input, counted: COUNTED });
++  check("readiness: ready / conflict / stale (2 behind) / missing evidence, with the pair named",
++    same(rows.map((x) => x.state), ["ready", "conflict", "stale", "missing-evidence"]) && rows[2].behind === 2 && rows[2].pair_conflicts[0]?.with === 4, rows.map((x) => [x.state, x.behind, x.pair_conflicts]));
++  const prsFile = path.join(tmp, "prs.json");
++  fs.writeFileSync(prsFile, JSON.stringify(input));
++  let c = spawnSync(process.execPath, [SCRIPT, "--repo", repo, "--base", "main", "--prs", prsFile], { encoding: "utf8" });
++  check("CLI: prints the table and a count; exit 1 when not every PR is ready", c.status === 1 && /4 PRs: 1 ready, 1 conflict, 0 failing, 1 missing evidence, 1 stale/.test(c.stdout), c.stdout + c.stderr);
++  fs.writeFileSync(prsFile, JSON.stringify([input[0]]));
++  c = spawnSync(process.execPath, [SCRIPT, "--repo", repo, "--base", "main", "--prs", prsFile, "--json"], { encoding: "utf8" });
++  check("CLI: exit 0 when every PR is ready; --json", c.status === 0 && JSON.parse(c.stdout)[0].ready === true, c.stdout + c.stderr);
++  fs.writeFileSync(prsFile, JSON.stringify([{ ...input[0], head: "f".repeat(40) }]));
++  c = spawnSync(process.execPath, [SCRIPT, "--repo", repo, "--base", "main", "--prs", prsFile], { encoding: "utf8" });
++  check("CLI: a Git error exits 2 and says it is not a conflict", c.status === 2 && /git error \(not a conflict\)/.test(c.stderr), c.stdout + c.stderr);
++} finally { fs.rmSync(tmp, { recursive: true, force: true }); }
++
++// ── Tests jobs name the revision they tested ─────────────────────────────────
++{
++  const yml = fs.readFileSync(path.join(ROOT, ".github/workflows/tests.yml"), "utf8");
++  const jobs = yml.split(/^  (?=[a-z-]+:\n)/m);
++  for (const id of ["worker-tests", "jekyll-build"]) {
++    const j = jobs.find((x) => x.startsWith(id + ":")) || "";
++    const step = /- name: Revision under test\n[\s\S]*?(?=\n      - |\n$)/.exec(j)?.[0] || "";
++    check(`tests.yml ${id}: its job summary names the tested revision, the base and the head (#596)`,
++      /git rev-parse HEAD/.test(step) && /BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.merge_group\.base_sha \}\}/.test(step) &&
++      /HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha/.test(step) && /GITHUB_STEP_SUMMARY/.test(step) &&
++      j.indexOf("Revision under test") < j.indexOf("npm ci"), step);
++  }
++}
++
++console.log(`\n${passed}/${passed + failed} passed`);
++process.exit(failed ? 1 : 0);
+diff --git a/test/run.mjs b/test/run.mjs
+index eb48bf8d..e0e2a181 100644
+--- a/test/run.mjs
++++ b/test/run.mjs
+@@ -10,7 +10,8 @@
+ // Requires Node >= 22.5 for node:sqlite.
+ import path from "node:path";
+ import { fileURLToPath } from "node:url";
+-import { runSuite, report } from "./lib/run-summary.mjs";
++import fs from "node:fs";
++import { runSuite, report, summaryRecord } from "./lib/run-summary.mjs";
+ 
+ const here = path.dirname(fileURLToPath(import.meta.url));
+ const repoRoot = path.resolve(here, "..");
+@@ -296,6 +297,9 @@ const SUITES = [
+   ["action-compat", "pinned action releases fit their workflow inputs, Node 24 runtime and artifact pairs; one major per change (#574)"],
+   ["crypto-known-answers", "published known answers: digests, MACs, secp256k1, SIWE and ERC-2098 recovery, billing signature, report hash, export paths (#578)"],
+   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
++  ["validation-evidence", "validation evidence: full SHA, lockfile digest, runtime, totals; stale or mismatched evidence refused by the Worker and Pages builds (#571)"],
++  ["branch-policy", "proposed main protection as data: required check names against the workflows, offline API comparison (#549)"],
++  ["pr-readiness", "revision-aware merge readiness: conflicts vs stale results, no run vs failure, pair conflicts without writing objects (#596)"],
+   ["changelog", "per-PR changelog notes (trial): duplicate, malformed, conflicting and lost notes; deterministic assembly; not published (#598)"],
+   ["browser-scorers", "#523 browser scorer inventory: unlisted scorers, severity labels and wallet band classes fail; RWA copies equal the registered table"],
+   ["model-monitoring", "tiers, review-by, activation rule after cutover, exact-fraction indicators, one review item per breach, unset limits stay unknown (#526)"],
+@@ -412,5 +416,7 @@ for (const [name, desc] of SUITES) {
+ }
+ 
+ const failed = report(results);
++// Totals for the validation evidence record (#571); written only when asked.
++if (process.env.RUN_SUMMARY_JSON) fs.writeFileSync(process.env.RUN_SUMMARY_JSON, JSON.stringify(summaryRecord(results), null, 2) + "\n");
+ console.log(failed ? `\n\x1b[31m${failed} suite(s) failed\x1b[0m` : "\n\x1b[32mall suites passed\x1b[0m");
+ process.exit(failed ? 1 : 0);
+diff --git a/test/security-quality.mjs b/test/security-quality.mjs
+index 13390f9f..51b368ff 100644
+--- a/test/security-quality.mjs
++++ b/test/security-quality.mjs
+@@ -18,8 +18,17 @@ function check(name, ok, detail) {
+ // ── Static contract ─────────────────────────────────────────────────────────
+ const jobNames = [...WF.matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1]);
+ check("check names are stable: Dependency review, Source quality", JSON.stringify(jobNames) === JSON.stringify(["Dependency review", "Source quality"]), jobNames);
+-check("triggers: pull_request to main and merge_group only", /^on:\n  pull_request:\n    branches: \[main\]\n/m.test(WF) && /^  merge_group:\n    types: \[checks_requested\]$/m.test(WF) &&
+-  !/^  (push|pull_request_target|workflow_run|schedule|workflow_dispatch):/m.test(WF), null);
++// Since #572 the workflow is reached through ci.yml, which runs on every
++// pull_request and on merge_group and passes no secrets; its own only trigger
++// is workflow_call, so it never runs twice for one change.
++check("triggers: workflow_call only (pull requests and merge_group come through ci.yml)", /^on:\n(?:  #[^\n]*\n)*  workflow_call:\n\n/m.test(WF) &&
++  !/^  (push|pull_request|pull_request_target|merge_group|workflow_run|schedule|workflow_dispatch):/m.test(WF), null);
++{
++  const CI = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
++  check("ci.yml runs on every pull_request and on merge_group (checks_requested), unfiltered",
++    /^on:\n  pull_request:\n  merge_group:\n    types: \[checks_requested\]\n/m.test(CI) && !/^\s+(branches|branches-ignore|paths|paths-ignore):/m.test(CI.split(/^permissions:/m)[0]), null);
++  check("ci.yml calls this workflow and passes it no secrets", /^  security:\n    name: Security and quality\n    uses: \.\/\.github\/workflows\/security-quality\.yml\n/m.test(CI) && !/secrets/.test(CI.replace(/^\s*#.*$/gm, "")), null);
++}
+ check("token is read-only: one permissions block, contents: read", (WF.match(/permissions:/g) || []).length === 1 && /^permissions:\n  contents: read\n\n/m.test(WF) && !/: write\b/.test(WF), null);
+ check("checkout does not persist credentials", /actions\/checkout@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+fetch-depth: 2\n\s+persist-credentials: false/.test(WF), null);
+ const uses = [...WF.matchAll(/^\s+- uses: (\S+)(.*)$/gm)].map((m) => [m[1], m[2].trim()]);
+diff --git a/test/validation-evidence.mjs b/test/validation-evidence.mjs
+new file mode 100644
+index 00000000..d554e8d9
+--- /dev/null
++++ b/test/validation-evidence.mjs
+@@ -0,0 +1,208 @@
++// Validation evidence (#571): the record, the verifier's refusals and the
++// workflow wiring that makes the Worker and Pages builds check it. Offline.
++// Standalone: node test/validation-evidence.mjs
++import fs from "node:fs";
++import os from "node:os";
++import path from "node:path";
++import { execFileSync, spawnSync } from "node:child_process";
++import { fileURLToPath } from "node:url";
++import { load } from "js-yaml";
++import { SCHEMA, buildEvidence, canonical, digestOf, sha256, verifyEvidence, browserScripts } from "../scripts/validation-evidence.mjs";
++import { summaryRecord } from "./lib/run-summary.mjs";
++import { runnerSuites } from "../scripts/test-manifest.mjs";
++
++const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
++const SCRIPT = path.join(ROOT, "scripts/validation-evidence.mjs");
++let passed = 0, failed = 0;
++function check(name, ok, detail) {
++  if (ok) { passed++; console.log("PASS  " + name); }
++  else { failed++; console.log("FAIL  " + name + (detail === undefined ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 600))); }
++}
++const codes = (ps) => ps.map((p) => p.code).sort();
++const clone = (o) => JSON.parse(JSON.stringify(o));
++const SHA = "a".repeat(40), OTHER = "b".repeat(40), LOCK = sha256("lockfile"), LOCK2 = sha256("another lockfile");
++const SUITES = ["flow", "dryrun-unit", "site-build"];
++const BROWSER = ["test/onboarding-a11y.cjs", "test/states-a11y.cjs", "rehearsal:test/onboarding-a11y.cjs"];
++
++// ── run-summary totals ───────────────────────────────────────────────────────
++const rows = [
++  { name: "flow", code: 0, passed: 18, total: 18, lines: { pass: 18, fail: 0 }, final: { source: "count", passed: 18, failed: 0, total: 18 } },
++  { name: "dryrun-unit", code: 0, passed: 5, total: 5, lines: { pass: 5, fail: 0 }, final: { source: "count", passed: 5, failed: 0, total: 5 } },
++  { name: "site-build", code: 0, passed: 40, total: 40, lines: { pass: 40, fail: 0 }, final: { source: "count", passed: 40, failed: 0, total: 40 } },
++];
++const SUMMARY = summaryRecord(rows);
++check("run summary: totals and per-suite rows", SUMMARY.suites === 3 && SUMMARY.suites_passed === 3 && SUMMARY.checks_passed === 63 && SUMMARY.checks_total === 63 &&
++  SUMMARY.failed_suites.length === 0 && SUMMARY.rows.map((r) => r.name).join() === SUITES.join(), SUMMARY);
++const badRows = clone(rows); badRows[1] = { name: "dryrun-unit", code: 1, passed: 4, total: 5, firstFailure: "x" };
++badRows[2] = { name: "site-build", code: 0, passed: null, total: null, lines: { pass: 0, fail: 0 }, final: null, outputLines: 0 };
++const BAD_SUMMARY = summaryRecord(badRows);
++check("run summary: a failed and an incomplete suite are named", BAD_SUMMARY.failed_suites.join() === "dryrun-unit" && BAD_SUMMARY.incomplete_suites.join() === "site-build", BAD_SUMMARY);
++
++// ── Record ───────────────────────────────────────────────────────────────────
++const base = (o = {}) => buildEvidence({
++  commit: SHA, lockSha256: LOCK,
++  runtime: { node: "v22.23.5", platform: "linux", arch: "x64", runner_os: "Linux", runner_arch: "X64", image_os: "ubuntu24", image_version: "20261210.1" },
++  run: { repository: "o/r", workflow: "Deploy to Cloudflare", job: "test", event: "push", event_sha: SHA, head_sha: null, base_sha: null, run_id: "900", run_attempt: "2" },
++  summary: SUMMARY,
++  prerequisites: { install: "success", suite: "success", toolchain: "success" },
++  browser: BROWSER.map((id) => ({ id, result: "success" })),
++  createdAt: "2026-12-15T10:00:00Z", ...o,
++});
++const EV = base();
++const EXPECT = { sha: SHA, lockSha256: LOCK, digest: EV.digest, runId: "900", attempt: "2", suites: SUITES, requirePrereq: ["install", "suite", "toolchain"], requireBrowser: BROWSER };
++check("record: schema, full SHA, lockfile digest, runtime identity, run and attempt, assertion totals",
++  EV.schema === SCHEMA && /^[0-9a-f]{40}$/.test(EV.commit) && EV.lockfile.sha256 === LOCK && EV.runtime.node && EV.runtime.image_os &&
++  EV.run.run_id === "900" && EV.run.run_attempt === "2" && EV.assertions.checks_total === 63 && EV.assertions.suite_names.length === 3, EV);
++check("record: the digest is sha256 of the canonical body, independent of key order",
++  EV.digest === digestOf(EV) && digestOf(Object.fromEntries(Object.entries(EV).reverse())) === EV.digest && canonical({ b: 1, a: [2, { d: 1, c: 2 }] }) === '{"a":[2,{"c":2,"d":1}],"b":1}');
++
++// ── Verifier ─────────────────────────────────────────────────────────────────
++const v = (ev, ex = {}) => codes(verifyEvidence(ev, { ...EXPECT, ...ex }));
++check("verify: complete evidence for this commit, lockfile, run and attempt is accepted", v(EV).length === 0, verifyEvidence(EV, EXPECT));
++
++// Negative: a browser script missing, named.
++{
++  const ev = base({ browser: BROWSER.slice(0, 2).map((id) => ({ id, result: "success" })) });
++  const ps = verifyEvidence(ev, { ...EXPECT, digest: ev.digest });
++  check("verify: evidence missing one browser script is refused and the script is named",
++    codes(ps).join() === "browser-missing" && ps[0].detail === "rehearsal:test/onboarding-a11y.cjs", ps);
++  const fail = base({ browser: BROWSER.map((id, i) => ({ id, result: i === 1 ? "failure" : "success" })) });
++  check("verify: a browser script that did not pass is refused, named", v(fail, { digest: fail.digest }).join() === "browser-not-success", verifyEvidence(fail, { ...EXPECT, digest: fail.digest }));
++  const unk = base({ browser: BROWSER.map((id, i) => ({ id, result: i === 0 ? "unknown" : "success" })) });
++  check("verify: a browser result that could not be inferred (continue-on-error) is refused", v(unk, { digest: unk.digest }).join() === "browser-not-success");
++}
++// Negative: a prerequisite failed, was cancelled or was skipped.
++for (const result of ["failure", "cancelled", "skipped"]) {
++  const ev = base({ prerequisites: { install: "success", suite: result, toolchain: "success" } });
++  const ps = verifyEvidence(ev, { ...EXPECT, digest: ev.digest });
++  check(`verify: evidence in which a prerequisite was ${result} is refused`, codes(ps).join() === "prerequisite-not-success" && ps[0].detail.name === "suite" && ps[0].detail.result === result, ps);
++}
++{
++  const ev = base({ prerequisites: { install: "success", suite: "success" } });
++  check("verify: a required prerequisite absent from the record is refused", v(ev, { digest: ev.digest }).join() === "prerequisite-not-success");
++}
++// Negative: a different SHA, an older attempt, a different lockfile.
++check("verify: evidence for a different SHA is refused", v(EV, { sha: OTHER }).join() === "sha-mismatch");
++check("verify: evidence from an older attempt is refused", v(EV, { attempt: "3" }).join() === "attempt-older");
++check("verify: evidence from a newer attempt than the accepted test job is refused", v(EV, { attempt: "1" }).join() === "attempt-newer");
++check("verify: evidence for a different lockfile hash is refused", v(EV, { lockSha256: LOCK2 }).join() === "lockfile-mismatch");
++check("verify: evidence from another run is refused", v(EV, { runId: "901" }).join() === "run-mismatch");
++check("verify: an abbreviated expected SHA is refused (full SHA only)", v(EV, { sha: SHA.slice(0, 12) }).join() === "sha-not-full");
++{
++  const ev = base({ commit: SHA.slice(0, 7) });
++  check("verify: a record naming an abbreviated SHA is refused", v(ev, { digest: ev.digest }).includes("sha-not-full"));
++}
++// Immutability: a record changed after it was written, or not the one the job recorded.
++{
++  const t = clone(EV); t.assertions.checks_passed = 63; t.commit = OTHER;
++  check("verify: a record edited after writing (digest no longer matches) is refused", v(t, { sha: OTHER }).includes("digest-mismatch"));
++  const t2 = clone(EV); t2.prerequisites.suite = "failure"; t2.digest = digestOf(t2);
++  check("verify: a re-digested record that is not the one the job output names is refused", v(t2).includes("digest-not-expected"));
++}
++// Assertions.
++{
++  const f = base({ summary: BAD_SUMMARY });
++  check("verify: failed and incomplete suites are refused", (() => { const c = v(f, { digest: f.digest }); return c.includes("assertions-failed") && c.includes("assertions-incomplete"); })(), v(f, { digest: f.digest }));
++  const z = base({ summary: { ...SUMMARY, checks_passed: 0, checks_total: 0 } });
++  check("verify: zero checks is refused", v(z, { digest: z.digest }).includes("assertions-zero"));
++  const short = base({ summary: summaryRecord(rows.slice(0, 2)) });
++  const ps = verifyEvidence(short, { ...EXPECT, digest: short.digest });
++  check("verify: a run missing a runner suite is refused, naming it", codes(ps).join() === "suites-mismatch" && ps[0].detail.missing.join() === "site-build", ps);
++  const none = base({ summary: null });
++  check("verify: evidence without assertion totals is refused", v(none, { digest: none.digest }).join() === "assertions-missing");
++}
++check("verify: not a record at all", codes(verifyEvidence(null, EXPECT)).join() === "bad-schema");
++check("verify: another schema is refused", v({ ...EV, schema: "x/1", digest: digestOf({ ...EV, schema: "x/1" }) }, { digest: undefined }).includes("bad-schema"));
++
++// ── Browser lists from the workflows ─────────────────────────────────────────
++const wf = (f) => load(fs.readFileSync(path.join(ROOT, ".github/workflows", f), "utf8"));
++const TESTS = wf("tests.yml"), DEPLOY = wf("deploy.yml"), PAGES = wf("pages.yml");
++const prList = browserScripts(TESTS, "jekyll-build");
++check("browser list: the pull-request job's scripts are read from tests.yml (17 or more)", prList.length >= 17 && prList.some((b) => b.id === "test/onboarding-a11y.cjs"), prList.map((b) => b.id));
++check("browser list: no step in the pull-request browser job has continue-on-error",
++  (TESTS.jobs["jekyll-build"].steps || []).every((st) => st["continue-on-error"] === undefined), null);
++{
++  const fake = { jobs: { j: { steps: [{ run: "node test/a-a11y.cjs" }, { run: "node test/b-a11y.cjs", "continue-on-error": true }, { run: "node test/unit.mjs" }, { run: 'SITE_DIR="$X" node test/a-a11y.cjs' }] } } };
++  const got = browserScripts(fake, "j");
++  check("browser list: rehearsal runs count separately; non-browser .mjs is ignored; continue-on-error is flagged",
++    got.map((b) => b.id).join() === "test/a-a11y.cjs,test/b-a11y.cjs,rehearsal:test/a-a11y.cjs" && got[1].continue_on_error === true, got);
++}
++const deployList = new Set(browserScripts(DEPLOY, "build").map((b) => b.id));
++const notOnCandidate = prList.map((b) => b.id).filter((id) => !deployList.has(id));
++console.log(`NOTE  deploy candidate runs ${deployList.size} of the ${prList.length} pull-request browser scripts; not yet on the candidate (#571 acceptance, open): ${notOnCandidate.length}`);
++
++// ── Workflow wiring ──────────────────────────────────────────────────────────
++const stepIndex = (job, pred) => (job.steps || []).findIndex(pred);
++const runOf = (st) => String(st?.run || "");
++{
++  const t = DEPLOY.jobs.test, b = DEPLOY.jobs.build;
++  const w = stepIndex(t, (st) => /validation-evidence\.mjs write/.test(runOf(st)));
++  check("deploy test: writes evidence with the suite totals and every step outcome, even after a failure",
++    w > 0 && /always\(\)/.test(t.steps[w].if) && /--summary-json/.test(runOf(t.steps[w])) &&
++    ["install", "suite", "toolchain", "release-record", "release-assets", "release-contract"].every((id) => Object.values(t.steps[w].env || {}).includes(`\${{ steps.${id}.outcome }}`) && runOf(t.steps[w]).includes(`--prereq "${id}=$`)) &&
++    !/\$\{\{/.test(runOf(t.steps[w])) &&
++    t.steps.find((st) => st.id === "suite")?.env?.RUN_SUMMARY_JSON, t.steps[w]);
++  check("deploy test: exports the evidence digest, attempt and artifact id", ["evidence_digest", "evidence_attempt", "evidence_artifact_id"].every((k) => t.outputs?.[k]), t.outputs);
++  const dl = stepIndex(b, (st) => /download-artifact/.test(st.uses || "") && /needs\.test\.outputs\.evidence_artifact_id/.test(st.with?.["artifact-ids"] || ""));
++  const ver = stepIndex(b, (st) => /validation-evidence\.mjs verify/.test(runOf(st)));
++  const build = stepIndex(b, (st) => /check-dryrun\.mjs --run/.test(runOf(st)));
++  const stamp = stepIndex(b, (st) => /release\.json/.test(runOf(st)));
++  check("deploy build: downloads the evidence by id and verifies it before stamping or building anything",
++    b.needs === "test" || [].concat(b.needs).includes("test") ? dl >= 0 && ver > dl && ver < stamp && ver < build : false, { dl, ver, stamp, build });
++  const vr = runOf(b.steps[ver]);
++  check("deploy build: verifies the exact commit, lockfile, recorded digest, run, attempt and runner suites",
++    /--sha "\$GITHUB_SHA"/.test(vr) && /--lockfile package-lock\.json/.test(vr) && /--digest "\$EVIDENCE_DIGEST"/.test(vr) && /--run-id "\$GITHUB_RUN_ID"/.test(vr) &&
++    /--attempt "\$EVIDENCE_ATTEMPT"/.test(vr) && /--suites-from runner/.test(vr) && b.steps[ver].env?.EVIDENCE_DIGEST === "${{ needs.test.outputs.evidence_digest }}" && !b.steps[ver].if, b.steps[ver]);
++  check("deploy upload: the receipt names the validation evidence", /--validation-evidence "sha256:\$\{\{ needs\.build\.outputs\.validation_evidence \}\}"/.test(JSON.stringify(DEPLOY.jobs.upload.steps).replace(/\\"/g, '"')));
++}
++{
++  const b = PAGES.jobs.build;
++  const w = stepIndex(b, (st) => /validation-evidence\.mjs write/.test(runOf(st)));
++  const ver = stepIndex(b, (st) => /validation-evidence\.mjs verify/.test(runOf(st)));
++  const dist = stepIndex(b, (st) => st.name === "Build dist/");
++  const suite = stepIndex(b, (st) => st.id === "suite");
++  check("pages build: writes evidence after the suites and verifies it against the build revision before dist/ is built",
++    suite >= 0 && w > suite && ver > w && ver < dist && /--sha "\$REVISION"/.test(runOf(b.steps[ver])) && b.steps[ver].env?.REVISION === "${{ steps.rev.outputs.revision }}" &&
++    /--suites-from runner/.test(runOf(b.steps[ver])) && b.outputs?.validation_evidence, { w, ver, dist, suite });
++}
++for (const job of ["worker-tests", "jekyll-build"]) {
++  const j = TESTS.jobs[job];
++  const w = stepIndex(j, (st) => /validation-evidence\.mjs write/.test(runOf(st)));
++  const up = stepIndex(j, (st) => /upload-artifact/.test(st.uses || "") && /validation-evidence/.test(st.with?.name || ""));
++  check(`tests.yml ${job}: writes and uploads evidence whatever the outcome`, w > 0 && up > w && /always\(\)/.test(j.steps[w].if) && /always\(\)/.test(j.steps[up].if), { w, up });
++}
++
++// ── CLI on a throwaway repository ────────────────────────────────────────────
++const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "validation-evidence-"));
++try {
++  const git = (...a) => execFileSync("git", a, { cwd: tmp, encoding: "utf8" }).trim();
++  git("init", "-q"); git("config", "user.email", "t@example.invalid"); git("config", "user.name", "t");
++  fs.writeFileSync(path.join(tmp, "package-lock.json"), '{"lockfileVersion":3}\n');
++  git("add", "."); git("commit", "-qm", "c");
++  const head = git("rev-parse", "HEAD");
++  fs.writeFileSync(path.join(tmp, "summary.json"), JSON.stringify(SUMMARY));
++  fs.writeFileSync(path.join(tmp, "run.mjs"), "const SUITES = [\n" + SUITES.map((s) => `  ["${s}", "d"],`).join("\n") + "\n];\n");
++  const env = { PATH: process.env.PATH, GITHUB_RUN_ID: "77", GITHUB_RUN_ATTEMPT: "1", GITHUB_OUTPUT: path.join(tmp, "out.txt"), ImageOS: "ubuntu24", ImageVersion: "1" };
++  const cli = (...a) => spawnSync(process.execPath, [SCRIPT, ...a], { cwd: tmp, env, encoding: "utf8" });
++  let r = cli("write", "--out", "ev.json", "--summary-json", "summary.json", "--prereq", "suite=success");
++  const ev = JSON.parse(fs.readFileSync(path.join(tmp, "ev.json"), "utf8"));
++  const out = fs.readFileSync(path.join(tmp, "out.txt"), "utf8");
++  check("CLI write: full HEAD SHA, lockfile digest, image, run and attempt; digest and attempt as step outputs",
++    r.status === 0 && ev.commit === head && ev.lockfile.sha256 === sha256(fs.readFileSync(path.join(tmp, "package-lock.json"))) &&
++    ev.runtime.image_os === "ubuntu24" && ev.run.run_id === "77" && out.includes(`digest=${ev.digest}`) && out.includes("attempt=1"), { r: r.stderr, ev });
++  r = cli("write", "--out", "ev.json", "--summary-json", "summary.json");
++  check("CLI write: create-only, an existing record is never overwritten", r.status !== 0 && JSON.parse(fs.readFileSync(path.join(tmp, "ev.json"), "utf8")).digest === ev.digest, r.stderr);
++  r = cli("verify", "--evidence", "ev.json", "--sha", head, "--lockfile", "package-lock.json", "--digest", ev.digest, "--run-id", "77", "--attempt", "1", "--suites-from", "run.mjs", "--require-prereq", "suite");
++  check("CLI verify: the record it wrote is accepted", r.status === 0 && /accepted/.test(r.stdout), r.stdout + r.stderr);
++  fs.writeFileSync(path.join(tmp, "package-lock.json"), '{"lockfileVersion":3,"changed":true}\n');
++  r = cli("verify", "--evidence", "ev.json", "--sha", head, "--lockfile", "package-lock.json", "--digest", ev.digest, "--run-id", "77", "--attempt", "1");
++  check("CLI verify: a changed lockfile → exit 1, named", r.status === 1 && /::error title=validation evidence lockfile-mismatch::/.test(r.stdout), r.stdout);
++  r = cli("verify", "--evidence", "missing.json", "--sha", head, "--lockfile", "package-lock.json");
++  check("CLI verify: no record → exit 1", r.status === 1, r.stdout);
++} finally { fs.rmSync(tmp, { recursive: true, force: true }); }
++
++// The runner suite list the deploy verifier compares against is readable.
++check("runner: test/run.mjs SUITES is readable for --runner", (runnerSuites(fs.readFileSync(path.join(ROOT, "test/run.mjs"), "utf8")) || []).length > 50);
++
++console.log(`\n${passed}/${passed + failed} passed`);
++process.exit(failed ? 1 : 0);
