@@ -4,7 +4,7 @@
 // All subjects, evidence, overrides and reviewers are invented.
 import {
   ITEM_TYPES, STATE, createItem, evidenceDueRequests, overrideExpiryRequests, transition,
-  subjectView, linkedEvidenceState, itemPermissions, queueMetrics, publicResearchStatus,
+  subjectView, linkedEvidenceState, itemPermissions, queueMetrics, publicResearchStatus, NOT_ACTIONABLE_REASONS,
 } from "../worker/lib/review-queue.js";
 
 const results = [];
@@ -124,6 +124,44 @@ check("one item of each type through the one contract", items.length === 6 && eq
   check("an item the role cannot act on is shown with the reason",
     !perms.claim && !perms.resolve && perms.reason.includes("model_card_review_due"), perms);
   check("the item objects are immutable", throws(() => { items[0].state = "resolved"; }));
+}
+
+/* ---------- not actionable: one reason per action, the same rules as transition() ---------- */
+{
+  const why = (p) => Object.fromEntries(Object.entries(p.actions).map(([a, x]) => [a, x.reason]));
+  const role = itemPermissions(items[5], "researcher", authorize, NOW, { user_id: "u_alice" });
+  check("role without rights: every action role_not_permitted, not actionable",
+    !role.actionable && Object.values(why(role)).every((r) => r === "role_not_permitted"), role);
+  const open = itemPermissions(items[3], "researcher", authorize, NOW, { user_id: "u_alice" });
+  check("open item: claim, resolve, dismiss allowed; release not_claimed",
+    open.actionable && eq(why(open), { claim: null, release: "not_claimed", resolve: null, dismiss: null }), why(open));
+  const claimed = transition(items[3], { type: "claim" }, ctx("u_bob", "researcher", 1)).item;
+  const byOther = itemPermissions(claimed, "researcher", authorize, NOW, { user_id: "u_alice" });
+  check("claimed by another reviewer: every action claimed_by_other, holder named",
+    !byOther.actionable && Object.values(byOther.actions).every((x) => x.reason === "claimed_by_other" && x.holder === "u_bob"), byOther);
+  const mine = itemPermissions(claimed, "researcher", authorize, NOW, { user_id: "u_bob" });
+  check("claimed by me: release, resolve, dismiss allowed; claim already_holder",
+    eq(why(mine), { claim: "already_holder", release: null, resolve: null, dismiss: null }), why(mine));
+  const analyst = itemPermissions(items[3], "analyst", authorize, NOW, { user_id: "u_carol" });
+  check("a role without approval rights: claim allowed, resolve and dismiss role_not_permitted",
+    analyst.actions.claim.allowed && analyst.actions.resolve.reason === "role_not_permitted" && analyst.actions.dismiss.reason === "role_not_permitted");
+  const done = transition(items[3], { type: "dismiss", reason: "duplicate of another finding" }, ctx("u_alice", "researcher", 1)).item;
+  check("resolved or dismissed item: final_state", Object.values(why(itemPermissions(done, "researcher", authorize, NOW, { user_id: "u_alice" }))).every((r) => r === "final_state"));
+  const unknown = itemPermissions(items[3], "researcher", authorize, NOW, { user_id: "u_alice", registry: () => null });
+  check("subject missing from the registry: subject_unknown, not actionable",
+    !unknown.actionable && Object.values(why(unknown)).every((r) => r === "subject_unknown"), unknown);
+  const reasons = new Set([role, open, byOther, mine, analyst, unknown].flatMap((p) => Object.values(p.actions).map((x) => x.reason)).filter(Boolean));
+  check("every reason given is in the published vocabulary", [...reasons].every((r) => NOT_ACTIONABLE_REASONS.includes(r)), [...reasons]);
+  // The list never offers what the server refuses: compare every allowed flag with transition().
+  let agree = true;
+  for (const [it, user, r] of [[items[3], "u_alice", "researcher"], [claimed, "u_alice", "researcher"], [claimed, "u_bob", "researcher"], [items[3], "u_carol", "analyst"], [done, "u_alice", "researcher"], [items[5], "u_alice", "researcher"]]) {
+    const p = itemPermissions(it, r, authorize, NOW, { user_id: user });
+    for (const a of ["claim", "release", "resolve", "dismiss"]) {
+      const t = transition(it, { type: a, reason: "r", resolved_by: { kind: "evidence", id: "ev_x" } }, ctx(user, r, it.version, { writeAudit: () => {} }));
+      if (t.ok !== p.actions[a].allowed) agree = false;
+    }
+  }
+  check("per-action permission agrees with transition() on every fixture (allowed ⇔ accepted)", agree);
 }
 
 /* ---------- merged subject, superseded evidence, overdue ---------- */

@@ -83,9 +83,25 @@ export async function alchemyRpcBatch(chain, env, calls) {
   const j = await r.json();
   // Responses may come back out of order — reassemble by id. A per-call error
   // yields undefined for that slot rather than failing the whole batch.
+  //
+  // Two answers are not a batch result and throw instead (#119): one that
+  // leaves a call unanswered (a slot with no entry at all is a partial
+  // response, not "that call failed"), and one where every call errored (a
+  // rate-limit envelope repeated per call is an outage, not N empty reads).
   const out = new Array(calls.length).fill(undefined);
+  const answered = new Set();
+  let errored = 0;
   for (const entry of (Array.isArray(j) ? j : [j])) {
-    if (entry && typeof entry.id === 'number' && !entry.error) out[entry.id] = entry.result;
+    if (!entry || typeof entry.id !== 'number' || entry.id < 0 || entry.id >= calls.length) continue;
+    answered.add(entry.id);
+    if (entry.error) errored += 1;
+    else out[entry.id] = entry.result;
+  }
+  if (answered.size < calls.length) {
+    throw new Error(`alchemy batch: ${calls.length - answered.size} of ${calls.length} calls unanswered`);
+  }
+  if (errored === calls.length) {
+    throw new Error(`alchemy batch: all ${calls.length} calls errored`);
   }
   return out;
 }
@@ -244,7 +260,14 @@ export async function getNativeBalance(chain, env, address) {
   if (chain.moralis && env.MORALIS_KEY) {
     try {
       const j = await moralisGet(chain, env, `/${address}/balance`);
-      return Number(j.balance || 0) / 1e18;
+      // A 200 without a balance is Moralis's error body ({message}), not a
+      // zero balance (#119).
+      if (!j || (typeof j.balance !== 'string' && typeof j.balance !== 'number')) {
+        throw new Error('moralis: no balance in response' + (j && j.message ? ` (${j.message})` : ''));
+      }
+      const wei = Number(j.balance);
+      if (!Number.isFinite(wei) || wei < 0) throw new Error('moralis: unreadable balance');
+      return wei / 1e18;
     } catch (e) { failures.push(`moralis: ${e.message || e}`); }
   }
   // Tier 3 — Etherscan v2
@@ -269,6 +292,10 @@ export async function getErc20Balances(chain, env, address) {
   if (chain.alchemy && env.ALCHEMY_KEY) {
     try {
       const res = await alchemyRpc(chain, env, 'alchemy_getTokenBalances', [address, 'erc20']);
+      // A pageKey means more balances exist: the first page is not the
+      // wallet's list (#119, owner ruling 2026-12-18), so this tier fails and
+      // the next one is asked. Never returned as complete.
+      if (res && res.pageKey != null && res.pageKey !== '') throw new Error('truncated (pageKey)');
       const filtered = (res.tokenBalances || [])
         .filter((t) => t.tokenBalance && t.tokenBalance !== '0x0' && t.tokenBalance !== '0x');
       // Cap at 100 tokens per chain so we don't blow past CPU/time on dust farms.
@@ -306,7 +333,12 @@ export async function getErc20Balances(chain, env, address) {
   if (chain.moralis && env.MORALIS_KEY) {
     try {
       const j = await moralisGet(chain, env, `/${address}/erc20`);
-      const mapped = (Array.isArray(j) ? j : []).map((t) => {
+      // The token list is an array; anything else (Moralis's {message} error
+      // body on a 200) is a failed read, not "holds no tokens" (#119).
+      if (!Array.isArray(j)) {
+        throw new Error('moralis: token list missing from response' + (j && j.message ? ` (${j.message})` : ''));
+      }
+      const mapped = j.map((t) => {
         const decimals = Number(t.decimals || 18);
         const raw = BigInt(t.balance || '0');
         return {

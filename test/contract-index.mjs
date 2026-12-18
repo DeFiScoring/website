@@ -511,11 +511,28 @@ await section("repository", async () => {
   const asked = process.env.CONTRACT_INDEX_BASE || undefined;
   const at = asked !== undefined ? baseFacts(root, asked) : baseFacts(root, "origin/main", { mergeBase: true });
   if (asked !== undefined || !at.error) {
-    const r = checkAgainstBase(facts, at);
+    let r = checkAgainstBase(facts, at);
     // A checkout of the base itself (a push to main) has only uncommitted
     // changes to differ by; say so instead of reporting a comparison.
     const own = at.commit && at.commit === baseFacts(root, "HEAD").commit;
-    const how = asked !== undefined ? `CONTRACT_INDEX_BASE=${asked}` : "the commit shared with origin/main";
+    let how = asked !== undefined ? `CONTRACT_INDEX_BASE=${asked}` : "the commit shared with origin/main";
+    // github.event.pull_request.base.sha can stay on an older main after that
+    // branch has moved. A migration that already has the same bytes on
+    // origin/main landed there; it is not an edit on this branch (#359, 0017).
+    if (asked !== undefined && !at.error) {
+      const main = baseFacts(root, "origin/main");
+      if (!main.error && main.migrations && main.commit !== at.commit) {
+        const kept = r.problems.filter((p) => {
+          if (p.code !== "migration-modified-since-base") return true;
+          const file = p.detail.split(" ")[0];
+          return !(file && facts.checksums?.[file] && facts.checksums[file] === main.migrations[file]);
+        });
+        if (kept.length !== r.problems.length) {
+          r = { ...r, problems: kept, ok: kept.length === 0 };
+          how += "; files that match origin/main are not edits";
+        }
+      }
+    }
     check(`repo (#560): migrations/ against ${how}${own ? " (this checkout's own commit)" : ""}: every file the base has keeps its bytes, name and slot`, r.ok, r.problems);
     baseNote = !r.commit ? "base did not resolve"
       : `${r.commit.slice(0, 12)}${own ? ", this checkout's own commit, so only uncommitted changes are compared" : ""}; ${r.unchanged} unchanged, ${r.added.length} added`;

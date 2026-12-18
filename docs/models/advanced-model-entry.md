@@ -42,15 +42,17 @@ Until then the gate is `not_measurable_yet` and names the issue that blocks it.
 | Anomaly detection | Is a subject's recent behaviour unusual enough to warrant a reviewer's attention? | alert for review only; never a rating input | #250 | `gate_unmet` (all four gates not measurable yet) | unknown |
 | Bayesian evidence aggregation | How should sparse, unequal-quality evidence for one factor be combined with uncertainty kept explicit? | factor-level evidence state with an interval, inside the existing class cards | #177 | `gate_unmet` (all four gates not measurable yet) | unknown |
 | Graph neural networks and deep sequence models | Do dependency-graph structure or long price sequences carry signal the simpler models miss? | ordinal severity against #249 outcomes, compared with the best simpler family that has met its gates | #517 | `gate_unmet` (all four gates not measurable yet) | unknown; see row `outside-compute-model-research` |
+| Lending liquidation and bad-debt simulation with DEX depth | For a lending market, does a path-dependent replay of liquidations against available depth explain recorded shortfalls better than the single-step health-factor calculation? | shortfall, reserve drawdown, bad debt, liquidation delay and share not profitably liquidatable, as scenario results for a stated shock | #231 (research #509) | `gate_unmet` (all four gates not measurable yet, and six #509 conditions not met; see [lending-liquidation.md](lending-liquidation.md)) | unknown; see rows `outside-compute-model-research` and `position-level-lending-data` |
 | Reinforcement learning | None the product currently asks: no model may change protocol or product parameters automatically. | none | — | `declined` | not_applicable |
 
 **Reinforcement learning is declined.** The rule that no model changes protocol or product parameters automatically leaves no target for a learned policy. A future issue must state a target before this row can be reopened.
 
 ## Outside compute
 
-No family has a prototype, so no fit time or memory has been measured, and every venue reads `unknown`. Need for compute outside Cloudflare is proposed as one row for the consolidated register (#202). It is not added to the register here and it blocks no M0–M2 issue. The test validates the row against the register rules.
+No family has a prototype, so no fit time or memory has been measured, and every venue reads `unknown`. Need for compute outside Cloudflare is proposed as one row for the consolidated register (#202), and position-level lending data (#509) as a second. Neither is added to the register here, and neither blocks an M0–M2 issue. The test validates each row against the register rules.
 
-- `outside-compute-model-research` (undecided, earliest M3): Compute outside Cloudflare for fitting or scoring model families whose measured needs exceed Cloudflare-hosted jobs and offline tooling on a contributor machine. Without it: Research uses offline tooling on a contributor machine and the local runner (#529); families whose needs are unmeasured stay 'unknown' and none is built.
+- `outside-compute-model-research` (undecided, earliest M3): Compute outside Cloudflare for fitting or scoring model families whose measured needs exceed Cloudflare-hosted jobs and offline tooling on a contributor machine. Without it: Research uses offline tooling on a contributor machine and the local runner (#529); families whose needs are unmeasured stay 'unknown' and none is built. #509 is recorded as a later consumer.
+- `position-level-lending-data` (undecided, earliest M3, from #509): Per-borrower collateral and debt for each lending market in scope, from a source whose terms allow publishing results built on it. Without it: only the synthetic reference case runs, and the single-step calculation (#231) is unchanged.
 
 ## What the test enforces
 

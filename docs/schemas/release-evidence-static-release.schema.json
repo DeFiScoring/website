@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://defiscoring.com/schemas/release-evidence-static-release.schema.json",
+  "title": "Release evidence: static_release (S20)",
+  "description": "The `static_release` block of scripts/release-evidence.mjs `report --out` when the declared static publisher is `pages` (after the Pages cutover, #81/#570). It is null under the `worker` topology, where the Worker's deploy run (the `publisher` block) is also the static release. `verified` is true only from the Pages release's own record: a verified Worker release of the same commit never sets it (#584 per component). Checked by test/release-evidence-components.mjs.",
+  "type": "object",
+  "required": ["publisher", "run_id", "commit", "end_state", "deployment_id", "published_at", "is_current", "verified", "records", "rollback_target", "deployment_identity"],
+  "additionalProperties": false,
+  "properties": {
+    "publisher": { "const": "pages", "enum": ["pages"] },
+    "run_id": { "type": ["string", "null"], "description": "The pages.yml run that published the served static commit; null when no Pages release of that commit is on record." },
+    "commit": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40}$" },
+    "end_state": { "type": ["string", "null"], "enum": ["published-verified", "published-unverified", "outcome-uncertain", "verify-rerun-passed", null] },
+    "deployment_id": { "type": ["string", "null"], "description": "The Pages deployment id on the record. Production names only the commit, so this is the ledger's, never read from production." },
+    "published_at": { "type": ["string", "null"] },
+    "is_current": { "type": ["boolean", "null"], "description": "Whether the matched entry is the Pages ledger's newest publication." },
+    "verified": { "type": "boolean" },
+    "records": {
+      "type": "object",
+      "required": ["listing", "runs", "read_failures", "complete"],
+      "additionalProperties": false,
+      "properties": {
+        "listing": { "type": "string", "description": "`ok`, a read-failure class, or `missing` when no Pages fetch report was given." },
+        "runs": { "type": "integer" },
+        "read_failures": { "type": "integer" },
+        "complete": { "type": "boolean" }
+      }
+    },
+    "rollback_target": {
+      "type": ["object", "null"],
+      "required": ["commit", "deployment_id", "run_id", "verified_at"],
+      "additionalProperties": false,
+      "properties": {
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "deployment_id": { "type": ["string", "null"] },
+        "run_id": { "type": ["string", "null"] },
+        "verified_at": { "type": ["string", "null"] }
+      }
+    },
+    "deployment_identity": { "const": "unverified", "enum": ["unverified"], "description": "Always `unverified`: /release.json names a commit and no Pages deployment id." }
+  }
+}

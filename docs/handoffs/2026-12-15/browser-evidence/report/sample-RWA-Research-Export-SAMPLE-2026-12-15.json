@@ -1,0 +1,189 @@
+{
+  "schema_version": "rwa-report/1",
+  "status_version": "1",
+  "generated_at": "2026-12-15T23:52:57.137Z",
+  "status": "demo",
+  "subject": {
+    "kind": "demo",
+    "wallet": null,
+    "label": "Sample portfolio (demo)"
+  },
+  "currency": "USD",
+  "watermark": "SAMPLE DATA — illustrative portfolio, not a wallet and not an observation",
+  "holdings": {
+    "status": "demo",
+    "as_of": null,
+    "source": null,
+    "reason": "no_wallet_connected",
+    "coverage": null,
+    "coverage_basis": null,
+    "total_coverage": null,
+    "total_usd": 346000,
+    "total_status": "demo",
+    "priced_count": 5,
+    "unpriced_count": 0,
+    "rows": [
+      {
+        "asset": "BUIDL",
+        "issuer": "BlackRock / Securitize",
+        "value_usd": 124000,
+        "status": "demo",
+        "as_of": null,
+        "source": null,
+        "reason": "sample",
+        "share_pct": 35.84
+      },
+      {
+        "asset": "OUSG",
+        "issuer": "Ondo Finance",
+        "value_usd": 87000,
+        "status": "demo",
+        "as_of": null,
+        "source": null,
+        "reason": "sample",
+        "share_pct": 25.14
+      },
+      {
+        "asset": "USDC",
+        "issuer": "Circle",
+        "value_usd": 62000,
+        "status": "demo",
+        "as_of": null,
+        "source": null,
+        "reason": "sample",
+        "share_pct": 17.92
+      },
+      {
+        "asset": "sUSDS",
+        "issuer": "MakerDAO / Sky",
+        "value_usd": 41000,
+        "status": "demo",
+        "as_of": null,
+        "source": null,
+        "reason": "sample",
+        "share_pct": 11.85
+      },
+      {
+        "asset": "Centrifuge Pool",
+        "issuer": "Centrifuge",
+        "value_usd": 32000,
+        "status": "demo",
+        "as_of": null,
+        "source": null,
+        "reason": "sample",
+        "share_pct": 9.25
+      }
+    ]
+  },
+  "modules": {
+    "assetRisk": {
+      "key": "assetRisk",
+      "label": "Module 1 · Asset & Protocol Risk",
+      "status": "insufficient",
+      "value": null,
+      "unit": "score_300_850",
+      "as_of": null,
+      "source": "rwa-evidence:2026.12",
+      "model_version": "rwa-asset-2",
+      "coverage": 0,
+      "reason": "no_asset_selected"
+    },
+    "issuerDueDiligence": {
+      "key": "issuerDueDiligence",
+      "label": "Module 2 · Issuer & Protocol Due Diligence",
+      "status": "insufficient",
+      "value": null,
+      "unit": "score_300_850",
+      "as_of": null,
+      "source": null,
+      "model_version": "rwa-research-1",
+      "coverage": null,
+      "reason": "issuer_unassigned"
+    },
+    "legalCompliance": {
+      "key": "legalCompliance",
+      "label": "Module 3 · Legal & Regulatory Compliance",
+      "status": "insufficient",
+      "value": null,
+      "unit": "score_300_850",
+      "as_of": null,
+      "source": null,
+      "model_version": "rwa-research-1",
+      "coverage": null,
+      "reason": "issuer_unassigned"
+    },
+    "custodyPor": {
+      "key": "custodyPor",
+      "label": "Module 4 · Custody & Proof-of-Reserves",
+      "status": "insufficient",
+      "value": null,
+      "unit": "score_300_850",
+      "as_of": null,
+      "source": null,
+      "model_version": "rwa-research-1",
+      "coverage": null,
+      "reason": "issuer_unassigned"
+    },
+    "oracleIntegrity": {
+      "key": "oracleIntegrity",
+      "label": "Module 5 · Oracle & Data Integrity",
+      "status": "insufficient",
+      "value": null,
+      "unit": "score_300_850",
+      "as_of": null,
+      "source": null,
+      "model_version": "rwa-research-1",
+      "coverage": null,
+      "reason": "issuer_unassigned"
+    },
+    "liquidityRedemption": {
+      "key": "liquidityRedemption",
+      "label": "Module 6 · Liquidity & Redemption Risk",
+      "status": "insufficient",
+      "value": null,
+      "unit": "score_300_850",
+      "as_of": null,
+      "source": null,
+      "model_version": "rwa-research-1",
+      "coverage": null,
+      "reason": "issuer_unassigned"
+    },
+    "yieldRiskAdjusted": {
+      "key": "yieldRiskAdjusted",
+      "label": "Module 7 · Yield & Risk-Adjusted Performance",
+      "status": "insufficient",
+      "value": null,
+      "unit": "score_300_850",
+      "as_of": null,
+      "source": null,
+      "model_version": "rwa-research-1",
+      "coverage": null,
+      "reason": "issuer_unassigned"
+    },
+    "portfolioAggregate": {
+      "key": "portfolioAggregate",
+      "label": "Module 8 · Portfolio Exposure Aggregator",
+      "status": "demo",
+      "value": null,
+      "unit": "score_300_850",
+      "as_of": null,
+      "source": null,
+      "model_version": "portfolio-rwa-2",
+      "coverage": 1,
+      "reason": "sample_portfolio"
+    }
+  },
+  "composite": {
+    "model_version": "rwa-composite-1",
+    "rule": "mean of modules with status observed",
+    "included": 0,
+    "of": 8,
+    "included_modules": [],
+    "status": "insufficient",
+    "value": null,
+    "grade": null,
+    "tier": null,
+    "reason": "no_observed_module"
+  },
+  "methodology": "Composite is the unweighted mean of the module scores whose status is observed; modules that did not report, withheld their score or failed are listed with their status and excluded, and the report states how many were included. With no observed module the composite is withheld. Holdings come only from the connected wallet's RWA scan: a scan that found nothing is an empty report, a holding with no price is listed as unpriced and excluded from every total and share, and a scan that could not run is unavailable. With no wallet connected the report is a watermarked sample and carries no wallet. Values are USD. Tiers: 750+ Low Risk · 650+ Moderate Risk · 550+ Elevated Risk · <550 High Risk. Module figures are curated research summaries with their own review dates, not live feeds. Informational only; not investment advice. Full methodology at /methodology/."
+}

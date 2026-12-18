@@ -1,0 +1,100 @@
+diff --git a/docs/data-contracts/risk-assurance-studies.md b/docs/data-contracts/risk-assurance-studies.md
+index 0e73878f..679a2838 100644
+--- a/docs/data-contracts/risk-assurance-studies.md
++++ b/docs/data-contracts/risk-assurance-studies.md
+@@ -1,7 +1,7 @@
+ # Assurance studies: rating stability, as-known replay, rank stability (X4 #824, X6 #826, X8 #828)
+ 
+ ## `scripts/validation/rating-stability.mjs` (#824)
+-- `registerStudy` freezes per-family tolerances, materiality, the baseline model, thresholds (`hard_contractual` or `inferred_band`) and registered discontinuities with their rationale.
++- `registerStudy` freezes per-family tolerances, materiality, the baseline model, thresholds (`hard_contractual` or `inferred_band`) and registered discontinuities with their rationale. It also requires the `data_cutoff` (no later than `registered_at`) and, per threshold, a positive epsilon, a registered family and a sensitivity range `{ low, high, step }` containing the threshold (at most 200 points). `thresholdSweep` reports the cutoff and the score range and review actions across that range.
+ - `thresholdSweep` probes below, at and above each threshold and reports changes in score, rank, review action and abstention. An unregistered jump above tolerance is flagged.
+ - `invariance` checks repeated equivalents, reordering, relabelling and unit conversion. `missingEvidence` requires availability to change explicitly.
+ - `known621` runs the nine #621 class-robustness cases individually. `correctionComparison` compares frozen held-out cases before and after a correction; the accept, revise or withhold decision is left to an independent reviewer.
+diff --git a/scripts/validation/rating-stability.mjs b/scripts/validation/rating-stability.mjs
+index 104c6d7e..5f4050dc 100644
+--- a/scripts/validation/rating-stability.mjs
++++ b/scripts/validation/rating-stability.mjs
+@@ -21,9 +21,29 @@ export const RATING_STABILITY_VERSION = '0.1.0';
+ export const KNOWN_621 = Object.freeze(['sc.redemption.future_invisible', 'sc.freeze.future_invisible', 'sc.prices.redelivery', 'sc.collateral.order',
+   'rwa.evidence.order', 'rwa.review.future_invisible', 'rwa.evidence.redelivery', 'cd.observation.future_invisible', 'cd.topn.address_case']);
+ 
+-export function registerStudy({ families, baseline_model, thresholds, discontinuities = [], registered_at }) {
++export const MAX_SENSITIVITY_POINTS = 200;
++
++/**
++ * The registration states its data cutoff and, per threshold, a sensitivity
++ * range { low, high, step } around the threshold (#824 residual). A positive
++ * epsilon, a registered family and a cutoff no later than the registration
++ * are required.
++ */
++export function registerStudy({ families, baseline_model, thresholds, discontinuities = [], registered_at, data_cutoff }) {
+   for (const t of thresholds) if (!['hard_contractual', 'inferred_band'].includes(t.kind)) throw new RangeError(`threshold ${t.id}: kind must be hard_contractual or inferred_band`);
+-  const body = { version: RATING_STABILITY_VERSION, families, baseline_model, thresholds, discontinuities, registered_at };
++  if (!registered_at || Number.isNaN(Date.parse(registered_at))) throw new RangeError('registered_at is required');
++  if (!data_cutoff || Number.isNaN(Date.parse(data_cutoff))) throw new RangeError('data_cutoff must be stated');
++  if (Date.parse(data_cutoff) > Date.parse(registered_at)) throw new RangeError('data_cutoff is after registration');
++  for (const t of thresholds) {
++    if (!families?.[t.family]) throw new RangeError(`threshold ${t.id}: family ${t.family} is not registered`);
++    if (!(Q.of(t.epsilon ?? '0').cmp(0) > 0)) throw new RangeError(`threshold ${t.id}: epsilon must be positive`);
++    const r = t.range;
++    if (!r || r.low == null || r.high == null || r.step == null) throw new RangeError(`threshold ${t.id}: a sensitivity range { low, high, step } must be stated`);
++    const lo = Q.of(r.low), hi = Q.of(r.high), st = Q.of(r.step), v = Q.of(t.value);
++    if (!(lo.cmp(v) <= 0 && v.cmp(hi) <= 0 && st.cmp(0) > 0)) throw new RangeError(`threshold ${t.id}: the range must contain the threshold and the step must be positive`);
++    if (hi.sub(lo).div(st).cmp(MAX_SENSITIVITY_POINTS) > 0) throw new RangeError(`threshold ${t.id}: more than ${MAX_SENSITIVITY_POINTS} sensitivity points`);
++  }
++  const body = { version: RATING_STABILITY_VERSION, families, baseline_model, thresholds, discontinuities, registered_at, data_cutoff };
+   return Object.freeze({ ...body, registration_hash: sha256(body) });
+ }
+ 
+@@ -47,7 +67,16 @@ export function thresholdSweep(model, base, reg, { peers = [] } = {}) {
+     const registered = reg.discontinuities.find((d) => d.threshold === t.id);
+     const fam = reg.families[t.family] ?? { tolerance: 0 };
+     const discontinuous = jumpBA > fam.tolerance;
+-    out.push({ threshold: t.id, kind: t.kind, below, at, above,
++    const sensitivity = [];
++    if (t.range) for (let x = Q.of(t.range.low); x.cmp(Q.of(t.range.high)) <= 0; x = x.add(Q.of(t.range.step))) {
++      const r = probe(x.toString());
++      sensitivity.push({ value: r.value, score: r.score, review_action: r.review_action, abstain: r.abstain });
++    }
++    const scores = sensitivity.map((r) => r.score);
++    out.push({ threshold: t.id, kind: t.kind, data_cutoff: reg.data_cutoff ?? null, below, at, above,
++      sensitivity_range: t.range ?? null,
++      sensitivity: { points: sensitivity.length, score_min: scores.length ? Math.min(...scores) : null, score_max: scores.length ? Math.max(...scores) : null,
++        review_actions: [...new Set(sensitivity.map((r) => r.review_action))], rows: sensitivity },
+       changes: { score: above.score - below.score, rank: above.rank - below.rank, review_action: below.review_action !== above.review_action, abstention: below.abstain !== above.abstain },
+       discontinuous, discontinuity_registered: !!registered, rationale: registered?.rationale ?? null,
+       ok: !discontinuous || !!registered });
+diff --git a/test/risk-rating-stability.mjs b/test/risk-rating-stability.mjs
+index f864296c..82803445 100644
+--- a/test/risk-rating-stability.mjs
++++ b/test/risk-rating-stability.mjs
+@@ -26,19 +26,26 @@ const reg = registerStudy({
+   families: { concentration: { tolerance: 1, materiality: 5 }, history: { tolerance: 1, materiality: 5 } },
+   baseline_model: "class_baseline_test_1",
+   thresholds: [
+-    { id: "conc_gt_80", kind: "hard_contractual", family: "concentration", field: "holding", value: "80000", epsilon: "1" },
+-    { id: "age_ge_30", kind: "inferred_band", family: "history", field: "age_days", value: "30", epsilon: "1" },
++    { id: "conc_gt_80", kind: "hard_contractual", family: "concentration", field: "holding", value: "80000", epsilon: "1", range: { low: "60000", high: "100000", step: "5000" } },
++    { id: "age_ge_30", kind: "inferred_band", family: "history", field: "age_days", value: "30", epsilon: "1", range: { low: "0", high: "90", step: "10" } },
+   ],
+   discontinuities: [{ threshold: "conc_gt_80", rationale: "Mandate limit is contractual: a breach must change the review action at the exact boundary." }],
+   registered_at: "2026-12-01T00:00:00Z",
++  data_cutoff: "2026-11-30T00:00:00Z",
+ });
+ const base = { holding: "70000", total: "100000", age_days: "45", custody: "segregated" };
+ {
+   check("registry is frozen and separates hard thresholds from inferred bands", Object.isFrozen(reg) && reg.thresholds.map((t) => t.kind).join() === "hard_contractual,inferred_band");
+   let bad = false; try { registerStudy({ families: {}, thresholds: [{ id: "x", kind: "vibes" }] }); } catch { bad = true; }
+   check("an unclassified threshold is refused", bad);
++  const refuse = (o) => { try { registerStudy({ families: { f: { tolerance: 1 } }, baseline_model: "m", registered_at: "2026-12-01T00:00:00Z", data_cutoff: "2026-11-30T00:00:00Z", thresholds: [{ id: "t", kind: "inferred_band", family: "f", field: "x", value: "1", epsilon: "0.1", range: { low: "0", high: "2", step: "0.5" } }], ...o }); return false; } catch { return true; } };
++  const tt = { id: "t", kind: "inferred_band", family: "f", field: "x", value: "1", epsilon: "0.1", range: { low: "0", high: "2", step: "0.5" } };
++  check("the registration must state its data cutoff and sensitivity ranges (#824 residual)", !refuse({}) && refuse({ data_cutoff: undefined }) && refuse({ data_cutoff: "2026-12-02T00:00:00Z" })
++    && refuse({ thresholds: [{ ...tt, range: undefined }] }) && refuse({ thresholds: [{ ...tt, epsilon: "0" }] }) && refuse({ thresholds: [{ ...tt, family: "nope" }] }) && refuse({ thresholds: [{ ...tt, range: { low: "2", high: "3", step: "1" } }] }));
+   const sw = thresholdSweep(model, base, reg, { peers: [{ ...base, holding: "50000" }, { ...base, custody: "omnibus" }] });
+   const c = sw.find((s) => s.threshold === "conc_gt_80");
++  const c0 = () => c;
++  check("each sweep reports its cutoff and the score range across the registered sensitivity range (#824 residual)", c0().data_cutoff === "2026-11-30T00:00:00Z" && c0().sensitivity.points === 9 && c0().sensitivity.score_min === 45 && c0().sensitivity.score_max === 75 && c0().sensitivity.review_actions.join() === "none,review", c0().sensitivity);
+   check("both sides and the exact point are probed (79,999 / 80,000 / 80,001)", c.below.value === "79999" && c.at.value === "80000" && c.above.value === "80001");
+   check("exact 80% does not trigger; just above does", c.at.review_action === "none" && c.above.review_action === "review");
+   check("score, rank, review action and abstention changes are reported", c.changes.score === -30 && c.changes.rank > 0 && c.changes.review_action === true && c.changes.abstention === false, c.changes);

@@ -20,6 +20,7 @@ The tests drive the #206 fixture chain (session 13, `test/sim/`) through the #20
 | `rollup_notion` | Optional for rollups: `l2_finalized`, `l1_finalized` or `sequencer_soft` |
 | `source_ref` | Required. A citation of the network's own documentation. No values are asserted in code; policies are data reviewed per chain. |
 | `status` | `draft`, `approved` (needs `approved_by` and `approved_at`) or `suspended` |
+| `version` | Positive integer, 1 by default. A changed policy is a new version. The checkpointer's `status()` reports the policy's `chain_id`, `version` and `source_ref` beside every checkpoint. |
 
 A chain without an approved policy feeds no published chain-derived data. `coverage()` reports it as `unavailable`, and a published checkpointer halts with `policy_not_approved`.
 

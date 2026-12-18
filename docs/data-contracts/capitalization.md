@@ -18,7 +18,7 @@ Nothing about a price or a supply is stored today. This section is new.
 
 ### Rules
 
-- **Append-only.** Triggers forbid `UPDATE` and `DELETE` on all six tables. A restatement is a new row whose `supersedes` names the row it replaces. `superseded` (for an observation) and `restated` (for a cap or FDV) are derived when the table is read, from that link.
+- **Append-only.** Triggers forbid `UPDATE` and `DELETE` on all six tables. A restatement is a new row whose `supersedes` names the row it replaces. The replaced row must belong to the same series, or the write is a `TypeError` and nothing is stored. A series is defined per table: subject and quote currency (price), subject and definition (supply), pair (FX), subject (TVL), and subject and measure (cap and FDV). A correction therefore keeps the prior value and source in their own row, and it cannot hide another subject's or another definition's row. (Added 2026-12-16.) `superseded` (for an observation) and `restated` (for a cap or FDV) are derived when the table is read, from that link.
 - **No REAL columns.** Money and quantities are exact TEXT strings: decimals for prices, rates and values, and integer strings in base units for supply. A JavaScript number given to a helper is a `TypeError`, because numbers lose integer precision above 2^53 − 1. Whether D1 returns large INTEGER values to Worker code exactly is still to be confirmed against the Cloudflare D1 documentation. This contract does not rely on it: every exact quantity is TEXT.
 - **Times.** All times are unix ms UTC. An observation time later than the ingestion time is stored as given, with `clock_skew = 1`.
 - **Statuses.** Observation statuses are the #119 vocabulary as frozen by #265: `observed`, `observed_zero`, `stale`, `partial`, `unavailable`, `insufficient` and `conflicting`. `unpriced` and `demo` never describe a stored observation. The documented extensions are `superseded`, `computed`, `withheld` and `restated`.
@@ -229,8 +229,8 @@ A JavaScript `number` (or `bigint`) passed for any money or quantity is a progra
   - `exact`, the unrounded canonical decimal string;
   - `sortKey`, an order-preserving string built from the exact value: a 3-digit integer-part length, the integer digits, then the fraction padded to 96 places.
 
-  Two caps that are equal at 6 places still order deterministically. #165 owns the tie policy.
-- Sums (`sumCaps`) add exact values, so they are exact and order-independent. A term that is not `computed` or `observed-zero` makes the whole sum `rejected-input`, so a total never silently drops a member. Mixed measures or currencies give `unit-mismatch`.
+  Two caps that are equal at 6 places still order deterministically. #165 owns the tie policy. Ranking compares the published value, not `sortKey` (owner decision, 2026-12-16).
+- Sums (`sumCaps`) add exact values, so they are exact and order-independent. A term that is not `computed` or `observed-zero` makes the whole sum `rejected-input`, so a total never silently drops a member. Mixed measures or currencies give `unit-mismatch`. A term without an `exact` string is `rejected-input` with reason `sum-term-not-exact`, so a published or formatted `value` never feeds back into a total. (Added 2026-12-16.)
 - No floating-point operation touches money or quantity. The test scans the module for `Number(`, `parseFloat`, `parseInt` and `Math.`.
 
 ### Measures
@@ -291,7 +291,7 @@ Tombstoned rows are kept in later snapshots and counted with `n_excluded`.
 
 ### Tie policy (version 1.0.0)
 
-- **Comparison.** Caps are compared on the published value, rounded half-even to 6 decimal places.
+- **Comparison.** Caps are compared on the published value, rounded half-even to 6 decimal places. The owner confirmed this precision on 2026-12-16: two caps that differ only below the 6th place are a tie, even though their `exact` values differ. `test/cap-scenarios.mjs` uses the same rule in its reference ranking.
 - **Equal values.** They get distinct ranks: the tiebreak is `subject_id` ascending, in byte order.
 - **Result.** Ranks are dense, unique and form one total order. The order does not depend on member input order.
 
@@ -367,7 +367,18 @@ The script rebuilds the snapshot from its archived input and policy versions. It
 | `value-mismatch` | The cap recomputed from the cited price, supply and FX observations is not the published `cap_value`. Both values are reported. |
 
 Rules:
-- **Netted rows.** The cited supply observation is the supply the cap is expected to come from. The `netted` list in `inputs` is carried into the report and adjusts nothing: its entries have no contracted amounts until #164 defines them. A netted row reconciles only when its cited supply observation already is the supply after netting. Otherwise it is a `value-mismatch`.
+- **Netted rows.** The cited supply observation (`supply_obs_id`) is the gross supply.
+  - **Amounted legs.** This contract follows the owner decision of 15 Dec 2026 (#164); `NETTING_CONTRACT_VERSION` is 1.0.0. An entry of `inputs.netted` that names a `supply_obs_id` is an amounted leg: `{supply_obs_id, amount_base, decimals, chain, reason, counted?}`. The cited observation is that leg's own supply, for the same subject, with `chain_ref` equal to `chain`.
+  - **Counted supply** is the gross supply minus every amounted leg whose `counted` is not `true`, computed in exact integer arithmetic at the larger of the scales. The cap is recomputed from the counted supply, so the netting replays from stored rows alone. `loadCitedObservations` also loads the legs' observations. The worksheet reports `netting_applied`: the gross amount, each leg (amount, chain, source, `observed_at`) and the counted amount.
+  - **Refusals.** A leg that breaks the contract makes the row unreconciled. The reason is the first of these that applies:
+    - `netting-incomplete`: some uncounted entries have amounts and some do not;
+    - `netting-leg-not-found`;
+    - `netting-foreign-subject`;
+    - `netting-amount-mismatch`: the entry's amount, decimals or chain differ from its observation;
+    - `netting-leg-after-snapshot`;
+    - `netting-duplicate-leg`: a leg is cited twice, or is the gross observation;
+    - `netting-exceeds-supply`: counted supply is at or below zero.
+  - **Entries without amounts** (no `supply_obs_id` and no `amount_base`) only inform. Such a row reconciles only when its cited supply observation already is the supply after netting; otherwise it is a `value-mismatch`.
 - **Not compared.** The observation times of the cited rows are not compared with the times the member declared. The worksheet reports each cited observation's age.
 - **A condition of publication (#589).** `persistSnapshot` and `restateSnapshot` load the observations that a complete build's ranked rows cite (`loadCitedObservations`, at most 90 ids per statement) and run `reconcileSnapshot` before writing. Any unreconciled row refuses the whole build as `rejected-unreconciled`, with the report's `unreconciled` entries, and writes no header and no rows. An incomplete build is never public and is not checked. A restatement that corrects a value must cite a stored restated observation. `reconcile: false` switches the check off; it exists for fixtures and archive replays built from declared inputs that were never stored, and the publishing job must not pass it.
 

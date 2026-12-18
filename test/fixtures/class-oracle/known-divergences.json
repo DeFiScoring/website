@@ -1,0 +1,12 @@
+{
+  "$comment": "Library outputs that differ from scripts/oracle/class_oracle.py under a named condition (`when`, a predicate in the harness) or in named output fields only (`fields`: the case must agree once those are removed), each a defect with a named fix. test/class-oracle.mjs fails on any other difference, and on an entry that no longer differs (remove it when its fix merges). DFS-20261218-S13.",
+  "divergences": [
+    {
+      "fn": "outage_hours",
+      "when": "overlapping_reports_same_kind",
+      "issue": "#187",
+      "reason": "class-native outageHours sums incident reports: a 4-hour halt reported by two sources counts 8 hours, and halts of 0-4 h and 2-6 h count 8 instead of 6. The oracle counts an hour once however many sources report it.",
+      "resolved_by": "#704 (S08: per-kind interval union in outageHours)"
+    }
+  ]
+}
