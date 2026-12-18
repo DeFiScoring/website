@@ -14,9 +14,9 @@
  * The protocol payload gets no `quantity`. The #174 inventory names the
  * Protocol Safety Score's quantity `risk_severity` (non-conforming: it runs
  * the other way), and no unversioned route may carry an asset-severity value
- * (#180; test/api-legacy-shapes.mjs refuses `quantity: "risk_severity"`). Which
- * quantity name, if any, the legacy protocol route should state is an owner
- * ruling; until then `scale.direction` says how the number reads.
+ * (#180; test/api-legacy-shapes.mjs refuses `quantity: "risk_severity"`). Owner
+ * ruling, 2026-12-18: the legacy protocol payload carries no `quantity`;
+ * `scale.direction` says how the number reads.
  *
  * `subject` is not added here. The wallet payload already carries it as
  * `{ subject_type, subject_id }`, set by the handler (#156, worker/lib/subject.js),

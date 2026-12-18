@@ -5,6 +5,6 @@
 - Additive only. No legacy key is removed, renamed, retyped or given a new value. A body that already has one of these keys is refused, never overwritten (`worker/lib/legacy-additive.js`).
 - The protocol fields are added when the answer is served. The score cache, last-good and abstention cache hold the handler's own payload, so a replay carries the fields once, with the same values.
 - `test/api-legacy-additive.mjs` now checks the real router's HTTP responses (55 checks). That is the follow-up #562 recorded. Reverting either wiring fails the suite: 38/48 for the wallet route, 46/52 for the protocol route.
-- The protocol payload gets no `quantity`. The #174 inventory names it `risk_severity`, and `test/api-legacy-shapes.mjs` refuses an asset-severity value on an unversioned route. The name waits for an owner ruling.
+- The protocol payload gets no `quantity`. The #174 inventory names it `risk_severity`, and `test/api-legacy-shapes.mjs` refuses an asset-severity value on an unversioned route. The owner ruled on 2026-12-18 that the legacy protocol payload carries no `quantity`.
 - Updated: `test/protocol-score-status.mjs` and `test/status-matrix.mjs` kept `model` free for this descriptor. They now require it to be exactly the registered one, the same on a fresh answer and a stale replay.
 - Not changed: `POST /api/health-score` (#173), and the protocol `subject` (#159).

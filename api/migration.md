@@ -59,9 +59,11 @@ Served now:
 - `model: { family_id, version, superseded_by }` on the protocol payload: `protocol-safety`, `legacy-2026`, `superseded_by: null`. The wallet payload keeps its own `model` (a version string), unchanged.
 
 Not served yet:
-- `quantity` on the protocol payload. The #174 inventory names it `risk_severity`, and no unversioned route may carry an asset-severity value, so it waits for an owner ruling on the name. Until then, `scale.direction` (`higher_is_safer`) says how the number reads.
 - `subject` on the protocol payload. A protocol `subject_id` is a `prt_…` registry id, not a slug, so this waits for the slug mapping (#159). It will have the same `{ subject_type, subject_id }` shape.
 - These fields on `POST /api/health-score`. Its future waits on #173.
+
+Not served, by decision:
+- `quantity` on the protocol payload. The #174 inventory names it `risk_severity`, and no unversioned route may carry an asset-severity value. The owner ruled on 2026-12-18 that the legacy protocol payload carries no `quantity`. `scale.direction` (`higher_is_safer`) says how the number reads.
 
 The values come from `worker/lib/legacy-additive.js`. That module takes the wallet quantity and both scales `{min, max, direction}` from the #174 legacy inventory, and the protocol `model` from the registered legacy model. It adds no `subject` and leaves the served one as it is. It refuses to overwrite any existing key. The protocol fields are added when the answer is served, so the stored copies (score cache, last-good and abstention cache) hold only the handler's own payload. A replay gets the fields once, with the same values.
 
