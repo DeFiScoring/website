@@ -334,7 +334,10 @@ export function nettedSupply(asset, relationships, supplyObservations, opts = {}
     reasons: [...reasons].sort(),
     counted,
     legs,
-    excluded: legs.filter((l) => !l.counted).map((l) => ({ deploymentId: l.deploymentId, leg: l.leg, supply: l.supply, reason: l.reason })),
+    // An excluded duplicate names the canonical leg or asset that already
+    // counts its supply, and the evidence for that relationship (#164).
+    excluded: legs.filter((l) => !l.counted).map((l) => ({ deploymentId: l.deploymentId, leg: l.leg, supply: l.supply, reason: l.reason,
+      ...(l.backedBy ? { backed_by: l.backedBy, evidence: l.evidence } : {}) })),
     residuals,
     representation,
     exclusion,
@@ -382,7 +385,9 @@ export function nettedUniverse(assets, relationships, supplyObservations, prices
         : row.representation ? REASONS.representation
         : !p ? REASONS.noPrice
         : row.cap ? row.cap.status : REASONS.supplyMissing;
-      notInTotal.push({ assetId: a.id, reason });
+      // A representation names the canonical subject it is counted through (#164).
+      notInTotal.push(reason === REASONS.representation && row.representation?.of
+        ? { assetId: a.id, reason, counted_via: row.representation.of } : { assetId: a.id, reason });
     }
 
     // Naive: every observed leg (native and bridged) at the row's price.

@@ -1,0 +1,15 @@
+## Unreleased — Node track: production checkpointer in the acceptance suite, health values, connector review (#215, #209, #207)
+
+Test and documentation changes only. No route, binding, migration or flag
+changes. Nothing is enrolled or activated.
+
+- The bring-your-own-node acceptance suite (#215) now runs the production
+  checkpointer (#208) over the HTTPS (#212) and outbound-connector (#213)
+  adapters for outcomes 1, 3 and 5. The readiness report names them as
+  deciding modules. It still says every outcome is partly decided by a test
+  double, because features come from the reference follower.
+- Node health (#209): the admin view's seven fields are checked against
+  expected values on every fixture, not only for presence.
+- Outbound connector (#207): an independent review is recorded, with Option B
+  and C limits read from Cloudflare documentation. One finding is in private
+  security triage, so the design is not accepted yet.
