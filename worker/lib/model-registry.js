@@ -359,7 +359,11 @@ export async function resolveForEvaluation(db, { family_id, class_label, subject
     if (!row) return { status: 'no_active_version' };
   }
   const types = JSON.parse(row.subject_types);
-  if (!types.includes(subject_type) || (class_label && row.class_label !== class_label)) {
+  // #176: the class binding is checked whenever either side names a class. A
+  // subject with no class label does not match a class-bound version (a
+  // missing fact never widens what a version may rate).
+  const classMismatch = (class_label ?? null) !== (row.class_label ?? null);
+  if (!types.includes(subject_type) || classMismatch) {
     return { status: 'subject_mismatch', version_id: row.version_id };
   }
   let params;
@@ -369,6 +373,14 @@ export async function resolveForEvaluation(db, { family_id, class_label, subject
   }
   return { status: 'found', version_id: row.version_id, state: row.state, params, params_hash: row.params_hash };
 }
+
+/**
+ * Lookup statuses that mean the stored version itself is not what was
+ * registered. The item is withheld under its reason code like any other
+ * failed lookup, and the publication job also returns an integrity alert
+ * (#176 "refuse and alert"); the abstention vocabulary is unchanged.
+ */
+export const INTEGRITY_LOOKUP_STATUSES = Object.freeze(['parameter_hash_mismatch']);
 
 /** Lookup status → #178 abstention reason code. */
 export const LOOKUP_TO_REASON = Object.freeze({

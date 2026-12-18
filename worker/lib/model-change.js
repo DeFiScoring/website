@@ -11,7 +11,7 @@
  */
 import { canonicalJson, paramsHash, transition, LIFECYCLE, assertRole, assertPublicReason } from './model-registry.js';
 import { gateMissing, gateFor } from './class-gate.js';
-import { featuresAsOf, decideFor, runPublicationJob, getSnapshot } from './snapshot.js';
+import { featuresAsOf, decideFor, runPublicationJob, getSnapshot, evaluationStatus, evaluationCoverage } from './snapshot.js';
 import { recordEvaluation, resolvedWeightsFor } from './lineage.js';
 import { activationMissing, governanceCutover } from './model-monitoring.js';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -115,11 +115,11 @@ export async function runShadow(db, { version_id, cycles, subjects, contextFor, 
       const c = decideFor({ ...common, params: cand.params });
       await recordEvaluation(db, {
         subject_type: s.subject_type, subject_id: s.subject_id, version_id, params_hash: cand.params_hash, as_of,
-        status: c.decision.state === 'rated' ? 'complete' : 'abstained',
-        abstention_reason: c.decision.state === 'rated' ? null : (c.decision.reasons[0] || 'pending_review'),
+        status: evaluationStatus(c.decision),
+        abstention_reason: evaluationStatus(c.decision) === 'abstained' ? c.decision.reasons[0] : null,
         // The same helper the publication job uses, so a shadow and a canary evaluation of one input agree.
         resolved_weights: resolvedWeightsFor(cand.params), evaluated_at: at,
-        confidence_level: ctx.confidence_level || null, coverage: { value: ctx.coverage, sources: ctx.sources },
+        confidence_level: ctx.confidence_level || null, coverage: evaluationCoverage(ctx),
         feature_ids: features.map((f) => f.feature_id),
         dimensions: c.dims.map((d) => ({ key: d.key, state: d.state, severity: d.state === 'assessed' ? d.severity : null,
           direction: 'higher_is_more_risk', horizon: cand.params.horizon, top_features: d.top_features || [] })),
