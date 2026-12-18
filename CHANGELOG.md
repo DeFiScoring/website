@@ -13,6 +13,17 @@
 - Updated: `test/protocol-score-status.mjs` and `test/status-matrix.mjs` kept `model` free for this descriptor. They now require it to be exactly the registered one, the same on a fresh answer and a stale replay.
 - Not changed: `POST /api/health-score` (#173), and the protocol `subject` (#159).
 
+## Unreleased — #803 consumers: unknown notification kinds and restricted amounts (#1011)
+
+Test code only (`test/consumers/`). Nothing in the product changes.
+
+- Both review-interchange consumers now report a notification whose kind is
+  neither `correction` nor `withdrawal`, and never apply it. Before this, such
+  a notification made its revision current (S18-F01, #803).
+- Both consumers now withhold an amount delivered on a restricted or withheld
+  record, and flag it, so a delivered `"0"` can no longer read as zero
+  (S18-F02, #803).
+
 ## Unreleased — Settle checks judge the release the deploy run published (#548)
 
 CI only. No production setting, publisher or deployment changes.
