@@ -28,6 +28,7 @@ const SUITES = [
   ["flow",  "SIWE sign-in, sessions, wallet link/unlink/rename"],
   ["account-migration", "walletless account migration preserves populated dependent tables"],
   ["schema-readiness", "schema readiness: ready, pending and drift on SQLite files; histories generated from prerequisites; an unreplayable record is named drift (#82, #559)"],
+  ["production-schema-inventory", "production D1 schema inventory and the owner's 0014 runbook: columns, indexes, triggers, no ledger write (#550, #82)"],
   ["migrations-order", "migration ordering and populated upgrade: rows, per-key values and 0014-era queries preserved after every later migration; reviewed transforms only (#82, #594)"],
   ["migration-ledger", "D1 migration ledger on local D1 (wrangler): exact ledger, rerun changes nothing, failed file leaves nothing, unrecorded replay refused or replayed per file; 0017 listed (#595)"],
   ["wallet-factor", "wallet factor changes require recent proofs and revoke affected sessions"],
