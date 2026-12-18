@@ -33,7 +33,19 @@
     {
       "name": "billing_not_reapplied",
       "ok": true
+    },
+    {
+      "name": "relationship_orphaned",
+      "ok": true
+    },
+    {
+      "name": "link_rerevoked",
+      "ok": true
+    },
+    {
+      "name": "audit_actor_unattributable",
+      "ok": true
     }
   ],
-  "duration_ms": 1.015
+  "duration_ms": 1.873
 }

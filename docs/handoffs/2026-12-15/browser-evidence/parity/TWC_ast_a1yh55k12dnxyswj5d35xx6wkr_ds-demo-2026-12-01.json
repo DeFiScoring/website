@@ -1,0 +1,315 @@
+{
+  "export_version": "1",
+  "demo": true,
+  "notice": "Demo data: invented assets and figures from the research fixture, not market data.",
+  "subject": {
+    "subject_type": "asset",
+    "asset_id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+    "name": "Tidewater Credit",
+    "symbol": "TWC",
+    "classes": [
+      "rwa"
+    ],
+    "issuer": {
+      "entity_id": "ent_a1yh55k12dnxyswj5d35xx6wkr",
+      "name": "Tidewater Credit Demo Issuer"
+    }
+  },
+  "snapshot": {
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "model_version": "asset-2026.12-demo",
+    "model_card_url": "/methodology/#model-versioning",
+    "aggregation": "weighted_mean",
+    "superseded_by": null
+  },
+  "capitalization": {
+    "value": {
+      "value": "2200000000",
+      "unit": "USD",
+      "status": "stale",
+      "reason": "budget_exceeded",
+      "observed_at": "2026-11-27T00:00:00Z",
+      "source": "computed: price x circulating supply"
+    },
+    "formula": "cap_usd = price_usd x circulating_supply",
+    "price": {
+      "value": "2.2",
+      "unit": "USD per unit",
+      "status": "stale",
+      "reason": "budget_exceeded",
+      "observed_at": "2026-11-27T00:00:00Z",
+      "source": "Demo price feed"
+    },
+    "circulating_supply": {
+      "value": "1000000000",
+      "unit": "TWC units",
+      "status": "stale",
+      "reason": "budget_exceeded",
+      "observed_at": "2026-11-27T00:00:00Z",
+      "source": "Demo supply registry"
+    },
+    "rank": {
+      "value": "19",
+      "unit": "rank in cohort by circulating capitalization",
+      "status": "ranked",
+      "observed_at": "2026-12-01T00:00:00Z",
+      "source": "computed: cohort ranking"
+    }
+  },
+  "rating": {
+    "subject_type": "asset",
+    "status": "rated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "as_of": "2026-11-27T00:00:00Z",
+    "band": "high",
+    "confidence": "low",
+    "coverage": {
+      "value": "0.66",
+      "unit": "share of rating weight backed by usable inputs",
+      "status": "observed",
+      "observed_at": "2026-12-01T00:00:00Z",
+      "source": "computed by model asset-2026.12-demo"
+    },
+    "reason_codes": [],
+    "value": {
+      "value": "61",
+      "unit": "severity points (0–100, higher = more risk)",
+      "status": "observed",
+      "observed_at": "2026-12-01T00:00:00Z",
+      "source": "computed by model asset-2026.12-demo"
+    }
+  },
+  "dimensions": [
+    {
+      "key": "market_liquidity",
+      "label": "Market liquidity",
+      "required": true,
+      "status": "observed",
+      "reason": null,
+      "severity": {
+        "value": "60",
+        "unit": "severity points (0–100, higher = more risk)",
+        "status": "observed",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "weight": {
+        "value": "0.3",
+        "unit": "share of the overall rating",
+        "status": "observed",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "model card asset-2026.12-demo"
+      },
+      "contribution": {
+        "value": "18.0",
+        "unit": "severity points",
+        "status": "observed",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "evidence_ids": [
+        "ev_4c38773c2df3"
+      ],
+      "inputs": [
+        {
+          "key": "market_liquidity_f1",
+          "label": "Two-percent order-book depth",
+          "value": "11200000",
+          "unit": "USD",
+          "status": "observed",
+          "reason": null,
+          "observed_at": "2026-12-01T00:00:00Z",
+          "source": "Demo market feed A",
+          "window": "P1D"
+        }
+      ]
+    },
+    {
+      "key": "custody_control",
+      "label": "Custody and control",
+      "required": true,
+      "status": "stale",
+      "reason": "budget_exceeded",
+      "severity": {
+        "value": "50",
+        "unit": "severity points (0–100, higher = more risk)",
+        "status": "stale",
+        "reason": "budget_exceeded",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "weight": {
+        "value": "0.3",
+        "unit": "share of the overall rating",
+        "status": "observed",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "model card asset-2026.12-demo"
+      },
+      "contribution": {
+        "value": "15.0",
+        "unit": "severity points",
+        "status": "stale",
+        "reason": "budget_exceeded",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "evidence_ids": [
+        "ev_5ecbe9606f5b"
+      ],
+      "inputs": [
+        {
+          "key": "custody_control_f1",
+          "label": "Validator or custodian concentration",
+          "value": "25.0",
+          "unit": "%",
+          "status": "stale",
+          "reason": "budget_exceeded",
+          "observed_at": "2026-11-27T00:00:00Z",
+          "source": "Demo chain reader",
+          "window": "P7D"
+        }
+      ]
+    },
+    {
+      "key": "holder_concentration",
+      "label": "Holder concentration",
+      "required": true,
+      "status": "observed",
+      "reason": null,
+      "severity": {
+        "value": "70",
+        "unit": "severity points (0–100, higher = more risk)",
+        "status": "observed",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "weight": {
+        "value": "0.2",
+        "unit": "share of the overall rating",
+        "status": "observed",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "model card asset-2026.12-demo"
+      },
+      "contribution": {
+        "value": "14.0",
+        "unit": "severity points",
+        "status": "observed",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "evidence_ids": [
+        "ev_edcc35b088ef"
+      ],
+      "inputs": [
+        {
+          "key": "holder_concentration_f1",
+          "label": "Top-10 holder share",
+          "value": "40.0",
+          "unit": "%",
+          "status": "observed",
+          "reason": null,
+          "observed_at": "2026-12-01T00:00:00Z",
+          "source": "Demo chain reader",
+          "window": "P7D"
+        }
+      ]
+    },
+    {
+      "key": "contract_upgrade",
+      "label": "Contract and upgrade risk",
+      "required": true,
+      "status": "observed",
+      "reason": null,
+      "severity": {
+        "value": "70",
+        "unit": "severity points (0–100, higher = more risk)",
+        "status": "observed",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "weight": {
+        "value": "0.2",
+        "unit": "share of the overall rating",
+        "status": "observed",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "model card asset-2026.12-demo"
+      },
+      "contribution": {
+        "value": "14.0",
+        "unit": "severity points",
+        "status": "observed",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "evidence_ids": [
+        "ev_6e23c172e3fb"
+      ],
+      "inputs": [
+        {
+          "key": "contract_upgrade_f1",
+          "label": "Upgrade delay",
+          "value": "26",
+          "unit": "hours",
+          "status": "observed",
+          "reason": null,
+          "observed_at": "2026-12-01T00:00:00Z",
+          "source": "Demo research desk",
+          "window": "P90D"
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev_4c38773c2df3",
+      "type": "market_feed",
+      "source": "Demo market feed A",
+      "observed_at": "2026-12-01T00:00:00Z",
+      "ingested_at": "2026-12-01T00:20:00Z",
+      "status": "observed",
+      "reason": null,
+      "role": "supporting",
+      "doc_url": "/methodology/#sources",
+      "summary": "Two-percent order-book depth: 11200000 USD"
+    },
+    {
+      "id": "ev_5ecbe9606f5b",
+      "type": "issuer_filing",
+      "source": "Demo issuer filings",
+      "observed_at": "2026-11-27T00:00:00Z",
+      "ingested_at": "2026-12-01T00:20:00Z",
+      "status": "stale",
+      "reason": "budget_exceeded",
+      "role": "supporting",
+      "doc_url": "/methodology/#sources",
+      "summary": "Validator or custodian concentration: 25.0 %"
+    },
+    {
+      "id": "ev_edcc35b088ef",
+      "type": "chain_read",
+      "source": "Demo chain reader",
+      "observed_at": "2026-12-01T00:00:00Z",
+      "ingested_at": "2026-12-01T00:20:00Z",
+      "status": "observed",
+      "reason": null,
+      "role": "supporting",
+      "doc_url": "/methodology/#sources",
+      "summary": "Top-10 holder share: 40.0 %"
+    },
+    {
+      "id": "ev_6e23c172e3fb",
+      "type": "reviewer_note",
+      "source": "Demo research desk",
+      "observed_at": "2026-12-01T00:00:00Z",
+      "ingested_at": "2026-12-01T00:20:00Z",
+      "status": "observed",
+      "reason": null,
+      "role": "supporting",
+      "doc_url": "/methodology/#sources",
+      "summary": "Upgrade delay: 26 hours"
+    }
+  ],
+  "licence_register": "demo-1"
+}

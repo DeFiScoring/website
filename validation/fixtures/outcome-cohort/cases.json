@@ -1,0 +1,623 @@
+{
+ "$comment": "Synthetic. Every receipt, block and state reference is invented; no chain was read. Validates mechanics only and completes no empirical benchmark. Hand count: 18 input; excluded 5 (ep_12 duplicate receipt of ep_05, ep_13 other deployment, ep_14 opened after cutoff, ep_15 redemption study, ep_17 below minimum debt); eligible 13 = 4 event + 4 non_event + 5 unknown (ep_08 unresolved, ep_09 censored, ep_10 delisted, ep_11 candidate, ep_16 repaid without evidence). Independent events: shock_a, shock_b = 2 < 5, so calibration is blocked.",
+ "plan": {
+  "study_id": "cohort-748-synthetic",
+  "deployment": "dep_synthetic_lending_1",
+  "model_version": "synthetic-model-0",
+  "outcome": "bad_debt",
+  "eligibility": {
+   "min_debt_usd": 1000,
+   "note": "positions opened on the registered deployment before the cutoff with debt >= 1000 USD"
+  },
+  "cutoff": "2026-06-01T00:00:00Z",
+  "horizon_days": 30,
+  "stress_period": {
+   "start": "2026-05-10T00:00:00Z",
+   "end": "2026-05-20T00:00:00Z"
+  },
+  "quiet_controls": {
+   "start": "2026-05-01T00:00:00Z",
+   "end": "2026-05-09T23:59:59Z"
+  },
+  "event_unit": "shock_id (one common shock across many positions is one unit)",
+  "sampling_plan": {
+   "size": 8,
+   "seed": 748,
+   "frame": "all eligible episodes"
+  },
+  "min_precision": {
+   "min_independent_events": 5,
+   "note": "fixture parameter, not a proposal"
+  },
+  "data_end": "2026-06-25T00:00:00Z",
+  "registered_at": "2026-05-01T00:00:00Z"
+ },
+ "predictions_first_seen_at": "2026-06-02T00:00:00Z",
+ "episodes": [
+  {
+   "id": "ep_01",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-10T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "event",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "receipt",
+     "ref": "synthetic:rcpt-01"
+    }
+   ],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-10T00:00:00Z"
+    }
+   },
+   "event_time": "2026-05-15T00:00:00Z",
+   "shock_id": "shock_a",
+   "adjudication": "confirmed",
+   "adjudicated_at": "2026-06-20T00:00:00Z",
+   "first_known_at": "2026-05-16T00:00:00Z"
+  },
+  {
+   "id": "ep_02",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-11T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "event",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "receipt",
+     "ref": "synthetic:rcpt-02"
+    }
+   ],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-11T00:00:00Z"
+    }
+   },
+   "event_time": "2026-05-15T00:10:00Z",
+   "shock_id": "shock_a",
+   "adjudication": "confirmed",
+   "adjudicated_at": "2026-06-20T00:00:00Z",
+   "first_known_at": "2026-05-16T00:00:00Z"
+  },
+  {
+   "id": "ep_03",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-12T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "event",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "receipt",
+     "ref": "synthetic:rcpt-03"
+    }
+   ],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-12T00:00:00Z"
+    }
+   },
+   "event_time": "2026-05-15T00:20:00Z",
+   "shock_id": "shock_a",
+   "adjudication": "confirmed",
+   "adjudicated_at": "2026-06-20T00:00:00Z",
+   "first_known_at": "2026-05-16T00:00:00Z"
+  },
+  {
+   "id": "ep_04",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-03T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "event",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "block",
+     "ref": "synthetic:block-04"
+    }
+   ],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-03T00:00:00Z"
+    }
+   },
+   "event_time": "2026-05-25T00:00:00Z",
+   "shock_id": "shock_b",
+   "adjudication": "confirmed",
+   "adjudicated_at": "2026-06-20T00:00:00Z",
+   "first_known_at": "2026-05-26T00:00:00Z"
+  },
+  {
+   "id": "ep_05",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-02T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "repaid",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "receipt",
+     "ref": "synthetic:rcpt-05"
+    }
+   ],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-02T00:00:00Z"
+    }
+   }
+  },
+  {
+   "id": "ep_06",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-04T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "closed",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "state",
+     "ref": "synthetic:state-06"
+    }
+   ],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-04T00:00:00Z"
+    }
+   }
+  },
+  {
+   "id": "ep_07",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-05T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "repaid",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "receipt",
+     "ref": "synthetic:rcpt-07"
+    }
+   ],
+   "prediction": null,
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-05T00:00:00Z"
+    }
+   }
+  },
+  {
+   "id": "ep_08",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-06T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "unresolved",
+   "evidence_class": "unresolved",
+   "evidence": [],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-06T00:00:00Z"
+    }
+   }
+  },
+  {
+   "id": "ep_09",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-30T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "repaid",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "receipt",
+     "ref": "synthetic:rcpt-09"
+    }
+   ],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-30T00:00:00Z"
+    }
+   }
+  },
+  {
+   "id": "ep_10",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-07T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "delisted",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "state",
+     "ref": "synthetic:state-10"
+    }
+   ],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-07T00:00:00Z"
+    }
+   }
+  },
+  {
+   "id": "ep_11",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-08T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "event",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "receipt",
+     "ref": "synthetic:rcpt-11"
+    }
+   ],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-08T00:00:00Z"
+    }
+   },
+   "event_time": "2026-05-18T00:00:00Z",
+   "shock_id": "shock_c",
+   "adjudication": "candidate",
+   "first_known_at": "2026-05-19T00:00:00Z"
+  },
+  {
+   "id": "ep_12",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-09T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "repaid",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "receipt",
+     "ref": "synthetic:rcpt-05"
+    }
+   ],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-09T00:00:00Z"
+    }
+   }
+  },
+  {
+   "id": "ep_13",
+   "deployment": "dep_synthetic_lending_2",
+   "opened_at": "2026-05-09T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "repaid",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "receipt",
+     "ref": "synthetic:rcpt-13"
+    }
+   ],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-09T00:00:00Z"
+    }
+   }
+  },
+  {
+   "id": "ep_16",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-13T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "repaid",
+   "evidence_class": "synthetic",
+   "evidence": [],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-13T00:00:00Z"
+    }
+   }
+  },
+  {
+   "id": "ep_17",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-14T00:00:00Z",
+   "debt_usd": "200",
+   "status": "repaid",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "receipt",
+     "ref": "synthetic:rcpt-17"
+    }
+   ],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-14T00:00:00Z"
+    }
+   }
+  },
+  {
+   "id": "ep_18",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-15T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "closed",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "block",
+     "ref": "synthetic:block-18"
+    }
+   ],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-15T00:00:00Z"
+    }
+   }
+  },
+  {
+   "id": "ep_14",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-06-05T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "repaid",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "receipt",
+     "ref": "synthetic:rcpt-14"
+    }
+   ],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-01T00:00:00Z"
+    }
+   }
+  },
+  {
+   "id": "ep_15",
+   "deployment": "dep_synthetic_lending_1",
+   "opened_at": "2026-05-01T00:00:00Z",
+   "debt_usd": "5000",
+   "status": "repaid",
+   "evidence_class": "synthetic",
+   "evidence": [
+    {
+     "kind": "receipt",
+     "ref": "synthetic:rcpt-15"
+    }
+   ],
+   "prediction": "0.1",
+   "features": {
+    "ltv": {
+     "value": "0.6",
+     "known_at": "2026-05-01T00:00:00Z"
+    }
+   },
+   "study": "redemption"
+  }
+ ],
+ "reviewers": {
+  "a": {
+   "reviewer": "reviewer_a",
+   "qualified": true,
+   "labels": {
+    "ep_01": {
+     "label": "event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_02": {
+     "label": "event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_03": {
+     "label": "event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_04": {
+     "label": "event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_05": {
+     "label": "non_event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_06": {
+     "label": "non_event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_07": {
+     "label": "non_event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_08": {
+     "label": "unknown",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_09": {
+     "label": "unknown",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_10": {
+     "label": "unknown",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_11": {
+     "label": "unknown",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_16": {
+     "label": "unknown",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_18": {
+     "label": "non_event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    }
+   }
+  },
+  "b": {
+   "reviewer": "reviewer_b",
+   "qualified": true,
+   "labels": {
+    "ep_01": {
+     "label": "event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_02": {
+     "label": "event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_03": {
+     "label": "event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_04": {
+     "label": "event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_05": {
+     "label": "non_event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_06": {
+     "label": "non_event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_07": {
+     "label": "non_event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_08": {
+     "label": "unknown",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_09": {
+     "label": "unknown",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_10": {
+     "label": "unknown",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_11": {
+     "label": "event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_16": {
+     "label": "non_event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    },
+    "ep_18": {
+     "label": "non_event",
+     "refs": [
+      "synthetic:evidence-packet"
+     ]
+    }
+   }
+  }
+ },
+ "resolutions": {
+  "ep_11": {
+   "label": "unknown",
+   "by": "adjudicator_c",
+   "reason": "candidate: evidence not yet reviewed"
+  },
+  "ep_16": {
+   "label": "unknown",
+   "by": "adjudicator_c",
+   "reason": "repaid with no block, receipt or state evidence"
+  }
+ },
+ "revision": {
+  "id": "ep_11",
+  "status": "event",
+  "adjudication": "confirmed",
+  "adjudicated_at": "2026-08-01T00:00:00Z",
+  "note": "post-horizon adjudication of the shock_c candidate"
+ },
+ "expected": {
+  "cohort_digest": "sha256:17396969aecc486ffaa007930045b983f43ddb4c47c6755cb7f29b1a5bf77aa9"
+ }
+}

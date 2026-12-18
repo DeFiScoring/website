@@ -48,6 +48,15 @@ function listField(j, field) {
   if (!Array.isArray(j[field])) throw new TierError('malformed');
   return j[field].filter(isObj);
 }
+// A list that says more pages exist is not the wallet's list (#119, owner
+// ruling 2026-12-18: a truncated list is unavailable). That tier's read
+// fails with reason `truncated`; the next tier is asked, and if none answers
+// in full the chain is `unavailable`. Never labelled observed, never cached.
+function completeList(j, field, marker) {
+  const v = j[marker];
+  if (v != null && v !== '') throw new TierError('truncated');
+  return listField(j, field);
+}
 // A held-token count: a non-negative integer, or null when the provider gave
 // none or something unreadable. Never an assumed 0 (S02-066).
 function countOf(v) {
@@ -90,7 +99,7 @@ async function alchemyNftCollections(chain, env, wallet) {
               `/getContractsForOwner?owner=${wallet}&pageSize=${MAX_COLLECTIONS_PER_CHAIN}` +
               `&withMetadata=true`;
   const j = await tierFetch(url, { headers: { accept: 'application/json' } });
-  return listField(j, 'contracts').map((c) => ({
+  return completeList(j, 'contracts', 'pageKey').map((c) => ({
     chain:        chain.id,
     chainName:    chain.name,
     contract:     (c.address || '').toLowerCase(),
@@ -115,7 +124,7 @@ async function moralisNftCollections(chain, env, wallet) {
   const j = await tierFetch(url, {
     headers: { 'X-API-Key': env.MORALIS_KEY, accept: 'application/json' },
   });
-  return listField(j, 'result').map((c) => ({
+  return completeList(j, 'result', 'cursor').map((c) => ({
     chain:        chain.id,
     chainName:    chain.name,
     contract:     (c.token_address || '').toLowerCase(),
@@ -140,7 +149,7 @@ async function reservoirNftCollections(chain, env, wallet) {
   const headers = { accept: 'application/json' };
   if (env.RESERVOIR_KEY) headers['x-api-key'] = env.RESERVOIR_KEY;
   const j = await tierFetch(url, { headers });
-  return listField(j, 'collections').map((row) => {
+  return completeList(j, 'collections', 'continuation').map((row) => {
     const c = isObj(row.collection) ? row.collection : {};
     return {
       chain:     chain.id,

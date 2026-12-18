@@ -1,0 +1,359 @@
+{
+  "schema": "trust-register/1",
+  "issue": "#541",
+  "$comment": "One source for the security and trust page (#541). Each statement on the page has one or more confirmation rows. A code, config or test confirmation names a file in this repository (optionally #text that must still occur in it) and is re-checked on every run, so it cannot go stale silently. An owner confirmation has an attestation date and a review_by date; after review_by it no longer confirms anything. A statement is publishable only when every confirmation it lists holds. The page is publishable only when owner_review.approved_at is set. Processors are generated from the Worker's outbound call sites (worker/lib/evidence.js CALL_SITES) and the browser Content-Security-Policy: a call site or browser origin with no processor row fails scripts/trust-register.mjs. Published text (statements, processor purpose and data) must not use certification, audit, uptime, compliance, encryption or isolation wording, and must not name bindings, secrets or internal hosts. Checked by test/trust-register.mjs. Prepared by S17 at main a0141620.",
+  "reviewed_at": "2026-12-17",
+  "attestation_max_days": 180,
+  "owner_review": {
+    "approved_at": null,
+    "approved_by_role": null,
+    "security_review_at": null,
+    "note": "Publishing needs the owner's approval of the attested rows and a recorded security review of the text (#541 acceptance). Neither has happened. The date shown on the page as 'last reviewed' is approved_at."
+  },
+  "statements": [
+    {
+      "id": "received-wallets",
+      "section": "What we receive",
+      "text": "Public wallet addresses you ask us to score, analyse or monitor.",
+      "confirmations": [
+        { "kind": "code", "ref": "worker/handlers/wallet-score.js", "checked_at": "a0141620" },
+        { "kind": "code", "ref": "worker/handlers/watched-wallets.js", "checked_at": "a0141620" }
+      ]
+    },
+    {
+      "id": "received-account",
+      "section": "What we receive",
+      "text": "If you create an account: the sign-in identity you choose (a signed wallet message, an email address or a Google account identifier) and the wallets you link to it.",
+      "confirmations": [
+        { "kind": "code", "ref": "worker/handlers/auth-siwe.js", "checked_at": "a0141620" },
+        { "kind": "code", "ref": "worker/handlers/auth-email.js", "checked_at": "a0141620" },
+        { "kind": "code", "ref": "worker/handlers/auth-google.js", "checked_at": "a0141620" },
+        { "kind": "test", "ref": "test/auth-email.mjs", "checked_at": "a0141620" },
+        { "kind": "test", "ref": "test/auth-google.mjs", "checked_at": "a0141620" }
+      ]
+    },
+    {
+      "id": "received-billing",
+      "section": "What we receive",
+      "text": "If you subscribe: customer and subscription identifiers from our payment processor. Card details are entered on the processor's hosted checkout page, not on our site.",
+      "confirmations": [
+        { "kind": "code", "ref": "worker/lib/stripe.js#/checkout/sessions", "checked_at": "a0141620" },
+        { "kind": "test", "ref": "test/trust-register.mjs#no form on the site collects card numbers", "checked_at": "a0141620" }
+      ]
+    },
+    {
+      "id": "never-secrets",
+      "section": "What we never ask for",
+      "text": "We never ask for private keys, seed phrases or card numbers.",
+      "confirmations": [
+        { "kind": "test", "ref": "test/trust-register.mjs#no request handler or form field asks for a private key or seed phrase", "checked_at": "a0141620" },
+        { "kind": "test", "ref": "test/trust-register.mjs#no form on the site collects card numbers", "checked_at": "a0141620" }
+      ]
+    },
+    {
+      "id": "flow-hosting",
+      "section": "Where data is processed",
+      "text": "The website and API run on Cloudflare Workers. Account records and cached results are stored in a Cloudflare D1 database and in Cloudflare KV.",
+      "confirmations": [
+        { "kind": "config", "ref": "wrangler.jsonc#d1_databases", "checked_at": "a0141620" },
+        { "kind": "config", "ref": "wrangler.jsonc#kv_namespaces", "checked_at": "a0141620" }
+      ]
+    },
+    {
+      "id": "flow-ai",
+      "section": "Where data is processed",
+      "text": "Optional AI features run on Cloudflare Workers AI. No request is sent to an outside AI provider.",
+      "confirmations": [
+        { "kind": "config", "ref": "wrangler.jsonc#\"ai\"", "checked_at": "a0141620" },
+        { "kind": "test", "ref": "test/trust-register.mjs#every outbound call site in worker/ maps to a processor row", "checked_at": "a0141620" }
+      ]
+    },
+    {
+      "id": "flow-providers",
+      "section": "Where data is processed",
+      "text": "Public chain and market data is read from the providers listed under Processors. For wallet reads, the provider receives the public wallet address being read.",
+      "confirmations": [
+        { "kind": "test", "ref": "test/trust-register.mjs#every outbound call site in worker/ maps to a processor row", "checked_at": "a0141620" },
+        { "kind": "test", "ref": "test/trust-register.mjs#every external origin in the browser Content-Security-Policy maps to a processor row", "checked_at": "a0141620" }
+      ]
+    },
+    {
+      "id": "flow-issue-reports",
+      "section": "Where data is processed",
+      "text": "Reports sent with the in-app \"Report an issue\" form are filed in a public issue tracker on GitHub, together with the path of the page they were sent from and the time. Your wallet address and your browser's user agent are not sent.",
+      "confirmations": [
+        { "kind": "code", "ref": "worker/index.js#const built = buildIssue(data", "checked_at": "15bf3b4e" },
+        { "kind": "code", "ref": "worker/lib/report-issue.js#const trailer = reportTrailer(data, now);", "checked_at": "15bf3b4e" },
+        { "kind": "code", "ref": "worker/lib/report-issue.js#Server-written trailer: page path and time only", "checked_at": "8894387d" },
+        { "kind": "test", "ref": "test/report-issue.mjs#router: the issue has no wallet address, User-Agent or query string", "checked_at": "8894387d" },
+        { "kind": "code", "ref": "dashboard/report.html#public GitHub repository", "checked_at": "8894387d" }
+      ]
+    },
+    {
+      "id": "flow-alerts",
+      "section": "Where data is processed",
+      "text": "Alert notifications you set up are delivered by email, by Telegram or to a webhook address you provide.",
+      "confirmations": [
+        { "kind": "code", "ref": "worker/handlers/cron.js#sendWebhook", "checked_at": "a0141620" },
+        { "kind": "code", "ref": "worker/lib/telegram.js", "checked_at": "a0141620" },
+        { "kind": "code", "ref": "worker/lib/email.js", "checked_at": "a0141620" }
+      ]
+    },
+    {
+      "id": "auth-methods",
+      "section": "Signing in",
+      "text": "You can sign in with a wallet signature, a one-time email code or a Google account.",
+      "confirmations": [
+        { "kind": "code", "ref": "worker/handlers/auth-siwe.js", "checked_at": "a0141620" },
+        { "kind": "code", "ref": "worker/handlers/auth-email.js", "checked_at": "a0141620" },
+        { "kind": "code", "ref": "worker/handlers/auth-google.js", "checked_at": "a0141620" },
+        { "kind": "owner", "ref": "each method is configured for the production origin (#543 identity rows)", "attested_at": null, "review_by": null }
+      ]
+    },
+    {
+      "id": "auth-cookie",
+      "section": "Signing in",
+      "text": "The sign-in session is kept in a cookie that page scripts cannot read and that is only sent over HTTPS.",
+      "confirmations": [
+        { "kind": "code", "ref": "worker/lib/auth.js#\"HttpOnly\"", "checked_at": "a0141620" },
+        { "kind": "test", "ref": "test/auth-email.mjs#HttpOnly", "checked_at": "a0141620" }
+      ]
+    },
+    {
+      "id": "transport",
+      "section": "Signing in",
+      "text": "Every response asks browsers to use HTTPS only, and other sites cannot show our pages inside a frame.",
+      "confirmations": [
+        { "kind": "code", "ref": "worker/lib/edge-headers.js#Strict-Transport-Security", "checked_at": "a0141620" },
+        { "kind": "code", "ref": "worker/lib/edge-headers.js#frame-ancestors 'none'", "checked_at": "a0141620" },
+        { "kind": "test", "ref": "test/trust-register.mjs#every response carries HSTS and frame-ancestors none", "checked_at": "a0141620" }
+      ]
+    },
+    {
+      "id": "retention",
+      "section": "Retention and deletion",
+      "text": "Retention periods are the ones stated in section 6 of the privacy policy.",
+      "confirmations": [
+        { "kind": "doc", "ref": "privacy.md### 6. Data Retention", "checked_at": "a0141620" }
+      ]
+    },
+    {
+      "id": "rights",
+      "section": "Retention and deletion",
+      "text": "Signed-in users can download their profile, sign-in methods and linked wallets from the account page. The owner of a wallet can erase the data held about it after proving ownership with a wallet signature.",
+      "confirmations": [
+        { "kind": "code", "ref": "account/index.html#account-export", "checked_at": "a0141620" },
+        { "kind": "test", "ref": "test/account-export.mjs", "checked_at": "a0141620" },
+        { "kind": "test", "ref": "test/dsar.mjs#erase", "checked_at": "a0141620" }
+      ]
+    },
+    {
+      "id": "vulnerability-contact",
+      "section": "Reporting a vulnerability",
+      "text": null,
+      "pending": "Owner decision: a contact route that can be stated on the page itself. SECURITY.md uses GitHub private vulnerability reporting, and public pages do not link to the source repository (test/claims.mjs rule).",
+      "confirmations": []
+    },
+    {
+      "id": "incidents",
+      "section": "Incidents",
+      "text": null,
+      "pending": "Owner decision: how incidents are communicated. Nothing is recorded, so the section is left out until it is decided.",
+      "confirmations": []
+    }
+  ],
+  "processors": [
+    {
+      "id": "cloudflare",
+      "name": "Cloudflare",
+      "purpose": "Hosting, the Worker runtime, the database, the cache and AI inference",
+      "data": "All requests; account records and cached results; AI requests built from stored data",
+      "call_sites": [],
+      "browser_hosts": [],
+      "hosts": [],
+      "privacy_names": ["Cloudflare", "Cloudflare Workers AI"],
+      "evidence": "wrangler.jsonc bindings (runtime platform, not an outbound call site)",
+      "owner_attested": null
+    },
+    {
+      "id": "stripe",
+      "name": "Stripe",
+      "purpose": "Checkout and subscription billing",
+      "data": "Customer and subscription identifiers; card details stay with Stripe",
+      "call_sites": ["worker/lib/stripe.js#stripeRequest"],
+      "browser_hosts": [],
+      "hosts": ["api.stripe.com"],
+      "privacy_names": [],
+      "owner_attested": null
+    },
+    {
+      "id": "google-signin",
+      "name": "Google (sign-in)",
+      "purpose": "Optional sign-in with a Google account",
+      "data": "The account identifier and email verification claim of the person signing in",
+      "call_sites": ["worker/handlers/auth-google.js#googleSubject", "worker/handlers/auth-google.js#handleGoogleCallback"],
+      "browser_hosts": [],
+      "hosts": ["accounts.google.com", "oauth2.googleapis.com"],
+      "privacy_names": [],
+      "owner_attested": null
+    },
+    {
+      "id": "google-mail",
+      "name": "Google (Gmail API)",
+      "purpose": "Sending sign-in codes and alert emails",
+      "data": "The recipient email address and the message",
+      "call_sites": ["worker/lib/email.js#getAccessToken", "worker/lib/email.js#send"],
+      "browser_hosts": [],
+      "hosts": ["www.googleapis.com", "gmail.googleapis.com"],
+      "privacy_names": [],
+      "owner_attested": null
+    },
+    {
+      "id": "telegram",
+      "name": "Telegram",
+      "purpose": "Delivering alerts to a Telegram chat you connect",
+      "data": "The chat identifier and the alert message",
+      "call_sites": ["worker/lib/telegram.js#send", "worker/lib/telegram.js#getMe"],
+      "browser_hosts": [],
+      "hosts": ["api.telegram.org"],
+      "privacy_names": [],
+      "owner_attested": null
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "purpose": "Filing reports from the in-app issue form in a public issue tracker",
+      "data": "The report title and text, the path of the page it was sent from (no query string or fragment) and the time; no wallet address or user agent (owner decision 2026-12-17, #541); the issue is public",
+      "call_sites": ["worker/index.js#handleReportIssue"],
+      "browser_hosts": [],
+      "hosts": ["api.github.com"],
+      "privacy_names": [],
+      "owner_attested": null
+    },
+    {
+      "id": "etherscan",
+      "name": "Etherscan",
+      "purpose": "Wallet transaction history, balances and contract metadata",
+      "data": "The public wallet or contract address being read",
+      "call_sites": ["worker/lib/providers.js#etherscanCall", "worker/index.js#etherscanCall"],
+      "browser_hosts": ["api.etherscan.io"],
+      "hosts": ["etherscan.io"],
+      "privacy_names": ["Etherscan"],
+      "owner_attested": null
+    },
+    {
+      "id": "alchemy",
+      "name": "Alchemy",
+      "purpose": "Wallet token, NFT and chain-state reads",
+      "data": "The public wallet or contract address being read",
+      "call_sites": ["worker/lib/providers.js#alchemyRpc", "worker/lib/providers.js#alchemyRpcBatch", "worker/lib/nft.js#alchemyNftCollections"],
+      "browser_hosts": [],
+      "hosts": ["g.alchemy.com"],
+      "privacy_names": [],
+      "owner_attested": null
+    },
+    {
+      "id": "moralis",
+      "name": "Moralis",
+      "purpose": "Wallet token and NFT reads (fallback)",
+      "data": "The public wallet address being read",
+      "call_sites": ["worker/lib/providers.js#moralisGet", "worker/lib/nft.js#moralisNftCollections"],
+      "browser_hosts": [],
+      "hosts": ["deep-index.moralis.io"],
+      "privacy_names": [],
+      "owner_attested": null
+    },
+    {
+      "id": "reservoir",
+      "name": "Reservoir",
+      "purpose": "NFT holdings and listed prices (last fallback)",
+      "data": "The public wallet address being read",
+      "call_sites": ["worker/lib/nft.js#reservoirNftCollections", "worker/lib/nft.js#tierFetch"],
+      "browser_hosts": [],
+      "hosts": ["reservoir.tools"],
+      "privacy_names": [],
+      "owner_attested": null
+    },
+    {
+      "id": "public-rpc",
+      "name": "Public blockchain RPC endpoints",
+      "purpose": "Chain-state reads such as balances, positions and gas prices",
+      "data": "The public wallet or contract address being read",
+      "call_sites": ["worker/lib/providers.js#ethCall", "worker/index.js#ethCall", "worker/index.js#fetchGasPriceGwei"],
+      "browser_hosts": ["ethereum-rpc.publicnode.com", "eth.llamarpc.com", "arb1.arbitrum.io", "polygon-rpc.com"],
+      "hosts": ["publicnode.com"],
+      "privacy_names": [],
+      "owner_attested": null
+    },
+    {
+      "id": "snapshot",
+      "name": "Snapshot",
+      "purpose": "Governance participation, one input to the wallet score",
+      "data": "The public wallet address being read",
+      "call_sites": ["worker/lib/score.js#pillarGovernance", "worker/index.js#fetchSnapshotVotes"],
+      "browser_hosts": ["hub.snapshot.org"],
+      "hosts": ["hub.snapshot.org"],
+      "privacy_names": [],
+      "owner_attested": null
+    },
+    {
+      "id": "market-data",
+      "name": "CoinGecko and DefiLlama",
+      "purpose": "Token prices, exchange rates and protocol figures",
+      "data": "Token, chain and protocol identifiers; no account data",
+      "call_sites": [
+        "worker/lib/prices.js#priceTokens", "worker/lib/prices.js#priceNative", "worker/lib/prices.js#cgIdForSymbol",
+        "worker/lib/prices.js#priceBySymbols", "worker/lib/prices.js#usdToFiatRate", "worker/lib/prices.js#priceByLlama",
+        "worker/lib/prices.js#nativesByLlama", "worker/lib/prices.js#priceMultipleNatives", "worker/lib/fx.js#getUsdFxRate",
+        "worker/lib/protocols.js#fetchDefillamaTvl", "worker/index.js#getTokenPricesByContract", "worker/index.js#handleProtocolScore",
+        "worker/lib/ingest-market-sink.js#fetchTransport"
+      ],
+      "browser_hosts": ["api.coingecko.com", "api.llama.fi"],
+      "hosts": ["api.coingecko.com", "pro-api.coingecko.com", "api.llama.fi", "coins.llama.fi"],
+      "privacy_names": ["CoinGecko", "DeFiLlama"],
+      "owner_attested": null
+    },
+    {
+      "id": "configured-feeds",
+      "name": "Configured reference feeds",
+      "purpose": "Sanctions-list refresh and the protocol catalogue",
+      "data": "No user data; the Worker downloads a list",
+      "call_sites": ["worker/lib/sanctions.js#refreshSanctionsList", "worker/index.js#loadProtocolCatalog"],
+      "browser_hosts": [],
+      "hosts": [],
+      "privacy_names": [],
+      "evidence": "The host is set by configuration, not in the repository. The owner names the provider before this row can be published.",
+      "owner_attested": null
+    },
+    {
+      "id": "static-cdns",
+      "name": "jsDelivr, unpkg and Google Fonts",
+      "purpose": "Serving chart and icon libraries and web fonts to your browser",
+      "data": "Your browser's request for the file, including its IP address; no account data",
+      "call_sites": [],
+      "browser_hosts": ["cdn.jsdelivr.net", "unpkg.com", "fonts.googleapis.com", "fonts.gstatic.com"],
+      "hosts": ["cdn.jsdelivr.net", "unpkg.com", "fonts.googleapis.com", "fonts.gstatic.com"],
+      "privacy_names": [],
+      "owner_attested": null
+    }
+  ],
+  "not_processors": [
+    { "call_site": "worker/lib/webhook.js#send", "reason": "Delivers to a webhook address the user provides; the user chooses the recipient." },
+    { "call_site": "worker/lib/ingest-adapters.js#fetchObservations", "reason": "Fixture adapter; its base URL is a reserved .invalid host that never resolves." }
+  ],
+  "link_only_hosts": {
+    "$comment": "Hosts that appear in worker/ as links returned to the browser, schema identifiers or documentation references. The Worker does not fetch them.",
+    "hosts": [
+      "defiscoring.com", "www.w3.org", "json-schema.org", "ethereum.org", "ingest-fixture.invalid",
+      "snowtrace.io", "scrollscan.com", "polygonscan.com", "lineascan.build", "gnosisscan.io", "explorer.zksync.io",
+      "bscscan.com", "basescan.org", "arbiscan.io", "optimistic.etherscan.io",
+      "docs.zksync.io", "docs.scroll.io", "docs.polygon.technology", "docs.optimism.io", "docs.linea.build",
+      "docs.gnosischain.com", "docs.bnbchain.org", "docs.base.org", "docs.arbitrum.io", "build.avax.network"
+    ]
+  },
+  "privacy_policy_drift": {
+    "$comment": "Known differences between privacy.md section 5 and the processors above, recorded so the test can fail on any new difference. privacy.md is legal text and needs owner review (#544) before it changes; once it is corrected, these lists shrink to empty and the privacy policy renders from this file. A name may only be removed from these lists, never added, without a new owner decision.",
+    "listed_but_not_called": ["The Graph"],
+    "called_but_not_listed": ["stripe", "google-signin", "google-mail", "telegram", "github", "alchemy", "moralis", "reservoir", "public-rpc", "snapshot", "configured-feeds", "static-cdns"]
+  }
+}

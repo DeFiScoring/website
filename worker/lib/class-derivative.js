@@ -26,6 +26,11 @@
  *  - Wrapper factors (counterparty, leverage, slashing, depeg, bridge) apply per
  *    the applicability matrix; an inapplicable factor is `not_applicable`.
  *  - Any unset threshold abstains with `class_model_not_ready`.
+ *  - Point in time and redelivery (#621): an edge whose rate was observed after
+ *    the evaluation time, a factor fact, discount point or bridge incident dated
+ *    after it are read as absent. An identical edge, supply row or discount point
+ *    delivered twice counts once; two different records under one edge id are a
+ *    disputed edge, and two different supply rows for one subject are unresolved.
  *
  * Edge direction (open question to #110, documented in the card): for `wraps`,
  * `bridged_from` and `receipt_of`, from_id is the derivative and to_id the
@@ -55,6 +60,9 @@ const ms = (t) => (typeof t === 'number' ? t : Date.parse(t));
 const fin = (x) => typeof x === 'number' && Number.isFinite(x);
 const clamp = (x) => Math.max(0, Math.min(100, Math.round(x)));
 const dated = (f) => f && f.source && f.as_of && !Number.isNaN(ms(f.as_of));
+// Key-order-free spelling of a record, so an identical redelivery is recognised (#621).
+const stable = (v) => (v && typeof v === 'object' ? (Array.isArray(v) ? `[${v.map(stable).join(',')}]`
+  : `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`) : JSON.stringify(v ?? null));
 
 // ── exact rationals ──────────────────────────────────────────────────────────
 
@@ -94,9 +102,20 @@ const validAt = (e, t) => ms(e.valid_from) <= t && (e.valid_to == null || t < ms
 export function lookthroughIndex(edges, as_of) {
   const t = ms(as_of);
   const out = new Map();
+  // Redelivery (#621): identical copies of one edge collapse; different records under one edge id are disputed.
+  const versions = new Map();
   for (const e of edges || []) {
+    if (!e) continue;
+    const ref = edgeRef(e);
+    if (!versions.has(ref)) versions.set(ref, new Map());
+    versions.get(ref).set(stable(e), e);
+  }
+  const unique = [...versions.values()].flatMap((v) => [...v.values()].map((e) => (v.size > 1 ? { ...e, state: 'disputed' } : e)));
+  for (const e of unique) {
     const dir = LOOKTHROUGH_KINDS[e.kind];
     if (!dir || !validAt(e, t) || e.state === 'closed') continue;
+    // Point in time (#621): a rate first observed after the evaluation time is not known yet.
+    if (e.observed_at != null && ms(e.observed_at) > t) continue;
     const from = dir === 'forward' ? e.from_id : e.to_id;
     const to = dir === 'forward' ? e.to_id : e.from_id;
     const r = parseDecimal(e.ratio);
@@ -217,7 +236,15 @@ export function cohortSupply(supplies, index, limits) {
   const own = new Map();
   const claims = new Map();
   const out = { canonical: {}, claims: {}, divergent: [], unresolved: [] };
-  for (const s of supplies || []) {
+  // Redelivery (#621): an identical row counts once; two different rows for one subject are unresolved, not summed or picked.
+  const rows = new Map();
+  for (const s of supplies || []) { if (!s) continue; if (!rows.has(s.subject_id)) rows.set(s.subject_id, new Map()); rows.get(s.subject_id).set(stable(s), s); }
+  const single = [];
+  for (const [subject_id, v] of rows) {
+    if (v.size > 1) out.unresolved.push({ subject_id, state: 'supply_rows_conflict' });
+    else single.push([...v.values()][0]);
+  }
+  for (const s of single) {
     const amt = parseDecimal(s.supply);
     if (!amt) { out.unresolved.push({ subject_id: s.subject_id, state: 'amount_not_exact' }); continue; }
     const r = resolve(s.subject_id, index, limits);
@@ -243,7 +270,11 @@ export function cohortSupply(supplies, index, limits) {
  * Returns { max_discount, longest_below_days } — exact on the observation grid.
  */
 export function depegFeature(series, threshold) {
-  const pts = (series || []).filter((p) => p && fin(p.discount) && !Number.isNaN(ms(p.t))).sort((a, b) => ms(a.t) - ms(b.t));
+  // An identical point delivered twice counts once (#621).
+  const seen = new Set();
+  const pts = (series || []).filter((p) => p && fin(p.discount) && !Number.isNaN(ms(p.t)))
+    .filter((p) => { const k = `${ms(p.t)}|${p.discount}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => ms(a.t) - ms(b.t));
   if (pts.length < 2) return null;
   let max = 0, longest = 0, start = null;
   for (let i = 0; i < pts.length; i++) {
@@ -370,7 +401,9 @@ export function evaluatePosition(p, { edges, ratings, P, as_of }) {
 
   // 3. Wrapper factors, only where the matrix says they apply.
   const app = APPLICABILITY[p.position_type];
-  const F = p.factors || {};
+  // Point in time (#621): a factor fact dated after the evaluation time is not known yet and is read as absent.
+  const known = (f) => (dated(f) && ms(f.as_of) <= t ? f : null);
+  const F = Object.fromEntries(Object.entries(p.factors || {}).map(([k, f]) => [k, known(f)]));
   const stale = (f, maxDays) => (t - ms(f.as_of)) / DAY > maxDays;
 
   if (app.counterparty) {
@@ -408,7 +441,7 @@ export function evaluatePosition(p, { edges, ratings, P, as_of }) {
 
   if (app.depeg) {
     const dp = F.depeg;
-    const feat = dp && depegFeature(dp.series, P.depeg.threshold);
+    const feat = dp && depegFeature((dp.series || []).filter((x) => x && ms(x.t) <= t), P.depeg.threshold);
     if (!dated(dp) || !feat) push('depeg', 'insufficient', null, { reason: 'discount_series_missing' });
     else if (stale(dp, P.depeg.max_age_days)) push('depeg', 'stale', null, { reason: 'discount_series_stale', as_of: dp.as_of });
     else push('depeg', 'assessed', Math.max(feat.max_discount / P.depeg.full_severity_discount * 100, feat.longest_below_days / P.depeg.full_severity_days * 100), { ...feat, as_of: dp.as_of, source: dp.source });
@@ -419,7 +452,7 @@ export function evaluatePosition(p, { edges, ratings, P, as_of }) {
     const smSev = b && P.bridge.security_model_severity[b.security_model];
     if (!dated(b) || !fin(smSev) || !Array.isArray(b.incidents) || !b.incidents_reviewed_as_of) push('bridge', 'insufficient', null, { reason: 'bridge_security_unknown' });
     else {
-      const recent = b.incidents.filter((i) => i.date && i.source && (t - ms(i.date)) / DAY <= P.bridge.incident_lookback_days);
+      const recent = b.incidents.filter((i) => i.date && i.source && ms(i.date) <= t && (t - ms(i.date)) / DAY <= P.bridge.incident_lookback_days);
       const incSev = !recent.length ? 0 : recent.some((i) => !i.remediated) ? P.bridge.unremediated_severity : P.bridge.remediated_severity;
       const signers = b.security_model === 'multisig' && fin(b.threshold) && b.threshold < P.bridge.min_signers ? P.bridge.few_signers_severity : 0;
       push('bridge', 'assessed', Math.max(smSev, incSev, signers), {

@@ -86,7 +86,8 @@
       showGate("Admin access only",
         "This area is restricted to operators of DeFi Scoring. " +
         "If you believe this is a mistake, contact support.",
-        "Back to dashboard", "/dashboard/");
+        "Back to dashboard", "/dashboard/",
+        me && me.user ? "Signed in · no admin access" : "Not signed in");
       return;
     }
     renderMe(me.user);
@@ -129,14 +130,16 @@
       showGate("Admin access only",
         "This account no longer has access to this area. " +
         "If you believe this is a mistake, contact support.",
-        "Back to dashboard", "/dashboard/");
+        "Back to dashboard", "/dashboard/", "Signed in · no admin access");
     }
   }
 
-  function showGate(title, msg, ctaText, ctaHref) {
+  // meLabel says what the header should report about the session: a signed-in
+  // account without admin rights is not "Not signed in" (#1032).
+  function showGate(title, msg, ctaText, ctaHref, meLabel) {
     $$(".ds-admin__panel").forEach((p) => p.classList.remove("is-active"));
     $("#admin-tabs").style.visibility = "hidden";
-    $("#admin-me").innerHTML = `<span class="ds-admin__me-label">Not signed in</span>`;
+    $("#admin-me").innerHTML = `<span class="ds-admin__me-label">${escapeHtml(meLabel || "Not signed in")}</span>`;
     const gate = $("#admin-gate");
     $("#admin-gate-title").textContent = title;
     $("#admin-gate-msg").textContent   = msg;
