@@ -2,6 +2,23 @@
 
 <!-- changelog-notes:start (assembled by scripts/changelog.mjs from _changelog/; edit the note files, not this block) -->
 
+## Unreleased — Independent oracle for the validation math (#248, #249, #251)
+
+Verification only. No product claim, displayed number, route or model changes.
+
+- New suite `s28-validation-oracle`. It re-derives these from the written specs and agrees exactly on seeded synthetic cases:
+  - concordance;
+  - Spearman correlation;
+  - lead-time quartiles, missed events, false alarms and censoring;
+  - peg-loss, drawdown and liquidity-shock labels;
+  - the volatility baseline;
+  - walk-forward event attribution.
+- Ten divergences from the specs and two open questions are recorded for their owners. Each one is pinned to `docs/verification/s28/evidence-records.json`. Among them:
+  - a missing price is labelled as a peg loss or a 100% drawdown;
+  - abstaining before an event removes the event from the walk-forward counts;
+  - the comparison counts unresolved horizons as non-events;
+  - the comparison checks its minimum on decision rows rather than distinct, paired events.
+
 ## Unreleased — Usage and AI costs screen behind pro_shell (#860, #856, #861)
 
 Simulated data only. The page makes no request and reserves, charges or collects nothing. It is off by default (`pro_shell`).
@@ -444,13 +461,24 @@ Covers #760–#773, #783, #784, #801–#808 and #821–#831.
 - Require wallet sign-in to be enabled on the Pages auth probe. The smoke matrix checks no-store and pairs unbound HEAD refusals with same-path GET proof.
 - Record the owner-confirmed shared-SHA default and explicit Worker-revision override.
 
-## Unreleased — Route weight checks run in CI (#537)
+## Unreleased — Route weight checks in CI; research pages stop jumping when data arrives; proposed budgets (#537)
 
 - `test/perf-baseline.cjs` runs in the CI browser job. It fails when the
   chart library is requested on a route that draws no chart, or when a route
   asks for a third-party host not listed in `test/fixtures/perf-hosts.json`.
-  Its regression fixture is an injected third-party script. Timings are
-  reported only; no budget is set before the baseline is reviewed.
+  Its regression fixture is an injected third-party script.
+- Fixed: the research index, asset detail and comparison pages moved by
+  0.40–0.58 of the screen (cumulative layout shift) when their data landed.
+  Measured after the fix: 0.02–0.09 at 1280px and 390px. The pages now
+  reserve one screen, the index filters appear with the first answer, and the
+  asset page stays busy until its content is written.
+- Fixed: a hidden, empty status strip drew a bordered box on the research index
+  while loading and when the data was unavailable.
+- Added: per-route budgets for weight, requests, layout shift and the "good"
+  timing thresholds, set from a measured run (`test/fixtures/perf-budgets.json`,
+  `docs/validation/perf-budgets.md`). They are proposed: a breach is reported,
+  and fails only once the owner approves them. A heavy-script fixture checks the
+  evaluator on every run.
 
 ## Unreleased — Every route is reachable or unlinked on purpose; index search contract tested (#536)
 
