@@ -1,0 +1,80 @@
+{
+  "$comment": "Known axe-core violations on the public research pages (test/research-axe-a11y.cjs). More nodes than recorded fail the suite; when a violation is fixed, lower its count here (the suite fails until you do). Regenerate only with --write-baseline after review.",
+  "axe_version": "4.14.1",
+  "tags": [
+    "wcag2a",
+    "wcag2aa",
+    "wcag21a",
+    "wcag21aa",
+    "wcag22aa"
+  ],
+  "routes": {
+    "index@1280": {
+      "target-size": {
+        "impact": "serious",
+        "help": "All touch targets must be 24px large, or leave sufficient space",
+        "nodes": 71,
+        "examples": [
+          "span[data-as-of=\"2026-11-27T00:00:00Z\"] > .defi-cite__link",
+          "span[data-model=\"asset-2026.11-demo\"] > .defi-cite__d > summary",
+          "span[data-model=\"asset-2026.11-demo\"] > .defi-cite__link",
+          "td[data-value=\"18\"][data-label=\"Risk severity\"] > .defi-cite[data-as-of=\"2026-12-01T00:00:00Z\"][data-model=\"asset-2026.12-demo\"] > .defi-cite__d > summary",
+          "td[data-value=\"18\"][data-label=\"Risk severity\"] > .defi-cite[data-as-of=\"2026-12-01T00:00:00Z\"][data-model=\"asset-2026.12-demo\"] > .defi-cite__link"
+        ]
+      }
+    },
+    "asset-rated@1280": {},
+    "asset-withheld@1280": {},
+    "compare@1280": {
+      "target-size": {
+        "impact": "serious",
+        "help": "All touch targets must be 24px large, or leave sufficient space",
+        "nodes": 6,
+        "examples": [
+          "td:nth-child(2) > .defi-cite[data-citation=\"\"][data-subject=\"asset\"] > .defi-cite__d > summary",
+          "td:nth-child(2) > .defi-cite[data-citation=\"\"][data-subject=\"asset\"] > .defi-cite__link",
+          "td:nth-child(2) > .rs-sub:nth-child(5)",
+          "td:nth-child(3) > .defi-cite[data-citation=\"\"][data-subject=\"asset\"] > .defi-cite__d > summary",
+          "td:nth-child(3) > .defi-cite[data-citation=\"\"][data-subject=\"asset\"] > .defi-cite__link"
+        ]
+      }
+    },
+    "rating-withheld@1280": {},
+    "changelog@1280": {},
+    "methodology-hub@1280": {},
+    "methodology-card@1280": {},
+    "index@390": {
+      "target-size": {
+        "impact": "serious",
+        "help": "All touch targets must be 24px large, or leave sufficient space",
+        "nodes": 73,
+        "examples": [
+          "span[data-as-of=\"2026-11-27T00:00:00Z\"] > .defi-cite__link",
+          "span[data-model=\"asset-2026.11-demo\"] > .defi-cite__d > summary",
+          "span[data-model=\"asset-2026.11-demo\"] > .defi-cite__link",
+          "td[data-value=\"18\"][data-label=\"Risk severity\"] > .defi-cite[data-as-of=\"2026-12-01T00:00:00Z\"][data-model=\"asset-2026.12-demo\"] > .defi-cite__d > summary",
+          "td[data-value=\"18\"][data-label=\"Risk severity\"] > .defi-cite[data-as-of=\"2026-12-01T00:00:00Z\"][data-model=\"asset-2026.12-demo\"] > .defi-cite__link"
+        ]
+      }
+    },
+    "asset-rated@390": {},
+    "asset-withheld@390": {},
+    "compare@390": {
+      "target-size": {
+        "impact": "serious",
+        "help": "All touch targets must be 24px large, or leave sufficient space",
+        "nodes": 4,
+        "examples": [
+          "td:nth-child(2) > .defi-cite[data-citation=\"\"][data-subject=\"asset\"] > .defi-cite__link",
+          "td:nth-child(2) > .rs-sub:nth-child(5)",
+          "td:nth-child(3) > .defi-cite[data-citation=\"\"][data-subject=\"asset\"] > .defi-cite__link",
+          "td:nth-child(3) > .rs-sub:nth-child(5)"
+        ]
+      }
+    },
+    "rating-withheld@390": {},
+    "changelog@390": {},
+    "methodology-hub@390": {},
+    "methodology-card@390": {}
+  }
+}

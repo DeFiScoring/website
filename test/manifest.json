@@ -330,6 +330,7 @@
   {"id":"rescore","file":"test/rescore.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"rescore-queue","file":"test/rescore-queue.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#330","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"research-asset-a11y","file":"test/research-asset-a11y.cjs","lane":"workflow-step","workflows":[".github/workflows/tests.yml"],"prerequisites":["chromium","site-build"],"owner":"#218","exit":{"code":0,"total":"none"},"budget_s":120},
+  {"id":"research-axe-a11y","file":"test/research-axe-a11y.cjs","lane":"workflow-step","workflows":[".github/workflows/tests.yml"],"prerequisites":["chromium","site-build"],"owner":"#217","exit":{"code":0,"total":"none"},"budget_s":180},
   {"id":"research-compare","file":"test/research-compare.mjs","lane":"runner","prerequisites":[],"owner":"#323","exit":{"code":0,"total":"suite-result"},"budget_s":60},
   {"id":"research-compare-a11y","file":"test/research-compare-a11y.cjs","lane":"workflow-step","workflows":[".github/workflows/tests.yml"],"prerequisites":["chromium","site-build"],"owner":"#219","exit":{"code":0,"total":"none"},"budget_s":120},
   {"id":"research-detail","file":"test/research-detail.mjs","lane":"runner","prerequisites":[],"owner":"#267","exit":{"code":0,"total":"suite-result"},"budget_s":60},
