@@ -4,7 +4,7 @@
 // Read-only over the registry (model_versions, model_gate_artifacts) and the
 // published snapshots and lineage (risk_snapshots, risk_snapshot_items,
 // model_evaluations, evaluation_inputs, features). It writes only its own
-// proposed tables (test/fixtures/model-monitoring/proposed-model-monitoring.sql):
+// tables in migrations/0045_model_monitoring.sql:
 // review records and indicator rows. It never writes a snapshot, a rating, a
 // band or a registry state. A breach becomes a review-queue request, handed to
 // an injected sink; it changes nothing by itself.
@@ -180,8 +180,8 @@ export async function activationMissing(db, version_id, { cutover_at = null } = 
 /**
  * A gate for model-registry transition(): the base gate's findings, plus the
  * governance findings when the version is leaving canary (the only edge into
- * active in ALLOWED_EDGES). model-change.js promote() does not call a gate;
- * it needs one call to activationMissing (requested from its owner).
+ * active in ALLOWED_EDGES). model-change.js promote() calls activationMissing
+ * itself once a governance cutover is recorded.
  */
 export function reviewGateFor(db, baseGate, opts = {}) {
   return async (row) => {

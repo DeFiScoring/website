@@ -13,6 +13,7 @@ import { canonicalJson, paramsHash, transition, LIFECYCLE, assertRole, assertPub
 import { gateMissing, gateFor } from './class-gate.js';
 import { featuresAsOf, decideFor, runPublicationJob, getSnapshot } from './snapshot.js';
 import { recordEvaluation, resolvedWeightsFor } from './lineage.js';
+import { activationMissing, governanceCutover } from './model-monitoring.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
@@ -273,6 +274,13 @@ export async function promote(db, { version_id, changelog, actor_role, at = nowI
   const halted = await db.prepare('SELECT 1 FROM model_guardrail_events WHERE version_id = ? LIMIT 1').bind(version_id).first();
   if (halted) throw new ChangeControlError('halted_by_guardrail');
   const missing = await gateMissing(db, version_id);
+  // #526 activation rule: once the owner has recorded the governance cutover
+  // (migration 0045), a version created after it needs a review row (tier,
+  // review-by, retirement conditions) and a 'Monitoring and review' card
+  // section. With no cutover recorded the rule is not yet in force, so legacy
+  // and earlier versions promote as before; recording the cutover turns it on.
+  const cutover_at = await governanceCutover(db);
+  if (cutover_at) missing.push(...await activationMissing(db, version_id, { cutover_at }));
   if (missing.length) throw new ChangeControlError('gate_not_passed', missing.join('; '));
   const prev = await activeFor(db, v.family_id, v.class_label);
   // S05-081: the approval is bound to this revision. It must replace the version that is active now,
