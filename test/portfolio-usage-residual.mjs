@@ -288,8 +288,14 @@ section("T10 a chart selection resolves to the cited economic transaction");
 const NOWU = Date.parse("2026-12-15T12:00:00Z");
 const M20 = "@cf/openai/gpt-oss-20b";
 const mkLedger = (L, o = {}) => new L({ payer_id: "pay_fixture", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n, ...o });
-const scope = (o = {}) => ({ member_id: "m1", book_id: "book_north", tariff_revision: "t5", rate_revision: P.PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
+const scope0 = (o = {}) => ({ member_id: "m1", book_id: "book_north", tariff_revision: "t5", rate_revision: P.PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
   permission: true, quote_expires_at: NOWU + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
+const scope = (o = {}) => accepted(scope0(o));
+// Explicit price acceptance (price-acceptance.js): fixtures accept exactly the scope they reserve,
+// unless a test passes its own `acceptance` (null for none).
+const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "quote", ref: "fixture-quote", member_id: s.member_id, book_id: s.book_id,
+  max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: Number.MAX_SAFE_INTEGER } });
+
 const dispatched = (L, key, o = {}) => { const r = L.reserve({ key, scope: scope(o), now: NOWU }); L.allocate(key, [{ task: "portfolio", max_nano: r.job.max_nano }]); L.dispatch(key); return r; };
 
 /* ═════════════ T11 #856 ═════════════ */
