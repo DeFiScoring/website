@@ -361,6 +361,7 @@
   }
 
   var tlFilter = null, last = null, dimsSpec = null;
+  var peersSeq = 0;
   async function load() {
     var p = qs(), id = p.get("id"), asOf = p.get("as_of"), sym = p.get("symbol");
     var body = $("ra-body");
@@ -398,14 +399,29 @@
     var html = [asOfSelector(ans), header(a, snap, ans)];
     if (snap) {
       html.push(rating(snap, ans), drivers(snap), evidence(snap));
-      html.push(await peersSection(a, asOf));
+      // Peers load on their own (#537): on a phone their requests took ~2.5 s
+      // after the asset answer, and the whole page waited for them. The section
+      // is busy in place until they land; nothing above it moves.
+      html.push('<section aria-labelledby="ra-peers-h" data-section="peers" id="ra-peers" aria-busy="true"><h2 id="ra-peers-h">Peers</h2>' +
+        S.block("loading", { title: "Peers" }) + "</section>");
       if (window.DefiResearchExport) html.push(window.DefiResearchExport.section(ans));
     }
     html.push(timeline(ans.timeline, tlFilter));
-    // Busy until the content is written (#537): the peers request above is
-    // still part of loading, and the busy body reserves its screen until then.
     body.removeAttribute("aria-busy");
     body.innerHTML = html.join("");
+    if (snap) {
+      var mine = ++peersSeq;
+      peersSection(a, asOf).then(function (out) {
+        var host = $("ra-peers");
+        if (mine !== peersSeq || !host) return; // a newer load owns the page
+        host.outerHTML = out;
+      }).catch(function (e) {
+        var host = $("ra-peers");
+        if (mine !== peersSeq || !host) return;
+        host.removeAttribute("aria-busy");
+        host.innerHTML = '<h2 id="ra-peers-h">Peers</h2>' + S.block("unavailable", { title: "Peers", missing: "Peers could not be shown (" + e.message + ").", rely: "The rest of this page does not depend on it." });
+      });
+    }
     var dimsHost = $("ra-dims");
     if (dimsHost && dimsSpec) window.DefiTable.mount(dimsHost, dimsSpec);
     S.announce(view, a.name + " loaded" + (snap ? ", snapshot " + day(snap.as_of) : "") + ".");

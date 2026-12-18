@@ -85,35 +85,35 @@
         "requests": 26,
         "script_bytes": 187392,
         "style_bytes": 79872,
-        "total_bytes": 320512,
+        "total_bytes": 346112,
         "cls": 0.1
       },
       "1280px/unavailable": {
         "requests": 23,
         "script_bytes": 187392,
         "style_bytes": 79872,
-        "total_bytes": 287744,
+        "total_bytes": 294912,
         "cls": 0.1
       },
       "390px/complete": {
         "requests": 26,
         "script_bytes": 187392,
         "style_bytes": 79872,
-        "total_bytes": 320512,
+        "total_bytes": 346112,
         "cls": 0.1
       },
       "390px/unavailable": {
         "requests": 23,
         "script_bytes": 187392,
         "style_bytes": 79872,
-        "total_bytes": 287744,
+        "total_bytes": 294912,
         "cls": 0.1
       },
       "390px-slow4g-cpu4x/complete": {
         "requests": 26,
-        "script_bytes": 162816,
+        "script_bytes": 187392,
         "style_bytes": 79872,
-        "total_bytes": 320512,
+        "total_bytes": 346112,
         "cls": 0.1,
         "fcp_ms": 2200,
         "lcp_ms": 2300,
@@ -122,9 +122,9 @@
       },
       "390px-slow4g-cpu4x/unavailable": {
         "requests": 23,
-        "script_bytes": 162816,
+        "script_bytes": 187392,
         "style_bytes": 79872,
-        "total_bytes": 270336,
+        "total_bytes": 294912,
         "cls": 0.1,
         "fcp_ms": 2300,
         "lcp_ms": 2300,
@@ -168,8 +168,8 @@
         "total_bytes": 363520,
         "cls": 0.1,
         "fcp_ms": 2300,
-        "lcp_ms": 8400,
-        "ready_ms": 8300,
+        "lcp_ms": 4900,
+        "ready_ms": 6400,
         "tbt_ms": 500
       },
       "390px-slow4g-cpu4x/unavailable": {
@@ -353,6 +353,18 @@
       "cells": "every route, 390px-slow4g-cpu4x, complete and unavailable (new profile)",
       "reason": "Throttled mobile profile added (#537). Measured 5 runs on main @ 8eb12c59 with the asset-detail rise; same weight rules, plus per-cell timing budgets for this profile.",
       "ref": "#537"
+    },
+    {
+      "date": "2026-12-18",
+      "cells": "asset-detail 390px-slow4g-cpu4x/complete: lcp_ms, ready_ms (lowered)",
+      "reason": "Peers no longer block the asset page and their rankings file is fetched once per lookup (#537). Measured LCP 6332 -> 3860 ms median over 5 runs; same rule (max x 1.25), so a slide back toward 6.3 s is reported.",
+      "ref": "#537"
+    },
+    {
+      "date": "2026-12-18",
+      "cells": "research-index: total_bytes at 1280px and 390px complete; script_bytes and total_bytes at 390px-slow4g-cpu4x",
+      "reason": "#934 (#222) added research-export.js to the index and raised its script and unavailable-state budgets, but not the complete-state total, which grows by the same script; and #1055 added the throttled cells concurrently with the old weight. main measured 329,044 total bytes against 320,512. Same rule: measured x 1.05.",
+      "ref": "#222"
     }
   ]
 }

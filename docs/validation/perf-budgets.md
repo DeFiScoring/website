@@ -125,6 +125,8 @@ Throttling changes timings, not bytes. Weight and request counts in this profile
 
 **Report-only for now.** The profile is listed in `proposed_profiles` in the budget file, so its breaches print `WARN` and do not fail CI. The timings come from one 4-vCPU container, and a 4× slowdown of a slower CI runner is slower still. The owner can enforce it, by removing that entry, once CI logs show how it runs there.
 
+**First CI record:** on PR #1055 (head `5a81747a`), the GitHub runner measured all 36 samples, with this profile included, and printed no `WARN`. Every throttled cell was within its proposed budget there. That is one run on one runner.
+
 Fixing the measurement: under throttling, late requests finished after the harness had stopped counting, and the research index showed 22 requests instead of 24. The tool now counts every same-origin request when it starts and when it settles, waits for all of them, and awaits each size read. A new structural check fails if any request is left unsettled. The unthrottled counts did not change.
 
 Measured on `main` @ `8eb12c59`, five runs, Chromium 158 headless, 4-vCPU container. Median in ms, with the range in brackets:
@@ -146,7 +148,13 @@ Measured on `main` @ `8eb12c59`, five runs, Chromium 158 headless, 4-vCPU contai
 
 **Findings** (lab numbers on an emulated phone, not field data):
 
-1. **Asset detail is the slowest research page on a phone: LCP 6.3 s with complete data.** That is "poor" by Web Vitals (above 4 s). The largest paint waits for the asset answer and then the peers request, each over a 562 ms round trip. With unavailable data it is 3.1 s.
+1. **Asset detail was the slowest research page on a phone: LCP 6.3 s with complete data**, "poor" by Web Vitals (above 4 s). With unavailable data it was 3.1 s. **Fixed on 2026-12-18: LCP 3.86 s** (median of five runs, range 3.86–3.88 s), "needs improvement". The waterfall showed two causes:
+   - the body was written only after the Peers section, whose requests took about 2.5 s after the asset answer;
+   - Peers fetched the same rankings file twice in a row (once per page), after the peer groups and manifest, one after another.
+
+   The page is now written when the asset answer arrives, with Peers busy in place until they land. A failure there shows as "unavailable" in that section only. Peers fetch the peer groups and the rankings at once, and read the rankings file once per lookup (a memo scoped to one call, so a later failure is still reported). "Ready", which includes Peers, went 6.29 → 5.09 s. Requests 25 → 24. Layout shift is unchanged at 0.091.
+
+   About 3 s still passes before the asset request starts: the page's 12 deferred scripts download over the slow network first. Starting that request earlier, or loading fewer scripts before it, is the next step.
 2. **Dashboard home: LCP 4.5 s**, whatever the data state, also "poor".
 3. **First paint is about 1.75 s everywhere**, just under the 1.8 s "good" FCP threshold. That is mostly the slow-4G round trips for the HTML and render-blocking CSS.
 4. **The research index and comparison become usable at 4.2–4.7 s**, against 2.9 s when the data is unavailable. The difference is the fixture requests.
@@ -159,6 +167,8 @@ Each rise is also recorded in the `changes` list of `test/fixtures/perf-budgets.
 | Date | Cells | Change | Reason |
 |---|---|---|---|
 | 2026-12-18 | asset-detail, every profile and state | script 179 → 195 KiB, total 339/282 → 355/297 KiB (complete/unavailable), requests +1 | #994 (S15, #538) added the shared browser API client `api-client.js` (14.3 KiB) to the asset page; the registry panel reads through `DefiApi` instead of a direct `fetch`. It merged after enforcement but its checks ran before, so `main` measured 189,286 script bytes against 183,296. Same rule: measured max × 1.05. |
+| 2026-12-18 | asset-detail, 390px-slow4g-cpu4x, complete | LCP 8.4 → 4.9 s, ready 8.3 → 6.4 s (lowered) | Peers no longer block the page (finding 1 under the throttled profile). Same rule (max × 1.25), so a slide back toward 6.3 s is reported. |
+| 2026-12-18 | research-index: complete total at 1280px and 390px; script and totals at 390px-slow4g-cpu4x | total 313 → 338 KiB (complete); throttled cells brought level | #934 (S11, #222) added `research-export.js` (CSV and JSON download) to the index. It raised the index's script and unavailable-state budgets but not the complete-state total, which grows by the same script, and #1055 added the throttled cells at the same time with the old weight. `main` measured 329,044 total bytes against 320,512. Same rule: measured × 1.05. |
 
 ## Updating a budget
 
@@ -182,8 +192,9 @@ SITE_DIR=dist node test/perf-baseline.cjs --runs 5 --json report.json --md table
 
 - [x] Owner review of these budgets, then `"status": "approved"` (2026-12-18).
 - [x] A throttled mobile profile, with measured timing budgets (2026-12-18). It is report-only until the owner enforces it.
-- [ ] A CI-runner record for the throttled profile, before it is enforced. Its numbers come from this container.
-- [ ] Asset detail's 6.3 s and dashboard home's 4.5 s mobile LCP (findings 1 and 2 above).
+- [~] A CI-runner record for the throttled profile, before it is enforced. First record: PR #1055, every throttled cell within budget, no `WARN` (one run).
+- [x] Asset detail's mobile LCP: 6.3 → 3.86 s (finding 1 above).
+- [ ] Asset detail's remaining ~3 s of script download before the asset request, and dashboard home's 4.5 s mobile LCP.
 - [ ] Third-party bytes. Every measured route loads `fonts.googleapis.com`, and dashboard home also loads jsDelivr, unpkg, CoinGecko and DefiLlama.
 - [ ] An inventory of scripts loaded on routes that do not use them, beyond the chart library.
 - [ ] Field (real visitor) measurement. This stays the owner's decision, and nothing here collects it.
