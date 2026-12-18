@@ -1,4 +1,6 @@
-## Unreleased — Release evidence judges the static release on its own record (S20; #584, #585, #570)
+## Unreleased — Release evidence judges the static release on its own record (#584)
+
+_S20; also #585 and #570._
 
 - `scripts/release-evidence.mjs`: `collect --workflow pages.yml` now reads the
   Pages artifact (`pages-release-record` / `pages-release-record.json`,
