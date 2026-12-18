@@ -707,6 +707,7 @@ A value that is not known is `null`, and its reason is in `null_reasons` or `rea
 | `GET /api/v1/rankings/{cohort}/snapshots` | The cohort's published snapshots and their restatements. |
 | `GET /api/v1/assets/{id}/capitalization` | Cap, price and supply, with source ids and observation times, for one snapshot. |
 | `GET /api/v1/assets/{id}/capitalization/history` | The asset in each published snapshot revision. |
+| `GET /api/v1/assets/{id}/evidence` | The evidence of one asset in one published risk snapshot. The synthetic registry below has no risk snapshot, so the example is the unknown-subject answer. |
 | `GET /api/v1/coverage` | Entity and cap-weighted coverage. Filter by `cohort` or `snapshot`, plus `chain`, `metric`, and `from`/`to` for a time range. |
 
 **Measures stay separate.** A ranking row carries one measure:
@@ -1234,6 +1235,29 @@ Content-Type: application/json
 ```
 
 A request is recorded only when the answer says `"recorded": true`. If storage is down, the answer is an error and nothing was recorded.
+
+### Asset evidence
+
+The evidence of one asset in a published risk snapshot. This synthetic registry has no risk snapshot, so a known directory id answers `unknown_subject` and points at the directory record.
+
+```http
+GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/evidence
+```
+
+```json
+// 404
+{
+  "data": {
+    "error": {
+      "code": "not_found",
+      "message": "no published snapshot holds asset ast_5nq739atpdgetmqt0shkh58pwb",
+      "reason": "unknown_subject",
+      "hint": { "resolver": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb", "candidates": [] }
+    }
+  },
+  "status": "error"
+}
+```
 
 ### Unknown routes
 

@@ -4,7 +4,7 @@
   "approval": {
     "date": "2026-12-18",
     "by": "repository owner, instruction in session DFS-20261218-S23",
-    "checked_on": "main @ 6aa93c70, 3 runs: every route within budget (40/40); weight at 95.2% of budget in every cell; CI's Jekyll build within budget on PR #1005"
+    "checked_on": "main @ 6aa93c70, 3 runs: every route within budget (40/40); weight at 95.2% of budget in every cell; CI's Jekyll build within budget on PR #1005. research-index script and unavailable total raised for the evidence resolver the index loads (PR #934): measured script_bytes 177514, unavailable total_bytes 273977, budgets set by the x1.05 KiB rule."
   },
   "measured": {
     "at": "2026-12-18T01:06:21.912Z",
@@ -57,30 +57,30 @@
     "research-index": {
       "1280px/complete": {
         "requests": 26,
-        "script_bytes": 162816,
+        "script_bytes": 187392,
         "style_bytes": 79872,
         "total_bytes": 320512,
         "cls": 0.1
       },
       "1280px/unavailable": {
         "requests": 23,
-        "script_bytes": 162816,
+        "script_bytes": 187392,
         "style_bytes": 79872,
-        "total_bytes": 269312,
+        "total_bytes": 287744,
         "cls": 0.1
       },
       "390px/complete": {
         "requests": 26,
-        "script_bytes": 162816,
+        "script_bytes": 187392,
         "style_bytes": 79872,
         "total_bytes": 320512,
         "cls": 0.1
       },
       "390px/unavailable": {
         "requests": 23,
-        "script_bytes": 162816,
+        "script_bytes": 187392,
         "style_bytes": 79872,
-        "total_bytes": 269312,
+        "total_bytes": 287744,
         "cls": 0.1
       }
     },

@@ -1493,6 +1493,14 @@
    "merged_via": 394
   },
   {
+   "route": "/api/v1/assets/{id}/evidence",
+   "method": "GET",
+   "owner_issue": 222,
+   "pr": 934,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#222)"
+  },
+  {
    "route": "/api/v1/coverage",
    "method": "GET",
    "owner_issue": 167,
