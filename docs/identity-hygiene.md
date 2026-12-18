@@ -60,7 +60,9 @@ It uses pattern matching only (#101). Its report gives file, line and kind and n
 node scripts/identity-hygiene-check.mjs --base origin/main
 ```
 
-Tests: `node test/identity-hygiene.mjs`. The negative fixture is generated at runtime, so no flagged value is committed.
+Tests: `node test/identity-hygiene.mjs`. The negative fixture is generated at runtime, so no flagged value is committed. The suite also runs the check on this checkout:
+- the owner and identity process files (`GOVERNED` in the test) are scanned in full, always;
+- when `IDENTITY_HYGIENE_BASE` names a base ref, the lines added since it are scanned too. Without it, the suite prints that the diff scan did not run.
 
 Known limits:
 - Names cannot be detected by patterns; rule 1 is process.
@@ -73,5 +75,6 @@ Report suspected vulnerabilities through GitHub private vulnerability reporting 
 
 ## Not done here
 
-- Running the check in required CI, and adding the rule to the contributing guidance and the issue and PR templates. These are shared configuration and are requested on #200.
+- Running the check in required CI: a `tests.yml` step that sets `IDENTITY_HYGIENE_BASE` or calls the script with `--base`. Requested on #200.
+- The rule is in `docs/CONTRIBUTING.md`. Drafts of the PR template and the issue-template config are in `docs/process/`. Copying them into `.github/` is shared configuration and is requested on #200.
 - Creating the private record and posting its attestation. Only the designated owner can do this.

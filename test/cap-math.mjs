@@ -227,5 +227,24 @@ check("decimals 37 rejected", circulatingCapUsd({ base: "1", decimals: 37 }, USD
 }
 
 const failed = results.filter((r) => !r.ok).length;
+// ---- the methodology page states the library's rounding (#163) -------------------
+{
+  const { OUTPUT_SCALE, ROUNDING } = await import("../worker/lib/cap-math.js");
+  const fsm = await import("node:fs");
+  const meth = fsm.readFileSync(new URL("../methodology.md", import.meta.url), "utf8");
+  const contract = fsm.readFileSync(new URL("../docs/data-contracts/capitalization.md", import.meta.url), "utf8");
+  const sec = meth.slice(meth.indexOf("### 7.1 Ranking and ties"), meth.indexOf("### 7.2"));
+  check("methodology §7.1 states the library's rounding mode and output precision",
+    ROUNDING === "half-even" && /\*\*half-even\*\*/.test(sec) && sec.includes(`**${OUTPUT_SCALE} decimal places**`), sec.slice(0, 200));
+  // Named, not linked: public pages do not link the source repository (claims.mjs).
+  check("methodology §7.1 names the capitalization data contract's rounding section, and that section exists",
+    sec.includes("docs/data-contracts/capitalization.md") && sec.includes("Internal representation and rounding")
+      && contract.includes("### Internal representation and rounding"));
+  check("the contract states the same mode and precision as the library",
+    contract.includes(`**half-even**`) && contract.includes(`**${OUTPUT_SCALE} decimal places**`));
+  check("methodology §7.1 says missing FX is never 1 and stablecoins are priced, not at par",
+    /missing-fx/.test(sec) && /never assumed/.test(sec) && /not at par/.test(sec));
+}
+
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

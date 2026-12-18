@@ -74,18 +74,10 @@ export async function applyRehearsalStates(db, rehearsal, now) {
   return changed;
 }
 
-/**
- * Owner decision 2026-12-10 (2a): revoking a reference also deletes its secret
- * value from the secret store. Deleting is safe only when no other live
- * reference names the same secret (the schema does not make secret_name
- * unique). Returns the live refs that would lose their value; [] = safe.
- */
-export async function secretSharedByLive(db, ref) {
-  const row = await db.prepare("SELECT secret_name FROM chain_credentials WHERE ref = ?").bind(ref).first();
-  if (!row) return [];
-  return ((await db.prepare("SELECT ref FROM chain_credentials WHERE secret_name = ? AND ref <> ? AND state IN ('pending_verification','active','retiring') ORDER BY ref")
-    .bind(row.secret_name, ref).all()).results || []).map((r) => r.ref);
-}
+// Owner decision 2026-12-10 (2a): the shared-secret check is product code now
+// (worker/lib/chain/credentials.js: secretSharedByLive, secretDeletePlan, and the
+// revoke path's `secret_delete` result). Re-exported so the rehearsal keeps its import.
+export { secretSharedByLive } from "../../worker/lib/chain/credentials.js";
 
 /** Fixture stand-in for `wrangler secret delete`: the value leaves the secret store. */
 export function deleteSecret(secrets, name) {

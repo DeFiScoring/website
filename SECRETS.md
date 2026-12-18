@@ -58,6 +58,26 @@ Set with `wrangler secret put NAME` from the project root. **Every entry below M
 | `TURNSTILE_SECRET` | Cloudflare Turnstile server verify | `0x…` | |
 | `OFAC_LIST_URL` | Sanctions overlay refresh (`lib/sanctions.js`, daily cron) | `https://…` | Pre-signed URL — treat as secret. Returns `{"addresses":["0x…"],"source":"…"}` or a bare JSON array. Optional: without it, screening enforces the built-in seed list only. `SANCTIONS_FEED_URL` is accepted as an alias. |
 
+### 1c. Chain-source credentials for enrolled endpoints (#210)
+
+The account-wide provider keys above (`ALCHEMY_KEY`, `ETHERSCAN_API_KEY`, `MORALIS_KEY`, …) are the **legacy path** of `lib/providers.js`. They keep working until that code moves onto the registry adapters (#205/#212). An endpoint enrolled through the registry (#204/#214) never uses them. It uses a **credential reference** instead:
+
+- **One secret per provider-chain endpoint**, wherever the provider allows. Each one has its own Worker secret, named in upper snake case (for example `RPC_ETH_MAINNET_PROVIDERX_V2`). The value is set only with `wrangler secret put` or the dashboard. No API accepts it, and the admin API refuses any body that carries a value.
+- **The reference** (`cred:<name>`) and the secret's name are stored in `chain_credentials` (migration `0033`). The control plane sees only a fingerprint, `fp:<8 hex>` (a SHA-256 prefix) recorded at verification. No value and no URL is ever stored, returned or logged.
+- **Endpoint URLs** are `bind:<NAME>` locators that resolve to a Worker secret. Treat them as secret too, because a URL can embed a key.
+- **To rotate one endpoint's credential**, follow these steps. Both credentials stay valid during the overlap, so no request fails.
+  1. Put the new secret under a new name.
+  2. Add the reference. It starts in `pending_verification`.
+  3. Verify it with a read-only network-identity probe.
+  4. Activate it. The old reference becomes `retiring`.
+  5. Retire the old reference.
+  6. Delete the old secret.
+- **Revocation** is immediate and applies to one reference only. The next request fails closed with `unavailable`, and so does any request still in flight. Routing falls back for that chain only.
+- **Changes** go through one hook. It needs the `credentials.rotate` permission, writes the durable audit row (#236) in the same batch, and requires step-up when `STEP_UP_ENFORCE` covers `credentials` (#242). Until step-up is enforced, only `fixture` and `simulator` references are accepted, so production references cannot be created.
+- **Inventory:** `GET /api/admin/credentials` lists each reference with its state, its fingerprint, and its created, verified, last-used, last-rotated and expiry times. It also flags expiring, expired and unused references.
+
+Contract: `docs/data-contracts/chain-credentials.md`.
+
 ### 1b. Public values that still live in CF Secrets (rotatable without rebuild)
 
 These reach the browser via Worker config endpoints. Storing them as secrets (not `vars`) lets you rotate them without redeploying the static site.
@@ -74,7 +94,10 @@ Visible in the deployed bundle. Not secret. Edit `wrangler.jsonc` and redeploy.
 
 | Name | Purpose |
 |---|---|
-| `ADMIN_BOOTSTRAP_ADDRESS` | Public 0x address that auto-grants `admin` on first SIWE login. ⚠️ moved here from secrets — see "Migration steps" below |
+| `ADMIN_BOOTSTRAP_ADDRESS` | Public 0x address *nominated* for the owner bootstrap ceremony (#243, `docs/owner-lifecycle.md`). Nomination grants no role: the nominee must complete the step-up-protected ceremony, once per environment. **Retiring:** until cut-over it still sets the legacy admin flag on that wallet's first SIWE login. That path is removed only after a successful ceremony and rehearsal. ⚠️ moved here from secrets — see "Migration steps" below |
+| `STEP_UP_ENFORCE`, `STEP_UP_METHODS`, `STEP_UP_FRESHNESS_MS` | Step-up rollout (#242, `docs/step-up.md`). The freshness window is an owner decision with **no default**: unset means step-up is unavailable and enforced actions fail closed. Not set in `wrangler.jsonc` today. |
+| `OWNER_RECOVERY_WAIT_MS` | Owner-recovery waiting period (#243). An owner decision with **no default**: unset means every recovery step is refused (cancel still works). Not set today. |
+| `IDENTITY_LINK_OPTION`, `IDENTITY_LINK_LIFETIME_MS`, `IDENTITY_LINK_MODE` | Verified identity link (#238). The option and the lifetime are owner decisions with **no default**: unset means no link can be created. Mode defaults to `off`. Not set today. |
 | `ALLOWED_ORIGINS` | CORS allow-list (comma-separated) |
 | `ETH_RPC_URL` | Public RPC fallback for the compatibility profile (#212). An enrolled endpoint does not put its URL or key in this file. |
 | `PROTOCOL_CATALOG_URL`, `SNAPSHOT_API_URL` | Public data sources |
@@ -148,7 +171,7 @@ Owner setup (Settings → Environments), done **after** the workflow's guard has
 - Preview deployments keep **no service bindings**: `verify-pages.mjs --api unbound` fails a preview whose dynamic routes answer.
 - `PAGES_API_BOUND` (repository variable) stays unset until the production API binding exists; until then production verification is a static-only milestone.
 
-A missing token fails the job before upload, naming the environment, and never prints a value.
+A missing token never prints a value and uploads nothing. In `pages-production` it fails the job before upload, naming the environment. In `pages-preview` the preview ends as `not-configured` (neutral, not a code failure; see docs/release-guards.md).
 
 ## 5. Local development (`.env.example` → `.env`)
 
@@ -166,7 +189,7 @@ Copy `.env.example` to `.env` and edit. `.env` is gitignored.
 To execute the destination changes documented above:
 
 1. **Set `CLOUDFLARE_API_TOKEN` in GitHub Actions Secrets** so the new workflow can deploy.
-2. **Paste your real admin address** into `wrangler.jsonc` → `vars.ADMIN_BOOTSTRAP_ADDRESS` (currently `0x0000…0000` placeholder).
+2. **Set the nominee's public address** in `wrangler.jsonc` → `vars.ADMIN_BOOTSTRAP_ADDRESS` (currently a `0x0000…0000` placeholder). This is the designated owner's own step. The address is nominated only: the owner role comes from completing the bootstrap ceremony (#243). Never repeat the value in issues, PRs, commit messages or logs (`docs/identity-hygiene.md`).
 3. **Deploy once** (manually or via a push) so the new var is live.
 4. **Remove the old secret** so it can't drift:
    ```sh

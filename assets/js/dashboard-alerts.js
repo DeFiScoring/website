@@ -17,6 +17,41 @@
     protocol_event:   "Protocol event",
   };
 
+  // Delivery statuses as the alert_deliveries CHECK allows them (migrations
+  // 0011 and 0040) and what "Recent triggers" shows for each: the same words
+  // as userStatusView() in worker/lib/alert-delivery.js (#228). `sent` is the
+  // success state; there is no `delivered` status.
+  var DELIVERY_VIEW = {
+    queued: { tone: "pending", label: "Queued" },
+    sending: { tone: "pending", label: "Sending" },
+    sent: { tone: "success", label: "Sent" },
+    retry_scheduled: { tone: "warning", label: "Retrying" },
+    failed: { tone: "error", label: "Failed" },
+    deferred: { tone: "pending", label: "Deferred (quiet hours)" },
+    deduplicated: { tone: "muted", label: "Duplicate, not resent" },
+    suppressed: { tone: "muted", label: "Not sent" },
+  };
+  var DELIVERY_REASON = {
+    quiet_period: "held for your quiet hours", rate_limited: "channel rate limit reached", no_verified_channel: "no verified channel",
+    send_error: "send failed, will retry", max_attempts: "gave up after the last retry",
+    outcome_unknown: "delivery could not be confirmed; not resent automatically", already_delivered: "already delivered",
+    digest: "sent in a digest", digest_overflow: "counted in a digest summary (the digest was capped)", grouped: "sent with related alerts",
+  };
+  var TONE_COLOR = { success: "var(--defi-good)", error: "var(--defi-bad)", warning: "var(--defi-warn)", pending: "var(--defi-warn)", muted: "var(--defi-muted, #8a8f98)" };
+  function words(s) { return String(s).replace(/[_:]+/g, " ").trim(); }
+  // One row of the list as data: { tone, color, label, reason, summary }.
+  // The summary is built from what the writer stores ({ kind, reason,
+  // snapshot }); it never shows the raw JSON snapshot.
+  function deliveryView(d) {
+    d = d || {};
+    var v = DELIVERY_VIEW[d.status] || { tone: "warning", label: "Unknown status (" + words(d.status || "none") + ")" };
+    var p = d.payload || {};
+    var summary = p.summary ? String(p.summary) : (KIND_LABELS[p.kind] || "Alert") + (p.reason ? ": " + words(p.reason) : "");
+    var reason = d.reason ? (DELIVERY_REASON[d.reason] || words(d.reason)) : (d.status === "failed" && d.error_message ? words(d.error_message) : null);
+    return { tone: v.tone, color: TONE_COLOR[v.tone], label: v.label, reason: reason, summary: summary };
+  }
+  window.DefiAlertDeliveryView = deliveryView;
+
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.from((r || document).querySelectorAll(s)); }
   function fmtAddr(a) { return a ? a.slice(0, 6) + "…" + a.slice(-4) : ""; }
@@ -154,9 +189,35 @@
     host.style.display = "";
   }
 
+  // A failed load is not an empty list (#1043). Before this, a 401 after the
+  // session ended, a 5xx or a network error all rendered "No rules
+  // configured yet", which reads as the user's rules having been deleted.
+  // Shows the failure in place of the empty state and the table, and says
+  // nothing was changed. Returns true when the load failed.
+  function showLoadFailure(kind, r) {
+    var host = $("#" + kind + "-error");
+    var ok = !!(r && r.success);
+    if (host) host.style.display = ok ? "none" : "";
+    if (ok) return false;
+    $("#" + kind + "-empty").style.display = "none";
+    $("#" + kind + "-table").style.display = "none";
+    $("#" + kind + "-tbody").innerHTML = "";
+    var what = kind === "channels" ? "delivery channels" : "alert rules";
+    var expired = r && r.__status === 401;
+    host.innerHTML = expired
+      ? "Your session has ended, so your " + what + " could not be loaded. Nothing was deleted. " +
+        '<a href="/dashboard/settings/">Sign in again</a> to see them.'
+      : "Your " + what + " could not be loaded just now. Nothing was changed. " +
+        '<button type="button" class="defi-btn defi-btn--ghost" data-alerts-retry>Try again</button>';
+    var retry = host.querySelector("[data-alerts-retry]");
+    if (retry) retry.addEventListener("click", function () { renderChannels().then(renderRules); });
+    return true;
+  }
+
   async function renderChannels() {
     var r = await api("/api/alerts/channels");
-    var rows = (r && r.success) ? r.channels : [];
+    if (showLoadFailure("channels", r)) return [];
+    var rows = r.channels || [];
     var tbody = $("#channels-tbody");
     if (!rows.length) {
       $("#channels-empty").style.display = "";
@@ -377,7 +438,8 @@
 
   async function renderRules() {
     var r = await api("/api/alerts/rules");
-    var rows = (r && r.success) ? r.rules : [];
+    if (showLoadFailure("rules", r)) return;
+    var rows = r.rules || [];
     var tbody = $("#rules-tbody");
     if (!rows.length) {
       $("#rules-empty").style.display = "";
@@ -443,18 +505,14 @@
     if (!rows.length) { $("#deliveries-empty").style.display = ""; list.innerHTML = ""; return; }
     $("#deliveries-empty").style.display = "none";
     list.innerHTML = rows.map(function (d) {
-      var dotColor =
-        d.status === "delivered" ? "var(--defi-good)" :
-        d.status === "failed"    ? "var(--defi-bad)"  :
-        "var(--defi-warn)";
-      var msg = d.payload && d.payload.summary ? d.payload.summary : (d.error_message || d.status);
+      var v = deliveryView(d);
       return (
-        '<div class="defi-alert-item">' +
-          '<span class="defi-alert-item__dot" style="background:' + dotColor + '"></span>' +
+        '<div class="defi-alert-item" data-delivery-tone="' + v.tone + '">' +
+          '<span class="defi-alert-item__dot" style="background:' + v.color + '" aria-hidden="true"></span>' +
           '<div class="defi-alert-item__body">' +
-            '<div class="defi-alert-item__title">' + escapeHtml(msg) + "</div>" +
+            '<div class="defi-alert-item__title">' + escapeHtml(v.summary) + "</div>" +
             '<div class="defi-alert-item__meta">' +
-              fmtDate(d.fired_at) + " · " + escapeHtml(d.status) +
+              fmtDate(d.fired_at) + " · " + escapeHtml(v.label) + (v.reason ? " · " + escapeHtml(v.reason) : "") +
             "</div>" +
           "</div>" +
         "</div>"
