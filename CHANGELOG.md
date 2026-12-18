@@ -2,6 +2,40 @@
 
 <!-- changelog-notes:start (assembled by scripts/changelog.mjs from _changelog/; edit the note files, not this block) -->
 
+## Unreleased — Shared observation jobs on D1: storage, scheduler and watchdog (#998, #848)
+
+Migration `0059_shared_observations.sql`, additive. Nothing calls it yet:
+no cron, route or flag, and nothing reads a chain.
+
+- Several portfolios watching one address share one public read job. A job
+  holds only the read parameters: it has no tenant, portfolio, rule or payer,
+  so a shared fetch cannot carry one subscriber's rights or charges to another.
+- Each observation is projected to each subscribed portfolio separately, from
+  that portfolio's own membership, rules and AI authorization at that moment.
+  A portfolio that stops watching during a refresh is dropped, with the reason
+  recorded; the others are unaffected. Observations are kept as evidence.
+- The scheduler reserves capacity for current risk alerts, so a backlog of
+  background reads cannot delay them.
+- Missed expected work becomes a monitoring interruption for every subscribed
+  portfolio. A zero AI balance or a blocked assistant never suppresses it or a
+  deterministic alert, and community activity alone never starts a paid run.
+- The account export includes your subscriptions and projections.
+
+## Unreleased — Pro report files carry only what the preview shows (#778, #743)
+
+Behind the `pro_reports` flag, which stays off.
+
+- CSV and JSON exports now follow the report's layout, as the print (PDF)
+  copy already did. Before, a report built from the Blank, Lending stress or
+  Exceptions-only template printed no holdings, but its CSV and JSON still
+  listed every holding with its value, and so did the recipient copy.
+- Anything the layout leaves out is named in all three files
+  (`left_out_by_layout` in JSON and CSV, a line under the print header), so
+  an empty list never reads as "nothing held".
+- A new 80-case check renders every template, book state, audience and
+  currency into PDF, CSV and JSON, and compares them row by row. Synthetic
+  examples for each template are in `docs/validation/pro-reports-s35/`.
+
 ## Unreleased — Cloudflare qualification on fixtures: admission, Gateway gates, strict reads, outbox, rewind, position math, costs (#884, #712)
 
 Fixture-only work for #785–#789, #791 and #793. Nothing is wired into a route, binding or migration, and no live source is called.
@@ -405,9 +439,9 @@ Security fixes found while listing outside services:
   - mentions are defused;
   - GitHub's response text is not returned to the caller.
 
-  `test/report-issue.mjs` has 30 checks, plus 5 router checks that print GAP
-  until S03 applies `docs/handoffs/2026-12-17/S17-report-issue-wiring.patch`
-  to `worker/index.js`. With the patch applied, all 35 pass.
+  `worker/index.js` `handleReportIssue` uses it (wiring applied 2026-12-18).
+  `test/report-issue.mjs` has 36 checks; the router checks drive the real
+  handler and fail if it stops using the lib.
 
 ## Unreleased — Workflows: dependency-review-action v5 (#976, #574)
 
