@@ -2,6 +2,55 @@
 
 <!-- changelog-notes:start (assembled by scripts/changelog.mjs from _changelog/; edit the note files, not this block) -->
 
+## Unreleased — Portfolio membership and proof of control on D1 (#973, #844, #846)
+
+Migration `0056_portfolio_membership.sql`, additive. Nothing is wired to a
+route yet (the authenticated endpoints are #847); no flag changes.
+
+- Membership changes for a portfolio are stored as an append-only event log.
+  Each change names the version it was made against; SQL lets exactly one of
+  two stale editors write, and the other gets `409 stale_version`.
+- A watched or imported address never records control. A client cannot
+  claim proof: control is recorded only from a stored, unexpired, unused
+  proof for the same book, account, purpose and membership generation.
+- Proof challenges are one-use and expiring. Of racing completions exactly
+  one gets an outcome. A removal or relink spends every pending challenge for
+  that account in that book only. Contract and delegated accounts stay
+  unverified without an admitted exact-chain state read; no network is ever
+  defaulted.
+- Every removal is also written to a log that is not keyed to the portfolio
+  row, so a book restored from a backup is reconciled and a revoked link
+  does not come back. Deleting the user deletes the log.
+- A request that carries a private key, seed phrase or mnemonic is refused
+  before anything is read or stored. No signature is stored.
+
+## Unreleased — Lending pilot fixtures and the source activation packet (#712)
+
+Offline modules and suites for the five Cloudflare qualification items that
+PR #884 does not build:
+
+- an Aave replay from a pinned manifest (#790);
+- shared repricing compared with periodic alerts on one fixture (#792);
+- a preregistered outcome cohort study (#794);
+- a Morpho market and vault look-through (#795);
+- hub/spoke and hooked-pool topology with per-deployment admission (#796).
+
+The Aave and Morpho fixtures are reconciled against independent Python
+references.
+
+Also added:
+
+- `docs/decisions/source-activation-packet.{json,md}`, the owner decision
+  packet for #195 and #785–#787. It lists 13 decisions, the evidence for each
+  of the 25 network decisions, the Gateway gates, the pinned-read assumptions
+  and the assurance levels.
+- A gate that keeps reachability separate from permission to use and
+  redistribute data.
+- Independent probes for the #884 fixtures.
+
+No source is enabled, nothing is purchased, and no setting, secret or route
+changed.
+
 ## Unreleased — Flow explorer and news evidence on fixtures (#852)
 
 Covers #849–#861. Behind `pro_shell`, which stays off. Everything runs on
