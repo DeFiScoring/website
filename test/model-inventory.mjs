@@ -176,8 +176,9 @@ const real = reconcile(base);
   // retired_model_in_browser: rwa-grade-bands.js still labels the RWA pages
   //   from rwa-asset-heuristic@browser-2026, which LEGACY_MODELS registers as
   //   retired (#121/#190).
-  // unregistered_*: defi-onchain.js#preliminaryScore (decision card, S21).
-  const PINNED = { draft_identity_incomplete: 3, retired_model_in_browser: 1, unregistered_scale_maps: 1, unregistered_composites: 1, card_family_undeclared: 0 };
+  // unregistered_*: 0 since defi-onchain.js#preliminaryScore was removed
+  //   (owner decision 2026-12-18, Option B).
+  const PINNED = { draft_identity_incomplete: 3, retired_model_in_browser: 1, unregistered_scale_maps: 0, unregistered_composites: 0, card_family_undeclared: 0 };
   const grew = Object.keys(PINNED).filter((k) => counts[k] > PINNED[k]);
   const fell = Object.keys(PINNED).filter((k) => counts[k] < PINNED[k]);
   check("no open finding grew past its pin", grew.length === 0, { counts, PINNED });
@@ -189,7 +190,8 @@ const real = reconcile(base);
   const doc = read("docs/models/inventory-reconciliation.md");
   check("the reconciliation doc names every rule R1–R7", ["R1", "R2", "R3", "R4", "R5", "R6", "R7"].every((r) => doc.includes(`**${r}**`)));
   check("the reconciliation doc says it is not a register", /not a register/i.test(doc));
-  check("the reconciliation doc carries the preliminary-score decision card", /defi-onchain\.js#preliminaryScore/.test(doc) && /Option A/.test(doc) && /Option B/.test(doc));
+  check("the reconciliation doc records the preliminary-score decision (Option B, 2026-12-18)",
+    /defi-onchain\.js#preliminaryScore/.test(doc) && /Decided 2026-12-18: Option B/.test(doc));
 }
 
 console.log(`\n${pass}/${total} passed`);
