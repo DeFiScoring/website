@@ -138,6 +138,38 @@ What is implemented is the part that is true under all three until A or B exists
 
 Also left as it is: a mismatched record of the serving run leaves the ledger without that commit, as any unread record of the serving run does. The ledger step is given the fetch report (`--fetch-report`), so it does not call that commit "never published by the deploy workflow": the publisher is `unknown` and names the runs whose record could not be read, the report adds `publisher-unknown` (`unknown`) in place of `publisher-unidentified`, and the ledger step prints no error line for it. This happens while a re-run of the serving run is in progress, and until its record job has written a record. A deploy-run list that could not be read at all, and a run for the served commit that left no record (`absent`, `expired`), still read as `publisher-unidentified`.
 
+## Static release per component (S20; #584, #585, #570)
+
+`/health` names the Worker's commit and `/release.json` the static site's. Before the Pages cutover the Worker's assets serve `/release.json`, so the Worker's deploy run is also the static release. After the cutover (#81, #570) Cloudflare Pages serves it, and the static release is a `pages.yml` run with its own record (`component: "pages"`) in its own ledger (`ledger.pages`).
+
+Until S20 the report judged only the Worker: the static stamp was looked up in the Worker's entries, and the `verified` condition read only the Worker run's end state. After the cutover, a failed Pages release of commit X served behind a verified Worker release of X would have read `verified`. That is the #584 defect again, for the second component. The collector could not read Pages records either: `pages.yml` uploads `pages-release-record` / `pages-release-record.json`, and the collector only knew `release-record`.
+
+**Declared topology.** `--static-publisher worker|pages`, or `RELEASE_STATIC_PUBLISHER`, on both `release-ledger.mjs` and `release-evidence.mjs report`. The default is `worker`, today's state. Any other value exits 2. Which value is true is a fact about Cloudflare routing, so it is declared, not guessed: switching to `pages` is part of cutover step 2–4 in `docs/pages-migration.md`, as the `RELEASE_STATIC_PUBLISHER` repository variable.
+
+**Collector.** `collect --workflow pages.yml` reads the Pages artifact and file (`RECORD_SOURCES`). A record of the other component under a run is `mismatched` on `component`. A Worker record in a Pages run is not that run's record, and the reverse holds too.
+
+**With `pages`:**
+- The site's commit is matched against the Pages ledger only, never filled in from the Worker's. A served static commit with no Pages release on record is `publisher-unidentified` ("never published by the Pages workflow (pages.yml)").
+- `static_release` (schema: `docs/schemas/release-evidence-static-release.schema.json`) carries the Pages run, its deployment id, its end state, its records coverage and the Pages rollback target. `verified` comes from that record alone.
+- `verified` needs the Worker release and the static release to be verified, the Pages records to be complete, and a Pages rollback target to exist.
+
+| Finding | Severity | When |
+|---|---|---|
+| `static-run-unverified` | attention (unknown with no end state) | The Pages run that published the served static commit ended `published-unverified` or `outcome-uncertain`, or its check was not about its upload |
+| `static-run-reverify-failed` | attention (unknown if unreachable) | Its latest check failed after it was verified |
+| `static-deployment-unverified` | unknown (info if all verified) | More than one Pages deployment of the served commit; `/release.json` cannot say which serves |
+| `static-deployment-identity-unverified` | info | One deployment on record, known by commit only |
+| `static-rollback-none` | attention | No verified Pages deployment to return to (a Worker rollback never names one) |
+| `static-records-not-collected`, `static-records-listing-*`, `static-records-<read failure>` | unknown | Pages records not collected, not listed, or not read |
+| `static-publisher-invalid` | unknown | `buildEvidence` given a value other than `worker` or `pages` |
+| `static-publisher-inconsistent` | unknown | The ledger was built for one topology and the report declares the other |
+
+**Partial deployment.** Worker B verified and Pages B not published, with the site still on verified A: the attestation is `mixed` (`production-mixed`, attention), and `static_release` shows that A is verified on its own record. One component published and the other did not, and the report says which.
+
+**What it does not do.** It changes no workflow. The `attest.yml` change (a second `collect --workflow pages.yml` into `records/pages`, plus the variable) is S03's, in `docs/handoffs/2026-12-18/S20-attest-pages-evidence.patch`. It is harmless before the cutover: with the variable unset, the Pages report is not used. Pages checks run against the deployment's `pages.dev` URLs, so the binding is the deployment id on the record, not the production host. Production names no Pages deployment id.
+
+Tests: `test/release-evidence-components.mjs`, with failure fixtures in `test/fixtures/release-evidence-components/cases.json`.
+
 ## External completion heartbeat (#573)
 
 The owner selected an external heartbeat service on 15 December 2026. The

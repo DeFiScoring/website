@@ -1,0 +1,38 @@
+{
+  "$comment": "Proposed protection policy for main, as data (#549, #572). Nothing here is applied by the repository: the designated owner creates the ruleset (docs/release-publisher.md step 2). Fields whose value is null carry a decision that only the owner makes. scripts/branch-policy.mjs checks this file against the workflows (every required check is a job that always reports, from GitHub Actions) and compares it, offline, with what the GitHub API reports for main. scripts/pr-readiness.mjs reads readiness.counted_workflows.",
+  "schema": 1,
+  "status": "proposed",
+  "branch": "main",
+  "require_pull_request": true,
+  "required_approvals": { "value": null, "decision": "owner", "options": [0, 1] },
+  "required_checks": [
+    {
+      "name": "CI verdict",
+      "producer": "github-actions",
+      "integration_id": 15368,
+      "workflow": "ci.yml",
+      "job": "verdict",
+      "note": "The only check to require. It runs always() on pull_request and merge_group and fails unless every prerequisite in .github/ci-verdict.json succeeded. Do not require individual job names: they are prefixed by the calling job and some are skipped by design."
+    }
+  ],
+  "not_required": [
+    { "name": "Workers Builds: defiscoring", "reason": "third-party Cloudflare app; a status of that name is not produced by GitHub Actions (CI01)" },
+    { "name": "Attestation fixtures", "reason": "attest.yml's pull_request trigger is path-filtered, so it is missing on most pull requests" },
+    { "name": "build", "reason": "ambiguous: deploy.yml and GitHub's own Pages workflow both produce a check named build" }
+  ],
+  "strict_up_to_date": { "value": null, "decision": "owner", "alternative": "merge_queue" },
+  "merge_queue": {
+    "enabled": false,
+    "decision": "owner",
+    "prerequisite": "ci.yml runs on merge_group and CI verdict checks Dependency review evidence for every pull request in a group. Turn the queue on only after the verdict has run on a real queue commit (#572)."
+  },
+  "enforce_admins": true,
+  "block_force_pushes": true,
+  "restrict_deletions": true,
+  "bypass": [],
+  "exceptions": [],
+  "readiness": {
+    "counted_workflows": ["CI", "Pages"],
+    "note": "Workflow runs whose result decides whether a pull request is ready (scripts/pr-readiness.mjs). Other check runs (code scanning, third-party apps) are listed but do not change the verdict."
+  }
+}

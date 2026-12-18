@@ -1,0 +1,157 @@
+#!/usr/bin/env node
+// scripts/usage-sample.mjs — the frozen sample behind /dashboard/usage/ (#856, #860, #861).
+// ----------------------------------------------------------------------------
+// Runs the real usage contracts (plan-rights, usage-statement, price-acceptance,
+// usage-ledger, recurring-review) on synthetic inputs and writes their output to
+// assets/js/pro/usage-sample.js. The browser never imports worker code; it
+// renders this output. test/pro-usage.mjs fails when the committed file
+// differs from what this script produces, so the screen cannot drift from the
+// contracts.
+//
+//   node scripts/usage-sample.mjs          write the sample
+//   node scripts/usage-sample.mjs --check  exit 1 if the committed sample is stale
+//
+// Synthetic only: no network, no binding, no price that is a tariff.
+// ----------------------------------------------------------------------------
+
+import fs from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import * as P from "../worker/lib/usage-pricebook.js";
+import * as S from "../worker/lib/usage-statement.js";
+import * as A from "../worker/lib/price-acceptance.js";
+import * as R from "../worker/lib/recurring-review.js";
+import * as PR from "../worker/lib/plan-rights.js";
+import { PayerLedger } from "../worker/lib/usage-ledger.js";
+
+const OUT = new URL("../assets/js/pro/usage-sample.js", import.meta.url);
+const M20 = "@cf/openai/gpt-oss-20b", M120 = "@cf/openai/gpt-oss-120b", REV = P.PRICE_BOOK.revision;
+const CLOCK = Date.parse("2026-12-15T12:02:00Z"); // the simulated clock of the #713 boards
+
+const plain = (v) => JSON.parse(JSON.stringify(v, (_, x) => (typeof x === "bigint" ? x.toString() : x instanceof Map ? Object.fromEntries(x) : x)));
+
+export function build() {
+  // ── #856 plan rights for a Pro account with no AI balance ────────────────
+  const actions = [
+    ["report_save", "Save a report"], ["report_export_pdf", "Export a report as PDF"], ["report_export_csv", "Export a report as CSV"],
+    ["report_export_json", "Export a report as JSON"], ["deterministic_scenario", "Run a stress scenario"], ["alert_evaluation", "Evaluate alerts"],
+    ["cache_hit", "Reopen a cached result"], ["mcp_read", "Read from an external assistant (MCP)"], ["legacy_explanation", "Daily AI explanation"],
+    ["hosted_specialist_run", "Hosted AI review"],
+  ];
+  const rights = actions.map(([action, label]) => {
+    const d = PR.decide("pro", action, { flag: true, ai_balance_nano: 0n, hosted_opt_in: true, reservation_ok: action === "hosted_specialist_run" ? false : undefined, legacy_used_today: 0 });
+    return { action, label, allowed: d.allowed, consumes: d.consumes, reason: d.reason, host_fees: d.host_fees ?? null };
+  });
+
+  // ── #860 quote → explicit acceptance → hold → settle → receipt ───────────
+  const tasks = [
+    { task: "portfolio", model: M20, est_in: 2000, est_out: 350, max_in: 3000, max_out: 500 },
+    { task: "trade_flow", model: M20, est_in: 2000, est_out: 350, max_in: 3000, max_out: 500 },
+    { task: "source", model: M20, est_in: 2000, est_out: 350, max_in: 3000, max_out: 500 },
+    { task: "editor", model: M120, est_in: 3000, est_out: 450, max_in: 4200, max_out: 1160 },
+  ];
+  const qctx = { payer_id: "pay_north", book_id: "book_north", tariff_multiplier: 5, remaining_allowance_nano: 40_000_000n, now: CLOCK };
+  const quote = S.buildQuote(tasks, qctx).quote;
+  const digest = A.quoteDigest(quote);
+  const tight = S.buildQuote(tasks, { ...qctx, remaining_allowance_nano: 12_000_000n }).quote;
+  const none = S.buildQuote(tasks, { ...qctx, remaining_allowance_nano: 1n }).quote;
+  const acc = A.acceptQuote(quote, { member_id: "m_owner", tariff_revision: "t5", now: CLOCK, confirmed: true, shown_digest: digest });
+  const refusals = {
+    unconfirmed: A.acceptQuote(quote, { member_id: "m_owner", tariff_revision: "t5", now: CLOCK, confirmed: false, shown_digest: digest }).code,
+    changed: A.acceptQuote({ ...quote, maximum: { ...quote.maximum, nano: "22950001" } }, { member_id: "m_owner", tariff_revision: "t5", now: CLOCK, confirmed: true, shown_digest: digest }).code,
+    expired: A.acceptQuote(quote, { member_id: "m_owner", tariff_revision: "t5", now: Date.parse(quote.expires_at), confirmed: true, shown_digest: digest }).code,
+  };
+
+  const L = new PayerLedger({ payer_id: "pay_north", period: "2026-12", policy_version: "pol-3", tariff_multiplier: 5n,
+    caps: { payer: 100_000_000n, members: { m_owner: 60_000_000n }, books: { book_north: 100_000_000n } } });
+  L.setCeiling("member:m_owner", 50_000_000n);
+  const scope = { member_id: "m_owner", book_id: "book_north", tariff_revision: "t5", rate_revision: REV, policy_version: "pol-3", membership_version: 4,
+    current_membership_version: 4, permission: true, quote_expires_at: Date.parse(quote.expires_at), period: "2026-12", max_nano: BigInt(quote.maximum.nano), plan_hash: "plan-north", acceptance: acc.acceptance };
+  const held = L.reserve({ key: "run-001", scope, now: CLOCK });
+  L.allocate("run-001", [{ task: "all", max_nano: BigInt(quote.maximum.nano) }]); L.dispatch("run-001");
+  const rc = (id, task, model, i, o, extra = {}) => ({ request_id: id, attempt: 1, model, status: "complete", usage: { prompt_tokens: i, completion_tokens: o, source: "provider" }, rate_revision: REV, task, ...extra });
+  const receipts = [rc("r1", "portfolio", M20, 2000, 350), rc("r2", "trade_flow", M20, 2000, 350, { status: "retried" }), rc("r2", "trade_flow", M20, 2000, 350, { attempt: 2 }), rc("r3", "source", M20, 2000, 350), rc("r4", "editor", M120, 3000, 450)];
+  const priced = P.priceRun(receipts, P.PRICE_BOOK, { qualified_override: true });
+  priced.lines.forEach((l, i) => { l.usage = receipts[i].usage; });
+  const settle = L.settle("run-001", { nano: priced.nano, accepted_digest: "sha256:report-north-7", rate_revision: REV, callback_id: "cb-001" }, CLOCK + 60_000);
+  const receipt = S.buildReceipt(quote, { lines: priced.lines, taskOf: (id) => receipts.find((r) => r.request_id === id).task, settle, price_version: REV });
+
+  // A second accepted run that was cancelled before dispatch, and a third whose outcome is pending reconciliation.
+  const small = (key, n) => ({ ...scope, max_nano: n, acceptance: { ...acc.acceptance, ref: `quote-${key}`, max_nano: String(n) } });
+  L.reserve({ key: "run-002", scope: small("run-002", 4_000_000n), now: CLOCK + 120_000 }); L.cancel("run-002", CLOCK + 150_000);
+  L.reserve({ key: "run-003", scope: small("run-003", 6_000_000n), now: CLOCK + 180_000 }); L.allocate("run-003", [{ task: "all", max_nano: 6_000_000n }]); L.dispatch("run-003"); L.markUncertain("run-003");
+  L.refund("run-001", "rf-001", 1_000_000n, CLOCK + 240_000);
+
+  // ── #860 statement (payer view and a viewer who is not the payer) ────────
+  const owner = { payer_id: "pay_north", role: "payer_owner" };
+  const statement = S.buildStatement(L, { viewer: owner, subscription: { plan: "Pro", state: "active" }, api_quota: { used: 412, limit: 1000 },
+    credits_nano: 0n, invoices: [{ id: "INV-SIM-2026-12" }], disputes: [] });
+  const viewerStatement = S.buildStatement(L, { viewer: { payer_id: "pay_north", role: "report_viewer" }, subscription: { plan: "Pro", state: "active" }, api_quota: { used: 0, limit: 0 } });
+  const csv = S.statementCsv(statement);
+
+  // ── #860 personal ceiling ────────────────────────────────────────────────
+  const ceiling = { id: "member:m_owner", nano: L.caps.ceilings["member:m_owner"], used: L.ceilingUsed("member:m_owner") };
+  const probe = L.reserve({ key: "probe", scope: small("probe", 31_000_000n), now: CLOCK + 300_000 });
+
+  // ── #861 recurring review with its own monthly AI ceiling ────────────────
+  const consent = { consent_id: "rc-north-weekly", version: 3, book_id: "book_north", payer_id: "pay_north", models: [M20, M120], max_per_run_nano: "22950000",
+    period_ceiling_nano: "50000000", weekday: "mon", local_time: "08:00", timezone: "Europe/Zurich", end_date: "2027-03-31", data_categories: ["positions", "flows"],
+    rate_revision: REV, book_version: "bv-4" };
+  const racc = A.acceptRecurring(consent, { member_id: "m_owner", tariff_revision: "t5", now: Date.parse("2026-12-01T09:00:00Z"), confirmed: true });
+  const RL = new PayerLedger({ payer_id: "pay_north", period: "2026-12", policy_version: "pol-3", tariff_multiplier: 5n,
+    caps: { payer: 200_000_000n, members: { m_owner: 200_000_000n }, books: { book_north: 200_000_000n } } });
+  RL.setCeiling(A.ceilingIdFor(consent), BigInt(consent.period_ceiling_nano));
+  const st = R.emptyScheduleState();
+  const env = (now) => ({ grants_ok: true, plan_ok: true, book_version: "bv-4", billing_evidence_ok: true, data_ok: true, budget_ok: true, now,
+    reserve: (key, max) => RL.reserve({ key, scope: { ...scope, max_nano: max, acceptance: racc.acceptance, ceiling_id: A.ceilingIdFor(consent), quote_expires_at: racc.acceptance.expires_at }, now }) });
+  const weeks = ["2026-12-07", "2026-12-14", "2026-12-21"].map((d) => Date.parse(d + "T07:30:00Z"));
+  const ticks = weeks.map((t) => {
+    const o = R.tick(st, consent, env(t));
+    return { at: new Date(t).toISOString(), action: o.action, reason: o.reason ?? null, period: o.key ? o.key.split(":").pop() : null, skipped: o.skipped ?? [] };
+  });
+  const next = R.nextEligible(st, consent, Date.parse("2026-12-22T00:00:00Z"));
+  const paused = R.emptyScheduleState();
+  const pz = R.tick(paused, consent, { ...env(weeks[0]), plan_ok: false });
+  const resumeNoReconfirm = R.resume(paused);
+  const recurring = {
+    consent: { id: consent.consent_id, version: consent.version, weekday: "Monday", local_time: consent.local_time, timezone: consent.timezone, end_date: consent.end_date,
+      models: consent.models, max_per_run: P.usd(BigInt(consent.max_per_run_nano)), monthly_ceiling: P.usd(BigInt(consent.period_ceiling_nano)), data_categories: consent.data_categories, rate_revision: REV },
+    acceptance_ok: racc.ok,
+    ceiling_used: P.usd(RL.ceilingUsed(A.ceilingIdFor(consent))),
+    ticks, notices: plain(st.notices),
+    next: next.next ? { local: next.next.local, utc: new Date(next.next.utc).toISOString() } : null,
+    paused_example: { action: pz.action, reason: pz.reason, resume_without_reconfirmation: resumeNoReconfirm.code ?? "ok" },
+  };
+
+  return plain({
+    simulated: true,
+    label: "Sample usage for Book North — simulated data, synthetic rates, nothing is billed",
+    clock: new Date(CLOCK).toISOString(),
+    price_book: { revision: REV, effective_from: P.PRICE_BOOK.effective_from, digest: P.bookDigest(P.PRICE_BOOK), note: "Synthetic list rates for arithmetic only. Not a published price." },
+    rights,
+    quote, quote_digest: digest, tight, none, acceptance: acc.acceptance, acceptance_refusals: refusals, hold: { ok: held.ok, job_id: held.job?.job_id },
+    receipt,
+    statement, viewer_statement: viewerStatement, statement_csv: csv,
+    ceiling: { ...ceiling, probe: { max_usd: P.usd(31_000_000n), result: probe.code ?? "ok" } },
+    recurring,
+    collection: S.collect().code,
+  });
+}
+
+export function render() {
+  const data = build();
+  return `// assets/js/pro/usage-sample.js — GENERATED by scripts/usage-sample.mjs. Do not edit.\n` +
+    `// Output of the usage contracts (#856, #860, #861) on synthetic inputs. Simulated data; nothing is billed.\n` +
+    `export const USAGE_SAMPLE = Object.freeze(${JSON.stringify(data, null, 1)});\n`;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
+  const text = render();
+  if (process.argv.includes("--check")) {
+    const cur = fs.existsSync(OUT) ? fs.readFileSync(OUT, "utf8") : "";
+    if (cur !== text) { console.error("usage-sample.js is stale: run node scripts/usage-sample.mjs"); process.exit(1); }
+    console.log("usage-sample.js is current");
+  } else {
+    fs.writeFileSync(fileURLToPath(OUT), text);
+    console.log("wrote assets/js/pro/usage-sample.js");
+  }
+}

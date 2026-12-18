@@ -148,6 +148,11 @@
     push("subject", x.subject.asset_id, "classes", x.subject.classes.join(" "));
     push("snapshot", sid, "as_of", x.snapshot.as_of);
     push("snapshot", sid, "superseded_by", x.snapshot.superseded_by ? x.snapshot.superseded_by.snapshot_id : "");
+    // The file's own identity travels in both formats: a CSV read alone still says what it is.
+    push("export", "file", "export_version", x.export_version);
+    push("export", "file", "demo", x.demo ? "true" : "false");
+    if (x.notice) push("export", "file", "notice", x.notice);
+    push("export", "file", "licence_register", x.licence_register || "");
     push("capitalization", "cap", "cap_usd", x.capitalization.value);
     push("capitalization", "cap", "price", x.capitalization.price);
     push("capitalization", "cap", "circulating_supply", x.capitalization.circulating_supply);

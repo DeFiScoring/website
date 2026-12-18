@@ -313,7 +313,7 @@ ${stateTable}
   });
   var res = document.getElementById('a-result');
   document.getElementById('a-publish').addEventListener('click', function(){ res.textContent = 'Not published: the judgments disagree. Adjudicate first; then the correction supersedes this version only.'; });
-  document.getElementById('a-withhold').addEventListener('click', function(){ res.textContent = 'Withheld. The recipient sees: ' + ${JSON.stringify(J.STATUS_TEXT.disputed).replace(/</g, "\\u003c")}; });
+  document.getElementById('a-withhold').addEventListener('click', function(){ res.textContent = 'Withheld. The recipient sees: ' + ${JSON.stringify(String(J.STATUS_TEXT.disputed)).replace(/</g, "\\u003c")}; });
   document.getElementById('a-event').addEventListener('click', function(){ res.textContent = 'Recorded as a new event. The original version stays current.'; });
 })();
 </script>

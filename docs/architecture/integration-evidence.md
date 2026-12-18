@@ -35,6 +35,29 @@ node scripts/integration-evidence.mjs --base 727df06 \
 
 The branch heads move as PRs are updated. To pin a run, pass commit SHAs instead of branch names.
 
+## Reading open pull requests: stale results versus conflicts (#596)
+
+`scripts/pr-readiness.mjs` reports, for a base and a set of open pull requests, which revision each was last tested on and whether that result still says anything about merging it now.
+
+```bash
+git fetch origin main 'refs/pull/*/head:refs/remotes/pr/*'
+node scripts/pr-readiness.mjs --base origin/main --prs prs.json
+```
+
+`prs.json` holds, per pull request, its number, head SHA, the base it was last tested on (`tested_base`), its workflow runs and its check runs, built from three read-only REST calls listed in the script header. Per pull request it prints the merge result with the conflicting files, pair conflicts among the heads that merge cleanly, commits behind on the first-parent line, each counted workflow, the other failing checks, and one state:
+
+| State | Meaning |
+|---|---|
+| `ready` | merges cleanly into the current base, and the newest run of every counted workflow succeeded on that base |
+| `conflict` | a genuine merge conflict with the current base; staleness is listed as well |
+| `failing` | the newest run of a counted workflow failed, was cancelled or was skipped |
+| `missing-evidence` | a counted workflow has no run (`no_run`) or is still running; never counted as a failure or a success |
+| `stale` | green, but only on an older base: update the branch and rerun |
+
+- **Which checks count.** `readiness.counted_workflows` in `docs/branch-policy.json` (CI and Pages). Code scanning, the Cloudflare app and other check runs are listed and never change the state.
+- **Before `ci.yml` is on main**, pull request runs are still named Tests and Security and quality, so CI shows `no_run` everywhere. Pass a copy of the policy with `"counted_workflows": ["Tests", "Pages", "Security and quality"]` via `--policy`. Run that way on 15 December 2026 against the 17 open pull requests into main (base `4f50091a`): 5 ready, 1 failing (#359), 1 stale (#684, one first-parent commit behind), 10 still running or without a Pages run, no merge conflicts, and pair conflicts listed for #359/#687/#692, #684/#685/#691, #670/#690 and #681/#682/#687.
+- **Nothing is written to the repository.** Git runs with a temporary object directory and the repository's objects as an alternate. Pair merges wrap each clean tree in a throwaway commit with the base as parent, because Git 2.43 refuses bare trees as merge inputs. A Git error (missing object, unknown ref) exits 2 and is never recorded as a conflict.
+- **Which revision a run tested.** Both Tests jobs write "Tested revision `<merge commit>` (base `<sha>`, head `<sha>`)" to their job summary, as the Pages build already did.
 ## Changelog notes (trial, #598)
 
 Every PR that adds a section directly under the title of `CHANGELOG.md` conflicts with every other PR that does the same, so most stacked runs above needed `--union CHANGELOG.md`. #598 trials option A: one note file per PR, assembled in a fixed order and checked. It is a trial. Adopting it, and the open choices listed below, are the designated owner's decision.

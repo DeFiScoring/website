@@ -452,6 +452,24 @@
    "pr": 956,
    "note": "allocated by session 03 for the #235 review-queue producers (first after 0052); review_queue_items with one active item per cause, and the append-only hash-chained review_queue_history; posted on the #200 ledger (issuecomment-7788127142)",
    "sha256": "4dca3de83252a3a25fa195c912e1187dde9d1acdddb228bd7174c363735fbe4e"
+  },
+  {
+   "slot": "0056",
+   "file": "0056_portfolio_membership.sql",
+   "status": "main",
+   "owner_issue": 844,
+   "note": "claimed by DFS-20261218-S07 on #200 (issuecomment-7824412429), first free after 0055; append-only membership events with a SQL next-seq guard, a removal log not keyed to the portfolio row, one-use proof challenges and proofs (#846); additive, 0041 unchanged",
+   "sha256": "c90c690ea1907b37b32ab54bfbde33e0e71fdd42ab0e0240ee99d0265bfce893",
+   "pr": 973
+  },
+  {
+   "slot": "0058",
+   "file": "0058_crosswalk_findings.sql",
+   "status": "main",
+   "owner_issue": 154,
+   "pr": 983,
+   "note": "DFS-20261218-S14 request on #200 (issuecomment-7824548349) moved from 0056 under the first-request rule (0056 S07 #973, 0057 S10; see issuecomment-7826236168); crosswalk_runs (append-only run ledger) and crosswalk_findings (one open row per dedupe key, closed rows frozen); renamed if session 03 allocates another number",
+   "sha256": "95d41dee214f8f7147a637af6bbfab100956cddeb5e5a0bd8f3b50628cc504d9"
   }
  ],
  "tables": [
@@ -1118,6 +1136,30 @@
    "status": "implemented"
   },
   {
+   "name": "portfolio_membership_events",
+   "owner_issue": 844,
+   "migration": "0056",
+   "status": "implemented"
+  },
+  {
+   "name": "portfolio_membership_removals",
+   "owner_issue": 844,
+   "migration": "0056",
+   "status": "implemented"
+  },
+  {
+   "name": "wallet_proof_challenges",
+   "owner_issue": 846,
+   "migration": "0056",
+   "status": "implemented"
+  },
+  {
+   "name": "wallet_proofs",
+   "owner_issue": 846,
+   "migration": "0056",
+   "status": "implemented"
+  },
+  {
    "name": "compute_runs",
    "owner_issue": 529,
    "migration": "0044",
@@ -1235,6 +1277,18 @@
    "name": "review_queue_history",
    "owner_issue": 235,
    "migration": "0053",
+   "status": "implemented"
+  },
+  {
+   "name": "crosswalk_runs",
+   "owner_issue": 154,
+   "migration": "0058",
+   "status": "implemented"
+  },
+  {
+   "name": "crosswalk_findings",
+   "owner_issue": 154,
+   "migration": "0058",
    "status": "implemented"
   }
  ],
@@ -4041,6 +4095,22 @@
    "status": "main",
    "note": "requested in docs/handoffs/2026-12-14/S15.md (Hand-offs, S03); registered by session 03 in the 2026-12-15 integration sweep",
    "pr": 874
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "membership-store-d1",
+   "test": "test/membership-store-d1.mjs",
+   "status": "requested",
+   "note": "DFS-20261218-S07: requested on #200 after the 0056 claim; anchor after proof-binding",
+   "pr": 973
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "crosswalk-store",
+   "test": "test/crosswalk-store.mjs",
+   "status": "requested",
+   "pr": 983,
+   "note": "DFS-20261218-S14: crosswalk findings and run ledger (#154), migration 0058; line text on #200 issuecomment-7824548349"
   }
  ]
 }
