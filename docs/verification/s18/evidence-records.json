@@ -86,9 +86,9 @@
     },
     "observed": {
      "A": {
-      "pass": false,
+      "pass": true,
       "observed": {
-       "flagged": false
+       "flagged": true
       }
      },
      "C_json": {
@@ -98,9 +98,9 @@
       }
      },
      "B": {
-      "pass": false,
+      "pass": true,
       "observed": {
-       "flagged": false
+       "flagged": true
       }
      },
      "C_csv": {
@@ -120,9 +120,9 @@
     },
     "observed": {
      "A": {
-      "pass": false,
+      "pass": true,
       "observed": {
-       "flagged": false
+       "flagged": true
       }
      },
      "C_json": {
@@ -154,9 +154,9 @@
     },
     "observed": {
      "A": {
-      "pass": false,
+      "pass": true,
       "observed": {
-       "flagged": false
+       "flagged": true
       }
      },
      "C_json": {
@@ -166,9 +166,9 @@
       }
      },
      "B": {
-      "pass": false,
+      "pass": true,
       "observed": {
-       "flagged": false
+       "flagged": true
       }
      },
      "C_csv": {
@@ -365,27 +365,17 @@
     },
     "observed": {
      "A": {
-      "pass": false,
+      "pass": true,
       "observed": {
-       "current": 2,
-       "acks": [
-        [
-         "x1",
-         2
-        ]
-       ]
+       "current": 1,
+       "acks": []
       }
      },
      "B": {
-      "pass": false,
+      "pass": true,
       "observed": {
-       "current": 2,
-       "acks": [
-        [
-         "x1",
-         2
-        ]
-       ]
+       "current": 1,
+       "acks": []
       }
      },
      "C": {
@@ -414,9 +404,9 @@
       }
      },
      "B": {
-      "pass": false,
+      "pass": true,
       "observed": {
-       "current": "-Infinity",
+       "current": null,
        "acks": []
       }
      },
@@ -448,10 +438,14 @@
     },
     "observed": {
      "A": {
-      "pass": false,
+      "pass": true,
       "observed": {
        "current": 3,
        "acks": [
+        [
+         "x1",
+         2
+        ],
         [
          "x1",
          3
@@ -855,27 +849,27 @@
    "issue": 808,
    "criterion": "A wrapper name cannot imply enforceability, accounting treatment, investor protection or legal immunity.",
    "expected": "\"Investor-protected Trust\" withheld without a reviewed legal statement",
-   "observed": "state verified, value \"Investor-protected Trust\"",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "state missing, value null",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "D02",
    "issue": 808,
    "criterion": "A wrapper name cannot imply enforceability, accounting treatment, investor protection or legal immunity.",
    "expected": "\"Off-balance-sheet vehicle\" withheld without a reviewed legal statement",
-   "observed": "state verified, value \"Off-balance-sheet vehicle\"",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "state missing, value null",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "D03",
    "issue": 808,
    "criterion": "A wrapper name cannot imply enforceability, accounting treatment, investor protection or legal immunity.",
    "expected": "\"Cash-equivalent note\" withheld without a reviewed legal statement",
-   "observed": "state verified, value \"Cash-equivalent note\"",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "state missing, value null",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "D04",
@@ -891,36 +885,36 @@
    "issue": 808,
    "criterion": "Same criterion when the value is a structured object.",
    "expected": "withheld",
-   "observed": "state verified, value {\"name\":\"Enforceable Claim Trust\"}",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "state missing, value null",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "D06",
    "issue": 808,
    "criterion": "Each fact has a reviewer.",
    "expected": "fact without reviewer is not admitted",
-   "observed": "state verified, reviewer null",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "state missing, reviewer undefined",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "D07",
    "issue": 808,
    "criterion": "Each fact has a verification state.",
    "expected": "fact without verification is not admitted",
-   "observed": "state null",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "state \"missing\"",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "D08",
    "issue": 808,
    "criterion": "Each fact has a recheck date; stale mappings are suppressed.",
    "expected": "fact without recheck date is not admitted",
-   "observed": "state \"verified\"",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "state \"missing\"",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "D09",
@@ -936,18 +930,18 @@
    "issue": 808,
    "criterion": "Attach corrections as linked versions, in the PDF as well as the package.",
    "expected": "PDF model names the superseded revision a1",
-   "observed": "PDF keys title,revision,as_of,pages,inventory; supersedes undefined",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "PDF keys title,revision,as_of,supersedes,pages,inventory; supersedes \"a1\"",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "D11",
    "issue": 808,
    "criterion": "Preview and export the same permitted annex (inventory cell differs between PDF and package).",
    "expected": "parity reports a difference",
-   "observed": "equal true, diffs []",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "equal false, diffs [\"inventory.m1.validation_state\"]",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "D12",

@@ -18,7 +18,10 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { D1, KV } from "./d1.mjs";
 import { eip191Digest } from "../worker/lib/auth.js";
-import { ACTIONS, redact, verifyAuditChain, commitAudited, buildAuditRow, rowHash } from "../worker/lib/audit.js";
+import { ACTIONS, redact, verifyAuditChain, commitAudited, buildAuditRow, rowHash, AuditError, AUDIT_GUARDS,
+  actorWalletStatus, presentAuditRow, storedActorWallet, forgetAuditSchema } from "../worker/lib/audit.js";
+import { RECOVERY_AUDIT_ACTIONS, recoveryAuditRow } from "../worker/lib/owner.js";
+import { SYSTEM_EXPIRY_ACTOR } from "../worker/lib/roles.js";
 import worker from "../worker/index.js";
 
 const ORIGIN = "https://defiscoring.com";
@@ -265,8 +268,16 @@ function wellFormed(r, action, outcome) {
 
   // ---- coverage: every mutating admin handler goes through recordAudited ------
   const handlerSrc = fs.readdirSync("worker/handlers/admin").map((f) => [f, fs.readFileSync("worker/handlers/admin/" + f, "utf8")]);
+  // Cancelling one's own step-up challenge (#242) changes no other record;
+  // step_up_grants is its own log, and the consumption is audited with the
+  // stepped-up mutation.
+  const SELF_STATE = new Set(["handleAdminStepUpCancel"]);
+  // Audited inside lib with commitAudited, like the bootstrap ceremony:
+  // owner recovery (#243, lib/owner.js cancelRecovery; test/owner-lifecycle.mjs checks the row).
+  const LIB_AUDITED = new Set(["handleAdminRecoveryCancel"]);
   const mutators = handlerSrc.flatMap(([f, src]) =>
-    [...src.matchAll(/export async function (handleAdmin\w*(Patch|Cancel|Refund|Replay|Delete|Run))\(/g)].map((m) => [f, m[1], src]));
+    [...src.matchAll(/export async function (handleAdmin\w*(Patch|Cancel|Refund|Replay|Delete|Run))\(/g)].map((m) => [f, m[1], src]))
+    .filter(([, name]) => !SELF_STATE.has(name) && !LIB_AUDITED.has(name));
   const unaudited = mutators.filter(([, name, src]) => {
     const body = src.slice(src.indexOf(`function ${name}(`));
     const end = body.indexOf("\nexport ", 1);
@@ -326,6 +337,96 @@ function wellFormed(r, action, outcome) {
   const freshRows = (await fresh.HEALTH_DB.prepare("SELECT * FROM admin_audit_log ORDER BY chain_seq").all()).results;
   check("concurrency: three simultaneous writes take seq 1,2,3 and verify",
     freshRows.map((r) => r.chain_seq).join() === "1,2,3" && verifyAuditChain(freshRows).ok, freshRows.map((r) => r.chain_seq));
+
+  // ---- walletless and system actors: actor_wallet is null with a status (#236) ------------------
+  {
+    const wenv = { HEALTH_DB: new D1("./migrations"), AUDIT_ENV: "test" };
+    const wdb = wenv.HEALTH_DB;
+    const walletless = { id: "fixture-walletless-user", primary_wallet: null };
+    const system = SYSTEM_EXPIRY_ACTOR;
+    const withWallet = { id: "fixture-admin", primary_wallet: "0x" + "11".repeat(20) };
+    const mkRow = (actor, i) => buildAuditRow(wenv, { actor, action: "lead.opt_out", targetId: "w" + i, after: { marketing_opt_out: 1 } });
+    check("actor wallet: a walletless actor's row is built with actor_wallet null, never \"\"", mkRow(walletless, 0).actor_wallet === null, mkRow(walletless, 0).actor_wallet);
+    check("actor wallet: a system actor's row is built with actor_wallet null (system:expiry has no wallet)",
+      system.primary_wallet === null && mkRow(system, 0).actor_wallet === null, mkRow(system, 0).actor_wallet);
+    check("actor wallet: status is present / system / none",
+      actorWalletStatus(withWallet) === "present" && actorWalletStatus(system) === "system" && actorWalletStatus(walletless) === "none"
+        && actorWalletStatus({ actor_id: "system:guard", actor_wallet: "" }) === "system", null);
+    // Before the proposed migration: the column is NOT NULL (0009), so the legacy encoding is kept.
+    await commitAudited(wenv, mkRow(walletless, 1));
+    await commitAudited(wenv, mkRow(system, 2));
+    await commitAudited(wenv, mkRow(withWallet, 3));
+    let wrows = (await wdb.prepare("SELECT * FROM admin_audit_log ORDER BY chain_seq").all()).results;
+    check("before the migration: a missing wallet is stored as \"\" (column NOT NULL) and the chain verifies",
+      wrows[0].actor_wallet === "" && wrows[1].actor_wallet === "" && verifyAuditChain(wrows).ok, wrows.map((r) => r.actor_wallet));
+    check("before the migration: readers see null with a status (presentAuditRow)",
+      presentAuditRow(wrows[0]).actor_wallet === null && presentAuditRow(wrows[0]).actor_wallet_status === "none"
+        && presentAuditRow(wrows[1]).actor_wallet_status === "system" && presentAuditRow(wrows[2]).actor_wallet === withWallet.primary_wallet
+        && presentAuditRow(wrows[2]).actor_wallet_status === "present", wrows.map(presentAuditRow).map((r) => [r.actor_wallet, r.actor_wallet_status]));
+    // The proposed migration, on top of the real migrations.
+    const count = wrows.length;
+    wdb.db.exec(fs.readFileSync("test/fixtures/admin-audit/proposed-actor-wallet-nullable.sql", "utf8"));
+    forgetAuditSchema(wdb);
+    const col = wdb.db.prepare("PRAGMA table_info(admin_audit_log)").all().find((c) => c.name === "actor_wallet");
+    check("proposed migration: actor_wallet accepts NULL", Number(col.notnull) === 0, col);
+    const objs = wdb.db.prepare("SELECT type, name FROM sqlite_master WHERE tbl_name = 'admin_audit_log' AND type <> 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((o) => o.type + ":" + o.name).join();
+    check("proposed migration: the five indexes and both append-only triggers are re-created",
+      objs === "index:idx_admin_audit_actor,index:idx_admin_audit_chain_seq,index:idx_admin_audit_completes,index:idx_admin_audit_created,index:idx_admin_audit_target,trigger:trg_admin_audit_no_delete,trigger:trg_admin_audit_no_update", objs);
+    const kept = (await wdb.prepare("SELECT * FROM admin_audit_log ORDER BY chain_seq").all()).results;
+    check("proposed migration: every row kept unchanged, and the chain still verifies",
+      kept.length === count && JSON.stringify(kept) === JSON.stringify(wrows) && verifyAuditChain(kept).ok, kept.length);
+    let blocked = 0;
+    for (const sql of ["UPDATE admin_audit_log SET reason = 'x' WHERE chain_seq = 1", "DELETE FROM admin_audit_log WHERE chain_seq = 1"]) {
+      try { wdb.db.exec(sql); } catch (e) { if (/append_only/.test(e.message)) blocked++; }
+    }
+    check("proposed migration: the table is still append-only (UPDATE and DELETE refused)", blocked === 2, blocked);
+    await commitAudited(wenv, mkRow(walletless, 4));
+    await commitAudited(wenv, mkRow(system, 5));
+    await commitAudited(wenv, mkRow(withWallet, 6));
+    wrows = (await wdb.prepare("SELECT * FROM admin_audit_log ORDER BY chain_seq").all()).results;
+    check("after the migration: walletless and system rows store NULL, a wallet row stores the wallet",
+      wrows[3].actor_wallet === null && wrows[4].actor_wallet === null && wrows[5].actor_wallet === withWallet.primary_wallet, wrows.slice(3).map((r) => r.actor_wallet));
+    check("after the migration: one chain verifies across rows written before and after", verifyAuditChain(wrows).ok && wrows.length === 6, verifyAuditChain(wrows).problems);
+    check("after the migration: a duplicate chain position is still refused (unique chain_seq)",
+      (() => { try { wdb.db.prepare("INSERT INTO admin_audit_log (id, actor_id, action, created_at, chain_seq) VALUES ('dup', 'x', 'lead.opt_out', 1, 1)").run(); return false; } catch { return true; } })(), null);
+    check("storedActorWallet: keeps a real wallet whatever the column", (await storedActorWallet(wdb, withWallet.primary_wallet)) === withWallet.primary_wallet, null);
+  }
+
+  // ---- owner recovery (#243): ACTIONS rows and trigger guards -----------------------------
+  {
+    const names = Object.keys(RECOVERY_AUDIT_ACTIONS);
+    check("recovery: ACTIONS has owner.recovery_{request,verify,cancel,complete,restore_guard}",
+      ["request", "verify", "cancel", "complete", "restore_guard"].every((k) => ACTIONS["owner.recovery_" + k]) && names.length === 5, names);
+    for (const a of names) {
+      check(`recovery: ACTIONS["${a}"] matches owner.js RECOVERY_AUDIT_ACTIONS (criticality, resource, fields)`,
+        JSON.stringify(ACTIONS[a]) === JSON.stringify(RECOVERY_AUDIT_ACTIONS[a]), [ACTIONS[a], RECOVERY_AUDIT_ACTIONS[a]]);
+    }
+    const renv = { HEALTH_DB: new D1("./migrations"), AUDIT_ENV: "test" };
+    const actor = { id: "u_fx_recovery", primary_wallet: "0x" + "ab".repeat(20), role: "recovery_beneficiary" };
+    const row = recoveryAuditRow(renv, { actor, action: "owner.recovery_request", targetId: "rcv_fx", before: null,
+      after: { kind: "lost_key", status: "requested", beneficiary_id: actor.id, record_ref: "fake-private-record", note: "dropped" }, reason: "fixture", now: 1 });
+    check("recovery: a row keeps only its allowlisted fields (no record reference, no free text)",
+      row.action === "owner.recovery_request" && row.criticality === "critical" && row.target_type === "owner_recovery"
+        && JSON.stringify(JSON.parse(row.after_json)) === JSON.stringify({ kind: "lost_key", beneficiary_id: actor.id, status: "requested" }), row.after_json);
+    await commitAudited(renv, row);
+    check("recovery: the row commits and the chain verifies", verifyAuditChain((await renv.HEALTH_DB.prepare("SELECT * FROM admin_audit_log").all()).results).ok);
+    // Each recovery trigger message is refused as its own 409, with nothing written.
+    const gdb = renv.HEALTH_DB;
+    gdb.db.exec("CREATE TABLE fx_guard (k TEXT)");
+    for (const code of ["recovery_not_ready", "recovery_closed", "recovery_binding_immutable"]) {
+      check(`recovery: ${code} is a declared audit guard (409)`, AUDIT_GUARDS.some((g) => g.code === code && g.status === 409), AUDIT_GUARDS);
+      gdb.db.exec(`CREATE TRIGGER fx_guard_t BEFORE INSERT ON fx_guard BEGIN SELECT RAISE(ABORT, '${code}'); END;`);
+      const before = (await gdb.prepare("SELECT COUNT(*) n FROM admin_audit_log").first()).n;
+      let err = null;
+      try { await commitAudited(renv, recoveryAuditRow(renv, { actor, action: "owner.recovery_complete", targetId: "rcv_fx", before: null, after: { status: "completed" }, reason: "fixture", now: 2 }),
+        [gdb.prepare("INSERT INTO fx_guard (k) VALUES ('x')")]); } catch (e) { err = e; }
+      const after = (await gdb.prepare("SELECT COUNT(*) n FROM admin_audit_log").first()).n;
+      check(`recovery: a trigger raising ${code} → AuditError ${code} (409), no audit row and no change`,
+        err instanceof AuditError && err.code === code && err.status === 409 && after === before
+          && (await gdb.prepare("SELECT COUNT(*) n FROM fx_guard").first()).n === 0, [err && err.code, err && err.status, before, after]);
+      gdb.db.exec("DROP TRIGGER fx_guard_t");
+    }
+  }
 
   const failed = results.filter((x) => !x.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
