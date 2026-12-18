@@ -4,11 +4,9 @@
 //
 //   node test/report-issue.mjs
 //
-// The lib checks always run. The router checks drive worker/index.js with a
-// stubbed fetch: while handleReportIssue does not use worker/lib/report-issue.js
-// (wiring requested from S03 on #200, patch in
-// docs/handoffs/2026-12-17/S17-report-issue-wiring.patch) they print GAP lines
-// and do not count as passes. Once wired they are strict.
+// The lib checks run on worker/lib/report-issue.js. The router checks drive
+// worker/index.js with a stubbed fetch, so they fail if handleReportIssue
+// stops using the lib.
 
 import fs from "node:fs";
 import {
@@ -16,7 +14,6 @@ import {
 } from "../worker/lib/report-issue.js";
 
 const results = [];
-const gaps = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
@@ -103,12 +100,8 @@ async function post(body, upstream = { status: 201, text: JSON.stringify({ numbe
     return { res, text: await res.text(), sent };
   } finally { globalThis.fetch = realFetch; }
 }
-function routerCheck(name, cond, detail) {
-  if (wired) return check(name, cond, detail);
-  if (cond) return check(name, cond, detail);
-  gaps.push(name);
-  console.log(`GAP   ${name}  (handleReportIssue does not use worker/lib/report-issue.js yet; S03 wiring on #200)`);
-}
+const routerCheck = check;
+check("router: handleReportIssue builds its payload with worker/lib/report-issue.js", wired, null);
 {
   const r = await post({ title: "Bug", body: "ping @octocat", labels: ["P1", "security", "bug"], page: "https://defiscoring.com/`\n## x", wallet: "0xnope", userAgent: "UA" });
   const gh = r.sent.find((s) => s.url.startsWith("https://api.github.com/"));
@@ -129,5 +122,5 @@ function routerCheck(name, cond, detail) {
 }
 
 const failed = results.filter((r) => !r.ok).length;
-console.log(`\n${results.length - failed}/${results.length} passed${gaps.length ? `, ${gaps.length} gap(s) until the wiring lands` : ""}`);
+console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

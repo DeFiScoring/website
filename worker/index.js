@@ -118,6 +118,7 @@ import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
 import { handleAdminBackfill } from "./handlers/admin/backfill.js";
 import { handleV1 } from "./handlers/v1/index.js";
 import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
+import { buildIssue as buildReportIssue, upstreamError as reportUpstreamError } from "./lib/report-issue.js";
 import { isInternalPath } from "./lib/internal-paths.js";
 
 // ---------------------------------------------------------------------------
@@ -1836,31 +1837,10 @@ async function handleReportIssue(request, env) {
   try { data = await request.json(); }
   catch { return json({ success: false, error: "Invalid JSON" }, 400); }
 
-  const title = (data.title || "").toString().trim();
-  const userBody = (data.body || "").toString().trim();
-  if (!title || !userBody) {
-    return json({ success: false, error: "title and body are required" }, 400);
-  }
-  if (title.length > 200) {
-    return json({ success: false, error: "title must be ≤ 200 characters" }, 400);
-  }
-  if (userBody.length > 8000) {
-    return json({ success: false, error: "body must be ≤ 8000 characters" }, 400);
-  }
-
-  const labels = Array.isArray(data.labels) && data.labels.length
-    ? data.labels.filter((l) => typeof l === "string").slice(0, 10)
-    : ["user-report"];
-
-  const trailer = [
-    "",
-    "---",
-    "**Reported via DeFi Scoring in-app form**",
-    "Page: " + (data.page ? "`" + String(data.page).slice(0, 500) + "`" : "(unknown)"),
-    "Wallet: " + (data.wallet ? "`" + String(data.wallet).slice(0, 64) + "`" : "(not connected)"),
-    "User-Agent: `" + String(data.userAgent || request.headers.get("user-agent") || "(unknown)").slice(0, 300) + "`",
-    "Submitted: " + new Date().toISOString(),
-  ].join("\n");
+  // Labels, trailer fields and mentions are fixed by lib/report-issue.js: the
+  // caller controls only the title and body text (S17).
+  const built = buildReportIssue(data, { userAgent: request.headers.get("user-agent") });
+  if (!built.ok) return json({ success: false, error: built.error }, built.status);
 
   const ghRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/issues`, {
     method: "POST",
@@ -1871,12 +1851,12 @@ async function handleReportIssue(request, env) {
       "Content-Type": "application/json",
       "User-Agent": "DeFiScoring-Worker",
     },
-    body: JSON.stringify({ title, body: userBody + "\n" + trailer, labels }),
+    body: JSON.stringify(built.issue),
   });
 
   if (!ghRes.ok) {
-    const text = await ghRes.text();
-    return json({ success: false, error: "GitHub API error", status: ghRes.status, detail: text.slice(0, 400) }, 502);
+    console.warn("[report-issue] GitHub refused the issue:", ghRes.status);
+    return json(reportUpstreamError(ghRes.status), 502);
   }
 
   const issue = await ghRes.json();
