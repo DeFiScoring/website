@@ -304,6 +304,8 @@ const SUITES = [
   ["changelog", "per-PR changelog notes (trial): duplicate, malformed, conflicting and lost notes; deterministic assembly; not published (#598)"],
   ["browser-scorers", "#523 browser scorer inventory: unlisted scorers, severity labels and wallet band classes fail; RWA copies equal the registered table"],
   ["model-monitoring", "tiers, review-by, activation rule after cutover, exact-fraction indicators, one review item per breach, unset limits stay unknown (#526)"],
+  ["model-inventory", "one-registry reconciliation: cards, browser inventory and scale remaps resolve to LEGACY_MODELS or a class parameter document; no unauthorised scale transform; exact remap oracle (S21, #176 #523 #524)"],
+  ["model-validation", "independent validation record and gate: fails closed until #527, bound to the parameter hash, validator is not the author, append-only (S21, #185 #526)"],
   ["risk-cohort-evidence", "risk features derived from stored observations, coverage context, collection blocks; no public path fetches (#182)"],
   ["risk-cohort-public-reads", "first-25 public reads serve stored snapshots only (#182/#183)"],
   ["risk-cohort-packet", "first-25 reviewer packet regenerates byte for byte; independent review stays not_performed (#183)"],
