@@ -13,7 +13,7 @@
       "target-size": {
         "impact": "serious",
         "help": "All touch targets must be 24px large, or leave sufficient space",
-        "nodes": 71,
+        "nodes": 73,
         "examples": [
           "span[data-as-of=\"2026-11-27T00:00:00Z\"] > .defi-cite__link",
           "span[data-model=\"asset-2026.11-demo\"] > .defi-cite__d > summary",
