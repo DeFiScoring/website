@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import {
   canonicalJson, paramsHash, parameterProblems, LEGACY_MODELS, registerFamily, registerVersion,
-  transition, registerLegacyModels, resolveForEvaluation, listModelsPublic, getModelPublic,
+  transition, registerLegacyModels, resolveForEvaluation, listModelsPublic, getModelPublic, INTEGRITY_LOOKUP_STATUSES,
   RegistryError, LOOKUP_TO_REASON, ROLE_PATTERN, LIVE_LEGACY_FAMILIES,
 } from "../worker/lib/model-registry.js";
 import { LEGACY_PROTOCOL_MODEL } from "../worker/lib/legacy-additive.js";
@@ -47,6 +47,16 @@ check("wallet 2026.11 parameter document reproduces PILLAR_WEIGHTS exactly",
   JSON.stringify(wallet.params.pillar_weights) === JSON.stringify(PILLAR_WEIGHTS));
 check("wallet parameter document reproduces BANDS floors exactly",
   JSON.stringify(wallet.params.bands) === JSON.stringify(BANDS.map((b) => ({ key: b.key, floor: b.floor }))));
+// #176: a missing class label never skips the class binding.
+for (const cls of [null, undefined, ""]) {
+  const r = await resolveForEvaluation(db, { version_id: "rwa-asset-heuristic@browser-2026", class_label: cls, subject_type: "asset" });
+  check(`a class-bound version resolved for a subject with class ${JSON.stringify(cls)} → subject_mismatch, never found`, r.status === "subject_mismatch", r);
+}
+check("a class-bound version resolved for another class → subject_mismatch",
+  (await resolveForEvaluation(db, { version_id: "rwa-asset-heuristic@browser-2026", class_label: "stablecoin", subject_type: "asset" })).status === "subject_mismatch");
+check("parameter_hash_mismatch is an integrity status: withheld under a contract code and reported as an alert",
+  INTEGRITY_LOOKUP_STATUSES.includes("parameter_hash_mismatch") && REASON_CODES.includes(LOOKUP_TO_REASON.parameter_hash_mismatch));
+
 const walletActive = await resolveForEvaluation(db, { family_id: "wallet-credit", class_label: "_wallet", subject_type: "wallet" });
 check("registry's active wallet version equals SCORE_MODEL_VERSION", walletActive.status === "found" && walletActive.version_id === `wallet-credit@${SCORE_MODEL_VERSION}`, walletActive);
 const meth = fs.readFileSync(path.join(root, "methodology.md"), "utf8");

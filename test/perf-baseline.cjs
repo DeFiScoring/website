@@ -36,10 +36,14 @@
 //     given build, so any growth is real);
 //   - layout shift per cell, from the measured worst run, never above 0.1
 //     unless the measured value already was;
-//   - timings (FCP, LCP, TBT) against the published "good" thresholds, not
-//     against this runner's numbers, which say little about a visitor's device.
+//   - unthrottled profiles: timings (FCP, LCP, TBT) against the published
+//     "good" thresholds, not against this runner's numbers;
+//   - the throttled mobile profile (390px-slow4g-cpu4x, Lighthouse's mobile
+//     preset): per-cell FCP, LCP, ready and TBT budgets from a measured run.
 // While the file's status is "proposed" a breach prints WARN and does not fail;
-// the owner sets "approved" to enforce it. Always enforced: every measured cell
+// the owner sets "approved" to enforce it. A profile listed in the file's
+// proposed_profiles stays report-only even when the file is approved.
+//   --profiles a,b   measure only these profiles (e.g. 390px-slow4g-cpu4x). Always enforced: every measured cell
 // has a budget, and a heavy same-origin script injected into the index must
 // breach it (the evaluator is tested on every run).
 "use strict";
@@ -88,7 +92,25 @@ const ROUTES = [
   { key: "watchlist", url: "/research/watchlists/", chart: false },
   { key: "dashboard-home", url: "/dashboard/", chart: true },
 ];
-const PROFILES = [{ name: "1280px", width: 1280, height: 800 }, { name: "390px", width: 390, height: 844 }];
+// The throttled profile is Lighthouse's mobile preset ("Slow 4G" packet-level
+// network, 4x CPU slowdown) at the 390px viewport, applied over the Chrome
+// DevTools Protocol before navigation. Throttling changes timings, not bytes.
+const SLOW_4G = { latency: 562.5, download_kbps: 1474.56, upload_kbps: 675 };
+const PROFILES = [
+  { name: "1280px", width: 1280, height: 800 },
+  { name: "390px", width: 390, height: 844 },
+  { name: "390px-slow4g-cpu4x", width: 390, height: 844, throttle: { cpu: 4, ...SLOW_4G } },
+];
+const ONLY = arg("--profiles", null); // comma-separated profile names, for a partial run
+const RUN_PROFILES = ONLY ? PROFILES.filter((p) => ONLY.split(",").includes(p.name)) : PROFILES;
+if (ONLY && RUN_PROFILES.length !== ONLY.split(",").length) { console.error(`unknown profile in --profiles ${ONLY}; known: ${PROFILES.map((p) => p.name).join(", ")}`); process.exit(2); }
+async function throttle(ctx, page, t) {
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send("Network.enable");
+  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: t.latency,
+    downloadThroughput: (t.download_kbps * 1024) / 8, uploadThroughput: (t.upload_kbps * 1024) / 8 });
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: t.cpu });
+}
 const STATES = ["complete", "unavailable"];
 const CHART_LIB = /chart(\.umd)?(\.min)?\.js/i;
 
@@ -131,21 +153,29 @@ async function measure(browser, base, route, profile, state, { inject, heavy } =
     r.fulfill({ response: res, body });
   });
   await ctx.addInitScript(observe);
+  if (profile.throttle) await throttle(ctx, page, profile.throttle);
   const third = new Set(); const reqs = []; let chartLib = false;
+  // Same-origin requests are counted when they start and when they settle, and
+  // each size read is awaited before the context closes: under throttling,
+  // requests finishing late were otherwise dropped from the weight.
+  let started = 0, settled = 0; const sizing = [];
+  const same = (req) => new URL(req.url()).origin === base;
   page.on("request", (req) => {
     const u = new URL(req.url());
     if (CHART_LIB.test(u.pathname)) chartLib = true;
     if (u.origin !== base && /^https?:$/.test(u.protocol)) third.add(u.host);
+    if (u.origin === base) started++;
   });
-  page.on("requestfinished", async (req) => {
-    if (new URL(req.url()).origin !== base) return;
-    const s = await req.sizes().catch(() => null);
-    reqs.push({ type: req.resourceType(), bytes: s ? s.responseBodySize + s.responseHeadersSize : 0 });
+  page.on("requestfailed", (req) => { if (same(req)) settled++; });
+  page.on("requestfinished", (req) => {
+    if (!same(req)) return;
+    settled++;
+    sizing.push(req.sizes().catch(() => null).then((s) => { reqs.push({ type: req.resourceType(), bytes: s ? s.responseBodySize + s.responseHeadersSize : 0 }); }));
   });
   const t0 = Date.now();
-  await page.goto(base + route.url, { waitUntil: "load" });
+  await page.goto(base + route.url, { waitUntil: "load", timeout: profile.throttle ? 90000 : 30000 });
   await page.waitForLoadState("networkidle").catch(() => {});
-  await page.waitForFunction(() => window.__perf && window.__perf.ready !== null, null, { timeout: 15000 }).catch(() => {});
+  await page.waitForFunction(() => window.__perf && window.__perf.ready !== null, null, { timeout: profile.throttle ? 45000 : 15000 }).catch(() => {});
   await page.waitForTimeout(300);
   let sortMs = null;
   if (route.sort && state === "complete") {
@@ -158,6 +188,9 @@ async function measure(browser, base, route, profile, state, { inject, heavy } =
     await page.waitForTimeout(200);
   }
   const p = await page.evaluate(() => window.__perf);
+  for (let waited = 0; settled < started && waited < (profile.throttle ? 20000 : 5000); waited += 100) await page.waitForTimeout(100);
+  await Promise.all(sizing);
+  const unsettled = started - settled;
   await ctx.close();
   const fcp = p.fcp || 0;
   const sum = (t) => reqs.filter((r) => t === "all" || r.type === t).reduce((a, r) => a + r.bytes, 0);
@@ -168,7 +201,7 @@ async function measure(browser, base, route, profile, state, { inject, heavy } =
     cls: p.windows.reduce((m, w) => Math.max(m, w.value), 0),
     interaction_ms: p.inter.length ? Math.max(...p.inter) : null, sort_ms: sortMs,
     requests: reqs.length, script_bytes: sum("script"), style_bytes: sum("stylesheet"), total_bytes: sum("all"),
-    third_party_hosts: [...third].sort(), chart_lib: chartLib, page_errors: errors.length,
+    third_party_hosts: [...third].sort(), chart_lib: chartLib, page_errors: errors.length, unsettled_requests: unsettled,
   };
 }
 
@@ -212,14 +245,21 @@ async function chartDraw(browser) {
 // ---- Budgets ------------------------------------------------------------------
 const cell = (s) => `${s.profile}/${s.state}`;
 const CELL_METRICS = ["requests", "script_bytes", "style_bytes", "total_bytes", "cls"];
+const TIMING_METRICS = ["fcp_ms", "lcp_ms", "ready_ms", "tbt_ms"];
 function breaches(sample, budgets) {
   const b = ((budgets.routes || {})[sample.route] || {})[cell(sample)];
   if (!b) return [{ metric: "budget", value: null, budget: null, note: "no budget for this cell" }];
   const out = [];
   for (const m of CELL_METRICS) if (b[m] != null && sample[m] != null && sample[m] > b[m]) out.push({ metric: m, value: sample[m], budget: b[m] });
-  for (const [m, lim] of Object.entries(budgets.timings || {})) if (sample[m] != null && sample[m] > lim) out.push({ metric: m, value: sample[m], budget: lim });
+  // A cell's own timing budget (throttled profiles) replaces the global ceiling.
+  for (const m of TIMING_METRICS) {
+    const lim = b[m] != null ? b[m] : (budgets.timings || {})[m];
+    if (lim != null && sample[m] != null && sample[m] > lim) out.push({ metric: m, value: sample[m], budget: lim });
+  }
   return out;
 }
+// A profile listed in proposed_profiles is reported, not enforced, even when the file is approved.
+const proposedProfile = (budgets, cellKey) => Object.prototype.hasOwnProperty.call(budgets.proposed_profiles || {}, cellKey.split("/")[0]);
 // The rules in docs/validation/perf-budgets.md, applied to every sample of a cell.
 function propose(samples, runId) {
   const max = (a) => Math.max(...a.filter((x) => x != null));
@@ -231,12 +271,18 @@ function propose(samples, runId) {
     const cls = max(mine.map((s) => s.cls));
     routes[r][c] = { requests: max(mine.map((s) => s.requests)) + 2, script_bytes: kib("script_bytes"), style_bytes: kib("style_bytes"),
       total_bytes: kib("total_bytes"), cls: cls <= 0.1 ? 0.1 : Math.ceil(cls * 1.2 * 100) / 100 };
+    // Throttled profiles: timings are meaningful there, so they get their own.
+    const prof = PROFILES.find((p) => p.name === c.split("/")[0]);
+    if (prof && prof.throttle) {
+      for (const m of ["fcp_ms", "lcp_ms", "ready_ms"]) routes[r][c][m] = Math.ceil((max(mine.map((s) => s[m])) * 1.25) / 100) * 100;
+      routes[r][c].tbt_ms = Math.max(200, Math.ceil((max(mine.map((s) => s.tbt_ms)) * 1.5) / 50) * 50);
+    }
   }
   return {
     _note: "Per-route budgets for test/perf-baseline.cjs (#537). Generated by --propose-budgets from a measured run; rules and the update procedure are in docs/validation/perf-budgets.md. While status is \"proposed\", a breach is reported and does not fail; the owner sets \"approved\" to enforce it.",
     status: "proposed",
     measured: { at: new Date().toISOString(), runs: RUNS, site_digest: runId && runId.site_digest, browser: runId && runId.browser },
-    rules: { requests: "max over runs + 2", bytes: "max over runs x 1.05, rounded up to a whole KiB", cls: "0.1 when the max over runs is at most 0.1; otherwise max over runs x 1.2, rounded up to 0.01", timings: "Web Vitals 'good' thresholds; not derived from this runner" },
+    rules: { requests: "max over runs + 2", bytes: "max over runs x 1.05, rounded up to a whole KiB", cls: "0.1 when the max over runs is at most 0.1; otherwise max over runs x 1.2, rounded up to 0.01", timings: "unthrottled profiles: Web Vitals 'good' thresholds, not derived from this runner", throttled_timings: "fcp, lcp and ready: max over runs x 1.25, rounded up to 100 ms; tbt: max(200, max over runs x 1.5, rounded up to 50 ms)" },
     timings: { fcp_ms: 1800, lcp_ms: 2500, tbt_ms: 200 },
     routes,
   };
@@ -255,7 +301,7 @@ const METRICS = ["fcp_ms", "lcp_ms", "ready_ms", "tbt_ms", "cls", "sort_ms", "re
   const samples = [];
   try {
     for (let i = 0; i < RUNS; i++)
-      for (const route of ROUTES) for (const profile of PROFILES) for (const state of STATES)
+      for (const route of ROUTES) for (const profile of RUN_PROFILES) for (const state of STATES)
         samples.push(await measure(browser, base, route, profile, state));
 
     // Structural checks on every sample.
@@ -269,6 +315,7 @@ const METRICS = ["fcp_ms", "lcp_ms", "ready_ms", "tbt_ms", "cls", "sort_ms", "re
       const stale = (listed[route.key] || []).filter((h) => !hosts.includes(h));
       ok(`${route.key}: no listed host is unused (the list stays exact)`, stale.length === 0, stale);
       ok(`${route.key}: every sample loaded without a page error`, mine.every((s) => s.page_errors === 0), mine.filter((s) => s.page_errors).map((s) => `${s.profile}/${s.state}`));
+      ok(`${route.key}: every same-origin request settled before weight was summed`, mine.every((s) => s.unsettled_requests === 0), mine.filter((s) => s.unsettled_requests).map((s) => `${cell(s)}: ${s.unsettled_requests}`));
       ok(`${route.key}: every sample recorded first paint, ready and weight`, mine.every((s) => s.fcp_ms != null && s.ready_ms != null && s.requests > 0),
         mine.filter((s) => !(s.fcp_ms != null && s.ready_ms != null && s.requests > 0)).map((s) => `${s.profile}/${s.state}`));
     }
@@ -292,30 +339,33 @@ const METRICS = ["fcp_ms", "lcp_ms", "ready_ms", "tbt_ms", "cls", "sort_ms", "re
       for (const s of samples) for (const b of breaches(s, budgets)) if (b.metric !== "budget") found.push({ route: s.route, cell: cell(s), ...b });
       const byKey = {};
       for (const f of found) { const k = `${f.route} ${f.cell} ${f.metric}`; byKey[k] = byKey[k] || { ...f, worst: f.value }; byKey[k].worst = Math.max(byKey[k].worst, f.value); }
+      const txt = (f) => `${f.cell} ${f.metric} ${f.worst} > ${f.budget}`;
       for (const route of ROUTES) {
-        const mine = Object.values(byKey).filter((f) => f.route === route.key).map((f) => `${f.cell} ${f.metric} ${f.worst} > ${f.budget}`);
-        if (enforce) ok(`${route.key}: within its approved budget`, mine.length === 0, mine);
-        else if (mine.length) console.log(`  WARN  ${route.key}: over its proposed budget (not enforced while status is "${budgets.status}"): ${mine.join("; ")}`);
-        else console.log(`  INFO  ${route.key}: within its proposed budget`);
+        const all = Object.values(byKey).filter((f) => f.route === route.key);
+        const hard = enforce ? all.filter((f) => !proposedProfile(budgets, f.cell)) : [];
+        const soft = all.filter((f) => !hard.includes(f));
+        if (enforce) ok(`${route.key}: within its approved budget`, hard.length === 0, hard.map(txt));
+        if (soft.length) console.log(`  WARN  ${route.key}: over a proposed budget (reported, not enforced): ${soft.map(txt).join("; ")}`);
+        else if (!enforce) console.log(`  INFO  ${route.key}: within its proposed budget`);
       }
       // Regression fixture: the evaluator must catch a heavy same-origin script.
       const heavy = await measure(browser, base, ROUTES[1], PROFILES[0], "complete", { inject: "/__perf-heavy.js", heavy: HEAVY_BYTES });
       const hb = breaches(heavy, budgets).map((b) => b.metric);
       ok(`regression fixture: a ${HEAVY_BYTES / 1024} KiB same-origin script on the index breaches its script and total weight budgets`,
         hb.includes("script_bytes") && hb.includes("total_bytes"), { breaches: hb, script_bytes: heavy.script_bytes });
-      budgetReport = { file: path.relative(path.join(__dirname, ".."), BUDGETS_FILE), status: budgets.status, enforced: enforce, breaches: Object.values(byKey) };
+      budgetReport = { file: path.relative(path.join(__dirname, ".."), BUDGETS_FILE), status: budgets.status, enforced: enforce, proposed_profiles: Object.keys(budgets.proposed_profiles || {}), breaches: Object.values(byKey) };
     } else console.log("  INFO  no budget file: test/fixtures/perf-budgets.json");
 
     const chart = await chartDraw(browser);
     const runId = runIdEarly;
     const summary = [];
-    for (const route of ROUTES) for (const profile of PROFILES) for (const state of STATES) {
+    for (const route of ROUTES) for (const profile of RUN_PROFILES) for (const state of STATES) {
       const s = samples.filter((x) => x.route === route.key && x.profile === profile.name && x.state === state);
       const row = { route: route.key, url: route.url, profile: profile.name, state, runs: s.length, third_party_hosts: s[0].third_party_hosts, chart_lib: s.some((x) => x.chart_lib) };
       for (const m of METRICS) row[m] = { median: median(s.map((x) => x[m])), range: spread(s.map((x) => x[m])) };
       summary.push(row);
     }
-    const runner = { os: `${os.type()} ${os.release()}`, cpus: os.cpus().length, cpu_model: (os.cpus()[0] || {}).model, mem_gb: Math.round(os.totalmem() / 2 ** 30), node: process.version, throttling: "none", network: "loopback static server; third-party requests aborted" };
+    const runner = { os: `${os.type()} ${os.release()}`, cpus: os.cpus().length, cpu_model: (os.cpus()[0] || {}).model, mem_gb: Math.round(os.totalmem() / 2 ** 30), node: process.version, throttling: Object.fromEntries(PROFILES.map((p) => [p.name, p.throttle ? `CPU ${p.throttle.cpu}x, network ${p.throttle.latency} ms latency, ${p.throttle.download_kbps} kbps down, ${p.throttle.upload_kbps} kbps up (Lighthouse mobile preset)` : "none"])), network: "loopback static server; third-party requests aborted" };
     const report = { generated_at: new Date().toISOString(), run: runId, runner, runs: RUNS, budgets: budgetReport, summary, chart_draw: chart && { ...chart, median_ms: median(chart.runs), range_ms: spread(chart.runs) }, samples };
     if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify(report, null, 2) + "\n");
     if (MD_OUT) fs.writeFileSync(MD_OUT, markdown(report));

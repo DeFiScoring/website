@@ -53,6 +53,12 @@ Both modules are pure. Storage is a later migration allocated through #200: `coh
 | `pointer_moved` | Another promotion won the race. The cohort is superseded. |
 | `older_than_current` | The cohort describes an older `as_of` than the promoted one. It is superseded. |
 | `dataset_mismatch` | The cohort and the pointer belong to different datasets. |
+| `withdrawn` | The pointer's cohort is withdrawn. Readers get explicit unavailability, not its items. |
+| `cached_not_current` | A cached copy is for a cohort other than the pointer's (superseded, or written by a late cache warmer). It is refused and the store answers. |
+| `cached_not_promoted` | A cached copy has the current id but is not in state `promoted`. It is refused. |
+| `cached_unreadable` | The cached bytes do not parse as a cohort. They are refused. |
+
+**Cached reads** (`readCachedCohort({ pointer, cachedText, getCohort, withdrawn })`): the pointer, read from D1, picks the current cohort. A KV copy is used only when it is that cohort, promoted and not withdrawn. Otherwise the cohort is read from the store and the refusal reason is returned. A superseded cohort left under the fixed `cohort:<dataset>:current` key therefore cannot be served. `selectServed` takes the same `withdrawn` callback.
 | `duplicate_subject` | A different item was added for a subject that already has one. |
 | `bad_status` | The item has no subject, a status outside #119, or a non-observed status without a reason. |
 | `value_without_observation` | An unavailable or insufficient item carried a value. |
@@ -68,12 +74,13 @@ This is a variant of `worker/lib/cache.js`, which keeps its signature and curren
 
 Envelope: `{ v, value, as_of, ingested_at, status, source, cohort_id?, evidence_ref?, reason?, soft_expires_at }`.
 
-`envelopeGet` returns one of four outcomes:
+`envelopeGet` returns one of five outcomes:
 
 | Outcome | Meaning |
 |---|---|
 | `hit` | The envelope is within its soft expiry (its freshness window). |
 | `soft_expired` | The envelope is past its soft expiry but still stored. The caller serves it as stale or refreshes it. |
+| `not_current` | `envelopeGet(kv, key, { now, expect })` was given the publication the authority selects (for example `{ cohort_id }`), and the stored envelope is for another one. No envelope is returned; `stored` names what was found. |
 | `miss` | Nothing is stored, or KV's hard TTL elapsed. A hard expiry is indistinguishable from a miss by design. |
 | `error` | KV threw, or the stored bytes are not an envelope (legacy bare `[]` included). |
 

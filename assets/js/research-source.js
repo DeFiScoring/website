@@ -159,13 +159,25 @@
     return { dates: dates, date: hit };
   }
 
+  // Not found, with the resolver hint (#222 "unknown asset identifier"): where to
+  // search, and the assets whose ticker the input names. A ticker is never
+  // resolved to one asset here (#149); every match is listed.
+  async function notFound(id, message) {
+    var c = [];
+    try { if (id && !ID_RE.test(id)) c = await bySymbol(id); } catch (e) { c = []; }
+    var hint = c.length
+      ? " Assets with the ticker " + String(id).toUpperCase() + ": " + c.map(function (x) { return x.name + " (" + x.asset_id + ")"; }).join(", ") + "."
+      : " Search by name or ticker on the research index.";
+    return { ok: false, reason: "not-found", message: message + hint, candidates: c, resolver: "/research/?q=" + encodeURIComponent(id || "") };
+  }
+
   async function fixtureAsset(id, asOf) {
-    if (!ID_RE.test(id || "")) return { ok: false, reason: "not-found", message: id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier." };
+    if (!ID_RE.test(id || "")) return notFound(id, id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier.");
     var d;
     try {
       d = await getJson(FIXTURES + "assets/" + id + ".json");
     } catch (e) {
-      if (e.status === 404) return { ok: false, reason: "not-found", message: "No asset with identifier " + id + " in this dataset." };
+      if (e.status === 404) return notFound(id, "No asset with identifier " + id + " in this dataset.");
       return { ok: false, reason: "unavailable", message: "The asset record could not be loaded (" + e.message + ")." };
     }
     if (asOf && !DAY_RE.test(asOf)) return { ok: false, reason: "not-found", message: "'" + asOf + "' is not a date (YYYY-MM-DD).", snapshots: Object.keys(d.snapshots || {}).sort().reverse() };
