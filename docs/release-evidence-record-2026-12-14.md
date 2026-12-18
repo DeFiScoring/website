@@ -143,6 +143,7 @@ the owner's read posted on #126 on 2026-12-13T23:06Z.
 | `pages-production` branch rule `main` | environment rule | production | UNKNOWN | environments API refuses this session |
 | `PAGES_PREVIEWS` | repository variable | `pages.yml` `intent` | present (`true`) | owner 12-13 |
 | `PAGES_API_BOUND` | repository variable | production verify | missing (intended until the binding exists) | owner 12-13: only `PAGES_PREVIEWS` exists |
+| `RELEASE_STATIC_PUBLISHER` | repository variable | `attest.yml` `attest` and `settle`: Release ledger and the evidence report | missing (intended: unset reads as `worker`, which is true until the Pages cutover) | added 2026-12-18 (S20, after this record's reads). Who serves `/release.json`: set it to `pages` at cutover steps 2–4 (`docs/pages-migration.md`), never before. With `pages`, the report judges the static release on its own `pages.yml` record (`docs/release-evidence.md`, "Static release per component"). Any other value fails the step (exit 2) |
 | Pages production binding `API` → `defiscoring` | Pages project | router | UNKNOWN | dashboard only |
 | Pages preview bindings: none | Pages project | isolation | UNKNOWN | dashboard only (#134 OWNER-134-2) |
 | Workers Builds preview versions | Cloudflare | branch heads | present, and **wrong**: versions of the production Worker with production D1, KV, AI and secrets | owner 12-13; preview check runs on PR heads 12-14 |

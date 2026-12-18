@@ -85,7 +85,7 @@ Known limits:
 | D5 | Should first-run recovery keep the chosen book and scope? No board shows it; the "Start with" sheet carries no scope. | `pass1/More` | #718 |
 | D6 | Deep links to a detail: opening a record does not change the URL, and focus and filters are not restored after "Back to index". | `R13*` | #718, #728 |
 | D7 | Add a reassign action to alerts, or drop it from #721. | `pass1/Alerts`, `O24*` | #721 |
-| D8 | Network admission shows one test mode (Sepolia); #739 asks for two. "Bridge-only view" in the table could read as coverage. | `O24Desk` | #739 |
+| D8 | Resolved 18 Dec 2026: network admission lists two test modes (Sepolia and fixture mode) apart from the 25 mainnet decisions, never published and with no live switch. Blocked rows say "Not admitted · bridge records only", so they don't read as coverage. | `O24Desk`, `O24Phone` | #739 |
 | D9 | Link the passes so journeys can be run without a facilitator, or accept facilitator navigation in the study. | all hubs | #713, #741 |
 | D10 | Template gallery (U068): design it or remove the check. | — | #724 |
 | D11 | Overview at 768 px (`pass2/Tablet`): add a check for it or fold it into U042–U047. It says "Data gap" with no sentence saying it is not zero. | `pass2/Tablet` | #719 |
