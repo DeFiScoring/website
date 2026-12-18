@@ -120,9 +120,9 @@
     },
     "observed": {
      "A": {
-      "pass": false,
+      "pass": true,
       "observed": {
-       "flagged": false
+       "flagged": true
       }
      },
      "C_json": {
@@ -154,9 +154,9 @@
     },
     "observed": {
      "A": {
-      "pass": false,
+      "pass": true,
       "observed": {
-       "flagged": false
+       "flagged": true
       }
      },
      "C_json": {
@@ -166,9 +166,9 @@
       }
      },
      "B": {
-      "pass": false,
+      "pass": true,
       "observed": {
-       "flagged": false
+       "flagged": true
       }
      },
      "C_csv": {
@@ -404,9 +404,9 @@
       }
      },
      "B": {
-      "pass": false,
+      "pass": true,
       "observed": {
-       "current": "-Infinity",
+       "current": null,
        "acks": []
       }
      },
@@ -438,10 +438,14 @@
     },
     "observed": {
      "A": {
-      "pass": false,
+      "pass": true,
       "observed": {
        "current": 3,
        "acks": [
+        [
+         "x1",
+         2
+        ],
         [
          "x1",
          3
