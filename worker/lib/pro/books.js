@@ -164,10 +164,28 @@ export async function recordConsent(db, { receipt_id, user_id, book_id = null, s
     .bind(receipt_id, user_id, book_id, scope, text_digest, now).run();
   return { ok: true, receipt: { receipt_id, scope, book_id, granted_at: now, text: CONSENT_TEXT[scope], text_digest } };
 }
+// Each withdrawn receipt is also written to the revocation log, so restoring a
+// backup taken before the withdrawal cannot bring the consent back (#751).
 export async function revokeConsent(db, { user_id, scope, book_id = null, now }) {
-  const r = await db.prepare(`UPDATE pro_consent_receipts SET revoked_at = ? WHERE user_id = ? AND scope = ? AND (book_id IS ? OR book_id = ?) AND revoked_at IS NULL`)
-    .bind(now, user_id, scope, book_id, book_id).run();
-  return { ok: true, revoked: r.meta.changes };
+  const ids = (await db.prepare(`SELECT receipt_id FROM pro_consent_receipts WHERE user_id = ? AND scope = ? AND (book_id IS ? OR book_id = ?) AND revoked_at IS NULL`)
+    .bind(user_id, scope, book_id, book_id).all()).results.map((r) => r.receipt_id);
+  if (!ids.length) return { ok: true, revoked: 0, grants_revoked: 0 };
+  // Withdrawing client_share also ends the book's live recipient links, so a
+  // later consent does not silently re-open them; each is logged as a grant.
+  const grants = scope === "client_share" && book_id
+    ? (await db.prepare(`SELECT grant_id FROM pro_access_grants WHERE book_id = ? AND revoked_at IS NULL`).bind(book_id).all()).results.map((g) => g.grant_id)
+    : [];
+  const res = await db.batch([
+    ...ids.flatMap((id) => [
+      db.prepare(`UPDATE pro_consent_receipts SET revoked_at = ? WHERE receipt_id = ? AND revoked_at IS NULL`).bind(now, id),
+      db.prepare(`INSERT INTO pro_revocation_log (kind, ref_id, at) VALUES ('consent', ?, ?)`).bind(id, now),
+    ]),
+    ...grants.flatMap((g) => [
+      db.prepare(`UPDATE pro_access_grants SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL`).bind(now, g),
+      db.prepare(`INSERT INTO pro_revocation_log (kind, ref_id, at) VALUES ('grant', ?, ?)`).bind(g, now),
+    ]),
+  ]);
+  return { ok: true, revoked: ids.reduce((n, _, i) => n + (res[2 * i]?.meta?.changes || 0), 0), grants_revoked: grants.length };
 }
 export async function activeConsent(db, { user_id, scope, book_id = null }) {
   const r = await db.prepare(`SELECT receipt_id FROM pro_consent_receipts WHERE user_id = ? AND scope = ? AND (book_id IS ? OR book_id = ?) AND revoked_at IS NULL LIMIT 1`)

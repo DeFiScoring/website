@@ -166,7 +166,9 @@ Until S20 the report judged only the Worker: the static stamp was looked up in t
 
 **Partial deployment.** Worker B verified and Pages B not published, with the site still on verified A: the attestation is `mixed` (`production-mixed`, attention), and `static_release` shows that A is verified on its own record. One component published and the other did not, and the report says which.
 
-**What it does not do.** It changes no workflow. The `attest.yml` change (a second `collect --workflow pages.yml` into `records/pages`, plus the variable) is S03's, in `docs/handoffs/2026-12-18/S20-attest-pages-evidence.patch`. It is harmless before the cutover: with the variable unset, the Pages report is not used. Pages checks run against the deployment's `pages.dev` URLs, so the binding is the deployment id on the record, not the production host. Production names no Pages deployment id.
+**Workflow.** In `attest.yml`, both the scheduled `attest` job and the `settle` job collect `pages.yml` records into `records/pages`, with a second `collect --workflow pages.yml` step. The ledger walks sub-directories, so it builds the Pages ledger, while the report's `--dir` reads the top level only, so the smoke streak still counts Worker records alone. Both jobs pass `RELEASE_STATIC_PUBLISHER` from the repository variable, defaulting to `worker`. This is harmless before the cutover: with the variable unset, the Pages fetch report is not used. (Applied 2026-12-18 from `docs/handoffs/2026-12-18/S20-attest-pages-evidence.patch`, re-based onto the #548 settle-job guard.)
+
+**What it does not do.** Pages checks run against the deployment's `pages.dev` URLs, so the binding is the deployment id on the record, not the production host. Production names no Pages deployment id.
 
 Tests: `test/release-evidence-components.mjs`, with failure fixtures in `test/fixtures/release-evidence-components/cases.json`.
 

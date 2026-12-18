@@ -259,6 +259,12 @@ Telegram's API does not sign webhook payloads.
   waiting period, the identity-link option and the link lifetime.
 - D1 access uses parameterised statements exclusively — there is no
   raw SQL execution path that takes user input.
+- Suspension (`users.suspended_at`) MUST stop every credential the account
+  holds, not only browser sessions: session creation and lookup, OAuth and
+  email sign-in, recent-factor checks, and API keys (`authenticateApiKey`
+  reads the owner row with the key and answers `account_unavailable`). A new
+  credential type MUST add the same check and a case to `test/api-keys.mjs`
+  or its own suite (#127).
 
 ## Key rotation procedures
 

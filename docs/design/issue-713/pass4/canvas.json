@@ -1,0 +1,160 @@
+{
+ "v": 3,
+ "title": "Session 06 · #713 pass 4 · named variants",
+ "launch": {
+  "view": "canvas",
+  "page": "hub"
+ },
+ "pages": [
+  {
+   "id": "hub",
+   "name": "Pass 4 hub"
+  },
+  {
+   "id": "advisor",
+   "name": "07 · Client books (#723)"
+  },
+  {
+   "id": "developer",
+   "name": "10 · Developer sandbox (#726)"
+  },
+  {
+   "id": "connections",
+   "name": "11 · AI connections (#727)"
+  },
+  {
+   "id": "review",
+   "name": "19 · Review (#734)"
+  },
+  {
+   "id": "integrations",
+   "name": "22 · Integrations (#737)"
+  },
+  {
+   "id": "portfolio",
+   "name": "18 · Portfolio imports (#733)"
+  },
+  {
+   "id": "risk",
+   "name": "14–18 · Risk boards (#729–#733)"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Pass 4 hub",
+   "page": "hub",
+   "reflow": true,
+   "is_interactive": true
+  },
+  "A07Phone.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "07 phone B · active book, switch reset, queue, approval",
+   "page": "advisor",
+   "reflow": true,
+   "is_interactive": true
+  },
+  "A07Desk.dc.html": {
+   "x": 940,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "07 desktop B · bulk review, viewer sees one book",
+   "page": "advisor",
+   "reflow": true,
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "D10Phone.dc.html": {
+   "x": 2460,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "10 phone · sandbox key, responses, null is not zero",
+   "page": "developer",
+   "reflow": true,
+   "is_interactive": true
+  },
+  "M11Phone.dc.html": {
+   "x": 2930,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "11 phone B · grant, egress, costs, revoke",
+   "page": "connections",
+   "reflow": true,
+   "is_interactive": true
+  },
+  "M11Desk.dc.html": {
+   "x": 3400,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "11 desktop · grants, conversation, compatibility",
+   "page": "connections",
+   "reflow": true,
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "V19Review.dc.html": {
+   "x": 4920,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "19 phone · disposition, replay, export history",
+   "page": "review",
+   "reflow": true,
+   "is_interactive": true
+  },
+  "G22Life.dc.html": {
+   "x": 5390,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "22 phone · versions, batch, rotation, events, embeds",
+   "page": "integrations",
+   "reflow": true,
+   "is_interactive": true
+  },
+  "F18Csv.dc.html": {
+   "x": 5860,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "18 phone · manual entry, CSV mapping, review, undo",
+   "page": "portfolio",
+   "reflow": true,
+   "is_interactive": true
+  },
+  "R00States.dc.html": {
+   "x": 6330,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "14–18 · loading, offline, retry (shared)",
+   "page": "risk",
+   "reflow": true,
+   "is_interactive": true
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "A07Phone.dc.html",
+  "A07Desk.dc.html",
+  "D10Phone.dc.html",
+  "M11Phone.dc.html",
+  "M11Desk.dc.html",
+  "V19Review.dc.html",
+  "G22Life.dc.html",
+  "F18Csv.dc.html",
+  "R00States.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}

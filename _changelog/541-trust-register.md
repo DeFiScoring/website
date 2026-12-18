@@ -50,6 +50,6 @@ Security fixes found while listing outside services:
   - mentions are defused;
   - GitHub's response text is not returned to the caller.
 
-  `test/report-issue.mjs` has 30 checks, plus 5 router checks that print GAP
-  until S03 applies `docs/handoffs/2026-12-17/S17-report-issue-wiring.patch`
-  to `worker/index.js`. With the patch applied, all 35 pass.
+  `worker/index.js` `handleReportIssue` uses it (wiring applied 2026-12-18).
+  `test/report-issue.mjs` has 36 checks; the router checks drive the real
+  handler and fail if it stops using the lib.

@@ -340,6 +340,9 @@ jobs:
       - name: Design P20 and P25 phone boards (browser, #735, #740)
         run: node test/prototype-713-p20-p25.cjs
 
+      - name: Design network admission test modes (browser, #739)
+        run: node test/prototype-713-o24-test-modes.cjs
+
       - name: Performance budgets and structure (browser, #537)
         run: node test/perf-baseline.cjs
 
@@ -373,6 +376,9 @@ jobs:
 
       - name: Pro reports page (browser, #743, #774-#778)
         run: node test/pro-ui.cjs
+
+      - name: Route-sweep UI fixes (browser, #1032-#1039, #1043)
+        run: node test/s38-ui-fixes.cjs
 
       # pro_shell and pro_reports stay off in _config.yml. A flag-on copy is
       # built into its own directory; the suite also checks the default _site/.
