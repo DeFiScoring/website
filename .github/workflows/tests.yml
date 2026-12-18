@@ -334,6 +334,9 @@ jobs:
       - name: Shared accessible table (browser, #535)
         run: node test/data-table-a11y.cjs
 
+      - name: "#713 prototype pass 5 pages: states, reflow, behaviour (browser, #716)"
+        run: node test/prototype-713-pass5.cjs
+
       - name: Design P20 and P25 phone boards (browser, #735, #740)
         run: node test/prototype-713-p20-p25.cjs
 
