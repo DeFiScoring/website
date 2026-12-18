@@ -41,7 +41,12 @@ export function outcomeClass(r, { cutoff }) {
  * independent only if no upstream source is shared.
  */
 export function independentCorroboration(first, second) {
-  const a = new Set(first.upstream), shared = second.upstream.filter((s) => a.has(s));
+  // Unknown provenance cannot be shown independent, and source names are
+  // compared case- and whitespace-insensitively (DFS-20261218-S02).
+  const norm = (u) => (Array.isArray(u) ? u : []).filter((s) => typeof s === 'string' && s.trim()).map((s) => s.trim().toLowerCase());
+  const ua = norm(first?.upstream), ub = norm(second?.upstream);
+  if (!ua.length || !ub.length) return { independent: false, shared: [], reason: 'upstream_unknown' };
+  const a = new Set(ua), shared = [...new Set(ub.filter((s) => a.has(s)))];
   return { independent: shared.length === 0, shared };
 }
 

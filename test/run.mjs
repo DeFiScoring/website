@@ -10,7 +10,8 @@
 // Requires Node >= 22.5 for node:sqlite.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runSuite, report } from "./lib/run-summary.mjs";
+import fs from "node:fs";
+import { runSuite, report, summaryRecord } from "./lib/run-summary.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
@@ -107,6 +108,8 @@ const SUITES = [
   ["evidence-types", "evidence taxonomy: envelope validation, credential-free locators, lineage independence, call-site classification"],
   ["replay", "replay datasets: manifest hashes, fail-closed fetch, seeded generator, recorder scrubbing, R2 and queue shims"],
   ["morpho", "Morpho Blue: market discovery, derived per-market health factors, pillar parity"],
+  ["lending-pilot", "lending pilot fixtures: Aave replay, alert comparison, cohort study, Morpho look-through, topology (#712, #785-#796)"],
+  ["source-activation", "source activation packet and gate: offline, synthetic; PR #884 cross-checks skipped when absent (#195, #712, #785-#787, #793)"],
   ["cap-math", "capitalization arithmetic: exact BigInt fixed point, one half-even rounding, no peg or 1:1 FX (#163)"],
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
   ["site-build", "Pages build: route manifest, nothing internal published, dashboard noindex, parity check is strict"],
@@ -278,6 +281,7 @@ const SUITES = [
   // Validation, policy and repository checks.
   ["validation-baselines", "liquidity, volatility and market cap baselines: versioned, as-of only, abstaining (#251; synthetic)"],
   ["validation-runner-bridge", "the #251 baselines through the walk-forward runner and comparison rule; fixture-only when absent (#248, #251)"],
+  ["s28-validation-oracle", "independent oracle for walk-forward, outcome and baseline-comparison math; spec divergences pinned to docs/verification/s28 (#248, #249, #251; synthetic)"],
   ["validation-stability", "stability and robustness invariants, each checker catching a broken variant (#250; synthetic)"],
   ["validation-class-robustness", "metamorphic robustness relations over the stablecoin, RWA and common-dimension drafts (#250)"],
   ["validation-advanced-entry", "advanced-model entry gates: no gate met without evidence; cards and registry checked (#516)"],
@@ -294,6 +298,9 @@ const SUITES = [
   ["action-compat", "pinned action releases fit their workflow inputs, Node 24 runtime and artifact pairs; one major per change (#574)"],
   ["crypto-known-answers", "published known answers: digests, MACs, secp256k1, SIWE and ERC-2098 recovery, billing signature, report hash, export paths (#578)"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
+  ["validation-evidence", "validation evidence: full SHA, lockfile digest, runtime, totals; stale or mismatched evidence refused by the Worker and Pages builds (#571)"],
+  ["branch-policy", "proposed main protection as data: required check names against the workflows, offline API comparison (#549)"],
+  ["pr-readiness", "revision-aware merge readiness: conflicts vs stale results, no run vs failure, pair conflicts without writing objects (#596)"],
   ["changelog", "per-PR changelog notes (trial): duplicate, malformed, conflicting and lost notes; deterministic assembly; not published (#598)"],
   ["browser-scorers", "#523 browser scorer inventory: unlisted scorers, severity labels and wallet band classes fail; RWA copies equal the registered table"],
   ["model-monitoring", "tiers, review-by, activation rule after cutover, exact-fraction indicators, one review item per breach, unset limits stay unknown (#526)"],
@@ -324,6 +331,9 @@ const SUITES = [
   ["risk-rare-event", "Risk R13 (#772): rare-event validation harness. Synthetic frozen cohort."],
   ["risk-rating-stability", "Assurance X4 (#824): rating stability and cutoff sensitivity. Synthetic blinded pairs."],
   ["risk-reconstruction", "Validation S3 (#803): two independent consumers reconstruct the same review and corrections."],
+  ["s18-pro-report-oracle", "Independent oracle (#871, S18): exact-rational HF, buffer, LTV, subtotals, look-through and flows against JSON, CSV and print; transformed-leak probes."],
+  ["s18-assurance-probes", "Independent probes (#821, #823, #808, S18): evidence-register, permitted-use and diligence-annex controls, with a strict known-defect list."],
+  ["s18-independent-reconstruction", "Independent verification (#803, S18): consumer C from the contract alone; differential cases against A and B with strict known-defect list."],
   ["risk-research-assistant", "Distribution I5 (#806): cited research assistant scenarios with synthetic providers."],
   ["risk-review-telemetry", "Validation S2 (#802): completed-review measurement without client holdings. Synthetic events."],
   ["workload-isolation", "lane admission over shared provider budgets: customer reserve, backfill share, shedding, replay to an isolated sink at zero provider cost; duplicate, out-of-order and interrupted cases (#144, #145, #197)"],
@@ -408,5 +418,7 @@ for (const [name, desc] of SUITES) {
 }
 
 const failed = report(results);
+// Totals for the validation evidence record (#571); written only when asked.
+if (process.env.RUN_SUMMARY_JSON) fs.writeFileSync(process.env.RUN_SUMMARY_JSON, JSON.stringify(summaryRecord(results), null, 2) + "\n");
 console.log(failed ? `\n\x1b[31m${failed} suite(s) failed\x1b[0m` : "\n\x1b[32mall suites passed\x1b[0m");
 process.exit(failed ? 1 : 0);

@@ -80,8 +80,33 @@ check("summary: CLI, Node, bundle size and output digest rows", /wrangler \| `4\
 
 // ---- the workflow: one credential-free job that builds once and dry-runs ----
 const tests = fs.readFileSync(path.join(root, ".github/workflows/tests.yml"), "utf8");
-check("tests.yml: runs on every pull_request", /^on:\s*\n\s+pull_request:/m.test(tests));
+// Every pull request reaches tests.yml through ci.yml (#572): ordinary, fork
+// and Dependabot pull requests alike, with no secret on the path (#131).
+const ciYml = fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
+const code = (t) => t.replace(/^\s*#.*$/gm, "");
+check("tests.yml: runs on every pull_request (called from ci.yml, whose pull_request trigger has no branch or path filter)",
+  /^on:\s*\n(?:\s+#[^\n]*\n)*\s+workflow_call:/m.test(tests) && /^on:\n  pull_request:\n  merge_group:/m.test(ciYml) &&
+  /^  tests:\n    name: Tests\n    uses: \.\/\.github\/workflows\/tests\.yml\n/m.test(ciYml) && !/^\s+(branches|branches-ignore|paths|paths-ignore):/m.test(ciYml.split(/^permissions:/m)[0]));
 check("tests.yml: references no secrets", !/secrets\./.test(tests));
+check("ci.yml: passes no secrets to the called workflows and never runs on pull_request_target", !/secrets/.test(code(ciYml)) && !/pull_request_target/.test(code(ciYml)));
+// No condition that would skip the gate for a fork or a Dependabot pull
+// request: those runs have no secrets, and none are needed.
+const forkOrBot = /github\.actor|dependabot|head\.repo|\.fork\b|github\.triggering_actor/i;
+check("tests.yml and ci.yml: no job or step is conditioned on the actor, Dependabot or a fork", !forkOrBot.test(code(tests)) && !forkOrBot.test(code(ciYml)));
+{
+  const pages = fs.readFileSync(path.join(root, ".github/workflows/pages.yml"), "utf8");
+  const job = (id) => (pages.split(/^jobs:\s*$/m)[1] || "").split(/^  (?=[a-z-]+:\s*$)/m).find((x) => x.startsWith(id + ":")) || "";
+  const build = job("build"), parity = job("parity");
+  // A closed pull request is withdrawn and builds nothing (#569). That is the
+  // only condition on the secretless build; parity has none. Forks and open
+  // pull requests still build, with no secret and no environment.
+  const closedSkip = /^    if: github\.event\.action != 'closed'\s*$/m;
+  const gated = /secrets\.|^    environment:|^    if:/m;
+  check("pages.yml: the Pages bundle (dist/_worker.js) build, suites and parity run on every open pull_request, forks included, with no secret or environment; a closed PR skips the build",
+    /^on:\n  pull_request:/m.test(pages) && build && parity &&
+    closedSkip.test(code(build)) && !/secrets\.|^    environment:/m.test(code(build)) && !forkOrBot.test(code(build)) &&
+    !gated.test(code(parity)) && !forkOrBot.test(code(parity)) && /npm run build/.test(build), { build: build.slice(0, 120) });
+}
 check("tests.yml: dry-run gate present", /node scripts\/check-dryrun\.mjs --run/.test(tests));
 const iPre = tests.indexOf("scripts/toolchain-check.mjs"), iDry = tests.indexOf("scripts/check-dryrun.mjs --run"), iA11y = tests.indexOf("test/onboarding-a11y.cjs");
 check("tests.yml: toolchain preflight → dry-run (builds _site) → browser test, in that order",

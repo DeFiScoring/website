@@ -27,6 +27,7 @@ export const NOT_EXPORTED = {
   users: "the profile is exported from the session's user record",
   sessions: "session records are credentials, not account data",
   admin_notes: "staff notes; inclusion is a separate owner decision (#255)",
+  wallet_proof_challenges: "one-use proof-of-control challenges are nonces, like sessions; each verified outcome is exported under wallet_proofs and the membership history (#846)",
 };
 
 // key → { tables it covers, read(db, userId) → value }
@@ -79,21 +80,32 @@ export const SECTIONS = {
     },
   },
   portfolios: {
-    tables: ["portfolios", "portfolio_sources", "portfolio_positions", "portfolio_import_runs"],
+    tables: ["portfolios", "portfolio_sources", "portfolio_positions", "portfolio_import_runs", "portfolio_membership_events", "wallet_proofs"],
     read: async (db, u) => {
       const pfs = await all(db, "SELECT id, name, base_currency, created_at, updated_at FROM portfolios WHERE user_id = ? ORDER BY created_at, id", u);
       const owned = "SELECT id FROM portfolios WHERE user_id = ?";
       const sources = await all(db, `SELECT id, portfolio_id, type, ref, label, created_at FROM portfolio_sources WHERE portfolio_id IN (${owned}) ORDER BY created_at, id`, u);
       const positions = await all(db, `SELECT position_id, portfolio_id, source_id, run_id, holder_ref, chain, asset_id, raw_ref, quantity, read, label, as_of, provenance_json, created_at FROM portfolio_positions WHERE portfolio_id IN (${owned}) ORDER BY created_at, position_id`, u);
       const runs = await all(db, `SELECT id, portfolio_id, source_id, status, created_at, confirmed_at FROM portfolio_import_runs WHERE portfolio_id IN (${owned}) ORDER BY created_at, id`, u);
+      // Membership history and verified proofs (#844, #846, migration 0056).
+      const events = await all(db, `SELECT portfolio_id, seq, op, account_id, source, purpose, role, flags_json, proof_json, effective_at, known_at, reverts, recorded_at FROM portfolio_membership_events WHERE portfolio_id IN (${owned}) ORDER BY portfolio_id, seq`, u);
+      const proofs = await all(db, `SELECT proof_id, portfolio_id, account_id, network, purpose, kind, generation, verified_at, expires_at, policy, effective_block, used_at, used_seq FROM wallet_proofs WHERE user_id = ? ORDER BY verified_at, proof_id`, u);
       const of = (rows, id) => rows.filter((r) => r.portfolio_id === id).map(({ portfolio_id, ...r }) => r);
       return pfs.map((p) => ({
         ...p,
         sources: of(sources, p.id),
         positions: of(positions, p.id).map(({ provenance_json, ...r }) => ({ ...r, provenance: parse(provenance_json) })),
         import_runs: of(runs, p.id),
+        membership: of(events, p.id).map(({ flags_json, proof_json, ...r }) => ({ ...r, flags: parse(flags_json), proof: proof_json === null ? null : parse(proof_json) })),
+        wallet_proofs: of(proofs, p.id),
       }));
     },
+  },
+  // Kept outside the portfolio rows so a restored book can be reconciled
+  // (#844); it outlives a deleted portfolio, so it is its own section.
+  membership_removals: {
+    tables: ["portfolio_membership_removals"],
+    read: (db, u) => all(db, "SELECT portfolio_id, account_id, seq, effective_at, known_at, recorded_at FROM portfolio_membership_removals WHERE user_id = ? ORDER BY known_at, portfolio_id, seq", u),
   },
 };
 

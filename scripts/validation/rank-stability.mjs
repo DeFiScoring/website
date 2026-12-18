@@ -47,7 +47,12 @@ export function rankAt(cohort, date, { supply_kind = 'circulating', published_at
     const price = cohort.prices[m.id]?.[price_date ?? date];
     const sup = supplyAt(cohort, m.id, date, { kind: supply_kind, published_at });
     if (sup == null || price == null) { unrankable.push({ id: m.id, reason: sup == null ? 'supply_unknown' : 'price_unknown' }); continue; }
-    rows.push({ id: m.id, cap: price * sup });
+    // NaN, negative or non-numeric inputs are unknown, never a rank; caps are
+    // compared at 15 significant digits so float noise cannot break a tie
+    // (DFS-20261218-S02).
+    const good = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+    if (!good(sup) || !good(price)) { unrankable.push({ id: m.id, reason: !good(sup) ? 'supply_invalid' : 'price_invalid' }); continue; }
+    rows.push({ id: m.id, cap: Number((price * sup).toPrecision(15)) });
   }
   rows.sort((a, b) => b.cap - a.cap || (a.id < b.id ? -1 : 1));
   let rank = 0, prev = null;
