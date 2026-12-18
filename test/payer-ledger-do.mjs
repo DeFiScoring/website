@@ -19,8 +19,14 @@ const NOW = Date.parse("2026-12-15T12:00:00Z");
 const M = 1_000_000n;
 const init = { payer_id: "payer-fixture", period: "2026-12", policy_version: "pol-1", caps: { payer: 100n * M, members: { m1: 100n * M, m2: 100n * M }, books: { b1: 100n * M } } };
 const enc = (v) => JSON.stringify(v, (_, x) => (typeof x === "bigint" ? { $n: x.toString() } : x));
-const scope = (o = {}) => ({ member_id: "m1", book_id: "b1", tariff_revision: "t1", rate_revision: "synthetic-2026-12-15", max_nano: 10n * M, plan_hash: "p",
+const scope0 = (o = {}) => ({ member_id: "m1", book_id: "b1", tariff_revision: "t1", rate_revision: "synthetic-2026-12-15", max_nano: 10n * M, plan_hash: "p",
   policy_version: "pol-1", membership_version: 1, current_membership_version: 1, permission: true, quote_expires_at: NOW + 600_000, period: "2026-12", ...o });
+const scope = (o = {}) => accepted(scope0(o));
+// Explicit price acceptance (price-acceptance.js): fixtures accept exactly the scope they reserve,
+// unless a test passes its own `acceptance` (null for none).
+const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "quote", ref: "fixture-quote", member_id: s.member_id, book_id: s.book_id,
+  max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: Number.MAX_SAFE_INTEGER } });
+
 
 let mf = start();
 try {

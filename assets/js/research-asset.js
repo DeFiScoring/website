@@ -366,8 +366,8 @@
     S.render(body, "loading", { title: "Asset", view: view });
     if (!id && sym) return symbolList(sym);
     var ans = await SRC.asset(id, asOf);
-    body.removeAttribute("aria-busy");
     if (!ans.ok) {
+      body.removeAttribute("aria-busy");
       setTitle(ans.reason === "not-found" ? "Asset not found" : "Asset unavailable");
       S.render(body, ans.reason === "not-found" ? "empty" : "unavailable", { title: "Asset", view: view,
         detail: ans.reason === "not-found" ? ans.message : undefined, missing: ans.reason === "not-found" ? null : ans.message,
@@ -400,6 +400,9 @@
       if (window.DefiResearchExport) html.push(window.DefiResearchExport.section(ans));
     }
     html.push(timeline(ans.timeline, tlFilter));
+    // Busy until the content is written (#537): the peers request above is
+    // still part of loading, and the busy body reserves its screen until then.
+    body.removeAttribute("aria-busy");
     body.innerHTML = html.join("");
     var dimsHost = $("ra-dims");
     if (dimsHost && dimsSpec) window.DefiTable.mount(dimsHost, dimsSpec);

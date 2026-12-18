@@ -55,14 +55,25 @@ function isolatedApproved() {
  * `manifest` is the trusted hash list (from before any tampering); the dump
  * in `fixture` is what is restored.
  */
+// The ten classes of docs/architecture/recovery.md. Class 10 (caches) is
+// rebuilt, not restored.
+export const DATA_CLASSES = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+
 export function rehearse({ fixture, manifest, target = "local", clock = () => performance.now() }) {
   if (!TARGETS.includes(target)) return { status: "refused", reason: "unknown_target", target };
   if (target === "production") return { status: "refused", reason: "production_target", target };
   if (target === "isolated" && !isolatedApproved()) return { status: "refused", reason: "isolated_environment_not_approved", target };
   const t0 = clock();
   const db = load(fixture);
+  const tLoaded = clock();
   const checks = [];
   const add = (name, ok, detail) => checks.push({ name, ok, ...(detail ? { detail } : {}) });
+  // Recovery time by data class (docs/architecture/recovery.md table): each
+  // class's verification steps are timed on their own; the shared dump load
+  // is reported once, not charged to any class.
+  const classMs = {};
+  let tc = tLoaded;
+  const lap = (cls) => { const t = clock(); for (const c of [].concat(cls)) classMs[c] = (classMs[c] ?? 0) + (t - tc) / [].concat(cls).length; tc = t; };
 
   // Immutable tables against the trusted manifest, checked on the restored dump
   // before the ledger runs: rows re-appended from the outbox extend a table, they
@@ -89,21 +100,26 @@ export function rehearse({ fixture, manifest, target = "local", clock = () => pe
     // Audit rows written after the restore point come back from the outbox, never invented.
     else if (e.kind === "audit_outbox") db.prepare("INSERT OR IGNORE INTO audit_log (seq, at, action) VALUES (?, ?, ?)").run(e.seq, e.at, e.action);
   }
+  lap([1, 2]);
 
   add("immutable_hash_mismatch", bad.length === 0, bad.length ? { tables: bad } : null);
+  lap([5, 7, 9]); // snapshots, audit_log, evidence_manifest
   // Append-only triggers still enforced.
   let enforced = true;
   try { db.prepare("UPDATE audit_log SET action = 'x' WHERE seq = 1").run(); enforced = false; } catch { /* refused, as it must be */ }
   try { db.prepare("DELETE FROM audit_log WHERE seq = 1").run(); enforced = false; } catch { /* refused */ }
   add("append_only_not_enforced", enforced);
+  lap(7);
   // Snapshots reconstruct: every evidence reference resolves.
   const known = new Set(db.prepare("SELECT digest FROM evidence_manifest").all().map((r) => r.digest));
   const missing = db.prepare("SELECT id, evidence_refs FROM snapshots").all()
     .filter((s) => JSON.parse(s.evidence_refs).some((d) => !known.has(d))).map((s) => s.id);
   add("snapshot_evidence_missing", missing.length === 0, missing.length ? { snapshots: missing } : null);
+  lap([5, 9]);
   // Audit continuous.
   const seqs = db.prepare("SELECT seq FROM audit_log ORDER BY seq").all().map((r) => r.seq);
   add("audit_gap", seqs.every((s, i) => s === i + 1));
+  lap(7);
   // No revoked credential active; no deleted account readable; no billing re-applied.
   const revokedIds = new Set(ledger.filter((e) => /_revoked$/.test(e.kind)).map((e) => e.id));
   const active = [
@@ -118,6 +134,7 @@ export function rehearse({ fixture, manifest, target = "local", clock = () => pe
   const reapplied = replay.filter((id) => ledger.some((e) => e.kind === "billing_processed" && e.id === id));
   add("billing_not_reapplied", reapplied.length === 0, reapplied.length ? { reapplied } : null);
 
+  lap([1, 2]);
   // Coordinated classes (#531): only when the fixture carries them, so older fixtures keep their seven checks.
   const has = (t) => !!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
   if (CONFIG_TABLES.some(has)) {
@@ -153,7 +170,16 @@ export function rehearse({ fixture, manifest, target = "local", clock = () => pe
     add("audit_outbox_reappended", missingSeq.length === 0, missingSeq.length ? { missing: missingSeq } : null);
   }
   const failed = checks.filter((c) => !c.ok).map((c) => c.name);
-  return { status: failed.length ? "failed" : "passed", failed, target, restore_point: fixture.restore_point, checks, duration_ms: Math.round((clock() - t0) * 1000) / 1000 };
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  const by_class = Object.keys(classMs).map(Number).sort((a, b) => a - b).map((c) => ({ class: c, verify_ms: r3(classMs[c]) }));
+  return {
+    status: failed.length ? "failed" : "passed", failed, target, restore_point: fixture.restore_point, checks,
+    duration_ms: r3(tc - t0),
+    load_ms: r3(tLoaded - t0),
+    by_class,
+    // Classes this fixture does not exercise are named, never reported as 0 ms.
+    unmeasured_classes: DATA_CLASSES.filter((c) => !(c in classMs)),
+  };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

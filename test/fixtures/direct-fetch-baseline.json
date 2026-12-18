@@ -1,5 +1,5 @@
 {
-  "note": "Direct fetch() call sites in assets/js outside the shared client (#538). Counts may only fall: node test/direct-fetch-baseline.mjs --update after a migration.",
+  "note": "Direct fetch() call sites outside the shared client (#538): assets/js/*.js under files, inline <script> in published *.html under html. Every entry names a reason category; only 'migrate' entries are expected to move to the client. Counts may only fall: node test/direct-fetch-baseline.mjs --update after a migration.",
   "taken_at": "2026-12-14",
   "files": {
     "account-login.js": 1,
@@ -41,5 +41,64 @@
     "views-menu.js": 1,
     "wallet-picker.js": 1,
     "watchlist.js": 2
+  },
+  "categories": {
+    "migrate": "A signed-out GET of a served /api/v1 route: belongs in assets/js/api-client.js and must move there (#538).",
+    "credentialed": "Sends the session cookie (credentials: include). The shared client is signed-out only (credentials: omit) by design.",
+    "mutating": "A state-changing request (POST/PUT/PATCH/DELETE). The shared client is read-only (GET).",
+    "legacy_unversioned": "A GET of a legacy unversioned route (/api/..., /onchain/...) outside /api/v1, which the client does not cover (#180).",
+    "external_or_static": "A third-party feed or a static file under /assets/data, not the read API."
+  },
+  "reasons": {
+    "account-login.js": "credentialed",
+    "admin-nodes.js": "credentialed",
+    "admin.js": "credentialed",
+    "ai-auditor.js": "mutating",
+    "api-keys.js": "credentialed",
+    "asset-watchlist.js": "credentialed",
+    "auth.js": "credentialed",
+    "community-votes.js": "mutating",
+    "dashboard-alerts.js": "credentialed",
+    "dashboard-home.js": "credentialed",
+    "dashboard-score.js": "credentialed",
+    "dashboard-watchlist.js": "credentialed",
+    "dashboard.js": "legacy_unversioned",
+    "data-aggregation.js": "external_or_static",
+    "defi-onchain.js": "legacy_unversioned",
+    "gas-tracker.js": "legacy_unversioned",
+    "health-score.js": "mutating",
+    "market-data-logger.js": "mutating",
+    "onboarding.js": "credentialed",
+    "portfolio-analysis.js": "credentialed",
+    "portfolio-import.js": "credentialed",
+    "pricing.js": "credentialed",
+    "profiler.js": "mutating",
+    "quota-widget.js": "credentialed",
+    "registry-record.js": "migrate",
+    "report-issue.js": "mutating",
+    "research-source.js": "migrate",
+    "reviewer-incident.js": "credentialed",
+    "reviewer-report.js": "credentialed",
+    "risk-badge.js": "legacy_unversioned",
+    "risk-chatbot.js": "mutating",
+    "risk-scanner.js": "mutating",
+    "rwa-asset-score.js": "external_or_static",
+    "rwa-chatbot.js": "mutating",
+    "rwa-provenance.js": "external_or_static",
+    "threshold-rule.js": "credentialed",
+    "views-list.js": "credentialed",
+    "views-menu.js": "credentialed",
+    "wallet-picker.js": "credentialed",
+    "watchlist.js": "mutating"
+  },
+  "html": {
+    "dashboard/market-intel.html": 2,
+    "dashboard/settings.html": 1,
+    "trust/index.html": 1
+  },
+  "html_reasons": {
+    "dashboard/market-intel.html": "credentialed",
+    "dashboard/settings.html": "mutating",
+    "trust/index.html": "legacy_unversioned"
   }
 }

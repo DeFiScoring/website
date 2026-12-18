@@ -1,7 +1,7 @@
 # Workers AI usage receipts and price book (#857)
 
-Code: `worker/lib/ai-adapter.js` (receipts) and `worker/lib/usage-pricebook.js` (rates and classification).
-Tests: `test/ai-adapter.mjs` and `test/usage-ledger.mjs`.
+Code: `worker/lib/ai-adapter.js` (receipts), `worker/lib/usage-pricebook.js` (rates, classification and the immutable revision registry), `worker/lib/usage-reconcile.js` (steps 1–4 of the protocol below) and `worker/lib/usage-economics.js` (cost model).
+Tests: `test/ai-adapter.mjs`, `test/usage-ledger.mjs` and `test/usage-billing.mjs`. Ledger invariants: [`usage-ledger-invariants.md`](usage-ledger-invariants.md).
 Default CI has no AI binding; every test uses a mock.
 
 ## Dated model and terms review (2026-12-16)
@@ -39,6 +39,8 @@ An estimated count is never charged. A request is charged at most once across at
 2. Recompute neurons from the receipts using `NEURONS_PER_M`. Explain any difference above 1% before going further.
 3. Price the qualified receipts with `priceRun`, then reserve and settle through `PayerLedger` (#858, #859).
 4. Reconcile `journal` captures with the statement lines (#860). A difference freezes paid dispatch (`reconcile()`).
+
+   Steps 1–4 run as `reconcileProvider()` in `usage-reconcile.js`, with six fixtures in `test/fixtures/usage-reconcile/cases.json`.
 5. Rounding happens only at the statement line (`statement()`).
 6. A route becomes `qualified: true` only after a dated pilot record shows (a) provider counts match receipts, (b) billable reasoning is known, (c) the output cap holds, and (d) rounding agrees. **Owner approval is required; this issue grants none.**
 

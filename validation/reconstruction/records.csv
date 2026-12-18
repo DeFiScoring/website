@@ -1,0 +1,6 @@
+state,record,asset,chain,deployment,scope,snapshot,block,units,amount,observed_at,method,coverage,reason,rights,revision
+available,r1,ast_eth,ethereum,dep_lend_test,scope_book_A,snap_100,21000000,ETH,12.500000000000000001,2026-12-10T12:00:00Z,m-2026.11,full,,internal,1
+stale,r2,ast_usdc,ethereum,dep_lend_test,scope_book_A,snap_100,21000000,USDC,5000,2026-12-08T12:00:00Z,m-2026.11,full,price_older_than_24h,internal,1
+partial,r3,ast_lp_test,base,dep_amm_test,scope_book_A,snap_100,5000000,LP,3.25,2026-12-10T12:00:00Z,m-2026.11,partial,second_position_unread,internal,1
+withheld,r4,ast_rwa_test,ethereum,dep_rwa_test,scope_book_A,snap_100,21000000,SHARE,,2026-12-10T12:00:00Z,m-2026.11,none,restricted_source,restricted,1
+corrected,r5,ast_wbtc,ethereum,dep_lend_test,scope_book_A,snap_101,21000100,WBTC,0.75,2026-12-11T12:00:00Z,m-2026.12,full,"oracle_decimals_fixed",redistributable,2

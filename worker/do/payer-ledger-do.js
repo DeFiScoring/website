@@ -45,6 +45,9 @@ export class PayerLedgerDO {
       case 'allocate': out = L.allocate(body.args.key, body.args.tasks); break;
       case 'dispatch': out = L.dispatch(body.args.key); break;
       case 'settle': out = L.settle(body.args.key, body.args.priced, body.args.now); break;
+      case 'cancel': out = L.cancel(body.args.key, body.args.now); break;
+      case 'refund': out = L.refund(body.args.key, body.args.refund_id, body.args.nano, body.args.now); break;
+      case 'set_ceiling': out = L.setCeiling(body.args.ceiling_id, body.args.nano); break;
       case 'state': out = { ok: true, committed: L.committed(), jobs: L.jobs.size, reconcile: L.reconcile() }; break;
       default: out = { ok: false, code: 'unknown_op' };
     }

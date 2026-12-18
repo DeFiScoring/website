@@ -34,6 +34,9 @@ export function compilePlan(req) {
   const unavailable = [];
   const view = req.view;
   if (!view || view.status !== 'complete' && view.status !== 'partial') return { ok: false, code: 'no_sealed_view' };
+  // One frozen portfolio (#862): the plan names a sealed view by its hash, and it must be the book the user selected.
+  if (typeof view.view_hash !== 'string' || !view.view_hash) return { ok: false, code: 'view_not_sealed' };
+  if (req.book_id !== undefined && req.book_id !== view.book_id) return { ok: false, code: 'book_mismatch' };
   if (req.destination && !ALLOWED_DESTINATIONS.includes(req.destination)) return { ok: false, code: 'destination_denied', denied: [req.destination] };
   for (const q of req.questions || []) if (!DETERMINISTIC[q]) denied.push(`unknown question ${q}`);
   const base = {
@@ -50,6 +53,7 @@ export function compilePlan(req) {
     if (req.mode === 'single' && req.editor) denied.push('single mode cannot add an editor');
     if (req.mode === 'panel' && (want.length < 1 || want.length > 3)) denied.push('panel takes one to three specialists');
     if (!MODELS.includes(req.model)) denied.push(`model ${req.model} not permitted`);
+    if (new Set(want).size !== want.length) denied.push('a specialist may appear only once');
     for (const s of want) {
       const spec = SPECIALISTS[s];
       if (!spec) { denied.push(`unknown specialist ${s}`); continue; }
@@ -64,8 +68,10 @@ export function compilePlan(req) {
   const rate = calls ? rateFor(PRICE_BOOK, req.model) : null;
   const max_nano = rate ? BigInt(calls) * (BigInt(LIMITS.input_tokens) * rate.input + BigInt(LIMITS.output_tokens) * rate.output) : 0n;
   const body = { ...base, deterministic, tasks, unavailable, max_calls: calls, rate_revision: rate?.revision ?? null, max_list_nano: max_nano.toString() };
-  return { ok: true, plan: { ...body, plan_hash: hashOf(body) } };
+  return { ok: true, plan: deepFreeze({ ...body, plan_hash: hashOf(body) }) };
 }
+
+function deepFreeze(o) { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); } return o; }
 
 function task(name, spec, req, view) {
   return {
@@ -94,4 +100,34 @@ export function checkTaskPin(plan, taskName, input) {
     if ((input.pin?.[k] ?? null) !== (t.pin[k] ?? null)) return { ok: false, code: 'pin_mismatch', field: k };
   }
   return { ok: true };
+}
+
+/** Recompute a plan's hash: any edit after authorization (an added task, field or tool) breaks it. */
+export function verifyPlan(plan) {
+  if (!plan || typeof plan.plan_hash !== 'string') return false;
+  const { plan_hash, ...body } = plan;
+  try { return hashOf(body) === plan_hash; } catch { return false; }
+}
+
+/**
+ * Gate every specialist call during orchestration (#863). A call may only use
+ * its own task's tools and fields, on the plan's view, with the plan's model
+ * and destination, within its limits; nothing can spawn work. The plan itself
+ * must still match its authorized hash.
+ * call: { task, tool, fields[], view_hash, model, destination, input_tokens, output_tokens, spawn? }
+ */
+export function authorizeCall(plan, call) {
+  if (!verifyPlan(plan)) return { ok: false, code: 'plan_modified' };
+  const t = (plan.tasks || []).find((x) => x.task === call?.task);
+  if (!t) return { ok: false, code: 'task_not_in_plan' };
+  const widened = [];
+  if (call.spawn) widened.push('spawn');
+  if (call.view_hash !== plan.view_hash) widened.push('view');
+  if (call.tool !== undefined && !t.tools.includes(call.tool)) widened.push(`tool:${call.tool}`);
+  for (const f of call.fields || []) if (!t.fields.includes(f)) widened.push(`field:${f}`);
+  if (call.model !== t.model) widened.push('model');
+  if (call.destination !== t.destination) widened.push('destination');
+  if (!(Number.isInteger(call.input_tokens) && call.input_tokens >= 0 && call.input_tokens <= t.limits.input_tokens)) widened.push('input_tokens');
+  if (!(Number.isInteger(call.output_tokens) && call.output_tokens >= 0 && call.output_tokens <= t.limits.output_tokens)) widened.push('output_tokens');
+  return widened.length ? { ok: false, code: 'scope_widened', widened } : { ok: true };
 }

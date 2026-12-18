@@ -59,5 +59,26 @@ check("projections never carry tenant or account-holder identity beyond the acco
 check("an unknown audience is refused", V.clientProjection(v1, "public").error === "unknown_audience", null);
 check("a different membership version is a different job", V.jobIdFor({ tenant_id: "tenant_a", book_id: "book_1", membership_version: 9, cutoff: T0, policy_revision: "pol-1" }) !== v1.job_id, null);
 
+console.log("check 19: cross-tenant portfolio ids (#847)");
+{
+  let other = M.emptyBook("book_b", "tenant_b");
+  other = M.applyChange(other, { op: "join", chain: 1, address: B, source: "linked", effective_at: T0 - 86400e3, known_at: T0 - 86400e3 }, { tenant_id: "tenant_b", expected_version: 0 }).book;
+  const books = new Map([["book_1", book], ["book_b", other]]);
+  const own = M.bookForTenant(books, "tenant_a", "book_1");
+  const cross = M.bookForTenant(books, "tenant_a", "book_b");
+  const none = M.bookForTenant(books, "tenant_a", "book_zz");
+  check("a tenant resolves its own book", own.ok && own.book.book_id === "book_1", own);
+  check("another tenant's book id answers exactly like an unknown id", !cross.ok && JSON.stringify(cross) === JSON.stringify(none), { cross, none });
+  check("a missing tenant or a non-string id is refused", !M.bookForTenant(books, undefined, "book_1").ok && !M.bookForTenant(books, "tenant_a", ["book_1"]).ok, null);
+  const otherSnap = M.snapshotAt(other, T0);
+  check("a snapshot carries an opaque tenant binding, not the tenant id", typeof otherSnap.tenant_ref === "string" && !JSON.stringify(otherSnap).includes("tenant_b"), otherSnap.tenant_ref);
+  const stolen = V.sealView({ tenant_id: "tenant_a", snapshot: otherSnap, membership_version: other.version, cutoff: T0, policy, reads: okReads() });
+  check("sealing another tenant's snapshot is refused as not_found", stolen.ok === false && stolen.code === "not_found" && !("partitions" in stolen), stolen);
+  const { tenant_ref, ...unbound } = snap;
+  const unscoped = V.sealView({ tenant_id: "tenant_a", snapshot: unbound, membership_version: book.version, cutoff: T0, policy, reads: okReads() });
+  check("a snapshot without a tenant binding is refused rather than trusted", unscoped.ok === false, unscoped);
+  check("the owner still seals its own snapshot", seal(okReads()).status === "complete", null);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
