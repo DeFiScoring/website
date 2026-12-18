@@ -1,0 +1,73 @@
+---
+layout: dashboard
+title: Flows – DeFi Scoring
+permalink: /dashboard/flows/
+dashboard_section: flows
+dashboard_title: Flows
+dashboard_subtitle: External capital, trades, fees and unmatched transfers, each traced to its receipts.
+description: "Wallet flow explorer with receipt evidence (Pro preview)."
+sitemap: false
+noindex: true
+---
+<!-- Flow explorer (#852). Behind the `pro_shell` flag: linked only from the
+     Pro navigation. It shows the frozen output of the reconcile and trace
+     contracts for synthetic movements (assets/js/pro/flow-sample.js), and
+     says so. -->
+{% include dashboard/pro-styles.html %}
+<style>
+  .pf-filters{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+  .pf-drawer{max-width:min(640px,calc(100vw - 24px));width:100%;box-sizing:border-box;background:#0b1624;color:#f5f9ff;border:1px solid rgba(0,245,255,.35);border-radius:12px;padding:16px}
+  .pf-drawer::backdrop{background:rgba(0,0,0,.6)}
+  .pf-legs summary{cursor:pointer;min-height:24px}
+  /* Phone reflow: each flow is a card with labelled fields, not a squeezed five-column table. */
+  @media (max-width:640px){
+    #pf-flows thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+    #pf-flows,#pf-flows caption,#pf-flows tbody,#pf-flows tr,#pf-flows td{display:block;width:100%;box-sizing:border-box}
+    #pf-flows tr{border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:8px;margin:0 0 10px}
+    #pf-flows td{border:0;padding:4px 0}
+    #pf-flows td[data-label]::before{content:attr(data-label);display:block;font-size:12px;color:#a9b4c6}
+  }
+  .pf-legs summary:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+</style>
+<div id="pro-live" class="sr-only" aria-live="polite"></div>
+<div class="pw" id="pf-root">
+  <section class="pr-card" aria-labelledby="pf-h">
+    <h2 class="pr-h" id="pf-h">Flows <span class="pr-sample">Sample</span></h2>
+    <p class="pr-muted" id="pf-notice"></p>
+    <p class="pr-warn" id="pf-range"></p>
+    <form class="pf-filters" id="pf-filters" aria-label="Filter flows">
+      <div><label class="pr-label" for="pf-wallet">View</label><select class="pr-input" id="pf-wallet"></select></div>
+      <div><label class="pr-label" for="pf-from">From</label><input class="pr-input" type="date" id="pf-from"></div>
+      <div><label class="pr-label" for="pf-to">To</label><input class="pr-input" type="date" id="pf-to"></div>
+      <div><label class="pr-label" for="pf-asset">Asset</label><select class="pr-input" id="pf-asset"></select></div>
+      <div><label class="pr-label" for="pf-rev">Revision</label><select class="pr-input" id="pf-rev"></select></div>
+    </form>
+    <p class="pr-muted" id="pf-membership"></p>
+  </section>
+  <section class="pr-card" aria-labelledby="pf-sum-h">
+    <h3 class="pr-h3" id="pf-sum-h">Summary for this view</h3>
+    <dl class="pr-kv" id="pf-summary"></dl>
+  </section>
+  <section class="pr-card" aria-labelledby="pf-table-h">
+    <h3 class="pr-h3" id="pf-table-h">Flows</h3>
+    <div id="pf-table"></div>
+  </section>
+  <section class="pr-card" aria-labelledby="pf-cmp-h">
+    <h3 class="pr-h3" id="pf-cmp-h">Superseded revision</h3>
+    <button type="button" class="pr-btn" id="pf-compare" aria-expanded="false" aria-controls="pf-cmp">Compare with the superseded revision</button>
+    <div id="pf-cmp" hidden></div>
+  </section>
+  <section class="pr-card" aria-labelledby="pf-rep-h">
+    <h3 class="pr-h3" id="pf-rep-h">Report</h3>
+    <p class="pr-muted">Adds the rows in this view, with their units, fees and what was left out, to a local report. Nothing leaves this browser.</p>
+    <button type="button" class="pr-btn pr-btn--primary" id="pf-report">Add these flows to a report</button>
+    <p class="pr-muted" id="pf-report-status" role="status"></p>
+  </section>
+</div>
+<dialog class="pf-drawer" id="pf-drawer" aria-labelledby="pf-drawer-h">
+  <h3 class="pr-h3" id="pf-drawer-h">Evidence</h3>
+  <div id="pf-drawer-body"></div>
+  <button type="button" class="pr-btn" id="pf-drawer-close">Back to flows</button>
+</dialog>
+<noscript><p>The flow explorer is built in your browser and needs JavaScript.</p></noscript>
+<script type="module" src="{{ '/assets/js/pro/flows-app.js' | relative_url }}"></script>

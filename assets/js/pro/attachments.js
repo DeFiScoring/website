@@ -1,0 +1,118 @@
+// assets/js/pro/attachments.js
+// ----------------------------------------------------------------------------
+// Turn a section built on another screen into a report attachment (#811,
+// #813, #814, #815). The attachment is frozen into the report revision
+// (revision.js, `attachments`): rows are the text the source screen showed,
+// dated, with their evidence id and withholding reason. Nothing is recomputed
+// in the report. Pure: no DOM, no network.
+//
+//   incidentAttachment(section, { book_id })          from alert-cases reportSection()
+//   protocolAttachment(section, { book_id })          from dossier evidenceSection()
+//   classAttachment(section, { book_id, peers })      from asset-sections classSection() (+ comparePeers())
+//   lookthroughAttachment(lt, { book_id, at, availability, waterfall })   from exposure.js
+//   attachmentDraft({ book_id, cutoff, attachments }) → revision input for a report draft
+//   attachmentHandoff({ source, route, book_id, cutoff, attachments }) → report-handoff/1
+// ----------------------------------------------------------------------------
+
+import { sha256Hex } from "./canon.js";
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** A date-only value is read as the start of that UTC day; anything else is passed through. */
+export const toIso = (v) => (v == null ? null : DATE.test(String(v)) ? `${v}T00:00:00Z` : String(v));
+const latest = (times) => times.filter(Boolean).map(toIso).sort().pop() || null;
+const idFor = (kind, parts) => `att_${kind}_${sha256Hex(JSON.stringify(parts)).slice(0, 16)}`;
+
+/** #811: the original event, the timeline, gaps, retraction or replacement, deliveries. */
+export function incidentAttachment(s, { book_id }) {
+  const rows = [
+    { label: "Original event", value: s.rule_id, state: "fired", at: toIso(s.original_event.at), evidence_id: s.original_event.evidence_id },
+    ...s.timeline.map((e) => ({ label: `Event: ${e.kind}`, value: e.note || null, state: e.kind, at: toIso(e.at), evidence_id: e.evidence_id || null, reason: e.reason || null })),
+    ...s.unreported_gaps.map((g) => ({ label: "Monitoring gap — nothing checked", value: `${g.from} to ${g.to ?? "still open"}`, state: "not_monitored", at: toIso(g.from), reason: g.reason || null })),
+    ...(s.retraction ? [{ label: "Evidence retracted", value: s.retraction.evidence_id || null, state: "retracted", at: toIso(s.retraction.at), reason: s.retraction.reason || null }] : []),
+    ...(s.replacement ? [{ label: "Evidence replaced (original time kept)", value: `${s.replacement.replaces} → ${s.replacement.evidence_id || "replacement"}`, state: "replaced", at: toIso(s.replacement.at), evidence_id: s.replacement.evidence_id || null, reason: s.replacement.reason }] : []),
+    ...(s.acknowledgment ? [{ label: "Acknowledged", value: s.acknowledgment.by, state: "acknowledged", at: toIso(s.acknowledgment.at) }] : []),
+    ...s.assignments.map((a) => ({ label: "Assigned", value: `${a.to}${a.by ? ` (by ${a.by})` : ""}`, state: "assigned", at: toIso(a.at) })),
+    ...s.deliveries.map((d) => ({ label: `Delivery to ${d.destination}`, value: null, state: d.outcome, at: toIso(d.at), reason: d.reason || null })),
+  ].map(clean);
+  const as_of = latest(rows.map((r) => r.at));
+  return {
+    id: idFor("incident", [book_id, s.case_id, as_of]), kind: "incident", book_id, as_of,
+    title: `Incident ${s.case_id}: ${s.rule_id} on ${s.subject}`, source_route: "/dashboard/inbox/#cases", rows,
+    notes: [...s.explanation, `Case state at ${as_of}: ${s.state}. ${s.delivered_count} delivery receipt(s) confirmed.`],
+  };
+}
+
+/** #813: implementation, assessments, parameters (proposed is never effective), liquidity figures, audits, conflicts. */
+export function protocolAttachment(s, { book_id }) {
+  const L = s.liquidity || {};
+  const rows = [
+    { label: "Current implementation", value: s.implementation, state: s.implementation ? "current" : "unknown" },
+    ...s.assessments.map((a) => ({ label: `Assessment ${a.id} (${a.implementation})`, value: a.date, state: a.status, at: toIso(a.date), reason: a.reason || null })),
+    ...s.parameters.map((p) => ({ label: `Parameter ${p.name}`, value: p.value, state: p.state, at: toIso(p.effective_at || p.proposed_at), reason: p.state === "proposed" ? "Proposed — not in effect" : null })),
+    ...[["tvl", "TVL"], ["available_withdrawals", "Available withdrawals"], ["credit_limits", "Credit limits"], ["debt_outstanding", "Debt outstanding"]]
+      .map(([k, label]) => ({ label, value: L[k] ?? null, state: L[k] == null ? "unknown" : "reported" })),
+    ...s.audits.map((a) => ({ label: `Audit ${a.ref}`, value: a.date, state: a.covers_current ? "covers_current_version" : "does_not_cover_current_version", at: toIso(a.date) })),
+    ...s.conflicts.map((c) => ({ label: `Conflicting sources: ${c.field}`, value: c.values.join(" vs "), state: "conflicting" })),
+  ].map(clean);
+  return {
+    id: idFor("protocol", [book_id, s.protocol, s.cutoff]), kind: "protocol_evidence", book_id, as_of: toIso(s.cutoff),
+    title: `Protocol evidence: ${s.protocol}`, source_route: "/dashboard/dossiers/#protocol", rows,
+    notes: [L.note, s.audits[0]?.note].filter(Boolean),
+  };
+}
+
+/** #814: every template field shown with its dated evidence or withheld with its reason; peers ranked only when comparable. */
+export function classAttachment(s, { book_id, peers = null }) {
+  const rows = s.fields.map((f) => f.status === "shown"
+    ? { label: f.field.replace(/_/g, " "), value: f.value, state: f.kind || "measured", at: toIso(f.at), evidence_id: f.evidence_id }
+    : { label: f.field.replace(/_/g, " "), value: null, state: "withheld", at: toIso(f.at), evidence_id: f.evidence_id || null, reason: f.text });
+  if (peers) {
+    for (const r of peers.ranked) rows.push({ label: `Peer ${r.id}`, value: `rank ${r.rank} of ${peers.ranked.length}`, state: r.delisted ? `delisted ${r.delisted}` : "ranked" });
+    for (const u of peers.unranked) rows.push({ label: `Peer ${u.id}`, value: null, state: "unranked", reason: u.reason.replace(/_/g, " ") + (u.detail ? ` (${u.detail})` : "") });
+  }
+  return {
+    id: idFor("class", [book_id, s.subject, s.cutoff]), kind: "class_section", book_id, as_of: toIso(s.cutoff),
+    title: `${s.label}: ${s.subject}`, source_route: "/dashboard/dossiers/#class", rows: rows.map(clean),
+    notes: [`Model ${s.model}. Legal review, issuer claims and measurements are listed separately and never combined.`, ...(peers ? ["No aggregate across classes or methods is produced."] : [])],
+  };
+}
+
+/** #815: leaf claims by asset and kind, availability split, unresolved legs, shared capacity, tranche losses. */
+export function lookthroughAttachment(lt, { book_id, at, availability = null, waterfall = null }) {
+  const rows = [
+    ...lt.by_asset.map((a) => ({ label: `${a.asset} · ${a.kind.replace(/_/g, " ")}`, value: a.value, state: `${a.units} units via ${a.paths} path(s)` })),
+    ...lt.unresolved.map((u) => ({ label: `Unresolved: ${u.path.join(" → ")}`, value: null, state: "unresolved", reason: u.reason })),
+    ...lt.shared_capacity.map((c) => ({ label: `Shared exit capacity: ${c.wrapper}`, value: c.exit_per_day, state: `per day in ${c.asset}, shared by ${c.shared_by.join(", ")}`, reason: c.note })),
+    ...(availability ? [["available_now", "Available now"], ["pending", "Pending (not cash now)"], ["receivable", "Receivable (not cash now)"], ["restricted", "Restricted (not cash now)"]]
+      .map(([k, label]) => ({ label, value: availability[k], state: k })) : []),
+    ...(waterfall ? waterfall.tranches.map((t) => ({ label: `Tranche ${t.id}`, value: t.loss, state: t.exhausted ? "exhausted" : "loss allocated", reason: `remaining principal ${t.remaining_principal}` })) : []),
+    { label: "Net asset value (assessed legs only)", value: lt.nav, state: lt.conclusion, reason: lt.unresolved.length ? `${lt.unresolved.length} leg(s) unresolved and excluded` : null },
+  ].map(clean);
+  return {
+    id: idFor("lookthrough", [book_id, at, lt.nav]), kind: "lookthrough", book_id, as_of: toIso(at),
+    title: "Position look-through", source_route: "/dashboard/dossiers/#exposure", rows,
+    notes: [availability?.note, "Each leaf claim is counted once, at the owner's share along each path."].filter(Boolean),
+  };
+}
+
+function clean(r) {
+  const o = {};
+  for (const k of ["label", "value", "state", "at", "evidence_id", "reason"]) if (r[k] != null) o[k] = String(r[k]);
+  return o;
+}
+
+/** Revision input for a report that carries attached sections and no positions of its own. */
+export function attachmentDraft({ book_id, cutoff, attachments }) {
+  return JSON.parse(JSON.stringify({
+    book_id, audience: "owner", currency: "USD", cutoff: toIso(cutoff), observed_at: toIso(cutoff),
+    model: { id: "attached-sections", version: "1.0.0" }, evidence: [], positions: [], scenarios: [],
+    attachments,
+  }));
+}
+
+export function attachmentHandoff({ source, route, book_id, cutoff, attachments }) {
+  const input = attachmentDraft({ book_id, cutoff, attachments });
+  const view = { source, route, book_id, cutoff: input.cutoff,
+    selected: attachments.map((a) => ({ id: a.id, kind: "attached_section", label: a.title })), excluded: [] };
+  return { schema: "report-handoff/1", view, input };
+}

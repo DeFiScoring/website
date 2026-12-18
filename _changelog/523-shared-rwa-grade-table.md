@@ -10,3 +10,8 @@
 - The wallet scanner takes each exposure's band and high-risk flag from
   `/api/exposure`.
 - `test/browser-scorers.mjs` also fails on an unlisted band table.
+- The scan also finds linear score-scale remaps and inline weighted
+  composites. It now lists the dashboard's preliminary browser wallet number
+  (`defi-onchain.js`), which maps an unregistered six- or three-factor
+  composite onto 300–850. That number is pinned open pending an owner
+  decision (`docs/models/inventory-reconciliation.md`). Nothing shown changes.

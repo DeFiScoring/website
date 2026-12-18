@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // Shared data states (#138) in a real Chromium: the gallery page
-// /dashboard/states-gallery/ at 390px and 1280px, and at 200% zoom.
+// /dashboard/states-gallery/ and the wallet overview /dashboard/ with the four
+// stubbed fixtures, at 390px and 1280px, and at 200% zoom, and the
+// watched-wallets list (/dashboard/watchlist/), where a failed read must say
+// "unavailable" and never "No watched wallets yet".
 //
 // Not part of `npm test` (needs _site/ and a browser). CI runs it in the
 // "Jekyll site build" job of .github/workflows/tests.yml. Locally:
@@ -91,6 +94,185 @@ async function gallery(browser, base, vp) {
   await ctx.close();
 }
 
+// Watched wallets (/dashboard/watchlist/): a failed list read is
+// "unavailable", never "No watched wallets yet" (an outage is not an empty
+// list); a real empty list, a never-scanned wallet and 401 keep their own
+// states. The onboarding dialog is skipped as a returning visitor.
+const WL_PATH = "/dashboard/watchlist/";
+const WL_W = "0x1111111111111111111111111111111111111111";
+const WL_CASES = [
+  { name: "500", status: 500, body: { success: false, error: "internal_error" }, want: "unavailable" },
+  { name: "503", status: 503, body: { success: false, error: "unavailable" }, want: "unavailable" },
+  { name: "200 without entries", status: 200, body: "<html>", want: "unavailable" },
+  { name: "network error", status: 0, want: "unavailable" },
+  { name: "empty list", status: 200, body: { success: true, entries: [], count: 0 }, want: "empty" },
+  { name: "never scanned", status: 200, body: { success: true, count: 1, entries: [{ id: 1, wallet: WL_W, label: "x", score: null, scored_at: null }] }, want: "no-scan-yet" },
+  { name: "signed out", status: 401, body: { success: false, error: "unauthorized" }, want: "signin" },
+];
+async function watchedWallets(browser, base, vp) {
+  for (const c of WL_CASES) {
+    let calls = 0;
+    const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: (u, route) => {
+      if (u.pathname !== "/api/watched-wallets") return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
+      calls++;
+      if (c.status === 0) return route.abort();
+      return route.fulfill({ status: c.status, contentType: "application/json", body: typeof c.body === "string" ? c.body : JSON.stringify(c.body) });
+    } });
+    await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped" })); } catch (_) {} });
+    await page.goto(base + WL_PATH);
+    await page.waitForFunction(() => ["#wl-main", "#wl-unavailable", "#wl-signin-required"].some((s) => { const e = document.querySelector(s); return e && e.style.display !== "none"; }), null, { timeout: 5000 }).catch(() => {});
+    const shown = await page.evaluate(() => Object.fromEntries(["#wl-main", "#wl-unavailable", "#wl-signin-required", "#wl-empty"].map((s) => { const e = document.querySelector(s); return [s, !!e && e.style.display !== "none" && (s !== "#wl-empty" || document.querySelector("#wl-main").style.display !== "none")]; })));
+    const table = await page.textContent("#wl-table");
+    const got = shown["#wl-unavailable"] ? "unavailable" : shown["#wl-signin-required"] ? "signin"
+      : shown["#wl-empty"] ? "empty" : /no scan yet/.test(table) ? "no-scan-yet" : "other";
+    ok(`${vp.name}: watched wallets, ${c.name} → ${c.want}`, got === c.want, { got, shown });
+    if (c.want === "unavailable") {
+      ok(`${vp.name}: watched wallets, ${c.name}: the unavailable block is an alert and says it is not an empty list`,
+        await page.$eval("#wl-unavailable", (e) => e.getAttribute("role") === "alert" && /not an empty list/.test(e.textContent)).catch(() => false) && !shown["#wl-empty"]);
+      if (c.name === "500") {
+        const before = calls;
+        const hasRetry = !!(await page.$("#wl-retry"));
+        if (hasRetry) { await page.focus("#wl-retry"); await page.keyboard.press("Enter"); }
+        await page.waitForTimeout(200);
+        ok(`${vp.name}: watched wallets, Try again by keyboard reads the list again`, hasRetry && calls === before + 1, { hasRetry, before, after: calls });
+      }
+    }
+    ok(`${vp.name}: watched wallets, ${c.name}: no page errors`, errors.length === 0, errors);
+    await ctx.close();
+  }
+}
+
+// #809: a watch the server rejects keeps the typed address and label, the
+// route and its query, and returns focus to the address with a plain reason
+// (never the raw error code). Watching is never described as ownership.
+async function invalidWatch(browser, base, vp) {
+  const typed = "0x0000000000000000000000000000000000000000";
+  const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: (u, route) => {
+    const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (u.pathname !== "/api/watched-wallets") return json({}, 404);
+    if (route.request().method() === "POST") return json({ success: false, error: "invalid_wallet_address" }, 400);
+    return json({ success: true, entries: [], count: 0 });
+  } });
+  await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped" })); } catch (_) {} });
+  const route = WL_PATH + "?from=overview";
+  await page.goto(base + route);
+  await page.waitForFunction(() => document.querySelector("#wl-main").style.display !== "none", null, { timeout: 5000 }).catch(() => {});
+  await page.fill("#wl-address", typed);
+  await page.fill("#wl-label", "Treasury");
+  await page.focus("#wl-label");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.getElementById("wl-error").textContent.length > 0, null, { timeout: 5000 }).catch(() => {});
+  const r = await page.evaluate(() => ({
+    focus: document.activeElement && document.activeElement.id,
+    invalid: document.getElementById("wl-address").getAttribute("aria-invalid"),
+    address: document.getElementById("wl-address").value,
+    label: document.getElementById("wl-label").value,
+    error: document.getElementById("wl-error").textContent,
+    role: document.getElementById("wl-error").getAttribute("role"),
+    url: location.pathname + location.search,
+  }));
+  ok(`${vp.name}: invalid watch keeps the route and its query`, r.url === route, r.url);
+  ok(`${vp.name}: invalid watch keeps the typed address and label`, r.address === typed && r.label === "Treasury", r);
+  ok(`${vp.name}: invalid watch returns focus to the address, marked invalid`, r.focus === "wl-address" && r.invalid === "true", r);
+  ok(`${vp.name}: invalid watch reason is plain words in an alert, not the error code`,
+    r.role === "alert" && /not a wallet address/.test(r.error) && !/invalid_wallet_address/.test(r.error) && /does not mean you own it/.test(r.error), r.error);
+  ok(`${vp.name}: invalid watch: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
+// The wallet overview itself (/dashboard/), with the four #138 fixtures served
+// as stubbed API answers: slow, 2 of 5 chains failed, all chains failed, and a
+// verified empty wallet. Each stat card ends on a figure or a state in words,
+// never the placeholder dash, and an outage never prints $0 or a score.
+const OV_WALLET = "0x2222222222222222222222222222222222222222";
+const CHAINS = ["Ethereum", "Arbitrum", "Polygon", "Base", "Optimism"];
+function overviewApi(fixture) {
+  return async (u, route) => {
+    const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    const p = u.pathname;
+    if (p === "/api/auth/me") return json({ success: true, user: { id: 1, primary_wallet: OV_WALLET }, subscription: { tier: "pro" } });
+    if (p === "/api/wallets") return json({ success: true, wallets: [{ wallet_address: OV_WALLET, is_primary: 1 }] });
+    if (p === "/api/quota") return json({ tier: "pro", quotas: { "watchlist.size": { used: 2, limit: 25 } } });
+    if (p === "/api/wallet-score") {
+      if (fixture === "unavailable") return json({ success: false, error: "upstream" }, 503);
+      if (fixture === "empty") return json({ success: true, wallet: OV_WALLET, scored: false, score: null, factors: {} });
+      return json({ success: true, wallet: OV_WALLET, scored: true, score: 701, factors: {}, coverage: 0.6 });
+    }
+    if (p === "/api/portfolio") {
+      if (fixture === "slow") await new Promise((r) => setTimeout(r, 1500));
+      const failed = fixture === "partial" ? 2 : fixture === "unavailable" ? 5 : 0;
+      const chains = CHAINS.map((name, i) => (i < failed
+        ? { chainName: name, error: "rpc timeout", tokens: [] }
+        : { chainName: name, tokens: fixture === "empty" ? [] : [{}], total_value_usd: fixture === "empty" ? 0 : 500 }));
+      const positions = fixture === "empty" || fixture === "unavailable" ? [] : [{ name: "Aave V3", chain: "ethereum", value_usd: 1500 }];
+      return json({ wallet: OV_WALLET, fiat: "USD", portfolioFiat: fixture === "empty" || fixture === "unavailable" ? 0 : 1500,
+        positions, chains });
+    }
+    if (p === "/api/alerts") {
+      if (fixture === "unavailable") return json({ success: false }, 503);
+      return json({ wallet: OV_WALLET, items: [] });
+    }
+    return json({ success: false, error: "stubbed" }, 404);
+  };
+}
+
+async function overview(browser, base, vp) {
+  for (const fixture of ["slow", "partial", "unavailable", "empty"]) {
+    const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: overviewApi(fixture) });
+    await ctx.addInitScript((wallet) => {
+      localStorage.setItem("defi.wallet", wallet);
+      localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped", step: 1 }));
+      window.__busy = [];
+      new MutationObserver((ms) => {
+        for (const m of ms) if (m.target.id === "home-stats") window.__busy.push(m.target.getAttribute("aria-busy"));
+      }).observe(document, { attributes: true, attributeFilter: ["aria-busy"], subtree: true });
+    }, OV_WALLET);
+    await page.goto(base + "/dashboard/");
+    await page.waitForFunction(() => {
+      const g = document.getElementById("home-stats");
+      return g && window.__busy.includes("true") && g.getAttribute("aria-busy") == null &&
+        document.getElementById("stat-value").getAttribute("data-state") !== "loading";
+    }, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(400);
+    const r = await page.evaluate(() => {
+      const card = (id) => { const el = document.getElementById(id); return { text: el.textContent.trim(), state: el.getAttribute("data-state") }; };
+      const ids = ["stat-value", "stat-positions", "stat-alerts", "stat-watched"];
+      return {
+        busy: window.__busy.slice(), busyNow: document.getElementById("home-stats") ? document.getElementById("home-stats").getAttribute("aria-busy") : "missing",
+        cards: Object.fromEntries(ids.map((id) => [id, card(id)])),
+        grid: document.getElementById("defi-home-grid").innerText,
+        head: (document.getElementById("score-headline") || {}).textContent || "",
+        band: (document.getElementById("stat-band") || {}).textContent || "",
+        gaugeValue: (document.querySelector("#score-mini-circle .defi-cred__score") || {}).textContent || "",
+      };
+    });
+    const c = r.cards;
+    const dash = Object.entries(c).filter(([, v]) => v.text === "—" || v.text === "");
+    ok(`${vp.name} overview ${fixture}: stats region is aria-busy while loading, then cleared`,
+      r.busy[0] === "true" && r.busyNow == null, r.busy);
+    ok(`${vp.name} overview ${fixture}: no stat card is left on a bare dash`, dash.length === 0, c);
+    if (fixture === "partial") {
+      ok(`${vp.name} overview partial: value reads Partial with '2 of 5 chains unavailable'`,
+        c["stat-value"].state === "partial" && /2 of 5 chains unavailable/.test(c["stat-value"].text), c["stat-value"]);
+    }
+    if (fixture === "unavailable") {
+      ok(`${vp.name} overview unavailable: value, positions and alerts read Unavailable`,
+        ["stat-value", "stat-positions", "stat-alerts"].every((k) => c[k].state === "unavailable" && /Unavailable/.test(c[k].text)), c);
+      ok(`${vp.name} overview unavailable: no $ amount on the stat cards`,
+        !/\$\s?\d/.test(Object.values(c).map((v) => v.text).join(" ")), c);
+      ok(`${vp.name} overview unavailable: the credential says Unavailable, not 'no activity', and shows no score`,
+        /Score unavailable/.test(r.head) && /Unavailable/.test(r.band) && !/no on-chain activity/i.test(r.grid) && !/\d/.test(r.gaugeValue),
+        { head: r.head, band: r.band, gauge: r.gaugeValue });
+    }
+    if (fixture === "empty") {
+      ok(`${vp.name} overview verified empty: value reads No holdings`,
+        c["stat-value"].state === "no-holdings" && /No holdings/.test(c["stat-value"].text), c["stat-value"]);
+    }
+    ok(`${vp.name} overview ${fixture}: no page errors`, errors.length === 0, errors);
+    await ctx.close();
+  }
+}
+
 (async () => {
   H.requireBuilt("dashboard/states-gallery/index.html");
   const server = await H.serve();
@@ -106,6 +288,9 @@ async function gallery(browser, base, vp) {
     ]) {
       console.log(`\n${vp.name}`);
       await gallery(browser, base, vp);
+      await watchedWallets(browser, base, vp);
+      await invalidWatch(browser, base, vp);
+      await overview(browser, base, vp);
     }
   } finally {
     await browser.close();

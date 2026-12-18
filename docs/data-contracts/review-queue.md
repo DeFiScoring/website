@@ -64,9 +64,15 @@ compare-and-set on `version`; the loser's retry sees the holder.
   `retired` or `unknown` (#152).
 - `linkedEvidenceState(item, lookup)`: `current`, `superseded` (with
   `superseded_by`) or `missing`.
-- `itemPermissions(item, role, authorize, now)`: what this role may do, with
-  `overdue` and a reason when it can do nothing. The item is shown but not
-  actionable.
+- `itemPermissions(item, role, authorize, now, { user_id?, registry? })`:
+  what this role may do with the item type, with `overdue` and a `reason`
+  when it can do nothing. The item is shown but not actionable. It also gives
+  `actionable` and, per action, `actions.<claim|release|resolve|dismiss> =
+  { allowed, reason, holder? }` for this user now, by the same rules as
+  `transition()` (a test compares the two on every fixture). Reasons
+  (`NOT_ACTIONABLE_REASONS`): `role_not_permitted`, `subject_unknown`
+  (registry injected and the subject is not in it), `final_state`,
+  `claimed_by_other` (with `holder`), `already_holder`, `not_claimed`.
 - `queueMetrics(items, now)`: per type, counts by state, `overdue`, and
   `oldest_active_age_ms` for the operations console. No service level is set
   here.

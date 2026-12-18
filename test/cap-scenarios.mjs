@@ -265,13 +265,29 @@ const SCENARIOS = {
       ["API: archived snapshot JSON served by /api/v1/rankings/{id}?as_of= matches the content hash", ["api"]],
     ];
   },
+  "9-duplicate-ticker-stale-floor": (ev, m) => {
+    const st = UV.fold(ev);
+    const fresh = publish(st, T0 + DAY, m), s = publish(st, T1, m);
+    const res = resolveTicker(st, "TWIN");
+    const w = s.nft.withheld.find((x) => x.collectionId === C("STL2"));
+    const ok = (x) => x.nft.ranked.find((r) => r.collectionId === C("FRS2"));
+    return [
+      ["both conditions are in one dataset: a shared ticker and a floor older than budget at T1", ["registry", "nftCohort"], res.status === "ambiguous" && res.candidates.length === 2 && w && w.status === "stale-floor"],
+      ["the shared ticker resolves ambiguous while the stale floor is withheld; neither condition masks the other", ["registry", "nftCohort"], res.status === "ambiguous" && !s.nft.ranked.some((r) => r.collectionId === C("STL2"))],
+      ["each duplicate is priced by its own ID (1000 × 4 and 1000 × 0.03)", ["sourcePolicy", "arithmetic"], capOf(s, L("TWNA")) === "4000.000000" && capOf(s, L("TWNB")) === "30.000000", [capOf(s, L("TWNA")), capOf(s, L("TWNB"))]],
+      ["the stale collection keeps its dated history; the fresh one stays ranked (6 × 700)", ["nftCohort"], w && w.history.floor === "2" && w.history.observedAt === T0 && ok(s) && ok(s).value === "4200.000000"],
+      ["before the floor went stale both collections were ranked", ["nftCohort"], fresh.nft.ranked.some((r) => r.collectionId === C("STL2")) && !!ok(fresh)],
+      ["API: /api/v1/resolve?q=TWIN is ambiguous and /api/v1/rankings/nft-indicative shows STL2 stale-floor", ["api"]],
+    ];
+  },
 };
 
+// Each mutant must fail exactly the scenarios listed for it.
 const MUTANTS = {
   parPricing: "1-depeg",
-  tickerKeying: "2-duplicate-ticker",
+  tickerKeying: ["2-duplicate-ticker", "9-duplicate-ticker-stale-floor"],
   zeroForMissing: "3-missing-supply",
-  ignoreStale: "4-stale-floor",
+  ignoreStale: ["4-stale-floor", "9-duplicate-ticker-stale-floor"],
   ignoreSpam: "5-spam-collection",
   delistRewritesHistory: "6-delisting",
   noNetting: "7-cross-chain-stablecoin",
@@ -331,9 +347,10 @@ for (const name of Object.keys(SCENARIOS)) {
 }
 
 console.log("\n── mutation check: each broken pipeline fails exactly its own scenario");
-for (const [mut, target] of Object.entries(MUTANTS)) {
+for (const [mut, t] of Object.entries(MUTANTS)) {
+  const target = [t].flat();
   const failing = Object.keys(SCENARIOS).filter((n) => runScenario(n, { [mut]: true }).fail > 0);
-  check(`mutant ${mut} fails exactly ${target}`, failing.length === 1 && failing[0] === target, failing);
+  check(`mutant ${mut} fails exactly ${target.join(" and ")}`, failing.join(",") === target.join(","), failing);
 }
 
 // ---- cross-cutting -----------------------------------------------------------------------

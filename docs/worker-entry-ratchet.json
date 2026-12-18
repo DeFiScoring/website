@@ -1,0 +1,11 @@
+{
+  "file": "worker/index.js",
+  "issue": 532,
+  "note": "Size ratchet for the Worker entry file. The last history entry is the limit: the file may not have more lines or more top-level functions. Lower the figures when an extraction lands. Raising them needs a new entry with a reason and an issue or PR number; the suite rejects an unexplained rise.",
+  "history": [
+    { "lines": 3343, "functions": 78, "date": "2026-12-15", "reason": "baseline recorded by session 03 (sprint 10) at c7ea61f5 (PR #687), with the S02 integration patch applied", "ref": "#532" },
+    { "lines": 3340, "functions": 78, "date": "2026-12-15", "reason": "account export moved to worker/lib/account-export.js (S12 request 3 on #200, PR #686)", "ref": "#255" },
+    { "lines": 3343, "functions": 78, "date": "2026-12-17", "reason": "protocol abstention reads and writes stay at the three call sites in the protocol score handlers; no new top-level function", "ref": "#551" },
+    { "lines": 3348, "functions": 78, "date": "2026-12-18", "reason": "route /api/v2/reports* to worker/handlers/reports-v2.js: one import and one four-line prefix branch; the handler owns every sub-path, no new top-level function", "ref": "#774" }
+  ]
+}
