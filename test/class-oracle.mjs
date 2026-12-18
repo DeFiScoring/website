@@ -24,6 +24,8 @@ import * as NA from "../worker/lib/class-native.js";
 import * as DV from "../worker/lib/class-derivative.js";
 import * as NF from "../worker/lib/class-nft.js";
 import * as SL from "../worker/lib/risk/synthetic-leverage.js";
+import * as RW from "../worker/lib/class-rwa.js";
+import { FIXTURE_PARAMS as RWA_P, AS_OF as RWA_AS_OF, complete as rwaComplete } from "./fixtures/class-rwa/dossiers.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SEED = Number(process.env.ORACLE_SEED || 20261218);
@@ -240,6 +242,75 @@ for (let i = 0; i < RANDOM_PER_FN; i++) {
   add("stress_matched", `random-${i}`, { ...cust, underlying_qty: `${ri(1, 50)}`, price: `${ri(100, 5000)}`, days: ri(0, 30), margin: `${ri(0, 5000)}`, funding_rate_per_day: `0.000${ri(0, 9)}` });
 }
 
+// (pegFeatures and NAV age cases follow)
+
+// Stablecoin peg depth and time beyond tolerance (#189): pegFeatures.
+const PM = (m) => iso(T0 + m * 60e3);
+const pp = (m, venue, price, quote = "USD") => ({ t: PM(m), venue, quote, price });
+const PEG = { reference_currency: "USD", reference_value: 1, tolerance: 0.005, min_venues: 2, max_venue_spread: 0.01, max_age_seconds: 600, window: { start: PM(0), end: PM(120) }, as_of: PM(120) };
+const dense = (fn) => { const out = []; for (let m = 0; m <= 120; m += 5) { const v = fn(m); out.push(pp(m, "v1", v), pp(m, "v2", v)); } return out; };
+add("peg_features", "within-tolerance", { ...PEG, points: dense(() => 1.001) });
+add("peg_features", "recovered-episode", { ...PEG, points: dense((m) => (m >= 30 && m < 50 ? 0.98 : 1)) });
+add("peg_features", "unrecovered-at-end", { ...PEG, points: dense((m) => (m >= 100 ? 0.97 : 1)) });
+add("peg_features", "boundary-deviation-exactly-at-tolerance", { ...PEG, points: dense(() => 0.995) });
+const one = (pts) => pts.flatMap(([m, price]) => [pp(m, "v1", price), pp(m, "v2", price)]);
+add("peg_features", "gap-inside-episode", { ...PEG, points: one([[0, 0.98], [60, 1], [70, 1], [80, 1], [90, 1], [100, 1], [110, 1], [120, 1]]) });
+add("peg_features", "gap-after-recovery", { ...PEG, points: one([[0, 0.98], [10, 0.98], [20, 1], [80, 1], [90, 1], [100, 1], [110, 1], [120, 1]]) });
+add("peg_features", "boundary-spread-exactly-at-limit", { ...PEG, max_venue_spread: 0.1, tolerance: 0.1, points: [pp(0, "v1", 1.1), pp(0, "v2", 1.0)], window: { start: PM(0), end: PM(5) }, as_of: PM(5) });
+add("peg_features", "mixed-timestamp-spellings", { ...PEG, points: [{ t: "2026-06-01T00:00:00Z", venue: "v1", quote: "USD", price: 1 }, { t: "2026-06-01T00:00:00.000Z", venue: "v2", quote: "USD", price: 1 }], window: { start: PM(0), end: PM(5) }, as_of: PM(5) });
+add("peg_features", "redelivery-same-price-collapses", { ...PEG, points: [pp(0, "v1", 1), pp(0, "v1", 1), pp(0, "v2", 1)], window: { start: PM(0), end: PM(5) }, as_of: PM(5) });
+add("peg_features", "neg-same-venue-two-prices", { ...PEG, points: [pp(0, "v1", 1), pp(0, "v1", 0.99), pp(0, "v2", 1)], window: { start: PM(0), end: PM(5) }, as_of: PM(5) });
+add("peg_features", "neg-too-few-venues", { ...PEG, min_venues: 3, points: dense(() => 1) });
+add("peg_features", "neg-stale", { ...PEG, points: dense(() => 1).filter((p) => p.t <= PM(60)), as_of: PM(120) });
+add("peg_features", "neg-parameters-unset", { ...PEG, tolerance: null, points: dense(() => 1) });
+add("peg_features", "neg-no-reference", { ...PEG, reference_currency: null, points: dense(() => 1) });
+add("peg_features", "neg-quoted-in-other-currency", { ...PEG, points: [pp(0, "v1", 1), pp(0, "v2", 0.92, "EUR")] });
+for (let i = 0; i < RANDOM_PER_FN; i++) {
+  const end = ri(30, 240), pts = [], tol = pick([0.005, 0.01]), venues = ["v1", "v2", "v3"];
+  let m = rnd() < 0.3 ? ri(1, 20) : 0, regime = 1;
+  while (m <= end) {
+    if (rnd() < 0.15) regime = regime === 1 ? pick([0.97, 0.985, 1.02]) : 1;
+    for (const v of venues) if (rnd() < 0.8) pts.push(pp(m, v, Math.round((regime + (rnd() - 0.5) * 0.004) * 1e4) / 1e4));
+    if (rnd() < 0.05) pts.push(pp(m, "v1", Math.round((regime + 0.003) * 1e4) / 1e4));
+    m += rnd() < 0.15 ? ri(10, 60) : ri(1, 8);
+  }
+  add("peg_features", `random-${i}`, { ...PEG, tolerance: tol, min_venues: ri(1, 2), max_venue_spread: pick([0.003, 0.005, 0.01, 0.02]), max_age_seconds: pick([300, 600, 1800]),
+    window: { start: PM(0), end: PM(end) }, as_of: PM(end + (rnd() < 0.15 ? ri(10, 90) : 0)), points: pts });
+}
+
+// RWA NAV age against the class limits and the issuer's disclosed frequency (#190).
+const RD = (days) => new Date(Date.parse(RWA_AS_OF) - Math.round(days * D)).toISOString();
+const navItem = (id, docAge, finding) => ({ id, document_date: RD(docAge), finding: { nav_source: "published_report", ...finding } });
+const NAV = { as_of: RWA_AS_OF, limits: RWA_P.nav, nav_total: 1150000 };
+add("nav_age", "fresh-daily", { ...NAV, items: [navItem("e_nav", 1, { frequency_days: 1, valuation_at: RD(1) })] });
+add("nav_age", "past-confidence-limit", { ...NAV, items: [navItem("e_nav", 5, { frequency_days: 7, valuation_at: RD(5) })] });
+add("nav_age", "overdue-vs-disclosed-frequency", { ...NAV, items: [navItem("e_nav", 2.5, { frequency_days: 1, publication_lag_days: 1, valuation_at: RD(2.5) })] });
+add("nav_age", "boundary-age-equals-disclosed-bound", { ...NAV, items: [navItem("e_nav", 2, { frequency_days: 1, publication_lag_days: 1, valuation_at: RD(2) })] });
+add("nav_age", "past-abstention-limit", { ...NAV, items: [navItem("e_nav", 15, { frequency_days: 30, valuation_at: RD(15) })] });
+add("nav_age", "boundary-age-equals-abstention-limit", { ...NAV, items: [navItem("e_nav", 10, { frequency_days: 30, valuation_at: RD(10) })] });
+add("nav_age", "boundary-just-past-confidence-limit-by-minutes", { ...NAV, items: [navItem("e_nav", 3 + 5 / 1440, { frequency_days: 7, valuation_at: RD(3 + 5 / 1440) })] });
+add("nav_age", "frequency-unstated", { ...NAV, items: [navItem("e_nav", 1, { valuation_at: RD(1) })] });
+add("nav_age", "neg-frequency-zero-is-unstated", { ...NAV, items: [navItem("e_nav", 1, { frequency_days: 0, valuation_at: RD(1) })] });
+add("nav_age", "valuation-time-defaults-to-document-date", { ...NAV, items: [navItem("e_nav", 4, { frequency_days: 7 })] });
+add("nav_age", "latest-document-wins", { ...NAV, items: [navItem("e_a", 12, { frequency_days: 30, valuation_at: RD(12) }), navItem("e_b", 2, { frequency_days: 30, valuation_at: RD(2) })] });
+add("nav_age", "neg-same-day-different-findings", { ...NAV, items: [navItem("e_a", 2, { frequency_days: 30, valuation_at: RD(2) }), navItem("e_b", 2, { frequency_days: 30, valuation_at: RD(3) })] });
+add("nav_age", "neg-future-document-ignored", { ...NAV, items: [navItem("e_a", -1, { frequency_days: 30, valuation_at: RD(1) }), navItem("e_b", 6, { frequency_days: 30, valuation_at: RD(6) })] });
+add("nav_age", "neg-undocumented", { ...NAV, items: [] });
+add("nav_age", "neg-negative-lag-ignored", { ...NAV, items: [navItem("e_nav", 1.5, { frequency_days: 1, publication_lag_days: -1, valuation_at: RD(1.5) })] });
+for (let i = 0; i < RANDOM_PER_FN; i++) {
+  const items = [], n = ri(0, 3), ages = [];
+  for (let k = 0; k < n; k++) {
+    const docAge = rnd() < 0.25 && ages.length ? ages[0] : ri(0, 20 * 24) / 24;
+    ages.push(docAge);
+    const f = {};
+    if (rnd() < 0.8) f.valuation_at = RD(docAge + ri(0, 72) / 24);
+    const fr = pick([undefined, 1, 7, 30, 0, -1]); if (fr !== undefined) f.frequency_days = fr;
+    const lg = pick([undefined, 0, 1, 2.5, -1]); if (lg !== undefined) f.publication_lag_days = lg;
+    items.push(navItem(`e_${k}`, docAge, f));
+  }
+  add("nav_age", `random-${i}`, { ...NAV, items });
+}
+
 // ── library side ─────────────────────────────────────────────────────────────
 const MAP_UNRES = { unresolved_loop: "loop", unresolved_depth: "depth", edge_unusable: "edge_unusable" };
 const LIB = {
@@ -265,8 +336,27 @@ const LIB = {
   wash_filter: (a) => { const r = NF.washFilter(a.trades, a); return { kept: r.kept.length, kept_volume: r.kept.reduce((s, t) => s + t.price, 0), flagged: r.flagged }; },
   transfer_ceiling: (a) => { const r = SL.transferCeiling(a); return r.transfer_ceiling == null ? { state: r.state ?? "assessed", transfer_ceiling: null } : { state: r.state ?? "assessed", equity: r.equity, transfer_ceiling: r.transfer_ceiling }; },
   retention_buffer: (a) => ({ buffer: SL.retentionBuffer(a).buffer }),
+  peg_features: (a) => normTimes(SC.pegFeatures(a.points, a)),
+  nav_age: (a) => {
+    const dossier = rwaComplete("rwa_oracle", { size: { distributed: 1000000, represented: 1200000, nav_total: a.nav_total } },
+      (list) => [...list.filter((e) => e.factor !== "nav_valuation"), ...a.items.map((e) => ({ ...e, subject_id: "rwa_oracle", factor: "nav_valuation", document_ref: `synthetic-doc/${e.id}`, source_class: "issuer_filing", reviewers: ["reviewer_a"] }))]);
+    const ev = RW.evaluateRwa(dossier, { ...RWA_P, nav: a.limits }, { as_of: a.as_of });
+    const dim = ev.dimensions.find((x) => x.key === "nav_valuation");
+    return { state: dim.state, nav_age_days: ev.display.nav_age_days, stale_reason: dim.nav_stale_reason, bound_days: dim.nav_disclosure?.bound_days ?? null,
+      frequency_unstated: ev.notes.includes("nav_disclosed_frequency_unstated"), confidence_lowered_by_age: ev.notes.includes("nav_age_past_confidence_limit"),
+      nav_total: ev.display.size.nav_total, nav_total_withheld: ev.display.nav_total_withheld };
+  },
   stress_matched: (a) => { const r = SL.stressMatched(a); return { net_directional: r.net_directional, underlying_counted_once: r.underlying_counted_once, funding_cost: r.funding_cost, unavailable_margin: r.unavailable_margin, margin_after_funding: r.margin_after_funding }; },
 };
+// Times as instants: the library echoes the input spelling, the oracle writes canonical ISO.
+function normTimes(r) {
+  const t = (x) => (typeof x === "string" ? new Date(x).toISOString() : x);
+  const out = { ...r };
+  if ("as_of" in out) out.as_of = t(out.as_of);
+  if (out.gaps) out.gaps = out.gaps.map((g) => ({ ...g, start: t(g.start), end: t(g.end) }));
+  if (out.episodes) out.episodes = out.episodes.map((e) => ({ ...e, start: t(e.start), end: t(e.end) }));
+  return out;
+}
 function steps(r) {
   if (r.state !== "assessed") return { state: r.state, reason: r.reason };
   return { state: r.state, steps: r.steps.map((s) => (s.state === "assessed" ? { notional: s.notional, state: s.state, cost_bps: s.cost_bps } : { notional: s.notional, state: s.state, filled_fraction: s.filled_fraction })) };
@@ -323,8 +413,36 @@ const WHEN = {
   funding_exceeds_margin: (a) => Qn(a.short_qty ?? a.underlying_qty) * Qn(a.price) * Qn(a.funding_rate_per_day) * a.days > Qn(a.margin),
   favourable_funding: (a) => Qn(a.funding_rate_per_day) < 0,
   unmatched_legs: (a) => (a.long_qty ?? a.underlying_qty) !== (a.short_qty ?? a.underlying_qty),
+  // Decimal spread exactly at the limit at some instant (prices carry at most 4 dp).
+  venue_spread_at_limit: (a) => {
+    const by = new Map();
+    for (const p of a.points) { const k = Date.parse(p.t); if (!by.has(k)) by.set(k, new Map()); const m = by.get(k); if (!m.has(p.venue)) m.set(p.venue, new Set()); m.get(p.venue).add(Math.round(p.price * 1e4)); }
+    return [...by.values()].some((m) => { if ([...m.values()].some((x) => x.size > 1) || m.size < a.min_venues) return false; const xs = [...m.values()].map((x) => [...x][0]); return Math.max(...xs) - Math.min(...xs) === Math.round(a.max_venue_spread * (a.reference_value ?? 1) * 1e4); });
+  },
+  mixed_timestamp_spellings: (a) => a.points.some((p) => a.points.some((q) => p.t !== q.t && Date.parse(p.t) === Date.parse(q.t))),
+  // Exact NAV age just above a limit, inside the 2-dp display rounding (0.005 days, about 7 minutes).
+  nav_age_within_display_rounding_of_limit: (a) => a.items.some((e) => {
+    if (Date.parse(e.document_date) > Date.parse(a.as_of)) return false;
+    const age = (Date.parse(a.as_of) - Date.parse(e.finding.valuation_at || e.document_date)) / 86400e3;
+    const f = e.finding, lag = Number.isFinite(f.publication_lag_days) && f.publication_lag_days >= 0 ? f.publication_lag_days : 0;
+    const limits = [a.limits.confidence_age_days, a.limits.abstain_age_days, ...(Number.isFinite(f.frequency_days) && f.frequency_days > 0 ? [f.frequency_days + lag] : [])];
+    return limits.some((L) => age > L && age - L < 0.005);
+  }),
 };
-const entryFor = (c) => known.find((k) => k.fn === c.fn && WHEN[k.when] && WHEN[k.when](c.args));
+// A register entry may also scope the divergence to named output fields: the case
+// counts as that known divergence only if it agrees once those fields are removed.
+function mask(o, fields) {
+  const c = JSON.parse(JSON.stringify(o ?? null));
+  for (const f of fields || []) {
+    const [arr, key] = f.split("[*].");
+    if (key && Array.isArray(c?.[arr])) for (const x of c[arr]) if (x) delete x[key];
+    else if (!key && c) delete c[f];
+  }
+  return c;
+}
+const entryFor = (c, j, p) => known.find((k) => k.fn === c.fn && (!k.when || (WHEN[k.when] && WHEN[k.when](c.args)))
+  && (!k.fields || same(mask(j, k.fields), mask(p, k.fields), ABS[c.fn] || 1e-12) === null));
+const keyOf = (k) => k.when || `fields:${k.fields.join(",")}`;
 const matched = new Map();
 
 const perFn = new Map(), unexpected = [], oracleErrors = [];
@@ -337,22 +455,22 @@ for (const c of cases) {
   const s = perFn.get(c.fn) || { n: 0, agree: 0, known: 0 };
   s.n++;
   if (!diff) s.agree++;
-  else if (entryFor(c)) { s.known++; const k = entryFor(c); matched.set(k.when, (matched.get(k.when) || 0) + 1); }
+  else if (entryFor(c, j, p.out)) { s.known++; const k = entryFor(c, j, p.out); matched.set(keyOf(k), (matched.get(keyOf(k)) || 0) + 1); }
   else unexpected.push({ id: c.id, diff, library: j, oracle: p.out });
   perFn.set(c.fn, s);
 }
 ok("oracle: no oracle errors", oracleErrors.length === 0, oracleErrors.slice(0, 5));
-ok(`cases: ${cases.length} (fixed and ${RANDOM_PER_FN} seeded random per function, seed ${SEED}) across ${perFn.size} functions`, cases.length > 23 * RANDOM_PER_FN && perFn.size === Object.keys(LIB).length);
+ok(`cases: ${cases.length} (fixed and ${RANDOM_PER_FN} seeded random per function, seed ${SEED}) across ${perFn.size} functions`, cases.length > 25 * RANDOM_PER_FN && perFn.size === Object.keys(LIB).length);
 for (const [fn, s] of [...perFn.entries()].sort()) {
   const bad = unexpected.filter((u) => u.id.startsWith(fn + "/"));
   if (process.env.ORACLE_DUMP) for (const u of unexpected.filter((u) => u.id.startsWith(fn + "/"))) console.log("DUMP", u.id, u.diff, JSON.stringify(cases.find((c) => c.id === u.id).args));
   ok(`${fn}: library agrees with the oracle on ${s.agree}/${s.n}` + (s.known ? ` (${s.known} registered divergence${s.known > 1 ? "s" : ""})` : ""), bad.length === 0, bad.slice(0, 3));
 }
-const stale = known.filter((k) => !matched.has(k.when));
-ok("register: every registered divergence still diverges on at least one case (remove an entry once its fix merges)", stale.length === 0, stale.map((k) => k.when));
+const stale = known.filter((k) => !matched.has(keyOf(k)));
+ok("register: every registered divergence still diverges on at least one case (remove an entry once its fix merges)", stale.length === 0, stale.map(keyOf));
 ok("register: every entry names a known condition, a reason, its issue and what resolves it",
-  known.every((k) => WHEN[k.when] && k.reason && /^#\d+$/.test(k.issue || "") && /#\d+|claude\//.test(k.resolved_by || "")), known.filter((k) => !WHEN[k.when]).map((k) => k.when));
-for (const k of known) console.log(`  NOTE  registered divergence ${k.fn} / ${k.when}: ${matched.get(k.when) || 0} case(s); ${k.issue}; resolved by ${k.resolved_by}`);
+  known.every((k) => (k.when ? WHEN[k.when] : Array.isArray(k.fields) && k.fields.length) && k.reason && /^#\d+$/.test(k.issue || "") && /#\d+|claude\//.test(k.resolved_by || "")), known.filter((k) => !WHEN[k.when]).map((k) => k.when));
+for (const k of known) console.log(`  NOTE  registered divergence ${k.fn} / ${keyOf(k)}: ${matched.get(keyOf(k)) || 0} case(s); ${k.issue}; resolved by ${k.resolved_by}`);
 ok("cases: every function has a negative or boundary case", Object.keys(LIB).every((fn) => cases.some((c) => c.fn === fn && /\/(neg-|boundary-)/.test(c.id))),
   Object.keys(LIB).filter((fn) => !cases.some((c) => c.fn === fn && /\/(neg-|boundary-)/.test(c.id))));
 

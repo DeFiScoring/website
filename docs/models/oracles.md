@@ -69,7 +69,35 @@ The oracle compares addresses exactly, which is the policy when no chain is stat
 | `reserveEvidence` | Latest attestation dated at or before as-of. Age = as-of − date. `stale` if age > abstention limit; confidence lowered if age > confidence limit. | days | Limits unset (`parameters_unset`); no dated attestation |
 | `collateralFeature` | Over points in [start, end]: minimum ratio, whether any ratio is below the threshold (strictly), and the time of the first breach. | ratio | Threshold unset; no point in the window |
 
-The oracle does not cover `pegFeatures`. Its gap and episode rules are covered by `test/class-stablecoin.mjs`, and an oracle for it is proposed below.
+#### `pegFeatures`
+
+Inputs: points `{ts, venue, price, currency}`; reference currency and value; window [start, end]; `tolerance`, `min_venues`, `max_venue_spread`, `max_age_seconds`; as-of. Unit: fraction of the reference for deviation, seconds for time.
+
+1. **Abstain** in this order: a limit unset (`parameters_unset`, `missing` lists them in the order tolerance, min_venues, max_venue_spread, max_age_seconds); no registered reference (`reference_mismatch`, `no_registered_reference`); the first point in input order quoted in another currency (`reference_mismatch`, `quoted_in_X_not_Y`).
+2. **Instants.** Points in [start, end] are grouped by the instant they name, not by how the timestamp is spelled. Prices are read as the decimals they print as (0.995 is 995/1000), so comparisons at a limit are exact.
+3. **Usable instants.** At an instant, a venue that reports more than one price, or a venue spread (max − min of the venues' prices) above `max_venue_spread`, makes the instant conflicting. Fewer than `min_venues` venues makes it unusable. Re-delivery of one price by one venue is one observation. Deviation at a usable instant = |median of venue prices ÷ reference − 1|.
+4. **No usable instant:** `conflicting` if any instant was conflicting, else `insufficient_venues`. **Stale** if as-of − last usable instant > `max_age_seconds`. Conflict and staleness withhold every figure.
+5. **Coverage.** A usable instant t covers [t, min(next usable instant, t + max_age)). Every other part of [start, end) is a gap, including the part before the first usable instant. `seconds_unobserved` is the total gap time.
+6. **Time beyond tolerance** is covered time in which the deviation is > `tolerance` (strictly). At exactly the tolerance a point is within it.
+7. **Episodes.** An episode starts at a usable instant with deviation > tolerance after one within it (or at the first). It ends at the first later usable instant within tolerance (the recovery observation); `recovery_seconds` = recovery − start. **Its unobserved time is the gap time between its start and its recovery**, or between its start and the window end if it never recovers. A recovered episode with unobserved time > 0 has `recovery_bound: "upper"`: the recovery happened no later than the stated time, and may have been earlier.
+8. **State:** `depegged_in_window` if the last episode is unrecovered, else `deviating` if any episode, else `within_tolerance`. `max_deviation` is the largest deviation, rounded to 10 dp. `recovery_seconds` (top level) is the longest recovered episode.
+
+### RWA (#190): `worker/lib/class-rwa.js`, NAV valuation age only
+
+The oracle covers the arithmetic in the NAV factor: which NAV is current, its age, and the age limits. The other RWA factors (legal claim kind, custody, redemption terms, source hierarchy) are documentary rules and stay with `test/class-rwa.mjs`.
+
+Inputs: NAV items `{id, document_date, finding: {nav_total, valuation_at?, valuation_frequency_days?, publication_lag_days?}}`; limits `confidence_age_days`, `abstain_age_days`; as-of. Unit: days.
+
+1. Only documents dated at or before as-of are in force. None: `insufficient`, `nav_undocumented`, NAV withheld.
+2. The latest document date wins. Two documents on that date with different findings: `conflicting`.
+3. Age = as-of − `valuation_at`, or − `document_date` if no valuation time is given. Exact, not rounded.
+4. Disclosed bound = frequency + lag. A frequency ≤ 0 or absent counts as unstated (`frequency_unstated`); a negative or absent lag counts as 0.
+5. **Stale**, checked in this order: age > `abstain_age_days` (`nav_age_past_abstention_limit`), then age > the disclosed bound (`nav_overdue_vs_disclosed_frequency`). At exactly a limit it is not stale. Stale withholds `nav_total`.
+6. **Confidence note** (`confidence_lowered_by_age`) only when not stale and age > `confidence_age_days`.
+7. **State precedence:** conflicting > stale > assessed.
+8. **Display:** `nav_age_days` is the exact age rounded half up to 2 dp. Rounding is for display only and is never compared with a limit.
+
+Two cases the card does not settle, so the oracle does not test them: a `valuation_at` after as-of (a negative age), and whether a conflicting NAV should still show `nav_total`. They are open questions on #190.
 
 ### Protocol tokens (#188): `worker/lib/class-protocol-token.js`
 
@@ -126,11 +154,15 @@ The library differs from this definition of `outageHours` on main. That divergen
 | `stressMatched` | Funding exceeds margin | Margin after funding goes negative | `claude/s13-r12-boundaries` |
 | `stressMatched` | Favourable funding | The credit is added to margin; unavailable margin is negative | `claude/s13-r12-boundaries` |
 | `stressMatched` | Long ≠ short | Legs not read; net hard-coded 0 | `claude/s13-r12-boundaries` |
+| `pegFeatures` | A coverage gap inside or after an episode (field-scoped: `episodes[*].unobserved_seconds`, `episodes[*].recovery_bound`) | Credits the gap after an episode's first observation to no episode, and the gap after its recovery observation to that episode. A depeg at 0 with the next observation at 60 min and `max_age` 600 s reports 0 unobserved seconds and an exact 3,600 s recovery; a fully observed episode followed by a gap is marked an upper bound | Not yet proposed (#189): rule 7 above |
+| `pegFeatures` | Venue spread exactly at the limit | Spread in binary floats: 1.1 − 1.0 = 0.10000000000000009 > 0.1, so the instant is conflicting | Not yet proposed (#189): round the spread as deviation is rounded |
+| `pegFeatures` | One instant, two timestamp spellings (`…00Z`, `…00.000Z`) | Grouped by string: two instants with one venue each, both unusable | Not yet proposed (#189): group by parsed instant |
+| NAV age (`evaluateRwa`) | Age within display rounding of a limit | Rounds age to 2 dp before comparing: 3 days and 5 minutes (3.0035) against a 3-day confidence limit raises no note | Not yet proposed (#190): compare the exact age |
 
 ## Not covered (proposed, not executed)
 
-- `pegFeatures`, the stablecoin peg depth and time beyond tolerance, with gaps and recovery episodes. Its definition needs the gap rule written out first.
-- RWA (#190). Its factors are documentary-evidence rules (dated documents in force at as-of, source hierarchy, legal claim kind), not arithmetic. `test/class-rwa.mjs` covers them. An oracle would recheck NAV age against disclosed frequency once that rule has a closed form.
+- RWA factors other than NAV age (#190): documentary-evidence rules (legal claim kind, custody, redemption terms, source hierarchy), not arithmetic. `test/class-rwa.mjs` covers them.
+- The stablecoin evaluation (`evaluateStablecoin`) beyond its feature functions: how features become dimension states and scores. `test/class-stablecoin.mjs` covers it.
 - Network profiles (#514): `network-profile.js` inheritance (weakest dependency, withheld parent). It is rule-based and covered by `test/class-network.mjs`.
 - `tracePtLoop` (#771): its edge-walk rules are covered by `test/risk-synthetic-leverage.mjs`.
 - Chain-specific address spelling in `topNShare`, covered by `test/common-dimensions.mjs`.

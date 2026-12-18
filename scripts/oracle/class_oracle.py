@@ -23,7 +23,7 @@ import json
 import math
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from fractions import Fraction as F
 
 DAY_MS = 86_400_000
@@ -471,10 +471,143 @@ def stress_matched(a):
             "funding_cost": qs(funding), "unavailable_margin": qs(min(m, owed)), "margin_after_funding": qs(max(F(0), m - owed))}
 
 
+def dq(x):
+    """Decimal reading of a JSON number: 0.995 means 995/1000, not the nearest double."""
+    return F(repr(x)) if isinstance(x, float) else F(x)
+
+
+def iso_ms(t):
+    return datetime.fromtimestamp(t / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{t % 1000:03d}Z"
+
+
+def peg_features(a):
+    """Peg depth and time beyond tolerance (#189). See docs/models/oracles.md, "pegFeatures"."""
+    for k in ("tolerance", "min_venues", "max_venue_spread", "max_age_seconds"):
+        if not finite_num(a.get(k)):
+            return {"state": "parameters_unset", "missing": k}
+    ref_ccy = a.get("reference_currency")
+    if not ref_ccy:
+        return {"state": "reference_mismatch", "reason": "no_registered_reference"}
+    ref = dq(a.get("reference_value", 1))
+    lo, hi = ms(a["window"]["start"]), ms(a["window"]["end"])
+    pts = [p for p in a["points"] if lo <= ms(p["t"]) <= hi]
+    for p in pts:
+        if p["quote"] != ref_ccy:
+            return {"state": "reference_mismatch", "reason": f"quoted_in_{p['quote']}_not_{ref_ccy}"}
+    by_t = {}
+    for p in pts:  # one observation per instant, however the instant is spelled
+        by_t.setdefault(ms(p["t"]), {}).setdefault(p["venue"], set()).add(dq(p["price"]))
+    instants = sorted(by_t)
+    venues = sorted({p["venue"] for p in pts})
+    usable, conflicted = [], 0
+    for t in instants:
+        vs = by_t[t]
+        if any(len(prices) > 1 for prices in vs.values()):
+            conflicted += 1
+            continue
+        if len(vs) < a["min_venues"]:
+            continue
+        prices = sorted(next(iter(x)) for x in vs.values())
+        if (prices[-1] - prices[0]) / ref > dq(a["max_venue_spread"]):
+            conflicted += 1
+            continue
+        n = len(prices)
+        med = prices[n // 2] if n % 2 else (prices[n // 2 - 1] + prices[n // 2]) / 2
+        usable.append((t, abs(med / ref - 1)))
+    base = {"venues": venues, "as_of": iso_ms(instants[-1]) if instants else None}
+    empty = {"max_deviation": None, "seconds_beyond_tolerance": None, "recovery_seconds": None, "episodes": []}
+    if not usable:
+        return {**base, "state": "conflicting" if conflicted else "insufficient_venues", **empty}
+    age = a["max_age_seconds"] * 1000
+    if a.get("as_of") and ms(a["as_of"]) - usable[-1][0] > age:
+        return {**base, "state": "stale", **empty}
+    tol = dq(a["tolerance"])
+    # Coverage: each observation vouches for [t, min(next, t + max_age)); the rest is a gap.
+    gaps = []
+    if usable[0][0] > lo:
+        gaps.append((lo, usable[0][0]))
+    beyond = 0
+    for i, (t, dev) in enumerate(usable):
+        nxt = usable[i + 1][0] if i + 1 < len(usable) else hi
+        covered = min(nxt, t + age)
+        if nxt > covered:
+            gaps.append((covered, nxt))
+        if dev > tol:
+            beyond += covered - t
+
+    def gap_ms(s, e):
+        return sum(max(0, min(e, g1) - max(s, g0)) for g0, g1 in gaps)
+
+    episodes, i = [], 0
+    while i < len(usable):
+        if usable[i][1] > tol:
+            j = i + 1
+            while j < len(usable) and usable[j][1] > tol:
+                j += 1
+            start = usable[i][0]
+            if j < len(usable):
+                end = usable[j][0]
+                ep = {"start": iso_ms(start), "end": iso_ms(end), "unobserved_seconds": gap_ms(start, end) / 1000, "recovery_seconds": (end - start) / 1000}
+                if ep["unobserved_seconds"] > 0:
+                    ep["recovery_bound"] = "upper"
+            else:
+                ep = {"start": iso_ms(start), "end": None, "unobserved_seconds": gap_ms(start, hi) / 1000, "recovery_seconds": None}
+            episodes.append(ep)
+            i = j
+        else:
+            i += 1
+    recovered = [e["recovery_seconds"] for e in episodes if e["recovery_seconds"] is not None]
+    unrecovered = any(e["end"] is None for e in episodes)
+    return {**base, "state": "depegged_in_window" if unrecovered else ("deviating" if episodes else "within_tolerance"),
+            "max_deviation": float(round(max(d for _, d in usable), 10)), "seconds_beyond_tolerance": beyond / 1000,
+            "seconds_unobserved": sum(g1 - g0 for g0, g1 in gaps) / 1000,
+            "gaps": [{"start": iso_ms(g0), "end": iso_ms(g1), "seconds": (g1 - g0) / 1000} for g0, g1 in gaps],
+            "recovery_seconds": max(recovered) if recovered else None, "episodes": episodes}
+
+
+# ── RWA (#190): NAV age against the class limits and the issuer's disclosed frequency ──
+
+def nav_age(a):
+    """Card rule (docs/models/cards/rwa.md, nav_valuation). Items are nav_valuation evidence
+    from the issuer filing source; the latest by document date is read, ties by id, and two
+    different findings on the latest date conflict."""
+    as_of = ms(a["as_of"])
+    items = sorted((e for e in a["items"] if ms(e["document_date"]) <= as_of), key=lambda e: e["id"])
+    if not items:
+        return {"state": "insufficient", "nav_age_days": None, "stale_reason": None, "bound_days": None,
+                "frequency_unstated": False, "confidence_lowered_by_age": False, "nav_total": None, "nav_total_withheld": "nav_undocumented"}
+    top = max(ms(e["document_date"]) for e in items)
+    same_day = [e for e in items if ms(e["document_date"]) == top]
+    latest = same_day[0]
+    conflict = len({json.dumps(e.get("finding") or {}, sort_keys=True) for e in same_day}) > 1
+    f = latest.get("finding") or {}
+    at = f.get("valuation_at") or latest["document_date"]
+    age = F(as_of - ms(at), DAY_MS)
+    freq = f.get("frequency_days")
+    freq = dq(freq) if finite_num(freq) and freq > 0 else None
+    lag = f.get("publication_lag_days")
+    lag = dq(lag) if finite_num(lag) and lag >= 0 else F(0)
+    lim = a["limits"]
+    stale_reason = None
+    if age > dq(lim["abstain_age_days"]):
+        stale_reason = "nav_age_past_abstention_limit"
+    elif freq is not None and age > freq + lag:
+        stale_reason = "nav_overdue_vs_disclosed_frequency"
+    conf = stale_reason is None and age > dq(lim["confidence_age_days"])
+    # Two different findings on the latest date are a conflict, whatever their age.
+    state = "conflicting" if conflict else ("stale" if stale_reason else "assessed")
+    shown = F(math.floor(age * 100 + F(1, 2)), 100)  # displayed to 2 dp, halves up
+    return {"state": state, "nav_age_days": float(shown), "stale_reason": stale_reason,
+            "bound_days": float(freq + lag) if freq is not None else None, "frequency_unstated": freq is None,
+            "confidence_lowered_by_age": conf, "nav_total": None if stale_reason else a.get("nav_total"),
+            "nav_total_withheld": stale_reason}
+
+
 FNS = {f.__name__: f for f in [exit_cost_order_book, exit_cost_constant_product, realized_volatility, max_drawdown, max_peg_deviation,
                                 top_n_share, reserve_evidence, collateral_feature, unlocked_between, native_top_share, outage_hours,
                                 unobserved_hours, attribute_exposure, cohort_supply, loop_leverage, operator_concentration, depeg_feature,
-                                bid_depth, nft_holder_concentration, wash_filter, transfer_ceiling, retention_buffer, stress_matched]}
+                                bid_depth, nft_holder_concentration, wash_filter, transfer_ceiling, retention_buffer, stress_matched,
+                                peg_features, nav_age]}
 
 
 def main():
