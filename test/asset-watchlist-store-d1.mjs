@@ -2,7 +2,7 @@
 // tombstoned items kept, a quota key of its own (filling it does not touch
 // watched wallets and the reverse), the two-step import (1 imported, 2
 // unmatched), atomic quota under concurrency, json_each binds, export and
-// deletion, and the proposed schema on top of every landed migration.
+// deletion, and migration 0060 on top of every earlier migration.
 //
 // node:sqlite D1 shim. Every user and asset is synthetic; asset ids come from
 // the research fixtures the client suite uses (test/fixtures/asset-watchlists).
@@ -21,7 +21,8 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
 const MIGRATIONS = fileURLToPath(new URL("../migrations", import.meta.url));
-const PROPOSAL = readFileSync(new URL("./fixtures/asset-watchlists/proposed-asset-watchlists.sql", import.meta.url), "utf8");
+const MIGRATION = readFileSync(new URL("../migrations/0060_asset_watchlists_alert_preferences.sql", import.meta.url), "utf8")
+  .replace(/--[^\n]*/g, "");   // statements only; the header names the legacy tables it leaves alone
 const RESEARCH = fileURLToPath(new URL("../assets/fixtures/research", import.meta.url));
 const F = build(RESEARCH);
 
@@ -46,7 +47,6 @@ const random = () => { const b = new Uint8Array(16); seed++; for (let i = 0; i <
 let now = 1_780_000_000_000;
 function fresh() {
   const db = new D1(MIGRATIONS);
-  db.db.exec(PROPOSAL);
   db.db.exec(`INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES
     ('usr_a', '0x00000000000000000000000000000000000000a1', 1, 1), ('usr_b', '0x00000000000000000000000000000000000000b2', 1, 1)`);
   return { db, store: new D1AssetWatchlistStore(db, { resolver, clock: () => now, random }) };
@@ -58,10 +58,10 @@ const LIMIT = 50;   // test value only; no value is approved for asset_watchlist
 {
   const { db } = fresh();
   const cols = (t) => db.db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name).join(",");
-  check("proposed schema applies on top of every landed migration", cols("asset_watchlists") === "id,user_id,name,created_at,updated_at" &&
+  check("migration 0060 creates the asset-watchlist tables on top of every earlier migration", cols("asset_watchlists") === "id,user_id,name,created_at,updated_at" &&
     cols("asset_watchlist_items") === "list_id,asset_id,note,added_at,added_snapshot_id", { l: cols("asset_watchlists"), i: cols("asset_watchlist_items") });
-  check("the proposal touches neither the legacy `watchlists` nor `watched_wallets`", !/\b(watchlists|watched_wallets)\b\s*\(/.test(PROPOSAL.replace(/asset_watchlists/g, "")) &&
-    !/ALTER|DROP/i.test(PROPOSAL));
+  check("0060 touches neither the legacy `watchlists` nor `watched_wallets`, and only adds", !/\b(watchlists|watched_wallets)\b\s*\(/.test(MIGRATION.replace(/asset_watchlists/g, "")) &&
+    !/ALTER|DROP/i.test(MIGRATION));
   let threw = false;
   try { db.db.exec(`INSERT INTO asset_watchlists VALUES ('awl_x','usr_a','L',1,1)`); db.db.exec(`INSERT INTO asset_watchlist_items VALUES ('awl_x','USDX',NULL,1,NULL)`); } catch { threw = true; }
   check("the schema refuses a non-canonical item id (a ticker)", threw);
@@ -197,6 +197,16 @@ const watch = (await store.createList("usr_a", { name: "Under review" })).list;
   await s.putItem("usr_b", L, F.ids.AUR, { limit: LIMIT });
   d.db.exec("DELETE FROM users WHERE id = 'usr_b'");
   check("deleting the account cascades to lists and items", count(d, "asset_watchlists") === 0 && count(d, "asset_watchlist_items") === 0);
+  {
+    // With foreign keys off (the delete handler's contract does not rely on
+    // them), deleteForUser still leaves no orphaned item.
+    const { db: e, store: t } = fresh();
+    const M = (await t.createList("usr_a", { name: "A" })).list.list_id;
+    await t.putItem("usr_a", M, F.ids.AUR, { limit: LIMIT });
+    e.db.exec("PRAGMA foreign_keys = OFF");
+    await t.deleteForUser("usr_a");
+    check("deleteForUser removes items explicitly, even with foreign keys off", count(e, "asset_watchlist_items") === 0 && count(e, "asset_watchlists") === 0);
+  }
 }
 
 const failed = results.filter((r) => !r.ok);

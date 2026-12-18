@@ -101,6 +101,34 @@ export const SECTIONS = {
       }));
     },
   },
+  // Asset watchlists (#226, migration 0060): canonical asset ids and notes.
+  asset_watchlists: {
+    tables: ["asset_watchlists", "asset_watchlist_items"],
+    read: async (db, u) => {
+      const lists = await all(db, "SELECT id, name, created_at, updated_at FROM asset_watchlists WHERE user_id = ? ORDER BY created_at, id", u);
+      const items = await all(db, "SELECT i.list_id, i.asset_id, i.note, i.added_at, i.added_snapshot_id FROM asset_watchlist_items i JOIN asset_watchlists l ON l.id = i.list_id WHERE l.user_id = ? ORDER BY i.added_at, i.asset_id", u);
+      return lists.map((l) => ({ ...l, items: items.filter((i) => i.list_id === l.id).map(({ list_id, ...i }) => i) }));
+    },
+  },
+  // Lists are arrays here so an empty result is [] and only a failed read is null.
+  asset_watchlist_visits: {
+    tables: ["asset_watchlist_visits"],
+    read: async (db, u) => all(db, "SELECT last_visit_at, previous_visit_at FROM asset_watchlist_visits WHERE user_id = ?", u),
+  },
+  // Threshold rules on assets, watchlists and portfolios (#227, migration 0060).
+  // Channel ids only; destinations are in alert_channels above.
+  subject_alert_rules: {
+    tables: ["subject_alert_rules"],
+    read: async (db, u) => (await all(db,
+      "SELECT id, target_type AS subject_type, target_id AS subject_id, metric, comparator, trigger_level, clear_level, dwell_json, channels_json, notify_coverage_loss, status, version, state, coverage, state_since, last_value, last_observed_at, created_at, updated_at FROM subject_alert_rules WHERE user_id = ? ORDER BY created_at, id", u,
+    )).map(({ dwell_json, channels_json, trigger_level, clear_level, ...r }) => ({ ...r, trigger: trigger_level, clear: clear_level, dwell: dwell_json === null ? null : parse(dwell_json), channels: parse(channels_json) })),
+  },
+  // Quiet period and per-channel overrides (#228, migration 0060).
+  alert_preferences: {
+    tables: ["alert_preferences"],
+    read: async (db, u) => (await all(db, "SELECT prefs_json, version, updated_at FROM alert_preferences WHERE user_id = ?", u))
+      .map(({ prefs_json, ...r }) => ({ prefs: parse(prefs_json), ...r })),
+  },
   // Kept outside the portfolio rows so a restored book can be reconciled
   // (#844); it outlives a deleted portfolio, so it is its own section.
   // Shared observations (#848, migration 0059): what each book subscribes to

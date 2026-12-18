@@ -4,10 +4,13 @@ Module: `worker/lib/alert-delivery.js`. Tests: `test/alert-delivery.mjs`,
 which uses a fake clock, an in-memory ledger and a fake sender. Contract
 version `1.0.0`.
 
-**Status: decisions and dispatcher only.** The migration (`alert_events`, the
-new `alert_deliveries` columns and the unique key, `alert_preferences`), cron
-wiring, the admin replay handler, `webhook.js` headers, the preferences and
-events routes, and the dashboard are not part of this slice.
+**Status: decisions and dispatcher.** Preferences are stored in `alert_preferences`
+(migration 0060), validated by `worker/lib/alert-preferences.js` and served at
+`GET/PUT /api/v1/alerts/preferences` (`worker/handlers/account-risk-v1.js`, behind
+`ACCOUNT_RISK_API_ENABLED`). An unknown time zone is refused at save time, so the
+delivery-time UTC fallback is not reached through that store. Cron wiring that
+reads the stored preferences, the events route and the preferences screen are not
+part of this slice.
 
 ## Identity
 
