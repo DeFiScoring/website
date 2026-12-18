@@ -16,7 +16,7 @@ import path from "node:path";
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
-  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail).slice(0, 900)));
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 900)));
 }
 /** One named check over all cases; the detail lists the failing case keys. */
 function everyCase(name, cases, fn) {
@@ -36,7 +36,9 @@ check("matrix: every template × state × audience × presentation builds and pr
   CASES.filter((c) => !c.ok).map((c) => c.spec));
 
 /* ---------- parsing helpers (independent of export.js renderers) ---------- */
-const unesc = (s) => s.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").trim();
+// One pass: a tag is dropped and an entity decoded in the same scan, so decoded text is never re-read as markup.
+const ENTITY = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&amp;": "&" };
+const unesc = (s) => s.replace(/<[^>]*>|&(?:lt|gt|quot|#39|amp);/g, (m) => ENTITY[m] ?? "").trim();
 /** Rows (array of cell texts) of every table whose caption starts with `prefix`. */
 function tableRows(html, prefix) {
   const out = [];
@@ -83,7 +85,7 @@ everyCase("sections: JSON lists the shown sections in the order print renders th
 });
 everyCase("disclosures: every locked disclosure in all three formats", ok, (c) => {
   const j = jsonOf(c), rows = csvOf(c).filter((r) => r.record_type === "disclosure");
-  return MANDATORY_DISCLOSURES.every((d) => j.disclosures.includes(d.text) && rows.some((r) => r.id === d.id && r.detail === d.text) && c.html.includes(d.text.replace(/,/g, ",")));
+  return MANDATORY_DISCLOSURES.every((d) => j.disclosures.includes(d.text) && rows.some((r) => r.id === d.id && r.detail === d.text) && c.html.includes(d.text));
 });
 
 /* ---------- figures: row-by-row parity ----------
@@ -163,7 +165,7 @@ everyCase("section scope: every format names what the layout left out, never an 
 {
   const bl = ok.find((c) => c.key === "blank.exceptions.owner.usd_units");
   check("blank template on a book with holdings: JSON names positions, subtotals and loans as left out (not 'no holdings')",
-    eq(jsonOf(bl).left_out_by_layout.map((x) => x.data), ["positions", "subtotals", "baseline_loans", "stress_scenarios"]) && /Not in this report's layout/.test(bl.html), jsonOf(bl).left_out_by_layout);
+    eq((jsonOf(bl).left_out_by_layout || []).map((x) => x.data), ["positions", "subtotals", "baseline_loans", "stress_scenarios"]) && /Not in this report's layout/.test(bl.html), jsonOf(bl).left_out_by_layout);
   const full = ok.find((c) => c.key === "personal_risk_review.complete.owner.usd_units");
   check("personal risk review on a complete book: nothing left out except stress scenarios it does not show", eq((jsonOf(full).left_out_by_layout || []).map((x) => x.data), ["stress_scenarios"]), jsonOf(full).left_out_by_layout);
   check("scope map covers each print section that carries figures", SECTION_SCOPE.every((x) => SECTION_LABELS[x.section]));
