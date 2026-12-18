@@ -3998,10 +3998,10 @@
   },
   {
    "file": ".github/workflows/tests.yml",
-   "entry": "perf-baseline browser step, structure only (#537)",
+   "entry": "perf-baseline browser step, budgets and structure (#537)",
    "pr": 694,
    "status": "main",
-   "note": "S05 7740829931 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+   "note": "S05 7740829931 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200); budgets approved and enforced 2026-12-18 (DFS-20261218-S23)"
   },
   {
    "file": "test/run.mjs",
