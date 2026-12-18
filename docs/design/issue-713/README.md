@@ -29,7 +29,7 @@ view and click through them. `canvas.json` is each canvas's layout index.
 ## Pass 3 boards
 
 48 boards: the hub (`Main`) and, for each prompt, a phone screen at 390 plus one to three desktop
-pages. Prompts 20 and 25 have a second phone board (`I20Settings`, `M25Review`, added 17 Dec 2026). Prompt 12 (`Q12*`) is the audit and engineering handoff: a pricing page at 320, the report
+pages. Prompts 20 and 25 have a second phone board (`I20Settings`, `M25Review`, added 17 Dec 2026). Prompt 26 has a responsive methodology board (`T26Methods`, added 18 Dec 2026) that is a phone screen below 900 px and a list-and-detail page at 1440. Prompt 12 (`Q12*`) is the audit and engineering handoff: a pricing page at 320, the report
 export at 390, an oracle failure at 430, a ranked defect list with before and after frames, and the
 handoff (components, tokens, breakpoints, states, copy rules, report ↔ API ↔ MCP field mapping,
 acceptance tests).
@@ -59,8 +59,8 @@ phone screen can be reached from its hub and back.
   no page scrolls the document sideways at 320. On screens 760 px wide or less the banner scrolls away
   with the page instead of sticking, so it never covers a focused control.
 
-`Coverage3` maps all 203 checklist entries across the three canvases: 132 are designed on phone and
-desktop, 36 on one of the two, 34 in part, and 1 is a gap (U068, template gallery). The register
+`Coverage3` maps all 203 checklist entries across the three canvases: 133 are designed on phone and
+desktop, 36 on one of the two, 33 in part, and 1 is a gap (U068, template gallery). The register
 counts 22 entries with no phone frame and 33 entries with no desktop frame. A link walk shows
 every phone screen can be reached from its own pass's hub and back.
 
@@ -77,7 +77,7 @@ desktop boards, and lists every board with the checks it serves and the states i
   been used.
 - No screen at all: U068 template gallery.
 - No phone frame: 21 checks (Coverage3 lists 22 blockers: these plus U068). No desktop frame: 32
-  checks. Designed in part: 34.
+  checks. Designed in part: 33.
 - Screens with no check: `pass2/Tablet` (overview at 768 px). The other unlinked boards are hubs
   and coverage tables.
 

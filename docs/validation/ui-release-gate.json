@@ -7025,13 +7025,15 @@
       "route": null,
       "entry": "Trust",
       "surface": "Methodology",
-      "design_status": "Partial",
+      "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
         "phone": [
+          "T26Methods",
           "T26Phone"
         ],
         "desktop": [
+          "T26Methods",
           "T26Status",
           "T26Help"
         ]
@@ -7045,7 +7047,7 @@
       "test": null,
       "reviewer": null,
       "stages": {
-        "design_complete": false,
+        "design_complete": true,
         "implemented": false,
         "tested": false,
         "released": false
@@ -7383,7 +7385,7 @@
   "summary": {
     "rows": 203,
     "stages": {
-      "design_complete": 132,
+      "design_complete": 133,
       "implemented": 0,
       "tested": 0,
       "released": 0
