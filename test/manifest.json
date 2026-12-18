@@ -357,6 +357,7 @@
   {"id":"script-paths","file":"test/script-paths.mjs","lane":"workflow-step","workflows":[".github/workflows/attest.yml"],"prerequisites":[],"owner":"#563","exit":{"code":0,"total":"none"},"budget_s":120},
   {"id":"security-quality","file":"test/security-quality.mjs","lane":"runner","prerequisites":["git-history"],"owner":"#471","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"share-card","file":"test/share-card.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"shared-observation-store-d1","file":"test/shared-observation-store-d1.mjs","lane":"deferred","prerequisites":["node-sqlite"],"owner":"#848","exit":{"code":0,"total":"count"},"budget_s":60,"deferred":{"reason":"passes standalone under the net guard (41 checks, exit 0); SUITES line requested on #200 after membership-store-d1, applied by session 03","issue":"#200"}},
   {"id":"sim-chain","file":"test/sim-chain.mjs","lane":"runner","prerequisites":[],"owner":"#312","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"site-build","file":"test/site-build.mjs","lane":"runner","prerequisites":["site-build"],"owner":"#86","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"smoke","file":"test/smoke.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"count"},"budget_s":60},

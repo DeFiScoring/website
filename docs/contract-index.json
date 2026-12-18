@@ -461,6 +461,14 @@
    "note": "claimed by DFS-20261218-S07 on #200 (issuecomment-7824412429), first free after 0055; append-only membership events with a SQL next-seq guard, a removal log not keyed to the portfolio row, one-use proof challenges and proofs (#846); additive, 0041 unchanged",
    "sha256": "c90c690ea1907b37b32ab54bfbde33e0e71fdd42ab0e0240ee99d0265bfce893",
    "pr": 973
+  },
+  {
+   "slot": "0059",
+   "file": "0059_shared_observations.sql",
+   "status": "main",
+   "owner_issue": 848,
+   "note": "claimed by DFS-20261218-S07 on #200 (issuecomment-7826236168): 0056 was S07's (#973), 0057 requested by S10, 0058 left for S14 under the first-request rule; shared jobs with no tenant, book or payer column, a membership-aware subscription index, append-only observations kept as evidence, per-book projections; additive",
+   "sha256": "4b4c08d4886a99f0bfe642edd845b0afe924d6973d4d89d24cdc85b7f1c94013"
   }
  ],
  "tables": [
@@ -1148,6 +1156,30 @@
    "name": "wallet_proofs",
    "owner_issue": 846,
    "migration": "0056",
+   "status": "implemented"
+  },
+  {
+   "name": "shared_observation_jobs",
+   "owner_issue": 848,
+   "migration": "0059",
+   "status": "implemented"
+  },
+  {
+   "name": "shared_observation_subscriptions",
+   "owner_issue": 848,
+   "migration": "0059",
+   "status": "implemented"
+  },
+  {
+   "name": "shared_observations",
+   "owner_issue": 848,
+   "migration": "0059",
+   "status": "implemented"
+  },
+  {
+   "name": "shared_observation_projections",
+   "owner_issue": 848,
+   "migration": "0059",
    "status": "implemented"
   },
   {
@@ -4082,6 +4114,14 @@
    "status": "requested",
    "note": "DFS-20261218-S07: requested on #200 after the 0056 claim; anchor after proof-binding",
    "pr": 973
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "shared-observation-store-d1",
+   "test": "test/shared-observation-store-d1.mjs",
+   "status": "requested",
+   "note": "DFS-20261218-S07: requested on #200 after the 0059 claim; anchor after membership-store-d1",
+   "pr": 0
   }
  ]
 }
