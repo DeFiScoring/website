@@ -9,6 +9,37 @@
 - **#167:** `worker/lib/deployment-chains.js` joins deployments to chains for per-chain coverage, with `test/deployment-chains.mjs`.
 - **#171 RWA cohort rules 2.0.0:** distributed and represented cohorts ranked by NAV value, following RWA.xyz (owner decision), with `docs/methodology/rwa-cohorts.md`.
 
+## Unreleased — Portfolio intelligence: cross-feature seam checks and acceptance matrix (#843, #715)
+
+Fixtures only. No route, flag, binding, price, model call or charge changes.
+
+- New `test/integration-pi-s36.mjs` checks the seams between features that
+  were built separately. Its 43 checks cover membership, the sealed view,
+  loan health, model comparison, plan rights, Pro capabilities, the pricing
+  table, the analysis plan, quote, acceptance, reservation, settlement, news
+  rights and the assistant projection. 31 pass. 12 reproduce integration
+  defects, each named by its issue (#1018–#1021, #1023–#1024). It is deferred
+  in the test manifest until it is added to the runner.
+- `docs/verification/2026-12-18-s36-integration.md` records the dependency
+  map, a per-capability acceptance matrix, the features that are implemented
+  but not independently verified, and the remaining release gates.
+
+## Unreleased — Methodology hub: one page per model card (#220)
+
+New public pages at `/methodology/models/`, linked from the methodology
+page. No route, flag, migration or rating changes.
+
+- The hub lists every rating model with its registered version, registry
+  state, readiness-gate state and whether its overall ratings are published.
+  Today it states that 0 of 6 asset classes have passed the gate, so every
+  overall asset rating is withheld.
+- Each model card has its own page: what it measures, its direction and
+  horizon, required inputs, intended and prohibited uses, exclusions, known
+  limitations, validation status and change history.
+- The pages are generated from the model cards and the model registry by
+  `scripts/methodology-hub.mjs`; a test fails if a committed page drifts from
+  them, so no version or gate state is typed by hand.
+
 ## Unreleased — Workload isolation for shared provider budgets (#144)
 
 - `worker/lib/workload-isolation.js`: lane admission for customer, ingest, backfill and replay work on one provider window.
