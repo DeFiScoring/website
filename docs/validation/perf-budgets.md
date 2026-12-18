@@ -1,8 +1,14 @@
 # Browser performance budgets (#537)
 
-Status: **proposed**. The budgets below are in `test/fixtures/perf-budgets.json` with `"status": "proposed"`. `test/perf-baseline.cjs` evaluates them on every run and prints a `WARN` for each breach, but does not fail on them. The owner approves them by setting `"status": "approved"`; from then on a breach fails the CI browser job. This follows the rule in [perf-baseline.md](perf-baseline.md): budgets come after the baseline is reviewed.
+Status: **approved and enforced** since 2026-12-18. The budgets below are in `test/fixtures/perf-budgets.json` with `"status": "approved"`. `test/perf-baseline.cjs` runs in the CI browser job (step "Performance budgets and structure"), and a breach on any route fails that job.
 
-Two checks are enforced now, whatever the status:
+**Approval record**
+
+- Approved by the repository owner on 2026-12-18, by instruction in session DFS-20261218-S23. The budgets were proposed in PR #1005.
+- Checked before enforcing, on `main` @ `6aa93c70` (80 commits after the budgets were measured): three runs, every route within budget (40/40), and weight at 95.2% of budget in every cell, meaning nothing had grown since measurement.
+- CI's own build on PR #1005 (Jekyll output, GitHub runner) was within budget on every route.
+
+Two checks are enforced whatever the status:
 
 - Every measured route × profile × state has a budget, so a new route or profile cannot go unbudgeted.
 - **Regression fixture:** a 160 KiB same-origin script injected into the research index must breach the index's script and total weight budgets. This tests the evaluator itself on every run.
@@ -115,7 +121,7 @@ A budget can rise only with a reason. When a change legitimately adds weight:
 2. Copy only the changed cells into `test/fixtures/perf-budgets.json`. Keep `status` as it is.
 3. In the PR, say which cell rose, by how much and why. Link this file.
 
-Lowering a budget needs no reason. Leaving a breach in place while the status is `proposed` is allowed, because it is reported in the run log and the JSON report (`budgets.breaches`).
+Lowering a budget needs no reason. A breach fails CI: either reduce the weight or raise the cell's budget with its reason in the same PR. Setting `status` back to `proposed` turns enforcement off for every route, and is the owner's decision.
 
 ## Reproduce
 
@@ -127,7 +133,7 @@ SITE_DIR=dist node test/perf-baseline.cjs --runs 5 --json report.json --md table
 
 ## Still open (#537)
 
-- [ ] Owner review of these budgets, then `"status": "approved"`.
+- [x] Owner review of these budgets, then `"status": "approved"` (2026-12-18).
 - [ ] Throttled mobile and CI profiles. This is still one unthrottled machine, so the timing budgets are the published thresholds, not measured ones.
 - [ ] Third-party bytes. Every measured route loads `fonts.googleapis.com`, and dashboard home also loads jsDelivr, unpkg, CoinGecko and DefiLlama.
 - [ ] An inventory of scripts loaded on routes that do not use them, beyond the chart library.

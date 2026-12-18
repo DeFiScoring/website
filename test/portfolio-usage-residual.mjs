@@ -439,7 +439,7 @@ section("T15 estimate, maximum and receipt stay consistent after cancellation");
     const plan = SA.compilePlan({ view, consent_version: 3, model: M20, scenario: null, available: { trace: true, news_rights: true }, mode: "panel", specialists: ["portfolio", "trade_flow"], editor: true }).plan;
     const ctl = new AbortController();
     const out = { portfolio: { claims: [{ id: "p1", kind: "health_factor", account_scope: "acct-B", value: "0.8", book_id: "book_north", sources: [] }] }, trade_flow: { claims: [] } };
-    const binding = { calls: 0, async run(model, input) { this.calls++; const body = JSON.parse(input.messages[0].content); const t = body.input?.measures ? "portfolio" : "trade_flow"; if (t === "portfolio") ctl.abort();
+    const binding = { calls: 0, async run(model, input) { this.calls++; const body = ((r) => (r.untrusted_evidence ? { ...r, input: r.untrusted_evidence } : r))(JSON.parse(input.messages.find((m) => m.role === "user").content)); const t = body.input?.measures ? "portfolio" : "trade_flow"; if (t === "portfolio") ctl.abort();
       return { choices: [{ message: { content: JSON.stringify(out[t]) }, finish_reason: "stop" }], usage: { prompt_tokens: 2000, completion_tokens: 350 } }; } };
     const facts = { book_id: "book_north", cutoff: NOWU, loans: { "acct-B": { hf: "0.8" } }, pnl: { net: "0", internal_transfers: "0" }, prices: {}, exposure: { net: "0" }, governance: {}, sources: {}, coverage_statement: "Coverage: fixture.", abstentions: [] };
     const L3 = mkLedger(SL.PayerLedger);
@@ -515,7 +515,7 @@ const afacts = { book_id: "book_north", cutoff: NOWU, loans: { "acct-A": { hf: "
   sources: { "src-1": { origin: "wire-A", as_of: NOWU - DAY }, "src-3": { origin: "desk-B", as_of: NOWU - DAY } }, coverage_statement: "Coverage: 2 of 2 loans assessed.", abstentions: [] };
 function mockBinding(outputs) {
   const b = { calls: [], async run(model, input) {
-    const body = JSON.parse(input.messages[0].content);
+    const body = ((r) => (r.untrusted_evidence ? { ...r, input: r.untrusted_evidence } : r))(JSON.parse(input.messages.find((m) => m.role === "user").content));
     const task = body.approved ? "editor" : body.input.measures ? "portfolio" : body.input.flows ? "trade_flow" : "source";
     b.calls.push({ task, body });
     return { choices: [{ message: { content: JSON.stringify(outputs[task]) }, finish_reason: "stop" }], usage: { prompt_tokens: 2000, completion_tokens: 350 } };

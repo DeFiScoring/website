@@ -21,6 +21,74 @@ no cron, route or flag, and nothing reads a chain.
   deterministic alert, and community activity alone never starts a paid run.
 - The account export includes your subscriptions and projections.
 
+## Unreleased — Universe configuration gate and a fixture identity fix (#241, #237)
+
+No route, table, migration, binding or flag changes. No source is enabled.
+
+- A universe change (include, exclude or unrank a subject; switch a source on
+  or off for one use) is decided by a pure gate. It needs the
+  `universe.configure` permission, a reason and step-up, and refuses a change
+  made against a stale version. Analysts and auditors can preview a change
+  and cannot make one.
+- A source cannot be switched on without a recorded licence basis, and the
+  refusal names the missing field. A recorded basis is a record that a review
+  took place, not a statement that a use is compliant.
+- The sign-in test no longer uses the deployed admin address. It uses an
+  address from a throwaway test key, and a check now fails if any test reuses
+  an address or e-mail from the deployed configuration.
+
+## Unreleased — Agent security pass: injection, exfiltration and fabricated citations (#863, #864)
+
+Fixtures and a mock Workers AI binding only. Nothing enables hosted AI, a route or billing.
+
+- Specialists get fixed instructions as a system message. Evidence is sent as
+  `untrusted_evidence`, with whitelisted fields and bounded text.
+- Model output has a closed schema. `tool_calls` and `actions` are refused at
+  any depth, claim fields are whitelisted and sizes are bounded.
+- The editor narrative is normalized before its numbers are checked (Unicode
+  minus, full-width digits, digit groups). It is refused if it carries links,
+  markup, addresses, hidden characters, instructions, number words or an
+  unaccepted scope.
+- Claim ids are looked up per task. An output with no supported or contested
+  claim is not charged. Cancellation reaches the editor call, and a run-level
+  deadline caps every call.
+- Model output can no longer crash the coordinator after dispatch and leave
+  the payer hold open.
+- `test/agent-security.mjs` has 84 checks. On the S15 base it gives 36/84. The
+  record is in `docs/validation/agent-security/2026-12-18.md`, and the diagram
+  in `docs/architecture/agent-orchestration.md`.
+
+## Unreleased — Portfolio intelligence: cross-feature seam checks and acceptance matrix (#843, #715)
+
+Fixtures only. No route, flag, binding, price, model call or charge changes.
+
+- New `test/integration-pi-s36.mjs` checks the seams between features that
+  were built separately. Its 43 checks cover membership, the sealed view,
+  loan health, model comparison, plan rights, Pro capabilities, the pricing
+  table, the analysis plan, quote, acceptance, reservation, settlement, news
+  rights and the assistant projection. 31 pass. 12 reproduce integration
+  defects, each named by its issue (#1018–#1021, #1023–#1024). It is deferred
+  in the test manifest until it is added to the runner.
+- `docs/verification/2026-12-18-s36-integration.md` records the dependency
+  map, a per-capability acceptance matrix, the features that are implemented
+  but not independently verified, and the remaining release gates.
+
+## Unreleased — Methodology hub: one page per model card (#220)
+
+New public pages at `/methodology/models/`, linked from the methodology
+page. No route, flag, migration or rating changes.
+
+- The hub lists every rating model with its registered version, registry
+  state, readiness-gate state and whether its overall ratings are published.
+  Today it states that 0 of 6 asset classes have passed the gate, so every
+  overall asset rating is withheld.
+- Each model card has its own page: what it measures, its direction and
+  horizon, required inputs, intended and prohibited uses, exclusions, known
+  limitations, validation status and change history.
+- The pages are generated from the model cards and the model registry by
+  `scripts/methodology-hub.mjs`; a test fails if a committed page drifts from
+  them, so no version or gate state is typed by hand.
+
 ## Unreleased — Workload isolation for shared provider budgets (#144)
 
 - `worker/lib/workload-isolation.js`: lane admission for customer, ingest, backfill and replay work on one provider window.
@@ -672,9 +740,11 @@ Behind `pro_shell` and `pro_reports`, both still off. Everything runs on simulat
   while loading and when the data was unavailable.
 - Added: per-route budgets for weight, requests, layout shift and the "good"
   timing thresholds, set from a measured run (`test/fixtures/perf-budgets.json`,
-  `docs/validation/perf-budgets.md`). They are proposed: a breach is reported,
-  and fails only once the owner approves them. A heavy-script fixture checks the
+  `docs/validation/perf-budgets.md`). A heavy-script fixture checks the
   evaluator on every run.
+- Changed: the owner approved the budgets on 2026-12-18. A route over its
+  budget now fails the CI browser job; a legitimate rise updates that route's
+  budget in the same PR, with its reason.
 
 ## Unreleased — Every route is reachable or unlinked on purpose; index search contract tested (#536)
 

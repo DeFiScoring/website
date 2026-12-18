@@ -96,9 +96,13 @@ export function publish(st, asOf, m = {}) {
   }
   // netting + arithmetic (real)
   const uni = nettedUniverse(assets, relationships, supply, prices, { asOf });
-  // snapshot stage: ranks by exact sort key, descending; exact ties broken by canonical ID.
+  // snapshot stage: ranks by the published value (6 dp, half-even), descending;
+  // values equal at that precision are broken by canonical ID ascending. This
+  // is the #165 tie policy (owner decision 2026-12-16, the same order as
+  // worker/lib/rank-snapshot.js TIE_POLICY).
+  const pub = (r) => BigInt(r.cap.value.replace(".", ""));
   const ranked = uni.rows.filter((r) => r.inUniverseTotal && r.cap && r.cap.status === CAP_STATUS.computed)
-    .sort((a, b) => (a.cap.sortKey > b.cap.sortKey ? -1 : a.cap.sortKey < b.cap.sortKey ? 1 : a.assetId < b.assetId ? -1 : 1))
+    .sort((a, b) => (pub(a) > pub(b) ? -1 : pub(a) < pub(b) ? 1 : a.assetId < b.assetId ? -1 : 1))
     .map((r, i) => ({ rank: i + 1, assetId: r.assetId, cap: r.cap.value, sortKey: r.cap.sortKey, counted: r.counted, status: r.status,
       observations: r.legs.filter((l) => l.counted).map((l) => ({ deploymentId: l.deploymentId, observedAt: l.observedAt })) }));
   const withheld = uni.rows.filter((r) => !ranked.some((x) => x.assetId === r.assetId))
@@ -358,8 +362,8 @@ for (const [mut, t] of Object.entries(MUTANTS)) {
     all.every((s) => s.ranked.every((r) => r.cap !== "0.000000") && s.nft.ranked.every((r) => r.value !== "0.000000")));
   check("[real] every snapshot carries the netting rules and cap-math versions",
     all.every((s) => s.rulesVersion === NETTING_RULES_VERSION && s.capMathVersion === CAP_MATH_VERSION));
-  check("[fixture-only] snapshot invariants: ranks are 1..n, unique, ordered by exact sort key",
-    all.every((s) => s.ranked.every((r, i) => r.rank === i + 1 && (i === 0 || s.ranked[i - 1].sortKey >= r.sortKey))));
+  check("[fixture-only] snapshot invariants: ranks are 1..n, unique, ordered by published value then canonical ID",
+    all.every((s) => s.ranked.every((r, i) => { if (r.rank !== i + 1 || i === 0) return r.rank === i + 1; const p = BigInt(s.ranked[i - 1].cap.replace(".", "")), c = BigInt(r.cap.replace(".", "")); return p > c || (p === c && s.ranked[i - 1].assetId < r.assetId); })));
   check("[fixture-only] base universe has no accidental ties (so only scenario 8 tests tie-breaking)",
     (() => { const s = publish(UV.fold(UV.baseUniverse()), T1); return new Set(s.ranked.map((r) => r.sortKey)).size === s.ranked.length; })());
   const a = UV.baseUniverse(168), b = UV.baseUniverse(168), c = UV.baseUniverse(169);
