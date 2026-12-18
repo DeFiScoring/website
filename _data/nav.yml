@@ -50,6 +50,7 @@ groups:
       - { id: workspace, label: Workspace,        path: /dashboard/workspace/, icon: briefcase,        flag: pro_shell,   match: workspace }
       - { id: dossiers,  label: Dossiers,         path: /dashboard/dossiers/,  icon: library,          flag: pro_shell,   match: dossiers }
       - { id: flows,     label: Flows,            path: /dashboard/flows/,     icon: arrow-left-right, flag: pro_shell,   match: flows }
+      - { id: usage,     label: Usage and AI costs, path: /dashboard/usage/, icon: receipt,          flag: pro_shell,   match: usage }
 
   - id: risk
     label: Risk Tools

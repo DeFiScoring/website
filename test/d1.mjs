@@ -73,14 +73,41 @@ export class D1 {
   async exec(sql) { this.db.exec(sql); return { count: 1, duration: 0 }; }
 }
 
+// KV shim. Honours expiry as Workers KV does: `expirationTtl` (seconds from
+// now) or `expiration` (absolute unix seconds) on put; an expired key reads
+// as missing and is left out of list(). The clock is injectable,
+// `new KV({ now: () => ms })`, and defaults to Date.now() read at each call,
+// so a suite that replaces Date.now moves the KV with it. Values stay in
+// `this.m` as plain strings (suites read and seed that map directly); expiry
+// times live beside them in `this.exp` (unix ms). A put without a TTL clears
+// any earlier expiry, as on KV. test/shim-semantics.mjs pins this.
 export class KV {
-  constructor() { this.m = new Map(); }
+  constructor({ now } = {}) { this.m = new Map(); this.exp = new Map(); this.now = now || (() => Date.now()); }
+  #live(k) {
+    const at = this.exp.get(k);
+    if (at != null && this.now() >= at) { this.m.delete(k); this.exp.delete(k); }
+    return this.m.get(k);
+  }
   async get(k, type) {
-    const v = this.m.get(k);
+    const v = this.#live(k);
     if (v === undefined) return null;
     return type === "json" ? JSON.parse(v) : v;
   }
-  async put(k, v) { this.m.set(k, String(v)); }
-  async delete(k) { this.m.delete(k); }
-  async list() { return { keys: [...this.m.keys()].map((name) => ({ name })) }; }
+  async put(k, v, opts = {}) {
+    const o = opts || {};
+    const at = o.expiration != null ? Number(o.expiration) * 1000
+      : o.expirationTtl != null ? this.now() + Number(o.expirationTtl) * 1000 : null;
+    this.m.set(k, String(v));
+    if (at != null) this.exp.set(k, at); else this.exp.delete(k);
+  }
+  async delete(k) { this.m.delete(k); this.exp.delete(k); }
+  async list() {
+    const keys = [];
+    for (const name of [...this.m.keys()]) {
+      if (this.#live(name) === undefined) continue;
+      const at = this.exp.get(name);
+      keys.push(at != null ? { name, expiration: Math.floor(at / 1000) } : { name });
+    }
+    return { keys };
+  }
 }
