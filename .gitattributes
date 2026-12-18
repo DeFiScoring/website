@@ -12,3 +12,5 @@ test/fixtures/changelog/empty-body/notes/46-x.md -whitespace
 docs/handoffs/2026-12-15/browser-evidence/**/*.csv -whitespace
 docs/handoffs/2026-12-15/browser-evidence/**/*.tsv -whitespace
 docs/handoffs/2026-12-15/browser-evidence/**/*.pdf binary
+# S35 synthetic Pro report examples: CRLF CSVs and exact bytes are checked against manifest.json.
+docs/validation/pro-reports-s35/examples/* -text -whitespace

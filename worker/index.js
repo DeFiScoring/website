@@ -54,7 +54,7 @@ import { handleNfts }            from "./handlers/nfts.js";
 import { handleWalletScore, scoreAndPersistWallet } from "./handlers/wallet-score.js";
 import { handleRecommendations } from "./handlers/recommendations.js";
 import { handleProtocols }       from "./handlers/protocols.js";
-import { reportTrailer, reportLabels, defuseMentions, upstreamError } from "./lib/report-issue.js";
+import { buildIssue, upstreamError } from "./lib/report-issue.js";
 
 // T6 / T6.5 — auth, billing, alerts. See worker/lib/{auth,tiers,stripe,email,
 // telegram,alerts}.js for the implementation. Routed below in dispatch().
@@ -1615,23 +1615,11 @@ async function handleReportIssue(request, env) {
   try { data = await request.json(); }
   catch { return json({ success: false, error: "Invalid JSON" }, 400); }
 
-  const titleRaw = (data.title || "").toString().trim();
-  const bodyRaw = (data.body || "").toString().trim();
-  if (!titleRaw || !bodyRaw) {
-    return json({ success: false, error: "title and body are required" }, 400);
-  }
-  if (titleRaw.length > 200) {
-    return json({ success: false, error: "title must be ≤ 200 characters" }, 400);
-  }
-  if (bodyRaw.length > 8000) {
-    return json({ success: false, error: "body must be ≤ 8000 characters" }, 400);
-  }
-  // Mentions are defused and labels stay on the allowlist. The public issue
+  // Labels, trailer fields and mentions are fixed by lib/report-issue.js: the
+  // caller controls only the title and body text (S17). The public issue
   // still carries only the page path: wallet and User-Agent are not sent.
-  const title = defuseMentions(titleRaw);
-  const userBody = defuseMentions(bodyRaw);
-  const labels = reportLabels(data);
-  const trailer = reportTrailer(data);
+  const built = buildIssue(data, { userAgent: request.headers.get("user-agent") });
+  if (!built.ok) return json({ success: false, error: built.error }, built.status);
 
   const ghRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/issues`, {
     method: "POST",
@@ -1642,10 +1630,11 @@ async function handleReportIssue(request, env) {
       "Content-Type": "application/json",
       "User-Agent": "DeFiScoring-Worker",
     },
-    body: JSON.stringify({ title, body: userBody + "\n" + trailer, labels }),
+    body: JSON.stringify(built.issue),
   });
 
   if (!ghRes.ok) {
+    console.warn("[report-issue] GitHub refused the issue:", ghRes.status);
     await ghRes.text();
     return json(upstreamError(ghRes.status), 502);
   }

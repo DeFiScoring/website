@@ -124,7 +124,7 @@ CREATE TABLE IF NOT EXISTS pro_access_receipts (
 -- Revocations are logged separately so a restore from backup can replay them.
 CREATE TABLE IF NOT EXISTS pro_revocation_log (
   seq        INTEGER PRIMARY KEY AUTOINCREMENT,
-  kind       TEXT NOT NULL CHECK (kind IN ('grant','artifact','mandate','correction')),
+  kind       TEXT NOT NULL CHECK (kind IN ('grant','artifact','mandate','correction','consent')),  -- consent: ref_id is the receipt id (#751)
   ref_id     TEXT NOT NULL,
   at         TEXT NOT NULL,
   -- correction only: JSON {correction_id, replacement_id, reason}, so a restore re-links the superseded copy
