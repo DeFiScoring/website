@@ -13,6 +13,16 @@ import {
 } from "../worker/lib/common-dimensions.js";
 import { DIMENSION_KEYS } from "../worker/lib/quantity.js";
 import * as F from "./fixtures/common-dimensions/fixtures.mjs";
+import {
+  LEVELS, ATTRIBUTION_METHODS, measureConcentration, concentrationOutputProblems, attributionProblems,
+  topNSum, largestShare, hhi as hhiOf, effectiveNumber,
+} from "../worker/lib/concentration.js";
+import { topShare as nativeTopShare } from "../worker/lib/class-native.js";
+import { operatorConcentration } from "../worker/lib/class-derivative.js";
+import { holderConcentration } from "../worker/lib/class-nft.js";
+import * as K from "./fixtures/concentration/fixtures.mjs";
+import { FIXTURES as NATIVE_FIXTURES } from "./fixtures/class-native/networks.mjs";
+import { F as DERIV } from "./fixtures/class-derivative/positions.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DOC = fs.readFileSync(path.join(root, "docs/models/common-dimensions.md"), "utf8");
@@ -22,6 +32,7 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
 const close = (a, b, eps = 1e-12) => Math.abs(a - b) <= eps;
+const round12 = (x) => Math.round(x * 1e12) / 1e12;
 
 // ── 1. liquidity ────────────────────────────────────────────────────────────
 {
@@ -154,6 +165,133 @@ const close = (a, b, eps = 1e-12) => Math.abs(a - b) <= eps;
   check("spec's class-mapping table names every mapped factor", Object.values(CLASS_MAPPINGS).every((m) => Object.keys(m.factors).every((k) => DOC.includes(`| ${k} |`))));
   const rowMismatch = Object.entries(CLASS_MAPPINGS).flatMap(([c, m]) => Object.entries(m.factors).filter(([k, f]) => !DOC.includes(`| ${k} | ${f.maps_to.replace("class_specific", "class-specific")} |`)).map(([k, f]) => `${c}.${k}→${f.maps_to}`));
   check("spec's class-mapping table states the same common key as the code for every factor", !rowMismatch.length, rowMismatch);
+}
+
+// ── 8. shared concentration library and dated attribution (#513) ────────────
+{
+  const E = { chain_namespace: "eip155", checksum: toChecksumAddress };
+  const ent = (holdings, attributions, extra = {}) => measureConcentration(holdings, { level: "entity", n: 1, q: 0.5, as_of: K.BEFORE, network: K.NET, attributions, min_confidence: "medium", ...E, ...extra });
+  const IND = "unattributed_independent", ONE = "unattributed_one_entity";
+
+  // three keys → one entity
+  const a = measureConcentration(K.THREE_KEYS, { level: "address", n: 1, q: 0.5, ...E });
+  const e = ent(K.THREE_KEYS, K.THREE_KEYS_ATTRIBUTIONS);
+  check("#513 three keys: address level reproduces the hand-computed top-1, HHI, threshold count and unit count",
+    a.metrics[IND].top_n_share === K.THREE_KEYS_EXPECT.address.top1 && a.metrics[IND].hhi === K.THREE_KEYS_EXPECT.address.hhi &&
+    a.metrics[IND].threshold_count === 3 && a.metrics[IND].units === 6 && a.unattributed_share === 0, a.metrics);
+  check("#513 three keys: entity level reproduces the hand-computed top-1, HHI, threshold count, Gini and effective number",
+    e.state === "assessed" && e.metrics[IND].top_n_share === K.THREE_KEYS_EXPECT.entity.top1 && e.metrics[IND].hhi === K.THREE_KEYS_EXPECT.entity.hhi &&
+    e.metrics[IND].threshold_count === 2 && e.metrics[IND].units === 4 && e.metrics[IND].gini === K.THREE_KEYS_EXPECT.entity.gini &&
+    close(e.metrics[IND].effective_number, 1 / K.THREE_KEYS_EXPECT.entity.hhi) && e.unattributed_share === 0, e.metrics);
+  check("#513 three keys: entity-level concentration is strictly higher than address-level (top-1 and HHI)",
+    e.metrics[IND].top_n_share > a.metrics[IND].top_n_share && e.metrics[IND].hhi > a.metrics[IND].hhi);
+  check("#513 three keys: the upper-case spelling of a key folds to the lower-case attribution (holderKey, eip155)",
+    e.groups[0].unit === "ent_a" && e.groups[0].members.length === 3 && e.groups[0].members.every((m) => m === m.toLowerCase()), e.groups[0]);
+  check("#513 every output names its level and unattributed share", concentrationOutputProblems(a).length === 0 && concentrationOutputProblems(e).length === 0 && a.level === "address" && e.level === "entity");
+  const { level: _l, ...noLevel } = e; const { unattributed_share: _u, ...noUnattr } = e;
+  check("#513 an output without its level or its unattributed share is rejected",
+    concentrationOutputProblems(noLevel).includes("level_missing") && concentrationOutputProblems(noUnattr).includes("unattributed_share_missing"));
+  check("#513 a measurement without a stated level is refused", measureConcentration(K.THREE_KEYS, { n: 1, ...E }).reason === "level_not_stated");
+
+  // large unattributed share → both bounds
+  const big = ent(K.LARGE_UNATTRIBUTED, K.LARGE_UNATTRIBUTED_ATTRIBUTIONS);
+  check("#513 large unattributed share: kept as its own bucket (0.6), not merged into the largest holder, not dropped",
+    big.unattributed_share === K.LARGE_UNATTRIBUTED_EXPECT.unattributed_share && big.unattributed.length === 4 && big.unattributed.every((u) => u.reason === "no_attribution") &&
+    big.groups.length === 1 && big.groups[0].weight === 40 && big.denominator.total_weight === 100, big);
+  check("#513 large unattributed share: both bounds reported (independent 0.4 / 0.25; one entity 0.6 / 0.52)",
+    big.metrics[IND].top_n_share === K.LARGE_UNATTRIBUTED_EXPECT.independent.top1 && big.metrics[IND].hhi === round12(K.LARGE_UNATTRIBUTED_EXPECT.independent.hhi) &&
+    big.metrics[ONE].top_n_share === K.LARGE_UNATTRIBUTED_EXPECT.one_entity.top1 && big.metrics[ONE].hhi === round12(K.LARGE_UNATTRIBUTED_EXPECT.one_entity.hhi), big.metrics);
+  check("#513 partial only against a stated limit; no limit stated → assessed with the share reported",
+    big.state === "assessed" && ent(K.LARGE_UNATTRIBUTED, K.LARGE_UNATTRIBUTED_ATTRIBUTIONS, { max_unattributed_share: 0.5 }).state === "partial");
+
+  // conflicting sources
+  const cf = ent(K.CONFLICT_HOLDINGS, K.CONFLICT_ATTRIBUTIONS);
+  check("#513 two sources attributing one key to different entities → conflicting; the key's weight stays unattributed with both candidates",
+    cf.state === "conflicting" && cf.unattributed.length === 1 && cf.unattributed[0].reason === "conflicting_attribution" &&
+    JSON.stringify(cf.unattributed[0].candidate_entities) === JSON.stringify(["ent_a", "ent_z"]) && cf.unattributed_share === 0.5, cf);
+
+  // expiring attribution (as-of before and after T_END)
+  const before = ent(K.EXPIRING_HOLDINGS, K.EXPIRING_ATTRIBUTIONS, { as_of: K.BEFORE });
+  const after = ent(K.EXPIRING_HOLDINGS, K.EXPIRING_ATTRIBUTIONS, { as_of: K.AFTER });
+  const atEnd = ent(K.EXPIRING_HOLDINGS, K.EXPIRING_ATTRIBUTIONS, { as_of: K.T_END });
+  check("#513 expired attribution: before T it applies (ent_a 0.6, nothing unattributed)",
+    before.groups[0].unit === "ent_a" && before.groups[0].share === 0.6 && before.unattributed_share === 0, before.groups);
+  check("#513 expired attribution: at and after T it does not apply; the weight is unattributed as not_valid_at_as_of",
+    [after, atEnd].every((r) => r.unattributed_share === 0.6 && r.unattributed.every((u) => u.reason === "not_valid_at_as_of") && r.groups.length === 1 && r.groups[0].unit === "ent_b"), after);
+  check("#513 expired attribution: the one-entity bound still shows the possible 0.6 holder; the independent bound does not invent it",
+    after.metrics[ONE].top_n_share === 0.6 && after.metrics[IND].top_n_share === 0.4, after.metrics);
+  check("#513 an attribution not yet valid at as_of does not apply",
+    ent(K.EXPIRING_HOLDINGS, K.EXPIRING_ATTRIBUTIONS, { as_of: "2025-12-31T23:59:59.000Z" }).unattributed_share === 1);
+
+  // low confidence and inferred
+  const low = ent(K.LOW_CONF_HOLDINGS, K.LOW_CONF_ATTRIBUTIONS);
+  check("#513 low-confidence attribution below the stated floor is unattributed (below_confidence_floor), never merged",
+    low.unattributed_share === 0.6 && low.unattributed.every((u) => u.reason === "below_confidence_floor") && !low.groups.some((g) => g.unit === "ent_a"), low);
+  check("#513 the same attribution applies when the consumer's floor is low",
+    ent(K.LOW_CONF_HOLDINGS, K.LOW_CONF_ATTRIBUTIONS, { min_confidence: "low" }).groups[0].unit === "ent_a");
+  check("#513 no confidence floor stated above address level → insufficient (no default floor)",
+    ent(K.LOW_CONF_HOLDINGS, K.LOW_CONF_ATTRIBUTIONS, { min_confidence: null }).reason === "confidence_floor_not_stated");
+  const noInf = ent(K.EXPIRING_HOLDINGS, K.INFERRED_ATTRIBUTIONS, { allowed_methods: ATTRIBUTION_METHODS.filter((m) => m !== "inferred") });
+  const withInf = ent(K.EXPIRING_HOLDINGS, K.INFERRED_ATTRIBUTIONS);
+  check("#513 an inferred-only attribution excluded by the consumer is unattributed (method_excluded)",
+    noInf.unattributed_share === 0.6 && noInf.unattributed.every((u) => u.reason === "method_excluded"), noInf);
+  check("#513 an inferred attribution, when used, carries its label and method",
+    withInf.groups[0].unit === "ent_a" && withInf.groups[0].attributions.every((x) => x.method === "inferred" && x.label === "inferred (medium confidence)") &&
+    concentrationOutputProblems(withInf).length === 0, withInf.groups[0]);
+
+  // single entity
+  const one = ent(K.SINGLE_HOLDINGS, K.SINGLE_ATTRIBUTIONS, { n: 1 });
+  check("#513 single-entity set: top-1 1, HHI 1, effective number 1, Gini 0, entropy not defined (null)",
+    one.metrics[IND].top_n_share === 1 && one.metrics[IND].hhi === 1 && one.metrics[IND].effective_number === 1 && one.metrics[IND].gini === 0 &&
+    one.metrics[IND].normalized_entropy === null && one.metrics[IND].threshold_count === 1, one.metrics);
+
+  // order permutation
+  const perm = ent(K.permute(K.THREE_KEYS), K.permute(K.THREE_KEYS_ATTRIBUTIONS));
+  const permBig = ent(K.permute(K.LARGE_UNATTRIBUTED, 1), K.LARGE_UNATTRIBUTED_ATTRIBUTIONS);
+  const permCf = ent(K.permute(K.CONFLICT_HOLDINGS, 1), K.permute(K.CONFLICT_ATTRIBUTIONS, 1));
+  check("#513 permuting holdings and attributions changes no byte of the output",
+    JSON.stringify(perm) === JSON.stringify(e) && JSON.stringify(permBig) === JSON.stringify(big) && JSON.stringify(permCf) === JSON.stringify(cf));
+
+  // contract validator
+  const good = K.att(K.addr("f"), "ent_f");
+  check("#513 attribution validator: a complete record passes; missing method, confidence, source or validity is refused",
+    attributionProblems(good).length === 0 &&
+    ["method", "confidence", "source", "valid_from"].every((f) => attributionProblems({ ...good, [f]: undefined }).length > 0) &&
+    attributionProblems({ ...good, valid_to: good.valid_from }).includes("valid_to_invalid") &&
+    attributionProblems({ ...good, status: "superseded" }).includes("superseded_by_mismatch"));
+  check("#513 an invalid attribution record makes the measurement insufficient, never silently applied",
+    ent(K.THREE_KEYS, [...K.THREE_KEYS_ATTRIBUTIONS, { ...good, method: "guess" }]).reason === "attribution_invalid");
+  check("#513 a withdrawn or superseded attribution does not apply",
+    ent(K.SINGLE_HOLDINGS, K.SINGLE_ATTRIBUTIONS.map((x) => ({ ...x, status: "withdrawn" }))).unattributed.every((u) => u.reason === "status_not_current"));
+  check("#513 levels are address, operator, entity", JSON.stringify(LEVELS) === JSON.stringify(["address", "operator", "entity"]));
+
+  // equivalence with the five existing helpers on their own fixtures (outputs unchanged)
+  const exKeys = new Set(F.HOLDER_EXCLUSIONS.map((x) => x.address.toLowerCase()));
+  const libTop = (bals, n, ex, opts) => measureConcentration(bals.filter((b) => !ex.has(b.address.toLowerCase())).map((b) => ({ participant: b.address, weight: b.amount })), { level: "address", n, ...opts }).metrics[IND].top_n_share;
+  check("#513 equivalence: common-dimensions.topNShare (n=2 and n=1, with and without the exclusion; split spellings) equals the library at address level",
+    libTop(F.HOLDERS, 2, exKeys, E) === topNShare(F.HOLDERS, { n: 2, excluded: F.HOLDER_EXCLUSIONS, ...E }).share &&
+    libTop(F.HOLDERS, 1, exKeys, E) === topNShare(F.HOLDERS, { n: 1, excluded: F.HOLDER_EXCLUSIONS, ...E }).share &&
+    libTop(F.HOLDERS, 1, new Set(), E) === topNShare(F.HOLDERS, { n: 1, ...E }).share &&
+    libTop(F.HOLDERS, 2, new Set(), {}) === topNShare(F.HOLDERS, { n: 2 }).share);
+  {
+    const lower = "0x" + "ab".repeat(20);
+    const split = [{ address: lower, amount: 400 }, { address: toChecksumAddress(lower), amount: 400 }, { address: "0x" + "12".repeat(20), amount: 100 }, { address: "0x" + "34".repeat(20), amount: 100 }];
+    check("#513 equivalence: topNShare's two-spellings fixture (one holder) gives the same share in the library",
+      libTop(split, 1, new Set(), E) === topNShare(split, { n: 1, ...E }).share && libTop(split, 1, new Set(), E) === 0.666666666667);
+  }
+  const nativeLists = []; JSON.stringify(NATIVE_FIXTURES, (k, v) => { if (k === "operator_shares") nativeLists.push(v); return v; });
+  check(`#513 equivalence: class-native.topShare delegates to topNSum; identical on its test case and on ${nativeLists.length} fixture operator lists (n=1..5)`,
+    nativeLists.length > 0 && nativeTopShare(K.NATIVE_HELPER_CASE.shares, K.NATIVE_HELPER_CASE.n) === 0.5 &&
+    nativeLists.every((xs) => [1, 2, 3, 4, 5].every((n) => nativeTopShare(xs, n) === topNSum(xs, n))));
+  const derivCases = [DERIV.slashOk.operators, DERIV.slashConcentrated.operators];
+  check("#513 equivalence (not delegated): class-derivative.operatorConcentration top_share equals the library's largest share on its fixtures",
+    derivCases.every((ops) => operatorConcentration(ops).top_share === largestShare(ops.map((o) => o.stake)) &&
+      round12(operatorConcentration(ops).top_share) === measureConcentration(ops.map((o) => ({ participant: o.id, weight: o.stake })), { level: "address", n: 1 }).metrics[IND].top_n_share) &&
+    operatorConcentration(DERIV.slashConcentrated.operators).top_share === 0.5);
+  const nft = holderConcentration(K.NFT_HELPER_CASE);
+  check("#513 equivalence: class-nft.holderConcentration delegates to largestShare; its fixture still gives 0.75",
+    nft.top_share === 0.75 && nft.top_share === largestShare([30, 10]) && nft.items_excluded === 960 && nft.unique_holders === 2);
+  check("#513 primitives: hhi and effective number agree with the measurement", hhiOf([30, 20, 15, 15]) === K.THREE_KEYS_EXPECT.entity.hhi && effectiveNumber(0.25) === 4);
 }
 
 const failed = results.filter((r) => !r.ok);

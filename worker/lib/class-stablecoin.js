@@ -67,28 +67,41 @@ export function pegFeatures(points, { reference_currency, reference_value = 1, t
   // One price per (timestamp, venue) (#621): an identical redelivery collapses; two
   // different prices from the same venue at the same time cannot both be the observation,
   // so that timestamp counts as conflicting rather than letting the duplicate weight the median.
-  const byT = new Map();
+  // Grouped by the instant a timestamp names, not its spelling: "…00Z" and "…00.000Z" are one
+  // observation time. The published timestamp is the smallest spelling seen, so output does not
+  // depend on input order.
+  const byT = new Map(), spelling = new Map();
   for (const p of inWin) {
-    if (!byT.has(p.t)) byT.set(p.t, new Map());
-    const vs = byT.get(p.t);
+    const k = ms(p.t);
+    if (!byT.has(k)) byT.set(k, new Map());
+    if (!spelling.has(k) || p.t < spelling.get(k)) spelling.set(k, p.t);
+    const vs = byT.get(k);
     if (!vs.has(p.venue)) vs.set(p.venue, new Set());
     vs.get(p.venue).add(p.price);
   }
-  const ts = [...byT.keys()].sort((a, b) => ms(a) - ms(b));
+  const ts = [...byT.keys()].sort((a, b) => a - b);
   const venues = [...new Set(inWin.map((p) => p.venue))].sort();
   const usable = [];
   let conflicted = 0;
-  for (const t of ts) {
-    const vs = byT.get(t);
+  for (const k of ts) {
+    const vs = byT.get(k), t = spelling.get(k);
     if ([...vs.values()].some((set) => set.size > 1)) { conflicted++; continue; }
     if (vs.size < min_venues) continue;
     const prices = [...vs.values()].map((set) => [...set][0]);
-    if ((Math.max(...prices) - Math.min(...prices)) / reference_value > max_venue_spread) { conflicted++; continue; }
+    // Rounded like the deviation below: 1.1 - 1.0 is 0.10000000000000009 in binary floats, which
+    // would make a spread exactly at the limit conflicting.
+    if (Number(((Math.max(...prices) - Math.min(...prices)) / reference_value).toFixed(10)) > max_venue_spread) { conflicted++; continue; }
     // Rounded to 10 decimals (as max_deviation is published), so a price exactly at tolerance is
     // within tolerance on both sides of the peg: |0.995 - 1| is 0.0050000000000000044 in binary floats.
     usable.push({ t, dev: Number(Math.abs(median(prices) / reference_value - 1).toFixed(10)) });
   }
-  const base = { venues, as_of: ts.length ? ts[ts.length - 1] : null };
+  const base = { venues, as_of: ts.length ? spelling.get(ts[ts.length - 1]) : null };
+  // Prices that exist but have all aged out of the window are stale, not missing venues (#621):
+  // the stale reason must persist as the clock moves on with no new data.
+  const earlier = inWin.length ? [] : points.filter((p) => p && !Number.isNaN(ms(p.t)) && ms(p.t) < ms(window.start)).map((p) => p.t).sort((a, b) => ms(a) - ms(b));
+  if (as_of && earlier.length) {
+    return { venues, as_of: earlier[earlier.length - 1], state: 'stale', max_deviation: null, seconds_beyond_tolerance: null, recovery_seconds: null, episodes: [] };
+  }
   if (!usable.length) return { ...base, state: conflicted ? 'conflicting' : 'insufficient_venues', max_deviation: null, seconds_beyond_tolerance: null, recovery_seconds: null, episodes: [] };
   if (as_of && ms(as_of) - ms(usable[usable.length - 1].t) > max_age_seconds * 1000) {
     return { ...base, state: 'stale', max_deviation: null, seconds_beyond_tolerance: null, recovery_seconds: null, episodes: [] };
@@ -107,12 +120,6 @@ export function pegFeatures(points, { reference_currency, reference_value = 1, t
     const { t, dev } = usable[i];
     const until = i + 1 < usable.length ? ms(usable[i + 1].t) : ms(window.end);
     const covered = Math.min(until, ms(t) + max_age_seconds * 1000);
-    if (until > covered) {
-      const g = (until - covered) / 1000;
-      gaps.push({ start: new Date(covered).toISOString(), end: new Date(until).toISOString(), seconds: g });
-      unobserved += g;
-      if (open) open.unobserved_seconds += g;
-    }
     max_deviation = Math.max(max_deviation, dev);
     if (dev > tolerance) {
       beyond += (covered - ms(t)) / 1000;
@@ -122,6 +129,14 @@ export function pegFeatures(points, { reference_currency, reference_value = 1, t
       // With a gap inside the episode the recovery time is only an upper bound.
       if (open.unobserved_seconds > 0) open.recovery_bound = 'upper';
       episodes.push(open); open = null;
+    }
+    // The gap after observation i belongs to the episode open once i is read: an episode that
+    // starts at i includes it, and one that recovers at i does not (#189).
+    if (until > covered) {
+      const g = (until - covered) / 1000;
+      gaps.push({ start: new Date(covered).toISOString(), end: new Date(until).toISOString(), seconds: g });
+      unobserved += g;
+      if (open) open.unobserved_seconds += g;
     }
   }
   if (open) episodes.push({ ...open, recovery_seconds: null });

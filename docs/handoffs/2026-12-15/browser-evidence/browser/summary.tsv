@@ -1,0 +1,28 @@
+onboarding	0	15s	67/67 passed
+states	0	3s	48/48 passed
+chart-tables	0	8s	62/62 passed
+research-index	0	12s	135/135 passed
+research-asset	0	12s	171/171 passed
+research-compare	0	10s	138/138 passed
+research-export	0	5s	45/45 passed
+research-rating	0	7s	117/117 passed
+access-state	0	4s	57/57 passed
+workerd-flow	0	13s	workerd-flow: 27/27 passed; runtime start 4555 ms; outbound attempts 24
+google-signin	0	19s	google-signin-e2e: 27/27 passed; token exchanges 6; outbound refused 15
+account-login	0	0s	
+asset-watchlist	0	12s	111/111 passed
+threshold-rule	0	9s	87/87 passed
+saved-views	0	19s	126/126 passed
+portfolio-analysis	0	7s	105/105 passed
+portfolio-import	0	14s	60/60 passed
+reviewer-incident	0	14s	81/81 passed
+reviewer-report	0	6s	78/78 passed
+registry-record	0	6s	58/58 passed
+data-table	0	10s	96/96 passed
+admin-health	1	0s	
+journey-off	0	0s	
+journey-on	0	7s	63/63 passed
+onboarding-on	0	14s	67/67 passed
+access-state-on	0	3s	57/57 passed
+journey-on-dist	0	1s	
+DONE

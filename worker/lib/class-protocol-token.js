@@ -22,6 +22,11 @@
  *  - Circulating-supply disagreement between sources is `conflicting` and is
  *    routed to #111 divergence handling.
  *  - Any unset threshold abstains with `class_model_not_ready`.
+ *  - Point in time and redelivery (#621): every fact dated after the evaluation
+ *    cutoff is read as absent (S05-045 extended from supply to controls, treasury,
+ *    incident review, incident items and liquidity); circulating readings tied on
+ *    the latest date resolve to the smallest (most dilutive), never by input order;
+ *    an identical incident record counts once.
  */
 
 export const FACTOR_GROUPS = Object.freeze(['supply_unlocks', 'governance_controls', 'treasury', 'exploit_history', 'realizable_liquidity']);
@@ -38,6 +43,9 @@ const ms = (t) => Date.parse(t);
 const clamp = (x) => Math.max(0, Math.min(100, Math.round(x)));
 const dated = (f) => f && f.source && f.as_of && !Number.isNaN(ms(f.as_of));
 const fin = (x) => typeof x === 'number' && Number.isFinite(x);
+// Key-order-free spelling of a record, so an identical redelivery is recognised (#621).
+const stable = (v) => (v && typeof v === 'object' ? (Array.isArray(v) ? `[${v.map(stable).join(',')}]`
+  : `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`) : JSON.stringify(v ?? null));
 
 /** Paths of thresholds left unset. */
 export function unsetThresholds(P) {
@@ -132,7 +140,8 @@ export function evaluateProtocolToken(d, P, { as_of }) {
       push('supply_unlocks', 'conflicting', null, { reason: 'circulating_supply_disagreement', route: '#111', spread: (hi - lo) / lo });
     } else {
       if (new Set(obs.map((o) => o.source)).size < 2) { lower++; notes.push('single_supply_source'); }
-      const latest = obs.sort((a, b) => ms(b.as_of) - ms(a.as_of))[0];
+      // Latest reading; a tie on the date resolves to the smallest circulating figure (most dilutive), then source (#621).
+      const latest = obs.sort((a, b) => ms(b.as_of) - ms(a.as_of) || a.circulating - b.circulating || String(a.source).localeCompare(String(b.source)))[0];
       const circulating = latest.circulating;
       // Supply unlocked after the circulating observation but before the cutoff is in neither figure
       // unless counted here; a stream crossing the cutoff splits at it, pro rata.
@@ -148,8 +157,9 @@ export function evaluateProtocolToken(d, P, { as_of }) {
   }
 
   // 2. Governance and upgrade controls (#110 facets via the #177 governanceFacets shape).
+  const known = (f) => dated(f) && ms(f.as_of) <= cut;
   const c = d.controls;
-  if (!c || !dated(c) || !['assessed', 'not_applicable'].includes(c.state)) push('governance_controls', 'insufficient', null, { reason: 'controls_unknown_or_unsourced' });
+  if (!c || !known(c) || !['assessed', 'not_applicable'].includes(c.state)) push('governance_controls', 'insufficient', null, { reason: 'controls_unknown_or_unsourced' });
   else if (c.state === 'not_applicable') push('governance_controls', 'observed_none', P.controls.immutable_severity, { reason: 'verified_immutable', as_of: c.as_of, source: c.source });
   else {
     const eoaUpgrade = (c.eoa_controlled_facets || []).includes('upgrade');
@@ -159,15 +169,19 @@ export function evaluateProtocolToken(d, P, { as_of }) {
 
   // 3. Treasury: undisclosed is missing, not zero.
   const t = d.treasury;
-  if (!t || !dated(t) || t.disclosed !== true || !fin(t.own_token_share)) push('treasury', 'insufficient', null, { reason: 'treasury_undisclosed' });
+  if (!t || !known(t) || t.disclosed !== true || !fin(t.own_token_share)) push('treasury', 'insufficient', null, { reason: 'treasury_undisclosed' });
   else push('treasury', 'assessed', t.own_token_share * P.treasury.own_token_scale, { own_token_share: t.own_token_share, as_of: t.as_of, source: t.source });
 
   // 4. Exploit history: a reviewed, dated list. None recorded is dated, never "safe".
   const inc = d.incidents;
-  if (!inc || !inc.source || !inc.reviewed_as_of) push('exploit_history', 'insufficient', null, { reason: 'incident_review_missing' });
+  if (!inc || !inc.source || !inc.reviewed_as_of || Number.isNaN(ms(inc.reviewed_as_of))) push('exploit_history', 'insufficient', null, { reason: 'incident_review_missing' });
+  else if (ms(inc.reviewed_as_of) > cut) push('exploit_history', 'insufficient', null, { reason: 'incident_review_after_cutoff' });
   else if ((ms(as_of) - ms(inc.reviewed_as_of)) / DAY > P.incidents.review_max_age_days) push('exploit_history', 'stale', null, { reason: 'incident_review_stale', as_of: inc.reviewed_as_of });
   else {
-    const recent = (inc.items || []).filter((i) => i.date && i.source && (ms(as_of) - ms(i.date)) / DAY <= P.incidents.lookback_days);
+    // An incident dated after the cutoff is not known yet; an identical record delivered twice is one incident.
+    const seen = new Set();
+    const recent = (inc.items || []).filter((i) => i && i.date && i.source && ms(i.date) <= cut && (ms(as_of) - ms(i.date)) / DAY <= P.incidents.lookback_days)
+      .filter((i) => { const k = stable(i); if (seen.has(k)) return false; seen.add(k); return true; });
     if (!recent.length) {
       push('exploit_history', 'observed_none', P.incidents.none_recorded_severity, { statement: `No incident recorded as of ${inc.reviewed_as_of.slice(0, 10)}.`, as_of, source: inc.source });
     } else {
@@ -183,7 +197,7 @@ export function evaluateProtocolToken(d, P, { as_of }) {
 
   // 5. Realizable liquidity from the #177 ladder output. Capitalization is never read.
   const L = d.liquidity;
-  if (!L || !dated(L) || L.state !== 'assessed' || !Array.isArray(L.steps)) push('realizable_liquidity', 'insufficient', null, { reason: 'depth_not_measured' });
+  if (!L || !known(L) || L.state !== 'assessed' || !Array.isArray(L.steps)) push('realizable_liquidity', 'insufficient', null, { reason: 'depth_not_measured' });
   else {
     const step = L.steps.find((s) => s.notional === P.liquidity.reference_notional);
     if (!step) push('realizable_liquidity', 'insufficient', null, { reason: 'reference_size_not_on_ladder' });
