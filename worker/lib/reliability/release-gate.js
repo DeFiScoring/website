@@ -21,6 +21,7 @@ export const HOLD_REASON = Object.freeze({
   MISMATCHED_SNAPSHOT_HASH: "mismatched_snapshot_hash",
   MISSING_APPLICABLE_RESULT: "missing_applicable_result",
   INCONSISTENT_REVISION_IDENTITY: "inconsistent_revision_identity",
+  STALE_FACT: "stale_fact",
 });
 
 export const ROUTE_CLASS = Object.freeze({
@@ -51,6 +52,7 @@ export const SEMANTIC_RESPONSE = Object.freeze({
   [HOLD_REASON.MISMATCHED_SNAPSHOT_HASH]: { effect: "hold_publication", action: "Treat the payload as not from its snapshot; reconstruct from the snapshot and compare before anything is served." },
   [HOLD_REASON.MISSING_APPLICABLE_RESULT]: { effect: "hold_release", action: "Run the missing journey checks against the candidate; a release does not ship on missing evidence." },
   [HOLD_REASON.INCONSISTENT_REVISION_IDENTITY]: { effect: "hold_release", action: "Rebuild the evidence against one revision; never combine evidence from two builds." },
+  [HOLD_REASON.STALE_FACT]: { effect: "hold_publication", action: "Keep the last good payload, marked by its age; refresh the underlying fact from its source, since republishing never renews fact age." },
   [ROUTE_CLASS.API_HTML_FAILURE]: { effect: "investigate", action: "The API returned HTML (an error page): check the Worker route and the upstream error before trusting any data." },
   [ROUTE_CLASS.RENDER_BROKEN]: { effect: "investigate", action: "The API is healthy but the page does not render: roll back the site build, not the data." },
   [ROUTE_CLASS.SESSION_EXPIRED]: { effect: "investigate", action: "Not a service failure: the probe's session expired. Refresh the probe identity; count nothing against users." },
@@ -119,8 +121,16 @@ export function classifyRoute({ status, content_type, rendered_ok, session_valid
  * inconsistent revision identity, and attaches route verdicts and the
  * seeded-clock configuration.
  */
-export function gateRelease({ results, revision_identity, expected_revision, seeded_clock }) {
+export function gateRelease({ results, revision_identity, expected_revision, seeded_clock, freshness_budget_s = null }) {
   const holds = [];
+  // Optional freshness: fact age from the observation time on the seeded clock, never from publication.
+  if (freshness_budget_s != null && seeded_clock?.now_s != null) {
+    for (const r of results) {
+      if (r.observed_at_s == null) continue;
+      const f = freshWithin(renewedFactAge(r.observed_at_s, seeded_clock.now_s), freshness_budget_s);
+      if (!f.fresh) holds.push({ route: r.route ?? "ranking", reason: HOLD_REASON.STALE_FACT, fact_age_s: f.fact_age_s, budget_s: f.budget_s });
+    }
+  }
   const missing = results.filter((r) => r.applicable && r.result == null);
   if (missing.length) holds.push({ reason: HOLD_REASON.MISSING_APPLICABLE_RESULT, count: missing.length });
   if (revision_identity !== expected_revision) holds.push({ reason: HOLD_REASON.INCONSISTENT_REVISION_IDENTITY, revision_identity, expected_revision });

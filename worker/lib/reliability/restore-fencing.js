@@ -75,7 +75,32 @@ export function admitWrite(fence, write) {
   if (write.generation < fence.generation) {
     return { admitted: false, reason: "fenced_stale_generation", writer_generation: write.generation, fence_generation: fence.generation };
   }
+  // A generation the fence never issued (e.g. from an aborted restore attempt) is not admitted either.
+  if (write.generation !== fence.generation) {
+    return { admitted: false, reason: "fenced_unknown_generation", writer_generation: write.generation, fence_generation: fence.generation };
+  }
   return { admitted: true };
+}
+
+/**
+ * Publication gate for one row of a restored timeline. A row may be published
+ * only when all of these hold:
+ *   - it was written at the fence generation (not carried over from an old writer);
+ *   - the evidence manifest was revalidated against the object store and is open;
+ *   - every evidence key the row cites was revalidated as reused;
+ *   - the post-restore ledger does not supersede or withdraw it (a row that was
+ *     current at the restore point but replaced afterwards is stale).
+ */
+export function publishGate({ fence, row, manifestCheck, ledger = [] }) {
+  const reasons = [];
+  if (row.generation !== fence.generation) reasons.push("row_from_other_generation");
+  if (!manifestCheck || manifestCheck.publication !== PUBLICATION.OPEN) reasons.push("evidence_not_reconciled");
+  const reused = new Set((manifestCheck?.results ?? []).filter((r) => r.state === EVIDENCE_STATE.REUSED).map((r) => r.key));
+  const unchecked = (row.evidence ?? []).filter((k) => !reused.has(k));
+  if (unchecked.length) reasons.push("row_evidence_not_revalidated");
+  const later = ledger.find((e) => e.row_id === row.id && (e.kind === "superseded" || e.kind === "withdrawn"));
+  if (later) reasons.push(`stale_${later.kind}_after_restore_point`);
+  return reasons.length ? { publish: false, reasons, unchecked } : { publish: true };
 }
 
 /**

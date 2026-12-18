@@ -1,11 +1,12 @@
 {
   "$comment": "#523 inventory of browser scorers. test/browser-scorers.mjs fails on any scorer, band table, severity label use or wallet band class use the scan finds that is not listed here, and on stale entries. 'state' records what is true today; 'proposed' is not done. Relabelling is a risk-research decision; registry entries are S08's.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "states": {
     "registered_retired": "in LEGACY_MODELS, outside the gate, target_state retired",
     "private_copy": "a copy of another module's table, not registered",
     "typed_cutoff": "a band floor or cut-off typed by hand instead of read from the shared table",
-    "unregistered": "a scorer with its own table and no registry entry"
+    "unregistered": "a scorer with its own table and no registry entry",
+    "registered_display": "shows a registered model's own arithmetic; the registry parameter document (model) authorises it and the server computes the same value"
   },
   "shared_tables": {
     "assets/js/asset-bands.js": {
@@ -298,6 +299,89 @@
       "site": "assets/js/dashboard-score.js#drawSummary",
       "was": "typed_cutoff (found once the scan also read distances such as 720 - score)",
       "now": "window.DefiBands.BANDS[0] (score-bands.js)"
+    }
+  ],
+  "scale_maps": [
+    {
+      "site": "assets/js/dashboard-score.js#drawLedger",
+      "maps": [
+        {
+          "from": [
+            0,
+            100
+          ],
+          "to": [
+            300,
+            850
+          ]
+        }
+      ],
+      "model": "wallet-credit@2026.11",
+      "registry_param": "params.scale {min 300, max 850} over the pillar-weighted 0-100 composite",
+      "server_source": "worker/lib/score.js",
+      "state": "registered_display",
+      "note": "Re-derives the ledger's base row from the server's raw_h_s for display. The value is the server's (score.js computes the same remap); nothing is scored in the browser."
+    },
+    {
+      "site": "assets/js/defi-onchain.js#preliminaryScore",
+      "maps": [
+        {
+          "from": [
+            0,
+            100
+          ],
+          "to": [
+            300,
+            850
+          ]
+        }
+      ],
+      "model": "none",
+      "registry_param": null,
+      "server_source": null,
+      "state": "unregistered",
+      "proposed": "decision card in docs/models/inventory-reconciliation.md: register as its own family (own quantity row, own card, not wallet bands) or show no number when /api/wallet-score is unreachable",
+      "note": "Maps an unregistered browser composite onto the wallet-credit scale and labels it with wallet bands (window.DefiBands.labelFor). Shown as 'Preliminary' by dashboard.js getWalletScore when the backend is unreachable."
+    }
+  ],
+  "composites": [
+    {
+      "site": "assets/js/defi-onchain.js#preliminaryScore",
+      "weights": [
+        [
+          0.25,
+          0.15,
+          0.2,
+          0.15,
+          0.15,
+          0.1
+        ],
+        [
+          0.45,
+          0.25,
+          0.3
+        ]
+      ],
+      "factors": [
+        [
+          "activity",
+          "diversity",
+          "liquidity",
+          "age",
+          "contracts",
+          "tokens"
+        ],
+        [
+          "activity",
+          "diversity",
+          "liquidity"
+        ]
+      ],
+      "model": "none",
+      "state": "unregistered",
+      "quantity": "none (presented as wallet_creditworthiness)",
+      "proposed": "same decision as the scale map at this site",
+      "note": "Six factors when history is readable, three otherwise: two different models behind one label. Neither weight set is the wallet-credit pillar_weights, and no factor is a wallet-credit pillar."
     }
   ]
 }
