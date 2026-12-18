@@ -13,6 +13,10 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "Load runs in the isolated environment show the adopted phase-one bindings cannot carry the volumes #114 chooses; figures to be set after baseline measurement",
+      "activation_gate": "M2 gate",
+      "external_party": "platform plan change",
       "consumers": [
         { "issue": "#109", "milestone": "M1", "relation": "later" },
         { "issue": "#196", "milestone": "M1", "relation": "enhancement" },
@@ -28,6 +32,10 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "`node scripts/footprint.mjs --preflight <env>` reports the environment ready",
+      "activation_gate": "M2 gate",
+      "external_party": null,
       "consumers": [
         { "issue": "#203", "milestone": "M2", "relation": "blocked_by" },
         { "issue": "#80", "milestone": null, "relation": "later" }
@@ -42,6 +50,10 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "Signed terms whose redistribution clause covers each field to be published, recorded in the licence register (#195) without the contract text",
+      "activation_gate": "M2 gate",
+      "external_party": "market-data vendor",
       "consumers": [
         { "issue": "#195", "milestone": "M1", "relation": "later" },
         { "issue": "#111", "milestone": null, "relation": "later" },
@@ -58,6 +70,10 @@
       "status": "undecided",
       "decision": null,
       "owner_operated_node": true,
+      "needed_for": "live activation",
+      "evidence": "The simulator gate has passed (#206, #213, #215), and the node is registered and passes enrollment verification of network identity and capabilities (#214)",
+      "activation_gate": "shadow",
+      "external_party": "node hosting or hardware",
       "consumers": [
         { "issue": "#115", "milestone": "M3", "relation": "blocked_by" },
         { "issue": "#170", "milestone": "M2", "relation": "enhancement" },
@@ -78,6 +94,10 @@
       "status": "undecided",
       "decision": null,
       "owner_operated_node": true,
+      "needed_for": "live activation",
+      "evidence": "The connector reference implementation passes the simulator rehearsal (#213) with no inbound connectivity, and the #207 design review is recorded",
+      "activation_gate": "shadow",
+      "external_party": "host beside the node",
       "consumers": [
         { "issue": "#207", "milestone": "M1", "relation": "later" },
         { "issue": "#213", "milestone": "M3", "relation": "later" }
@@ -92,6 +112,10 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "The scoped HTTPS adapter passes its shim suite (#212), and capability probes on the contracted endpoint verify every capability its routes require",
+      "activation_gate": "shadow",
+      "external_party": "hosted RPC provider",
       "consumers": [{ "issue": "#212", "milestone": "M3", "relation": "enhancement" }]
     },
     {
@@ -103,6 +127,10 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "Credential references, rotation and revocation pass on fake credentials (#210), and step-up is enforced for credential changes",
+      "activation_gate": "shadow",
+      "external_party": null,
       "consumers": [
         { "issue": "#117", "milestone": null, "relation": "later" },
         { "issue": "#237", "milestone": "M2", "relation": "later" },
@@ -118,6 +146,10 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "Index lag and completeness are measured against the hosted index for the same chain over a shadow period; figures to be set after baseline measurement",
+      "activation_gate": "canary",
+      "external_party": "index hosting",
       "consumers": [{ "issue": "#115", "milestone": "M3", "relation": "later" }]
     },
     {
@@ -130,6 +162,10 @@
       "status": "undecided",
       "decision": null,
       "owner_operated_node": true,
+      "needed_for": "live activation",
+      "evidence": "The first non-EVM adapter (#211) passes the conformance kit on external data, and the node passes enrollment verification (#214)",
+      "activation_gate": "shadow",
+      "external_party": "node hosting or hardware",
       "consumers": [{ "issue": "#211", "milestone": "M2", "relation": "enhancement" }]
     },
     {
@@ -141,6 +177,10 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "Step-up with the existing wallet-signature session is in place (#117), and the owner records which privileged actions need stronger assurance",
+      "activation_gate": "M3 gate",
+      "external_party": "authenticator or identity service",
       "consumers": [{ "issue": "#117", "milestone": null, "relation": "later" }]
     },
     {
@@ -152,6 +192,10 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "The validation windows that need history before the archive's first date are named, and licence terms covering that use are recorded (#195)",
+      "activation_gate": "M3 gate",
+      "external_party": "historical-data vendor",
       "consumers": [{ "issue": "#118", "milestone": null, "relation": "later" }]
     },
     {
@@ -163,6 +207,10 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "The #253 criteria that cannot be assessed without access are listed",
+      "activation_gate": "M3 gate",
+      "external_party": "peer product",
       "consumers": [{ "issue": "#253", "milestone": "M3", "relation": "enhancement" }]
     },
     {
@@ -174,6 +222,10 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "The recorded manual real-device and assistive-technology pass (#140) lists the devices it could not cover",
+      "activation_gate": "M2 gate",
+      "external_party": "device-testing service",
       "consumers": [{ "issue": "#140", "milestone": "M2", "relation": "enhancement" }]
     },
     {
@@ -185,10 +237,61 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "Per-chain failback to managed providers is rehearsed, and the owner records who responds outside working hours",
+      "activation_gate": "canary",
+      "external_party": null,
       "consumers": [
         { "issue": "#115", "milestone": "M3", "relation": "later" },
         { "issue": "#254", "milestone": "M3", "relation": "later" }
       ]
+    }
+  ],
+  "fixture_prerequisites": [
+    {
+      "issue": "#205",
+      "deliverable": "Chain read conformance kit",
+      "evidence": "test/chain-conformance.mjs",
+      "on_main": true
+    },
+    {
+      "issue": "#206",
+      "deliverable": "Fixture-chain simulator and JSON-RPC shim",
+      "evidence": "test/sim-chain.mjs",
+      "on_main": true
+    },
+    { "issue": "#199", "deliverable": "Synthetic replay datasets", "evidence": "test/datasets/", "on_main": true },
+    {
+      "issue": "#212",
+      "deliverable": "Scoped HTTPS adapter tested against the shim",
+      "evidence": "test/https-rpc-adapter.mjs",
+      "on_main": true
+    },
+    {
+      "issue": "#213",
+      "deliverable": "Outbound connector reference implementation rehearsed on the simulator",
+      "evidence": "test/connector.mjs",
+      "on_main": true
+    },
+    {
+      "issue": "#210",
+      "deliverable": "Credential references, rotation and revocation on fake credentials",
+      "evidence": "test/chain-credentials.mjs",
+      "on_main": false,
+      "where": "PR #360, merged into the PR #359 branch"
+    },
+    {
+      "issue": "#214",
+      "deliverable": "Enrollment state machine on simulator endpoints",
+      "evidence": "test/endpoint-enrollment.mjs",
+      "on_main": false,
+      "where": "PR #359"
+    },
+    {
+      "issue": "#215",
+      "deliverable": "Node acceptance suite on the fixture chain",
+      "evidence": "test/node-acceptance.mjs",
+      "on_main": true
     }
   ],
   "pending_before_gate": [

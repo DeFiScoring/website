@@ -40,6 +40,15 @@ export const COMMITTABLE_RECORDED = Object.freeze(["redistributable", "owner-cle
 export const SYNTHETIC_DISCLAIMER =
   "Synthetic data. It does not describe a customer wallet or a verified production incident.";
 export const FAULTS = Object.freeze(["timeout", "reset", "malformed"]);
+// What a licence class lets a reader do with a recorded capture (#199). A
+// recorded manifest states this in `permitted_use`, next to its `source` and
+// `captured_at`, so the three provenance facts travel with the files.
+export const PERMITTED_USE = Object.freeze({
+  redistributable: "May be committed and redistributed with this repository.",
+  "owner-cleared": "May be committed for tests in this repository; the source owner cleared it. Not for redistribution outside it.",
+  restricted: "Local investigation only. Not to be committed or shared.",
+});
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
 
 // ---------------------------------------------------------------- helpers
 
@@ -111,6 +120,12 @@ export function verifyDataset(dir) {
   if (m.provenance === "recorded" && !COMMITTABLE_RECORDED.includes(m.licence_class)) problems.push("recorded_without_permitting_licence");
   if (m.provenance === "synthetic" && m.licence_class !== "synthetic") problems.push("synthetic_with_vendor_licence");
   if (m.provenance === "synthetic" && m.disclaimer !== SYNTHETIC_DISCLAIMER) problems.push("synthetic_without_disclaimer");
+  if (m.provenance === "synthetic" && !(m.generator && m.generator.script && Number.isInteger(m.generator.seed))) problems.push("synthetic_without_generator_seed");
+  if (m.provenance === "recorded") {
+    if (!Array.isArray(m.source) || !m.source.length || !m.source.every((h) => typeof h === "string" && /^[a-z0-9.-]+$/.test(h))) problems.push("recorded_without_source");
+    if (typeof m.captured_at !== "string" || !ISO_UTC.test(m.captured_at) || Number.isNaN(Date.parse(m.captured_at))) problems.push("recorded_without_capture_date");
+    if (!m.licence_class || m.permitted_use !== PERMITTED_USE[m.licence_class]) problems.push("recorded_without_permitted_use");
+  }
   if (m.id && path.basename(dir) !== m.id) problems.push("id_does_not_match_directory");
   const files = m.files && typeof m.files === "object" ? m.files : {};
   for (const [name, want] of Object.entries(files)) {

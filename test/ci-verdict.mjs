@@ -222,15 +222,12 @@ check("shape: an uncovered entry for a deleted workflow fails", shape((f) => { d
 check("shape: a missing ci.yml is reported", shape((f) => { delete f["ci.yml"]; }).includes("verdict-workflow-missing"));
 check("shape: invalid YAML is reported", shape((f) => { f["tests.yml"] = "on: [\n"; }).includes("yaml-error"));
 
-// The real tree. Until session 03 adds ci.yml (#200), the only problem allowed
-// is that it is missing; once it exists the tree must conform exactly.
+check("shape: a called workflow handed secrets (secrets: inherit) fails (#131)", shape(edit("    uses: ./.github/workflows/tests.yml\n", "    uses: ./.github/workflows/tests.yml\n    secrets: inherit\n")).includes("secrets-passed"));
+check("shape: a verdict workflow on pull_request_target fails (#131)", shape(edit("  merge_group:\n", "  pull_request_target:\n  merge_group:\n")).includes("verdict-on-pull_request_target"));
+
+// The real tree: ci.yml exists (#572) and must conform exactly.
 const realShape = checkWorkflowShape({ files: readWorkflows(ROOT), rules: RULES, load });
-if (realShape.length === 1 && realShape[0].code === "verdict-workflow-missing") {
-  console.log("NOTE  the workflow " + RULES.workflow + " is not in the tree yet (session 03 patch, #572); shape checks ran on fixtures only");
-  check("real tree: the only gap is the missing verdict workflow", true);
-} else {
-  check("real tree: workflows match " + RULES_FILE, realShape.length === 0, realShape);
-}
+check("real tree: workflows match " + RULES_FILE, realShape.length === 0, realShape);
 
 // ── CLI ──────────────────────────────────────────────────────────────────────
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ci-verdict-"));
