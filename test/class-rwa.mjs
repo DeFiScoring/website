@@ -294,6 +294,15 @@ check("every reason the module can give for exclusion is in the exclusions artif
   check("#621: two different items under one id are both ignored, with a reason", !clash.display.evidence_ids.includes(base.evidence[0].id) && (clash.ignored_evidence || []).some((x) => x.reason === "duplicate_id_conflicting_content"), clash.ignored_evidence);
 }
 
+// ── #621 robustness regression (NAV limit compared on the exact age) ────────
+{
+  const at = new Date(Date.parse(AS_OF) + 60000).toISOString(); // one minute past the fixture's 1-day disclosed frequency
+  const ev = evaluateRwa(complete("rwa_nav_edge"), FIXTURE_PARAMS, { as_of: at });
+  const nav = ev.dimensions.find((d) => d.key === "nav_valuation");
+  check("#621: a NAV one minute past its disclosed frequency is stale (age is not rounded before the comparison)",
+    nav.state === "stale" && nav.nav_stale_reason === "nav_overdue_vs_disclosed_frequency" && nav.nav_age_days === 1, nav);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);
