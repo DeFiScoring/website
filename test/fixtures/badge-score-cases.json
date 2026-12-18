@@ -14,6 +14,10 @@
     {"id": "fraction_0_712", "stored": 0.712, "read": "ok", "cache": "no-store", "marker": "unavailable", "smoke": "fail", "label_contains": "unavailable"},
     {"id": "read_throws", "stored": 712, "read": "throws", "label_contains": "unavailable", "cache": "no-store", "marker": "unavailable", "smoke": "fail"},
     {"id": "read_rejects", "stored": 712, "read": "rejects", "label_contains": "unavailable", "cache": "no-store", "marker": "unavailable", "smoke": "fail"},
-    {"id": "binding_absent", "stored": 712, "read": "unbound", "label_contains": "unavailable", "cache": "no-store", "marker": "unavailable", "smoke": "fail"}
+    {"id": "binding_absent", "stored": 712, "read": "unbound", "label_contains": "unavailable", "cache": "no-store", "marker": "unavailable", "smoke": "fail"},
+    {"id": "legacy_all_false_below_299", "stored": 299, "source_json": "{\"aave\":{\"real\":false},\"univ3\":{\"real\":false},\"snapshot\":{\"real\":false},\"account\":{\"real\":false}}", "read": "ok", "cache": "no-store", "marker": "unavailable", "smoke": "fail", "label_contains": "unavailable", "note": "an invalid score takes precedence over the #590 hold-back"},
+    {"id": "legacy_all_false_negative_712", "stored": -712, "source_json": "{\"aave\":{\"real\":false},\"univ3\":{\"real\":false},\"snapshot\":{\"real\":false},\"account\":{\"real\":false}}", "read": "ok", "cache": "no-store", "marker": "unavailable", "smoke": "fail", "label_contains": "unavailable"},
+    {"id": "legacy_all_false_575", "stored": 575, "source_json": "{\"aave\":{\"real\":false},\"univ3\":{\"real\":false},\"snapshot\":{\"real\":false},\"account\":{\"real\":false}}", "read": "ok", "label": "DeFi Score — no scan yet", "cache": "public, max-age=60, s-maxage=60", "marker": null, "smoke": "pass", "note": "#590: all four legacy flags real:false is withheld as no scan yet"},
+    {"id": "legacy_mixed_598", "stored": 598, "source_json": "{\"aave\":{\"real\":false},\"univ3\":{\"real\":true,\"count\":1},\"snapshot\":{\"real\":false},\"account\":{\"real\":true,\"firstTxAt\":1700000000000}}", "read": "ok", "cache": "public, max-age=300, s-maxage=300", "marker": null, "smoke": "pass", "label_contains": "598", "note": "#590: mixed real/non-real legacy flags keep their score"}
   ]
 }

@@ -100,6 +100,113 @@
             "unclamped": 920, "score": 850, "band": "excellent" }
         ]
       }
+    },
+    "2026.12": {
+      "$comment": "Candidate version (#760, owner decision 2026-12-16), not yet served: worker/lib/score.js CANDIDATE_MODEL_VERSION, evaluated with computeWalletScore(..., { model }). It differs from 2026.11 only in the over_concentrated rule, which compares the exact largest-holding share in basis points instead of the share rounded to three decimals. Every other row is the 2026.11 row.",
+      "pillar_weights": {
+        "loan_reliability": 0.35, "portfolio_health": 0.25, "liquidity_provision": 0.15,
+        "governance": 0.10, "account_age": 0.15
+      },
+      "row_counts": {
+        "loan_health_factor": 15, "portfolio_usd": 12, "top_position_usd_of_1000": 12, "active_chains": 4,
+        "lp_value_usd": 15, "lp_count": 9, "account_age_days": 16, "governance_votes": 9, "wallet_band": 9,
+        "composite.cases": 13
+      },
+      "loan_health_factor": [
+        [0.999999, 0], [1, 20], [1.000001, 20],
+        [1.249999, 20], [1.25, 40], [1.250001, 40],
+        [1.499999, 40], [1.5, 65], [1.500001, 65],
+        [1.999999, 65], [2, 85], [2.000001, 85],
+        [2.999999, 85], [3, 95], [3.000001, 95]
+      ],
+      "portfolio_usd": [
+        [49.99, 15], [50, 28], [50.01, 28],
+        [249.99, 28], [250, 40], [250.01, 40],
+        [999.99, 40], [1000, 50], [1000.01, 50],
+        [9999.99, 50], [10000, 58], [10000.01, 58]
+      ],
+      "top_position_usd_of_1000": [
+        [399.9, 88], [400, 88], [400.1, 80],
+        [599.9, 80], [600, 80], [600.1, 73],
+        [799.9, 73], [800, 73], [800.1, 63],
+        [949.9, 63], [950, 63], [950.1, 50]
+      ],
+      "active_chains": [
+        [1, 50], [2, 55], [3, 60], [4, 60]
+      ],
+      "lp_value_usd": [
+        [99.99, 50], [100, 55], [100.01, 55],
+        [999.99, 55], [1000, 65], [1000.01, 65],
+        [9999.99, 65], [10000, 75], [10000.01, 75],
+        [49999.99, 75], [50000, 85], [50000.01, 85],
+        [249999.99, 85], [250000, 95], [250000.01, 95]
+      ],
+      "lp_count": [
+        [1, 50], [2, 65], [3, 65],
+        [4, 65], [5, 80], [6, 80],
+        [19, 80], [20, 95], [21, 95]
+      ],
+      "account_age_days": [
+        [29, 25], [29.999999, 25], [30, 50], [31, 50],
+        [179, 50], [179.999999, 50], [180, 70], [181, 70],
+        [364, 70], [364.999999, 70], [365, 85], [366, 85],
+        [1094, 85], [1094.999999, 85], [1095, 100], [1096, 100]
+      ],
+      "governance_votes": [
+        [4, 55], [5, 75], [6, 75],
+        [24, 75], [25, 90], [26, 90],
+        [99, 90], [100, 100], [101, 100]
+      ],
+      "wallet_band": [
+        [579, "poor"], [580, "fair"], [581, "fair"],
+        [659, "fair"], [660, "good"], [661, "good"],
+        [719, "good"], [720, "excellent"], [721, "excellent"]
+      ],
+      "composite": {
+        "$comment": "Whole-score cases through computeWalletScore. Each case overrides fields of `base`. The portfolio is `portfolio_usd` in three tokens, the largest holding `top_share` of it; one lending position at `health_factor`; `votes` Snapshot votes; first transaction `age_days` ago; `lp_value_usd` of valued liquidity on each of `lp_chains` chains. `adjustments` is the complete list, in order. The top_share cases pin the 2026.12 rule: the pillar and the -50 penalty both compare the exact share, so a holding above 80.00% (80.004%, 80.04%, 80.06%) takes the lower pillar value and the penalty, and exactly 80.00% takes neither. top_position_share is still reported rounded to three decimals.",
+        "base": {
+          "portfolio_usd": 1000, "top_share": 0.5, "chains": 1, "health_factor": 1.6,
+          "votes": 5, "age_days": 400, "lp_value_usd": 0, "lp_chains": 0
+        },
+        "cases": [
+          { "case": "health factor 0.999999", "input": { "health_factor": 0.999999 },
+            "raw_h_s": 47.75, "adjustments": [["liquidation_risk", -150]], "score": 413, "band": "poor" },
+          { "case": "health factor 1", "input": { "health_factor": 1 },
+            "raw_h_s": 54.75, "adjustments": [], "score": 601, "band": "fair" },
+          { "case": "health factor 2", "input": { "health_factor": 2 },
+            "raw_h_s": 77.5, "adjustments": [], "score": 726, "band": "excellent" },
+          { "case": "health factor 2.000001", "input": { "health_factor": 2.000001 },
+            "raw_h_s": 77.5, "adjustments": [["aave_safe_lender", 50]], "score": 776, "band": "excellent" },
+          { "case": "2 chains", "input": { "chains": 2 },
+            "raw_h_s": 71.75, "adjustments": [], "score": 695, "band": "good" },
+          { "case": "3 chains", "input": { "chains": 3 },
+            "raw_h_s": 73, "adjustments": [["multichain_user", 30]], "score": 732, "band": "excellent" },
+          { "case": "largest holding 80.00%", "input": { "top_share": 0.8 },
+            "pillars": { "portfolio_health": 73 }, "top_position_share": 0.8,
+            "raw_h_s": 68.75, "adjustments": [], "score": 678, "band": "good" },
+          { "case": "largest holding 80.004%", "input": { "top_share": 0.80004 },
+            "pillars": { "portfolio_health": 63 }, "top_position_share": 0.8,
+            "raw_h_s": 66.25, "adjustments": [["over_concentrated", -50]], "score": 614, "band": "fair" },
+          { "case": "largest holding 80.04%", "input": { "top_share": 0.8004 },
+            "pillars": { "portfolio_health": 63 }, "top_position_share": 0.8,
+            "raw_h_s": 66.25, "adjustments": [["over_concentrated", -50]], "score": 614, "band": "fair" },
+          { "case": "largest holding 80.06%", "input": { "top_share": 0.8006 },
+            "pillars": { "portfolio_health": 63 }, "top_position_share": 0.801,
+            "raw_h_s": 66.25, "adjustments": [["over_concentrated", -50]], "score": 614, "band": "fair" },
+          { "case": "largest holding 80.10%", "input": { "top_share": 0.801 },
+            "pillars": { "portfolio_health": 63 }, "top_position_share": 0.801,
+            "raw_h_s": 66.25, "adjustments": [["over_concentrated", -50]], "score": 614, "band": "fair" },
+          { "case": "clamp at the floor",
+            "input": { "portfolio_usd": 40, "top_share": 1, "health_factor": 0.5, "votes": 0, "age_days": 10 },
+            "raw_h_s": 18, "adjustments": [["liquidation_risk", -150], ["over_concentrated", -50]],
+            "unclamped": 199, "score": 300, "band": "poor" },
+          { "case": "clamp at the ceiling",
+            "input": { "portfolio_usd": 20000, "top_share": 0.34, "chains": 3, "health_factor": 3,
+                       "votes": 100, "age_days": 1095, "lp_value_usd": 250000, "lp_chains": 2 },
+            "raw_h_s": 98.25, "adjustments": [["aave_safe_lender", 50], ["multichain_user", 30]],
+            "unclamped": 920, "score": 850, "band": "excellent" }
+        ]
+      }
     }
   },
   "asset_reference_bands": {

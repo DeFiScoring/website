@@ -27,7 +27,7 @@ For each run, the generator does the following:
 2. It writes them through the #197 contract (`worker/lib/risk-features.js` `collectRiskPage`).
 3. It computes features and a coverage record per subject (`computeAndRecord`).
 4. It publishes with the coverage record as the publication context (`worker/lib/risk-cohort.js` `coverageContext`).
-5. It reconstructs every item from its lineage chain and from its export alone.
+5. It reconstructs every item from its lineage chain. It also recomputes every evaluated item from its export alone. An item withheld before evaluation has no decision inputs, so its export reports `export_status: not_reconstructable_from_export` and `via_export_alone: null`, rather than echoing the published outcome. That item's withholding is re-derived from the registry as of publication.
 6. It admits the snapshot's inputs into a #245 archive in memory.
 7. It evaluates the #246 gates with `scripts/release-gates.mjs`.
 

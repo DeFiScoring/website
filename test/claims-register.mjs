@@ -72,6 +72,12 @@ const fixtureLint = (files, entries = [], today = "2026-12-15") =>
   const s = fixtureLint({ "assets/js/badge.js": script });
   check("fixture: a script string is linted", s.problems.length === 2 && s.problems.every((p) => p.includes("customer_count")), s.problems);
 
+  // A number before an object key is code, not a count of customers (#713
+  // board data such as `at: 40, clients: 2`); the same words in copy still fail.
+  const key = fixtureLint({ "board.js": "{ rank: 2, at: 40, clients: 2 }", "copy.html": "Used by 40 clients and 3 funds." });
+  check("fixture: '40, clients:' in an object literal is not a customer count; '40 clients' in copy is",
+    key.problems.length === 2 && key.problems.every((p) => p.includes("copy.html") && p.includes("customer_count")), key.problems);
+
   const row = (extra) => ({ id: "CR-X", class: "immediacy", file: "p.html", match: "real-time", count: 1,
     disposition: "descriptive", reason: "fixture reason text", review_by: "2027-06-15", ...extra });
   const ok = fixtureLint({ "p.html": "real-time" }, [row()]);
@@ -116,6 +122,20 @@ check("file list: excluded and non-copy paths are out",
   check("repository: registered counts add up to the matches found", total === r.hits.length, { total, hits: r.hits.length });
   const exempt = REG.entries.filter((e) => e.disposition === "pending_decision" || e.disposition === "reword_proposed");
   check("repository: every exemption names its decision issue and expires", exempt.every((e) => /^#\d+$/.test(e.decision) && e.review_by));
+  {
+    // "allowed only in a negation": a sentence that denies stating a
+    // probability is not a probability claim; the same words asserted are.
+    const re = new RegExp(REG.classes.probability.pattern, "gi");
+    check("fixture: a negated probability sentence is not a probability claim",
+      !"It does not state a probability of default, loss or exploit.".match(re) && !"The score is never a likelihood of loss.".match(re));
+    check("fixture: an asserted probability sentence still is",
+      ("The band shows the probability of default.".match(re) || []).length === 1 && ("Not audited. The band is the probability of loss.".match(re) || []).length === 1);
+    const C = compileClasses(REG.classes);
+    check("fixture: a negation wrapped onto the previous line is still a negation",
+      findHits("It does not\nstate a probability of default.", C).filter((h) => h.class === "probability").length === 0);
+    check("fixture: a claim on the line after unrelated text is still found, on its own line",
+      JSON.stringify(findHits("Our team\nshows the probability of default.", C).filter((h) => h.class === "probability").map((h) => h.line)) === "[2]");
+  }
   check("repository: no registered claim is in the probability, customer-count or certification classes",
     !REG.entries.some((e) => ["probability", "customer_count", "certification"].includes(e.class)));
 }

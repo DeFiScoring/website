@@ -1337,14 +1337,57 @@ check("#585 control: a run listed failure whose record says published-unverified
 
 E = await evidence({ records: [goodA, goodM], fetchReport: listed(R1, R2) });
 check("#585 one version on record: version_identity is unverified, with the reason, and the verdict stays verified",
-  E.verdict === "verified" && E.serving_version?.version_identity === "unverified" && /owner decision #585 \(A\/B\/C\) not recorded/.test(E.serving_version.version_identity_reason)
+  E.verdict === "verified" && E.serving_version?.version_identity === "unverified" && /owner decision #585 is A \(2026-12-16\).*not deployed/.test(E.serving_version.version_identity_reason)
   && E.findings.length === 1 && E.findings[0].code === NOTE && E.findings[0].severity === "info", { v: E.verdict, s: E.serving_version, f: E.findings });
 check("#585 …the info finding names the commit, the version, the run and the open decision; the summary row and finding list say so",
-  finding(E, NOTE).includes(`production names commit ${M.slice(0, 12)} and no Worker version id, so version identity is unverified: version ${V2} (run 2)`) && /#585 A\/B\/C not recorded/.test(finding(E, NOTE))
+  finding(E, NOTE).includes(`production names commit ${M.slice(0, 12)} and no Worker version id, so version identity is unverified: version ${V2} (run 2)`) && /owner decision #585: A, not deployed yet/.test(finding(E, NOTE))
   && row(summaryMarkdown(E), "Serving version").startsWith("| Serving version | version identity unverified: ") && summaryMarkdown(E).includes(`- **info** \`${NOTE}\``), { f: E.findings, md: summaryMarkdown(E) });
 E = await evidence({ records: [goodA, goodM, redeploy()], fetchReport: listed(R1, R2, R3) });
 check("#585 several versions on record: version_identity unverified, and served-version-unverified states it instead of the single-version note",
   E.serving_version?.version_identity === "unverified" && codes(E).join() === "served-version-unverified" && !E.findings.some((f) => f.code === NOTE), E.findings);
+// Decision A (#585, 2026-12-16): /health names the Worker's version id
+// (version_metadata binding). The record is then matched by version id.
+const withVersion = (v, release = M) => site({ health: { status: 200, type: "application/json", body: JSON.stringify({ ok: true, release, version: v }) } });
+E = await evidence({ fetchImpl: withVersion(V2), records: [goodA, goodM], fetchReport: listed(R1, R2) });
+check("#585 A: production names the recorded version: identity by-version, version_identity verified, no identity note, verified",
+  E.verdict === "verified" && E.serving_version?.identity === "by-version" && E.serving_version?.version_identity === "verified" && E.serving_version?.version_id === V2
+  && E.serving_version?.run_id === "2" && E.findings.length === 0 && E.publisher.version_match === "matched" && E.worker_identity?.version_id === V2, { v: E.verdict, s: E.serving_version, f: E.findings });
+check("#585 A: …the summary names the version, the run and that production named it",
+  row(summaryMarkdown(E), "Serving version") === `| Serving version | \`${V2}\` (run 2), named by production on /health and matched to its release record |`, row(summaryMarkdown(E), "Serving version"));
+E = await evidence({ fetchImpl: withVersion(V3), records: [goodA, badM, redeploy()], fetchReport: listed(R1, R2, R3) });
+check("#585 A: two published versions of the commit, production names the verified one: verified, no ambiguity finding",
+  E.verdict === "verified" && E.serving_version?.identity === "by-version" && E.serving_version?.run_id === "3" && !codes(E).includes("served-version-unverified") && E.findings.length === 0, { v: E.verdict, f: E.findings, s: E.serving_version });
+E = await evidence({ fetchImpl: withVersion(V2), records: [goodA, badM, redeploy()], fetchReport: listed(R1, R2, R3) });
+check("#585 A: two published versions, production names the unverified one: the serving run is that one, attention, never verified by the newer record",
+  E.verdict === "attention" && E.publisher.run_id === "2" && sev(E, "served-run-unverified") === "attention" && E.serving_version?.version_id === V2 && !codes(E).includes("served-version-unverified"), { v: E.verdict, f: E.findings, p: E.publisher });
+const V9 = "99999999-0000-4000-8000-000000000000";
+E = await evidence({ fetchImpl: withVersion(V9), records: [goodA, goodM], fetchReport: listed(R1, R2) });
+check("#585 A: production names a version no record carries: served-version-unrecorded (attention), identity unrecorded, never verified",
+  E.verdict === "attention" && sev(E, "served-version-unrecorded") === "attention" && E.serving_version?.identity === "unrecorded" && E.serving_version?.version_identity === "unrecorded"
+  && finding(E, "served-version-unrecorded").includes(V9) && finding(E, "served-version-unrecorded").includes(`on record for that commit: ${V2}`)
+  && row(summaryMarkdown(E), "Serving version").includes(`\`${V9}\` named by production: no release record of this commit carries it`), { v: E.verdict, f: E.findings, s: E.serving_version });
+E = await evidence({ fetchImpl: withVersion(V9), records: [goodA, goodM], fetchReport: withRun(noRecord(3, "2026-12-10T10:00:00Z", "2026-12-10T10:02:00Z", { head_sha: M })) });
+check("#585 A: …with a newer unrecorded run for the commit, that run is still named as a possible source",
+  sev(E, "served-version-unrecorded") === "attention" && sev(E, "served-commit-run-unrecorded") === "unknown", E.findings);
+E = await evidence({ fetchImpl: withVersion(V2), records: [goodA, goodM], fetchReport: withRun(noRecord(3, "2026-12-10T10:00:00Z", "2026-12-10T10:02:00Z", { head_sha: M })) });
+check("#585 A: a matched version id rules out a newer unrecorded run as the source (no served-commit-run-unrecorded)",
+  !codes(E).includes("served-commit-run-unrecorded") && E.serving_version?.identity === "by-version", E.findings);
+const VA = "aaaaaaaa-0000-4000-8000-000000000000"; // goodA's upload: commit A, not the served commit
+E = await evidence({ fetchImpl: withVersion(VA), records: [goodA, goodM], fetchReport: listed(R1, R2) });
+check("#585 A: production names the version recorded for another commit: served-version-commit-mismatch (attention), never verified",
+  E.publisher.version_match === "other-commit" && E.verdict === "attention" && sev(E, "served-version-commit-mismatch") === "attention"
+  && !codes(E).includes("served-version-unrecorded") && finding(E, "served-version-commit-mismatch").includes(VA), { p: E.publisher, f: E.findings });
+E = await evidence({ fetchImpl: site({ health: { status: 200, type: "application/json", body: JSON.stringify({ ok: true, release: M, version: "v2" }) } }), records: [goodA, goodM], fetchReport: listed(R1, R2) });
+check("#585 A: a /health version that is not a version id is never used: identity stays by commit",
+  E.serving_version?.identity === "by-commit" && E.serving_version?.served_version_id === null && E.verdict === "verified", { s: E.serving_version, f: E.findings });
+{
+  let n = 0;
+  const flip = async (url) => (url.endsWith("/health") ? new Response(JSON.stringify({ ok: true, release: M, version: n++ === 0 ? V2 : V3 }), { status: 200, headers: { "content-type": "application/json", "cf-ray": "x" } })
+    : site()(url));
+  E = await evidence({ fetchImpl: flip, records: [goodA, goodM, redeploy()], fetchReport: listed(R1, R2, R3) });
+  check("#585 A: /health naming one version to the attestation and another to the report's read is worker-version-changed (attention)",
+    sev(E, "worker-version-changed") === "attention" && finding(E, "worker-version-changed").includes(V2) && finding(E, "worker-version-changed").includes(V3), E.findings);
+}
 E = await evidence({ fetchImpl: site({ health: json({ ok: true, release: null }), stamp: html }) });
 check("#585 control: with no Actions publisher there is no version to state", E.serving_version === null && !E.findings.some((f) => f.code === NOTE), E.findings);
 E = await evidence({ records: [goodA, badM], fetchReport: listed(R1, R2) });

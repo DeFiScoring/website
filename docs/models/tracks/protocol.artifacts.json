@@ -1,0 +1,321 @@
+{
+  "class_label": "protocol",
+  "track": "protocol-risk",
+  "version": "draft-0.1.0",
+  "exclusions": {
+    "items": [
+      {
+        "id": "subject_not_protocol",
+        "reason_code": "subject_model_mismatch",
+        "description": "A token (ast_), deployment (dep_), position or unparseable id given as the protocol subject; a protocol is identified only by its registry prt_ id."
+      },
+      {
+        "id": "bridge_or_oracle_subject",
+        "reason_code": "subject_model_mismatch",
+        "description": "Bridges and oracles given as subjects; they are out of scope for this track (#505) and are not rated as protocols here."
+      },
+      {
+        "id": "category_not_in_track",
+        "reason_code": "class_model_not_ready",
+        "description": "Protocols whose category is not lending, DEX or liquid staking; they stay class_model_not_ready until a track covers them."
+      },
+      {
+        "id": "fork_without_evidence",
+        "reason_code": "subject_excluded",
+        "description": "A fork or clone whose own deployments and controls are not evidenced; another protocol's evidence is never borrowed."
+      },
+      {
+        "id": "protocol_identity_unverified",
+        "reason_code": "subject_excluded",
+        "description": "Protocol identity not verified in the registry (#149, #150), including name lookalikes of catalog protocols."
+      },
+      {
+        "id": "protocol_tombstoned",
+        "reason_code": "subject_tombstoned",
+        "description": "Protocol merged, migrated or retired in the registry; its history is kept but it is not evaluated."
+      }
+    ]
+  },
+  "source_hierarchy": {
+    "features": [
+      {
+        "feature": "control_evidence",
+        "sources": [
+          "node_rpc",
+          "issuer_filing",
+          "curated_research"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a chain read with a block reference outranks an indexer; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "audit_correspondence",
+        "sources": [
+          "issuer_filing",
+          "node_rpc"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "the protocol's own dated documentation outranks a research summary; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      },
+      {
+        "feature": "oracle_dependence",
+        "sources": [
+          "curated_research",
+          "node_rpc"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a reviewed research record is the lowest rank and never stands in for chain state; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "operational_dependencies",
+        "sources": [
+          "curated_research",
+          "issuer_filing"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a reviewed research record is the lowest rank and never stands in for chain state; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      },
+      {
+        "feature": "loss_events",
+        "sources": [
+          "curated_research"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a reviewed research record is the lowest rank and never stands in for chain state; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      },
+      {
+        "feature": "collateral_concentration",
+        "sources": [
+          "node_rpc",
+          "indexer"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a chain read with a block reference outranks an indexer; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "utilisation_withdrawable",
+        "sources": [
+          "node_rpc"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a chain read with a block reference outranks an indexer; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "risk_parameters",
+        "sources": [
+          "node_rpc",
+          "issuer_filing"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a chain read with a block reference outranks an indexer; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "health_factor_definition",
+        "sources": [
+          "issuer_filing"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "the protocol's own dated documentation outranks a research summary; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "reserves",
+        "sources": [
+          "node_rpc"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a chain read with a block reference outranks an indexer; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      },
+      {
+        "feature": "bad_debt",
+        "sources": [
+          "node_rpc",
+          "issuer_filing"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a chain read with a block reference outranks an indexer; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "exit_cost_ladder",
+        "sources": [
+          "node_rpc",
+          "indexer"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a chain read with a block reference outranks an indexer; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "depth_near_price",
+        "sources": [
+          "node_rpc"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a chain read with a block reference outranks an indexer; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "provider_concentration",
+        "sources": [
+          "node_rpc",
+          "indexer"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a chain read with a block reference outranks an indexer; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "pool_imbalance",
+        "sources": [
+          "node_rpc"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a chain read with a block reference outranks an indexer; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      },
+      {
+        "feature": "incentive_dependence",
+        "sources": [
+          "indexer",
+          "issuer_filing"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "an indexer outranks documentation; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      },
+      {
+        "feature": "operator_concentration",
+        "sources": [
+          "node_rpc",
+          "issuer_filing"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a chain read with a block reference outranks an indexer; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "withdrawal_queue",
+        "sources": [
+          "node_rpc"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a chain read with a block reference outranks an indexer; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "receipt_discount",
+        "sources": [
+          "node_rpc",
+          "market_feed"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a chain read with a block reference outranks an indexer; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "underlying_solvency",
+        "sources": [
+          "node_rpc"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a chain read with a block reference outranks an indexer; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "slashing_record",
+        "sources": [
+          "node_rpc"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "a chain read with a block reference outranks an indexer; a source with no #195 grant is never used",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      }
+    ]
+  },
+  "confidence_rules": {
+    "labels": [
+      "Low confidence",
+      "Medium confidence",
+      "High confidence"
+    ],
+    "factors": [
+      "source_count",
+      "source_agreement",
+      "input_age",
+      "coverage",
+      "counterevidence"
+    ],
+    "derivation": "Start at High. One step lower each for a required factor resting on a single source, for an optional factor insufficient, and for a deployment of the protocol without control evidence. Any required factor conflicting or stale withholds instead of lowering confidence.",
+    "min_for_overall": "Medium confidence"
+  },
+  "fixtures": {
+    "positive": {
+      "count": 8,
+      "passed": 8,
+      "failed": 0
+    },
+    "negative": {
+      "missing_required_input": {
+        "count": 7,
+        "passed": 7,
+        "failed": 0
+      },
+      "stale_input": {
+        "count": 3,
+        "passed": 3,
+        "failed": 0
+      },
+      "conflicting_sources": {
+        "count": 3,
+        "passed": 3,
+        "failed": 0
+      },
+      "excluded_structure": {
+        "count": 4,
+        "passed": 4,
+        "failed": 0
+      },
+      "mislabelled_class": {
+        "count": 5,
+        "passed": 5,
+        "failed": 0
+      },
+      "adversarial_lookalike": {
+        "count": 5,
+        "passed": 5,
+        "failed": 0
+      }
+    }
+  }
+}

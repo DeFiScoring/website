@@ -32,7 +32,7 @@
  * no item is served.
  */
 
-import { canonicalJson, paramsHash as hashOf, resolveForEvaluation, LOOKUP_TO_REASON } from './model-registry.js';
+import { canonicalJson, paramsHash as hashOf, resolveForEvaluation, LOOKUP_TO_REASON, INTEGRITY_LOOKUP_STATUSES } from './model-registry.js';
 import { classReadiness, exclusionFor } from './class-gate.js';
 import { decide, REASON_CODES, ABSENT_LABEL, ABSTENTION_CONTRACT_VERSION } from './asset-bands.js';
 import { recordEvaluation, lineageChain, resolvedWeightsFor } from './lineage.js';
@@ -86,7 +86,8 @@ export function decideFor({ params, features, evaluator, subject, ctx, class_lab
       // Only when an exclusion names its reason code (#186), so inputs without one stay byte-identical.
       ...(ctx.exclusion_reason != null ? { exclusion_reason: ctx.exclusion_reason } : {}), tombstoned: !!ctx.tombstoned },
     model, override: ctx.override || applied.decisionOverride, coverage: ctx.coverage, sources: ctx.sources, history_days: ctx.history_days,
-    dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || as_of })),
+    // #178: an undated dimension stays undated; decide() reads it as stale, never as fresh at publication time.
+    dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || null })),
   };
   return { dims, decision: decide(decision_inputs, params), decision_inputs, override_markers: applied.markers };
 }
@@ -161,6 +162,7 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
     for (const r of results) prior.set(`${r.subject_type}|${r.subject_id}`, { version_id: r.version_id, item: JSON.parse(r.item_json) });
   }
   const items = [];
+  const integrity_alerts = [];
   for (const s of subjects) {
     const ctx0 = await contextFor(s);
     const fam = familyFor ? familyFor(ctx0.class) : family_id;
@@ -178,6 +180,9 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
       const latest = await db.prepare('SELECT version_id FROM model_versions WHERE family_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(fam).first();
       if (!latest) throw new SnapshotError('family_has_no_versions', fam);
       const reason = LOOKUP_TO_REASON[lookup.status] || 'class_model_not_ready';
+      if (INTEGRITY_LOOKUP_STATUSES.includes(lookup.status)) {
+        integrity_alerts.push({ kind: lookup.status, subject_type: s.subject_type, subject_id: s.subject_id, version_id: lookup.version_id ?? null, withheld_as: reason });
+      }
       items.push({ ...s, class_label: cls, version_id: latest.version_id, evaluation_id: null, model_role: 'active',
         decision: { state: 'withheld', reasons: [reason], overall: null, dimensions: [], label: ABSENT_LABEL }, decision_inputs: null });
       continue;
@@ -202,14 +207,14 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
       }
     }
     if (!attribution && !onCanary) attribution = dataAttribution(prior.get(`${s.subject_type}|${s.subject_id}`), lookup.version_id, decision, priorPtr?.snapshot_id);
-    const status = decision.state === 'rated' ? 'complete' : 'abstained';
+    const status = evaluationStatus(decision);
     const ev = await recordEvaluation(db, {
       subject_type: s.subject_type, subject_id: s.subject_id, version_id: lookup.version_id, params_hash: lookup.params_hash, as_of,
-      status, abstention_reason: status === 'abstained' ? (decision.reasons[0] || 'pending_review') : null,
+      status, abstention_reason: status === 'abstained' ? decision.reasons[0] : null,
       resolved_weights: resolvedWeightsFor(params),
       evaluated_at: published_at,
       confidence_level: ctx.confidence_level || null,
-      coverage: { value: ctx.coverage, sources: ctx.sources },
+      coverage: evaluationCoverage(ctx),
       feature_ids: features.map((f) => f.feature_id),
       dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.state === 'assessed' ? d.severity : null,
         direction: 'higher_is_more_risk', horizon: params.horizon, top_features: d.top_features || [] })),
@@ -218,8 +223,37 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
     items.push({ ...s, class_label: cls, version_id: lookup.version_id, evaluation_id: ev.evaluation_id, decision, decision_inputs,
       model_role: onCanary ? 'canary' : 'active', attribution, overrides: override_markers });
   }
-  if (revision_of) return publishRevision(db, { revision_of, revision_reason, as_of, published_at, subjects, items });
-  return publishCohort(db, { cohort_id, as_of, published_at, subjects, items });
+  const result = revision_of
+    ? await publishRevision(db, { revision_of, revision_reason, as_of, published_at, subjects, items })
+    : await publishCohort(db, { cohort_id, as_of, published_at, subjects, items });
+  // #176: a stored version whose parameters no longer match their hash is refused (withheld) and reported.
+  return integrity_alerts.length ? { ...result, integrity_alerts } : result;
+}
+
+/**
+ * Evaluation status for lineage (#175/#178). A rated or pending-review
+ * decision completed its evaluation (pending_review is a publication hold,
+ * not an abstention code); anything else abstained under its primary code.
+ */
+export function evaluationStatus(decision) {
+  return decision.state === 'rated' || decision.state === 'pending_review' ? 'complete' : 'abstained';
+}
+
+/**
+ * Evaluation coverage (#174/#175): the value and source count, plus the
+ * observed / required / missing factor lists from the coverage record when
+ * the context carries one, so missingness survives the evaluation stage.
+ */
+export function evaluationCoverage(ctx) {
+  const out = { value: ctx.coverage, sources: ctx.sources };
+  const f = ctx.coverage_record?.factors;
+  if (f && typeof f === 'object') {
+    const keys = Object.keys(f).sort();
+    out.required = keys;
+    out.observed = keys.filter((k) => f[k] === 'present');
+    out.missing = keys.filter((k) => f[k] !== 'present').map((k) => ({ factor: k, state: f[k] }));
+  }
+  return out;
 }
 
 /** Reasons that mean the data, not the model, kept an item from a rating. */
@@ -592,7 +626,7 @@ export async function reconstruct(db, snapshot_id, subject_type, subject_id, eva
   const features = chain.features.map((f) => ({ feature_id: f.feature_id, feature_key: f.feature_key, value_text: f.value_text, status: f.status, computed_at: f.computed_at, window_end: f.window.end, subject_type, subject_id }));
   // Overrides in force at publication are recorded on the item; re-apply them from the markers.
   const dims = applyOverrides(evaluators[v.family_id](params, features), (stored.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims;
-  const inputs = { ...stored.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || stored.decision_inputs.now })) };
+  const inputs = { ...stored.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || null })) };
   const recomputed = decide(inputs, params);
   const pub = { state: stored.state, overall: stored.overall, dimensions: stored.dimensions, reasons: stored.reasons };
   const rec = { state: recomputed.state, overall: recomputed.overall, dimensions: recomputed.dimensions, reasons: recomputed.reasons };

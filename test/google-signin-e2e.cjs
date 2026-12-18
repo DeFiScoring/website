@@ -22,6 +22,11 @@
 // Every other outbound request is refused by the harness (it fails closed), so
 // no connection leaves the machine; a refused Google host fails the run.
 //
+// The stub, the listener and the workerd setup live in test/lib/https-session.cjs,
+// shared with other browser suites that need a real session (#565). Its
+// launch options also drop the *_proxy variables from the browser's
+// environment: chrome-headless-shell honours them even with --no-proxy-server.
+//
 // Fixture identities only (example.test). No real credential, mailbox or
 // account; no connection leaves the machine.
 //
@@ -29,20 +34,15 @@
 //   node scripts/build-site.mjs && node test/google-signin-e2e.cjs --site dist
 "use strict";
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
-const https = require("node:https");
-const crypto = require("node:crypto");
-const { execFileSync } = require("node:child_process");
 const { chromium } = require("playwright");
-const BH = require("./browser-harness.cjs");
+const HS = require("./lib/https-session.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
 const args = process.argv.slice(2);
 const SITE = path.resolve(args.includes("--site") ? args[args.indexOf("--site") + 1] : path.join(ROOT, "_site"));
-const APP = "https://defiscoring.test";            // the harness dispatches on this origin
-const CLIENT_ID = "fixture-client.apps.example.test";
-const CONSENT = "https://accounts.google.com/o/oauth2/v2/auth";
+const APP = HS.APP;                                // the harness dispatches on this origin
+const CONSENT = HS.CONSENT;
 
 let passed = 0, failed = 0;
 function ok(name, cond, detail) {
@@ -51,99 +51,17 @@ function ok(name, cond, detail) {
   return !!cond;
 }
 
-// ---- the Google stub ---------------------------------------------------------------------
-const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
-const jwk = { ...publicKey.export({ format: "jwk" }), kid: "fixture-key", alg: "RS256", use: "sig" };
-const saKey = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
-const b64 = (v) => Buffer.from(JSON.stringify(v)).toString("base64url");
-const google = {
-  consent: [],           // every consent-page visit: { params }
-  exchanges: [],         // authorization_code token requests
-  pkceOk: [],            // verifier matched the challenge, per exchange
-  mails: [],             // decoded Gmail sends
-  refused: [],           // any other outbound request
-  subject: "fixture-subject-1",
-  email: "first@example.test",
-};
-function idToken(nonce) {
-  const now = Math.floor(Date.now() / 1000);
-  const payload = b64({ alg: "RS256", kid: jwk.kid }) + "." + b64({
-    iss: "https://accounts.google.com", aud: CLIENT_ID, azp: CLIENT_ID, exp: now + 3600, iat: now,
-    sub: google.subject, nonce, email: google.email, email_verified: true,
-  });
-  return payload + "." + crypto.sign("RSA-SHA256", Buffer.from(payload), privateKey).toString("base64url");
-}
-async function outbound(req) {
-  const url = new URL(req.url);
-  if (req.url === "https://www.googleapis.com/oauth2/v3/certs") return Response.json({ keys: [jwk] });
-  if (req.url === "https://oauth2.googleapis.com/token") {
-    const body = new URLSearchParams(await req.text());
-    if (body.get("grant_type") === "urn:ietf:params:oauth:grant-type:jwt-bearer") return Response.json({ access_token: "fixture-gmail-access", expires_in: 3600 });
-    if (body.get("grant_type") !== "authorization_code") return new Response("unexpected grant", { status: 400 });
-    const seen = google.consent[google.consent.length - 1];
-    google.exchanges.push(Date.now());
-    const challenge = crypto.createHash("sha256").update(body.get("code_verifier") || "").digest("base64url");
-    google.pkceOk.push(!!seen && challenge === seen.params.code_challenge && body.get("code") === "fixture-code" && body.get("redirect_uri") === APP + "/api/auth/google/callback");
-    return Response.json({ id_token: idToken(seen && seen.params.nonce) });
-  }
-  if (url.hostname === "gmail.googleapis.com" && req.method === "POST") {
-    const { raw } = await req.json();
-    google.mails.push(Buffer.from(raw, "base64url").toString("utf8"));
-    return Response.json({ id: "fixture-message" });
-  }
-  google.refused.push(req.url);
-  return new Response("refused by test: no outbound traffic", { status: 503 });
-}
-
-// ---- local HTTPS in front of workerd --------------------------------------------------------
-function certificate(dir) {
-  const key = path.join(dir, "key.pem"), cert = path.join(dir, "cert.pem");
-  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1",
-    "-subj", "/CN=defiscoring.test", "-addext", "subjectAltName=DNS:defiscoring.test,DNS:accounts.google.com"], { stdio: "ignore" });
-  return { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
-}
+// The Google stub, the HTTPS listener and the workerd setup are shared with
+// other browser suites in test/lib/https-session.cjs. `google` is the stub's
+// record of consent visits, token exchanges, mails and refused requests.
+let google;
 let dropSessionCookie = false;   // the "browser does not keep the cookie" case
-let consentMode = "allow";      // the denial case answers the consent page with access_denied
-function listen(rt, tls) {
-  const server = https.createServer(tls, async (req, res) => {
-    try {
-      const host = String(req.headers.host || "").replace(/:\d+$/, "");
-      if (host === "accounts.google.com") {
-        const u = new URL(req.url, CONSENT);
-        if (u.pathname !== "/o/oauth2/v2/auth") { res.writeHead(404); res.end("not the consent page"); return; }
-        const params = Object.fromEntries(u.searchParams);
-        google.consent.push({ params });
-        const back = new URL(params.redirect_uri);
-        back.searchParams.set("state", params.state);
-        if (consentMode === "deny") back.searchParams.set("error", "access_denied");
-        else back.searchParams.set("code", "fixture-code");
-        res.writeHead(303, { location: back.href, "cache-control": "no-store" });
-        res.end();
-        return;
-      }
-      const chunks = []; for await (const c of req) chunks.push(c);
-      const headers = { ...req.headers }; delete headers.host;
-      const r = await rt.fetch(req.url, { method: req.method, headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : Buffer.concat(chunks), redirect: "manual" });
-      const out = {};
-      r.headers.forEach((v, k) => { if (k !== "set-cookie" && k !== "content-encoding" && k !== "content-length" && k !== "transfer-encoding") out[k] = v; });
-      let cookies = r.headers.getSetCookie();
-      if (dropSessionCookie) cookies = cookies.filter((c) => !c.startsWith("ds_session="));
-      if (cookies.length) out["set-cookie"] = cookies;
-      const body = Buffer.from(await r.arrayBuffer());
-      res.writeHead(r.status, out); res.end(req.method === "HEAD" ? undefined : body);
-    } catch (e) { res.writeHead(502); res.end(String(e && e.message)); }
-  });
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
-}
+const filterCookies = (cookies) => dropSessionCookie ? cookies.filter((c) => !c.startsWith("ds_session=")) : cookies;
 
 // ---- browser helpers --------------------------------------------------------------------------
 async function newContext(browser) {
-  consentMode = "allow";
-  const context = await browser.newContext({ ignoreHTTPSErrors: true });
-  await context.addInitScript(() => {
-    try { localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped", step: 1 })); } catch (_) {}
-  });
-  return context;
+  google.consentMode = "allow";
+  return HS.newContext(browser);
 }
 function documentChain(page) {
   const chain = [];
@@ -157,7 +75,7 @@ function documentChain(page) {
   return chain;
 }
 const me = (page) => page.evaluate(async () => (await fetch("/api/auth/me", { credentials: "include", cache: "no-store" })).status);
-const meUser = (page) => page.evaluate(async () => { const r = await fetch("/api/auth/me", { credentials: "include", cache: "no-store" }); return r.ok ? (await r.json()).user.id : null; });
+const meUser = HS.meUser;
 const jar = async (context) => (await context.cookies(APP)).reduce((m, c) => (m[c.name] = c, m), {});
 async function clickGoogle(page) {
   await page.waitForSelector("#account-google:not([disabled])", { timeout: 15_000 });
@@ -213,23 +131,11 @@ async function linkingAndLogout(browser) {
   google.subject = "fixture-subject-link";
   google.email = "link@example.test";
   const context = await newContext(browser);
-  const page = await context.newPage();
-  await page.goto(APP + "/account/");
-  await page.waitForSelector("#account-email-start:not([disabled])", { timeout: 15_000 });
+  // Email sign-in through the shared helper: the code is read from the
+  // stubbed Gmail send.
   const mailsBefore = google.mails.length;
-  await page.fill("#account-email", "link@example.test");
-  // Click the submit control. A click on the form hits its center, which is the
-  // address field when the button wraps onto the next line.
-  await page.locator("#account-email-start button[type=submit]").click();
-  const deadline = Date.now() + 15_000;
-  while (google.mails.length === mailsBefore && Date.now() < deadline) await page.waitForTimeout(100);
-  const mail = google.mails[google.mails.length - 1] || "";
-  const code = (/Enter (\d{8}) /.exec(mail) || [])[1];
-  ok("email sign-in: the code arrives through the stubbed Gmail send only", !!code && /To: link@example\.test/.test(mail), code ? mail.slice(0, 120) : await page.locator("#account-error, #account-status").allTextContents());
-  await page.waitForSelector("#account-code:not([hidden])", { timeout: 10_000 }).catch(() => {});
-  await page.fill("#account-code", code || "00000000");
-  await page.locator("#account-email-verify button[type=submit]").click();
-  await page.waitForFunction(() => /signed in/i.test(document.getElementById("account-status").textContent), null, { timeout: 15_000 }).catch(() => {});
+  const { page, code, mail } = await HS.signIn(context, APP, { method: "email", stub: google, email: "link@example.test" });
+  ok("email sign-in: the code arrives through the stubbed Gmail send only", !!code && google.mails.length > mailsBefore && /To: link@example\.test/.test(mail), code ? mail.slice(0, 120) : await page.locator("#account-error, #account-status").allTextContents());
   const userBefore = await meUser(page);
   ok("signed in by email (another method) before linking", !!userBefore, userBefore);
 
@@ -258,7 +164,7 @@ async function linkingAndLogout(browser) {
 async function denial(browser) {
   console.log("\ndenial at the provider");
   const context = await newContext(browser);
-  consentMode = "deny";
+  google.consentMode = "deny";
   const page = await context.newPage();
   const chain = documentChain(page);
   const before = google.exchanges.length;
@@ -303,35 +209,12 @@ async function main() {
     console.error(`No ${SITE}/account/index.html — build the site first (bundle exec jekyll build, or node scripts/build-site.mjs and --site dist)`);
     return 1;
   }
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "google-e2e-"));
-  const H = await import(path.join(ROOT, "scripts/workerd-harness.mjs"));
-  // scripts/build-site.mjs puts the Pages router bundle at dist/_worker.js, which
-  // wrangler refuses to serve as an asset: serve a copy of the site without it.
-  let site = SITE;
-  if (fs.existsSync(path.join(SITE, "_worker.js"))) {
-    site = path.join(tmp, "site");
-    fs.cpSync(SITE, site, { recursive: true, filter: (f) => f !== path.join(SITE, "_worker.js") });
-  }
-  const wd = H.workdir({ siteDir: site });
-  const rt = await H.start(wd, {
-    bundleFile: H.bundle(wd).file, outbound,
-    vars: {
-      ACCOUNT_APP_ORIGIN: APP, ACCOUNT_API_ORIGIN: APP, SESSION_HMAC_KEY: "fixture-session-key-" + crypto.randomBytes(8).toString("hex"),
-      AUTH_GOOGLE_ENABLED: "true", GOOGLE_CLIENT_ID: CLIENT_ID, GOOGLE_CLIENT_SECRET: "fixture-client-secret",
-      AUTH_EMAIL_ENABLED: "true", GOOGLE_SA_EMAIL: "sender@fixture.example.test", GOOGLE_SA_PRIVATE_KEY: saKey, GMAIL_SENDER: "noreply@example.test",
-    },
-  });
-  let browser, server;
+  let browser, origin;
   try {
-    const m = await H.applyMigrations(await rt.d1(), H.migrationFiles());
-    if (m.failedAt) throw new Error(`migration ${m.failedAt} failed in workerd D1: ${m.error}`);
-    server = await listen(rt, certificate(tmp));
-    const port = server.address().port;
-    browser = await chromium.launch({
-      ...BH.chromiumLaunchOptions(),
-      args: ["--no-proxy-server", `--host-resolver-rules=MAP defiscoring.test 127.0.0.1:${port}, MAP accounts.google.com 127.0.0.1:${port}, MAP * ~NOTFOUND`],
-    });
-    console.log(`workerd + HTTPS on 127.0.0.1:${port} as ${APP}; ${m.applied.length} migrations`);
+    origin = await HS.startSignInWorker({ siteDir: SITE, filterCookies });
+    google = origin.stub;
+    browser = await chromium.launch(origin.launchOptions());
+    console.log(`workerd + HTTPS on 127.0.0.1:${origin.port} as ${APP}; ${origin.migrations} migrations`);
     await success(browser);
     await destinations(browser);
     await linkingAndLogout(browser);
@@ -345,11 +228,9 @@ async function main() {
     if (refusedHosts.length) console.log(`  note  refused (not Google, no network): ${refusedHosts.join(", ")}`);
   } finally {
     if (browser) await browser.close().catch(() => {});
-    if (server) server.close();
-    await rt.dispose().catch(() => {});
-    fs.rmSync(tmp, { recursive: true, force: true });
+    if (origin) await origin.close();
   }
-  console.log(`\ngoogle-signin-e2e: ${passed}/${passed + failed} passed; token exchanges ${google.exchanges.length}; outbound refused ${google.refused.length}`);
+  console.log(`\ngoogle-signin-e2e: ${passed}/${passed + failed} passed; token exchanges ${google ? google.exchanges.length : 0}; outbound refused ${google ? google.refused.length : 0}`);
   return failed ? 1 : 0;
 }
 main().then((code) => process.exit(code), (e) => {

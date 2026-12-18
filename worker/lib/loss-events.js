@@ -29,7 +29,7 @@
 import { parseId, PARSE_STATUS, mintId } from './ids.js';
 import { sourceAdmission } from './deployment-evidence.js';
 
-export const LOSS_EVENTS_VERSION = '1.0.0';
+export const LOSS_EVENTS_VERSION = '1.1.0';
 export const TAXONOMY_VERSION = '1';
 export const EVENT_ID_PREFIX = 'ele';
 export const UNKNOWN = 'unknown';
@@ -403,4 +403,54 @@ export function coverage(reviews, cohortSubjects, { as_of } = {}) {
     coverage: cohort.length ? { numerator: current.size, denominator: cohort.length } : UNKNOWN,
     target: null, target_state: 'unset until baseline measurement',
   };
+}
+
+// ── reviewed dataset (docs/data-contracts/loss-events.dataset.json) ────────
+
+export const COHORT_STATES = Object.freeze(['published', 'not_published']);
+
+/**
+ * Problems with the reviewed dataset file. The dataset is limited to subjects
+ * in published cohorts: an entry or review naming any other subject is
+ * rejected, as is any entry that fails validateEvent or validateSubjectReview.
+ */
+export function datasetProblems(ds) {
+  const p = [];
+  if (!ds || typeof ds !== 'object') return ['dataset_missing'];
+  if (ds.contract_version !== LOSS_EVENTS_VERSION) p.push('contract_version_mismatch');
+  if (ds.taxonomy_version !== TAXONOMY_VERSION) p.push('taxonomy_version_mismatch');
+  if (!isDate(ds.as_of)) p.push('as_of_missing');
+  if (!Array.isArray(ds.cohorts) || !Array.isArray(ds.records) || !Array.isArray(ds.reviews)) return [...p, 'dataset_lists_missing'];
+  const published = new Set();
+  for (const c of ds.cohorts) {
+    if (!nonEmpty(c?.cohort_id) || !COHORT_STATES.includes(c?.state)) { p.push(`cohort_invalid:${c?.cohort_id}`); continue; }
+    if (!Array.isArray(c.subjects)) p.push(`cohort_subjects_missing:${c.cohort_id}`);
+    if (c.state === 'not_published' && !nonEmpty(c.reason)) p.push(`cohort_reason_missing:${c.cohort_id}`);
+    if (c.state === 'not_published' && c.subjects?.length) p.push(`cohort_not_published_has_subjects:${c.cohort_id}`);
+    if (c.state === 'published') for (const s of c.subjects || []) published.add(s);
+  }
+  ds.records.forEach((r, i) => {
+    const v = validateEvent(r);
+    if (!v.ok) p.push(`record_${i}:${v.problems.join('|')}`);
+    for (const s of r?.subjects || []) if (!published.has(s.subject_id)) p.push(`record_${i}:subject_not_in_published_cohort`);
+  });
+  ds.reviews.forEach((r, i) => {
+    const v = validateSubjectReview(r);
+    if (!v.ok) p.push(`review_${i}:${v.problems.join('|')}`);
+    if (!published.has(r?.subject_id)) p.push(`review_${i}:subject_not_in_published_cohort`);
+  });
+  return p;
+}
+
+/** Coverage per cohort in the dataset, as of the dataset date. Unpublished cohorts are listed and not measured. */
+export function datasetCoverage(ds, { as_of = ds?.as_of } = {}) {
+  return (ds?.cohorts || []).map((c) => (c.state === 'published'
+    ? { cohort_id: c.cohort_id, state: c.state, ...coverage(ds.reviews, c.subjects, { as_of }) }
+    : { cohort_id: c.cohort_id, state: c.state, reason: c.reason, as_of, cohort_size: UNKNOWN, coverage: UNKNOWN, target: null, target_state: 'unset until baseline measurement' }));
+}
+
+export function renderDatasetCoverage(rows) {
+  const cov = (r) => (r.coverage && typeof r.coverage === 'object' ? `${r.coverage.numerator}/${r.coverage.denominator}` : UNKNOWN);
+  const body = rows.map((r) => `| \`${r.cohort_id}\` | ${r.state} | ${r.cohort_size} | ${r.reviewed_current ?? 'n/a'} | ${r.reviewed_stale ?? 'n/a'} | ${r.not_reviewed ?? 'n/a'} | ${cov(r)} | ${r.target === null ? 'unset' : r.target} | ${r.reason ?? ''} |`);
+  return ['| Cohort | State | Subjects | Reviewed (current) | Reviewed (stale) | Not reviewed | Coverage | Target | Note |', '|---|---|---|---|---|---|---|---|---|', ...(body.length ? body : ['| none | | | | | | | | no cohort listed |'])].join('\n');
 }
