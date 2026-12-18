@@ -470,12 +470,11 @@ async function capitalization(ctx, raw) {
 // cutoff is what keeps it fixed. The corrected value is read from the next
 // publication on (a later snapshot time, or a restated revision).
 //
-// Open in #587, not decided here:
+// Owner decision (#587):
 //  - knownMs null is every other read (no parameter, as_of alone, known_at
-//    alone, or a time after the request clock). It keeps the behaviour it
-//    had: no cutoff, the latest FDV on record. Whether it also stops at the
-//    publication, and whether a later correction then gets its own dated
-//    field, is the owner's decision.
+//    alone, or a time after the request clock). It shows the latest FDV on
+//    record, with no cutoff. Only snapshot-addressed reads stop at the
+//    publication cutoff.
 //  - recorded_at is the writer's clock: computeFdv stores it and refuses a
 //    caller's value more than RECORDED_AT_SKEW_MS away, so a row written
 //    after the publication cannot pass the cutoff. Rows inserted with SQL

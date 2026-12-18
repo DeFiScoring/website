@@ -239,6 +239,11 @@ check("set/event kinds stay on alerts.js", throws(() => ruleConfig({ kind: "appr
 check("legacy `threshold` and new `trigger` are the same level",
   ruleConfig(hf()).trigger === 1.5 && ruleConfig({ kind: "health_factor", params: { trigger: 1.3 } }).trigger === 1.3);
 check("the default clear level equals the trigger (pre-#221 behaviour)", ruleConfig(hf()).clear === 1.5);
+check("a stored rule's own `threshold` is not shadowed by the kind's default trigger",
+  ruleConfig(hf({ threshold: 1.2 })).trigger === 1.2 &&
+  ruleConfig({ kind: "liquidation_risk", params: { threshold: 1.05 } }).trigger === 1.05 &&
+  ruleConfig({ kind: "liquidation_risk", params: {} }).trigger === 1.1 &&
+  ruleConfig({ kind: "health_factor", params: { threshold: 1.2, trigger: 1.3 } }).trigger === 1.3);
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

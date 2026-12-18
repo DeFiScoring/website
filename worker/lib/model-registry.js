@@ -123,6 +123,7 @@ export const LEGACY_MODELS = Object.freeze([
   {
     family: { family_id: 'wallet-credit', quantity: 'wallet_creditworthiness', outside_gate: 1,
       description: 'Five-pillar 300–850 wallet index served by GET /api/wallet-score.' },
+    card_ref: 'docs/models/cards/legacy/wallet-credit.md',
     version: '2026.11',
     class_label: '_wallet',
     subject_types: ['wallet'],
@@ -142,6 +143,7 @@ export const LEGACY_MODELS = Object.freeze([
   {
     family: { family_id: 'wallet-health-legacy', quantity: 'wallet_creditworthiness', outside_gate: 1,
       description: 'Legacy four-pillar Ethereum-only arithmetic behind POST /api/health-score; unversioned in its payload (#173).' },
+    card_ref: 'docs/models/cards/legacy/wallet-health-legacy.md',
     version: 'legacy',
     class_label: '_wallet',
     subject_types: ['wallet'],
@@ -161,6 +163,7 @@ export const LEGACY_MODELS = Object.freeze([
   {
     family: { family_id: 'protocol-safety', quantity: 'risk_severity', outside_gate: 1,
       description: 'Legacy 0–100 Protocol Safety Score served by GET /api/score/{slug}; higher = safer.' },
+    card_ref: 'docs/models/cards/legacy/protocol-safety.md',
     version: 'legacy-2026',
     class_label: '_protocol',
     subject_types: ['protocol'],
@@ -196,6 +199,30 @@ export const LEGACY_MODELS = Object.freeze([
     },
   },
 ]);
+
+/**
+ * Frozen boundary tables (#592, owner decision 2026-12-16). The sha256 of each
+ * published version's table in test/fixtures/score-boundaries.json, hashed as
+ * canonical JSON with `$`-prefixed comment keys removed. A published version's
+ * thresholds never change: a different table is a new version, with its own
+ * entry here. test/score-boundaries.mjs fails when a listed table no longer
+ * matches, and when any version older than the one the code declares has no
+ * entry. Kept apart from the parameter documents so that recording a hash does
+ * not change a registered version's params_hash.
+ */
+export const BOUNDARY_TABLE_SHA256 = Object.freeze({
+  score_model: Object.freeze({ '2026.11': 'c969a9307415eb1131553b35aae255e2fd42e3ad1600e4e748e033e9cfc075ef' }),
+  freshness_registry: Object.freeze({ '1': 'ccc11993e9384fb9d8cf006f6a033c8eaece5f239cbd3c2699bb0ccb577b349a' }),
+  alert_state: Object.freeze({ '1': 'c756cb5cc18845955508bf9984699287807a6ceb9008d98e7eeb4f354ca04584' }),
+});
+
+/** The hash BOUNDARY_TABLE_SHA256 records for one table: comments do not count. */
+export function boundaryTableHash(table) {
+  const strip = (v) => (Array.isArray(v) ? v.map(strip)
+    : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !k.startsWith('$')).map(([k, x]) => [k, strip(x)]))
+      : v);
+  return paramsHash(strip(table));
+}
 
 /** Families serving production outputs today: a later version of these is a change and needs change control (#185). */
 export const LIVE_LEGACY_FAMILIES = Object.freeze(LEGACY_MODELS.filter((m) => m.target_state === 'active').map((m) => m.family.family_id));
@@ -333,7 +360,7 @@ export async function registerLegacyModels(db, at = nowIso()) {
     await registerVersion(db, {
       family_id: m.family.family_id, version: m.version, class_label: m.class_label,
       subject_types: m.subject_types, params: m.params, author_role: 'maintainer', reviewer_role: null,
-      code_revision: null,
+      code_revision: null, card_ref: m.card_ref || null,
     }, at);
     const reason = 'legacy registration for attribution (#176)';
     if (m.target_state === 'active') await transition(db, vid, 'active', { actor_role: 'migration', reason, at });
@@ -359,7 +386,11 @@ export async function resolveForEvaluation(db, { family_id, class_label, subject
     if (!row) return { status: 'no_active_version' };
   }
   const types = JSON.parse(row.subject_types);
-  if (!types.includes(subject_type) || (class_label && row.class_label !== class_label)) {
+  // #176: the class binding is checked whenever either side names a class. A
+  // subject with no class label does not match a class-bound version (a
+  // missing fact never widens what a version may rate).
+  const classMismatch = (class_label ?? null) !== (row.class_label ?? null);
+  if (!types.includes(subject_type) || classMismatch) {
     return { status: 'subject_mismatch', version_id: row.version_id };
   }
   let params;
@@ -369,6 +400,14 @@ export async function resolveForEvaluation(db, { family_id, class_label, subject
   }
   return { status: 'found', version_id: row.version_id, state: row.state, params, params_hash: row.params_hash };
 }
+
+/**
+ * Lookup statuses that mean the stored version itself is not what was
+ * registered. The item is withheld under its reason code like any other
+ * failed lookup, and the publication job also returns an integrity alert
+ * (#176 "refuse and alert"); the abstention vocabulary is unchanged.
+ */
+export const INTEGRITY_LOOKUP_STATUSES = Object.freeze(['parameter_hash_mismatch']);
 
 /** Lookup status → #178 abstention reason code. */
 export const LOOKUP_TO_REASON = Object.freeze({

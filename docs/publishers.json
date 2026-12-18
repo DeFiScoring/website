@@ -54,7 +54,7 @@
       "serves": ["defiscoring.com", "www.defiscoring.com"],
       "identity": "None: no RELEASE_SHA, so `/health` `release` is null, and no `release.json`, so `/release.json` answers the HTML fallback. Preview builds are versions of the production Worker with production bindings",
       "role": "second-publisher",
-      "role_decision": "remove its production deployment (#548); the preview-builds choice is open",
+      "role_decision": "remove its production deployment (#548); owner decision 2026-12-16: keep the Git connection for branch previews and set the production deploy command to `npx wrangler versions upload`",
       "state": {
         "status": "active",
         "as_of": "2026-12-14",
@@ -102,7 +102,7 @@
       "serves": ["<owner>.github.io/<repository>"],
       "identity": "None. If it ever answered the apex, the `x-github-request-id` header would show it: scripts/smoke.mjs `home-page` fails and release evidence reports `legacy-pages-answering`",
       "role": "legacy",
-      "role_decision": "undecided: the owner has not recorded whether it is unused or a fallback (#583)",
+      "role_decision": "unused (#583, owner decision 2026-12-16): unpublish after the DNS and Pages-settings checks; rollback goes to the Worker, not to GitHub Pages",
       "state": {
         "status": "active",
         "as_of": "2026-12-14",

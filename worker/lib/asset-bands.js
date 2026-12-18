@@ -319,7 +319,10 @@ export function decide(input, params) {
     const d = byKey.get(key);
     let state = d?.state || 'insufficient';
     if (state === 'assessed' && !(Number.isInteger(d.severity) && d.severity >= table.scale.min && d.severity <= table.scale.max)) state = 'insufficient';
-    if (state === 'assessed' && Number.isFinite(maxAge) && d.as_of && (now - Date.parse(d.as_of)) > maxAge * DAY) state = 'stale';
+    // #178: an assessed dimension must be dated. An undated (or unparseable) as_of
+    // cannot be checked against the maximum age, so it reads as stale, never as fresh.
+    if (state === 'assessed' && !Number.isFinite(Date.parse(d.as_of))) state = 'stale';
+    if (state === 'assessed' && Number.isFinite(maxAge) && (now - Date.parse(d.as_of)) > maxAge * DAY) state = 'stale';
     if (state === 'assessed' && d.conflict) state = 'conflicting';
     const isReq = required.includes(key);
     if (isReq && state === 'assessed') requiredAssessed++;

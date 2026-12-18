@@ -137,6 +137,31 @@ async function fire(env, cron) {
     left.length === 1 && left[0].outcome === "ok", left);
 }
 
+/* ---------- rollback: with the job-state tables dropped, every cron still runs (#142) ---------- */
+{
+  const env = freshEnv();
+  const now = Date.now();
+  await env.HEALTH_DB.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u1','0x00000000000000000000000000000000000000b1',?,?)").bind(now, now).run();
+  await env.HEALTH_DB.prepare("INSERT INTO watched_wallets (id,user_id,wallet,created_at) VALUES ('w1','u1','0x00000000000000000000000000000000000000b1',?)").bind(now).run();
+  for (const t of ["work_items", "job_checkpoints", "job_runs", "jobs"]) await env.HEALTH_DB.prepare(`DROP TABLE IF EXISTS ${t}`).run();
+  const fired = {};
+  for (const cron of ["17 3 * * *", "*/5 * * * *", "*/15 * * * *", "*/30 * * * *"]) {
+    let threw = null;
+    try { fired[cron] = await fire(env, cron); } catch (e) { threw = String(e && e.message || e); }
+    check(`rollback: ${cron} completes with the job-state tables dropped (no throw)`, threw === null, threw);
+  }
+  const rescoreLine = (fired["*/15 * * * *"] || []).find((l) => l.job === "rescore");
+  // Providers are offline here (every fetch is a 503), so the scan itself
+  // fails either way. What matters is that the legacy selector picked the
+  // wallet and started its scan rather than stopping on the missing tables.
+  check("rollback: re-score falls back to the legacy selector and scans the wallet (subrequests sent, no run id)",
+    !!rescoreLine && rescoreLine.run_id === null && rescoreLine.subrequests > 0, rescoreLine);
+  const alertLine = (fired["*/5 * * * *"] || []).find((l) => l.job === "alert-scan");
+  check("rollback: the alert scan still runs and logs its run line", !!alertLine && alertLine.outcome !== "failed", alertLine);
+  const tables = (await env.HEALTH_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('work_items','job_checkpoints','job_runs','jobs')").all()).results;
+  check("rollback: no cron recreated the dropped tables behind the migration's back", tables.length === 0, tables);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} scheduled-runs checks passed`);
 process.exit(failed.length ? 1 : 0);

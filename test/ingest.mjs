@@ -153,6 +153,24 @@ const runs = async (env) => (await env.HEALTH_DB.prepare("SELECT job, outcome, e
     r.filter((x) => x.job === "rescore").map((x) => x.outcome).join() === base.filter((x) => x.job === "rescore").map((x) => x.outcome).join() && base.some((x) => x.job === "rescore"), { r, base });
 }
 
+/* ---------- reverse isolation: a broken wallet re-score leaves ingestion unchanged (#144) ---------- */
+{
+  const rows = async (env) => (await env.HEALTH_DB.prepare("SELECT source_id, subject_id, value, observed_at, status FROM ingest_staging ORDER BY subject_id").all()).results;
+  const baseline = envOf({ INGEST_SOURCES: JSON.stringify(src("p1", "empty")) });
+  await fire(baseline, "*/30 * * * *");
+  const env = envOf({ INGEST_SOURCES: JSON.stringify(src("p1", "empty")) });
+  // Break the wallet side: no watched-wallet table, and the re-score tick fired in the same instant.
+  await env.HEALTH_DB.prepare("DROP TABLE watched_wallets").run();
+  await fire(env, "*/15 * * * *", "*/30 * * * *");
+  const r = await runs(env);
+  const base = await runs(baseline);
+  check("with the wallet tables broken, the re-score run records its own non-ok outcome",
+    r.some((x) => x.job === "rescore") && !r.some((x) => x.job === "rescore" && x.outcome === "ok"), r);
+  check("ingestion fired alongside it has the same outcome as on its own",
+    r.filter((x) => x.job === "ingest").map((x) => x.outcome).join() === base.filter((x) => x.job === "ingest").map((x) => x.outcome).join() && base.some((x) => x.job === "ingest" && x.outcome === "ok"), { r, base });
+  check("and writes exactly the same staging rows", JSON.stringify(await rows(env)) === JSON.stringify(await rows(baseline)) && (await rows(env)).length === 5, null);
+}
+
 /* ---------- separation: budgets and writers ---------- */
 {
   const ing = fs.readFileSync("worker/handlers/ingest.js", "utf8");

@@ -47,6 +47,9 @@ The database refuses neither case today. `test/fixtures/models/proposed-transiti
 
 `resolveForEvaluation` returns `found`, `unknown_version`, `no_active_version`, `subject_mismatch` or `parameter_hash_mismatch`. Anything but `found` abstains, and each state maps to a #178 reason code (`subject_mismatch` → `subject_model_mismatch`, everything else → `class_model_not_ready`).
 
+- **Class binding.** The class binding is checked whenever either side names a class. A subject with no class label, an empty one or another class gets `subject_mismatch` from a class-bound version, never `found`.
+- **Integrity alert.** `parameter_hash_mismatch` is an integrity status (`INTEGRITY_LOOKUP_STATUSES`). The item is withheld as `class_model_not_ready`, and no evaluation is recorded under the edited parameters. `runPublicationJob` also returns `integrity_alerts: [{kind, subject_type, subject_id, version_id, withheld_as}]`, one per affected subject, so the job's caller can open an incident. The abstention vocabulary is unchanged.
+
 ## Today's models, registered for attribution
 
 | Version | State | Notes |

@@ -44,7 +44,30 @@ export const PROBE_ERROR = Object.freeze({
   MALFORMED: "malformed_body",
   SCHEMA: "schema_drift",
   WRONG_ANSWER: "wrong_answer",
+  NOT_READ_ONLY: "not_read_only",
 });
+
+/**
+ * The monitor only reads. GET and HEAD are allowed; POST only for a JSON-RPC
+ * call (single or batch) whose every method is a known read. Anything else is
+ * refused before a request is sent.
+ */
+export const READ_ONLY_RPC_METHODS = Object.freeze([
+  "eth_chainId", "net_version", "eth_blockNumber", "eth_getBlockByNumber", "eth_getBlockByHash",
+  "eth_getBalance", "eth_call", "eth_getLogs", "eth_getCode", "eth_getStorageAt", "eth_getTransactionCount",
+]);
+
+export function readOnlyProblem(request) {
+  const method = String(request?.method || "GET").toUpperCase();
+  if (method === "GET" || method === "HEAD") return request?.body == null ? null : "body_on_read";
+  if (method !== "POST") return "method_not_allowed";
+  let body = request.body;
+  if (typeof body === "string") { try { body = JSON.parse(body); } catch { return "post_not_json_rpc"; } }
+  const calls = Array.isArray(body) ? body : [body];
+  if (calls.length === 0 || calls.some((c) => !c || c.jsonrpc !== "2.0" || typeof c.method !== "string")) return "post_not_json_rpc";
+  const bad = calls.find((c) => !READ_ONLY_RPC_METHODS.includes(c.method));
+  return bad ? "rpc_method_not_read_only" : null;
+}
 
 export const DATA_STATUS = Object.freeze({
   OBSERVED: "observed",
@@ -149,6 +172,16 @@ async function attempt(fetchFn, probe, { clock, timeoutMs }) {
  */
 export async function probeOnce(fetchFn, probe, { clock, timeoutMs = 10_000, retries = 0 }) {
   const startedAt = clock();
+  const refused = readOnlyProblem(probe.request);
+  if (refused) {
+    return {
+      source_id: probe.source_id, probe_id: probe.probe_id,
+      request: safeLocator(String(probe.request.method || "GET").toUpperCase(), probe.request.url),
+      at: new Date(startedAt).toISOString(), ok: false, attempts: 0,
+      latency_ms: null, http_status: null, error: PROBE_ERROR.NOT_READ_ONLY, refused, drift: null, value: null, data_as_of: null, retry_after_s: null,
+      freshness_dataset: probe.data_time?.dataset ?? null,
+    };
+  }
   let a, attempts = 0;
   do {
     attempts++;

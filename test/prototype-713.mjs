@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildAll } from "../scripts/build-prototype-713.mjs";
+import { register, serialize, frames, boards } from "../scripts/prototype-713-coverage.mjs";
 import { suiteResult } from "./lib/suite-result.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -63,6 +64,46 @@ const skip = new Set(["prototype", "docs", "node_modules", "dist", "_site", "tes
   }
 })(root, "");
 check("no site page links to the prototype (it stays out of the nav)", inbound.length === 0, inbound);
+
+// ── Coverage register (#713, #716–#742) ─────────────────────────────────────
+// docs/design/issue-713/coverage.json is generated from the Coverage3 board and
+// issue-map.json (each design issue's "Coverage from #713" table).
+const DESIGN = path.join(root, "docs/design/issue-713");
+const reg = register();
+check("coverage.json matches Coverage3 and issue-map.json (run node scripts/prototype-713-coverage.mjs)",
+  fs.existsSync(path.join(DESIGN, "coverage.json")) && fs.readFileSync(path.join(DESIGN, "coverage.json"), "utf8") === serialize(reg));
+const ids = reg.entries.map((e) => e.id);
+check("the register has the 203 checklist entries of #713, each once", ids.length === 203 && new Set(ids).size === 203, { n: ids.length, unique: new Set(ids).size });
+const map = JSON.parse(fs.readFileSync(path.join(DESIGN, "issue-map.json"), "utf8"));
+const issues = Object.keys(map).map(Number).sort((a, b) => a - b);
+check("issue-map.json names every design issue #716–#742, each with its prompt", issues.length === 27 && issues[0] === 716 && issues[26] === 742 &&
+  issues.every((n) => /^P\d\d$/.test(map[n].prompt)) && new Set(issues.map((n) => map[n].prompt)).size === 27);
+const owners = {};
+for (const n of issues) for (const id of map[n].ids) (owners[id] ||= []).push(n);
+check("every entry belongs to exactly one design issue", ids.every((id) => (owners[id] || []).length === 1) && Object.keys(owners).length === 203,
+  ids.filter((id) => (owners[id] || []).length !== 1));
+check("every phone and desktop frame named in Coverage3 is a board", reg.entries.every((e) => !e.unresolved.length), reg.entries.filter((e) => e.unresolved.length).map((e) => `${e.id}: ${e.unresolved}`));
+const known = boards();
+check("every board an issue lists exists and has a prototype page", Object.values(reg.issues).every((v) => v.boards.every((b) => known.has(b) && fs.existsSync(path.join(OUT, b + ".html")))));
+check("an entry marked designed on phone and desktop has both frames; a gap has none",
+  reg.entries.every((e) => (e.status !== "Designed · phone and desktop" || (e.phone.length && e.desktop.length)) && (e.status !== "Gap" || (!e.phone.length && !e.desktop.length))));
+check("frame resolution: a note after a frame name is not a frame", JSON.stringify(frames("P15Desk · reserves | Unknown proxy state (version intervals | P1 · Overview", new Map([["pass3/P15Desk", 1], ["pass1/Overview", 1]]))) ===
+  JSON.stringify({ frames: ["pass3/P15Desk", "pass1/Overview"], unresolved: [] }));
+check("frame resolution: an unknown board name is reported, never dropped", frames("Q99Desk", new Map()).unresolved.length === 1);
+const readme = fs.readFileSync(path.join(DESIGN, "README.md"), "utf8").replace(/\s+/g, " ");
+const t = reg.totals;
+check("README coverage totals match the register", readme.includes(`${t.both} are designed on phone and desktop`) && readme.includes(`${t.no_phone_frame} entries`) &&
+  readme.includes(`${t.no_desktop_frame} entries`) && readme.includes(`${t.partial} in part`), t);
+// The emulated audit is never presented as a device, assistive-technology or participant test.
+const ev = path.join(DESIGN, "qa/emulation.json");
+if (fs.existsSync(ev)) {
+  const e = JSON.parse(fs.readFileSync(ev, "utf8"));
+  check("qa/emulation.json is labelled emulation, lists only prototype pages, and recorded no failure", e.kind === "emulation" && e.checks.failed === 0 &&
+    Object.keys(e.pages).every((p) => known.has(p.replace(/\.html$/, ""))));
+  check("no coverage entry is marked tested by the emulated audit", reg.totals.tested_with_people_or_devices === 0 || !/emulat/i.test(JSON.stringify(reg.entries.map((x) => x.test))));
+  const md = fs.readFileSync(path.join(DESIGN, "qa/emulation.md"), "utf8");
+  check("qa/emulation.md says it is emulation, not a device or participant test", /\*\*This is emulation\.\*\*/.test(md) && /not a\s+physical iOS Safari/.test(md));
+}
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall prototype checks passed");
 suiteResult(checked - failed, failed);

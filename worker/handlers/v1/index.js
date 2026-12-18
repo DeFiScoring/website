@@ -37,6 +37,7 @@ import { handleV1Corrections } from './corrections.js';
 import { handleV1Rankings } from './rankings.js';
 import { handleV1Coverage } from './coverage.js';
 import { handleV1Directory } from './assets.js';
+import { handleV1Evidence } from './evidence.js';
 import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from '../account-risk-v1.js';
 import { respond, errorBody, ERROR_CODES } from '../../lib/read-envelope.js';
 
@@ -48,6 +49,7 @@ export const V1_ROUTES = Object.freeze([
   { method: 'GET', path: '/api/v1/rankings/{cohort}/snapshots', handler: 'handleV1Rankings' },
   { method: 'GET', path: '/api/v1/assets/{id}/capitalization', handler: 'handleV1Rankings' },
   { method: 'GET', path: '/api/v1/assets/{id}/capitalization/history', handler: 'handleV1Rankings' },
+  { method: 'GET', path: '/api/v1/assets/{id}/evidence', handler: 'handleV1Evidence' },
   { method: 'GET', path: '/api/v1/coverage', handler: 'handleV1Coverage' },
   { method: 'GET', path: '/api/v1/assets', handler: 'handleV1Directory' },
   { method: 'GET', path: '/api/v1/assets/{id}', handler: 'handleV1Directory' },
@@ -66,6 +68,7 @@ const ORDER = [
   ['handleV1Corrections', handleV1Corrections],
   ['handleV1Rankings', handleV1Rankings],
   ['handleV1Coverage', handleV1Coverage],
+  ['handleV1Evidence', handleV1Evidence],
   ['handleV1Directory', handleV1Directory],
   // Off unless the variable is exactly "true": null falls through to the typed 404.
   ['handleAccountRiskV1', (request, env, opts) => (env?.ACCOUNT_RISK_API_ENABLED === 'true' ? handleAccountRiskV1(request, env, opts) : null)],

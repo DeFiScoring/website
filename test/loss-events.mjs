@@ -1,6 +1,6 @@
 // External loss events and the exploit taxonomy (#507). Synthetic events only:
 // no fixture describes a real protocol. No network.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { D1 } from "./d1.mjs";
 import { mintId } from "../worker/lib/ids.js";
 import * as LE from "../worker/lib/loss-events.js";
@@ -8,7 +8,7 @@ import * as LE from "../worker/lib/loss-events.js";
 const {
   LOSS_EVENTS_VERSION, TAXONOMY_VERSION, TAXONOMY_CHANGELOG, EVENT_KINDS, ROOT_CAUSES, FIELD_SPECS, UNKNOWN,
   mintEventId, isEventId, validateEvent, validateSubjectReview, ledgerAsOf, eventsForSubject, eventsByKind,
-  lossRange, subjectStatus, coverage, compareDecimal,
+  lossRange, subjectStatus, coverage, compareDecimal, datasetProblems, datasetCoverage, renderDatasetCoverage,
 } = LE;
 
 const results = [];
@@ -203,6 +203,38 @@ check("subject reviews validate; reviewer, dates and searched sources required",
   check("coverage target is null until baseline measurement", c.target === null && /unset until baseline/.test(c.target_state));
   check("a review recorded after as_of does not count", coverage(reviews, cohort, { as_of: "2026-09-01T00:00:00Z" }).reviewed_current === 0);
   check("empty cohort coverage is unknown, not zero", coverage(reviews, [], { as_of }).coverage === UNKNOWN);
+}
+
+// ── reviewed dataset file ──────────────────────────────────────────────────
+{
+  const FILE = "docs/data-contracts/loss-events.dataset.json";
+  const ds = JSON.parse(readFileSync(FILE, "utf8"));
+  check("the reviewed dataset file validates (versions, cohorts, every entry and review)", datasetProblems(ds).length === 0, datasetProblems(ds));
+  const rows = datasetCoverage(ds);
+  check("dataset coverage: an unpublished cohort is listed with its reason and coverage unknown, never zero",
+    rows.length >= 1 && rows.every((r) => r.state !== "not_published" || (r.coverage === UNKNOWN && r.reason && r.target === null)), rows);
+  let doc = readFileSync("docs/data-contracts/loss-events.md", "utf8");
+  const re = /<!-- generated:dataset-coverage -->\n[\s\S]*?\n<!-- \/generated:dataset-coverage -->/;
+  const block = `<!-- generated:dataset-coverage -->\n${renderDatasetCoverage(rows)}\n<!-- /generated:dataset-coverage -->`;
+  if (process.env.UPDATE_FIXTURES && re.test(doc)) { doc = doc.replace(re, block); writeFileSync("docs/data-contracts/loss-events.md", doc); }
+  check("contract doc's dataset coverage table is generated from the dataset file (UPDATE_FIXTURES=1 regenerates)", re.exec(doc)?.[0] === block);
+
+  // The same rules on a synthetic published cohort: entries outside it, or invalid, are rejected; coverage is measured.
+  const pub = { ...ds, cohorts: [{ cohort_id: "synthetic", state: "published", subjects: [PRT_A, DEP_A1, DEP_A2, AST_C] }],
+    records: [event()], reviews: [{ subject_id: AST_C, reviewer: "analyst:b", reviewed_at: "2026-10-01T00:00:00Z", review_by: "2027-04-01",
+      taxonomy_version: TAXONOMY_VERSION, sources_searched: ["fixture:search"], recorded_at: "2026-10-01T00:00:00Z" }] };
+  check("a synthetic published cohort with a valid entry and review passes", datasetProblems(pub).length === 0, datasetProblems(pub));
+  const outside = { ...pub, reviews: [...pub.reviews, { ...pub.reviews[0], subject_id: PRT_B }] };
+  check("an entry or review on a subject outside a published cohort is rejected",
+    datasetProblems(outside).includes("review_1:subject_not_in_published_cohort")
+    && datasetProblems({ ...pub, cohorts: [{ ...pub.cohorts[0], subjects: [AST_C] }] }).some((x) => x === "record_0:subject_not_in_published_cohort"));
+  check("an entry without a reviewer is rejected from the dataset", datasetProblems({ ...pub, records: [event({ reviewer: "" })] }).some((x) => x.startsWith("record_0:") && x.includes("reviewer_missing")));
+  check("an unpublished cohort may not carry subjects, and needs a reason",
+    datasetProblems({ ...ds, cohorts: [{ cohort_id: "x", state: "not_published", subjects: [AST_C] }] }).join().includes("cohort_not_published_has_subjects:x")
+    && datasetProblems({ ...ds, cohorts: [{ cohort_id: "x", state: "not_published", subjects: [] }] }).includes("cohort_reason_missing:x"));
+  const pc = datasetCoverage(pub, { as_of: "2026-12-01T00:00:00Z" })[0];
+  check("published cohort coverage counts current reviews over cohort size; target unset", pc.cohort_size === 4 && pc.coverage.numerator === 1 && pc.coverage.denominator === 4 && pc.target === null, pc);
+  check("rendered coverage says nothing about safety or probability", !/\b(safe|secure|risk-free|probab|likelihood)/i.test(renderDatasetCoverage([...rows, pc])));
 }
 
 // ── contract document ──────────────────────────────────────────────────────
