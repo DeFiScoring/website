@@ -2,6 +2,136 @@
 
 <!-- changelog-notes:start (assembled by scripts/changelog.mjs from _changelog/; edit the note files, not this block) -->
 
+## Unreleased — Portfolio membership and proof of control on D1 (#973, #844, #846)
+
+Migration `0056_portfolio_membership.sql`, additive. Nothing is wired to a
+route yet (the authenticated endpoints are #847); no flag changes.
+
+- Membership changes for a portfolio are stored as an append-only event log.
+  Each change names the version it was made against; SQL lets exactly one of
+  two stale editors write, and the other gets `409 stale_version`.
+- A watched or imported address never records control. A client cannot
+  claim proof: control is recorded only from a stored, unexpired, unused
+  proof for the same book, account, purpose and membership generation.
+- Proof challenges are one-use and expiring. Of racing completions exactly
+  one gets an outcome. A removal or relink spends every pending challenge for
+  that account in that book only. Contract and delegated accounts stay
+  unverified without an admitted exact-chain state read; no network is ever
+  defaulted.
+- Every removal is also written to a log that is not keyed to the portfolio
+  row, so a book restored from a backup is reconciled and a revoked link
+  does not come back. Deleting the user deletes the log.
+- A request that carries a private key, seed phrase or mnemonic is refused
+  before anything is read or stored. No signature is stored.
+
+## Unreleased — A correction notice is bound to one approved version; regeneration refuses incomplete inputs (#750, #234)
+
+- Regenerating a stored report whose recorded inputs are incomplete now
+  answers `409 inputs_incomplete` and names the missing inputs, instead of
+  rendering from a partial set. A lookthrough's price snapshot counts as an
+  input that must still be retained (#234).
+- A corrected report's status names the input version that was challenged
+  and, where recorded, its replacement, the correction case and the decision
+  (#234, #752).
+- A correction notice issued with its review panel is refused unless that
+  panel approved exactly the version being published; an edit after approval
+  leaves nothing to publish (#750).
+
+## Unreleased — Lending pilot fixtures and the source activation packet (#712)
+
+Offline modules and suites for the five Cloudflare qualification items that
+PR #884 does not build:
+
+- an Aave replay from a pinned manifest (#790);
+- shared repricing compared with periodic alerts on one fixture (#792);
+- a preregistered outcome cohort study (#794);
+- a Morpho market and vault look-through (#795);
+- hub/spoke and hooked-pool topology with per-deployment admission (#796).
+
+The Aave and Morpho fixtures are reconciled against independent Python
+references.
+
+Also added:
+
+- `docs/decisions/source-activation-packet.{json,md}`, the owner decision
+  packet for #195 and #785–#787. It lists 13 decisions, the evidence for each
+  of the 25 network decisions, the Gateway gates, the pinned-read assumptions
+  and the assurance levels.
+- A gate that keeps reachability separate from permission to use and
+  redistribute data.
+- Independent probes for the #884 fixtures.
+
+No source is enabled, nothing is purchased, and no setting, secret or route
+changed.
+
+## Unreleased — Browser client and export acceptance gaps (#538, #222, #124)
+
+- `assets/js/api-client.js` (item 38): a replaced request never surfaces its answer.
+  - `latest()` turns a late success from a replaced call into `aborted`.
+  - `get()` returns `aborted` when the caller aborted while the body was being read, or while a fixture was resolving.
+  - Before this change, a fetch that ignored the signal, or a slow fixture, delivered the stale answer last and successfully.
+- `assets/js/research-export.js` (items 46 and 48): the CSV now has an `export` section with `export_version`, `demo`, the demo `notice` and `licence_register`. A CSV read on its own now says what it is and whether it is demo data. Before this change, the demo marker was in the JSON only.
+- `test/direct-fetch-baseline.mjs` (item 39):
+  - Every remaining direct `fetch()` file names a documented reason category: credentialed, mutating, legacy_unversioned, external_or_static or migrate.
+  - A signed-out `/api/v1` GET must be filed as `migrate`. Today those files are `research-source.js` and `registry-record.js`.
+  - The scan now covers inline `<script>` in tracked HTML. Four sites are baselined, including the trust page's `/health` probe.
+- Tests:
+  - `test/api-client.mjs` 54/54, with 2 new stale-response checks;
+  - `test/research-export.mjs` 33/33, with 5 new checks for CSV identity, the demo marker, LF/CRLF escaping and 42-digit precision;
+  - `test/direct-fetch-baseline.mjs` 4/4.
+  - The client and identity checks fail on the previous code. The escaping and precision checks pin behaviour that was already correct.
+
+## Unreleased — Due evidence and expiring overrides reach the review queue every day (#235)
+
+- A daily job, `review-queue`, now puts records that need a reviewer into the
+  review queue:
+  - an inclusion decision past its review-by date;
+  - an override whose evidence is past its review-by date;
+  - an override that expires within 14 days, while it still applies.
+- Each cause is raised once. An item a reviewer has resolved or dismissed is
+  not reopened the next day. A new review or expiry date is a new cause.
+- Items and their history are stored by migration `0053_review_queue.sql`.
+  Until that migration is applied, the job records that it skipped and
+  writes nothing.
+
+## Unreleased — Rank changes name their cause; backfill findings separate gaps from restatements (#165, #145)
+
+- Comparing two rank snapshots of a cohort now says why each rank moved:
+  - a changed price;
+  - a changed supply;
+  - an eligibility change (the asset entered or left the ranking);
+  - a policy version change;
+  - displacement (another asset moved past it).
+  A change that none of these explains is reported as unattributed. It is
+  never silently accepted.
+- A backfill's findings now mark each one as `missing` (a page recorded as a
+  gap, with its reason) or `restated` (a stored value that has a later
+  revision, with every revision listed). Nothing is overwritten.
+- The capitalization scenarios now include one dataset where duplicate
+  tickers and a stale NFT floor occur together.
+
+## Unreleased — Operational alerts name an owner and a first recovery step; divergence records what it compared; restore drill times each data class; support delivery list hides secrets (#148, #201, #531, #759)
+
+- Each scheduled-job status (#148) now carries the owning issue and, when it
+  raises a warning, a recovery action for that state. Delayed work (runs
+  succeed, backlog too old) and failed work (runs fail) keep separate states,
+  separate wording and separate actions.
+- A source-monitor incident notice (#201) names the monitor's owning issue
+  and the first step for its state.
+- A diverging source now records which two sources were compared, each value
+  and when it was observed, and the gap between the observations. Values
+  observed more than one interval apart are flagged.
+- The admin alert-deliveries list no longer returns the tenant's alert
+  content. It shows only a masked destination: the origin of a webhook URL,
+  the first character and domain of an email, and the last four digits of a
+  telegram chat. A URL in an error message is cut to its origin. Replay still
+  sends to the full destination, read on the server.
+- Each release-gate hold (#759) carries its expected response: whether
+  publication or the release is held, the first action, and the owner.
+- The local restore drill (#531) reports verification time for each data
+  class it exercises, and names the classes it does not exercise as
+  unmeasured. These are fixture timings, not recovery-time objectives.
+
 ## Unreleased — Flow explorer and news evidence on fixtures (#852)
 
 Covers #849–#861. Behind `pro_shell`, which stays off. Everything runs on
@@ -164,6 +294,9 @@ Covers #760–#773, #783, #784, #801–#808 and #821–#831.
 - Loss-event dates no longer accept impossible days such as `2026-02-30`,
   which `Date.parse` silently rolls over to March. This applies to the
   record, review and timeline fields as well as the changelog.
+- The day is checked from the year, month and day digits against that
+  month's length, leap years included. A valid end-of-day time such as
+  `2026-01-01T24:00Z`, which `Date.parse` moves to the next day, is accepted.
 
 ## Unreleased — Regenerate a report from its stored inputs and verify it (#234)
 

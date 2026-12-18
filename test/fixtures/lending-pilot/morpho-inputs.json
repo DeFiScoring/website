@@ -1,0 +1,352 @@
+{
+ "schema": "morpho-pilot-inputs/1",
+ "issue": 795,
+ "synthetic": true,
+ "$comment": "Pilot inputs for one isolated market (m1) and a second market (m2) a vault also allocates to. Identifiers and amounts are invented. 'expected' is filled by morpho-reference.py, an independent Python reference.",
+ "chain_id": 1,
+ "markets": [
+  {
+   "id": "fx-mkt-845489e810602faa",
+   "params": {
+    "loan_token": "fixture:USDC",
+    "collateral_token": "fixture:WETH",
+    "oracle": "fixture:oracle:weth-usdc",
+    "irm": "fixture:irm:adaptive-curve",
+    "lltv": "860000000000000000"
+   },
+   "created_at": 1000000,
+   "rate_per_second_wad": "1585489599",
+   "effective_from": 1000000,
+   "price_scale": "1e36"
+  },
+  {
+   "id": "fx-mkt-4af19cd4cbae6024",
+   "params": {
+    "loan_token": "fixture:USDC",
+    "collateral_token": "fixture:WSTETH",
+    "oracle": "fixture:oracle:wsteth-usdc",
+    "irm": "fixture:irm:adaptive-curve",
+    "lltv": "945000000000000000"
+   },
+   "created_at": 1000000,
+   "rate_per_second_wad": "1585489599",
+   "effective_from": 1000000,
+   "price_scale": "1e36"
+  }
+ ],
+ "quotes": [
+  {
+   "market": "fx-mkt-845489e810602faa",
+   "price": "3000000000000000000000000000",
+   "observed_at": 4888000,
+   "observation": "obs:oracle:weth-usdc:fx-1"
+  },
+  {
+   "market": "fx-mkt-4af19cd4cbae6024",
+   "price": null,
+   "observation": "obs:oracle:wsteth-usdc:missing"
+  }
+ ],
+ "vault": {
+  "id": "fixture:vault-1",
+  "total_shares": "4000000000000000000000000",
+  "holders": {
+   "holder-1": "400000000000000000000000",
+   "holder-2": "3600000000000000000000000"
+  },
+  "caps": {
+   "fx-mkt-845489e810602faa": "5000000000000",
+   "fx-mkt-4af19cd4cbae6024": "2000000000000"
+  }
+ },
+ "admissions": [
+  {
+   "id": "adm-fx-m2",
+   "market": "fx-mkt-4af19cd4cbae6024",
+   "verdict": "admitted",
+   "note": "synthetic record for the test; m1 has none"
+  }
+ ],
+ "actions": [
+  {
+   "step": "s01",
+   "market": "fx-mkt-845489e810602faa",
+   "t": 1000000,
+   "who": "vault-1",
+   "kind": "supply",
+   "assets": "3000000000000"
+  },
+  {
+   "step": "s02",
+   "market": "fx-mkt-845489e810602faa",
+   "t": 1000000,
+   "who": "holder-1",
+   "kind": "supply",
+   "assets": "250000000000"
+  },
+  {
+   "step": "s03",
+   "market": "fx-mkt-4af19cd4cbae6024",
+   "t": 1000000,
+   "who": "vault-1",
+   "kind": "supply",
+   "assets": "1000000000000"
+  },
+  {
+   "step": "s04",
+   "market": "fx-mkt-845489e810602faa",
+   "t": 1000060,
+   "who": "borrower-1",
+   "kind": "supply_collateral",
+   "assets": "1000000000000000000000"
+  },
+  {
+   "step": "s05",
+   "market": "fx-mkt-845489e810602faa",
+   "t": 1000060,
+   "who": "borrower-1",
+   "kind": "borrow",
+   "assets": "2000000000000"
+  },
+  {
+   "step": "s06",
+   "market": "fx-mkt-4af19cd4cbae6024",
+   "t": 1000120,
+   "who": "borrower-2",
+   "kind": "supply_collateral",
+   "assets": "300000000000000000000"
+  },
+  {
+   "step": "s07",
+   "market": "fx-mkt-4af19cd4cbae6024",
+   "t": 1000120,
+   "who": "borrower-2",
+   "kind": "borrow",
+   "assets": "700000000000"
+  },
+  {
+   "step": "s08",
+   "market": "fx-mkt-845489e810602faa",
+   "t": 3592000,
+   "who": "borrower-1",
+   "kind": "repay",
+   "assets": "500000000000"
+  },
+  {
+   "step": "s09",
+   "market": "fx-mkt-845489e810602faa",
+   "t": 4888000,
+   "who": "holder-1",
+   "kind": "withdraw",
+   "assets": "100000000000"
+  },
+  {
+   "step": "s10",
+   "market": "fx-mkt-845489e810602faa",
+   "t": 4888000,
+   "who": "dust-1",
+   "kind": "supply",
+   "assets": "1"
+  }
+ ],
+ "checkpoints": [
+  "s05",
+  "s08",
+  "s09",
+  "s10"
+ ],
+ "expected": {
+  "s05": {
+   "fx-mkt-845489e810602faa": {
+    "supply_assets": "3250000000000",
+    "supply_shares": "3250000000000000000",
+    "borrow_assets": "2000000000000",
+    "borrow_shares": "2000000000000000000",
+    "positions": {
+     "vault-1": {
+      "supply_assets": "3000000000000",
+      "debt_assets": "0",
+      "supply_shares": "3000000000000000000",
+      "borrow_shares": "0"
+     },
+     "holder-1": {
+      "supply_assets": "250000000000",
+      "debt_assets": "0",
+      "supply_shares": "250000000000000000",
+      "borrow_shares": "0"
+     },
+     "borrower-1": {
+      "supply_assets": "0",
+      "debt_assets": "2000000000000",
+      "supply_shares": "0",
+      "borrow_shares": "2000000000000000000"
+     }
+    }
+   },
+   "fx-mkt-4af19cd4cbae6024": {
+    "supply_assets": "1000000000000",
+    "supply_shares": "1000000000000000000",
+    "borrow_assets": "0",
+    "borrow_shares": "0",
+    "positions": {
+     "vault-1": {
+      "supply_assets": "1000000000000",
+      "debt_assets": "0",
+      "supply_shares": "1000000000000000000",
+      "borrow_shares": "0"
+     }
+    }
+   }
+  },
+  "s08": {
+   "fx-mkt-845489e810602faa": {
+    "supply_assets": "3258235898896",
+    "supply_shares": "3250000000000000000",
+    "borrow_assets": "1508235898896",
+    "borrow_shares": "1502050530742061596",
+    "positions": {
+     "vault-1": {
+      "supply_assets": "3007602368211",
+      "debt_assets": "0",
+      "supply_shares": "3000000000000000000",
+      "borrow_shares": "0"
+     },
+     "holder-1": {
+      "supply_assets": "250633530684",
+      "debt_assets": "0",
+      "supply_shares": "250000000000000000",
+      "borrow_shares": "0"
+     },
+     "borrower-1": {
+      "supply_assets": "0",
+      "debt_assets": "1508235898896",
+      "supply_shares": "0",
+      "borrow_shares": "1502050530742061596"
+     }
+    }
+   },
+   "fx-mkt-4af19cd4cbae6024": {
+    "supply_assets": "1000000000000",
+    "supply_shares": "1000000000000000000",
+    "borrow_assets": "700000000000",
+    "borrow_shares": "700000000000000000",
+    "positions": {
+     "vault-1": {
+      "supply_assets": "1000000000000",
+      "debt_assets": "0",
+      "supply_shares": "1000000000000000000",
+      "borrow_shares": "0"
+     },
+     "borrower-2": {
+      "supply_assets": "0",
+      "debt_assets": "700000000000",
+      "supply_shares": "0",
+      "borrow_shares": "700000000000000000"
+     }
+    }
+   }
+  },
+  "s09": {
+   "fx-mkt-845489e810602faa": {
+    "supply_assets": "3161338199959",
+    "supply_shares": "3150347654835648111",
+    "borrow_assets": "1511338199959",
+    "borrow_shares": "1502050530742061596",
+    "positions": {
+     "vault-1": {
+      "supply_assets": "3010466030731",
+      "debt_assets": "0",
+      "supply_shares": "3000000000000000000",
+      "borrow_shares": "0"
+     },
+     "holder-1": {
+      "supply_assets": "150872169227",
+      "debt_assets": "0",
+      "supply_shares": "150347654835648111",
+      "borrow_shares": "0"
+     },
+     "borrower-1": {
+      "supply_assets": "0",
+      "debt_assets": "1511338199959",
+      "supply_shares": "0",
+      "borrow_shares": "1502050530742061596"
+     }
+    }
+   },
+   "fx-mkt-4af19cd4cbae6024": {
+    "supply_assets": "1000000000000",
+    "supply_shares": "1000000000000000000",
+    "borrow_assets": "700000000000",
+    "borrow_shares": "700000000000000000",
+    "positions": {
+     "vault-1": {
+      "supply_assets": "1000000000000",
+      "debt_assets": "0",
+      "supply_shares": "1000000000000000000",
+      "borrow_shares": "0"
+     },
+     "borrower-2": {
+      "supply_assets": "0",
+      "debt_assets": "700000000000",
+      "supply_shares": "0",
+      "borrow_shares": "700000000000000000"
+     }
+    }
+   }
+  },
+  "s10": {
+   "fx-mkt-845489e810602faa": {
+    "supply_assets": "3161338199960",
+    "supply_shares": "3150347654836644634",
+    "borrow_assets": "1511338199959",
+    "borrow_shares": "1502050530742061596",
+    "positions": {
+     "vault-1": {
+      "supply_assets": "3010466030731",
+      "debt_assets": "0",
+      "supply_shares": "3000000000000000000",
+      "borrow_shares": "0"
+     },
+     "holder-1": {
+      "supply_assets": "150872169227",
+      "debt_assets": "0",
+      "supply_shares": "150347654835648111",
+      "borrow_shares": "0"
+     },
+     "borrower-1": {
+      "supply_assets": "0",
+      "debt_assets": "1511338199959",
+      "supply_shares": "0",
+      "borrow_shares": "1502050530742061596"
+     },
+     "dust-1": {
+      "supply_assets": "0",
+      "debt_assets": "0",
+      "supply_shares": "996523",
+      "borrow_shares": "0"
+     }
+    }
+   },
+   "fx-mkt-4af19cd4cbae6024": {
+    "supply_assets": "1000000000000",
+    "supply_shares": "1000000000000000000",
+    "borrow_assets": "700000000000",
+    "borrow_shares": "700000000000000000",
+    "positions": {
+     "vault-1": {
+      "supply_assets": "1000000000000",
+      "debt_assets": "0",
+      "supply_shares": "1000000000000000000",
+      "borrow_shares": "0"
+     },
+     "borrower-2": {
+      "supply_assets": "0",
+      "debt_assets": "700000000000",
+      "supply_shares": "0",
+      "borrow_shares": "700000000000000000"
+     }
+    }
+   }
+  }
+ }
+}
