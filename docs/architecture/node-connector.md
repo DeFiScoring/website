@@ -1,7 +1,12 @@
 # Outbound node connector: design (#207)
 
-**Status:** proposed. Review by someone other than the author is still pending
-(see §10).
+**Status:** option A limits in §1 were read from Cloudflare's documentation on
+2026-12-16 (Europe/Istanbul). Option B and C facts and the hibernation billing
+rule were read on 2026-12-18 (UTC). An independent review is recorded in
+[`docs/verification/2026-12-18-connector-security-review.md`](../verification/2026-12-18-connector-security-review.md)
+(S26). It withholds one low-severity finding for private security triage, so
+the review is **not passed**. The design stays not accepted until that finding
+is triaged and resolved (see §10).
 
 **Reference implementation:** #213 (`worker/lib/chain/connector/protocol.js`,
 `worker/lib/chain/adapters/connector.js`, `tools/connector/reference.mjs`,
@@ -18,12 +23,37 @@ with a generic JSON-RPC body and no identity check
 
 ## 1. Topology and transport options
 
-**Platform limits are not confirmed yet.** Every Cloudflare limit this design
-depends on must be confirmed against current documentation, and recorded with
-the date it was read, before the design is accepted. The documentation host
-could not be reached from the authoring environment on 2026-12-10, so no
-platform limit is stated here from memory. The values in the "to confirm"
-column are questions, not numbers.
+**Platform limits read 2026-12-16 (Europe/Istanbul)** from the pages linked
+below. These are the published limits on that date, not a capacity plan.
+Where a figure will be needed for a real deployment it still reads "to be
+set after baseline measurement" (#202).
+
+| Limit | Published value | Source |
+|---|---|---|
+| WebSocket message size (received) | 32 MiB | [Durable Object limits](https://developers.cloudflare.com/durable-objects/platform/limits/) |
+| Durable Object CPU per request | 30 seconds default, configurable to 5 minutes of active CPU | same |
+| Simultaneous outgoing connections per request | 6 | same |
+| Durable Object storage (SQLite, per object) | 10 GB on Workers Paid | same |
+| Workers CPU per HTTP request | 10 ms (Free); 5 minutes, default 30 seconds (Paid) | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) |
+| Subrequests per invocation | 50 (Free); 10,000, configurable up to 10,000,000 (Paid) | same |
+| WebSocket hibernation | Hibernation API is the recommended Durable Object WebSocket API; idle objects can sleep without disconnecting clients | [Durable Object WebSockets](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) |
+| Plan | Durable Objects are on Workers Free (SQLite backend only) and Workers Paid | Durable Object limits |
+
+A hard cap on concurrent WebSockets per Durable Object is not stated on the
+limits page read above. The WebSocket guide says one object can connect
+thousands of clients. That is not a budget for this design.
+
+**Hibernation and billing (read 2026-12-18 UTC):**
+
+| Fact | Source |
+|---|---|
+| Duration is billed while an object is active or idle but unable to hibernate. Calling `accept()` (standard WebSocket API) bills for the whole time the socket is connected. The Hibernation API stops duration charges once handlers finish. | [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
+| An object hibernates only when no `setTimeout`/`setInterval` callback is pending, no I/O is unfinished, no outbound connection is open, the standard WebSocket API is not used, and no request is in progress. It hibernates after about 10 seconds idle. In-memory state is discarded, and hibernated WebSockets stay connected. | [Durable Object lifecycle](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/) |
+| Hibernation applies only when the object is the WebSocket server, which is the case for option A: the connector dials in. | [Durable Object WebSockets](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) |
+
+Consequence for the wiring slice (review item H2): session attachment and the
+nonce window must be persisted in Durable Object storage. Timers must be
+cleared when the session is idle, or the object never hibernates.
 
 ### Option A: connector-initiated long-lived session (selected)
 
@@ -56,9 +86,20 @@ from Durable Object storage) and posts results back.
 - **Back-pressure:** the poll batch size.
 - **Latency:** at least one poll interval per read. That is acceptable for batch
   ingestion, not for interactive reads.
-- **To confirm:** the Queues message size, throughput, batch size, retention,
-  consumer wall time and plan.
-- **Docs to read:** https://developers.cloudflare.com/queues/platform/limits/
+- **Published limits (read 2026-12-18 UTC, [Queues limits](https://developers.cloudflare.com/queues/platform/limits/)):**
+  - message size 128 KB, below this protocol's 256 KiB frame, so the frame
+    limit would have to fall (review item H3);
+  - consumer batch at most 100 messages; batch wait at most 60 s;
+  - 5,000 messages per second per queue, including pull consumers over
+    HTTP (changelog 2025-04-17);
+  - retention configurable up to 14 days on Workers Paid, fixed at 24 hours
+    on Workers Free;
+  - consumer wall time 15 minutes, CPU configurable to 5 minutes;
+  - pull-consumer visibility timeout up to 12 hours.
+- A pull consumer outside Cloudflare authenticates with a Cloudflare API token
+  that has queue read and write permissions. That would put an account-level
+  token on the owner's host, which is broader than this design's per-endpoint
+  key.
 
 ### Option C: a Cloudflare-provided private connectivity product
 
@@ -68,11 +109,22 @@ Workers. The platform calls the node through the product.
 - This removes the custom session layer.
 - In exchange it adds a product dependency, and reachability broader than one
   typed operation set unless it is restricted separately.
-- **To confirm:** product availability, plan, whether Workers can reach it, and
-  per-request limits.
-- **Docs to read:**
-  - https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/
-  - the current Workers private-networking pages
+- **What the documentation says (read 2026-12-18 UTC):**
+  - [Workers VPC](https://developers.cloudflare.com/workers-vpc/) lets a
+    Worker reach private services through a Cloudflare Tunnel (`cloudflared`
+    beside the service, outbound only). It is available on Free and Paid
+    plans. It is **in beta**, and features and APIs may change before
+    general availability.
+  - A [VPC Service](https://developers.cloudflare.com/workers-vpc/configuration/vpc-services/)
+    binding is scoped to one host and port. A [VPC Network](https://developers.cloudflare.com/workers-vpc/configuration/vpc-networks/)
+    binding reaches anything behind the tunnel, with the destination chosen at
+    run time.
+  - Creating VPC Services needs the Connectivity Directory Admin role; binding
+    to one needs Connectivity Directory Bind.
+- A VPC Service narrows reachability to one host and port. It still forwards
+  every JSON-RPC method the node exposes, so the typed operation set would
+  have to be enforced by the Worker alone. A per-request limits page for
+  Workers VPC was not found on this date.
 
 ### Decision
 
@@ -86,8 +138,10 @@ Workers. The platform calls the node through the product.
 **Option B is kept** as the fallback if hibernation or the Durable Object limits
 rule out long-lived sockets on the chosen plan.
 
-**Option C is rejected** for now, for three reasons:
-- it grants network reachability rather than an operation set;
+**Option C is rejected** for now, for four reasons:
+- it grants network reachability (one host and port at best) rather than an
+  operation set;
+- the Worker-side product (Workers VPC) is in beta;
 - it adds a product dependency before any private node exists;
 - it cannot be exercised offline.
 
@@ -225,7 +279,7 @@ follows #208.
 | Stolen connector key | Revocation (§4). The key is per endpoint, so the blast radius is one chain. The key can only serve reads, not request them. | Reads from the attacker's node until revoked. Shadow comparison (#214) catches diverging data. |
 | Malicious or compromised node returning false data | Pinned results, the identity binding, and shadow and canary comparison before serving (#214). | A node that is consistent but wrong on unshadowed reads; its exposure is limited by traffic share. |
 | Compromised platform credential (Worker secret) | The connector pins the platform key and serves only allowlisted reads to one local address. | The attacker can read through the connector's chain data, which is public data. |
-| Replay | Nonces, the session-bound signature, and the skew window. | None identified. |
+| Replay | Nonces, the session-bound signature, and the skew window. | Within one Durable Object instance, none identified. Across hibernation or eviction, the in-memory nonce window is lost until the wiring slice persists it (review H2). A replayed hello then yields only a fresh challenge, because the auth signature binds the new platform nonce. |
 | Denial of service | In-flight cap, message size cap, timeouts, and router fallback. | Loss of one source's availability. |
 | Relay abuse (using the connector to reach other hosts) | One fixed local target, target keys refused on both sides, and no write, debug or admin methods. | None identified. |
 
@@ -265,9 +319,17 @@ Limits are also tested: back-pressure, timeout, drain and session duration.
 
 ## 10. Open items
 
-- Confirm every Cloudflare limit in §1 against the documentation, and record
-  links and read dates (blocked here: the docs host was unreachable).
-- A security review by someone other than the author.
+- Cloudflare limits for option A are recorded in §1 (read 2026-12-16). Option B
+  and C facts and the hibernation rules were read on 2026-12-18.
+- **Independent review: recorded, not passed** (S26, 2026-12-18,
+  `docs/verification/2026-12-18-connector-security-review.md`).
+  - One low-severity finding is withheld for private security triage. The
+    owner filed it through private security triage on 2026-12-18.
+  - Hardening items H1–H3 are public and are tracked in the review record.
+  - The design is accepted only once the withheld finding is resolved and the
+    review is marked passed.
+- **Durable Object wiring must persist session state across hibernation**
+  (review item H2): session attachment, nonce window, and no idle timers.
 - **Platform wiring in a later slice** (through #200 and #193):
   - the Worker route and Durable Object binding, in non-production
     configuration first;

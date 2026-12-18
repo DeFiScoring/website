@@ -1,6 +1,8 @@
 // Reviewer incident view (#225): assets/js/reviewer-incident.js against
 // session 11's real handler outputs (test/fixtures/reviewer-api/
-// payloads.golden.json, copied byte for byte from PR #422 at 18e2637).
+// payloads.golden.json, copied byte for byte from PR #422 at 18e2637; re-pinned
+// 2026-12-16 when the report banner gained challenged_snapshot_id,
+// replacement_snapshot_id, case_id and decision_ref, additive, #234/#752).
 //
 // Checks: attribution parts shown with their total and a sum check (a
 // mutated payload that does not add up is flagged); coverage lost named;
@@ -21,8 +23,8 @@ function ok(name, cond, detail) {
   else { failed++; console.log("  FAIL  " + name + (detail !== undefined ? "  →  " + JSON.stringify(detail) : "")); }
 }
 const raw = readFileSync(path.join(ROOT, "test/fixtures/reviewer-api/payloads.golden.json"));
-ok("golden payloads are the byte-for-byte copy of PR #422's file",
-  createHash("sha256").update(raw).digest("hex") === "2249d52df958f5e1d28c5bcce13f8ef83ad9aa7184b64d49f5ff18a3b02cd569");
+ok("golden payloads are the pinned copy of the handler outputs (PR #422, re-pinned for the #234/#752 banner links)",
+  createHash("sha256").update(raw).digest("hex") === "aafc247b0ca61655e20f4c90cb34e4e4d257616fc1c7174cc5f6d0c33a1187d4");
 const P = JSON.parse(raw);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const sb = { window: {} };

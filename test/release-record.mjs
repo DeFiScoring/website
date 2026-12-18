@@ -661,8 +661,12 @@ check("deploy.yml: the stale-run guard sits right before the deploy step, which 
   /id: upload\n\s+if: steps\.current\.outputs\.superseded == ''/.test(upload));
 check("deploy.yml: verify does not run for a superseded upload", /needs\.upload\.outputs\.superseded == ''/.test(verify));
 check("deploy.yml: no unconditional 'nothing was published' claim", !/nothing was published/i.test(wf));
-check("deploy.yml: the rollback target requires both upload and verify to have succeeded",
-  /\.name == "upload" or \.name == "verify"/.test(record) && /"\$ok" = "2"/.test(record));
+// Expectation change (#553, S03): the rollback target is the ledger's, not the
+// newest run whose upload and verify jobs both succeeded.
+check("deploy.yml: the rollback target is the release ledger's, from the deploy runs' own records, leaving this run out",
+  /release-evidence\.mjs collect --repo "\$GITHUB_REPOSITORY" --workflow deploy\.yml --branch main/.test(record)
+  && /release-ledger\.mjs rollback-target --dir "\$RUNNER_TEMP\/records" --exclude-run "\$GITHUB_RUN_ID"/.test(record)
+  && /--github-output "\$GITHUB_OUTPUT"/.test(record) && !/\.conclusion == "success"/.test(record));
 const uses = [...wf.matchAll(/^\s*-?\s*uses:\s*(\S+)/gm)].map((m) => m[1]);
 check("deploy.yml: every action is pinned to a full commit SHA", uses.length > 0 && uses.every((u) => /@[0-9a-f]{40}$/.test(u)), uses);
 const checkouts = wf.split(/\n\s+- uses: /).filter((s) => s.startsWith("actions/checkout@"));
@@ -697,8 +701,12 @@ check("deploy.yml: only the browser INSTALL is retried, never the browser check"
 check("deploy.yml: the record carries candidate, schema and artifact evidence",
   /--candidate "\$\{\{ needs\.candidate\.result \}\}"/.test(record) && /--schema/.test(record) && /--artifact-id/.test(record) && /needs: \[test, build, candidate, upload, verify\]/.test(wf));
 check("deploy.yml: the release contract fixtures are part of the blocking test job", /node test\/worker-release-contract\.mjs/.test(test));
-check("deploy.yml: the record job fetches the last verified run's record for the rollback version id",
-  /--last-verified-record/.test(record) && /artifacts\/\$id\/zip/.test(record));
+check("deploy.yml: the record job passes the ledger's rollback target to finalize as the rollback evidence",
+  /--out "\$RUNNER_TEMP\/prior-record\.json"/.test(record) && /--last-verified-record "\$RUNNER_TEMP\/prior-record\.json"/.test(record)
+  && /--last-verified "\$\{\{ steps\.last\.outputs\.sha \}\}"/.test(record));
+check("deploy.yml: the upload receipt carries the site and bundle digests and the compatibility date (#81)",
+  /--site-sha256 "\$\{\{ needs\.build\.outputs\.site_sha256 \}\}" --bundle-sha256 "\$\{\{ needs\.build\.outputs\.bundle_sha256 \}\}"/.test(upload)
+  && /--wrangler-config wrangler\.release\.jsonc/.test(upload));
 
 const failed = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

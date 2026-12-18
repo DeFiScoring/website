@@ -12,7 +12,7 @@ Code: `worker/lib/observations.js`. Storage: `migrations/0027_cap_observations.s
 
 Nothing about a price or a supply is stored today. This section is new.
 - **Prices.** `worker/lib/prices.js` caches bare spot numbers in KV for 60 seconds. The cache keeps no source time and no source name, and once tiers are merged it no longer says which tier answered.
-- **Provider TVL.** `worker/lib/protocols.js` fetches TVL per protocol and coerces it with `Number(j.tvl ?? 0)`, so "unknown" and "zero" share a value. It is not stored.
+- **Provider TVL.** `worker/lib/protocols.js` fetches TVL per protocol. A missing or non-numeric upstream value is `tvlUsd: null` with `missing: ["tvl"]`, so "unknown" and "zero" stay distinct (#580). It is not stored.
 - **Provider market cap.** The same provider's `mcap` is read with `llama.mcap || null` in `worker/index.js`. It is passed undated and unsourced, with no supply definition, into the protocol liveness pillar, and it is not stored. It is **not** an input to, a fallback for or a cross-check of `cap_observations`. Using it would have to go through the source hierarchy (#161).
 - **D1.** D1 holds user, alert, billing and wallet-score tables. Before this migration there was no price, supply, capitalization or rank column.
 
@@ -367,7 +367,18 @@ The script rebuilds the snapshot from its archived input and policy versions. It
 | `value-mismatch` | The cap recomputed from the cited price, supply and FX observations is not the published `cap_value`. Both values are reported. |
 
 Rules:
-- **Netted rows.** The cited supply observation is the supply the cap is expected to come from. The `netted` list in `inputs` is carried into the report and adjusts nothing: its entries have no contracted amounts until #164 defines them. A netted row reconciles only when its cited supply observation already is the supply after netting. Otherwise it is a `value-mismatch`.
+- **Netted rows.** The cited supply observation (`supply_obs_id`) is the gross supply.
+  - **Amounted legs.** This contract follows the owner decision of 15 Dec 2026 (#164); `NETTING_CONTRACT_VERSION` is 1.0.0. An entry of `inputs.netted` that names a `supply_obs_id` is an amounted leg: `{supply_obs_id, amount_base, decimals, chain, reason, counted?}`. The cited observation is that leg's own supply, for the same subject, with `chain_ref` equal to `chain`.
+  - **Counted supply** is the gross supply minus every amounted leg whose `counted` is not `true`, computed in exact integer arithmetic at the larger of the scales. The cap is recomputed from the counted supply, so the netting replays from stored rows alone. `loadCitedObservations` also loads the legs' observations. The worksheet reports `netting_applied`: the gross amount, each leg (amount, chain, source, `observed_at`) and the counted amount.
+  - **Refusals.** A leg that breaks the contract makes the row unreconciled. The reason is the first of these that applies:
+    - `netting-incomplete`: some uncounted entries have amounts and some do not;
+    - `netting-leg-not-found`;
+    - `netting-foreign-subject`;
+    - `netting-amount-mismatch`: the entry's amount, decimals or chain differ from its observation;
+    - `netting-leg-after-snapshot`;
+    - `netting-duplicate-leg`: a leg is cited twice, or is the gross observation;
+    - `netting-exceeds-supply`: counted supply is at or below zero.
+  - **Entries without amounts** (no `supply_obs_id` and no `amount_base`) only inform. Such a row reconciles only when its cited supply observation already is the supply after netting; otherwise it is a `value-mismatch`.
 - **Not compared.** The observation times of the cited rows are not compared with the times the member declared. The worksheet reports each cited observation's age.
 - **A condition of publication (#589).** `persistSnapshot` and `restateSnapshot` load the observations that a complete build's ranked rows cite (`loadCitedObservations`, at most 90 ids per statement) and run `reconcileSnapshot` before writing. Any unreconciled row refuses the whole build as `rejected-unreconciled`, with the report's `unreconciled` entries, and writes no header and no rows. An incomplete build is never public and is not checked. A restatement that corrects a value must cite a stored restated observation. `reconcile: false` switches the check off; it exists for fixtures and archive replays built from declared inputs that were never stored, and the publishing job must not pass it.
 
