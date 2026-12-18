@@ -19,8 +19,8 @@ import path from "node:path";
 import { buildManifest, verifyAgainst } from "../scripts/release-assets.mjs";
 import { runSmoke, smokeRecord } from "../scripts/smoke.mjs";
 import { uploadSummary, uploadStage, buildRecord, summaryMarkdown, endState } from "../scripts/release-record.mjs";
-import { evaluateSchemaGate, migrationFiles, suggestFromDump, evaluateEvidence, healthDbId, columnsSha256, sha256 as sha256Hex } from "../scripts/release-schema-gate.mjs";
-import { evidenceManifest, DUMP_SQL } from "../scripts/schema-readiness.mjs";
+import { evaluateSchemaGate, migrationFiles, suggestFromDump, evaluateEvidence, healthDbId, columnsSha256, sha256 as sha256Hex, expectedRevision } from "../scripts/release-schema-gate.mjs";
+import { evidenceManifest, DUMP_SQL, objectsSha256 } from "../scripts/schema-readiness.mjs";
 import { releaseConfig } from "../scripts/release-assets.mjs";
 import { parseJsonc, configFacts } from "../scripts/check-dryrun.mjs";
 import { fileURLToPath } from "node:url";
@@ -380,8 +380,9 @@ try {
     const db = new DatabaseSync(":memory:");
     for (const n of names) db.exec(fs.readFileSync(path.join(repo, "migrations", n), "utf8"));
     const columns = db.prepare(DUMP_SQL.columns).all().map((r) => ({ ...r }));
+    const objects = db.prepare(DUMP_SQL.objects).all().map((r) => ({ ...r }));
     db.close();
-    return { migrations: [...names], columns };
+    return { migrations: [...names], columns, objects };
   };
   const T0 = "2026-12-14T09:00:00.000Z";
   const NOW = new Date("2026-12-14T12:00:00.000Z");
@@ -438,6 +439,44 @@ try {
     e = await ev({ ...full, readiness: "ready", columns: cols, columns_sha256: columnsSha256(cols) });
     check("evidence: a manifest that claims `ready` is not believed: readiness is recomputed", !e.ok && e.state === "drift", e);
 
+    // Indexes and triggers are part of the evidence, not only tables and columns.
+    const uidx = full.objects.find((o) => o.kind === "index" && Number(o.uniq) === 1 && o.origin === "c");
+    const noIdx = full.objects.filter((o) => o !== uidx);
+    e = await ev({ ...full, objects: noIdx, objects_sha256: objectsSha256(noIdx) });
+    check(`evidence: a unique index a recorded migration creates is missing (${uidx?.name}) → drift, naming it, though every table and column is present`,
+      !e.ok && e.state === "drift" && e.reason.includes(`missing-index: ${uidx?.tbl}.${uidx?.name}`), e);
+    const trg = full.objects.find((o) => o.kind === "trigger");
+    const noTrg = full.objects.filter((o) => o !== trg);
+    e = await ev({ ...full, objects: noTrg, objects_sha256: objectsSha256(noTrg) });
+    check(`evidence: a guard trigger is missing (${trg?.name}) → drift, naming it`, !e.ok && e.state === "drift" && e.reason.includes(`missing-trigger: ${trg?.tbl}.${trg?.name}`), e);
+    const { objects: _o, objects_sha256: _os, ...noObjects } = full;
+    e = await ev(noObjects);
+    check("evidence: a manifest without index and trigger rows (an older two-query dump) → malformed, never ready from tables alone", !e.ok && e.state === "malformed" && /objects/.test(e.reason), e);
+    e = await ev({ ...full, objects: noIdx });
+    check("evidence: objects edited after capture (objects_sha256 no longer matches) → malformed", !e.ok && e.state === "malformed" && /objects_sha256/.test(e.reason), e);
+
+    // The expected schema revision and the candidate commit (items 42-43).
+    const SHA = "c".repeat(40), OTHER = "d".repeat(40);
+    const rev = expectedRevision(cand);
+    e = await ev(full, { candidateCommit: SHA, artifactManifestText: JSON.stringify({ schema: 1, sha: SHA }) });
+    check("evidence: the result names the expected schema revision (newest file, count, sha256 over names and bytes) and the candidate commit",
+      e.ok && e.expected_revision.latest === all[all.length - 1] && e.expected_revision.files === all.length && /^[0-9a-f]{64}$/.test(e.expected_revision.migrations_sha256) &&
+      e.evidence.expected_revision.migrations_sha256 === rev.migrations_sha256 && e.evidence.candidate_commit === SHA, e);
+    e = await ev(full, { candidateRoot: ed });
+    check("evidence: an edited migration changes the expected revision's sha256", e.expected_revision.migrations_sha256 !== rev.migrations_sha256, e.expected_revision);
+    e = await ev(full, { candidateCommit: SHA, artifactManifestText: JSON.stringify({ schema: 1, sha: OTHER }) });
+    check("evidence: a release artifact built for another commit than the schema evaluation → other-candidate, naming both", !e.ok && e.state === "other-candidate" && e.reason.includes(OTHER) && e.reason.includes(SHA), e);
+    e = await ev(full, { artifactManifestText: JSON.stringify({ schema: 1, sha: SHA }) });
+    check("evidence: an artifact manifest with no --candidate-commit → other-candidate (the commit is unknown, not assumed)", !e.ok && e.state === "other-candidate", e);
+    e = await ev(full, { candidateCommit: SHA, artifactManifestText: "" });
+    check("evidence: an unreadable artifact manifest → other-candidate", !e.ok && e.state === "other-candidate", e);
+
+    // A stale attestation cannot satisfy a current gate (item 44): evidence
+    // that was ready for the previous candidate is refused for this one,
+    // whether it aged out, or the candidate gained a migration since.
+    e = await ev(full, { now: new Date(Date.parse(T0) + 24 * 3600e3 + 1000), candidateCommit: SHA, artifactManifestText: JSON.stringify({ schema: 1, sha: SHA }) });
+    check("evidence: ready evidence one second past the maximum age is stale for the current candidate, with the same commit and artifact", !e.ok && e.state === "stale", e);
+
     // The candidate adds a migration the evidence does not record.
     const last = all[all.length - 1];
     const partial = await evidenceManifest(repo, dumpOf(all.slice(0, -1)), { databaseId: DB_ID, takenAt: T0, state: "pending" });
@@ -485,6 +524,18 @@ try {
       schemaEvidence: { ...JSON.parse(fs.readFileSync(jpath, "utf8")).evidence, state: "ready" } });
     check("release record: shows the evidence sha256 and capture time", rec.candidate.schema_evidence?.sha256 === sha256Hex(text(full)) &&
       rec.candidate.schema_evidence.taken_at === T0 && summaryMarkdown(rec).includes(`sha256:${sha256Hex(text(full)).slice(0, 16)}`), rec.candidate);
+    {
+      const r1 = await ev(full, { candidateCommit: C, artifactManifestText: JSON.stringify({ schema: 1, sha: C }) });
+      const recOk = buildRecord({ commit: C, test: "success", build: "success", candidate: "success", schema: "ready", upload: "skipped", verify: "skipped",
+        schemaEvidence: { ...r1.evidence, state: r1.state } });
+      check("release record: names the expected schema revision and the commit the evidence was judged for, matching the artifact's",
+        recOk.candidate.schema_evidence.expected_revision?.latest === all[all.length - 1] && recOk.candidate.schema_evidence.candidate_commit === C &&
+        recOk.candidate.schema_evidence.commit_matches === true && summaryMarkdown(recOk).includes(`expects \`${all[all.length - 1]}\``), recOk.candidate);
+      const recBad = buildRecord({ commit: C, test: "success", build: "success", candidate: "success", schema: "ready", upload: "skipped", verify: "skipped",
+        schemaEvidence: { ...r1.evidence, candidate_commit: "e".repeat(40), state: r1.state } });
+      check("release record: evidence judged for another commit is flagged (commit_matches false), not shown as this release's",
+        recBad.candidate.schema_evidence.commit_matches === false && /judged for `eeeeeeeeeeee`, not this commit/.test(summaryMarkdown(recBad)), summaryMarkdown(recBad));
+    }
     const refusedRec = buildRecord({ commit: C, test: "success", build: "success", candidate: "failure", schema: "stale", upload: "skipped", verify: "skipped" });
     check("release record: an evidence refusal in the candidate job → not-published, naming the state",
       refusedRec.end_state === "not-published" && /D1 evidence refused \(stale\)/.test(summaryMarkdown(refusedRec)), summaryMarkdown(refusedRec));
