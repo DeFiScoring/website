@@ -78,7 +78,7 @@ Known limits:
 
 | # | Decision | Where it shows | Issue |
 |---|---|---|---|
-| D1 | Should a client viewer see other books at all? `AdvisorDesk?role=viewer` lists Book Harbor C-021 and Book Ridge C-034 ("Consent expired"); #723 says denials reveal no other book metadata. | `pass2/AdvisorDesk` | #723 |
+| D1 | Resolved 18 Dec 2026: a client viewer sees only the book they were granted. Other books are not listed, named or counted. `pass2/AdvisorDesk?role=viewer` now matches `pass4/A07*`. | `pass2/AdvisorDesk`, `pass4/A07*` | #723 |
 | D2 | Which exports each plan includes. The boards say CSV, JSON and print exports stay on every plan; live `/pricing/` lists PDF report export for Plus and Enterprise only. | `pass2/PlansDesk`, `Q12Pricing320` | #725, #223 |
 | D3 | Advisor plan price `[TEST PRICE]`, Enterprise `[NOT SET]`, and whether the Advisor plan exists at all ("proposal under test, not approved"). | `pass2/PlansDesk`, `B21Desk`, `Q12Pricing320` | #725, #736, #542 |
 | D4 | Availability targets `[SLA HOURS]`, retention `[RETENTION RULE]`, and the other placeholders (`[TERM]`, `[RESET DATE]`), plus many `[NOT SET]` values across pass 3. | `T26*`, `B21*`, `A23*`, `V19*`, `O24Desk`, `pass2/PlansDesk` | #741, #735, #736 |
