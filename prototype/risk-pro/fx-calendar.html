@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>#829 two-currency treasury calendar · research prototype</title>
+<style>
+:root{--bg:#0A0A0A;--fg:#F5F5F5;--mut:#A3A3A3;--line:#2A2A2A;--ok:#4ADE80;--warn:#FBBF24;--bad:#F87171;--acc:#00F5FF}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 Inter,system-ui,sans-serif}
+.bar{background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;padding:8px 16px;font-size:14px}
+main{max-width:1400px;margin:0 auto;padding:16px}
+h1{font-size:24px;margin:8px 0}h2{font-size:18px;margin:24px 0 8px}
+.k{color:var(--mut);font-size:14px}
+button,select{min-height:44px;min-width:44px;padding:8px 14px;border-radius:8px;border:1px solid #3A3A3A;background:#171717;color:var(--fg);font:inherit;cursor:pointer}
+button:focus-visible,summary:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+a{color:var(--acc)}
+.grid{display:grid;gap:16px}
+.grid>*{min-width:0}
+@media(min-width:1024px){.grid{grid-template-columns:1fr 1fr}}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:#111}
+details{border:1px solid var(--line);border-radius:12px;margin:8px 0;background:#111}
+summary{min-height:44px;padding:12px 16px;cursor:pointer;list-style-position:inside}
+details>div{padding:0 16px 12px}
+.s-ok::before{content:"✓ ";color:var(--ok)}.s-bad::before{content:"✕ ";color:var(--bad)}.s-warn::before{content:"! ";color:var(--warn)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.tablewrap{overflow-x:auto}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+[role=status]{min-height:24px}
+@media print{.toolbar,.bar button{display:none}body{background:#fff;color:#000}.card,details{border-color:#999;background:#fff}}
+</style>
+</head>
+<body>
+<div class="bar" role="note"><strong>Research prototype</strong> · Simulated data · not the DeFi Scoring product. Nothing here moves money or places a trade. Add <code>?role=free</code>, <code>?role=denied</code> or <code>?state=…</code> to see other states.</div>
+<main id="main">
+
+<h1>Treasury calendar · two currencies</h1>
+<p class="k">Valued at <time datetime="2026-12-20T00:00:00Z">20 Dec 2026</time> · rate EUR/USD bid 1.08 / ask 1.09 (FX-17DEC) · conditional and late amounts are never spendable</p>
+<div role="status" aria-live="polite" id="live"></div>
+<section aria-labelledby="h-agenda"><h2 id="h-agenda">Agenda by due date</h2><div id="agenda"></div></section>
+<section aria-labelledby="h-print"><h2 id="h-print">Print table</h2><div class="tablewrap"><table id="tbl"><caption class="k">Amounts in each obligation's currency.</caption><thead><tr><th scope="col">Obligation</th><th scope="col">Due (UTC)</th><th scope="col" class="num">settled</th><th scope="col" class="num">guaranteed by deadline</th><th scope="col" class="num">conditional</th><th scope="col" class="num">restricted</th><th scope="col" class="num">late</th><th scope="col" class="num">unknown</th><th scope="col" class="num">Shortfall</th></tr></thead><tbody></tbody></table></div></section>
+<section aria-labelledby="h-rep"><h2 id="h-rep">Pro annex</h2><div id="report"></div></section>
+</main>
+<script type="application/json" id="data">{"at":"2026-12-20T00:00:00Z","views":[{"version":"fx-treasury/1","obligation":"Payroll (USD)","ccy":"USD","due_utc":"2026-12-22T22:00:00.000Z","rate_view":"original","valued":true,"buckets":{"settled":"2000","guaranteed_by_deadline":"1000","conditional":"1080","restricted":"0","late":"500","unknown":"0"},"spendable_by_deadline":"3000","shortfall":"2000","rows":[{"leg":"Settled USD balance","bucket":"settled","amount":"2000","rate":"1","side":"none"},{"leg":"Friday USD wire (after cutoff)","bucket":"guaranteed_by_deadline","amount":"1000","rate":"1","side":"none"},{"leg":"EUR receipt 1,000 (partial, uncertain FX)","bucket":"conditional","amount":"1080","rate":"27/25","side":"sell_base_at_bid","rate_version":"FX-17DEC","fee":"0"},{"leg":"Late beneficiary credit","bucket":"late","amount":"500","rate":"1","side":"none"}],"valuation_basis":"executable bid/ask at the valuation time; conditional and late amounts are never spendable"},{"version":"fx-treasury/1","obligation":"Vendor (EUR)","ccy":"EUR","due_utc":"2026-12-29T15:00:00.000Z","rate_view":"original","valued":false,"buckets":{"settled":"800","guaranteed_by_deadline":"0","conditional":"0","restricted":"0","late":"0","unknown":"0"},"spendable_by_deadline":"800","shortfall":null,"rows":[{"leg":"Settled EUR balance","bucket":"settled","amount":"800","rate":"1","side":"none"},{"leg":"CHF receipt (no FX route)","bucket":"unknown","reason":"no_fx_route"}],"valuation_basis":"executable bid/ask at the valuation time; conditional and late amounts are never spendable"}],"rates":[{"pair":"EUR/USD","bid":"1.08","ask":"1.09","as_of":"2026-12-17T00:00:00Z","version":"FX-17DEC","executable":true}],"preview":{"kind":"treasury_schedule","locked":true,"export":false,"value":"A dated schedule of which bills are covered, by which sources, with time zones, evidence IDs and exclusions."}}</script>
+<script>
+
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const P = new URLSearchParams(location.search);
+const role = P.get("role") || "pro";
+const fmt = (s) => s == null ? "—" : (/^-?\d+$/.test(s) ? Number(s).toLocaleString("en-US") : esc(s));
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+function say(msg){ document.getElementById("live").textContent = msg; }
+function reportControls(kind){
+  const box = document.getElementById("report");
+  if (role === "denied") { box.innerHTML = '<p class="s-bad">You do not have access to this portfolio’s reports. <a href="#main">Return to the calendar</a>.</p>'; return; }
+  if (role === "free") { box.innerHTML = '<p class="s-warn">Pro feature. ' + esc(DATA.preview.value) + '</p><button type="button" disabled aria-disabled="true">Export locked</button> <a href="/pricing/">See plans</a>'; return; }
+  box.innerHTML = '<div class="toolbar"><button type="button" id="add">Add to Pro report</button><button type="button" id="pdf">Export PDF</button><button type="button" id="rows">Export rows (CSV)</button></div>';
+  let tries = 0;
+  document.getElementById("add").onclick = () => say("Section added to report RPT-0042 as a frozen copy. Section hash " + currentSection().section_hash.slice(0, 19) + "…");
+  document.getElementById("pdf").onclick = () => { tries++; say(tries === 1 ? "Export failed: renderer unavailable. Nothing was charged or sent. Press Export PDF to retry." : "PDF ready (simulated). Retrying returns the same file."); };
+  document.getElementById("rows").onclick = () => say("CSV with " + currentSection().rows.length + " rows ready (simulated). Columns include UTC and local cutoffs, policy version and scenario.");
+}
+
+const currentSection = () => ({ section_hash: "sha256:fx-annex-preview", rows: DATA.views });
+document.getElementById("agenda").innerHTML = DATA.views.map((v) => '<details><summary><span class="' + (v.shortfall === "0" ? "s-ok" : v.shortfall == null ? "s-warn" : "s-bad") + '">' + esc(v.obligation) + ': ' + (v.shortfall == null ? "not valued (missing FX route)" : "short " + fmt(v.shortfall) + " " + esc(v.ccy)) + '</span> · due ' + esc(v.due_utc) + '</summary><div><ul>'
+  + v.rows.map((r) => '<li>' + esc(r.leg) + ': ' + esc(r.bucket.replace(/_/g, " ")) + (r.amount ? ' ' + esc(r.amount) + ' ' + esc(v.ccy) + (r.rate && r.rate !== "1" ? ' at ' + esc(r.rate) + ' (' + esc(r.side.replace(/_/g, " ")) + ')' : '') : '') + '</li>').join("") + '</ul></div></details>').join("");
+document.querySelector("#tbl tbody").innerHTML = DATA.views.map((v) => '<tr><th scope="row">' + esc(v.obligation) + '</th><td>' + esc(v.due_utc) + '</td>' + ["settled","guaranteed_by_deadline","conditional","restricted","late","unknown"].map((b) => '<td class="num">' + esc(v.buckets[b]) + '</td>').join("") + '<td class="num">' + (v.shortfall == null ? "not valued" : esc(v.shortfall)) + '</td></tr>').join("");
+reportControls("fx_annex");
+
+</script>
+</body>
+</html>

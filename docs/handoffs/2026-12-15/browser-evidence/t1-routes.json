@@ -1,0 +1,1294 @@
+{
+  "dist": "/home/user/website/dist",
+  "totals": {
+    "files": 2401,
+    "html": 127,
+    "sitemap": 15
+  },
+  "publishRefused": [],
+  "brokenInternal": [
+    {
+      "from": "/research/watchlists/",
+      "link": "/dashboard/watchlist.html"
+    }
+  ],
+  "canonicalProblems": [
+    {
+      "route": "/admin/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/admin/nodes/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/audits/aave-v3-openzeppelin/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/audits/aave-v3-trail-of-bits/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/audits/compound-v3-chainsecurity/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/audits/compound-v3-openzeppelin/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/audits/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/audits/uniswap-v3-abdk/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/audits/uniswap-v3-trail-of-bits/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/alerts/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/approvals/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/audit-toolkit/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/audits/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/custody-por/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/issuer-due-diligence/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/legal-compliance/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/liquidity-redemption/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/market-intel/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/oracle-integrity/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/portfolio-rwa-exposure/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/portfolio/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/report-issue/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/risk-chatbot/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/risk-profiler/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/rwa-asset-score/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/rwa-chatbot/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/scanner/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/score/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/settings/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/states-gallery/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/watchlist/",
+      "problem": "no canonical"
+    },
+    {
+      "route": "/dashboard/yield-risk-adjusted/",
+      "problem": "no canonical"
+    }
+  ],
+  "routes": [
+    {
+      "file": "404.html",
+      "route": "/404.html",
+      "title": "Page not found — DeFi Scoring",
+      "canonical": "https://defiscoring.com/404.html",
+      "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "account/index.html",
+      "route": "/account/",
+      "title": "Account & Privacy — DeFi Scoring",
+      "canonical": "https://defiscoring.com/account/",
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "account/privacy/index.html",
+      "route": "/account/privacy/",
+      "title": "Privacy Preferences — DeFi Scoring",
+      "canonical": "https://defiscoring.com/account/privacy/",
+      "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "admin/index.html",
+      "route": "/admin/",
+      "title": "Admin · DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex,nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "admin/nodes/index.html",
+      "route": "/admin/nodes/",
+      "title": "Blockchain nodes · Admin · DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex,nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "api/index.html",
+      "route": "/api/",
+      "title": "API Documentation — DeFi Scoring",
+      "canonical": "https://defiscoring.com/api/",
+      "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+      "inSitemap": true,
+      "redirect": false
+    },
+    {
+      "file": "api/migration/index.html",
+      "route": "/api/migration/",
+      "title": "API migration notes — DeFi Scoring",
+      "canonical": "https://defiscoring.com/api/migration/",
+      "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+      "inSitemap": true,
+      "redirect": false
+    },
+    {
+      "file": "audits/aave-v3-openzeppelin/index.html",
+      "route": "/audits/aave-v3-openzeppelin/",
+      "title": "Aave V3 — OpenZeppelin audit — DeFi Scoring",
+      "canonical": null,
+      "robots": null,
+      "inSitemap": true,
+      "redirect": false
+    },
+    {
+      "file": "audits/aave-v3-trail-of-bits/index.html",
+      "route": "/audits/aave-v3-trail-of-bits/",
+      "title": "Aave V3 — Trail of Bits security review — DeFi Scoring",
+      "canonical": null,
+      "robots": null,
+      "inSitemap": true,
+      "redirect": false
+    },
+    {
+      "file": "audits/compound-v3-chainsecurity/index.html",
+      "route": "/audits/compound-v3-chainsecurity/",
+      "title": "Compound III — ChainSecurity audit — DeFi Scoring",
+      "canonical": null,
+      "robots": null,
+      "inSitemap": true,
+      "redirect": false
+    },
+    {
+      "file": "audits/compound-v3-openzeppelin/index.html",
+      "route": "/audits/compound-v3-openzeppelin/",
+      "title": "Compound III (Comet) — OpenZeppelin audit — DeFi Scoring",
+      "canonical": null,
+      "robots": null,
+      "inSitemap": true,
+      "redirect": false
+    },
+    {
+      "file": "audits/index.html",
+      "route": "/audits/",
+      "title": "Audit Directory — DeFi Scoring",
+      "canonical": null,
+      "robots": null,
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "audits/uniswap-v3-abdk/index.html",
+      "route": "/audits/uniswap-v3-abdk/",
+      "title": "Uniswap V3 — ABDK Consulting audit — DeFi Scoring",
+      "canonical": null,
+      "robots": null,
+      "inSitemap": true,
+      "redirect": false
+    },
+    {
+      "file": "audits/uniswap-v3-trail-of-bits/index.html",
+      "route": "/audits/uniswap-v3-trail-of-bits/",
+      "title": "Uniswap V3 — Trail of Bits assessment — DeFi Scoring",
+      "canonical": null,
+      "robots": null,
+      "inSitemap": true,
+      "redirect": false
+    },
+    {
+      "file": "badge/index.html",
+      "route": "/badge/",
+      "title": "Embed your DeFi Score — DeFi Scoring",
+      "canonical": "https://defiscoring.com/badge/",
+      "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+      "inSitemap": true,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/alerts/index.html",
+      "route": "/dashboard/alerts/",
+      "title": "Alerts — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/approvals/index.html",
+      "route": "/dashboard/approvals/",
+      "title": "Token Approvals Checker – DeFi Scoring — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/audit-toolkit/index.html",
+      "route": "/dashboard/audit-toolkit/",
+      "title": "RWA Research Export — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/audits/index.html",
+      "route": "/dashboard/audits/",
+      "title": "Audit Directory – DeFi Scoring — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/custody-por/index.html",
+      "route": "/dashboard/custody-por/",
+      "title": "Custody & Proof-of-Reserves — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/index.html",
+      "route": "/dashboard/",
+      "title": "Overview — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/issuer-due-diligence/index.html",
+      "route": "/dashboard/issuer-due-diligence/",
+      "title": "Issuer & Protocol Due Diligence — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/legal-compliance/index.html",
+      "route": "/dashboard/legal-compliance/",
+      "title": "Legal & Regulatory Compliance — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/liquidity-redemption/index.html",
+      "route": "/dashboard/liquidity-redemption/",
+      "title": "Liquidity & Redemption Risk — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/market-intel/index.html",
+      "route": "/dashboard/market-intel/",
+      "title": "Usage telemetry – DeFi Scoring — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/oracle-integrity/index.html",
+      "route": "/dashboard/oracle-integrity/",
+      "title": "Oracle & Data Integrity — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/portfolio-rwa-exposure/index.html",
+      "route": "/dashboard/portfolio-rwa-exposure/",
+      "title": "Portfolio RWA Exposure Aggregator — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/portfolio/index.html",
+      "route": "/dashboard/portfolio/",
+      "title": "Portfolio Heatmap — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/report-issue/index.html",
+      "route": "/dashboard/report-issue/",
+      "title": "Report an Issue – DeFi Scoring — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/risk-chatbot/index.html",
+      "route": "/dashboard/risk-chatbot/",
+      "title": "AI Risk Advisor – DeFi Scoring — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/risk-profiler/index.html",
+      "route": "/dashboard/risk-profiler/",
+      "title": "Risk Profiler — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/rwa-asset-score/index.html",
+      "route": "/dashboard/rwa-asset-score/",
+      "title": "RWA Asset Risk Score — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/rwa-chatbot/index.html",
+      "route": "/dashboard/rwa-chatbot/",
+      "title": "AI RWA Advisor — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/scanner/index.html",
+      "route": "/dashboard/scanner/",
+      "title": "Wallet Scanner – DeFi Scoring — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/score/index.html",
+      "route": "/dashboard/score/",
+      "title": "My Score — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/settings/index.html",
+      "route": "/dashboard/settings/",
+      "title": "Wallets & Billing — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/states-gallery/index.html",
+      "route": "/dashboard/states-gallery/",
+      "title": "Data-state gallery — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/watchlist/index.html",
+      "route": "/dashboard/watchlist/",
+      "title": "Watched Wallets — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "dashboard/yield-risk-adjusted/index.html",
+      "route": "/dashboard/yield-risk-adjusted/",
+      "title": "Yield & Risk-Adjusted Performance — DeFi Scoring",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "disclaimer/index.html",
+      "route": "/disclaimer/",
+      "title": "Financial Disclaimer — DeFi Scoring",
+      "canonical": "https://defiscoring.com/disclaimer/",
+      "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+      "inSitemap": true,
+      "redirect": false
+    },
+    {
+      "file": "index.html",
+      "route": "/",
+      "title": "DeFi Scoring — Your on-chain credit score. Instant. Verifiable. Actionable. — DeFi Scoring",
+      "canonical": "https://defiscoring.com/",
+      "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+      "inSitemap": true,
+      "redirect": false
+    },
+    {
+      "file": "methodology/index.html",
+      "route": "/methodology/",
+      "title": "Scoring Methodology — DeFi Scoring",
+      "canonical": "https://defiscoring.com/methodology/",
+      "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+      "inSitemap": true,
+      "redirect": false
+    },
+    {
+      "file": "pricing/index.html",
+      "route": "/pricing/",
+      "title": "Pricing — DeFi Scoring",
+      "canonical": "https://defiscoring.com/pricing/",
+      "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+      "inSitemap": true,
+      "redirect": false
+    },
+    {
+      "file": "privacy/index.html",
+      "route": "/privacy/",
+      "title": "Privacy Policy — DeFi Scoring",
+      "canonical": "https://defiscoring.com/privacy/",
+      "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+      "inSitemap": true,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass1/Alerts.html",
+      "route": "/prototype/713/pass1/Alerts.html",
+      "title": "Alerts and incident timeline · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass1/Coverage.html",
+      "route": "/prototype/713/pass1/Coverage.html",
+      "title": "States, traceability and gaps · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass1/DeskOverview.html",
+      "route": "/prototype/713/pass1/DeskOverview.html",
+      "title": "Desktop overview · list, detail and evidence · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass1/Evidence.html",
+      "route": "/prototype/713/pass1/Evidence.html",
+      "title": "Evidence EX-104 · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass1/Home320.html",
+      "route": "/prototype/713/pass1/Home320.html",
+      "title": "Home A at 320 by 568 · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass1/HomeB.html",
+      "route": "/prototype/713/pass1/HomeB.html",
+      "title": "Home B · distance to liquidation · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass1/Main.html",
+      "route": "/prototype/713/pass1/Main.html",
+      "title": "Home A · positions need attention · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass1/More.html",
+      "route": "/prototype/713/pass1/More.html",
+      "title": "More and research directory · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass1/Overview.html",
+      "route": "/prototype/713/pass1/Overview.html",
+      "title": "Overview · what needs review · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass1/PhoneNav.html",
+      "route": "/prototype/713/pass1/PhoneNav.html",
+      "title": "Phone tab bar · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass1/Report.html",
+      "route": "/prototype/713/pass1/Report.html",
+      "title": "Report composer · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass1/Stress.html",
+      "route": "/prototype/713/pass1/Stress.html",
+      "title": "P-01 stress laboratory · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass1/System.html",
+      "route": "/prototype/713/pass1/System.html",
+      "title": "Shared system · tokens, states and components · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass2/AdvisorDesk.html",
+      "route": "/prototype/713/pass2/AdvisorDesk.html",
+      "title": "Advisor workspace · desktop · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass2/Connections.html",
+      "route": "/prototype/713/pass2/Connections.html",
+      "title": "AI connections · consent · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass2/ConnectionsChat.html",
+      "route": "/prototype/713/pass2/ConnectionsChat.html",
+      "title": "AI connection · sample conversation · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass2/Coverage2.html",
+      "route": "/prototype/713/pass2/Coverage2.html",
+      "title": "Pass 2 · traceability and gaps · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass2/DevDesk.html",
+      "route": "/prototype/713/pass2/DevDesk.html",
+      "title": "Developer sandbox · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass2/Embed.html",
+      "route": "/prototype/713/pass2/Embed.html",
+      "title": "Partner embed preview · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass2/Main.html",
+      "route": "/prototype/713/pass2/Main.html",
+      "title": "Advisor workspace · phone · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass2/PlansDesk.html",
+      "route": "/prototype/713/pass2/PlansDesk.html",
+      "title": "Plans · by job vs full matrix · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass2/PlansPhone.html",
+      "route": "/prototype/713/pass2/PlansPhone.html",
+      "title": "Plans at 320 · compare two · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass2/Tablet.html",
+      "route": "/prototype/713/pass2/Tablet.html",
+      "title": "Overview at 768 · tablet · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/A23Desk.html",
+      "route": "/prototype/713/pass3/A23Desk.html",
+      "title": "23 desktop · research assistant · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/A23Phone.html",
+      "route": "/prototype/713/pass3/A23Phone.html",
+      "title": "23 phone · research assistant · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/B21Desk.html",
+      "route": "/prototype/713/pass3/B21Desk.html",
+      "title": "21 desktop · entitlement lifecycle, quote, restrictions · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/B21Phone.html",
+      "route": "/prototype/713/pass3/B21Phone.html",
+      "title": "21 phone · plan status and invoice · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/C16Depeg.html",
+      "route": "/prototype/713/pass3/C16Depeg.html",
+      "title": "sUSD-A depeg incident and look-through · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/C16Desk.html",
+      "route": "/prototype/713/pass3/C16Desk.html",
+      "title": "wSTK-1 · asset page and shock tester · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/C16Phone.html",
+      "route": "/prototype/713/pass3/C16Phone.html",
+      "title": "wSTK-1 · asset risk and combined shocks · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/Coverage3.html",
+      "route": "/prototype/713/pass3/Coverage3.html",
+      "title": "Traceability · 203 entries · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/F18Desk.html",
+      "route": "/prototype/713/pass3/F18Desk.html",
+      "title": "Book North · look-through, limits, scenario book · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/F18Import.html",
+      "route": "/prototype/713/pass3/F18Import.html",
+      "title": "Book North · manual entry, watch and CSV import · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/F18Phone.html",
+      "route": "/prototype/713/pass3/F18Phone.html",
+      "title": "Book North · exposure and limits · phone · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/G22Desk.html",
+      "route": "/prototype/713/pass3/G22Desk.html",
+      "title": "22 desktop · catalog, keys, events, batch jobs · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/G22Embed.html",
+      "route": "/prototype/713/pass3/G22Embed.html",
+      "title": "22 · embeds, light and dark, retracted after success · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/G22Phone.html",
+      "route": "/prototype/713/pass3/G22Phone.html",
+      "title": "22 phone · keys, usage, failed deliveries · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/I20Desk.html",
+      "route": "/prototype/713/pass3/I20Desk.html",
+      "title": "20 desktop · account, team, consent, deletion · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/I20Phone.html",
+      "route": "/prototype/713/pass3/I20Phone.html",
+      "title": "20 phone · sign-in, recovery, session return · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/M25Admin.html",
+      "route": "/prototype/713/pass3/M25Admin.html",
+      "title": "25 desktop · restricted administration · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/M25Phone.html",
+      "route": "/prototype/713/pass3/M25Phone.html",
+      "title": "25 phone · restricted admin · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/M25Registry.html",
+      "route": "/prototype/713/pass3/M25Registry.html",
+      "title": "25 desktop · model registry · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/M25Usage.html",
+      "route": "/prototype/713/pass3/M25Usage.html",
+      "title": "25 desktop · usage and cost console · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/Main.html",
+      "route": "/prototype/713/pass3/Main.html",
+      "title": "Pass 3 hub · every surface · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/O24Desk.html",
+      "route": "/prototype/713/pass3/O24Desk.html",
+      "title": "24 desktop · network candidates and source health · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/O24Incident.html",
+      "route": "/prototype/713/pass3/O24Incident.html",
+      "title": "24 desktop · reviewed incident and recovery · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/O24Phone.html",
+      "route": "/prototype/713/pass3/O24Phone.html",
+      "title": "24 phone · source triage · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/P15Contract.html",
+      "route": "/prototype/713/pass3/P15Contract.html",
+      "title": "15 desktop · contract detail and parameter impact · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/P15Desk.html",
+      "route": "/prototype/713/pass3/P15Desk.html",
+      "title": "15 desktop · lending, DEX, liquid staking · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/P15Phone.html",
+      "route": "/prototype/713/pass3/P15Phone.html",
+      "title": "15 phone · protocol tabs and contract triage · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/Q12Defects.html",
+      "route": "/prototype/713/pass3/Q12Defects.html",
+      "title": "12 · ranked defects, before and after · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/Q12Handoff.html",
+      "route": "/prototype/713/pass3/Q12Handoff.html",
+      "title": "12 · engineering handoff · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/Q12Oracle430.html",
+      "route": "/prototype/713/pass3/Q12Oracle430.html",
+      "title": "12 · oracle fails while a report is open · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/Q12Pricing320.html",
+      "route": "/prototype/713/pass3/Q12Pricing320.html",
+      "title": "12 · pricing at 320, after fix · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/Q12Report390.html",
+      "route": "/prototype/713/pass3/Q12Report390.html",
+      "title": "12 · report export in first view · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/R13Desk.html",
+      "route": "/prototype/713/pass3/R13Desk.html",
+      "title": "13 desktop · cohort index and synchronized comparison · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/R13Phone.html",
+      "route": "/prototype/713/pass3/R13Phone.html",
+      "title": "13 phone · research index and pairwise compare · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/S17Dossier.html",
+      "route": "/prototype/713/pass3/S17Dossier.html",
+      "title": "RWA-TB1 · shared dossier · ten destinations · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/S17Nft.html",
+      "route": "/prototype/713/pass3/S17Nft.html",
+      "title": "NFT collection and item · research view · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/S17Phone.html",
+      "route": "/prototype/713/pass3/S17Phone.html",
+      "title": "RWA-TB1 dossier · phone triage · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/T26Help.html",
+      "route": "/prototype/713/pass3/T26Help.html",
+      "title": "26 desktop · help, policies, report an issue · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/T26Phone.html",
+      "route": "/prototype/713/pass3/T26Phone.html",
+      "title": "26 phone · global states, report an issue, policies · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/T26Status.html",
+      "route": "/prototype/713/pass3/T26Status.html",
+      "title": "26 desktop · public status and corrections · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/V19Desk.html",
+      "route": "/prototype/713/pass3/V19Desk.html",
+      "title": "19 desktop · review queue and disposition · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/V19Library.html",
+      "route": "/prototype/713/pass3/V19Library.html",
+      "title": "19 desktop · export library and reconstruction · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/V19Phone.html",
+      "route": "/prototype/713/pass3/V19Phone.html",
+      "title": "19 phone · secure recipient view · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/W14Desk.html",
+      "route": "/prototype/713/pass3/W14Desk.html",
+      "title": "Wallet W-1 · timeline, scanner, allowance review · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/pass3/W14Phone.html",
+      "route": "/prototype/713/pass3/W14Phone.html",
+      "title": "Wallet W-1 · history, score, allowances · #713 prototype",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "prototype/713/screens.html",
+      "route": "/prototype/713/screens.html",
+      "title": "#713 research prototype · all screens",
+      "canonical": null,
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "research/alerts/rule/index.html",
+      "route": "/research/alerts/rule/",
+      "title": "Threshold alert rule — DeFi Scoring",
+      "canonical": "https://defiscoring.com/research/alerts/rule/",
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "research/asset/index.html",
+      "route": "/research/asset/",
+      "title": "Asset research detail (demo) — DeFi Scoring",
+      "canonical": "https://defiscoring.com/research/asset/",
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "research/changelog/index.html",
+      "route": "/research/changelog/",
+      "title": "Methodology and data changelog (demo) — DeFi Scoring",
+      "canonical": "https://defiscoring.com/research/changelog/",
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "research/compare/index.html",
+      "route": "/research/compare/",
+      "title": "Compare assets (demo) — DeFi Scoring",
+      "canonical": "https://defiscoring.com/research/compare/",
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "research/index.html",
+      "route": "/research/",
+      "title": "Asset research index (demo) — DeFi Scoring",
+      "canonical": "https://defiscoring.com/research/",
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "research/portfolio/import/index.html",
+      "route": "/research/portfolio/import/",
+      "title": "Import positions — DeFi Scoring",
+      "canonical": "https://defiscoring.com/research/portfolio/import/",
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "research/portfolio/index.html",
+      "route": "/research/portfolio/",
+      "title": "Portfolio exposure — DeFi Scoring",
+      "canonical": "https://defiscoring.com/research/portfolio/",
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "research/rating/index.html",
+      "route": "/research/rating/",
+      "title": "Rating record (demo) — DeFi Scoring",
+      "canonical": "https://defiscoring.com/research/rating/",
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "research/review/incident/index.html",
+      "route": "/research/review/incident/",
+      "title": "Review incident — DeFi Scoring",
+      "canonical": "https://defiscoring.com/research/review/incident/",
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "research/review/report/index.html",
+      "route": "/research/review/report/",
+      "title": "Report record — DeFi Scoring",
+      "canonical": "https://defiscoring.com/research/review/report/",
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "research/review/verify/index.html",
+      "route": "/research/review/verify/",
+      "title": "Verify a report — DeFi Scoring",
+      "canonical": "https://defiscoring.com/research/review/verify/",
+      "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "research/views/index.html",
+      "route": "/research/views/",
+      "title": "Saved views — DeFi Scoring",
+      "canonical": "https://defiscoring.com/research/views/",
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "research/watchlists/index.html",
+      "route": "/research/watchlists/",
+      "title": "Asset watchlists — DeFi Scoring",
+      "canonical": "https://defiscoring.com/research/watchlists/",
+      "robots": "noindex, nofollow",
+      "inSitemap": false,
+      "redirect": false
+    },
+    {
+      "file": "terms/index.html",
+      "route": "/terms/",
+      "title": "Terms of Service — DeFi Scoring",
+      "canonical": "https://defiscoring.com/terms/",
+      "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+      "inSitemap": true,
+      "redirect": false
+    }
+  ]
+}

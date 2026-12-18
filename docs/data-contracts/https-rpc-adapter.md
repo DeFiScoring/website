@@ -4,10 +4,11 @@
 over the typed read-only interface (#205, `worker/lib/chain/interface.js`).
 There is one instance per registry endpoint (#204).
 
-This slice covers the adapter module and its offline tests only. Route wiring,
-the registry seed for the `ETH_RPC_URL` compatibility profile, and the
-`SECRETS.md`/`DEPLOYMENT.md` notes depend on a #200 slot and on #210 (PR #360);
-they come later.
+The module holds the adapter, its offline tests and the `ETH_RPC_URL`
+compatibility profile (below). The registry seed for that profile is proposed
+SQL awaiting a migration slot from session 03. Route wiring, moving
+`lib/providers.js` onto the profile, and the `SECRETS.md`/`DEPLOYMENT.md` notes
+come later (#200).
 
 ## Construction
 
@@ -91,9 +92,62 @@ Endpoint states are `unverified`, `verified`, `wrong-network`,
 - a leak scan of every envelope for the runtime-built fake credential and the
   shim URLs.
 
-Not covered here:
+- the `ETH_RPC_URL` compatibility profile (below).
 
-- Parity with the managed-provider adapter on #199 replay data.
-- The `test/flow2.mjs` `ETH_RPC_URL` compatibility check.
+Not covered here: parity with the managed-provider adapter on #199 replay data
+(S06).
 
-Both belong to the compatibility-profile follow-up.
+## `ETH_RPC_URL` compatibility profile (#212, scope item 7)
+
+The environment overrides become registry endpoints that name their binding,
+so a legacy read can go through the registry row, egress (#210) and this
+adapter. The overrides are mapped, not removed.
+
+| Binding | Provider | Endpoint id | Priority |
+|---|---|---|---|
+| `RPC_URL_<chainId>` (every EVM chain) | `env-rpc` | `env-rpc:<chain>` | 40 |
+| `ETH_RPC_URL` (ethereum), `ARB_RPC_URL` (arbitrum), `POLY_RPC_URL` (polygon) | `env-rpc-legacy` | `env-rpc-legacy:<chain>` | 41 |
+
+- **Order.** Priorities follow `lib/providers.js`: managed providers 10/20/30,
+  then the per-chain override, then the legacy one. `compatSignInBinding(env,
+  chain)` names the binding the sign-in fallback (`publicRpcFor`) would call:
+  `RPC_URL_<id>` first, then `ETH_RPC_URL` on chain 1. `ARB_RPC_URL` and
+  `POLY_RPC_URL` are used only by the gas reader.
+- **Names only.** `compatProfile(env, chains)` lists the overrides that are
+  set, as descriptors with `locator_ref: "bind:<NAME>"`. No value is read or
+  returned.
+- **Path.** `createCompatAdapter(env, descriptor, { rpcCall, expected })`
+  builds an `interactive` adapter over `egressTransport(rpcCall, …)`.
+  `compatEthCall(adapter)(to, data)` is the legacy `eth_call` at `latest`: it
+  reads the head, then runs `callAt` at that block. It answers `{ ok, value,
+  block }` or `{ ok: false, error }`.
+- **Rollback.** On `!ok` a caller keeps its existing fallback. Rows start
+  `registered` at 0 bps, and egress refuses them until enrollment (#214) moves
+  them on. Configuration alone never earns traffic.
+- **What the profile adds.** The legacy path accepted any answer from the URL.
+  The profile checks the chain id and genesis hash first, so an override that
+  points at another network is refused with `wrong_network`. The chain row
+  therefore needs `expected_genesis_hash` recorded (an operator step) before a
+  profile endpoint can answer.
+
+The seed is `test/fixtures/https-rpc/proposed-compat-profile.sql` and is not a
+migration yet. The test applies it on top of the real migrations and runs the
+`test/flow2.mjs` EIP-1271 fixture calls through registry row, egress and
+adapter:
+
+- the Safe gets the ERC-1271 magic value, identical to the legacy path;
+- a rejecting contract is refused, where the legacy path returns `null`;
+- identity is checked before the call;
+- an override on the wrong genesis is refused;
+- an unset binding and a merely `registered` row fail closed.
+
+It also checks that the binding choice agrees with the legacy fallback, observed
+by which host it called, across five environment combinations. `test/flow2.mjs`
+itself passes unchanged (22/22). Moving `lib/auth.js` / `lib/providers.js` onto
+the profile is shared worker code and comes later.
+
+## History
+
+- 2026-12-15 (S09): `ETH_RPC_URL` compatibility profile (`compatProfile`,
+  `compatSignInBinding`, `createCompatAdapter`, `compatEthCall`) and the
+  proposed registry seed.

@@ -14,8 +14,13 @@
 //   * deterministic ordering — priority, then unit cost, then endpoint id;
 //   * coverage — a chain with no routable endpoint for a capability makes a
 //     dataset needing that capability `unavailable`, never silently partial;
-//   * history — every change writes a version row with actor and reason, and
-//     a past read can be attributed to the configuration in force at its time.
+//   * history — every change to a chain, provider or endpoint writes a version
+//     row with actor and reason (updateChain / updateProvider / updateEndpoint),
+//     and a past read can be attributed to the configuration in force at its time;
+//   * free text — names, versions, regions, units, licence ids and reasons never
+//     carry a URL, host, IP or credential-shaped value (assertFreeText);
+//   * family gaps — capabilities a chain family cannot offer are explicit
+//     (FAMILY_CAPABILITY_PROFILES) and fail closed in routability (#211).
 // ----------------------------------------------------------------------------
 
 export const CAPABILITIES = Object.freeze([
@@ -37,6 +42,122 @@ export const CAPABILITY_STATES = Object.freeze(["declared", "verified", "failed_
 export const ENDPOINT_STATES = Object.freeze(["registered", "verifying", "shadow", "canary", "serving", "quarantined", "retired"]);
 export const TRAFFIC_STATES = Object.freeze(["canary", "serving"]);
 export const PROVIDER_KINDS = Object.freeze(["managed", "https_rpc", "connector", "simulator"]);
+
+/**
+ * Capabilities a chain family cannot offer by construction (#211). Data, not
+ * a branch: a family with no entry has no structural restriction. Listed here
+ * so that a non-EVM chain's gaps are explicit in the registry instead of being
+ * an absent row that reads like "not declared yet":
+ *   * finalized_block — the UTXO profile has no native `finalized` head; its
+ *     finality is a #208 `confirmation_depth` policy over `latest_block`;
+ *   * logs — the UTXO profile has no contract event logs.
+ * Every other key stays `undetermined` for the family until the owner records
+ * the first non-EVM network (#187) and its read source passes licence review
+ * (#195); nothing network-specific is assumed here.
+ */
+export const FAMILY_CAPABILITY_PROFILES = Object.freeze({
+  utxo: Object.freeze({
+    unsupported: Object.freeze({
+      finalized_block: "no_native_finalized_tag",
+      logs: "no_contract_event_logs",
+    }),
+  }),
+});
+
+/** Each of the eight capability keys for a family: supported | unsupported (with why) | undetermined. */
+export function familyCapabilities(family) {
+  const prof = FAMILY_CAPABILITY_PROFILES[family] || null;
+  return CAPABILITIES.map((capability) => {
+    const why = prof && prof.unsupported[capability];
+    return why
+      ? { capability, kind: CAPABILITY_KINDS[capability], status: "unsupported", reason: why }
+      : { capability, kind: CAPABILITY_KINDS[capability], status: prof ? "undetermined" : "per_endpoint", reason: null };
+  });
+}
+
+/**
+ * The explicit `not_offered` capability rows an endpoint on this family must
+ * carry, so the registry states the gap rather than leaving it undeclared.
+ */
+export function familyNotOfferedRows(family, endpointId) {
+  const prof = FAMILY_CAPABILITY_PROFILES[family];
+  if (!prof) return [];
+  return Object.keys(prof.unsupported).map((capability) => ({ endpoint_id: endpointId, capability, state: "not_offered" }));
+}
+
+// ---- free-text guard ----------------------------------------------------------------
+//
+// Free-text columns (names, versions, regions, units, licence ids) and change
+// reasons are shown in the admin console and copied into version snapshots,
+// so they must never carry an endpoint location or a credential. Those live
+// behind `bind:` / `cred:` references only (#210). The guard refuses, naming
+// the field and the rule but never echoing the value:
+//   control characters, values longer than the field's limit, URLs (any
+//   scheme), host:port, IPv4/IPv6 literals and `localhost`, bearer tokens,
+//   key=value credential assignments, and long opaque tokens. Columns also
+//   refuse a bare dotted hostname; reasons may mention file names, so they do
+//   not apply that rule, and a 0x-prefixed hex hash is allowed in a reason.
+export const FREE_TEXT_LIMITS = Object.freeze({
+  "chains.family": 32, "chains.native_unit": 16,
+  "providers.name": 64, "providers.licence_id": 64,
+  "provider_endpoints.client_version": 128, "provider_endpoints.region": 64,
+  reason: 500, actor_label: 120,
+});
+const FREE_TEXT_RULES = [
+  ["control_character", /[\u0000-\u001f\u007f]/],
+  ["url", /[a-z][a-z0-9+.-]*:\/\//i],
+  ["url", /\bwww\.[a-z0-9-]/i],
+  ["host_port", /\b(?:localhost|(?:[a-z0-9-]+\.)+[a-z0-9-]+|\d{1,3}(?:\.\d{1,3}){3}):\d{1,5}\b/i],
+  ["ip_literal", /\b\d{1,3}(?:\.\d{1,3}){3}\b/],
+  ["host_port", /\b[a-z][a-z0-9-]*:\d{2,5}\b/i],
+  ["ip_literal", /[0-9a-f]*::[0-9a-f]*|\b(?:[0-9a-f]{1,4}:){4,}[0-9a-f]{1,4}\b/i],
+  ["localhost", /\blocalhost\b/i],
+  ["bearer_token", /\bbearer\s+\S{8,}/i],
+  ["credential_assignment", /\b(?:api[_-]?key|apikey|key|access[_-]?key|secret|token|password|passwd|pwd|auth)\s*[:=]\s*\S/i],
+  // A run of 32+ key characters with a digit and a letter, unless it is a
+  // 0x hash or a hyphenated slug of short words (every piece under 20).
+  ["opaque_token", { test: (v) => (v.match(/[A-Za-z0-9_-]{32,}/g) || []).some((run) =>
+    /\d/.test(run) && /[A-Za-z]/.test(run) && !/^0x[0-9a-fA-F]+$/.test(run) &&
+    !(run.includes("-") && run.split("-").every((piece) => piece.length < 20))) }],
+];
+const HOSTNAME_RULE = ["hostname", /\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/i];
+
+/**
+ * Refuse a free-text value that looks like a location or a credential.
+ * `field` is a FREE_TEXT_LIMITS key; null/undefined pass (nullable columns).
+ * Throws RegistryError("free_text_rejected", { field, rule }).
+ */
+export function assertFreeText(field, value) {
+  if (value == null) return;
+  const limit = FREE_TEXT_LIMITS[field];
+  if (!limit) throw new RegistryError("free_text_field_unknown", { field });
+  if (typeof value !== "string") throw new RegistryError("free_text_rejected", { field, rule: "not_text" });
+  const rules = field === "reason" || field === "actor_label" ? FREE_TEXT_RULES : [...FREE_TEXT_RULES, HOSTNAME_RULE];
+  for (const [rule, re] of rules) if (re.test(value)) throw new RegistryError("free_text_rejected", { field, rule });
+  if (value.length > limit) throw new RegistryError("free_text_rejected", { field, rule: "too_long", limit });
+}
+const FREE_TEXT_COLUMNS = Object.freeze({
+  chain: ["family", "native_unit"].map((c) => [c, "chains." + c]),
+  provider: ["name", "licence_id"].map((c) => [c, "providers." + c]),
+  endpoint: ["client_version", "region"].map((c) => [c, "provider_endpoints." + c]),
+});
+/**
+ * Retirement is terminal (#214): no registry path may move a retired endpoint
+ * to another state, give it traffic or a locator again (S12 criteria 42/47).
+ * A replacement is registered as a new endpoint.
+ */
+function assertNotUnretired(cur, patch) {
+  if (!cur || cur.enrollment_state !== "retired") return;
+  const leaves = ("enrollment_state" in patch && patch.enrollment_state !== "retired")
+    || (Number(patch.traffic_bps) > 0) || (patch.locator_ref != null);
+  if (leaves) throw new RegistryError("endpoint_retired", { from: "retired" });
+}
+
+function guardPatch(entityType, patch, reason, actor) {
+  for (const [col, field] of FREE_TEXT_COLUMNS[entityType]) if (col in patch) assertFreeText(field, patch[col]);
+  if (reason != null) assertFreeText("reason", reason);
+  if (actor && actor.label != null) assertFreeText("actor_label", actor.label);
+}
 
 const sameHash = (a, b) => typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
 
@@ -69,6 +190,8 @@ export function routability({ chain, provider, endpoint, capabilities = [] }, re
   const caps = new Map(capabilities.map((c) => [c.capability, c]));
   for (const r of required) {
     if (!CAPABILITIES.includes(r)) { reasons.push("unknown_capability:" + r); continue; }
+    const unsupported = (FAMILY_CAPABILITY_PROFILES[chain.family] || { unsupported: {} }).unsupported[r];
+    if (unsupported) { reasons.push("capability_unsupported_for_family:" + r); continue; }
     const c = caps.get(r);
     if (!c) reasons.push("capability_undeclared:" + r);
     else if (c.state !== "verified") reasons.push(`capability_${c.state}:` + r);
@@ -177,10 +300,12 @@ export async function updateEndpoint(db, { id, baseVersion, patch = {}, actor, r
   const bad = keys.filter((k) => !ENDPOINT_MUTABLE.includes(k));
   if (bad.length) throw new RegistryError("immutable_or_unknown_field", bad);
   if (!keys.length) throw new RegistryError("empty_patch");
+  guardPatch("endpoint", patch, reason.trim(), actor);
 
   const cur = await db.prepare("SELECT * FROM provider_endpoints WHERE id = ?").bind(id).first();
   if (!cur) throw new RegistryError("endpoint_not_found");
   if (baseVersion !== cur.version) throw new RegistryError("version_conflict", { live: cur.version });
+  assertNotUnretired(cur, patch);
   const next = { ...cur, ...patch };
 
   if (TRAFFIC_STATES.includes(next.enrollment_state) || next.traffic_bps > 0) {
@@ -197,26 +322,134 @@ export async function updateEndpoint(db, { id, baseVersion, patch = {}, actor, r
     if (!check.ok) throw new RegistryError("not_routable", check.reasons);
   }
 
-  const newVersion = cur.version + 1;
-  const sets = keys.map((k) => `${k} = ?`).join(", ");
-  const snapshot = JSON.stringify(Object.fromEntries(
-    ["provider_id", "chain_id", ...ENDPOINT_MUTABLE].map((k) => [k, next[k] ?? null])));
-  const exists = "EXISTS (SELECT 1 FROM provider_endpoints WHERE id = ? AND version = ? AND updated_at = ?)";
-  const res = await db.batch([
-    db.prepare(`UPDATE provider_endpoints SET ${sets}, version = ?, updated_at = ? WHERE id = ? AND version = ?`)
-      .bind(...keys.map((k) => patch[k]), newVersion, now, id, cur.version),
-    db.prepare(`UPDATE provider_registry_versions SET valid_to = ?
-                 WHERE entity_type = 'endpoint' AND entity_id = ? AND valid_to IS NULL AND ${exists}`)
-      .bind(now, id, id, newVersion, now),
-    db.prepare(`INSERT OR IGNORE INTO provider_registry_versions
-                  (entity_type, entity_id, version, snapshot_json, actor_id, actor_label, reason, valid_from)
-                SELECT 'endpoint', ?, ?, ?, ?, ?, ?, ? WHERE ${exists}`)
-      .bind(id, newVersion, snapshot, String(actor.id), actor.label || null, reason.trim(), now, id, newVersion, now),
-  ]);
+  let res;
+  try {
+    res = await db.batch(endpointUpdateStatements(db, { cur, patch, actor, reason: reason.trim(), now }));
+  } catch (e) {
+    if (/cas_conflict/.test(String(e && e.message))) throw new RegistryError("version_conflict");
+    throw e;
+  }
   const changed = res[0]?.meta?.changes ?? 0;
   if (!changed) throw new RegistryError("version_conflict");
   return db.prepare("SELECT * FROM provider_endpoints WHERE id = ?").bind(id).first();
 }
+
+/**
+ * The statements that move endpoint `cur` to `cur + patch` as version
+ * cur.version + 1 and record that version, attributed. Every statement after
+ * the first is conditional on the first having applied (compare-and-swap on
+ * the version), and the second aborts the whole batch with `cas_conflict` if it
+ * did not (migration 0035's batch_guards), so callers can put them in a larger
+ * batch — for example with an audit row (#214) — and nothing in it commits on
+ * a lost race.
+ */
+export function endpointUpdateStatements(db, { cur, patch, actor, reason, now }) {
+  guardPatch("endpoint", patch, reason, actor);
+  assertNotUnretired(cur, patch);
+  return versionedUpdateStatements(db, ENTITIES.endpoint, { cur, patch, actor, reason, now });
+}
+
+// Versioned entities: table, the columns an operator may change, and the
+// columns copied into each version snapshot.
+const ENTITIES = Object.freeze({
+  chain: Object.freeze({
+    type: "chain", table: "chains",
+    mutable: ["native_unit", "expected_genesis_hash", "finality_policy_ref", "status"],
+    snapshot: ["family", "expected_network_id", "native_unit", "expected_genesis_hash", "finality_policy_ref", "status"],
+  }),
+  provider: Object.freeze({
+    type: "provider", table: "providers",
+    mutable: ["name", "licence_id", "credential_ref", "status"],
+    snapshot: ["name", "kind", "owner_class", "licence_id", "credential_ref", "status"],
+  }),
+  endpoint: Object.freeze({
+    type: "endpoint", table: "provider_endpoints",
+    mutable: ENDPOINT_MUTABLE,
+    snapshot: ["provider_id", "chain_id", ...ENDPOINT_MUTABLE],
+  }),
+});
+
+function versionedUpdateStatements(db, entity, { cur, patch, actor, reason, now }) {
+  const keys = Object.keys(patch);
+  const next = { ...cur, ...patch };
+  const newVersion = cur.version + 1;
+  const sets = keys.map((k) => `${k} = ?`).join(", ");
+  const snapshot = JSON.stringify(Object.fromEntries(entity.snapshot.map((k) => [k, next[k] ?? null])));
+  const exists = `EXISTS (SELECT 1 FROM ${entity.table} WHERE id = ? AND version = ? AND updated_at = ?)`;
+  const id = cur.id;
+  return [
+    db.prepare(`UPDATE ${entity.table} SET ${sets}, version = ?, updated_at = ? WHERE id = ? AND version = ?`)
+      .bind(...keys.map((k) => patch[k]), newVersion, now, id, cur.version),
+    // Abort the whole batch if that compare-and-swap matched nothing. The
+    // version/updated_at check alone is not enough: a concurrent writer in
+    // the same millisecond leaves an identical (version, updated_at) pair.
+    db.prepare("INSERT INTO batch_guards (ok) SELECT changes() = 1"),
+    db.prepare(`UPDATE provider_registry_versions SET valid_to = ?
+                 WHERE entity_type = ? AND entity_id = ? AND valid_to IS NULL AND ${exists}`)
+      .bind(now, entity.type, id, id, newVersion, now),
+    db.prepare(`INSERT OR IGNORE INTO provider_registry_versions
+                  (entity_type, entity_id, version, snapshot_json, actor_id, actor_label, reason, valid_from)
+                SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${exists}`)
+      .bind(entity.type, id, newVersion, snapshot, String(actor.id), actor.label || null, reason, now, id, newVersion, now),
+  ];
+}
+
+/** Shared checks and the batch for updateChain / updateProvider. */
+async function updateVersioned(db, entity, { id, baseVersion, patch = {}, actor, reason, now = Date.now() }, precheck) {
+  if (!actor || !actor.id) throw new RegistryError("actor_required");
+  if (typeof reason !== "string" || !reason.trim()) throw new RegistryError("reason_required");
+  const keys = Object.keys(patch);
+  const bad = keys.filter((k) => !entity.mutable.includes(k));
+  if (bad.length) throw new RegistryError("immutable_or_unknown_field", bad);
+  if (!keys.length) throw new RegistryError("empty_patch");
+  guardPatch(entity.type, patch, reason.trim(), actor);
+
+  const cur = await db.prepare(`SELECT * FROM ${entity.table} WHERE id = ?`).bind(id).first();
+  if (!cur) throw new RegistryError(entity.type + "_not_found");
+  if (baseVersion !== cur.version) throw new RegistryError("version_conflict", { live: cur.version });
+  if (precheck) await precheck(cur, { ...cur, ...patch });
+
+  let res;
+  try {
+    res = await db.batch(versionedUpdateStatements(db, entity, { cur, patch, actor, reason: reason.trim(), now }));
+  } catch (e) {
+    if (/cas_conflict/.test(String(e && e.message))) throw new RegistryError("version_conflict");
+    throw e;
+  }
+  if (!(res[0]?.meta?.changes ?? 0)) throw new RegistryError("version_conflict");
+  return db.prepare(`SELECT * FROM ${entity.table} WHERE id = ?`).bind(id).first();
+}
+
+/**
+ * Change one chain and record the new version, attributed (#204 §4).
+ * Mutable: native_unit, expected_genesis_hash, finality_policy_ref, status.
+ * The chain's id, family and expected network id are its identity and cannot
+ * change. Changing or clearing the expected genesis while any endpoint of the
+ * chain carries traffic is refused (`endpoints_carry_traffic`): drain them
+ * first, so a recorded identity never moves under live reads.
+ */
+export async function updateChain(db, args) {
+  return updateVersioned(db, ENTITIES.chain, args, async (cur, next) => {
+    if ((next.expected_genesis_hash ?? null) === (cur.expected_genesis_hash ?? null)) return;
+    const live = await db.prepare(
+      `SELECT id FROM provider_endpoints WHERE chain_id = ? AND (enrollment_state IN ('canary','serving') OR traffic_bps > 0) ORDER BY id`
+    ).bind(cur.id).all();
+    const ids = (live.results || []).map((r) => r.id);
+    if (ids.length) throw new RegistryError("endpoints_carry_traffic", ids);
+  });
+}
+
+/**
+ * Change one provider and record the new version, attributed (#204 §4).
+ * Mutable: name, licence_id, credential_ref (a `cred:` reference; the schema
+ * refuses anything else), status. Kind and owner class are its identity.
+ */
+export async function updateProvider(db, args) {
+  return updateVersioned(db, ENTITIES.provider, args);
+}
+export const CHAIN_MUTABLE_FIELDS = Object.freeze([...ENTITIES.chain.mutable]);
+export const PROVIDER_MUTABLE_FIELDS = Object.freeze([...ENTITIES.provider.mutable]);
+export const ENDPOINT_MUTABLE_FIELDS = Object.freeze([...ENDPOINT_MUTABLE]);
 
 /** The configuration version of an entity that was in force at `ts`. */
 export async function versionAt(db, entityType, entityId, ts) {

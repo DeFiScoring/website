@@ -154,16 +154,37 @@ export function rollbackTargetOf(records, { excludeRun = null, component = "work
 // the served commit whose record could not be read (mismatched, rate-limited,
 // …) is why that commit is missing from the ledger, so the publisher is
 // `unknown` and names those runs (`unread_runs`), not `unidentified` (#585).
-export function identifyPublisher(ledger, attestation, fetchReport = null) {
+//
+// `staticPublisher` (S20) says who serves the static stamp: "worker" (today:
+// the Worker's assets, published by deploy.yml) or "pages" (after the Pages
+// cutover, #81/#570: published by pages.yml). The site's commit is looked up
+// in that component's ledger only, never in the other one, and the matched
+// static entry is returned as `static` so the report can judge that release
+// on its own end state (#584) rather than on the Worker's.
+export const STATIC_PUBLISHERS = ["worker", "pages"];
+export function identifyPublisher(ledger, attestation, fetchReport = null, { staticPublisher = "worker", pagesFetchReport = null } = {}) {
   if (!attestation) return null;
-  if (attestation.state === "unreachable") return { publisher: "unknown", reason: "production was unreachable; not a publisher finding" };
-  const find = (sha) => [...ledger.entries].reverse().find((e) => e.commit.startsWith(sha) || sha.startsWith(e.commit));
+  if (!STATIC_PUBLISHERS.includes(staticPublisher)) throw new Error(`static publisher ${JSON.stringify(staticPublisher)} is not one of ${STATIC_PUBLISHERS.join(", ")}`);
+  if (attestation.state === "unreachable") return { publisher: "unknown", static_publisher: staticPublisher, reason: "production was unreachable; not a publisher finding" };
+  const findIn = (entries) => (sha) => [...(entries ?? [])].reverse().find((e) => e.commit.startsWith(sha) || sha.startsWith(e.commit));
+  const find = findIn(ledger.entries);
+  const findStatic = staticPublisher === "pages" ? findIn(ledger.pages?.entries) : find;
   const components = {};
   for (const name of ["worker", "site"]) {
     const sha = attestation[name]?.sha ?? null;
-    const match = sha ? find(sha) : null;
-    components[name] = { commit: sha, run_id: match?.run_id ?? null, published_by_actions: !!match };
+    const match = sha ? (name === "site" ? findStatic : find)(sha) : null;
+    components[name] = { commit: sha, run_id: match?.run_id ?? null, published_by_actions: !!match,
+                         ...(name === "site" ? { component: staticPublisher } : {}) };
   }
+  // The static release that serves /release.json, from its own ledger.
+  const staticMatch = components.site.commit ? findStatic(components.site.commit) : null;
+  const staticEntry = staticMatch ? {
+    component: staticPublisher, commit: staticMatch.commit, run_id: staticMatch.run_id ?? null, end_state: staticMatch.end_state ?? null,
+    verification_gap: staticMatch.verification_gap ?? null, last_verify: staticMatch.last_verify ?? null,
+    deployment_id: staticMatch.deployment_id ?? null, version_id: staticMatch.version_id ?? null,
+    published_at: staticMatch.published_at ?? null, verified_base: staticMatch.verified_base ?? null,
+    is_current: (staticPublisher === "pages" ? ledger.pages?.current : ledger.current) === staticMatch,
+  } : null;
   const shas = Object.values(components).map((c) => c.commit);
   const commit = components.worker.commit ?? components.site.commit;
   // A component that gave no answer (a partial attestation, #573) did not
@@ -172,7 +193,7 @@ export function identifyPublisher(ledger, attestation, fetchReport = null) {
   const missing = Object.entries(components).filter(([n, c]) => !c.commit && !silent.includes(n)).map(([n]) => n);
   if (missing.length) {
     return {
-      publisher: "unidentified", commit, components,
+      publisher: "unidentified", static_publisher: staticPublisher, commit, components,
       reason: missing.length === 2
         ? `production reports no commit (${attestation.state}); a build without the release stamp — not this repository's deploy workflow`
         : `the ${missing[0]} reports no commit (${attestation.state}), so its publisher is unknown; the ${missing[0] === "worker" ? "site" : "worker"}`
@@ -181,20 +202,24 @@ export function identifyPublisher(ledger, attestation, fetchReport = null) {
   }
   const foreign = Object.entries(components).filter(([, c]) => c.commit && !c.published_by_actions);
   const sameCommit = (a, b) => { const [x, y] = [String(a).toLowerCase(), String(b).toLowerCase()]; return x.startsWith(y) || y.startsWith(x); };
-  const unreadFor = (sha) => (Array.isArray(fetchReport?.runs) ? fetchReport.runs : []).filter((r) => READ_FAILURES.has(r.state) && r.head_sha && sameCommit(r.head_sha, sha));
-  const never = foreign.filter(([, c]) => !unreadFor(c.commit).length);
+  // Each component's runs come from its own workflow's fetch report (S20).
+  const reportFor = (name) => (name === "site" && staticPublisher === "pages" ? pagesFetchReport : fetchReport);
+  const workflowOf = (name) => (name === "site" && staticPublisher === "pages" ? "the Pages workflow (pages.yml)" : "the deploy workflow");
+  const unreadFor = (sha, name = "worker") => { const rep = reportFor(name); return (Array.isArray(rep?.runs) ? rep.runs : []).filter((r) => READ_FAILURES.has(r.state) && r.head_sha && sameCommit(r.head_sha, sha)); };
+  const never = foreign.filter(([n, c]) => !unreadFor(c.commit, n).length);
   if (never.length) {
     const [n, c] = never[0];
-    return { publisher: "unidentified", commit: c.commit, components, reason: `${foreign.length === 2 && shas[0] === shas[1] ? "" : `the ${n}'s `}${c.commit.slice(0, 12)} was never published by the deploy workflow` };
+    const both = foreign.length === 2 && shas[0] === shas[1] && staticPublisher === "worker";
+    return { publisher: "unidentified", static_publisher: staticPublisher, commit: c.commit, components, reason: `${both ? "" : `the ${n}'s `}${c.commit.slice(0, 12)} was never published by ${workflowOf(n)}` };
   }
   if (foreign.length) {
-    const [, c] = foreign[0], rows = unreadFor(c.commit);
-    return { publisher: "unknown", commit: c.commit, components, unread_runs: rows.map((r) => r.run_id),
+    const [fn, c] = foreign[0], rows = unreadFor(c.commit, fn);
+    return { publisher: "unknown", static_publisher: staticPublisher, commit: c.commit, components, unread_runs: rows.map((r) => r.run_id),
       reason: `${c.commit.slice(0, 12)} is not in the ledger, and the release record of ${rows.map((r) => `run ${r.run_id} (${r.state})`).join(", ")} for that commit could not be read: `
-        + "whether the deploy workflow published it is not known" };
+        + `whether ${workflowOf(fn)} published it is not known` };
   }
   if (silent.length) {
-    return { publisher: "unknown", commit, components,
+    return { publisher: "unknown", static_publisher: staticPublisher, commit, components,
       reason: `the ${silent[0]} gave no answer (${attestation.state}, from the part that answered), so its publisher is not known; the ${silent[0] === "worker" ? "site" : "worker"}'s stamp does not identify it` };
   }
   // The version id production names (#585, decision A): matched against the
@@ -212,7 +237,8 @@ export function identifyPublisher(ledger, attestation, fetchReport = null) {
   }
   const isCurrent = ledger.current && match === ledger.current;
   return {
-    publisher: "github-actions", commit: components.worker.commit, run_id: match.run_id, end_state: match.end_state,
+    publisher: "github-actions", static_publisher: staticPublisher, static: staticEntry,
+    commit: components.worker.commit, run_id: match.run_id, end_state: match.end_state,
     // Why that end state does not count for its upload, if it does not (#553),
     // and the latest check of the upload (#584); the evidence report reads all three.
     verification_gap: match.verification_gap ?? null, last_verify: match.last_verify ?? null,
@@ -292,7 +318,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   let attestation = null, fetchReport = null;
   try { attestation = arg("--attestation") ? JSON.parse(fs.readFileSync(arg("--attestation"), "utf8")) : null; } catch { /* none */ }
   try { fetchReport = arg("--fetch-report") ? JSON.parse(fs.readFileSync(arg("--fetch-report"), "utf8")) : null; } catch { /* none */ }
-  const who = identifyPublisher(ledger, attestation, fetchReport);
+  // --static-publisher worker|pages (or RELEASE_STATIC_PUBLISHER): who serves
+  // /release.json (S20). Default "worker", today's topology. Anything else exits 2.
+  const staticPublisher = arg("--static-publisher") ?? (process.env.RELEASE_STATIC_PUBLISHER || "worker");
+  if (!STATIC_PUBLISHERS.includes(staticPublisher)) {
+    console.error(`usage: release-ledger.mjs … [--static-publisher ${STATIC_PUBLISHERS.join("|")}] [--pages-fetch-report <file>]`); process.exit(2);
+  }
+  let pagesFetchReport = null;
+  try { pagesFetchReport = arg("--pages-fetch-report") ? JSON.parse(fs.readFileSync(arg("--pages-fetch-report"), "utf8")) : null; } catch { /* none */ }
+  const who = identifyPublisher(ledger, attestation, fetchReport, { staticPublisher, pagesFetchReport });
   const out = { ...ledger, serving: who };
   if (arg("--out")) fs.writeFileSync(arg("--out"), JSON.stringify(out, null, 2) + "\n");
   const md = summaryMarkdown(ledger, who);

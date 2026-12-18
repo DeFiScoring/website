@@ -9,7 +9,8 @@
  * when the job tables are missing. No network; synthetic data only.
  *
  * Standalone: `node test/admin-health-ui.mjs`. It needs Playwright, so it is
- * not in test/run.mjs; the CI step is requested on #200.
+ * not in test/run.mjs; tests.yml runs it as its own browser step
+ * (test/manifest.json lane workflow-step).
  */
 import fs from "node:fs";
 import path from "node:path";

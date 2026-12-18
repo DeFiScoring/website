@@ -12,7 +12,7 @@
  * cred:/bind: references, and those are returned as references.
  */
 
-import { requireAdmin } from "../../lib/admin.js";
+import { requirePermission } from "../../lib/admin.js";
 import { loadRegistry, routability } from "../../lib/provider-registry.js";
 
 function json(data, status = 200) {
@@ -20,7 +20,7 @@ function json(data, status = 200) {
 }
 
 export async function handleAdminProviderRegistry(request, env, url) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "registry.read");
   if (auth instanceof Response) return auth;
   const reg = await loadRegistry(env.HEALTH_DB);
   const only = url.searchParams.get("chain");

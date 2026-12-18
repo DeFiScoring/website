@@ -1,0 +1,70 @@
+[
+  {
+    "method": "POST",
+    "path": "/api/v1/portfolios/prt_fixture1/imports/preview",
+    "body": {
+      "format": "csv",
+      "text": "asset_id,chain,contract,symbol,quantity,label,as_of\nast_stab1,,,,1000,\"Treasury, cold\",2026-06-01\n,ethereum,0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1,,0.25,hot wallet,\n,,,STB,3,,\n,ethereum,0xffffffffffffffffffffffffffffffffffffffff,,7,,\n,arbitrum,0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3,,250.5,,\n"
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/portfolios/prt_fixture1/imports/confirm",
+    "body": {
+      "file_sha256": "c7a9fc970c1f44c5f68ab9b42d94f74c4f4e4f167217eb4886a6fec588abf550",
+      "choices": [
+        {
+          "row": 3,
+          "asset_id": "ast_stab1"
+        }
+      ],
+      "merge": [
+        "ast_stab1"
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/portfolios/prt_fixture1/analysis",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/alerts/rules",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/alerts/rules",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/alerts/metrics?subject_type=portfolio",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/review/incidents/inc_81a5a807dc0c34f8aadef073",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/review/history?ref=incident%3Ainc_81a5a807dc0c34f8aadef073",
+    "body": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/review/incidents/inc_81a5a807dc0c34f8aadef073/actions",
+    "body": {
+      "type": "disposition",
+      "code": "model_revision",
+      "reason": "fixture journey: m2 weights"
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/review/history?ref=incident%3Ainc_81a5a807dc0c34f8aadef073",
+    "body": null
+  }
+]

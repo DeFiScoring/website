@@ -52,7 +52,7 @@ const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
  * Classify a DeFiLlama /protocol body before scoring. Returns
  * { ok: false, reason } when the body cannot be read as a protocol at all
  * (array, string, null, number) — the handler treats that exactly like an
- * upstream error: 502, `unavailable`, nothing cached.
+ * upstream error: 502, `unavailable`, with a brief numeric-free abstention cache (#551).
  */
 export function readLlamaInputs(body, { now = new Date() } = {}) {
   if (!isObj(body)) {
