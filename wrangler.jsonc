@@ -43,8 +43,11 @@
   //   ✘ The directory specified by the "assets.directory" field ... does not exist
   // `_site` is gitignored, so it only ever exists if this command succeeds —
   // there is no case where letting it fail silently helps.
+  // check-publish then refuses a _site holding anything outside
+  // scripts/publish-manifest.json (#555), for every publisher that builds
+  // from this config, Workers Builds included.
   "build": {
-    "command": "bundle exec jekyll build"
+    "command": "bundle exec jekyll build && node scripts/release-assets.mjs check-publish --site _site"
   },
   "ai": {
     "binding": "AI"

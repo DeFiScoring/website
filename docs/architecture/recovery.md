@@ -81,6 +81,8 @@ Each fixture produces its named check:
 | Tampered immutable row | `immutable_hash_mismatch`: fails, naming the table |
 | Snapshot whose evidence reference is missing | `snapshot_evidence_missing`: fails, naming the snapshot |
 
+The result reports recovery time by data class (#531). `load_ms` is the shared dump load. `by_class` gives the verification time for each class in the table above that the fixture exercises: 1 and 2 (the corrective ledger and credentials), 5 (snapshots), 7 (audit) and 9 (the evidence manifest). `unmeasured_classes` names the classes it does not exercise (3, 4, 6, 8 and 10), which are never shown as 0 ms. These are local fixture timings. They are not a recovery-time objective. Each objective in the table is set by the owner from a measurement against an isolated D1 copy.
+
 The test is `test/restore-rehearsal.mjs`. Dated records are kept under `docs/rehearsals/`.
 
 ## Revocation ledger in R2

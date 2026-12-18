@@ -104,6 +104,17 @@ const fail = (code) => () => { throw new ChainError(code, "stub"); };
   const broken = createRouter({ registry, adapters: { ...adapters, A: stub("A", { head: fail("malformed") }) } });
   const nb = await broken.read("fixture-evm", "getHead", { tag: "latest" });
   check("no fallback on malformed: the error is returned, not papered over", !nb.ok && nb.error.code === "malformed" && nb.routing.attempts.length === 1, nb.routing);
+  calls.length = 0;
+  const unsup = createRouter({ registry, adapters: { ...adapters, A: stub("A", { head: fail("unsupported") }) } });
+  const nu = await unsup.read("fixture-evm", "getHead", { tag: "latest" });
+  check("no fallback on unsupported: fails closed with the error, and B is never asked",
+    !nu.ok && nu.error.code === "unsupported" && nu.routing.outcome === "all_failed" && nu.routing.attempts.length === 1 && !("value" in nu) && !calls.some((c) => c.startsWith("B:")),
+    [nu.routing, calls]);
+  // A finalized read with no endpoint verified for finalized_block is unavailable; it is never served as a latest head.
+  const latestOnly = createRouter({ registry, adapters: { A: adapters.A } });
+  const nf = await latestOnly.read("fixture-evm", "getHead", { tag: "finalized" });
+  check("finalized read with only a finalized-declared endpoint → no_eligible_endpoint, never a latest head in its place",
+    !nf.ok && nf.routing.outcome === "no_eligible_endpoint" && nf.routing.capability === "finalized_block" && !("value" in nf), nf.routing);
 
   // Wrong network is reported and skipped.
   const reported = [];

@@ -126,6 +126,23 @@ function isolatedApproved() {
   return row?.status === "approved";
 }
 
+// The ten classes of docs/architecture/recovery.md. Class 10 (caches) is
+// rebuilt, not restored.
+export const DATA_CLASSES = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+
+// Recovery time by data class: each class's verification steps are timed on
+// their own. The shared dump load is reported once, not charged to any class.
+function classTimer(tLoaded, clock) {
+  const classMs = {};
+  let tc = tLoaded;
+  const lap = (cls) => {
+    const t = clock();
+    for (const c of [].concat(cls)) classMs[c] = (classMs[c] ?? 0) + (t - tc) / [].concat(cls).length;
+    tc = t;
+  };
+  return { classMs, lap, end: () => tc };
+}
+
 /**
  * rehearse({ fixture, manifest, exportManifest, expect, target, clock }) → { status, target, checks, duration_ms, ... }
  * `manifest` is the trusted hash list of the immutable tables (from before
@@ -167,26 +184,30 @@ function applyCorrective(db, ledger) {
 // The post-restore checks. `fullLedger` is what happened after the restore
 // point (the truth the checks hold the restored database to), whatever was
 // actually re-applied.
-function postRestoreChecks({ db, before, fixture, manifest, fullLedger }) {
+function postRestoreChecks({ db, before, fixture, manifest, fullLedger, lap = () => {} }) {
   const checks = [];
   const add = (name, ok, detail) => checks.push({ name, ok, ...(detail ? { detail } : {}) });
 
   // Immutable tables against the trusted manifest.
   const bad = fixture.immutable_tables.filter((t) => tableHash(db, t) !== manifest[t]);
   add("immutable_hash_mismatch", bad.length === 0, bad.length ? { tables: bad } : null);
+  lap([5, 7, 9]); // snapshots, audit_log, evidence_manifest
   // Append-only triggers still enforced.
   let enforced = true;
   try { db.prepare("UPDATE audit_log SET action = 'x' WHERE seq = 1").run(); enforced = false; } catch { /* refused, as it must be */ }
   try { db.prepare("DELETE FROM audit_log WHERE seq = 1").run(); enforced = false; } catch { /* refused */ }
   add("append_only_not_enforced", enforced);
+  lap(7);
   // Snapshots reconstruct: every evidence reference resolves.
   const known = new Set(db.prepare("SELECT digest FROM evidence_manifest").all().map((r) => r.digest));
   const missing = db.prepare("SELECT id, evidence_refs FROM snapshots").all()
     .filter((s) => JSON.parse(s.evidence_refs).some((d) => !known.has(d))).map((s) => s.id);
   add("snapshot_evidence_missing", missing.length === 0, missing.length ? { snapshots: missing } : null);
+  lap([5, 9]);
   // Audit continuous.
   const seqs = db.prepare("SELECT seq FROM audit_log ORDER BY seq").all().map((r) => r.seq);
   add("audit_gap", seqs.every((s, i) => s === i + 1));
+  lap(7);
   // No revoked credential active; no deleted account readable; no billing re-applied.
   const revokedIds = new Set(fullLedger.filter((e) => e.kind === "session_revoked" || e.kind === "api_key_revoked").map((e) => e.id));
   const active = [
@@ -200,6 +221,7 @@ function postRestoreChecks({ db, before, fixture, manifest, fullLedger }) {
   const replay = db.prepare("SELECT event_id FROM billing_events WHERE processed_at IS NULL").all().map((r) => r.event_id);
   const reapplied = replay.filter((id) => fullLedger.some((e) => e.kind === "billing_processed" && e.id === id));
   add("billing_not_reapplied", reapplied.length === 0, reapplied.length ? { reapplied } : null);
+  lap([1, 2]);
   // Identity relationships (#751): accounts ↔ sessions, keys, wallet links,
   // identities. No row points at an account that is not there.
   const orphaned = [...new Set(db.prepare("PRAGMA foreign_key_check").all().map((r) => r.table))].sort();
@@ -222,13 +244,23 @@ function postRestoreChecks({ db, before, fixture, manifest, fullLedger }) {
   const unattributable = db.prepare("SELECT seq, actor_account_id AS a FROM audit_log WHERE actor_account_id IS NOT NULL").all()
     .filter((r) => !db.prepare("SELECT 1 FROM accounts WHERE id = ?").get(r.a) && !deleted.includes(r.a)).map((r) => r.seq);
   add("audit_actor_unattributable", unattributable.length === 0, unattributable.length ? { seqs: unattributable } : null);
+  lap(7);
 
   return checks;
 }
 
-function outcome(checks, target, fixture, t0, clock, extra = {}) {
+function outcome(checks, target, fixture, t0, tLoaded, tc, classMs, extra = {}) {
   const failed = checks.filter((c) => !c.ok).map((c) => c.name);
-  return { status: failed.length ? "failed" : "passed", failed, target, restore_point: fixture.restore_point, checks, ...extra, duration_ms: Math.round((clock() - t0) * 1000) / 1000 };
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  const by_class = Object.keys(classMs).map(Number).sort((a, b) => a - b).map((c) => ({ class: c, verify_ms: r3(classMs[c]) }));
+  return {
+    status: failed.length ? "failed" : "passed", failed, target, restore_point: fixture.restore_point, checks, ...extra,
+    duration_ms: r3(tc - t0),
+    load_ms: r3(tLoaded - t0),
+    by_class,
+    // Classes this fixture does not exercise are named, never reported as 0 ms.
+    unmeasured_classes: DATA_CLASSES.filter((c) => !(c in classMs)),
+  };
 }
 
 /**
@@ -246,10 +278,14 @@ export function rehearse({ fixture, manifest, exportManifest: exp, expect = {}, 
   const t0 = clock();
   const db = load(fixture);
   const before = load(fixture); // the dump as restored, before the corrective ledger
+  const tLoaded = clock();
+  const timer = classTimer(tLoaded, clock);
   const fullLedger = fixture.ledger_after_restore_point ?? [];
   // Corrective ledger: what happened after the restore point, re-applied.
   applyCorrective(db, skipLedger ? [] : fullLedger);
-  return outcome(postRestoreChecks({ db, before, fixture, manifest, fullLedger }), target, fixture, t0, clock);
+  timer.lap([1, 2]);
+  const checks = postRestoreChecks({ db, before, fixture, manifest, fullLedger, lap: timer.lap });
+  return outcome(checks, target, fixture, t0, tLoaded, timer.end(), timer.classMs);
 }
 
 // ---- the R2 revocation ledger (#531, #751; owner decision 2026-12-16) ----
@@ -318,13 +354,16 @@ export async function rehearseWithRevocationLedger({ fixture, manifest, exportMa
   const t0 = clock();
   const db = load(fixture);
   const before = load(fixture);
+  const tLoaded = clock();
+  const timer = classTimer(tLoaded, clock);
   const fullLedger = fixture.ledger_after_restore_point ?? [];
   applyCorrective(db, fullLedger.filter((e) => !REVOCATION_LEDGER_KINDS.includes(e.kind)));
   const read = await listRevocationsSince(bucket, Date.parse(fixture.restore_point));
   const counts = await reapplyAfterRestore(d1Of(db), read.entries, { tables: FIXTURE_TABLES });
-  const checks = postRestoreChecks({ db, before, fixture, manifest, fullLedger });
+  timer.lap([1, 2]);
+  const checks = postRestoreChecks({ db, before, fixture, manifest, fullLedger, lap: timer.lap });
   checks.push({ name: "revocation_ledger_verified", ok: read.ok, ...(read.ok ? {} : { detail: { problems: read.problems } }) });
-  return outcome(checks, target, fixture, t0, clock, { revocations: { entries: read.entries.length, problems: read.problems.length, ...counts } });
+  return outcome(checks, target, fixture, t0, tLoaded, timer.end(), timer.classMs, { revocations: { entries: read.entries.length, problems: read.problems.length, ...counts } });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

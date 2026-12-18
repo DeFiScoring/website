@@ -443,6 +443,15 @@
    "owner_issue": 507,
    "pr": 670,
    "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/loss-events/proposed-loss-events.sql here unchanged"
+  },
+  {
+   "slot": "0053",
+   "file": "0053_review_queue.sql",
+   "status": "main",
+   "owner_issue": 235,
+   "pr": 956,
+   "note": "allocated by session 03 for the #235 review-queue producers (first after 0052); review_queue_items with one active item per cause, and the append-only hash-chained review_queue_history; posted on the #200 ledger (issuecomment-7788127142)",
+   "sha256": "4dca3de83252a3a25fa195c912e1187dde9d1acdddb228bd7174c363735fbe4e"
   }
  ],
  "tables": [
@@ -1215,6 +1224,18 @@
    "owner_issue": 507,
    "migration": "0052",
    "status": "planned"
+  },
+  {
+   "name": "review_queue_items",
+   "owner_issue": 235,
+   "migration": "0053",
+   "status": "implemented"
+  },
+  {
+   "name": "review_queue_history",
+   "owner_issue": 235,
+   "migration": "0053",
+   "status": "implemented"
   }
  ],
  "routes": [
@@ -1802,8 +1823,8 @@
    "entry": "attest",
    "test": "test/attest.mjs",
    "pr": 291,
-   "status": "requested",
-   "note": "session 03 (integrator); lands with its PR"
+   "status": "main",
+   "note": "session 03 (integrator); lands with its PR; registered by session 03 in the 2026-12-15 integration sweep (#200)"
   },
   {
    "file": "test/run.mjs",
@@ -2724,8 +2745,8 @@
    "entry": "release-ledger",
    "test": "test/release-ledger.mjs",
    "pr": 297,
-   "status": "requested",
-   "note": "session 03 (integrator); lands with its PR"
+   "status": "main",
+   "note": "session 03 (integrator); lands with its PR; registered by session 03 in the 2026-12-15 integration sweep (#200)"
   },
   {
    "file": "test/run.mjs",
@@ -3414,98 +3435,98 @@
    "entry": "preview-consent",
    "test": "test/preview-consent.mjs",
    "pr": 671,
-   "status": "requested",
-   "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+   "status": "main",
+   "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard; registered by session 03 in the 2026-12-15 integration sweep (#200)"
   },
   {
    "file": "test/run.mjs",
    "entry": "pages-outcome",
    "test": "test/pages-outcome.mjs",
    "pr": 671,
-   "status": "requested",
-   "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+   "status": "main",
+   "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard; registered by session 03 in the 2026-12-15 integration sweep (#200)"
   },
   {
    "file": "test/run.mjs",
    "entry": "workflow-guards",
    "test": "test/workflow-guards.mjs",
    "pr": 671,
-   "status": "requested",
-   "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+   "status": "main",
+   "note": "applied from docs/handoffs/2026-12-15/S02-S03-integration.patch (sha256 d3d74041), 3-way onto the #574 pins, in the 2026-12-15 integration sweep (#200); supersedes the 12-14 copy in #687"
   },
   {
    "file": "test/run.mjs",
    "entry": "internal-paths",
    "test": "test/internal-paths.mjs",
    "pr": 671,
-   "status": "requested",
-   "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+   "status": "main",
+   "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard; registered by session 03 in the 2026-12-15 integration sweep (#200)"
   },
   {
    "file": "test/run.mjs",
    "entry": "publishers",
    "test": "test/publishers.mjs",
    "pr": 671,
-   "status": "requested",
-   "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+   "status": "main",
+   "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard; registered by session 03 in the 2026-12-15 integration sweep (#200)"
   },
   {
    "file": "test/run.mjs",
    "entry": "ci-baseline",
    "test": "test/ci-baseline.mjs",
    "pr": 671,
-   "status": "requested",
-   "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+   "status": "main",
+   "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard; registered by session 03 in the 2026-12-15 integration sweep (#200)"
   },
   {
    "file": "test/run.mjs",
    "entry": "worker-internal-paths",
    "test": "test/worker-internal-paths.mjs",
    "pr": 671,
-   "status": "requested",
-   "note": "the test file arrives with docs/handoffs/2026-12-15/S02-S03-integration.patch (it exercises the worker/index.js guard)"
+   "status": "main",
+   "note": "the test file arrives with docs/handoffs/2026-12-15/S02-S03-integration.patch (it exercises the worker/index.js guard); registered by session 03 in the 2026-12-15 integration sweep (#200)"
   },
   {
    "file": ".github/workflows/attest.yml",
    "entry": "settle checks +5/+30 min after Deploy on main, schedule-watch, --second-publisher (#548, #573)",
    "pr": 671,
-   "status": "requested",
-   "note": "in docs/handoffs/2026-12-15/S02-S03-integration.patch"
+   "status": "main",
+   "note": "applied from docs/handoffs/2026-12-15/S02-S03-integration.patch (sha256 d3d74041), 3-way onto the #574 pins, in the 2026-12-15 integration sweep (#200); supersedes the 12-14 copy in #687"
   },
   {
    "file": ".github/workflows/deploy.yml",
    "entry": "Last verified release via rollback-target; upload digest flags; head steps fail closed; verify_only commit input (#553, #81, #582)",
    "pr": 671,
-   "status": "requested",
-   "note": "in docs/handoffs/2026-12-15/S02-S03-integration.patch"
+   "status": "main",
+   "note": "applied from docs/handoffs/2026-12-15/S02-S03-integration.patch (sha256 d3d74041), 3-way onto the #574 pins, in the 2026-12-15 integration sweep (#200); supersedes the 12-14 copy in #687"
   },
   {
    "file": ".github/workflows/pages.yml",
    "entry": "merged_onto consent baseline, consent, current/late superseded, Pages release record with --superseded, Pages result, file list (#569, #582, #132, #78, #555)",
    "pr": 671,
-   "status": "requested",
-   "note": "in docs/handoffs/2026-12-15/S02-S03-integration.patch"
+   "status": "main",
+   "note": "applied from docs/handoffs/2026-12-15/S02-S03-integration.patch (sha256 d3d74041), 3-way onto the #574 pins, in the 2026-12-15 integration sweep (#200); supersedes the 12-14 copy in #687"
   },
   {
    "file": ".github/workflows/tests.yml",
    "entry": "ruby/setup-ruby pinned; Tests result (#78)",
    "pr": 671,
-   "status": "requested",
-   "note": "in docs/handoffs/2026-12-15/S02-S03-integration.patch"
+   "status": "main",
+   "note": "applied from docs/handoffs/2026-12-15/S02-S03-integration.patch (sha256 d3d74041), 3-way onto the #574 pins, in the 2026-12-15 integration sweep (#200); supersedes the 12-14 copy in #687"
   },
   {
    "file": "worker/index.js",
    "entry": "reserved paths answer 404 before ASSETS.fetch (#555)",
    "pr": 671,
-   "status": "requested",
-   "note": "in docs/handoffs/2026-12-15/S02-S03-integration.patch"
+   "status": "main",
+   "note": "applied from docs/handoffs/2026-12-15/S02-S03-integration.patch (sha256 d3d74041), 3-way onto the #574 pins, in the 2026-12-15 integration sweep (#200); supersedes the 12-14 copy in #687"
   },
   {
    "file": "wrangler.jsonc",
    "entry": "build command runs release-assets check-publish (#555)",
    "pr": 671,
-   "status": "requested",
-   "note": "in docs/handoffs/2026-12-15/S02-S03-integration.patch"
+   "status": "main",
+   "note": "applied from docs/handoffs/2026-12-15/S02-S03-integration.patch (sha256 d3d74041), 3-way onto the #574 pins, in the 2026-12-15 integration sweep (#200); supersedes the 12-14 copy in #687"
   },
   {
    "file": "test/run.mjs",
@@ -3719,6 +3740,307 @@
    "pr": 759,
    "status": "main",
    "note": "Reliability E-cluster suite registered by session 20 (2026-12-16)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "account-matrix",
+   "test": "test/account-matrix.mjs",
+   "pr": 686,
+   "status": "main",
+   "note": "requested by S12 7740102596 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "account-export",
+   "test": "test/account-export.mjs",
+   "pr": 686,
+   "status": "main",
+   "note": "requested by S12 7740357765 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "browser-scorers",
+   "test": "test/browser-scorers.mjs",
+   "pr": 689,
+   "status": "main",
+   "note": "requested by S04 7740364451 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "class-network",
+   "test": "test/class-network.mjs",
+   "pr": 695,
+   "status": "main",
+   "note": "requested by S09 7740616006 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "validation-pilot-cases",
+   "test": "test/validation-pilot-cases.mjs",
+   "pr": 701,
+   "status": "main",
+   "note": "requested by S09 7740905982 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "portfolio-measures",
+   "test": "test/portfolio-measures.mjs",
+   "pr": 710,
+   "status": "main",
+   "note": "requested by S10 7741717248 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "reserve-ladder",
+   "test": "test/reserve-ladder.mjs",
+   "pr": 835,
+   "status": "main",
+   "note": "requested by S10 7747783920 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "report-history",
+   "test": "test/report-history.mjs",
+   "pr": 837,
+   "status": "main",
+   "note": "requested by S10 7748251264 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "model-monitoring",
+   "test": "test/model-monitoring.mjs",
+   "pr": 670,
+   "status": "main",
+   "note": "requested by S08 7716140416 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "risk-cohort-evidence",
+   "test": "test/risk-cohort-evidence.mjs",
+   "pr": 670,
+   "status": "main",
+   "note": "requested by S08 7716140416 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "risk-cohort-public-reads",
+   "test": "test/risk-cohort-public-reads.mjs",
+   "pr": 670,
+   "status": "main",
+   "note": "requested by S08 7716140416 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "risk-cohort-packet",
+   "test": "test/risk-cohort-packet.mjs",
+   "pr": 670,
+   "status": "main",
+   "note": "requested by S08 7716140416 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "deployment-evidence",
+   "test": "test/deployment-evidence.mjs",
+   "pr": 670,
+   "status": "main",
+   "note": "requested by S08 7716140416 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "loss-events",
+   "test": "test/loss-events.mjs",
+   "pr": 670,
+   "status": "main",
+   "note": "requested by S08 7716140416 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "protocol-track",
+   "test": "test/protocol-track.mjs",
+   "pr": 670,
+   "status": "main",
+   "note": "requested by S08 7716140416 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "data-table",
+   "test": "test/data-table.mjs",
+   "pr": 678,
+   "status": "main",
+   "note": "requested by S11 7732553425 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "table-markup-baseline",
+   "test": "test/table-markup-baseline.mjs",
+   "pr": 678,
+   "status": "main",
+   "note": "requested by S11 7732553425 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "access-refusals-worker",
+   "test": "test/access-refusals-worker.mjs",
+   "pr": 687,
+   "status": "main",
+   "note": "requested by S03 queue 7740269917 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "portfolio-sources",
+   "test": "test/portfolio-sources.mjs",
+   "pr": 687,
+   "status": "main",
+   "note": "requested by S03 queue 7740269917 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "dependency-graph",
+   "test": "test/dependency-graph.mjs",
+   "pr": 687,
+   "status": "main",
+   "note": "requested by S03 queue 7740269917 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "non-evm-coverage",
+   "test": "test/non-evm-coverage.mjs",
+   "pr": 687,
+   "status": "main",
+   "note": "requested by S03 queue 7740269917 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "legacy-model-cards",
+   "test": "test/legacy-model-cards.mjs",
+   "pr": 687,
+   "status": "main",
+   "note": "requested by S03 queue 7740269917 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "test-manifest",
+   "test": "test/test-manifest.mjs",
+   "pr": 696,
+   "status": "main",
+   "note": "requested by S01 7740777482 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "known-failures",
+   "test": "test/known-failures.mjs",
+   "pr": 696,
+   "status": "main",
+   "note": "requested by S01 7740777482 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "ci-verdict",
+   "test": "test/ci-verdict.mjs",
+   "pr": 698,
+   "status": "main",
+   "note": "requested by S01 7740777482 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "worker-entry-ratchet",
+   "test": "test/worker-entry-ratchet.mjs",
+   "pr": 687,
+   "status": "main",
+   "note": "requested by S03 #532 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "worker/index.js",
+   "entry": "handleAccountExport reads worker/lib/account-export.js (personal-feature data)",
+   "pr": 686,
+   "status": "main",
+   "note": "S12 request 3 (7740357765) on #200; applied unchanged in the 2026-12-15 integration sweep; worker/index.js 3343 → 3340 lines, ratchet lowered"
+  },
+  {
+   "file": ".github/workflows/tests.yml",
+   "entry": "data-table-a11y browser step (#535)",
+   "pr": 678,
+   "status": "main",
+   "note": "S11 7732553425 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": ".github/workflows/tests.yml",
+   "entry": "perf-baseline browser step, structure only (#537)",
+   "pr": 694,
+   "status": "main",
+   "note": "S05 7740829931 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "alert-store-d1-limits",
+   "test": "test/alert-store-d1-limits.mjs",
+   "pr": 876,
+   "status": "main",
+   "note": "requested in docs/handoffs/2026-12-14/S14.md (Integration requests 1), after alert-store-d1; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "alert-rules-v1",
+   "test": "test/alert-rules-v1.mjs",
+   "pr": 876,
+   "status": "main",
+   "note": "requested in docs/handoffs/2026-12-14/S14.md (Integration requests 1), after alert-store-d1; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "build-isolation",
+   "test": "test/build-isolation.mjs",
+   "pr": 682,
+   "status": "main",
+   "note": "runner line added by #682 itself rather than requested on #200; recorded by session 03 in the 2026-12-15 integration sweep"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "restore-rehearsal",
+   "test": "test/restore-rehearsal.mjs",
+   "status": "main",
+   "note": "requested on #200 (2026-12-16 comment, anchor after node-restore-credentials); registered by session 03 in the 2026-12-15 integration sweep",
+   "pr": 888
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "residual-verification",
+   "test": "test/residual-verification.mjs",
+   "status": "main",
+   "note": "session 03 residual verification of #222, #234, #746, #750 and #752 (2026-12-16); lands with the integration branch",
+   "pr": 919
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "operational-verification",
+   "test": "test/operational-verification.mjs",
+   "status": "main",
+   "note": "session 03 operational verification of #148, #201, #235, #241, #531 and #753-#759 (2026-12-16); frozen fixtures only, lands with PR 956",
+   "pr": 956
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "review-queue-producers",
+   "test": "test/review-queue-producers.mjs",
+   "status": "main",
+   "note": "session 03: daily review-queue producers and migration 0053 (#235), lands with PR 956",
+   "pr": 956
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "market-data-verification",
+   "test": "test/market-data-verification.mjs",
+   "status": "main",
+   "note": "session 03: market-data residual checks across #153-#172 and #512, lands with PR 956",
+   "pr": 956
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "licence-register",
+   "test": "test/licence-register.mjs",
+   "status": "main",
+   "note": "requested in docs/handoffs/2026-12-14/S15.md (Hand-offs, S03); registered by session 03 in the 2026-12-15 integration sweep",
+   "pr": 874
   }
  ]
 }

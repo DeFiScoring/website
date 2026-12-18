@@ -43,6 +43,7 @@ export function validatePolicy(p) {
   if (!posInt(p.max_reorg_depth)) errs.push("max_reorg_depth");
   if (typeof p.source_ref !== "string" || p.source_ref.trim().length < 3) errs.push("source_ref");
   if (!POLICY_STATES.includes(p.status || "draft")) errs.push("status");
+  if (p.version != null && !posInt(p.version)) errs.push("version");
   if ((p.status === "approved") && !(p.approved_by && Number.isFinite(p.approved_at))) errs.push("approval");
   if (p.rollup_notion != null && !["l2_finalized", "l1_finalized", "sequencer_soft"].includes(p.rollup_notion)) errs.push("rollup_notion");
   if (errs.length) throw new FinalityError("policy_invalid", errs.join(","));
