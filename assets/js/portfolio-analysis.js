@@ -7,7 +7,7 @@
  * concentration, pricing and the scenario engine are not re-computed here.
  *
  * Contract it calls (proposed, session 11 / worker owner):
- *   GET /api/v1/portfolios/{id}/analysis[?scenario=&asset_id=&discount=]
+ *   GET /api/v1/portfolios/{id}/analysis[?scenario=&asset_id=&discount=&as_of=&depth=]
  *     200 → the frozen portfolio_analysis payload
  *     401 / 402 → access refusal (DefiAccess)
  *     404 → not found; 422 insufficient_inputs { missing[] } → no numbers
