@@ -9,9 +9,13 @@
 // so in the report; where it is absent, the dependent check is listed as not
 // applicable yet and never counted as a pass.
 //
-// The ingestion under test is the reference checkpoint follower in
-// test/sim/replay.mjs until #208 provides the real one; outcome 1 compares
-// normalized features and adds the score once a #112 model version exists.
+// Ingestion runs twice. The reference checkpoint follower in test/sim/replay.mjs
+// computes normalized features. The production #208 checkpointer
+// (worker/lib/chain/checkpoint.js) follows #205 adapters of three kinds: the
+// simulator, the #212 HTTPS adapter over a loopback shim, and the #213 outbound
+// connector session with the reference connector. It decides the
+// production-path checks of outcomes 1, 3 and 5 (test/sim/production-path.mjs).
+// Outcome 1 adds the score once a #112 model version exists.
 //
 // Seven mutation fixtures each break one property; the suite asserts that the
 // matching outcome, and only that outcome, then fails.
@@ -30,6 +34,9 @@ import { createFollower } from "./sim/replay.mjs";
 import { createVault, gate } from "./sim/credentials.mjs";
 import { simulatorRegistry } from "./sim/registry-profile.mjs";
 import * as scenarios from "./sim/scenarios/node-acceptance.mjs";
+import { build205, fixturePolicy, attributedLogDataset, PRODUCTION_KINDS } from "./sim/production-path.mjs";
+import { createCheckpointer, canonicalRows, lineage as cpLineage } from "../worker/lib/chain/checkpoint.js";
+import crypto from "node:crypto";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
@@ -85,6 +92,28 @@ async function makeAdapter(ctx, kind, ep, expected) {
   throw new Error("unknown adapter kind " + kind);
 }
 const expectedOf = (chain) => ({ networkId: chain.networkId, genesisHash: chain.genesisHash });
+
+// Production path: a #205 adapter of one kind (test/sim/production-path.mjs).
+// The same mutations apply: M2 trusts the node's own identity, and M3 makes the
+// standby put another endpoint's id on its result envelopes.
+async function make205(ctx, kind, ep, expected, { readClass } = {}) {
+  const exp = ctx.mutation === "M2" ? { ...ep.identity().value } : expected;
+  const endpointId = ctx.mutation === "M3" && ep.id === "standby" ? "primary" : ep.id;
+  ctx.kinds.add(kind);
+  ctx.endpoints.push({ id: ep.id, kind, backing: "fixture-chain" });
+  if (current) { current.sources.set(kind + ":" + ep.id, { endpoint_id: ep.id, adapter_kind: kind, backing: "fixture-chain" }); current.kinds.add(kind); }
+  const built = await build205({ kind, endpoint: ep, expected: exp, endpointId, readClass, register: (srv) => liveShims.add(new URL(srv.url).port) });
+  ctx.closers.push(built.close);
+  return built.adapter;
+}
+const checkpointer = (chain, sources, opts = {}) => {
+  const ds = attributedLogDataset({ address: chain.token.address });
+  const cp = createCheckpointer({ chainId: chain.seed, policy: fixturePolicy(chain.seed), sources, expected: expectedOf(chain), dataset: ds.dataset, ...opts });
+  cp.reported = ds.reported;
+  return cp;
+};
+const rounds = async (cp, n) => { let s; for (let i = 0; i < n; i++) s = await cp.round(); return s; };
+const rowsDigest = (store) => crypto.createHash("sha256").update(canonicalRows(store).join("\n")).digest("hex");
 const follow = (sources, chain, opts = {}) => createFollower({ sources, target: "finalized", tokenAddress: chain.token.address, ...opts });
 // The public-facing answer for one asset on one chain: features, as-of block
 // and status. Envelope attempt ids are excluded; they differ by design.
@@ -145,6 +174,31 @@ const OUTCOMES = [
       o.kinds.add("simulator_205");
       o.check("a third kind (#205 interface) agrees on native balance and block hash", bal.ok && bal.value === x.value && bal.block.hash === x.block.hash, { bal, x });
     } else o.notApplicable("third adapter kind on the #205 interface", "worker/lib/chain/interface.js (PR #307) not on this base");
+    // Production path: the #208 checkpointer follows each #205 adapter kind to the
+    // finalized block; stored rows must be byte-identical across kinds.
+    const prod = {};
+    for (const kind of PRODUCTION_KINDS) {
+      // M1 applies to the HTTPS standby here too
+      const ep = createEndpoint(chain, { id: kind === "https_rpc" ? "standby" : kind, ...(ctx.mutation === "M1" && kind === "https_rpc" ? { divergeFrom: 3 } : {}) });
+      const ad = await make205(ctx, kind, ep, expectedOf(chain));
+      const cp = checkpointer(chain, [{ id: ep.id, adapter: ad }]);
+      const st = await rounds(cp, 3);
+      const bal = await ad.getBalanceAt({ address: C, block: finalized });
+      const nonce = await ad.getNonceAt({ address: A, block: finalized });
+      prod[kind] = { st, rows: canonicalRows(cp.store), bal, nonce };
+    }
+    const ref = prod.simulator_205;
+    o.check(`checkpointer (#208): every kind reaches finalized block ${finalized} with the same hash`,
+      PRODUCTION_KINDS.every((k) => prod[k].st.checkpoint?.number === finalized && prod[k].st.checkpoint.hash === ref.st.checkpoint.hash && prod[k].st.status === "waiting_for_finality"),
+      Object.fromEntries(PRODUCTION_KINDS.map((k) => [k, prod[k].st])));
+    for (const k of ["https_rpc", "connector"]) {
+      const i = prod[k].rows.findIndex((r, j) => r !== ref.rows[j]);
+      o.check(`checkpointer (#208): stored rows from ${k} are byte-identical to the simulator's`, ref.rows.length > 0 && prod[k].rows.length === ref.rows.length && i === -1,
+        i === -1 ? { rows: [ref.rows.length, prod[k].rows.length] } : firstDiff(JSON.parse(ref.rows[i] || "null"), JSON.parse(prod[k].rows[i] || "null")));
+      o.check(`checkpointer (#208) ${k}: balance and nonce at the finalized block agree with the simulator (value and block hash)`,
+        prod[k].bal.ok && prod[k].nonce.ok && prod[k].bal.value === ref.bal.value && prod[k].bal.block.hash === ref.bal.block.hash && prod[k].nonce.value === ref.nonce.value,
+        { ref: { b: ref.bal.value, n: ref.nonce.value }, got: { b: prod[k].bal.value ?? prod[k].bal.error, n: prod[k].nonce.value ?? prod[k].nonce.error } });
+    }
     o.notApplicable("managed-provider adapter on exported datasets", "needs #199 replay format and the #205 managed adapter");
     o.notApplicable("score, model version and as-of comparison", "no registered model version yet (#112)");
   }],
@@ -211,6 +265,33 @@ const OUTCOMES = [
     o.check("failover and failback are both recorded", fr.state.events.some((e) => e.type === "failover" && e.to === "standby") && fr.state.events.some((e) => e.type === "failback" && e.to === "primary"), fr.state.events.map((e) => e.type));
     const d = firstDiff(fr.features(), fc.features());
     o.check("final features equal an uninterrupted run, byte for byte", d === null, d);
+
+    // Production path: the #208 checkpointer over a simulator primary and the
+    // #212 HTTPS standby, with the same disconnect, failover and failback.
+    const pp = createEndpoint(run.chain, { id: "primary" }), ps = createEndpoint(run.chain, { id: "standby" });
+    const cp = checkpointer(run.chain, [
+      { id: "primary", adapter: await make205(ctx, "simulator_205", pp, expectedOf(run.chain)) },
+      { id: "standby", adapter: await make205(ctx, "https_rpc", ps, expectedOf(run.chain)) },
+    ], { batch: 5, healthyRounds: 2 });
+    await cp.round();                    // primary serves 1..5
+    pp.disconnect();
+    await rounds(cp, 2);                 // failover, then the standby serves 6..10
+    pp.reconnect();
+    await rounds(cp, 4);                 // standby serves 11..15 while the primary passes two healthy rounds; failback; primary serves 16
+    const cl = cpLineage(cp.store);
+    o.check("checkpointer (#208): lineage has no gap, no overlap and no unattributed observation up to the finalized block",
+      cl.gaps.length === 0 && cl.overlaps.length === 0 && cl.unattributed === 0 && cp.store.checkpoint.number === 16, cl);
+    o.check("checkpointer (#208): the ranges name the primary, then the standby, then the primary",
+      cl.ranges.map((x) => x.endpoint_id).join() === "primary,standby,primary", cl.ranges);
+    const ev = cp.store.events.map((e) => e.type + ":" + (e.to || ""));
+    o.check("checkpointer (#208): one failover to the standby and one failback to the primary are recorded",
+      ev.filter((e) => e === "failover:standby").length === 1 && ev.filter((e) => e === "failback:primary").length === 1, ev);
+    const misattributed = [...cp.store.blocks.values()].filter((b) => b.number > 0 && cp.reported.get(b.number + ":" + b.hash) !== b.endpoint_id).map((b) => b.number);
+    o.check("checkpointer (#208): every stored block names the endpoint whose result envelope supplied it", misattributed.length === 0, { misattributed });
+    const cc = checkpointer(clean.chain, [{ id: "primary", adapter: await make205(ctx, "simulator_205", createEndpoint(clean.chain, { id: "clean" }), expectedOf(clean.chain)) }]);
+    await rounds(cc, 3);
+    o.check("checkpointer (#208): stored rows equal an uninterrupted run, byte for byte", rowsDigest(cp.store) === rowsDigest(cc.store) && cc.store.checkpoint.number === 16,
+      { run: canonicalRows(cp.store).length, clean: canonicalRows(cc.store).length });
   }],
 
   ["4", "Users informed when stale; no value fabricated or zeroed", async (ctx, o) => {
@@ -281,6 +362,33 @@ const OUTCOMES = [
       o.check(`${kind}: the published (finalized) snapshot hash is unchanged`, published.snapshotHash() === snap, { before: snap, after: published.snapshotHash() });
       o.check(`${kind}: live features equal the reorganized chain's own state`, live.features().balances[A] === chain.tokenCall("balanceOf", [A], chain.head.number), live.features().balances[A]);
     }
+
+    // Production path: the #208 checkpointer, interactive (follows the head) and
+    // published (finalized only), for each #205 adapter kind.
+    for (const kind of PRODUCTION_KINDS) {
+      const { chain } = steady("reorg-" + kind);
+      const L = checkpointer(chain, [{ id: kind + "-src", adapter: await make205(ctx, kind, createEndpoint(chain, { id: kind + "-src" }), expectedOf(chain), { readClass: "interactive" }) }], { readClass: "interactive" });
+      const P = checkpointer(chain, [{ id: kind + "-pub", adapter: await make205(ctx, kind, createEndpoint(chain, { id: kind + "-pub" }), expectedOf(chain)) }]);
+      await rounds(L, 3); await rounds(P, 3);
+      const snap = rowsDigest(P.store);
+      const replacedFrom = chain.head.number - 2;
+      const before = [...L.store.observations.values()].filter((x) => x.number >= replacedFrom).map((x) => x.number + ":" + x.blockHash);
+      reorgAboveFinalized(chain);
+      await rounds(L, 3); await rounds(P, 3);
+      const orphaned = new Set(L.store.orphaned.map((x) => x.number + ":" + x.blockHash));
+      const reorgs = L.store.events.filter((e) => e.type === "reorg");
+      o.check(`checkpointer (#208) ${kind}: one rewind of depth 3, every replaced observation orphaned, checkpoint on the new head`,
+        reorgs.length === 1 && reorgs[0].depth === 3 && before.length > 0 && before.every((k) => orphaned.has(k)) && L.store.checkpoint.hash === chain.head.hash && L.status().status !== "halted",
+        { reorgs, before, orphaned: [...orphaned], status: L.status() });
+      o.check(`checkpointer (#208) ${kind}: every live observation sits on the reorganized chain`,
+        [...L.store.observations.values()].every((x) => x.blockHash === chain.blockByNumber(x.number).hash), null);
+      // M5: the store loses its exactly-once keys before the replay
+      if (ctx.mutation === "M5") L.store.applied.clear();
+      const applyBefore = L.store.applyCount;
+      const re = await L.reapply(1);
+      o.check(`checkpointer (#208) ${kind}: replaying from block 1 applies nothing (apply counter unchanged)`, re === 0 && L.store.applyCount === applyBefore, { reapplied: re, applyBefore, after: L.store.applyCount });
+      o.check(`checkpointer (#208) ${kind}: the published rows' hash is unchanged by the reorg`, rowsDigest(P.store) === snap && P.status().status !== "halted", { before: snap, after: rowsDigest(P.store) });
+    }
   }],
 
   ["6", "Revoking one connector credential leaves unrelated chains unaffected", async (ctx, o) => {
@@ -334,6 +442,7 @@ const OUTCOMES = [
 
 // A mutation that breaks a property only executable with another issue's code
 // is itself not applicable until that code is present.
+const PRODUCTION_PATH_MUTATIONS = ["M1", "M3", "M5"];
 const MUTATION_REQUIRES = { M4: () => (freshnessLib ? null : "needs #146 freshness() (PR #283) to evaluate staleness") };
 
 export const MUTATIONS = Object.freeze({
@@ -347,7 +456,7 @@ export const MUTATIONS = Object.freeze({
 });
 
 async function runAll(mutation = null) {
-  const ctx = { mutation, kinds: new Set(), endpoints: [], servers: [], refusedAtStart: netLog.refused.length };
+  const ctx = { mutation, kinds: new Set(), endpoints: [], servers: [], closers: [], refusedAtStart: netLog.refused.length };
   const out = [];
   try {
     for (const [id, title, fn] of OUTCOMES) {
@@ -365,6 +474,7 @@ async function runAll(mutation = null) {
     }
   } finally {
     for (const s of ctx.servers) { liveShims.delete(new URL(s.url).port); await s.close(); }
+    for (const c of ctx.closers) await c();
   }
   return out;
 }
@@ -434,6 +544,12 @@ for (const [m, desc] of Object.entries(MUTATIONS)) {
   const failedIds = res.filter((o) => o.status === "failed").map((o) => o.id);
   const othersSame = res.every((o) => o.id === target || o.status === baseStatus[o.id]);
   record(`${m} ${desc}: fails outcome ${target} only`, failedIds.length === 1 && failedIds[0] === target && othersSame, { failed: failedIds });
+  // Where the production checkpointer decides the outcome, the mutation must be
+  // caught on that path as well, not only by the reference follower.
+  if (PRODUCTION_PATH_MUTATIONS.includes(m)) {
+    const caught = res.find((o) => o.id === target).checks.filter((c) => !c.ok && c.name.startsWith("checkpointer (#208)")).map((c) => c.name);
+    record(`${m}: the production checkpointer path catches it too`, caught.length > 0, { caught });
+  }
 }
 
 // ---- what decided each outcome --------------------------------------------------
@@ -447,17 +563,19 @@ const exists = (rel) => fs.existsSync(path.join(root, rel));
 const P = (module, issue) => ({ module, issue, kind: "production" });
 const D = (module, stands_for) => ({ module, stands_for, kind: "reference_double" });
 const FOLLOWER = D("test/sim/replay.mjs", "#208 checkpoint follower");
+const CHECKPOINT = P("worker/lib/chain/checkpoint.js", "#208");
+const HTTPS = P("worker/lib/chain/adapters/https-rpc.js", "#212");
+const CONNECTOR = P("worker/lib/chain/adapters/connector.js + connector/protocol.js", "#213");
 const DECIDED_BY = {
-  "1": [FOLLOWER, ...(iface ? [P("worker/lib/chain/interface.js", "#205")] : [])],
+  "1": [FOLLOWER, ...(iface ? [P("worker/lib/chain/interface.js", "#205")] : []), CHECKPOINT, HTTPS, CONNECTOR],
   "2": [...(registryLib ? [P("worker/lib/provider-registry.js", "#204")] : []), FOLLOWER],
-  "3": [FOLLOWER],
+  "3": [FOLLOWER, CHECKPOINT, HTTPS],
   "4": [...(freshnessLib ? [P("worker/lib/freshness.js", "#146")] : []), FOLLOWER],
-  "5": [FOLLOWER],
+  "5": [FOLLOWER, CHECKPOINT, HTTPS, CONNECTOR],
   "6": [D("test/sim/credentials.mjs", "#210 credential store"), FOLLOWER],
   "7": [D("test/node-acceptance.mjs outbound guard", "CI with outbound network disabled (#81)")],
 };
 const NOT_YET_DRIVEN = [
-  { module: "worker/lib/chain/checkpoint.js", issue: "#208", outcomes: ["1", "3", "5"], see_also: "test/node-journey.mjs steps 3, 5, 6" },
   { module: "worker/lib/chain/health.js", issue: "#209", outcomes: ["3", "4"], see_also: "test/node-journey.mjs step 5, test/endpoint-health.mjs" },
   { module: "worker/lib/chain/routing-policy.js", issue: "#258", outcomes: ["3", "6"], see_also: "test/node-journey.mjs steps 4, 5, 7" },
   { module: "worker/lib/chain/credentials.js", issue: "#210", outcomes: ["6"], see_also: "test/chain-credentials.mjs" },

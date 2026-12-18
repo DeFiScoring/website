@@ -13,6 +13,11 @@ export function readEnvelope(path) {
     const out = {};
     for (const f of FIELDS) out[f] = r[f] === undefined ? null : r[f];
     if (typeof out.amount === "number") throw new TypeError("amount must be a decimal string");
+    // A restricted or withheld amount is never passed on, so a delivered "0" cannot read as zero (S18-F02).
+    if ((out.rights === "restricted" || out.state === "withheld") && out.amount !== null) {
+      out.amount = null;
+      out.amount_error = "restricted_amount_withheld";
+    }
     const extra = Object.fromEntries(Object.entries(r).filter(([k]) => !FIELDS.includes(k)));
     for (const k of Object.keys(extra)) ignored.add(k);
     out.extra = extra;
@@ -23,13 +28,15 @@ export function readEnvelope(path) {
 
 export function applyNotifications(records, lines) {
   const state = new Map(records.map((r) => [r.record, { current: r.revision, history: [r.revision], withdrawn: new Set() }]));
-  const seen = new Set(), acks = [];
+  const seen = new Set(), acks = [], ignored = [];
   const ordered = [...lines].sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : x.event < y.event ? -1 : x.event > y.event ? 1 : 0));
   for (const n of ordered) {
     if (seen.has(n.event)) continue;
     seen.add(n.event);
     const s = state.get(n.record);
     if (!s) continue;
+    // Only the two kinds the contract defines change state; any other kind is reported, never applied (S18-F01).
+    if (n.kind !== "correction" && n.kind !== "withdrawal") { ignored.push({ event: n.event, kind: n.kind }); continue; }
     if (!s.history.includes(n.revision)) s.history.push(n.revision);
     s.history.sort((a, b) => a - b);
     if (n.kind === "withdrawal") {
@@ -43,7 +50,7 @@ export function applyNotifications(records, lines) {
       if (n.revision >= s.current) { s.current = n.revision; acks.push([n.record, n.revision]); }
     }
   }
-  return { acks, current: Object.fromEntries([...state].map(([k, v]) => [k, v.current])), history: Object.fromEntries([...state].map(([k, v]) => [k, v.history])) };
+  return { acks, ignored, current: Object.fromEntries([...state].map(([k, v]) => [k, v.current])), history: Object.fromEntries([...state].map(([k, v]) => [k, v.history])) };
 }
 
 export function classifySnapshot(c) {
