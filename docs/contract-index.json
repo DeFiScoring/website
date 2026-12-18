@@ -4094,7 +4094,8 @@
    "entry": "universe-change",
    "test": "test/universe-change.mjs",
    "status": "requested",
-   "note": "DFS-20261218-S32: requested on #200; anchor after admin-sources-view"
+   "note": "DFS-20261218-S32: requested on #200; anchor after admin-sources-view",
+   "pr": 1012
   }
  ]
 }
