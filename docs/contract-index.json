@@ -1605,6 +1605,12 @@
    "owner_issue": 759,
    "status": "merged",
    "doc": "docs/data-contracts/reliability-reconciliation.md"
+  },
+  {
+   "id": "universe-change",
+   "owner_issue": 241,
+   "status": "draft",
+   "doc": "docs/data-contracts/universe-change.md"
   }
  ],
  "shared_files": [
@@ -4082,6 +4088,13 @@
    "status": "requested",
    "note": "DFS-20261218-S07: requested on #200 after the 0056 claim; anchor after proof-binding",
    "pr": 973
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "universe-change",
+   "test": "test/universe-change.mjs",
+   "status": "requested",
+   "note": "DFS-20261218-S32: requested on #200; anchor after admin-sources-view"
   }
  ]
 }
