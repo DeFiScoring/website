@@ -59,9 +59,9 @@ export function compilePlan(req) {
       if (!spec) { denied.push(`unknown specialist ${s}`); continue; }
       const missing = spec.needs.filter((n) => (n === 'trace' ? !req.available?.trace : n === 'news_rights' ? !req.available?.news_rights : true));
       if (missing.length) { unavailable.push({ task: s, reason: `missing ${missing.join(', ')}` }); continue; }
-      tasks.push(task(s, spec, req));
+      tasks.push(task(s, spec, req, view));
     }
-    if (req.mode === 'panel' && req.editor && tasks.length) tasks.push(task('editor', EDITOR, req));
+    if (req.mode === 'panel' && req.editor && tasks.length) tasks.push(task('editor', EDITOR, req, view));
   } else denied.push(`unknown mode ${req.mode}`);
   if (denied.length) return { ok: false, code: 'invalid_plan', denied };
   const calls = tasks.length;
@@ -73,8 +73,9 @@ export function compilePlan(req) {
 
 function deepFreeze(o) { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); } return o; }
 
-function task(name, spec, req) {
+function task(name, spec, req, view) {
   return {
+    pin: { book_id: view.book_id, view_hash: view.view_hash, cutoff: view.cutoff, scenario: req.scenario ?? null },
     task: name, kind: 'model', model: req.model, destination: 'cloudflare-workers-ai', fields: spec.fields, tools: spec.tools,
     can_spawn: false, limits: LIMITS, prompt_hash: hashOf({ template: name, version: '1', fields: spec.fields }),
     permissions: ['read:' + spec.fields.join(',')],
@@ -84,10 +85,21 @@ function task(name, spec, req) {
 /** A plan holds only while its book revision, membership and consent are unchanged. */
 export function planStillValid(plan, current) {
   const changed = [];
+  if (current.book_id !== undefined && plan.book_id !== current.book_id) changed.push('book changed');
   if (plan.view_hash !== current.view_hash) changed.push('evidence or revision replaced');
   if (plan.membership_version !== current.membership_version) changed.push('membership changed');
   if (plan.consent_version !== current.consent_version) changed.push('consent changed');
   return changed.length ? { ok: false, requires: 'new plan and fresh quote', changed } : { ok: true };
+}
+
+/** A task input must carry exactly the plan's book, revision, cutoff and scenario. */
+export function checkTaskPin(plan, taskName, input) {
+  const t = plan.tasks.find((x) => x.task === taskName);
+  if (!t) return { ok: false, code: 'task_not_in_plan' };
+  for (const k of ['book_id', 'view_hash', 'cutoff', 'scenario']) {
+    if ((input.pin?.[k] ?? null) !== (t.pin[k] ?? null)) return { ok: false, code: 'pin_mismatch', field: k };
+  }
+  return { ok: true };
 }
 
 /** Recompute a plan's hash: any edit after authorization (an added task, field or tool) breaks it. */

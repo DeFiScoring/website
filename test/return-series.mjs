@@ -166,7 +166,7 @@ const states = (s) => s.points.map((p) => p.state[0]).join("");
   }
   check("features: a bare price array or a hand-made object is refused", threw === 4);
   check("vocabulary: point, flag and series states as in the contract",
-    POINT_STATES.join() === "used,excluded,gap,adjusted" && FLAG_STATES.join() === "evaluated,not_evaluated" && SERIES_STATES.join() === "sufficient,insufficient" &&
+    POINT_STATES.join() === "used,excluded,gap,adjusted" && FLAG_STATES.join() === "evaluated,partial,not_evaluated" && SERIES_STATES.join() === "sufficient,insufficient" &&
     Object.values(FLAGS).sort().join() === "cross_source_outlier,inflated_volume,lifecycle_break,repeated_stale,thin_liquidity,venue_outage_gap");
   const doc = readFileSync(new URL("../docs/data-contracts/market-quality.md", import.meta.url), "utf8");
   check("contract: every flag is defined in docs/data-contracts/market-quality.md with inputs, failure mode and owner",
