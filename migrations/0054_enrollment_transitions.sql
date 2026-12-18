@@ -30,4 +30,3 @@ WHEN NEW.enrollment_state = 'serving' AND OLD.enrollment_state NOT IN ('canary',
 BEGIN
   SELECT RAISE(ABORT, 'enrollment_canary_required');
 END;
-
