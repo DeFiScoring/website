@@ -1,0 +1,274 @@
+{
+ "schema": "usage-reconcile-fixture/1",
+ "base": {
+  "note": "Synthetic. Two runs on the synthetic price book at a 5x synthetic tariff. run1: three 20b specialists (one internal retry) and a 120b editor; run2: one completed task and one timed out. Provider rows include the retried and timed-out attempts, which the provider meters but the customer is never charged for.",
+  "rate_revision": "synthetic-2026-12-15",
+  "tariff_multiplier": 5,
+  "runs": [
+   {
+    "key": "run1",
+    "max_nano": "22950000",
+    "accepted_digest": "sha256:accepted-run1"
+   },
+   {
+    "key": "run2",
+    "max_nano": "5000000",
+    "accepted_digest": "sha256:accepted-run2"
+   }
+  ],
+  "receipts": [
+   {
+    "job_key": "run1",
+    "request_id": "r1",
+    "attempt": 1,
+    "model": "@cf/openai/gpt-oss-20b",
+    "status": "complete",
+    "usage": {
+     "prompt_tokens": 2000,
+     "completion_tokens": 350,
+     "source": "provider"
+    },
+    "rate_revision": "synthetic-2026-12-15"
+   },
+   {
+    "job_key": "run1",
+    "request_id": "r2",
+    "attempt": 1,
+    "model": "@cf/openai/gpt-oss-20b",
+    "status": "retried",
+    "usage": {
+     "prompt_tokens": 2000,
+     "completion_tokens": 350,
+     "source": "provider"
+    },
+    "rate_revision": "synthetic-2026-12-15"
+   },
+   {
+    "job_key": "run1",
+    "request_id": "r2",
+    "attempt": 2,
+    "model": "@cf/openai/gpt-oss-20b",
+    "status": "complete",
+    "usage": {
+     "prompt_tokens": 2000,
+     "completion_tokens": 350,
+     "source": "provider"
+    },
+    "rate_revision": "synthetic-2026-12-15"
+   },
+   {
+    "job_key": "run1",
+    "request_id": "r3",
+    "attempt": 1,
+    "model": "@cf/openai/gpt-oss-20b",
+    "status": "complete",
+    "usage": {
+     "prompt_tokens": 2000,
+     "completion_tokens": 350,
+     "source": "provider"
+    },
+    "rate_revision": "synthetic-2026-12-15"
+   },
+   {
+    "job_key": "run1",
+    "request_id": "r4",
+    "attempt": 1,
+    "model": "@cf/openai/gpt-oss-120b",
+    "status": "complete",
+    "usage": {
+     "prompt_tokens": 3000,
+     "completion_tokens": 450,
+     "source": "provider"
+    },
+    "rate_revision": "synthetic-2026-12-15"
+   },
+   {
+    "job_key": "run2",
+    "request_id": "s1",
+    "attempt": 1,
+    "model": "@cf/openai/gpt-oss-20b",
+    "status": "complete",
+    "usage": {
+     "prompt_tokens": 1500,
+     "completion_tokens": 200,
+     "source": "provider"
+    },
+    "rate_revision": "synthetic-2026-12-15"
+   },
+   {
+    "job_key": "run2",
+    "request_id": "s2",
+    "attempt": 1,
+    "model": "@cf/openai/gpt-oss-20b",
+    "status": "timed_out",
+    "usage": {
+     "prompt_tokens": 1000,
+     "completion_tokens": 100,
+     "source": "provider"
+    },
+    "rate_revision": "synthetic-2026-12-15"
+   }
+  ],
+  "provider_rows": [
+   {
+    "request_id": "r1",
+    "attempt": 1,
+    "model": "@cf/openai/gpt-oss-20b",
+    "prompt_tokens": 2000,
+    "completion_tokens": 350,
+    "neurons": 46
+   },
+   {
+    "request_id": "r2",
+    "attempt": 1,
+    "model": "@cf/openai/gpt-oss-20b",
+    "prompt_tokens": 2000,
+    "completion_tokens": 350,
+    "neurons": 46
+   },
+   {
+    "request_id": "r2",
+    "attempt": 2,
+    "model": "@cf/openai/gpt-oss-20b",
+    "prompt_tokens": 2000,
+    "completion_tokens": 350,
+    "neurons": 46
+   },
+   {
+    "request_id": "r3",
+    "attempt": 1,
+    "model": "@cf/openai/gpt-oss-20b",
+    "prompt_tokens": 2000,
+    "completion_tokens": 350,
+    "neurons": 46
+   },
+   {
+    "request_id": "r4",
+    "attempt": 1,
+    "model": "@cf/openai/gpt-oss-120b",
+    "prompt_tokens": 3000,
+    "completion_tokens": 450,
+    "neurons": 127
+   },
+   {
+    "request_id": "s1",
+    "attempt": 1,
+    "model": "@cf/openai/gpt-oss-20b",
+    "prompt_tokens": 1500,
+    "completion_tokens": 200,
+    "neurons": 33
+   },
+   {
+    "request_id": "s2",
+    "attempt": 1,
+    "model": "@cf/openai/gpt-oss-20b",
+    "prompt_tokens": 1000,
+    "completion_tokens": 100,
+    "neurons": 21
+   }
+  ]
+ },
+ "cases": [
+  {
+   "id": "matched",
+   "expect": {
+    "ok": true,
+    "kinds": []
+   },
+   "mutate": []
+  },
+  {
+   "id": "token_mismatch",
+   "note": "Receipt says 350 output tokens; the provider recorded 360 for r3 (and the 47 neurons those tokens cost).",
+   "expect": {
+    "ok": false,
+    "kinds": [
+     "token_mismatch",
+     "charge_mismatch"
+    ]
+   },
+   "mutate": [
+    {
+     "provider": "r3#1",
+     "set": {
+      "completion_tokens": 360,
+      "neurons": 47
+     }
+    }
+   ]
+  },
+  {
+   "id": "charged_without_provider_row",
+   "note": "The provider has no row for r1; the customer was charged for it.",
+   "expect": {
+    "ok": false,
+    "kinds": [
+     "charged_without_provider_row",
+     "charge_mismatch"
+    ]
+   },
+   "mutate": [
+    {
+     "provider": "r1#1",
+     "drop": true
+    }
+   ]
+  },
+  {
+   "id": "provider_row_without_receipt",
+   "note": "The provider metered a request our adapter never recorded (lost receipt). Vendor cost only; the customer is not charged later.",
+   "expect": {
+    "ok": true,
+    "kinds": [
+     "provider_row_without_receipt"
+    ]
+   },
+   "mutate": [
+    {
+     "provider_add": {
+      "request_id": "x9",
+      "attempt": 1,
+      "model": "@cf/openai/gpt-oss-20b",
+      "prompt_tokens": 400,
+      "completion_tokens": 50,
+      "neurons": 9
+     }
+    }
+   ]
+  },
+  {
+   "id": "neuron_difference",
+   "note": "The provider billed 5% more neurons than the token counts imply. Vendor-side; explained before any pilot.",
+   "expect": {
+    "ok": true,
+    "kinds": [
+     "neuron_difference"
+    ]
+   },
+   "mutate": [
+    {
+     "provider": "r4#1",
+     "scale_neurons": 1.05
+    }
+   ]
+  },
+  {
+   "id": "overcharge",
+   "note": "The ledger captured one cent more than the recomputation (simulated defect).",
+   "expect": {
+    "ok": false,
+    "kinds": [
+     "charge_mismatch"
+    ]
+   },
+   "mutate": [
+    {
+     "capture_delta": {
+      "key": "run1",
+      "nano": "10000000"
+     }
+    }
+   ]
+  }
+ ]
+}

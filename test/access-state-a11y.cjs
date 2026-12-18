@@ -6,7 +6,9 @@
 //      never meets a refusal;
 //   2. every typed refusal renders inline and distinctly beside public
 //      content, is announced (role=status), keeps its next step keyboard-
-//      reachable and does not scroll sideways.
+//      reachable and does not scroll sideways;
+//   3. a signed-out direct visit to the operator page /dashboard/market-intel/
+//      explains it and links /admin/ before its credential field (#135).
 // The research pages read dated fixtures today; the public API routes are
 // classed in docs/access-classes.md and are not live yet.
 //
@@ -105,6 +107,34 @@ async function refusals(browser, base, vp) {
   await ctx.close();
 }
 
+// #135: a signed-out direct visit to the operator page first explains what it
+// is and links the admin console; the credential field is never the first
+// control of the page content (the layout's own top-bar controls aside).
+async function operatorPage(browser, base, vp) {
+  const { ctx, page, errors } = await H.newPage(browser, base, { width: vp.width, height: vp.height });
+  await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped" })); } catch (_) {} });
+  await page.goto(base + "/dashboard/market-intel/");
+  await page.waitForLoadState("load");
+  const r = await page.evaluate(() => {
+    const visible = (e) => e.offsetParent !== null && !e.disabled && e.tabIndex >= 0;
+    const section = document.querySelector('[aria-labelledby="intel-operator-title"]');
+    const content = section && section.parentElement;
+    const order = content ? [...content.querySelectorAll("a[href],button,input,select,textarea,[tabindex]")].filter(visible) : [];
+    const adminIdx = order.findIndex((e) => e.getAttribute("href") === "/admin/");
+    const tokenIdx = order.findIndex((e) => e.id === "intel-admin-token");
+    const h = document.getElementById("intel-operator-title");
+    const tokenTop = document.getElementById("intel-admin-token")?.getBoundingClientRect().top;
+    return { heading: h ? h.textContent.trim() : null, headingAbove: !!h && h.getBoundingClientRect().top < tokenTop,
+      first: order[0] ? (order[0].id || order[0].getAttribute("href")) : null, adminIdx, tokenIdx,
+      liveMarket: /live market data/i.test(document.querySelector("main").innerText), title: document.title };
+  });
+  ok(`${vp.name}: operator page: explanation heading above the credential field`, r.heading === "This is an operator page" && r.headingAbove, r);
+  ok(`${vp.name}: operator page: the /admin/ link comes before the credential field, which is not the first content control`, r.adminIdx === 0 && r.tokenIdx > r.adminIdx, r);
+  ok(`${vp.name}: operator page: titled "Usage telemetry", no "live market data" copy`, /^Usage telemetry/.test(r.title) && !r.liveMarket, r);
+  ok(`${vp.name}: operator page: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
 (async () => {
   for (const f of ["research/index.html", "assets/js/access-state.js", "assets/fixtures/access/refusals.json"]) H.requireBuilt(f);
   const server = await H.serve();
@@ -116,6 +146,7 @@ async function refusals(browser, base, vp) {
       console.log(`\n${vp.name}`);
       await walk(browser, base, vp);
       await refusals(browser, base, vp);
+      await operatorPage(browser, base, vp);
     }
   } finally {
     await browser.close();

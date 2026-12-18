@@ -43,6 +43,10 @@ const SPARK_ETH_POOL = "0xc13e21b648a5ee794902342038ff3adab66be987";
 //   / $5,000 borrowed     = HF 2.55 -> the 2.0-3.0 band -> value 85
 const CWETH = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
 const CFEED = "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419";
+// The market's base-token (USDC) feed. Read through Comet's own
+// baseTokenPriceFeed()/getPrice() so the borrow is valued at an observed
+// price, never at par (#189). 1.0 here keeps the HF arithmetic below exact.
+const BFEED = "0x" + "44".repeat(20);
 const COMET_ADDRS = new Set(
   Object.values(COMPOUND_V3_MARKETS).flat().map((m) => m.address.toLowerCase()));
 const COMET_ETH_MARKET = COMPOUND_V3_MARKETS.ethereum[0].address.toLowerCase();
@@ -215,9 +219,12 @@ globalThis.fetch = async (input, init) => {
       if (to !== COMET_ETH_MARKET) return Z;
       // numAssets/getAssetInfo/getPrice describe the market, not the wallet —
       // their calldata carries no address, so only gate the per-wallet reads.
-      const WALLET_SCOPED = new Set(["0x70a08231", "0x374c49b4", "0x2b92a07d", "0x042e02cf"]);
+      const WALLET_SCOPED = new Set(["0xdc4abafd", "0x70a08231", "0x374c49b4", "0x2b92a07d", "0x042e02cf"]);
       if (WALLET_SCOPED.has(sel) && !d.includes(BORROWER.slice(2))) return Z;
       switch (sel) {
+        case "0xdc4abafd":                                              // userBasic -> negative principal (borrower)
+          return J({ jsonrpc: "2.0", id: 1, result: "0x" + (2n ** 256n - BigInt(COMET_BORROW_USD) * 10n ** 6n).toString(16) + w(0).repeat(4) });
+        case "0xe7dad6bd": return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(24) + BFEED.slice(2) }); // baseTokenPriceFeed
         case "0x70a08231": return Z;                                    // balanceOf -> no supply
         case "0x374c49b4":                                              // borrowBalanceOf
           return J({ jsonrpc: "2.0", id: 1, result: "0x" + w(BigInt(COMET_BORROW_USD) * 10n ** 6n) });
@@ -235,6 +242,8 @@ globalThis.fetch = async (input, init) => {
             ? J({ jsonrpc: "2.0", id: 1, result: "0x" + w(BigInt(COMET_WETH_AMOUNT) * 10n ** 18n) + w(0) })
             : J({ jsonrpc: "2.0", id: 1, result: "0x" + w(0) + w(0) });
         case "0x41976e09":                                              // getPrice(feed)
+          if (arg(0) === BFEED) { calls.cometBasePrice = (calls.cometBasePrice || 0) + 1;
+            return J({ jsonrpc: "2.0", id: 1, result: "0x" + w(10n ** 8n) }); }
           calls.cometPrice++;
           return arg(0) === CFEED
             ? J({ jsonrpc: "2.0", id: 1, result: "0x" + w(BigInt(COMET_WETH_PRICE) * 10n ** 8n) })
@@ -696,9 +705,18 @@ async function call(path) {
   // next protocol with nothing and would surface as a broken scan in
   // production rather than a failed test here.
   check("borrower stays inside the subrequest budget", calls.etherscan < 50, calls.etherscan);
+  // 47, not 49: userBasic gates each Comet market (one read when empty, one
+  // per side when not), which saves a read per market and pays for the two
+  // base-price reads (#189).
   check("the scan's remaining subrequest headroom is known, not assumed",
-    calls.etherscan === 49, { got: calls.etherscan, budget: 50,
+    calls.etherscan === 47, { got: calls.etherscan, budget: 50,
       note: "Morpho discovery on ethereum only; widening it needs headroom first" });
+  check("the borrowed base token is priced once, from the market's own feed (#189)",
+    calls.cometBasePrice === 1, calls.cometBasePrice);
+  {
+    const comp = (b.json.pillars?.loan_reliability?.unpricedDebtPositions);
+    check("a priced Compound borrow is not reported as unpriced debt", comp === 0, comp);
+  }
 
   // ---- pillar-level banding, both protocols on one scale -----------------
   const aaveRow = (hf, coll = 10000, debt = 5000) => ({ protocols: [{

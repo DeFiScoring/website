@@ -43,13 +43,24 @@
   }
 
   async function render() {
-    var list = await api("/api/watched-wallets");
+    var list;
+    try { list = await api("/api/watched-wallets"); }
+    catch (e) { list = { success: false, error: "network_error", __status: 0 }; }
     if (list.__status === 401) {
       $("#wl-signin-required").style.display = "";
+      $("#wl-unavailable").style.display = "none";
       $("#wl-main").style.display = "none";
       return;
     }
     $("#wl-signin-required").style.display = "none";
+    // A failed read is "unavailable", never the empty list (#138): only a
+    // successful answer that carries an entries array may say "no wallets".
+    if (!(list.__status >= 200 && list.__status < 300) || list.success === false || !Array.isArray(list.entries)) {
+      $("#wl-main").style.display = "none";
+      $("#wl-unavailable").style.display = "";
+      return;
+    }
+    $("#wl-unavailable").style.display = "none";
     $("#wl-main").style.display = "";
     var entries = list.entries || [];
     $("#wl-empty").style.display = entries.length ? "none" : "";
@@ -78,8 +89,16 @@
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ wallet: wallet, label: label || null }),
     });
+    var address = $("#wl-address");
+    var error = $("#wl-error");
     if (!r.success) {
-      if (r.error === "watchlist_limit_reached") {
+      // #809: a rejected watch keeps what was typed, the page's route and
+      // filters, and returns focus to the field that needs fixing.
+      if (r.error === "invalid_wallet_address") {
+        address.setAttribute("aria-invalid", "true");
+        error.textContent = "That is not a wallet address. Enter 0x followed by 40 hexadecimal characters. Watching an address does not mean you own it.";
+        address.focus();
+      } else if (r.error === "watchlist_limit_reached") {
         toast("Watchlist full on your tier (" + r.current + "/" + r.limit + ") — upgrade to watch more.", "warn");
       } else if (r.error === "already_watching") {
         toast("You're already watching that wallet.", "warn");
@@ -88,7 +107,9 @@
       }
       return;
     }
-    $("#wl-address").value = ""; $("#wl-label").value = "";
+    address.removeAttribute("aria-invalid");
+    error.textContent = "";
+    address.value = ""; $("#wl-label").value = "";
     toast("Watching " + wallet.slice(0, 8) + "… — first automatic scan lands within the day.", "ok");
     render();
   }
@@ -104,6 +125,8 @@
   document.addEventListener("DOMContentLoaded", function () {
     var form = $("#wl-add-form");
     if (form) form.addEventListener("submit", onAdd);
+    var retry = $("#wl-retry");
+    if (retry) retry.addEventListener("click", function () { render(); });
     render();
   });
 })();

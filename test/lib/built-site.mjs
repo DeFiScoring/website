@@ -38,7 +38,10 @@ export async function builtSite({ dir = process.env.BUILT_SITE_DIR, target = "pa
     // Visible text: scripts, styles and tags removed, entities for the
     // characters the templates use decoded, whitespace collapsed.
     text: (rel) => read(rel).replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ")
-      .replace(/&nbsp;|&#160;/g, " ").replace(/&amp;/g, "&").replace(/&ndash;/g, "–").replace(/&middot;|&#183;/g, "·")
+      // One pass so "&amp;" is not decoded into an entity a later replace would decode again.
+      .replace(/&(?:nbsp|#160|amp|ndash|middot|#183);/g, (m) => ({
+        "&nbsp;": " ", "&#160;": " ", "&amp;": "&", "&ndash;": "–", "&middot;": "·", "&#183;": "·",
+      })[m])
       .replace(/\s+/g, " "),
     cleanup: () => { if (own) fs.rmSync(dir, { recursive: true, force: true }); },
   };

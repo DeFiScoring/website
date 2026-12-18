@@ -171,12 +171,17 @@ export function prSafety(t) {
     // PRs. Keep this exception limited to its one schedule-only secret step.
     // Its job gate is `!= 'pull_request'`, or (S03 patch, #548) a list of
     // `github.event_name == '<event>'` equalities none of which is a PR event.
-    const gate = (job.match(/^    if: (.+?)\s*$/m) || [])[1] || "";
+    // The same gate is also accepted when it is only that list (the S02 patch
+    // narrowed it to schedule || workflow_dispatch, #548).
+    const gate = (job.match(/^    if: (.*?)\s*$/m) || [])[1] || "";
     const offPr = gate === "github.event_name != 'pull_request'" || (gate !== "" && gate.split(/\s*\|\|\s*/).every((c) => {
       const m = /^github\.event_name == '([a-z_]+)'$/.exec(c);
       return m && !m[1].startsWith("pull_request");
     }));
-    const heartbeat = offPr
+    const events = [...gate.matchAll(/github\.event_name == '([a-z_]+)'/g)].map((m) => m[1]);
+    const gated = gate === "github.event_name != 'pull_request'"
+      || (/^github\.event_name == '[a-z_]+'(?: \|\| github\.event_name == '[a-z_]+')*$/.test(gate) && !events.some((e) => e.startsWith("pull_request")));
+    const heartbeat = (offPr || gated)
       && [...job.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]).join() === "ATTEST_HEARTBEAT_URL"
       && /      - name: External attestation heartbeat\n        if: .*github\.event_name == 'schedule'.*\n        env:\n          ATTEST_HEARTBEAT_URL: \$\{\{ secrets\.ATTEST_HEARTBEAT_URL \}\}/.test(job);
     if (heartbeat) continue;
@@ -184,8 +189,16 @@ export function prSafety(t) {
   }
   return problems;
 }
+// Workflows reached on a pull request through a reusable call (ci.yml calls
+// tests.yml and security-quality.yml, #572) run with the same bot and fork
+// token, so they are held to the same rule.
+const onPr = (t) => /^\s*pull_request(_target)?\s*:/m.test(t) || /^on:\s*\[?[^\n]*pull_request/m.test(t);
+const calledOnPr = new Set();
+for (const [w, t] of Object.entries(wf)) if (onPr(t)) for (const m of t.matchAll(/^\s+uses:\s*\.\/\.github\/workflows\/([A-Za-z0-9_.-]+\.ya?ml)\s*$/gm)) calledOnPr.add(m[1]);
+check("reusable workflows called on pull requests are found (tests.yml, security-quality.yml via ci.yml)",
+  ["tests.yml", "security-quality.yml"].every((f) => calledOnPr.has(f)), [...calledOnPr]);
 for (const [w, t] of Object.entries(wf)) {
-  if (!/^\s*pull_request(_target)?\s*:/m.test(t) && !/^on:\s*\[?[^\n]*pull_request/m.test(t)) continue;
+  if (!onPr(t) && !calledOnPr.has(path.basename(w))) continue;
   const problems = prSafety(t);
   check(`${path.basename(w)} (runs on PRs): pull_request only, read-only token, secrets only in gated environment jobs`, problems.length === 0, problems);
 }

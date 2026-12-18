@@ -1,0 +1,35 @@
+{
+  "record": "#531 recovery objectives by data class and coordinated restore groups",
+  "prepared": "2026-12-16",
+  "objective_status": "Every objective below is pending_owner: set after a baseline on the isolated environment (docs/architecture/recovery.md, Open items). Nothing here is a commitment.",
+  "classes": [
+    { "id": 1, "name": "Accounts, sessions and billing state", "system": "D1", "tables": ["accounts", "sessions", "api_keys", "billing_events"], "rpo": "pending_owner", "rto": "pending_owner", "group": "identity_and_money" },
+    { "id": 2, "name": "User configuration (alerts, watchlists, API keys)", "system": "D1", "tables": ["alert_rules", "watchlists"], "rpo": "pending_owner", "rto": "pending_owner", "group": "identity_and_money" },
+    { "id": 3, "name": "Registry", "system": "D1", "tables": ["registry", "registry_events"], "rpo": "pending_owner", "rto": "pending_owner", "group": "publication" },
+    { "id": 4, "name": "Normalized observations", "system": "D1", "tables": ["observations"], "rpo": "pending_owner", "rto": "pending_owner", "group": "ingestion" },
+    { "id": 5, "name": "Published snapshots", "system": "D1 + R2", "tables": ["snapshots"], "rpo": "pending_owner", "rto": "pending_owner", "group": "publication" },
+    { "id": 6, "name": "Model registry", "system": "D1 + R2", "tables": ["model_versions"], "rpo": "pending_owner", "rto": "pending_owner", "group": "publication" },
+    { "id": 7, "name": "Audit trail", "system": "D1", "tables": ["audit_log"], "rpo": "pending_owner", "rto": "pending_owner", "group": "identity_and_money" },
+    { "id": 8, "name": "Job state", "system": "D1", "tables": ["job_runs", "job_checkpoints"], "rpo": "pending_owner", "rto": "pending_owner", "group": "ingestion" },
+    { "id": 9, "name": "Evidence objects", "system": "R2 + D1 manifest", "tables": ["evidence_manifest"], "rpo": "pending_owner", "rto": "pending_owner", "group": "publication" },
+    { "id": 10, "name": "Caches", "system": "KV", "tables": [], "rpo": "not_applicable", "rto": "not_applicable", "group": null }
+  ],
+  "groups": {
+    "identity_and_money": {
+      "classes": [1, 2, 7],
+      "why": "A revocation, a deletion or a processed billing event lives in one table and is evidenced in another. Restoring accounts or configuration to a different point than the audit trail can revive a revoked key, re-apply a charge, or leave audit rows that name accounts that no longer exist.",
+      "after_restore": "Re-apply the corrective ledger (deletions, revocations, processed billing ids, configuration edits) and re-append audit rows from the outbox."
+    },
+    "publication": {
+      "classes": [3, 5, 6, 9],
+      "why": "A snapshot is publishable only if the registry admitted the asset, the model version it names exists, and every evidence reference resolves to an R2 object with the same hash. Mixing restore points lets a snapshot cite evidence or a model version the restored manifest does not hold.",
+      "after_restore": "Revalidate every manifest entry against R2 (worker/lib/reliability/restore-fencing.js) and re-append registry lifecycle events; publication stays closed until both pass."
+    },
+    "ingestion": {
+      "classes": [4, 8],
+      "why": "Cursors in job state say which observations exist. Restoring one without the other creates a silent gap (cursor ahead) or duplicate application (cursor behind).",
+      "after_restore": "Resume cursors from D1 and re-run idempotently from the restore point."
+    }
+  },
+  "independent": [10]
+}
