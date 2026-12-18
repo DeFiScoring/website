@@ -1,0 +1,12 @@
+{"records":{
+"r1":{"amount":"12.500000000000000001","state":"available","block":21000000,"units":"ETH","rights":"internal","coverage":"full","method":"m-2026.11"},
+"r2":{"amount":"5000","state":"stale","reason":"price_older_than_24h"},
+"r3":{"amount":"3.25","state":"partial","coverage":"partial"},
+"r4":{"amount":null,"state":"withheld","rights":"restricted"},
+"r5":{"amount":"0.75","state":"corrected","revision":2,"method":"m-2026.12"}},
+"v2":"unsupported_version",
+"optional_field":"tier_hint",
+"acks":[["r5",2],["r2",2]],
+"current_revision":{"r5":2,"r2":1},
+"history":{"r5":[1,2],"r2":[1,2]},
+"snapshots":{"S1":"full_replay","S2":"reference_only","S3":"reference_only","S4":"unavailable","S5":"unavailable","S6":"reference_only"}}

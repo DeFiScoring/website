@@ -8,6 +8,7 @@ import {
   normalizeDeployment, parseDeploymentKey, formatDeploymentKey, isNativeDeployment,
   toChecksumAddress,
 } from "../worker/lib/ids.js";
+import { seeded } from "./lib/seed.mjs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -15,18 +16,10 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
 
-// Deterministic PRNG (mulberry32) so the property test is reproducible.
-function prng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-const rnd = prng(149);
+// Seeded PRNG (mulberry32) so the property test is reproducible (#199).
+// TEST_SEED=<n> runs it with another seed; each property failure names the
+// seed and the command that replays it.
+const { rnd, seed: SEED, withSeed } = seeded("ids", 149);
 const bytes = (n) => Uint8Array.from({ length: n }, () => Math.floor(rnd() * 256));
 const hex = (n) => Array.from(bytes(n), (b) => b.toString(16).padStart(2, "0")).join("");
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -177,13 +170,14 @@ const evm = (ref, addr, ns = "erc20") => normalizeDeployment({
     seen.set(n.key, tuple);
   }
   const distinctTuples = new Set(seen.values()).size;
-  check(`property (N=${N}): distinct deployments → distinct keys`, injective && distinctTuples === seen.size, firstBad);
-  check(`property (N=${N}): normalization is idempotent`, idempotent, firstBad);
-  check(`property (N=${N}): every accepted spelling of a deployment gives its one key`, spellingStable, firstBad);
+  check(`property (N=${N}): distinct deployments → distinct keys`, injective && distinctTuples === seen.size, withSeed(firstBad));
+  check(`property (N=${N}): normalization is idempotent`, idempotent, withSeed(firstBad));
+  check(`property (N=${N}): every accepted spelling of a deployment gives its one key`, spellingStable, withSeed(firstBad));
 
   const ids = new Set();
   for (let i = 0; i < N; i++) ids.add(mintId("deployment", { random: () => bytes(16) }));
-  check(`property (N=${N}): minted ids are distinct`, ids.size === N);
+  check(`property (N=${N}): minted ids are distinct`, ids.size === N, withSeed({ distinct: ids.size }));
+  console.log(`property seed: ${SEED}`);
 }
 
 // ---- the contract document -------------------------------------------------

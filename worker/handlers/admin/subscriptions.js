@@ -13,7 +13,7 @@
  * webhook-synced rows. Cancel + refund both call live Stripe.
  */
 
-import { requireAdmin, recordAudited, readReason } from "../../lib/admin.js";
+import { requirePermission, recordAudited, readReason } from "../../lib/admin.js";
 import { AuditError, auditErrorResponse, requireReason as requireReasonOrThrow } from "../../lib/audit.js";
 import {
   isConfigured as stripeConfigured,
@@ -27,7 +27,7 @@ function json(data, status = 200) {
 const VALID_TIERS = new Set(["free", "pro", "plus", "enterprise"]);
 
 export async function handleAdminSubsList(request, env, url) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "subscriptions.read");
   if (auth instanceof Response) return auth;
 
   const tier   = url.searchParams.get("tier");
@@ -62,7 +62,7 @@ async function audited(fn) {
 }
 
 export async function handleAdminSubCancel(request, env, userId) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "subscriptions.cancel");
   if (auth instanceof Response) return auth;
   if (!stripeConfigured(env)) return json({ success: false, error: "stripe_not_configured" }, 503);
 
@@ -114,7 +114,7 @@ export async function handleAdminSubCancel(request, env, userId) {
 }
 
 export async function handleAdminSubRefund(request, env, userId) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "subscriptions.refund");
   if (auth instanceof Response) return auth;
   if (!stripeConfigured(env)) return json({ success: false, error: "stripe_not_configured" }, 503);
 
@@ -178,7 +178,7 @@ export async function handleAdminSubRefund(request, env, userId) {
 }
 
 export async function handleAdminSubPatch(request, env, userId) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "subscriptions.tier_override");
   if (auth instanceof Response) return auth;
 
   let body; try { body = await request.json(); } catch { body = {}; }

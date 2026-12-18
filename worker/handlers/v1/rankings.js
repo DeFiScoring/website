@@ -32,6 +32,13 @@ const PUBLIC_STATUSES = "('published', 'restated', 'superseded')";
 const DEFAULT_LIMIT = 100, MAX_LIMIT = 500;
 export const CAP_UNIT = 'USD';
 export const MEASURE_KEY = 'circulating_market_cap';
+// #172 (owner decision, 15 Dec): the NFT cohort's floor × eligible supply is
+// never a capitalization. It is served under its own key, labelled
+// "indicative" on every row, and never under MEASURE_KEY.
+export const NFT_MEASURE_KEY = 'indicative_value';
+export const NFT_LABEL = 'Indicative (floor × eligible supply), not market cap';
+export function measureKeyFor(cohort) { return cohort === 'nft' ? NFT_MEASURE_KEY : MEASURE_KEY; }
+function measureTag(cohort) { return cohort === 'nft' ? { measure: 'indicative', label: NFT_LABEL } : {}; }
 const METHODOLOGY_URL = '/docs/data-contracts/capitalization/';
 
 const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
@@ -121,7 +128,7 @@ function snapshotMeta(h, prev) {
   return {
     snapshot_id: h.snapshot_id, cohort: h.cohort_id, snapshot_at: h.snapshot_at, revision: h.revision,
     status: h.status, published_at: h.published_at, content_hash: h.content_hash,
-    measure: h.measure, unit: CAP_UNIT, tie_policy: JSON.parse(h.tie_policy),
+    measure: h.cohort_id === 'nft' ? NFT_MEASURE_KEY : h.measure, ...(h.cohort_id === 'nft' ? { label: NFT_LABEL } : {}), unit: CAP_UNIT, tie_policy: JSON.parse(h.tie_policy),
     universe: {
       catalogued: h.n_catalogued, eligible: h.n_eligible, ranked: h.n_ranked,
       withheld: h.n_withheld, excluded: h.n_excluded, pending: h.n_pending,
@@ -148,16 +155,17 @@ function stamp(ctx, sel) {
 // Rows
 // ---------------------------------------------------------------------------
 
-function capFields(r) {
+function capFields(r, cohort) {
   const value = r.cap_value ?? null;
   return {
     value, unit: CAP_UNIT,
     reason: value == null ? (r.reason || 'not-computed') : null,
     cap_status: r.cap_status ?? null,
+    ...measureTag(cohort),
   };
 }
 
-function rowOut(r, { tieValues, prevRanks }) {
+function rowOut(r, { tieValues, prevRanks, cohort }) {
   const inputs = JSON.parse(r.inputs || 'null') || {};
   return {
     subject: { subject_type: r.subject_type, subject_id: r.subject_id },
@@ -167,7 +175,7 @@ function rowOut(r, { tieValues, prevRanks }) {
     tie: r.rank != null && (tieValues.get(r.cap_value) || 0) > 1,
     previous_rank: prevRanks.has(r.subject_id) ? prevRanks.get(r.subject_id) : null,
     reason: r.reason ?? null,
-    [MEASURE_KEY]: capFields(r),
+    [measureKeyFor(cohort)]: capFields(r, cohort),
     inputs: {
       price_obs_id: inputs.price_obs_id ?? null, supply_obs_id: inputs.supply_obs_id ?? null, fx_obs_id: inputs.fx_obs_id ?? null,
     },
@@ -236,7 +244,7 @@ async function rankings(ctx, cohort) {
   meta.current_alias = sel.pinned ? 'pinned' : sel.addressed ? null : 'latest';
   meta.coverage_metrics = await coverageRows(ctx.db, h.snapshot_id);
   const body = envelope({
-    data: page.map((x) => rowOut(x.r, { tieValues, prevRanks })), status,
+    data: page.map((x) => rowOut(x.r, { tieValues, prevRanks, cohort })), status,
     asOf: ms(h.snapshot_at), knownAt: ms(h.published_at), now: st.now,
     policyVersion: h.inclusion_policy_version,
     coverage: { scope: 'catalogue', ...meta.universe, snapshot: meta, age_seconds: sel.addressed ? null : age },
@@ -389,14 +397,14 @@ async function capitalization(ctx, raw) {
   if (r?.absent) {
     const body = envelope({
       data: { subject: { subject_type: p.kind === 'asset' ? 'asset' : 'nft_collection', subject_id: p.id }, snapshot_id: r.absent.snapshot_id, effective_at: r.absent.snapshot_at,
-        rank: null, rank_status: 'not-catalogued', [MEASURE_KEY]: { value: null, unit: CAP_UNIT, reason: 'not-in-this-snapshot', cap_status: null } },
+        rank: null, rank_status: 'not-catalogued', [measureKeyFor(cohort)]: { value: null, unit: CAP_UNIT, reason: 'not-in-this-snapshot', cap_status: null, ...measureTag(cohort) } },
       status: 'populated', asOf: ms(r.absent.snapshot_at), knownAt: ms(r.absent.published_at), now: st.now, self: ctx.self, methodologyUrl: METHODOLOGY_URL,
     });
     return respond(body, { explicitAsOf: st.explicitAsOf, request: ctx.request });
   }
   if (!r) {
     const body = envelope({
-      data: { subject: { subject_type: p.kind === 'asset' ? 'asset' : 'nft_collection', subject_id: p.id }, [MEASURE_KEY]: { value: null, unit: CAP_UNIT, reason: 'not-in-a-published-snapshot', cap_status: null } },
+      data: { subject: { subject_type: p.kind === 'asset' ? 'asset' : 'nft_collection', subject_id: p.id }, [measureKeyFor(cohort)]: { value: null, unit: CAP_UNIT, reason: 'not-in-a-published-snapshot', cap_status: null, ...measureTag(cohort) } },
       status: 'none-yet', asOf: ctx.now, knownAt: ctx.now, now: ctx.now, self: ctx.self, methodologyUrl: METHODOLOGY_URL,
     });
     return respond(body, { request: ctx.request });
@@ -409,18 +417,19 @@ async function capitalization(ctx, raw) {
   ]);
   const atMs = ms(r.snapshot_at);
   const div = await divergence(ctx.db, p.id, atMs);
-  const cap = capFields(r);
-  if (ctx.withheld.has(MEASURE_KEY)) { cap.value = null; cap.reason = 'licence'; }
+  const cap = capFields(r, cohort);
+  if (ctx.withheld.has(measureKeyFor(cohort))) { cap.value = null; cap.reason = 'licence'; }
   const detailStatus = r.row_status !== 'ranked' ? 'withheld'
     : r.cap_status === 'observed-zero' ? 'observed-zero'
       : div && div.alternatives > 1 && div.entries.some((e) => e.definition !== supply?.definition) ? 'divergent-definitions'
         : inputs.source_verdict === 'single-source' ? 'single-source' : 'computed';
+  const fdv = await fdvFor(ctx, p.id, atMs, st.explicitAsOf ? ms(r.published_at) : null);
   const data = {
     subject: { subject_type: r.subject_type, subject_id: r.subject_id },
     canonical_path: safePath(r.subject_id),
     snapshot_id: r.sid, effective_at: r.snapshot_at, status: detailStatus,
     rank: r.rank ?? null, rank_status: r.row_status, reason: r.reason ?? null,
-    [MEASURE_KEY]: cap,
+    [measureKeyFor(cohort)]: cap,
     price: summary(ctx, 'price', price, lic.price),
     supply: summary(ctx, 'supply', supply, lic.supply),
     fx: summary(ctx, 'fx', fx, lic.fx),
@@ -434,9 +443,13 @@ async function capitalization(ctx, raw) {
     representations_netted: Array.isArray(inputs.netted) ? inputs.netted : [],
     netting_policy_version: r.netting_policy_version,
     // Separate measures, never under a capitalization key.
-    fully_diluted_valuation: await fdvFor(ctx, p.id, atMs, st.explicitAsOf ? ms(r.published_at) : null),
+    fully_diluted_valuation: fdv,
     protocol_tvl: null,
-    null_reasons: { protocol_tvl: 'not-applicable', ...(price ? {} : { price: 'not-recorded' }), ...(supply ? {} : { supply: 'not-recorded' }), ...(fx ? {} : { fx: 'not-applicable' }) },
+    // FDV: no row on record is not-recorded; a row withheld under a source
+    // licence keeps its id with value null, reason licence (#157: null with a reason).
+    null_reasons: { protocol_tvl: 'not-applicable',
+      ...(fdv == null ? { fully_diluted_valuation: 'not-recorded' } : fdv.value == null ? { fully_diluted_valuation: 'licence' } : {}),
+      ...(price ? {} : { price: 'not-recorded' }), ...(supply ? {} : { supply: 'not-recorded' }), ...(fx ? {} : { fx: 'not-applicable' }) },
   };
   const body = envelope({
     data, status: 'populated', asOf: atMs, knownAt: ms(r.published_at), now: st.now,
@@ -517,7 +530,7 @@ async function history(ctx, raw) {
   const data = page.map((x) => ({
     snapshot_id: x.snapshot_id, snapshot_at: x.snapshot_at, revision: x.revision,
     rank: x.rank ?? null, rank_status: x.row_status ?? 'not-catalogued',
-    [MEASURE_KEY]: { value: x.cap_value ?? null, unit: CAP_UNIT, reason: x.cap_value == null ? (x.reason || (x.row_status ? 'not-computed' : 'not-catalogued')) : null },
+    [measureKeyFor(cohort)]: { value: x.cap_value ?? null, unit: CAP_UNIT, reason: x.cap_value == null ? (x.reason || (x.row_status ? 'not-computed' : 'not-catalogued')) : null, ...measureTag(cohort) },
   }));
   const nextQ = new URLSearchParams(q);
   nextQ.delete('known_at');

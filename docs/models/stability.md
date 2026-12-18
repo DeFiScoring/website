@@ -30,7 +30,7 @@ On the #251 baselines:
 
 ## Class drafts: relational checks
 
-`validation/lib/class-robustness.js` extends the families above to the feature functions of the class drafts. Those drafts are the stablecoin model (#189, PR #379), the RWA model (#190, PR #383) and the common dimensions (#177, PR #395). These drafts take venue prices, dossiers and order books rather than #119 input objects, so the checks are metamorphic: transform the input in a way that must not matter, or that may only move the output one way, and compare the two outputs.
+`validation/lib/class-robustness.js` extends the families above to the feature functions of the class drafts. Those drafts are the stablecoin model (#189, PR #379), the RWA model (#190, PR #383) and the common dimensions (#177, PR #395), and (#621 follow-up) the native-crypto (#187), protocol-token (#188), NFT-collection (#192) and derivative-position (#191) libraries. These drafts take venue prices, dossiers and order books rather than #119 input objects, so the checks are metamorphic: transform the input in a way that must not matter, or that may only move the output one way, and compare the two outputs.
 
 | Relation | Checker | Must hold |
 |---|---|---|
@@ -40,9 +40,38 @@ On the #251 baselines:
 | Unit | `checkScaleInvariance` | Rescaling prices and the reference together (another quote unit) leaves unit-free outputs (bps, deviation, volatility, drawdown) unchanged, within a stated relative tolerance. |
 | Monotone stress / clock | `checkMonotone` | A larger peg shock never lowers peg severity. A later clock with no new data never makes data fresher or confidence higher. |
 
-The cases live in `validation/fixtures/class-robustness/cases.mjs`. They use their own invented dossiers and fixture-only parameters. They do not reuse the drafts' fixtures, and the draft modules are not changed. `test/validation-class-robustness.mjs` first checks each relation on toy functions: one that must pass and one that must be caught. It then runs the case set for each module it finds, either in `worker/lib/` or in a directory named by `CLASS_ROBUSTNESS_MODULES`. The directory form is for pinned runs against unmerged drafts. Failures listed in `known-findings.json` print as `KNOWN`. Any other failure fails the suite. Once a known finding passes, the suite tells you to remove it from the list.
+The cases live in `validation/fixtures/class-robustness/cases.mjs`. The stablecoin, RWA and common-dimension cases use their own invented dossiers and fixture-only parameters. The native, protocol-token, NFT and derivative cases (`nativeCases`, `protocolTokenCases`, `nftCases`, `derivativeCases`) build every input from the libraries' own synthetic fixtures in `test/fixtures/class-*/`; a variant (reordered list, redelivered record, record re-dated after the evaluation time, common rescale, graded stress) is a transform of a fixture dossier, marked synthetic in a comment. No new market observation is added. `test/validation-class-robustness.mjs` first checks each relation on toy functions: one that must pass and one that must be caught. It then runs the case set for each module it finds, either in `worker/lib/` or in a directory named by `CLASS_ROBUSTNESS_MODULES`. The directory form is for pinned runs against unmerged drafts. Failures listed in `known-findings.json` print as `KNOWN`. Any other failure fails the suite. Once a known finding passes, the suite tells you to remove it from the list.
 
-Status on `main` after the #621 repairs: all 28 relations hold against `worker/lib/`. The KNOWN register is empty. The nine former findings are kept in `known-findings.json` under `resolved_regressions`, each with its fix, and run as named regressions. The suite also fails when a KNOWN entry passes but is still listed, so no finding can stay in the register silently. Direct behaviour checks for the same nine are in `test/class-stablecoin.mjs`, `test/class-rwa.mjs` and `test/common-dimensions.mjs`. All results come from invented fixtures, not ratings.
+Coverage (89 relations, all holding against `worker/lib/`):
+
+| Library | Relations | Order | Redelivery | Point in time | Unit | Monotone | Clock |
+|---|---|---|---|---|---|---|---|
+| Stablecoin (#189) | 10 | 2 | 1 | 4 | 1 | 1 | 1 |
+| RWA (#190) | 6 | 1 | 1 | 3 | 0 | 0 | 1 |
+| Common dimensions (#177) | 12 | 5, plus 1 address case | 0 | 1 | 4 | 1 | 0 |
+| Native crypto (#187) | 14 | 3 | 3 | 4 | 1 | 2 | 1 |
+| Protocol token (#188) | 14 | 3 | 2 | 4 | 2 | 2 | 1 |
+| NFT collection (#192) | 15 | 4 | 3 | 4 | 1 | 2 | 1 |
+| Derivative positions (#191) | 18 | 4 | 4 | 4 | 2 | 3 | 1 |
+
+Unit relations re-denominate every currency figure together (ladder notionals with the reference size, trade and bid prices with fees and the zero-fee price limit, supply with every unlock amount, cohort supplies); monotone relations follow the direction each card states (halt hours, top-operator share, unlock share, treasury own-token share, top-holder share at full coverage, bid thinning, discount depth, redemption queue, loop LTV).
+
+Status after the #621 repairs: the KNOWN register is empty. The nine findings on the first three drafts, the 22 relation findings on the four fixture-backed libraries (6 native, 5 protocol token, 4 NFT, 7 derivative: facts dated after the evaluation time were read, redelivered records were counted twice, and protocol-token supply ties and native source lists depended on input order) and the two invariant findings below are kept in `known-findings.json` under `resolved_regressions`, each with what it was and its fix, and run as named regressions. Each repair left every existing fixture output of the six libraries unchanged. The suite also fails when a KNOWN entry passes but is still listed, so no finding can stay in the register silently. Direct behaviour checks are in `test/class-stablecoin.mjs`, `test/class-rwa.mjs`, `test/common-dimensions.mjs`, `test/class-native.mjs`, `test/class-protocol-token.mjs`, `test/class-nft.mjs` and `test/class-derivative.mjs`. All results come from synthetic fixtures, not ratings.
+
+## Class evaluators: the #250 families
+
+Part 3 of `test/validation-class-robustness.mjs` runs `checkCurrencyInvariance`, `checkOutageFamily` and `checkStaleQuarantine` against all six class evaluators. `validation/fixtures/class-robustness/class-invariants.mjs` is the bridge: each #119 input fills one dossier field (only `observed` values; any other status leaves the field absent), and the library's own `evaluate*()` → `toDecideInput()` → `decide()` with the fixture's decide parameters gives status (rated or abstained), severity, band, reasons (`<dimension>:<state>`, so a reason names the input exactly when that dimension was marked unusable), coverage (applicable required dimensions assessed) and the quarantine list (dimensions `decide()` holds stale). Budgets are each input's effective freshness limit: the library's own maximum age and, where the dimension is dated at the input, `decide()`'s `max_input_age_days`. The coverage floor is 1, because every class requires all applicable required dimensions.
+
+| Library | Currency (4 displays, cohort ranks) | Outage cells | Stale clock steps |
+|---|---|---|---|
+| Native crypto | ladder notionals, reference size; cap display-only (cohort 8) | 30 (5 inputs × 6 modes) | 10, 5 inputs quarantined |
+| Protocol token | ladder notionals, reference size, treasury USD; cap display-only (cohort 8) | 30 | 7, 5 inputs |
+| NFT collection | trade prices and fees, bid prices, zero-fee limit; floors display-only (cohort 9) | 24 | 9, 4 inputs |
+| Derivative positions | not applicable: no currency-denominated input (ratios, discounts, token units); asserted, presentation only (cohort 10) | 24 (underlying + 3 applicable factors) | 4; ends at the exchange-rate edge budget, after which the whole position abstains as `input_stale` (asserted) |
+| Stablecoin (fiat-backed) | prices with the reference value (cohort 4) | 18; optional `freeze_controls` is outside the family by design, and its absence is asserted to leave the dimension out, not defaulted | 7, 3 inputs |
+| RWA | size fields, display-only and never read (cohort 7) | 36 | 5; ends at review expiry, 2 aged inputs (NAV, attestation) quarantined |
+
+A negative control (a bridge that re-denominates the ladder but not the reference size) must be caught by the currency check. Two invariant findings were repaired: stablecoin prices that had all aged out of the peg window turned from `stale` to `insufficient_venues`, and RWA compared NAV age with its limits after rounding to 0.01 day.
 
 ## Boundaries with other work
 
@@ -53,7 +82,7 @@ Status on `main` after the #621 repairs: all 28 relations hold against `worker/l
 
 ## Remaining #250 acceptance
 
-- Run the four families for the asset, protocol and portfolio subjects, and for exports, once those models exist (#112 registry).
+- Run the four families for the protocol and portfolio subjects, and for exports, once those models exist (#112 registry). Shock direction and hysteresis on the class evaluators remain; the six asset class evaluators now run currency, outage and stale quarantine (above).
 - Snapshot-hash identity on persisted snapshots (#179).
 - Registration in `test/run.mjs` and CI. A request for `validation-stability` is on #200.
 - Tolerance and floor values, set after baseline measurement.

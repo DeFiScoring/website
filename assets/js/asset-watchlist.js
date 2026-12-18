@@ -19,6 +19,13 @@
 (function (root) {
   "use strict";
 
+  function usd(v) {
+    if (window.DefiTable && window.DefiTable.fmt) return window.DefiTable.fmt(v, "usd");
+    var parts = String(v).split("."), int = parts[0], out = "";
+    while (int.length > 3) { out = "," + int.slice(-3) + out; int = int.slice(0, -3); }
+    return "$" + int + out + (parts[1] ? "." + parts[1] : "");
+  }
+
   var BAND = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
   var RANK_REASON = { tombstoned: "identifier retired", below_onboarding_threshold: "below the evidence threshold", missing_circulating_supply: "no circulating supply" };
   var UNMATCHED = { ambiguous: "More than one asset matches", unknown_asset: "Not in the dataset", unsupported_kind: "Not an asset" };
@@ -70,7 +77,9 @@
       tombstoned: tomb,
       successor: tomb && it.lifecycle.successor_id ? { id: it.lifecycle.successor_id, name: it.lifecycle.successor_name || it.lifecycle.successor_id } : null,
       rank: it.rank_status === "ranked" || it.rank_status === "tied" ? "#" + it.rank + (it.rank_status === "tied" ? " (tied)" : "") : "Unranked" + (it.rank_reason ? ": " + (RANK_REASON[it.rank_reason] || it.rank_reason) : ""),
-      cap: it.cap_usd != null && it.cap_status !== "unavailable" ? "$" + Number(it.cap_usd).toLocaleString("en-US") : "No cap published",
+      // One formatter per quantity (#535): the shared module keeps every digit
+      // of the API's decimal string, as the index and comparison do.
+      cap: it.cap_usd != null && it.cap_status !== "unavailable" ? usd(it.cap_usd) : "No cap published",
       capAsOf: it.cap_as_of,
       sinceAdded: g || it.rating_at_added ? sinceText(it.rating_at_added, g, "added") : null,
       sinceVisit: it.rating_at_last_visit ? sinceText(it.rating_at_last_visit, g, "last visit") : null,

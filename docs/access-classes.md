@@ -118,7 +118,8 @@ Open for the worker owner (the test prints these as notes and does not fail on t
   is safe for paid features only because free has no paid entitlements. A
   failed lookup is not distinguished from "no subscription", so
   `billing_unavailable` cannot be raised today.
-- Refusal counts by reason are not yet exposed to operations.
+- Refusal counts by reason: the counter and its contract are in place (below). Wiring it into
+  the Worker and an admin read is the remaining step for the worker/API owner.
 
 ## Pricing page against the tier table
 `test/access-classes.mjs` checks the rows that both state: linked wallets,
@@ -133,3 +134,29 @@ listed but not resolved here:
   account's own metered daily allowance"; `bulk_api.requests.day` is 0 on Free
   and Pro, so a key on those plans has no allowance.
 - `simulator.runs.day` (Pro 10) is not on the pricing page.
+
+## Refusal counts for operations
+
+The counter is `worker/lib/refusal-metrics.js`, tested by `test/refusal-metrics.mjs`. Its status is **fixture-only**: it is not wired into `worker/index.js` or any admin route.
+
+- **Classification.** `classifyRefusal({ status, body })` returns one of seven typed reasons: `sign_in_required`, `tier_required`, `quota_exhausted`, `rate_limited`, `subscription_lapsed`, `billing_unavailable` or `not_permitted`.
+  - It uses the same alias table as `DefiAccess.reason`, so a counted reason is always the one the user saw. The test fails if the two tables drift apart.
+  - A refusal the client cannot type is counted as `untyped`. It is never dropped.
+  - Successes, 400, 404 and 5xx outages are not refusals. The exception is a 503 `billing_unavailable`, which is counted.
+- **What is kept.** `RefusalCounter` keeps window, access class (`public`, `signed_in`, `paid` or `unclassified_route`), reason and count.
+  - It never keeps a user, session, API key, IP address, wallet or route parameter.
+  - A raw path is not a class; it is counted as `unclassified_route`.
+- **Zero against unknown** (the #463 rule). A reason reads `0` only for windows the counter covered completely.
+  - A partly covered range gives `null` counts and an `observed_at_least` lower bound.
+  - A range that was never covered reads `unknown`.
+  - A one-minute gap in coverage makes its window unknown.
+
+Proposed storage is `test/fixtures/refusal-metrics/proposed-refusal-counts.sql`. **It is not a migration.** It has one row per window, class and reason, plus a coverage table, and no identity column. A migration slot is requested on #200. Analytics Engine is an equal alternative, and the choice belongs to the worker/API owner.
+
+**For S03 and the worker/API owner** (not changed here):
+
+1. Call `counter.record({ at, access_class, status, body })` once per response in the router. The access class comes from `assets/fixtures/access/access-map.json`.
+2. Persist the rows and coverage.
+3. Expose `snapshot({ from, to })` on an admin read behind the existing admin guard.
+
+`worker/index.js` is a shared file, so this needs S03.
