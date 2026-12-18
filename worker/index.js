@@ -48,13 +48,15 @@
  */
 
 import { cacheProtocolAbstention, readProtocolAbstention } from "./lib/protocol-abstention.js";
+import { serveLegacyProtocol } from "./lib/legacy-additive.js";
 import { handlePortfolio }       from "./handlers/portfolio.js";
 import { handleDeFi }            from "./handlers/defi.js";
 import { handleNfts }            from "./handlers/nfts.js";
 import { handleWalletScore, scoreAndPersistWallet } from "./handlers/wallet-score.js";
 import { handleRecommendations } from "./handlers/recommendations.js";
 import { handleProtocols }       from "./handlers/protocols.js";
-import { reportTrailer, reportLabels, defuseMentions, upstreamError } from "./lib/report-issue.js";
+import { buildIssue, upstreamError } from "./lib/report-issue.js";
+import { errorBody } from "./lib/error-body.js";
 
 // T6 / T6.5 — auth, billing, alerts. See worker/lib/{auth,tiers,stripe,email,
 // telegram,alerts}.js for the implementation. Routed below in dispatch().
@@ -414,7 +416,7 @@ async function handleProfile(request, env) {
       temperature: 0.7,
     });
   } catch (e) {
-    return json({ success: false, error: "AI call failed: " + e.message }, 502);
+    return json(errorBody("profile", e, "AI call failed"), 502);
   }
 
   const raw = (aiResponse && (aiResponse.response || aiResponse)) || "";
@@ -891,7 +893,7 @@ async function handleExposure(request, env) {
     catalog = await loadProtocolCatalog(env);
     index = buildContractIndex(catalog);
   } catch (e) {
-    return json({ success: false, error: "Catalog unavailable: " + e.message }, 502);
+    return json(errorBody("exposure", e, "Catalog unavailable"), 502);
   }
 
   // Pull last 100 native txs + 100 token txs per chain. Match `to` and `contractAddress`
@@ -1138,7 +1140,7 @@ async function handleAudit(request, env) {
 
   let primary;
   try { primary = await fetchSource(env, chainId, address); }
-  catch (e) { return json({ success: false, error: "Source fetch failed: " + e.message }, 502); }
+  catch (e) { return json(errorBody("audit source", e, "Source fetch failed"), 502); }
   if (!primary) {
     return json({ success: false, error: "Contract source not verified on Etherscan" }, 404);
   }
@@ -1176,7 +1178,7 @@ async function handleAudit(request, env) {
       temperature: 0.3,
     });
   } catch (e) {
-    return json({ success: false, error: "AI call failed: " + e.message }, 502);
+    return json(errorBody("audit", e, "AI call failed"), 502);
   }
 
   const raw = (aiResponse && (aiResponse.response || aiResponse)) || "";
@@ -1379,7 +1381,7 @@ async function handleWatchlistGet(wallet, env) {
     ).bind(wallet.toLowerCase()).all();
     return json({ success: true, wallet: wallet.toLowerCase(), items: res.results || [] });
   } catch (e) {
-    return json({ success: false, error: "DB read failed: " + e.message }, 500);
+    return json(errorBody("watchlist get", e, "DB read failed"), 500);
   }
 }
 
@@ -1421,7 +1423,7 @@ async function handleWatchlistPut(wallet, request, env) {
     await env.HEALTH_DB.batch(stmts);
     return json({ success: true, wallet: w, count: cleaned.length });
   } catch (e) {
-    return json({ success: false, error: "DB write failed: " + e.message }, 500);
+    return json(errorBody("watchlist put", e, "DB write failed"), 500);
   }
 }
 
@@ -1432,7 +1434,7 @@ async function handleWatchlistDelete(wallet, env) {
     await env.HEALTH_DB.prepare("DELETE FROM watchlists WHERE wallet = ?").bind(wallet.toLowerCase()).run();
     return json({ success: true });
   } catch (e) {
-    return json({ success: false, error: "DB delete failed: " + e.message }, 500);
+    return json(errorBody("watchlist delete", e, "DB delete failed"), 500);
   }
 }
 
@@ -1536,7 +1538,7 @@ async function handleVotesGet(slug, env, url) {
     }
     return json({ success: true, slug, ...agg, mine, timestamp: new Date().toISOString() });
   } catch (e) {
-    return json({ success: false, error: "DB read failed: " + e.message }, 500);
+    return json(errorBody("votes get", e, "DB read failed"), 500);
   }
 }
 
@@ -1565,7 +1567,7 @@ async function handleVotesPost(slug, request, env) {
     const agg = await aggregateVotes(env, slug);
     return json({ success: true, slug, ...agg, mine: { vote, comment, updated_at: now } });
   } catch (e) {
-    return json({ success: false, error: "DB write failed: " + e.message }, 500);
+    return json(errorBody("votes post", e, "DB write failed"), 500);
   }
 }
 
@@ -1583,7 +1585,7 @@ async function handleVotesDelete(slug, env, url) {
     const agg = await aggregateVotes(env, slug);
     return json({ success: true, slug, ...agg, mine: null });
   } catch (e) {
-    return json({ success: false, error: "DB delete failed: " + e.message }, 500);
+    return json(errorBody("votes delete", e, "DB delete failed"), 500);
   }
 }
 
@@ -1615,23 +1617,11 @@ async function handleReportIssue(request, env) {
   try { data = await request.json(); }
   catch { return json({ success: false, error: "Invalid JSON" }, 400); }
 
-  const titleRaw = (data.title || "").toString().trim();
-  const bodyRaw = (data.body || "").toString().trim();
-  if (!titleRaw || !bodyRaw) {
-    return json({ success: false, error: "title and body are required" }, 400);
-  }
-  if (titleRaw.length > 200) {
-    return json({ success: false, error: "title must be ≤ 200 characters" }, 400);
-  }
-  if (bodyRaw.length > 8000) {
-    return json({ success: false, error: "body must be ≤ 8000 characters" }, 400);
-  }
-  // Mentions are defused and labels stay on the allowlist. The public issue
+  // Labels, trailer fields and mentions are fixed by lib/report-issue.js: the
+  // caller controls only the title and body text (S17). The public issue
   // still carries only the page path: wallet and User-Agent are not sent.
-  const title = defuseMentions(titleRaw);
-  const userBody = defuseMentions(bodyRaw);
-  const labels = reportLabels(data);
-  const trailer = reportTrailer(data);
+  const built = buildIssue(data, { userAgent: request.headers.get("user-agent") });
+  if (!built.ok) return json({ success: false, error: built.error }, built.status);
 
   const ghRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/issues`, {
     method: "POST",
@@ -1642,10 +1632,11 @@ async function handleReportIssue(request, env) {
       "Content-Type": "application/json",
       "User-Agent": "DeFiScoring-Worker",
     },
-    body: JSON.stringify({ title, body: userBody + "\n" + trailer, labels }),
+    body: JSON.stringify(built.issue),
   });
 
   if (!ghRes.ok) {
+    console.warn("[report-issue] GitHub refused the issue:", ghRes.status);
     await ghRes.text();
     return json(upstreamError(ghRes.status), 502);
   }
@@ -2039,7 +2030,7 @@ async function handleChatbotMessage(request, env) {
     if (typeof replyText !== "string") replyText = String(replyText || "");
     replyText = replyText.trim();
   } catch (e) {
-    return json({ success: false, error: "AI call failed: " + (e.message || String(e)) }, 502);
+    return json(errorBody("chatbot", e, "AI call failed"), 502);
   }
 
   if (!replyText) {
@@ -2103,11 +2094,10 @@ export default {
     } catch (e) {
       return finalizeResponse(
         new Response(
-          JSON.stringify({ success: false, error: "Internal error: " + (e && e.message ? e.message : String(e)) }),
+          JSON.stringify(errorBody("worker", e, "internal_error")),
           { status: 500, headers: { "Content-Type": "application/json" } }
         ),
-        request,
-        env
+        request, env
       );
     }
   },
@@ -2653,7 +2643,7 @@ async function dispatch(request, env, peekedAddr) {
     }
 
     if (request.method === "GET" && url.pathname.startsWith("/api/score/")) {
-      return handleProtocolScore(url.pathname.slice("/api/score/".length), env);
+      return serveLegacyProtocol(await handleProtocolScore(url.pathname.slice("/api/score/".length), env)); // #180: added at serve time
     }
 
     // T5 — multi-chain composite wallet score (300-850). Sibling endpoint
@@ -3111,7 +3101,7 @@ async function dispatch(request, env, peekedAddr) {
         // truth here.
         return applySecurityHeaders(withAssetCaching(r, url));
       } catch (e) {
-        return new Response("Asset error: " + (e && e.message ? e.message : String(e)), { status: 500 });
+        return new Response(errorBody("assets", e, "Asset error").error, { status: 500 });
       }
     }
     return new Response("Not found", { status: 404, headers: corsHeadersFor(request, env) });

@@ -125,6 +125,7 @@ if (!C) {
 
   // ---- decision 2a: revocation also deletes the secret value ---------------------------------
   {
+    check("2a: the shared-secret check is the production one (credentials.js), not a test copy", secretSharedByLive === C.secretSharedByLive);
     const shared = await secretSharedByLive(live, "cred:STAGING_CONNECTOR_A");
     check("2a: deleting the revoked reference's secret is safe (no live reference names the same secret)", shared.length === 0, shared);
     check("2a: the secret value is deleted from the store at revocation", deleteSecret(secrets, "FIXTURE_STAGING_A") && !("FIXTURE_STAGING_A" in secrets));

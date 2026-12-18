@@ -2,10 +2,12 @@
 //
 // Every assertion states its mode:
 //   real          every stage it reads is production code (cap-math #163, netting #164)
-//   fixture-only  at least one stage is this file's reference model, standing in
-//                 for a module that does not exist yet (named with its issue)
-//   skipped       needs a stage with no stand-in (the /api/v1 responses); listed with
-//                 its blocking issue and never counted as a pass
+//   fixture-only  at least one stage is this file's reference model. The real
+//                 module for that stage is on main now, and test/cap-scenarios-api.mjs
+//                 runs the same scenarios through it (named per stage below)
+//   skipped       needs the /api/v1 responses, which this file does not build;
+//                 checked integrated by test/cap-scenarios-api.mjs and never
+//                 counted as a pass here
 //
 // Every scenario runs in input order, in shuffled order and with every event
 // replayed twice, and must publish byte-identical snapshots. One mutant per
@@ -23,15 +25,15 @@ const { T0, T1, T2, DAY, L, C, Dp } = UV;
 // ---- stages ------------------------------------------------------------------------
 const exists = (rel) => existsSync(new URL(rel, import.meta.url));
 export const STAGES = {
-  registry:      { mode: "fixture-only", blocker: "#152 resolve/lifecycle (PR #282) on #150 tables (PR #274)", probe: "../worker/lib/registry-lifecycle.js" },
-  observations:  { mode: "fixture-only", blocker: "#160 observation tables; #146 freshness budgets" },
-  sourcePolicy:  { mode: "fixture-only", blocker: "#161 source hierarchy" },
+  registry:      { mode: "fixture-only", blocker: "reference model; real: worker/lib/registry-lifecycle.js (#152) on the #150 tables, integrated in cap-scenarios-api.mjs", probe: "../worker/lib/registry-lifecycle.js" },
+  observations:  { mode: "fixture-only", blocker: "reference model; real: worker/lib/observations.js (#160), freshness.js (#146), integrated in cap-scenarios-api.mjs" },
+  sourcePolicy:  { mode: "fixture-only", blocker: "reference model; real: worker/lib/source-policy.js (#161), integrated in cap-scenarios-api.mjs" },
   netting:       { mode: "real", module: "worker/lib/supply-netting.js (#164)" },
   arithmetic:    { mode: "real", module: "worker/lib/cap-math.js (#163)" },
-  inclusion:     { mode: "fixture-only", blocker: "#153 inclusion policy" },
+  inclusion:     { mode: "fixture-only", blocker: "reference model; real: worker/lib/inclusion.js (#153), integrated in cap-scenarios-api.mjs" },
   nftCohort:     { mode: "real", module: "worker/lib/cohort-transforms.js nftIndicativeCohort (#172)" },
-  snapshot:      { mode: "fixture-only", blocker: "#165 rank snapshots and tie policy" },
-  api:           { mode: "skipped", blocker: "#157 /api/v1/assets + /resolve, #166 /api/v1/rankings, /api/v1/excluded" },
+  snapshot:      { mode: "fixture-only", blocker: "reference model; real: worker/lib/rank-snapshot.js (#165), integrated in cap-scenarios-api.mjs" },
+  api:           { mode: "skipped", blocker: "/api/v1 responses (#157, #166) and the NFT indicative measure (#172), checked integrated in cap-scenarios-api.mjs" },
 };
 for (const s of Object.values(STAGES)) if (s.probe) s.present = exists(s.probe);
 
@@ -326,7 +328,7 @@ function check(name, cond, detail) {
 
 const t0 = process.hrtime.bigint();
 console.log("Stages:");
-for (const [k, s] of Object.entries(STAGES)) console.log(`  ${k.padEnd(13)} ${s.mode.padEnd(13)} ${s.module || s.blocker}${s.probe ? ` (module ${s.present ? "present on this branch, not yet wired" : "absent on this branch"})` : ""}`);
+for (const [k, s] of Object.entries(STAGES)) console.log(`  ${k.padEnd(13)} ${s.mode.padEnd(13)} ${s.module || s.blocker}${s.probe ? ` (module ${s.present ? "present; this file keeps its reference model" : "absent on this branch"})` : ""}`);
 
 const tally = { real: 0, "fixture-only": 0, skipped: 0 };
 for (const name of Object.keys(SCENARIOS)) {
@@ -334,7 +336,7 @@ for (const name of Object.keys(SCENARIOS)) {
   const r = runScenario(name);
   for (const l of r.lines) {
     tally[l.mode]++;
-    if (l.status === "SKIP") { console.log(`SKIP  [skipped] ${l.label}  (blocked by ${l.blocker})`); continue; }
+    if (l.status === "SKIP") { console.log(`SKIP  [skipped] ${l.label}  (not run here: ${l.blocker})`); continue; }
     check(`[${l.mode}] ${name}: ${l.label}`, l.status === "PASS", l.detail);
   }
   // Order independence and idempotency: identical published snapshots.
@@ -380,7 +382,7 @@ for (const [mut, t] of Object.entries(MUTANTS)) {
 
 const ms = Number(process.hrtime.bigint() - t0) / 1e6;
 const failed = results.filter((r) => !r.ok).length;
-console.log(`\nAssertion modes: real ${tally.real}, fixture-only ${tally["fixture-only"]}, skipped ${tally.skipped} (API stage, see blockers above)`);
+console.log(`\nAssertion modes: real ${tally.real}, fixture-only ${tally["fixture-only"]}, skipped ${tally.skipped} (API stage, run integrated in cap-scenarios-api.mjs)`);
 console.log(`Runtime: ${ms.toFixed(0)} ms (budget to be set after baseline measurement)`);
 console.log(`${results.length - failed}/${results.length} passed, ${tally.skipped} skipped`);
 process.exit(failed ? 1 : 0);

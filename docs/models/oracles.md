@@ -154,10 +154,10 @@ The library differs from this definition of `outageHours` on main. That divergen
 | `stressMatched` | Funding exceeds margin | Margin after funding goes negative | `claude/s13-r12-boundaries` |
 | `stressMatched` | Favourable funding | The credit is added to margin; unavailable margin is negative | `claude/s13-r12-boundaries` |
 | `stressMatched` | Long ≠ short | Legs not read; net hard-coded 0 | `claude/s13-r12-boundaries` |
-| `pegFeatures` | A coverage gap inside or after an episode (field-scoped: `episodes[*].unobserved_seconds`, `episodes[*].recovery_bound`) | Credits the gap after an episode's first observation to no episode, and the gap after its recovery observation to that episode. A depeg at 0 with the next observation at 60 min and `max_age` 600 s reports 0 unobserved seconds and an exact 3,600 s recovery; a fully observed episode followed by a gap is marked an upper bound | Not yet proposed (#189): rule 7 above |
-| `pegFeatures` | Venue spread exactly at the limit | Spread in binary floats: 1.1 − 1.0 = 0.10000000000000009 > 0.1, so the instant is conflicting | Not yet proposed (#189): round the spread as deviation is rounded |
-| `pegFeatures` | One instant, two timestamp spellings (`…00Z`, `…00.000Z`) | Grouped by string: two instants with one venue each, both unusable | Not yet proposed (#189): group by parsed instant |
-| NAV age (`evaluateRwa`) | Age within display rounding of a limit | Rounds age to 2 dp before comparing: 3 days and 5 minutes (3.0035) against a 3-day confidence limit raises no note | Not yet proposed (#190): compare the exact age |
+| `pegFeatures` | A coverage gap inside or after an episode (field-scoped: `episodes[*].unobserved_seconds`, `episodes[*].recovery_bound`) | Credits the gap after an episode's first observation to no episode, and the gap after its recovery observation to that episode. A depeg at 0 with the next observation at 60 min and `max_age` 600 s reports 0 unobserved seconds and an exact 3,600 s recovery; a fully observed episode followed by a gap is marked an upper bound | #1022 (#189): rule 7 above |
+| `pegFeatures` | Venue spread exactly at the limit | Spread in binary floats: 1.1 − 1.0 = 0.10000000000000009 > 0.1, so the instant is conflicting | #1022 (#189): round the spread as deviation is rounded |
+| `pegFeatures` | One instant, two timestamp spellings (`…00Z`, `…00.000Z`) | Grouped by string: two instants with one venue each, both unusable | #1022 (#189): group by parsed instant |
+| NAV age (`evaluateRwa`) | Age within display rounding of a limit | Rounds age to 2 dp before comparing: 3 days and 5 minutes (3.0035) against a 3-day confidence limit raises no note | #1022 (#190): compare the exact age |
 
 ## Not covered (proposed, not executed)
 

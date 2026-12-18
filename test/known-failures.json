@@ -1,5 +1,5 @@
 {
-  "$comment": "Expected failures of the default suite (#568). One entry per exact case; a failing case is expected only when its observed signature equals `signature` and `expires` has not passed. A bound ({\"lte\": n} / {\"gte\": n}) is allowed only with `bound_reason`. A case that starts passing fails its suite: retire the entry in the same change as a check of the fixed behaviour. An entry that names a case its suite never reaches fails that suite too. `added` is the date the allowance first appeared in its suite; `reviewed` (optional) the date a reviewer last renewed it. `reviewer` is one of `reviewers` (roles used in this repository); the role and the expiry window are provisional until the designated owner confirms them. `expires` is at most `max_expiry_days` after `added` or `reviewed`. `epics` lists issues too broad to own a case; with `strict_epics` an entry citing one fails validation. Read by the suites in `suites`; checked by test/known-failures.mjs (npm test). KNOWN_FAILURES_DUMP=1 makes job-matrix and provider-scenarios print each failing case's observed signature.",
+  "$comment": "Expected failures of the default suite (#568). One entry per exact case; a failing case is expected only when its observed signature equals `signature` (a {\"lte\": n} / {\"gte\": n} value bounds a count) and `expires` has not passed. A case that starts passing fails its suite: retire the entry in the same change as a check of the fixed behaviour. `added` is the date the allowance first appeared in its suite. Reviewer role and the 90-day expiry are provisional until the owner confirms them. `epics` lists issues too broad to own a case; entries citing one are reported by test/known-failures.mjs, and fail once `strict_epics` is true. Read by test/job-matrix.mjs, test/provider-scenarios.mjs and test/provider-matrix.mjs; checked by test/known-failures.mjs. KNOWN_FAILURES_DUMP=1 makes the first two print each failing case's observed signature.",
   "schema": 1,
   "suites": [
     "job-matrix",
@@ -8,7 +8,8 @@
   ],
   "reviewers": [
     "Risk owner",
-    "designated owner"
+    "designated owner",
+    "Risk (provisional; owner to confirm)"
   ],
   "max_expiry_days": 120,
   "epics": [
@@ -17,70 +18,6 @@
   ],
   "strict_epics": true,
   "entries": [
-    {
-      "suite": "provider-scenarios",
-      "case": "erc20-alchemy-pagekey",
-      "issue": "#119",
-      "signature": {
-        "kind": "value",
-        "marked": false,
-        "dated": false,
-        "sourced": true
-      },
-      "cause": "provider-partial-read-as-complete",
-      "reviewer": "Risk owner",
-      "added": "2026-12-10",
-      "expires": "2027-03-14",
-      "note": "only the first page of token balances is read and returned as the full list"
-    },
-    {
-      "suite": "provider-scenarios",
-      "case": "nft-alchemy-pagekey",
-      "issue": "#119",
-      "signature": {
-        "kind": "value",
-        "marked": false,
-        "dated": false,
-        "sourced": true
-      },
-      "cause": "provider-partial-read-as-complete",
-      "reviewer": "Risk owner",
-      "added": "2026-12-10",
-      "expires": "2027-03-14",
-      "note": "only the first page of NFT contracts is read and returned as complete"
-    },
-    {
-      "suite": "provider-scenarios",
-      "case": "nft-moralis-cursor",
-      "issue": "#119",
-      "signature": {
-        "kind": "value",
-        "marked": false,
-        "dated": false,
-        "sourced": true
-      },
-      "cause": "provider-partial-read-as-complete",
-      "reviewer": "Risk owner",
-      "added": "2026-12-10",
-      "expires": "2027-03-14",
-      "note": "the Moralis NFT cursor is ignored; the first page reads as complete"
-    },
-    {
-      "suite": "provider-scenarios",
-      "case": "nft-reservoir-continuation",
-      "issue": "#119",
-      "signature": {
-        "kind": "value",
-        "marked": false,
-        "dated": false,
-        "sourced": true
-      },
-      "cause": "provider-partial-read-as-complete",
-      "reviewer": "Risk owner",
-      "added": "2026-12-10",
-      "expires": "2027-03-14",
-      "note": "the Reservoir continuation is ignored; the first page reads as complete"
-    },
     {
       "suite": "provider-scenarios",
       "case": "native-price-coingecko-time-dropped",
@@ -92,7 +29,7 @@
         "sourced": false
       },
       "cause": "provider-observation-time-dropped",
-      "reviewer": "Risk owner",
+      "reviewer": "Risk (provisional; owner to confirm)",
       "added": "2026-12-10",
       "expires": "2027-03-14",
       "note": "the native price is returned as a bare number; the provider's observation time is dropped (and never requested)"
@@ -108,7 +45,7 @@
         "sourced": false
       },
       "cause": "provider-observation-time-dropped",
-      "reviewer": "Risk owner",
+      "reviewer": "Risk (provisional; owner to confirm)",
       "added": "2026-12-10",
       "expires": "2027-03-14",
       "note": "DefiLlama's per-coin timestamp is dropped, so a years-old price looks current"
@@ -124,7 +61,7 @@
         "sourced": false
       },
       "cause": "provider-observation-time-dropped",
-      "reviewer": "Risk owner",
+      "reviewer": "Risk (provisional; owner to confirm)",
       "added": "2026-12-10",
       "expires": "2027-03-14",
       "note": "as above, for native prices"
@@ -140,7 +77,7 @@
         "sourced": false
       },
       "cause": "provider-tier-not-recorded",
-      "reviewer": "Risk owner",
+      "reviewer": "Risk (provisional; owner to confirm)",
       "added": "2026-12-10",
       "expires": "2027-03-14",
       "note": "the merged token price map has no per-entry source, so which tier priced a token is invisible"
@@ -156,7 +93,7 @@
         "sourced": false
       },
       "cause": "provider-tier-not-recorded",
-      "reviewer": "Risk owner",
+      "reviewer": "Risk (provisional; owner to confirm)",
       "added": "2026-12-10",
       "expires": "2027-03-14",
       "note": "the merged native price map has no per-entry source"

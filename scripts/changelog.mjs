@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Per-PR changelog notes: TRIAL of option A in #598.
 //
-// Every PR that adds a CHANGELOG.md section today inserts it directly under
-// the title, so any two such PRs conflict. In this trial a PR adds one file
-// to _changelog/ instead; this script checks the notes and assembles them
-// into CHANGELOG.md between two marker comments, in a fixed order. Nothing
-// outside the markers is ever changed, and with no notes and no markers the
-// file is returned byte for byte as it is.
+// A shared CHANGELOG.md is not committed: every pull request that edited it
+// conflicted with every other one. Unreleased notes are one file each in
+// _changelog/. Released history is docs/changelog/released.md, which a pull
+// request does not edit. --print assembles the notes above that history on
+// stdout. --release moves the notes into the released file and deletes them.
+// --write still assembles a CHANGELOG.md when that file is the changelog
+// under test; it refuses to create one once the released file is in use.
 //
 // A note:  _changelog/<issue-or-pr-number>-<slug>.md   (the file stem is the ID)
 //   line 1   ## Unreleased — <title> (#N[, more refs])   N = the file's number
@@ -52,6 +53,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 export const NOTES_DIR = "_changelog";
+export const RELEASED = "docs/changelog/released.md";
 export const START = "<!-- changelog-notes:start (assembled by scripts/changelog.mjs from _changelog/; edit the note files, not this block) -->";
 export const END = "<!-- changelog-notes:end -->";
 export const TITLE = "# Changelog";
@@ -315,11 +317,42 @@ function lsTreeSafe(root, ref, dir) {
   catch { return []; } // the directory does not exist at the ref
 }
 
+function showAt(git, ref, file) {
+  return git("show", `${ref}:${file}`);
+}
+
+// The changelog text at a ref: the asked path, else the released history, else
+// an empty changelog. A base that still has CHANGELOG.md keeps that text.
+export function changelogAt(git, ref, changelog = "CHANGELOG.md") {
+  try { return showAt(git, ref, changelog); }
+  catch (e) {
+    if (changelog !== "CHANGELOG.md") throw e;
+    try { return showAt(git, ref, RELEASED); }
+    catch { return TITLE + "\n"; }
+  }
+}
+
 export function readRef(root, ref, dir = NOTES_DIR, changelog = "CHANGELOG.md") {
   const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   git("rev-parse", "--verify", "--quiet", `${ref}^{commit}`);
   const entries = lsTreeSafe(root, ref, dir).sort(byte).map((f) => ({ file: f, text: git("show", `${ref}:${dir}/${f}`) }));
-  return { entries, text: git("show", `${ref}:${changelog}`) };
+  return { entries, text: changelogAt(git, ref, changelog) };
+}
+
+// Where this checkout keeps its changelog. Once the released file exists, a
+// committed CHANGELOG.md is the shared file that makes every pull request conflict.
+export function locateChangelog(root, changelog = "CHANGELOG.md") {
+  const asked = path.join(root, changelog);
+  const released = path.join(root, RELEASED);
+  if (changelog === "CHANGELOG.md" && fs.existsSync(asked) && fs.existsSync(released)) {
+    return { path: asked, text: fs.readFileSync(asked, "utf8"), substituted: false, assembledFile: true };
+  }
+  if (fs.existsSync(asked)) return { path: asked, text: fs.readFileSync(asked, "utf8"), substituted: false, assembledFile: false };
+  if (changelog === "CHANGELOG.md" && fs.existsSync(released)) {
+    return { path: released, text: fs.readFileSync(released, "utf8"), substituted: true, assembledFile: false };
+  }
+  if (changelog === "CHANGELOG.md") return { path: asked, text: TITLE + "\n", substituted: true, assembledFile: false };
+  throw new Error(`cannot read ${changelog}`);
 }
 
 // ------------------------------------------------------------------- CLI
@@ -350,8 +383,10 @@ export function parseArgs(argv) {
 // The whole check as data: { notes, problems, warnings }.
 export function run(o) {
   const root = o.root;
-  const text = fs.readFileSync(path.join(root, o.changelog), "utf8");
+  const located = locateChangelog(root, o.changelog);
+  const text = located.text;
   const { notes, problems } = validate(readNotes(path.join(root, o.dir)));
+  if (located.assembledFile) problems.push({ code: "assembled-file", file: "CHANGELOG.md", message: "CHANGELOG.md must not be committed beside docs/changelog/released.md; unreleased notes are files in _changelog/" });
   // Outside a Git work tree there is no history: landedOrder() returns null
   // and the order falls back to numbers, as before.
   const landedRef = o.order === "merge" && isWorkTree(root) ? resolveLandedRef(root, o.landedRef) : null;
@@ -372,7 +407,7 @@ export function run(o) {
     problems.push(...lostEntries(base.entries, notes, text));
     warnings.push(...directSections(base.text, text));
   }
-  return { notes, problems, warnings, text, landed, landedRef };
+  return { notes, problems, warnings, text, landed, landedRef, changelogPath: located.path, substituted: located.substituted };
 }
 
 const orderText = (r) => (r.landedRef ? `merge order on ${r.landedRef}` : r.landed === null ? "number order" : "merge order");
@@ -390,9 +425,13 @@ function main() {
   let r;
   try { r = run(o); }
   catch (e) { console.error(`changelog: ${o.base ? `cannot read --base ${o.base} or ` : ""}${e.message.split("\n")[0]}`); process.exit(2); }
-  const file = path.join(o.root, o.changelog);
+  const file = r.changelogPath;
   if (o.mode === "print" || o.mode === "write" || o.mode === "release") {
     if (r.problems.length) { for (const p of r.problems) console.error(`${p.code}  ${p.message}`); process.exit(1); }
+    if (o.mode === "write" && r.substituted) {
+      console.error("changelog: refusing to create CHANGELOG.md. Add a note in _changelog/, or run --print to read the notes with the released history.");
+      process.exit(1);
+    }
     const out = o.mode === "release" ? release(r.notes, r.text, r.landed) : assemble(r.notes, r.text, r.landed);
     if (o.mode === "print") { process.stdout.write(out); return; }
     fs.writeFileSync(file, out);

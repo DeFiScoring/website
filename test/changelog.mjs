@@ -117,35 +117,19 @@ check("release: the old sections follow unchanged", released.endsWith(baseLog.sl
 check("release: released notes are then 'duplicate-in-changelog' if kept, and not lost if deleted",
   checkChangelog(ok.notes, released).every((p) => p.code === "duplicate-in-changelog") && lostEntries(readNotes(path.join(FIX, "ok", "notes")), [], released).length === 0);
 
-// The real CHANGELOG.md: unchanged by assembly outside the region, and the
-// test that reads it still finds its sentence.
-const realLog = read(path.join(root, "CHANGELOG.md"));
+// The repository does not commit CHANGELOG.md. Unreleased notes are files;
+// released history is docs/changelog/released.md. --print is the combined view.
 const realNotes = validate(readNotes(path.join(root, NOTES_DIR)));
 check(`${NOTES_DIR}/ on this checkout validates`, realNotes.problems.length === 0, realNotes.problems);
-const realAssembled = assemble(realNotes.notes, realLog);
-check("real CHANGELOG.md: every existing section is byte for byte the same after assembly", outside(realAssembled) === outside(realLog));
-check("real CHANGELOG.md: sentence read by test/api-legacy-shapes.mjs survives assembly", /legacy score endpoints are frozen/i.test(realAssembled));
-check("real CHANGELOG.md: no conflict markers, markers well formed", checkChangelog(realNotes.notes, realLog).length === 0, checkChangelog(realNotes.notes, realLog));
-// Owner decision on #598 (2026-12-16): merge order, assembled file committed.
-// PRs add note files only and never rewrite the region (that would bring the
-// conflict back); the region is refreshed on main. So on any checkout the
-// committed region may lag behind new notes, but it may not hold a section
-// that is no longer a note, and the sections it holds must be in merge order
-// (checked with the full history; a shallow checkout cannot see landing order).
+check("CHANGELOG.md is not committed (a shared file is what made every pull request conflict)", !fs.existsSync(path.join(root, "CHANGELOG.md")));
+const realReleased = read(path.join(root, "docs/changelog/released.md"));
+check("released history has a title, no assembled region, and the freeze sentence",
+  realReleased.startsWith("# Changelog\n") && region(realReleased) === null && /legacy score endpoints are frozen/i.test(realReleased));
+check("released history and the notes do not contradict each other", checkChangelog(realNotes.notes, realReleased).length === 0, checkChangelog(realNotes.notes, realReleased));
 {
-  const r = region(realLog);
-  check("real CHANGELOG.md carries the assembled marker region (committed, owner decision)", r && !r.error, r);
-  const have = sections(realLog.slice(r.start, r.end)).map((x) => x.heading);
-  const noteHeads = new Set(realNotes.notes.map((n) => n.heading));
-  check("real CHANGELOG.md region holds no section that is not a current note (a released or deleted note was not left behind)",
-    have.every((h) => noteHeads.has(h)), have.filter((h) => !noteHeads.has(h)));
-  const orderCheck = "real CHANGELOG.md region lists its sections in merge order (notes newer than the last refresh may be missing)";
-  if (!isShallow(root)) {
-    // The same landing ref the CLI uses by default (origin/main when present).
-    const ref = resolveLandedRef(root);
-    const ordered = sections(block(realNotes.notes, landedOrder(root, ref))).map((x) => x.heading).filter((h) => have.includes(h));
-    check(`${orderCheck}, on ${ref}`, JSON.stringify(have) === JSON.stringify(ordered), { have, ordered });
-  } else skip(orderCheck, "shallow clone; landing order needs the full first-parent history (fetch-depth: 0)");
+  const printed = assemble(realNotes.notes, realReleased);
+  check("--print would show the unreleased notes above the released history",
+    printed.includes(START) && printed.includes("legacy score endpoints are frozen") && printed.indexOf(START) < printed.toLowerCase().indexOf("legacy score endpoints are frozen"));
 }
 
 // ---------------------------------------------------------------- CLI args

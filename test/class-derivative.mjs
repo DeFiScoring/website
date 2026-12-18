@@ -215,6 +215,30 @@ check("card states the applicability matrix row for every position type", POSITI
 }
 check("card claims no probability, price view or safety", !/probability of (loss|depeg|default) is|price target|\bis safe\b/i.test(CARD));
 
+// ── #621 robustness regressions (point in time, redelivery) ─────────────────
+// Synthetic variants of fixture edges and positions; the relational versions run in test/validation-class-robustness.mjs.
+{
+  const LIM = { max_depth: FIXTURE_PARAMS.traversal.max_depth, max_steps: FIXTURE_PARAMS.traversal.max_steps };
+  const twice = resolve("ast_wsteth", lookthroughIndex([...EDGES, EDGES[0], EDGES[1]], AS_OF), LIM);
+  check("#621: a redelivered identical edge is walked once", twice.state === "resolved" && twice.weights[0].units_per_unit === "1.15", twice);
+  const clash = resolve("ast_steth", lookthroughIndex([...EDGES, { ...EDGES[0], ratio: "2" }], AS_OF), LIM);
+  check("#621: two different records under one edge id are a disputed edge", clash.state === "edge_unusable" && clash.reason === "edge_disputed", clash);
+  const lateEdge = lookthroughIndex([...EDGES, { ...EDGES[0], id: "rel_late", to_id: "ast_usdc", observed_at: Date.parse(AS_OF) + 86400000 }], AS_OF);
+  check("#621: an edge first observed after the evaluation time is not walked", lateEdge.get("ast_steth").every((e) => e.ref !== "rel_late"));
+  const c = cohortSupply([...COHORT, COHORT[1]], INDEX, LIMITS);
+  check("#621: an identical supply row counts once", JSON.stringify(c.claims) === JSON.stringify(COHORT_HAND.claims), c);
+  const cc = cohortSupply([...COHORT, { ...COHORT[1], supply: "301" }], INDEX, LIMITS);
+  check("#621: two different supply rows for one subject are unresolved, not summed", cc.unresolved.some((u) => u.subject_id === "ast_steth" && u.state === "supply_rows_conflict") && !("ast_steth" in cc.canonical), cc);
+  const pts = F.depegOk.series;
+  check("#621: an identical discount point counts once", depegFeature([...pts, pts[3]], 0.01).observations === depegFeature(pts, 0.01).observations);
+  const lst = FIXTURES.find((f) => f.id === "lst_native").position;
+  const later = "2026-12-02T00:00:00.000Z";
+  const ev = evaluatePosition({ ...lst, factors: { ...lst.factors, counterparty: { ...lst.factors.counterparty, as_of: later },
+    depeg: { ...lst.factors.depeg, series: [...lst.factors.depeg.series, { t: later, discount: 0.5 }] } } }, { edges: EDGES, ratings: RATINGS, P: FIXTURE_PARAMS, as_of: AS_OF });
+  check("#621: a factor fact or discount point dated after the evaluation time is not read",
+    ev.factors.counterparty.state === "insufficient" && ev.factors.depeg.max_discount === 0.004, ev.factors);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);

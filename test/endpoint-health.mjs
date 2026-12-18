@@ -12,7 +12,11 @@ import { validatePolicy } from "../worker/lib/chain/finality.js";
 import { createCheckpointer, logDataset } from "../worker/lib/chain/checkpoint.js";
 import {
   createHealthRecorder, instrument, probeEndpoint, adminHealthView, freshness, sourceTrace, p95, HEALTH_STATES,
+  staleEnvelope, responseFreshness, withFreshness, FRESHNESS_STATES,
 } from "../worker/lib/chain/health.js";
+import { createD1HealthStore, dayOf, HealthStoreError } from "../worker/lib/chain/health-store-d1.js";
+import { D1 } from "./d1.mjs";
+import { readFileSync } from "node:fs";
 
 const results = [];
 // Capture every console stream production modules could log to, for the leak scan below.
@@ -99,6 +103,84 @@ const by = Object.fromEntries(view.map((v) => [v.endpoint_id, v]));
 const FIELDS = ["last_verified", "head_lag_blocks", "finalized_lag_blocks", "reorg_depth", "latency", "errors", "divergence", "fallback"];
 for (const id of Object.keys(fx).filter((x) => x !== "unprobed")) {
   check(`${id}: admin row carries all seven metric groups`, FIELDS.every((k) => k in by[id].metrics), Object.keys(by[id].metrics || {}));
+}
+// ---- expected values for all seven fields, per fixture (#209 acceptance 1) ------------------
+// Each expectation follows from the fixture's definition, not from a recorded run:
+// head 61, finalized 50; lagging views the chain 12 blocks behind; stalled stops at 30;
+// traffic reads blocks 20..39 twice; the divergence rounds read blocks 48, 49 and 50.
+const canon = (n) => chain.blockByNumber(n).hash;
+const H = chain.head.number, F = chain.finalizedNumber;
+const switchAt = by["in-sync"].metrics.fallback.last_switch_at;
+const noReorg = (m) => m.reorg_depth.latest === null && m.reorg_depth.max === null;
+const zeroLatency = (m) => Object.values(m.latency).every((c) => c.p95_ms === 0) && m.latency.state.samples === 43;
+const codesOnly = (m, codes) => Object.keys(m.errors.by_code).every((c) => codes.includes(c));
+const VALUES = {
+  "in-sync": {
+    last_verified: (m) => m.last_verified.number === H && m.last_verified.hash === canon(H),
+    lag: (m) => m.head_lag_blocks === 0 && m.finalized_lag_blocks === 0,
+    reorg_depth: noReorg, latency: zeroLatency,
+    errors: (m) => m.errors.total === 0 && m.errors.rate === 0,
+    divergence: (m) => m.divergence.count === 0 && m.divergence.latest === null,
+    fallback: (m) => m.fallback.state === "failed_over_to" && Number.isFinite(m.fallback.last_switch_at),
+  },
+  lagging: {
+    last_verified: (m) => m.last_verified.number === H - 12 && m.last_verified.hash === canon(H - 12),
+    lag: (m) => m.head_lag_blocks === 12 && m.finalized_lag_blocks === F - Math.min(F, H - 12),
+    reorg_depth: noReorg, latency: zeroLatency,
+    // only the block-50 divergence read is above its head (49)
+    errors: (m) => m.errors.total === 1 && m.errors.by_code.unavailable === 1,
+    divergence: (m) => m.divergence.count === 0,
+    fallback: (m) => m.fallback.state === "standby" && m.fallback.last_switch_at === null,
+  },
+  stalled: {
+    last_verified: (m) => m.last_verified.number === 30 && m.last_verified.hash === canon(30),
+    lag: (m) => m.head_lag_blocks === H - 30 && m.finalized_lag_blocks === F - 30,
+    reorg_depth: noReorg, latency: zeroLatency,
+    // traffic blocks 31..39 twice (18) + three divergence reads above 30
+    errors: (m) => m.errors.total === 18 + 3 && m.errors.by_code.unavailable === 21,
+    divergence: (m) => m.divergence.count === 0,
+    fallback: (m) => m.fallback.state === "standby",
+  },
+  erroring: {
+    last_verified: (m) => m.last_verified === null || m.last_verified.hash === canon(m.last_verified.number),
+    lag: (m) => m.head_lag_blocks === null || m.head_lag_blocks === H - m.last_verified.number,
+    reorg_depth: noReorg, latency: (m) => Object.values(m.latency).every((c) => c.p95_ms === 0),
+    errors: (m) => m.errors.total > 0 && codesOnly(m, ["unavailable"]) && m.errors.rate > 0.25 && m.errors.rate < 0.6,
+    divergence: (m) => m.divergence.count === 0,
+    fallback: (m) => m.fallback.state === "standby",
+  },
+  slow: {
+    last_verified: (m) => m.last_verified.number === H && m.last_verified.hash === canon(H),
+    lag: (m) => m.head_lag_blocks === 0 && m.finalized_lag_blocks === 0,
+    reorg_depth: noReorg,
+    // virtual latency 400..800 ms per node call; a balance read is three calls (identity, block, balance)
+    latency: (m) => m.latency.state.p95_ms >= 1200 && m.latency.state.p95_ms <= 2400 && m.latency.state.samples === 43,
+    errors: (m) => m.errors.total === 0,
+    divergence: (m) => m.divergence.count === 0,
+    fallback: (m) => m.fallback.state === "standby",
+  },
+  divergent: {
+    last_verified: (m) => m.last_verified.number === H && m.last_verified.hash !== canon(H),
+    lag: (m) => m.head_lag_blocks === 0 && m.finalized_lag_blocks === 0,
+    reorg_depth: noReorg, latency: zeroLatency,
+    errors: (m) => m.errors.total === 0,
+    divergence: (m) => m.divergence.count === 3 && m.divergence.latest.block === 50 && m.divergence.latest.reference_endpoint === "in-sync" &&
+      m.divergence.latest.reference_hash === canon(50) && m.divergence.latest.endpoint_hash !== canon(50),
+    fallback: (m) => m.fallback.state === "standby",
+  },
+  "failover-primary": {
+    last_verified: (m) => m.last_verified.number === H && m.last_verified.hash === canon(H),   // kept from before the disconnect
+    lag: (m) => m.head_lag_blocks === 0,
+    reorg_depth: noReorg, latency: (m) => Object.values(m.latency).every((c) => c.p95_ms === 0),
+    errors: (m) => m.errors.total >= 1 && codesOnly(m, ["unavailable"]),
+    divergence: (m) => m.divergence.count === 0,
+    fallback: (m) => m.fallback.state === "failed_over_from" && m.fallback.last_switch_at === switchAt,
+  },
+};
+for (const [id, want] of Object.entries(VALUES)) {
+  const m = by[id].metrics;
+  const wrong = Object.entries(want).filter(([, f]) => { try { return !f(m); } catch { return true; } }).map(([k]) => k);
+  check(`${id}: admin row shows the expected value in each of the seven fields`, Object.keys(want).length === 7 && wrong.length === 0, { wrong, m });
 }
 
 // ---- expected values of all seven fields per fixture (#209 acceptance 1) -----------------------
@@ -216,6 +298,52 @@ check("freshness: in-sync → current with block number and time", fresh.status 
 check("freshness: lagging beyond budget → stale with block time and a plain-language fallback note", stale.status === "stale" && stale.block_number === lagHead.number && /backup data source/.test(stale.fallback_note), stale);
 check("freshness: no budget configured → unavailable (never assumed current)", freshness({ block: syncHead, blockTime: syncHead.timestamp, now: nowMs(), budgetSeconds: null }).status === "unavailable");
 
+// The public stale envelope (pure): age, head lag and finalized lag against the chain's budget.
+// Budget values are fixture values; real ones follow baseline measurement (#109).
+const BUDGET = { seconds: 120, head_lag_blocks: 5, finalized_lag_blocks: 2 };
+const lagOf = (id) => ({ head_lag_blocks: rec.metrics(id).head_lag_blocks, finalized_lag_blocks: rec.metrics(id).finalized_lag_blocks });
+const pubSync = withFreshness({ chain: CH, address: B, balance: "fixture" },
+  staleEnvelope({ block: syncHead, blockTime: syncHead.timestamp, now: nowMs(), budget: BUDGET, lag: lagOf("in-sync"), servedBy: "in-sync", preferred: "in-sync" }));
+const pubLag = withFreshness({ chain: CH, address: B, balance: "fixture" },
+  staleEnvelope({ block: lagHead, blockTime: lagHead.timestamp, now: nowMs(), budget: BUDGET, lag: lagOf("lagging"), servedBy: "lagging", preferred: "in-sync" }));
+check("public envelope: in-sync → current, no stale marker, block number and time carried",
+  pubSync.freshness.status === "current" && pubSync.freshness.stale_on.length === 0 && pubSync.freshness.block_number === syncHead.number &&
+  pubSync.freshness.block_time === new Date(syncHead.timestamp * 1000).toISOString() && pubSync.freshness.fallback_note === null, pubSync.freshness);
+check("public envelope: lagging beyond budget → stale on age and head lag, with its block time and the fallback note",
+  pubLag.freshness.status === "stale" && pubLag.freshness.stale_on.includes("age") && pubLag.freshness.stale_on.includes("head_lag") &&
+  pubLag.freshness.block_number === lagHead.number && pubLag.freshness.block_time === new Date(lagHead.timestamp * 1000).toISOString() &&
+  /backup data source/.test(pubLag.freshness.fallback_note), pubLag.freshness);
+check("public envelope: the body is unchanged and the envelope names no endpoint, URL or host",
+  pubLag.balance === "fixture" && !/lagging|in-sync|https?:|bind:/.test(JSON.stringify(pubLag.freshness)), pubLag);
+const lagOnly = staleEnvelope({ block: syncHead, blockTime: syncHead.timestamp, now: nowMs(), budget: { head_lag_blocks: 5 }, lag: { head_lag_blocks: 12 } });
+check("public envelope: head lag alone over budget makes a recent block stale", lagOnly.status === "stale" && JSON.stringify(lagOnly.stale_on) === '["head_lag"]', lagOnly);
+const finOnly = staleEnvelope({ block: syncHead, blockTime: syncHead.timestamp, now: nowMs(), budget: { finalized_lag_blocks: 2 }, lag: { finalized_lag_blocks: lagOf("stalled").finalized_lag_blocks } });
+check("public envelope: finalized lag over budget (stalled fixture, 20 blocks) → stale on finalized_lag", finOnly.status === "stale" && JSON.stringify(finOnly.stale_on) === '["finalized_lag"]', finOnly);
+const unknownLag = staleEnvelope({ block: syncHead, blockTime: syncHead.timestamp, now: nowMs(), budget: BUDGET, lag: lagOf("in-sync") && { head_lag_blocks: null, finalized_lag_blocks: 0 } });
+check("public envelope: a budgeted lag that cannot be measured is stale (head_lag_unknown), never current", unknownLag.status === "stale" && unknownLag.stale_on.includes("head_lag_unknown"), unknownLag);
+const noBudget = staleEnvelope({ block: syncHead, blockTime: syncHead.timestamp, now: nowMs(), budget: {}, lag: lagOf("in-sync") });
+const noBlock = staleEnvelope({ block: null, blockTime: null, now: nowMs(), budget: BUDGET });
+check("public envelope: no budget or no block → unavailable; the block is still carried when known",
+  noBudget.status === "unavailable" && noBudget.block_number === syncHead.number && noBlock.status === "unavailable" && noBlock.block_number === null, [noBudget, noBlock]);
+check("public envelope: statuses are the closed user-facing set", [pubSync, pubLag].every((x) => FRESHNESS_STATES.includes(x.freshness.status)) && FRESHNESS_STATES.join() === "current,stale,unavailable");
+const env0 = staleEnvelope({ block: lagHead, blockTime: lagHead.timestamp, now: nowMs(), budget: BUDGET, lag: lagOf("lagging") });
+check("public envelope: pure — same input, same output, input not mutated", JSON.stringify(env0) === JSON.stringify(staleEnvelope({ block: lagHead, blockTime: lagHead.timestamp, now: nowMs(), budget: BUDGET, lag: lagOf("lagging") })) && BUDGET.seconds === 120);
+
+// Per-field staleness: one envelope per chain-derived field; the response takes the worst.
+const fieldArgs = {
+  "balance.fx-health": { block: syncHead, blockTime: syncHead.timestamp, now: nowMs(), budget: BUDGET, lag: lagOf("in-sync") },
+  "balance.fx-lagging": { block: lagHead, blockTime: lagHead.timestamp, now: nowMs(), budget: BUDGET, lag: lagOf("lagging"), servedBy: "lagging", preferred: "in-sync" },
+};
+const two = responseFreshness(fieldArgs);
+check("per-field: a response with one current and one stale field is stale, naming the stale field; each field keeps its own block and time",
+  two.status === "stale" && JSON.stringify(two.stale_fields) === '["balance.fx-lagging"]' && two.fields["balance.fx-health"].status === "current" &&
+  two.fields["balance.fx-lagging"].block_number === lagHead.number && two.oldest_block_time === new Date(lagHead.timestamp * 1000).toISOString(), two);
+const three = responseFreshness({ ...fieldArgs, "balance.fx-unbudgeted": { block: syncHead, blockTime: syncHead.timestamp, now: nowMs(), budget: {} } });
+check("per-field: a field with no budget is unavailable and the response reports it, never current",
+  three.status === "unavailable" && JSON.stringify(three.unavailable_fields) === '["balance.fx-unbudgeted"]' && three.stale_fields.length === 1, three);
+check("per-field: all current → current; no fields → unavailable",
+  responseFreshness({ a: fieldArgs["balance.fx-health"] }).status === "current" && responseFreshness({}).status === "unavailable");
+
 // ---- drill-down to the actual source --------------------------------------------------------
 const obsKeys = [...cp.store.observations.keys()];
 const late = obsKeys.map((k) => cp.store.observations.get(k)).sort((a, b) => b.number - a.number)[0];
@@ -245,8 +373,61 @@ check("drill-down: unknown observation → null", sourceTrace(cp.store, 999999, 
   check("non-EVM: a lagging source's finalized pointer trails by its lag", pb.ok && pb.finalized != null && pb.finalized?.number === pa.finalized?.number - 2, [pa.finalized, pb.finalized]);
 }
 
+// ---- D1 storage (proposed schema, on the shim over the real migrations) -------------------------
+const hdb = new D1("./migrations");
+hdb.db.exec(readFileSync(new URL("./fixtures/endpoint-health/proposed-endpoint-health.sql", import.meta.url), "utf8"));
+const hstore = createD1HealthStore(hdb);
+const T0 = Date.UTC(2026, 11, 15, 10, 0, 0);
+await hstore.recordSnapshot(view, T0);
+const SEVEN = ["last_verified", "head_lag_blocks", "finalized_lag_blocks", "reorg_depth", "latency", "errors", "divergence", "fallback", "probed_at", "probe_ok"];
+const pick = (m) => JSON.stringify(Object.fromEntries(SEVEN.map((k) => [k, m[k]])));
+const stored = {};
+for (const v of view.filter((x) => x.metrics)) stored[v.endpoint_id] = await hstore.latest(v.endpoint_id);
+const mismatch = Object.keys(stored).filter((id) => pick(stored[id].metrics) !== pick(by[id].metrics) || stored[id].health !== by[id].health);
+check(`D1 store: every fixture's seven metric groups and health round-trip exactly (${Object.keys(stored).length} endpoints)`, Object.keys(stored).length === 7 && mismatch.length === 0, mismatch);
+const unprobedRow = await hstore.latest("unprobed");
+check("D1 store: a never-probed endpoint is stored as unknown with no metrics, never healthy", unprobedRow.health === "unknown" && unprobedRow.metrics.last_verified === null && unprobedRow.metrics.head_lag_blocks === null, unprobedRow);
+// Bounded growth: 500 snapshots in one day stay one row per endpoint; three days → three rows.
+for (let i = 1; i <= 500; i++) await hstore.recordSnapshot(view.filter((v) => v.endpoint_id === "lagging"), T0 + i * 60_000 % 3_600_000 + 1);
+check("D1 store: 500 more snapshots in one day keep one row per endpoint per day (snapshots counted, not rows)",
+  (await hstore.footprint("lagging")) === 1 && (await hstore.latest("lagging")).snapshots === 501, await hstore.footprint("lagging"));
+for (const d of [1, 2]) for (let i = 0; i < 50; i++) await hstore.recordSnapshot(view, T0 + d * 86_400_000 + i * 1000);
+const days = await hstore.history("lagging");
+const rowsPerEp = await hdb.prepare("SELECT endpoint_id, COUNT(*) AS n FROM endpoint_health_daily GROUP BY endpoint_id").all();
+check("D1 store: growth is one row per endpoint per day whatever the snapshot rate (3 days → 3 rows each)",
+  days.map((d) => d.day).join() === [0, 1, 2].map((d) => dayOf(T0 + d * 86_400_000)).join() && rowsPerEp.results.every((r) => r.n === 3), rowsPerEp.results);
+// Order: a late snapshot cannot move latest values back, but folds into the day's maxima and worst health.
+const D2 = T0 + 2 * 86_400_000;
+const lateSnap = { ...by.lagging, health: "unhealthy", reasons: ["head_lag"], metrics: { ...by.lagging.metrics, head_lag_blocks: 40, finalized_lag_blocks: 30, latency: { state: { p95_ms: 9000, samples: 1 } } } };
+await hstore.recordSnapshot([lateSnap], D2 + 10);   // earlier than the snapshots already folded into day 2
+const afterLate = (await hstore.history("lagging", { fromDay: dayOf(D2) }))[0];
+check("D1 store: a late snapshot leaves the latest values alone and folds into the day's maxima and worst health",
+  afterLate.metrics.head_lag_blocks === 12 && afterLate.health === "degraded" && afterLate.day_max.head_lag_blocks === 40 &&
+  afterLate.day_max.finalized_lag_blocks === 30 && afterLate.day_max.p95_ms.state === 9000 && afterLate.worst_health === "unhealthy", afterLate);
+await hstore.recordSnapshot([by.lagging], D2 + 200_000);
+const afterNewer = (await hstore.history("lagging", { fromDay: dayOf(D2) }))[0];
+check("D1 store: a newer snapshot with a smaller lag updates the latest values but not the day's maxima or worst health",
+  afterNewer.metrics.head_lag_blocks === 12 && afterNewer.observed_at === D2 + 200_000 && afterNewer.day_max.head_lag_blocks === 40 &&
+  afterNewer.day_max.p95_ms.state === 9000 && afterNewer.worst_health === "unhealthy" && afterNewer.health === "degraded", afterNewer);
+await Promise.all([hstore.recordSnapshot([by.slow], D2 + 100_000), hstore.recordSnapshot([by.slow], D2 + 100_001)]);
+check("D1 store: concurrent snapshots both fold (atomic upsert, no lost count)", (await hstore.latest("slow")).snapshots === 52, (await hstore.latest("slow")).snapshots);
+// Retention: the duration is an owner decision (#193), so the caller must pass one.
+let noRet = null;
+try { await hstore.prune({ now: D2 }); } catch (e) { noRet = e.code; }
+const pr = await hstore.prune({ retentionDays: 2, now: D2 });
+check("D1 store: prune requires an explicit retention (no default) and keeps exactly the window",
+  noRet === "retention_days_required" && pr.deleted === 8 && (await hstore.history("lagging")).length === 2 && pr.kept_from === dayOf(T0 + 86_400_000), { noRet, pr });
+// No location ever reaches storage.
+let refused = null;
+try { await hstore.recordSnapshot([{ ...by["in-sync"], endpoint_id: "https://node.example.invalid/rpc" }], D2); } catch (e) { refused = e instanceof HealthStoreError ? e.code : String(e); }
+let schemaRefused = false;
+try { await hdb.prepare("INSERT INTO endpoint_health_daily (endpoint_id, day, snapshots, health, worst_health, observed_at) VALUES (?, ?, 1, 'healthy', 'healthy', 0)").bind("https://node.example.invalid", "2026-12-15").run(); } catch { schemaRefused = true; }
+check("D1 store: a URL-shaped endpoint id is refused by the store and again by the proposed schema", refused === "location_shaped_id" && schemaRefused, { refused, schemaRefused });
+const allRows = JSON.stringify((await hdb.prepare("SELECT * FROM endpoint_health_daily").all()).results);
+check("D1 store: stored rows carry registry ids only: no locator, URL or hostname", !/SECRET_URL|bind:|https?:\/\/|127\.0\.0\.1|localhost/.test(allRows), null);
+
 // ---- no URL, credential or hostname --------------------------------------------------------
-const dump = JSON.stringify({ view, sent, tr, fresh, stale });
+const dump = JSON.stringify({ view, sent, tr, fresh, stale, pubSync, pubLag, two, three });
 check("admin/public payloads carry registry ids only: no locator, URL or hostname", !/SECRET_URL|bind:|https?:\/\/|127\.0\.0\.1|localhost/.test(dump));
 check("console output captured during the suite (warn/error/info/debug) carries no locator, URL or hostname",
   !/SECRET_URL|bind:|https?:\/\/|127\.0\.0\.1|localhost/.test(logged.join("\n")), logged.slice(0, 5));

@@ -1,7 +1,9 @@
 {
   "$comment": "Synthetic coordinated restore fixture (#531): accounts, configuration, registry and audit restored together. Describes no real account, wallet, payment or incident.",
   "restore_point": "2026-12-01T00:00:00Z",
+  "schema_version": "restore-fixture-2",
   "schema": [
+    "CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, applied_at TEXT NOT NULL)",
     "CREATE TABLE accounts (id TEXT PRIMARY KEY, email_hash TEXT, created_at TEXT)",
     "CREATE TABLE sessions (id TEXT PRIMARY KEY, account_id TEXT, revoked_at TEXT)",
     "CREATE TABLE api_keys (id TEXT PRIMARY KEY, account_id TEXT, revoked_at TEXT)",
@@ -17,6 +19,9 @@
     "CREATE TABLE registry_events (event_id TEXT PRIMARY KEY, asset_id TEXT, event TEXT, at TEXT)"
   ],
   "rows": {
+    "d1_migrations": [
+      [1, "0001_accounts", "2026-09-01T00:00:00Z"]
+    ],
     "accounts": [
       [
         "acct-1",
