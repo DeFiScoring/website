@@ -1,12 +1,28 @@
 # Node operations: design role map vs the #292 matrix (owner decision)
 
-Status: **decided 2026-12-10 by the repository owner: keep #292 (option 1).**
-The server keeps enforcing #292's `MATRIX` (`worker/lib/permissions.js`):
-the infrastructure operator runs nodes, the owner governs. The nodes console
-(#438) stays read-only for now and renders what the server returns; node
-actions are rehearsed at API level (#359) until action UI is reconsidered
-after router wiring. The #214 role map is a design input, not policy:
-`node-ops-payloads` keeps reporting the 12 cells as observations.
+Status: **decided by the repository owner; applied in `worker/lib/permissions.js`
+on 2026-12-15 (S09).** The decisions are recorded on #214:
+
+> **Owner decision recorded: the design role map is authoritative (2026-12-10, answer 1a).**
+> This settles the 12 disagreements I listed earlier. The #214 Readiness-frame map wins over #292. Super Admin is #292's `owner`.
+
+> **Owner decision recorded (2026-12-13): publishing a routing revision and draining are Super Admin only, behind step-up.**
+
+Together they are 14 `MATRIX` changes: the owner gains `registry.read`,
+`registry.endpoint.update`, `traffic.allocate`, `routing.publish`,
+`endpoint.quarantine`, `credentials.rotate` and the new
+`registry.endpoint.retire`; the infrastructure operator loses
+`traffic.allocate`, `routing.publish`, `endpoint.quarantine` and
+`credentials.rotate`, and does not get retire. The infrastructure operator
+keeps register, verify and start shadow (`registry.endpoint.update`).
+`node test/node-ops-payloads.mjs` now prints `DONE` for every pair and fails on
+any `PEND`. The current matrix is in `docs/permissions.md`.
+
+An earlier version of this page said the decision was to keep #292 (option 1).
+The decision recorded on #214 is the opposite: the design map is
+authoritative, which has the effect of option 2 below, plus a separate retire
+permission and the 2026-12-13 routing decision. The analysis below is kept as
+it was written before the decision.
 
 ## Where they differ
 

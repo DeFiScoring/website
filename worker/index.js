@@ -48,12 +48,15 @@
  */
 
 import { cacheProtocolAbstention, readProtocolAbstention } from "./lib/protocol-abstention.js";
+import { serveLegacyProtocol } from "./lib/legacy-additive.js";
 import { handlePortfolio }       from "./handlers/portfolio.js";
 import { handleDeFi }            from "./handlers/defi.js";
 import { handleNfts }            from "./handlers/nfts.js";
 import { handleWalletScore, scoreAndPersistWallet } from "./handlers/wallet-score.js";
 import { handleRecommendations } from "./handlers/recommendations.js";
 import { handleProtocols }       from "./handlers/protocols.js";
+import { buildIssue, upstreamError } from "./lib/report-issue.js";
+import { errorBody } from "./lib/error-body.js";
 
 // T6 / T6.5 — auth, billing, alerts. See worker/lib/{auth,tiers,stripe,email,
 // telegram,alerts}.js for the implementation. Routed below in dispatch().
@@ -117,6 +120,7 @@ import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
 import { handleAdminBackfill } from "./handlers/admin/backfill.js";
 import { handleV1 } from "./handlers/v1/index.js";
+import { handleReportsV2 } from "./handlers/reports-v2.js";
 import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
 import { isInternalPath } from "./lib/internal-paths.js";
 
@@ -412,7 +416,7 @@ async function handleProfile(request, env) {
       temperature: 0.7,
     });
   } catch (e) {
-    return json({ success: false, error: "AI call failed: " + e.message }, 502);
+    return json(errorBody("profile", e, "AI call failed"), 502);
   }
 
   const raw = (aiResponse && (aiResponse.response || aiResponse)) || "";
@@ -775,10 +779,12 @@ async function handleProtocolScore(slug, env) {
   };
   payload.as_of = new Date(observedAt).toISOString(); // Date.now so a test clock governs age
 
-  // Scored and last-good copies remain separate from brief numeric-free abstentions.
+  // A number is cached as a score (6h, a partial one 120s, #551). A withheld
+  // score is not a score or a last-good copy; it is a brief numeric-free
+  // abstention so the labelled answer can be replayed. Last-good is unchanged.
   if (result.score === null) await cacheProtocolAbstention(env, slug, payload, 200);
   if (env.DEFI_CACHE && result.score != null) {
-    const ttl = Number(env.SCORE_CACHE_TTL_SECONDS || "21600");
+    const ttl = Number(result.status === "partial" ? env.PARTIAL_CACHE_TTL_SECONDS || "120" : env.SCORE_CACHE_TTL_SECONDS || "21600");
     // An older observation never replaces a newer stored one: two refreshes
     // that overlap finish in any order (S02-028).
     if (!(await newerStored(env, cacheKey, observedAt))) {
@@ -887,7 +893,7 @@ async function handleExposure(request, env) {
     catalog = await loadProtocolCatalog(env);
     index = buildContractIndex(catalog);
   } catch (e) {
-    return json({ success: false, error: "Catalog unavailable: " + e.message }, 502);
+    return json(errorBody("exposure", e, "Catalog unavailable"), 502);
   }
 
   // Pull last 100 native txs + 100 token txs per chain. Match `to` and `contractAddress`
@@ -1134,7 +1140,7 @@ async function handleAudit(request, env) {
 
   let primary;
   try { primary = await fetchSource(env, chainId, address); }
-  catch (e) { return json({ success: false, error: "Source fetch failed: " + e.message }, 502); }
+  catch (e) { return json(errorBody("audit source", e, "Source fetch failed"), 502); }
   if (!primary) {
     return json({ success: false, error: "Contract source not verified on Etherscan" }, 404);
   }
@@ -1172,7 +1178,7 @@ async function handleAudit(request, env) {
       temperature: 0.3,
     });
   } catch (e) {
-    return json({ success: false, error: "AI call failed: " + e.message }, 502);
+    return json(errorBody("audit", e, "AI call failed"), 502);
   }
 
   const raw = (aiResponse && (aiResponse.response || aiResponse)) || "";
@@ -1212,231 +1218,9 @@ async function handleAudit(request, env) {
 
 /* ------------------------------ Health Score ------------------------------- */
 //
-// Hs = 0.4·Lr + 0.3·LPv + 0.2·Gp + 0.1·Ag         (each pillar 0..100)
-// score = round(300 + (Hs/100) * 550)              -> 300..850 (FICO-style)
-//
-// Real signals only — no fabricated numbers. Each pillar carries `real: true`
-// when its underlying data source returned, `real: false` (with neutral 50)
-// when it didn't, so the frontend can be honest about coverage.
-
-const AAVE_V3_POOL_ETH = "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2";
-const UNIV3_POSITION_MANAGER = "0xC36442b4a4522E871399CD717aBDD847Ab11FE88";
-// getUserAccountData(address) selector
-const SEL_GET_USER_ACCOUNT_DATA = "0xbf92857c";
-// balanceOf(address) selector
-const SEL_BALANCE_OF = "0x70a08231";
-
-function padAddr(addr) {
-  return "000000000000000000000000" + addr.toLowerCase().replace(/^0x/, "");
-}
-
-async function ethCall(env, to, data) {
-  const url = env.ETH_RPC_URL || "https://ethereum-rpc.publicnode.com";
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to, data }, "latest"] }),
-  });
-  if (!res.ok) throw new Error("RPC HTTP " + res.status);
-  const j = await res.json();
-  if (j.error) throw new Error("RPC: " + j.error.message);
-  return j.result; // hex string
-}
-
-function hexSlice(hex, wordIndex) {
-  // hex = "0x" + N*64 chars; pull the wordIndex-th 32-byte word
-  const start = 2 + wordIndex * 64;
-  return BigInt("0x" + hex.slice(start, start + 64));
-}
-
-async function fetchAaveHealth(env, wallet) {
-  try {
-    const data = SEL_GET_USER_ACCOUNT_DATA + padAddr(wallet);
-    const r = await ethCall(env, AAVE_V3_POOL_ETH, data);
-    if (!r || r === "0x") return { real: false };
-    // Returns: totalCollateralBase, totalDebtBase, availableBorrowsBase,
-    // currentLiquidationThreshold, ltv, healthFactor (all 8-decimals base / wei)
-    const totalCollateralBase = hexSlice(r, 0);
-    const totalDebtBase = hexSlice(r, 1);
-    const healthFactorRaw = hexSlice(r, 5);
-    // healthFactor is 1e18-scaled. Cap at 10 to avoid Infinity for zero-debt users.
-    const healthFactor = totalDebtBase === 0n ? null : Number(healthFactorRaw) / 1e18;
-    return {
-      real: true,
-      totalCollateralUsd: Number(totalCollateralBase) / 1e8,
-      totalDebtUsd: Number(totalDebtBase) / 1e8,
-      healthFactor,
-      hasPosition: totalCollateralBase > 0n || totalDebtBase > 0n,
-    };
-  } catch (e) {
-    return { real: false, error: e.message };
-  }
-}
-
-async function fetchUniV3LpCount(env, wallet) {
-  try {
-    const r = await ethCall(env, UNIV3_POSITION_MANAGER, SEL_BALANCE_OF + padAddr(wallet));
-    if (!r || r === "0x") return { real: false };
-    return { real: true, count: Number(BigInt(r)) };
-  } catch (e) {
-    return { real: false, error: e.message };
-  }
-}
-
-async function fetchSnapshotVotes(env, wallet) {
-  const url = env.SNAPSHOT_API_URL || "https://hub.snapshot.org/graphql";
-  const query = `query($voter: String!) { votes(first: 1000, where: { voter: $voter }) { id created space { id } } }`;
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query, variables: { voter: wallet } }),
-    });
-    if (!res.ok) return { real: false };
-    const j = await res.json();
-    const votes = (j.data && j.data.votes) || [];
-    const spaces = new Set(votes.map((v) => v.space && v.space.id).filter(Boolean));
-    return {
-      real: true,
-      voteCount: votes.length,
-      uniqueSpaces: spaces.size,
-      lastVoteAt: votes.length ? Math.max(...votes.map((v) => v.created)) * 1000 : null,
-    };
-  } catch (e) {
-    return { real: false, error: e.message };
-  }
-}
-
-async function fetchAccountAge(env, wallet) {
-  // Use Etherscan txlist (oldest first) to find the first-tx timestamp on Ethereum.
-  try {
-    const oldest = await etherscanCall(env, 1, {
-      module: "account", action: "txlist", address: wallet, page: 1, offset: 1, sort: "asc",
-    });
-    if (!Array.isArray(oldest) || !oldest.length) return { real: true, firstTxAt: null, ageDays: 0 };
-    const ts = Number(oldest[0].timeStamp) * 1000;
-    return { real: true, firstTxAt: ts, ageDays: Math.max(0, (Date.now() - ts) / 86400000) };
-  } catch (e) {
-    return { real: false, error: e.message };
-  }
-}
-
-function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
-
-function pillarLoanReliability(aave) {
-  if (!aave.real) return { value: 50, real: false, finding: "Aave V3 health data unavailable." };
-  // No debt and no collateral → user has never used Aave V3. Neutral 60.
-  if (!aave.hasPosition) return { value: 60, real: true, finding: "No Aave V3 position. Neutral baseline." };
-  // No active debt but has supplied → very healthy lender behaviour.
-  if (aave.totalDebtUsd === 0) return { value: 95, real: true, finding: "Active Aave supplier with zero debt." };
-  // Has debt — score by health factor: HF≥2 → 90, HF=1.5 → 70, HF=1.2 → 40, HF≤1 → 5.
-  const hf = aave.healthFactor || 0;
-  let v;
-  if (hf >= 2) v = 90;
-  else if (hf >= 1.5) v = 60 + ((hf - 1.5) / 0.5) * 30;
-  else if (hf >= 1.2) v = 40 + ((hf - 1.2) / 0.3) * 20;
-  else if (hf >= 1.0) v = 10 + ((hf - 1.0) / 0.2) * 30;
-  else v = 5;
-  return {
-    value: Math.round(v),
-    real: true,
-    finding: "Aave V3 debt $" + aave.totalDebtUsd.toFixed(0) + " against $" +
-             aave.totalCollateralUsd.toFixed(0) + " collateral. Health factor " + hf.toFixed(2) + ".",
-  };
-}
-
-function pillarLiquidityProvision(univ3) {
-  if (!univ3.real) return { value: 50, real: false, finding: "Uniswap V3 LP data unavailable." };
-  const n = univ3.count;
-  // 0 → 30 (no LP), 1 → 60, 3 → 80, 5+ → 95.
-  let v;
-  if (n === 0) v = 30;
-  else if (n === 1) v = 60;
-  else if (n <= 2) v = 70;
-  else if (n <= 4) v = 80;
-  else v = 95;
-  return {
-    value: v,
-    real: true,
-    finding: n === 0 ? "No Uniswap V3 LP positions held." : n + " Uniswap V3 LP NFT position" + (n > 1 ? "s" : "") + " held.",
-  };
-}
-
-function pillarGovernance(snap) {
-  if (!snap.real) return { value: 50, real: false, finding: "Snapshot vote history unavailable." };
-  // +50 baseline + 5 per vote up to 20 votes (cap at 100). Bonus +10 if ≥5 unique spaces.
-  const v = clamp(50 + snap.voteCount * 5 + (snap.uniqueSpaces >= 5 ? 10 : 0), 0, 100);
-  const finalV = snap.voteCount === 0 ? 30 : v;
-  return {
-    value: Math.round(finalV),
-    real: true,
-    finding: snap.voteCount === 0
-      ? "No Snapshot governance votes recorded."
-      : snap.voteCount + " Snapshot vote" + (snap.voteCount > 1 ? "s" : "") + " across " + snap.uniqueSpaces + " DAO" + (snap.uniqueSpaces > 1 ? "s" : "") + ".",
-  };
-}
-
-function pillarAccountAge(age) {
-  if (!age.real) return { value: 50, real: false, finding: "Etherscan first-tx unavailable." };
-  if (age.firstTxAt == null) return { value: 10, real: true, finding: "No Ethereum mainnet activity ever." };
-  const years = age.ageDays / 365;
-  // <0.5y → 20, 1y → 50, 2y → 75, 3y → 90, 5y+ → 100.
-  let v;
-  if (years < 0.5) v = 20;
-  else if (years < 1) v = 20 + ((years - 0.5) / 0.5) * 30;
-  else if (years < 2) v = 50 + (years - 1) * 25;
-  else if (years < 3) v = 75 + (years - 2) * 15;
-  else if (years < 5) v = 90 + ((years - 3) / 2) * 10;
-  else v = 100;
-  return {
-    value: Math.round(v),
-    real: true,
-    finding: "Wallet active " + years.toFixed(1) + " years on Ethereum (since " + new Date(age.firstTxAt).toISOString().slice(0, 10) + ").",
-  };
-}
-
-function applyBonusRules(score, signals) {
-  // Per the spec: +50 per 10 governance votes; +100 if no liquidations w/ healthy current state.
-  let s = score;
-  const adj = [];
-  const votes = signals.governance && signals.governance.value != null ? (signals.snapshot.voteCount || 0) : 0;
-  const govBonus = Math.floor(votes / 10) * 50;
-  if (govBonus > 0) { s += govBonus; adj.push("+" + govBonus + " governance bonus (" + votes + " votes)"); }
-  // "no liquidations in 12 months" approximated as: has Aave position + healthFactor > 1.5
-  const aave = signals.aave;
-  if (aave.real && aave.hasPosition && (aave.healthFactor == null || aave.healthFactor >= 1.5)) {
-    s += 100; adj.push("+100 healthy Aave position");
-  }
-  // Active liquidation event proxy: HF currently below 1 → -150
-  if (aave.real && aave.healthFactor != null && aave.healthFactor < 1) {
-    s -= 150; adj.push("-150 Aave position currently liquidatable (HF " + aave.healthFactor.toFixed(2) + ")");
-  }
-  return { score: clamp(Math.round(s), 300, 850), adjustments: adj };
-}
-
-async function persistScore(env, wallet, payload) {
-  if (!env.HEALTH_DB) return false;
-  try {
-    await env.HEALTH_DB.prepare(
-      "INSERT INTO health_scores (wallet, score, loan_reliability, liquidity_provision, governance, account_age, raw_h_s, source_json, computed_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-    ).bind(
-      wallet,
-      payload.score,
-      payload.pillars.loan_reliability.value,
-      payload.pillars.liquidity_provision.value,
-      payload.pillars.governance.value,
-      payload.pillars.account_age.value,
-      payload.raw_h_s,
-      JSON.stringify(payload.signals),
-      Date.now()
-    ).run();
-    return true;
-  } catch (e) {
-    console.warn("D1 persist failed:", e.message);
-    return false;
-  }
-}
+// The legacy four-pillar model, its on-chain readers and its unversioned row
+// writer were removed (#532, 2026-12-17): nothing called them after #173 moved
+// POST /api/health-score onto worker/lib/score.js. History reads stay here.
 
 async function fetchHistory(env, wallet, limit) {
   if (!env.HEALTH_DB) return [];
@@ -1529,9 +1313,9 @@ async function handleHealthScore(request, env) {
   payload.history = await fetchHistory(env, walletLower, body.history_limit || 30);
 
   if (env.DEFI_CACHE) {
-    // A withheld score is cached only briefly so a transient outage is not
-    // replayed for half an hour; a score keeps the old 30-minute budget.
-    const ttl = payload.scored === false
+    // A withheld or partial (#551) result is cached briefly so an outage is not
+    // replayed for half an hour; a complete score keeps 30 minutes.
+    const ttl = payload.scored === false || payload.status === "partial"
       ? Number(env.HEALTH_ABSTAIN_TTL_SECONDS || "120")
       : Number(env.HEALTH_CACHE_TTL_SECONDS || "1800");
     const { history, ...cacheable } = payload;
@@ -1597,7 +1381,7 @@ async function handleWatchlistGet(wallet, env) {
     ).bind(wallet.toLowerCase()).all();
     return json({ success: true, wallet: wallet.toLowerCase(), items: res.results || [] });
   } catch (e) {
-    return json({ success: false, error: "DB read failed: " + e.message }, 500);
+    return json(errorBody("watchlist get", e, "DB read failed"), 500);
   }
 }
 
@@ -1639,7 +1423,7 @@ async function handleWatchlistPut(wallet, request, env) {
     await env.HEALTH_DB.batch(stmts);
     return json({ success: true, wallet: w, count: cleaned.length });
   } catch (e) {
-    return json({ success: false, error: "DB write failed: " + e.message }, 500);
+    return json(errorBody("watchlist put", e, "DB write failed"), 500);
   }
 }
 
@@ -1650,7 +1434,7 @@ async function handleWatchlistDelete(wallet, env) {
     await env.HEALTH_DB.prepare("DELETE FROM watchlists WHERE wallet = ?").bind(wallet.toLowerCase()).run();
     return json({ success: true });
   } catch (e) {
-    return json({ success: false, error: "DB delete failed: " + e.message }, 500);
+    return json(errorBody("watchlist delete", e, "DB delete failed"), 500);
   }
 }
 
@@ -1754,7 +1538,7 @@ async function handleVotesGet(slug, env, url) {
     }
     return json({ success: true, slug, ...agg, mine, timestamp: new Date().toISOString() });
   } catch (e) {
-    return json({ success: false, error: "DB read failed: " + e.message }, 500);
+    return json(errorBody("votes get", e, "DB read failed"), 500);
   }
 }
 
@@ -1783,7 +1567,7 @@ async function handleVotesPost(slug, request, env) {
     const agg = await aggregateVotes(env, slug);
     return json({ success: true, slug, ...agg, mine: { vote, comment, updated_at: now } });
   } catch (e) {
-    return json({ success: false, error: "DB write failed: " + e.message }, 500);
+    return json(errorBody("votes post", e, "DB write failed"), 500);
   }
 }
 
@@ -1801,7 +1585,7 @@ async function handleVotesDelete(slug, env, url) {
     const agg = await aggregateVotes(env, slug);
     return json({ success: true, slug, ...agg, mine: null });
   } catch (e) {
-    return json({ success: false, error: "DB delete failed: " + e.message }, 500);
+    return json(errorBody("votes delete", e, "DB delete failed"), 500);
   }
 }
 
@@ -1810,17 +1594,14 @@ async function handleVotesDelete(slug, env, url) {
 // ---------------------------------------------------------------------------
 // POST /api/report-issue → create a GitHub issue from in-app feedback.
 //
-// Body: { title, body, labels?: string[], page?, wallet?, userAgent? }
+// Body: { title, body, labels?: string[], page? }
 //
 // Required env:
 //   env.GITHUB_TOKEN        – classic PAT with "repo" scope (CF Worker secret)
 //   env.GITHUB_REPO_OWNER   – default repo owner (CF Worker var)
 //   env.GITHUB_REPO_NAME    – default repo name  (CF Worker var)
 //
-// We deliberately accept `page`, `wallet`, and `userAgent` as separate fields
-// (rather than letting the client splice them into `body`) so the server is
-// always the one that formats the trailer. This stops a malicious client
-// from spoofing a different reporter's wallet in the issue body.
+// The issue is public: worker/lib/report-issue.js puts only the page path in it.
 // ---------------------------------------------------------------------------
 async function handleReportIssue(request, env) {
   if (!env.GITHUB_TOKEN) {
@@ -1836,31 +1617,11 @@ async function handleReportIssue(request, env) {
   try { data = await request.json(); }
   catch { return json({ success: false, error: "Invalid JSON" }, 400); }
 
-  const title = (data.title || "").toString().trim();
-  const userBody = (data.body || "").toString().trim();
-  if (!title || !userBody) {
-    return json({ success: false, error: "title and body are required" }, 400);
-  }
-  if (title.length > 200) {
-    return json({ success: false, error: "title must be ≤ 200 characters" }, 400);
-  }
-  if (userBody.length > 8000) {
-    return json({ success: false, error: "body must be ≤ 8000 characters" }, 400);
-  }
-
-  const labels = Array.isArray(data.labels) && data.labels.length
-    ? data.labels.filter((l) => typeof l === "string").slice(0, 10)
-    : ["user-report"];
-
-  const trailer = [
-    "",
-    "---",
-    "**Reported via DeFi Scoring in-app form**",
-    "Page: " + (data.page ? "`" + String(data.page).slice(0, 500) + "`" : "(unknown)"),
-    "Wallet: " + (data.wallet ? "`" + String(data.wallet).slice(0, 64) + "`" : "(not connected)"),
-    "User-Agent: `" + String(data.userAgent || request.headers.get("user-agent") || "(unknown)").slice(0, 300) + "`",
-    "Submitted: " + new Date().toISOString(),
-  ].join("\n");
+  // Labels, trailer fields and mentions are fixed by lib/report-issue.js: the
+  // caller controls only the title and body text (S17). The public issue
+  // still carries only the page path: wallet and User-Agent are not sent.
+  const built = buildIssue(data, { userAgent: request.headers.get("user-agent") });
+  if (!built.ok) return json({ success: false, error: built.error }, built.status);
 
   const ghRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/issues`, {
     method: "POST",
@@ -1871,12 +1632,13 @@ async function handleReportIssue(request, env) {
       "Content-Type": "application/json",
       "User-Agent": "DeFiScoring-Worker",
     },
-    body: JSON.stringify({ title, body: userBody + "\n" + trailer, labels }),
+    body: JSON.stringify(built.issue),
   });
 
   if (!ghRes.ok) {
-    const text = await ghRes.text();
-    return json({ success: false, error: "GitHub API error", status: ghRes.status, detail: text.slice(0, 400) }, 502);
+    console.warn("[report-issue] GitHub refused the issue:", ghRes.status);
+    await ghRes.text();
+    return json(upstreamError(ghRes.status), 502);
   }
 
   const issue = await ghRes.json();
@@ -2268,7 +2030,7 @@ async function handleChatbotMessage(request, env) {
     if (typeof replyText !== "string") replyText = String(replyText || "");
     replyText = replyText.trim();
   } catch (e) {
-    return json({ success: false, error: "AI call failed: " + (e.message || String(e)) }, 502);
+    return json(errorBody("chatbot", e, "AI call failed"), 502);
   }
 
   if (!replyText) {
@@ -2332,11 +2094,10 @@ export default {
     } catch (e) {
       return finalizeResponse(
         new Response(
-          JSON.stringify({ success: false, error: "Internal error: " + (e && e.message ? e.message : String(e)) }),
+          JSON.stringify(errorBody("worker", e, "internal_error")),
           { status: 500, headers: { "Content-Type": "application/json" } }
         ),
-        request,
-        env
+        request, env
       );
     }
   },
@@ -2765,6 +2526,10 @@ async function dispatch(request, env, peekedAddr) {
       if (res) return res;
     }
 
+    // Pro reports (#774; docs/data-contracts/reports-v2.md): each route but capabilities is off until its PRO_REPORT_FLAGS flag.
+    if (url.pathname === "/api/v2/reports" || url.pathname.startsWith("/api/v2/reports/")) {
+      return handleReportsV2(request, env, { session: requireSession, r2: env.PRO_REPORTS_R2, queue: env.PRO_REPORTS_QUEUE });
+    }
     if (request.method === "GET" && url.pathname.startsWith("/onchain/")) {
       return handleOnchain(url.pathname.slice("/onchain/".length), env);
     }
@@ -2878,7 +2643,7 @@ async function dispatch(request, env, peekedAddr) {
     }
 
     if (request.method === "GET" && url.pathname.startsWith("/api/score/")) {
-      return handleProtocolScore(url.pathname.slice("/api/score/".length), env);
+      return serveLegacyProtocol(await handleProtocolScore(url.pathname.slice("/api/score/".length), env)); // #180: added at serve time
     }
 
     // T5 — multi-chain composite wallet score (300-850). Sibling endpoint
@@ -3336,7 +3101,7 @@ async function dispatch(request, env, peekedAddr) {
         // truth here.
         return applySecurityHeaders(withAssetCaching(r, url));
       } catch (e) {
-        return new Response("Asset error: " + (e && e.message ? e.message : String(e)), { status: 500 });
+        return new Response(errorBody("assets", e, "Asset error").error, { status: 500 });
       }
     }
     return new Response("Not found", { status: 404, headers: corsHeadersFor(request, env) });

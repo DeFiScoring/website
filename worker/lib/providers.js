@@ -292,6 +292,10 @@ export async function getErc20Balances(chain, env, address) {
   if (chain.alchemy && env.ALCHEMY_KEY) {
     try {
       const res = await alchemyRpc(chain, env, 'alchemy_getTokenBalances', [address, 'erc20']);
+      // A pageKey means more balances exist: the first page is not the
+      // wallet's list (#119, owner ruling 2026-12-18), so this tier fails and
+      // the next one is asked. Never returned as complete.
+      if (res && res.pageKey != null && res.pageKey !== '') throw new Error('truncated (pageKey)');
       const filtered = (res.tokenBalances || [])
         .filter((t) => t.tokenBalance && t.tokenBalance !== '0x0' && t.tokenBalance !== '0x');
       // Cap at 100 tokens per chain so we don't blow past CPU/time on dust farms.

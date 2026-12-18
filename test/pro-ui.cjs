@@ -92,7 +92,9 @@ H.requireBuilt("dashboard/reports/index.html");
     calls.length = 0;
     const [dl] = await Promise.all([page.waitForEvent("download"), page.click("[data-export=csv]")]);
     const csv = fs.readFileSync(await dl.path(), "utf8");
-    ok("CSV download: safe filename and typed rows", /^defiscoring-exceptions-only-2026-12-01-[0-9a-f]{12}\.csv$/.test(dl.suggestedFilename()) && /record_type,section,id/.test(csv) && csv.includes("h2,holding"));
+    ok("CSV download: safe filename and typed rows", /^defiscoring-exceptions-only-2026-12-01-[0-9a-f]{12}\.csv$/.test(dl.suggestedFilename()) && /record_type,section,id/.test(csv) && /\r\nscenario,shock_15,/.test(csv));
+    // Lending stress has no Exposure section: the holdings the preview did not show are not in the file, and the file says so (S35).
+    ok("CSV download: carries only what the preview showed and names what the layout left out", !/\r\nposition,/.test(csv) && /left_out_by_layout,.*positions \(exposure\)/.test(csv));
     const [dl2] = await Promise.all([page.waitForEvent("download"), page.click("[data-export=json]")]);
     const j = JSON.parse(fs.readFileSync(await dl2.path(), "utf8"));
     ok("JSON download matches the preview revision", j.schema === "report-export/1" && j.output_mode === "exceptions_only" && j.coverage.label === "3 of 5 assessed");

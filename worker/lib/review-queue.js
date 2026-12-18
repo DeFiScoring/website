@@ -63,11 +63,13 @@ export function createItem(items, request, now) {
 }
 
 /** Evidence records at or past their review-by date. */
+// review_by is epoch ms, or an ISO date as curated evidence stores it.
+const dueMs = (v) => (typeof v === "number" ? v : typeof v === "string" ? Date.parse(v) : NaN);
 export function evidenceDueRequests(evidence, now) {
-  return evidence.filter((e) => e.status !== "superseded" && Number.isFinite(e.review_by) && e.review_by <= now)
+  return evidence.filter((e) => e.status !== "superseded" && Number.isFinite(dueMs(e.review_by)) && dueMs(e.review_by) <= now)
     .map((e) => ({
-      type: "evidence_review_due", subject_id: e.subject_id, cause_ref: `${e.id}@${e.review_by}`,
-      reason: "evidence reached its review-by date", due_at: e.review_by, source: "evidence",
+      type: "evidence_review_due", subject_id: e.subject_id, cause_ref: `${e.id}@${dueMs(e.review_by)}`,
+      reason: "evidence reached its review-by date", due_at: dueMs(e.review_by), source: "evidence",
       links: { evidence_id: e.id },
     }));
 }

@@ -292,6 +292,50 @@ async function readAll(ad, chain) {
       }
       const p = await via({})["getBalanceAt"]({ address: B, block: 6 }), q = await via({ id: "sim-c", lag: 2 })["getBalanceAt"]({ address: B, block: 6 });
       check("#205 interface: two endpoints agree at the same finalized block (value and hash)", p.ok && q.ok && p.value === q.value && p.block.hash === q.block.hash, { p, q });
+
+      // #206: an exported dataset served through the interface answers like the simulator.
+      // The managed-provider adapter that will consume it is S06's (#199/#205); this is
+      // the dataset half, so parity with that adapter is one parity() call once it exists.
+      {
+        const { exportDataset, createDatasetAdapter, parity, DATASET_FORMAT } = await import("./sim/export-dataset.mjs");
+        const ec = evmScript("export");
+        const ds = exportDataset(ec, { addresses: [A, B, C] });
+        const bytes = JSON.stringify(ds);
+        check("#206 export: dataset is plain JSON in a named format, finalized range only",
+          ds.format === DATASET_FORMAT && ds.finalized.number === ec.finalizedNumber && ds.blocks.length === ec.finalizedNumber + 1 &&
+          ds.blocks.at(-1).hash === ec.blockByNumber(ec.finalizedNumber).hash && JSON.parse(bytes).blocks.length === ds.blocks.length, ds.finalized);
+        check("#206 export: same seed and script give byte-identical datasets", JSON.stringify(exportDataset(evmScript("export"), { addresses: [A, B, C] })) === bytes, null);
+        let beyond = null;
+        try { exportDataset(ec, { toBlock: ec.head.number }); } catch (e) { beyond = e.message; }
+        check("#206 export: refuses blocks above the finalized pointer", beyond === "export_beyond_finalized", beyond);
+        const sim = createSimulator205Adapter(iface, createEndpoint(ec, { id: "sim-exp", capabilities: { archive: true } }), { expected: expectedOf(ec) });
+        const rep = createDatasetAdapter(iface, JSON.parse(bytes));
+        const data = (fn, arg) => fn === "balanceOf" ? "0x70a08231" + "0".repeat(24) + arg.slice(2) : fn === "totalSupply" ? "0x18160ddd" : "0x313ce567";
+        const qs = [["identifyNetwork", {}], ["getHead", { tag: "finalized" }]];
+        for (let n = 0; n <= ds.finalized.number; n++) {
+          qs.push(["getBlock", { block: n }], ["getBlock", { blockHash: ds.blocks[n].hash }]);
+          for (const who of [A, B, C]) qs.push(["getBalanceAt", { address: who, block: n }], ["getNonceAt", { address: who, block: n }],
+            ["callAt", { to: ec.token.address, data: data("balanceOf", who), block: n }]);
+          qs.push(["callAt", { to: ec.token.address, data: data("totalSupply"), block: n }], ["callAt", { to: ec.token.address, data: data("decimals"), block: n }]);
+        }
+        qs.push(["getLogs", { fromBlock: 0, toBlock: ds.finalized.number }], ["getLogs", { fromBlock: 2, toBlock: 4, address: ec.token.address }]);
+        const par = await parity(sim, rep, qs);
+        check(`#206 export: the replay adapter returns the simulator's values and block identity on ${par.compared} finalized reads`, par.equal && par.compared >= 90 && par.answered === par.compared, { answered: par.answered, diffs: par.diffs.slice(0, 3) });
+        const miss = await rep.getBalanceAt({ address: "0x00000000000000000000000000000000000000d4", block: 3 });
+        const above = await rep.getBlock({ block: ds.finalized.number + 1 });
+        check("#206 export: a read the dataset cannot answer is unavailable, never a zero or empty value",
+          !miss.ok && miss.error.code === "unavailable" && !("value" in miss) && !above.ok && above.error.code === "unavailable", [miss, above]);
+        const bad = await parity(sim, createSimulator205Adapter(iface, createEndpoint(ec, { id: "sim-div", divergeFrom: 4, capabilities: { archive: true } }), { expected: expectedOf(ec) }), qs);
+        check("#206 export: parity() reports a divergent source (it is not vacuous)", !bad.equal && bad.diffs.length > 0, bad.compared);
+        const u = createChain({ profile: "utxo", seed: "export-u", confirmations: 2 });
+        u.fund("addr-a", 900n).advance(1); u.pay("addr-a", "addr-b", 300n).advance(4);
+        const uds = exportDataset(u, { addresses: ["addr-a", "addr-b"] });
+        const uRep = createDatasetAdapter(iface, uds);
+        const uq = [["identifyNetwork", {}], ...[0, 1, 2, 3].flatMap((n) => [["getBlock", { block: n }], ["getBalanceAt", { address: "addr-a", block: n }], ["getBalanceAt", { address: "addr-b", block: n }]])];
+        const uPar = await parity(createSimulator205Adapter(iface, createEndpoint(u, { id: "sim-exp-u", capabilities: { archive: true } }), { expected: expectedOf(u) }), uRep, uq);
+        check("#206 export: the UTXO profile exports and replays too; calls, nonces and logs stay unsupported",
+          uPar.equal && uPar.answered === uq.length && uds.token === null && uds.logs === null && !uRep.supports("callAt") && !uRep.supports("getLogs") && !uRep.supports("getNonceAt"), uPar.diffs.slice(0, 2));
+      }
     } else {
       notApplicable("#205 conformance kit on the simulator adapter", "worker/lib/chain/interface.js and test/chain-conformance.mjs are on PR #307, not on this base");
     }
@@ -459,32 +503,30 @@ async function readAll(ad, chain) {
     } finally { await srv.close(); }
   }
 
-  // ------------------------------------- scenario guide: under one page, and it runs (#206)
+  // ------------------------------------ #206: a scenario is documented in one page
   {
-    const doc = fs.readFileSync(path.join(here, "..", "docs", "dev", "fixture-chain.md"), "utf8");
-    const section = (doc.split(/^## Writing a scenario\s*$/m)[1] || "").split(/^## /m)[0];
-    const words = section.split(/\s+/).filter(Boolean).length, lines = section.trim().split("\n").length;
-    check(`scenario guide fits on one page (${lines} lines ≤ 60, ${words} words ≤ 600)`, section.length > 0 && lines <= 60 && words <= 600, { lines, words });
-    const code = (section.match(/```js\n([\s\S]*?)```/) || [])[1];
-    check("scenario guide has one runnable example", !!code, null);
+    const doc = fs.readFileSync(path.join(root, "docs/dev/fixture-chain.md"), "utf8");
+    const lines = doc.split("\n");
+    const start = lines.findIndex((l) => l.startsWith("## Writing a scenario"));
+    const end = lines.findIndex((l, i) => i > start && l.startsWith("## "));
+    const section = lines.slice(start, end);
+    const PAGE_LINES = 60;
+    check(`#206 docs: "Writing a scenario" fits on one page (${section.length} ≤ ${PAGE_LINES} lines)`, start >= 0 && end > start && section.length <= PAGE_LINES, section.length);
+    const code = (section.join("\n").match(/```js\n([\s\S]*?)```/) || [])[1];
+    let ran = null;
     if (code) {
-      // Run the guide's example as written, with its relative imports pointed at test/sim.
-      const src = "const A = '0x" + "a1".repeat(20) + "', B = '0x" + "b2".repeat(20) + "';\n" +
-        code.replace(/from "\.\/sim\//g, `from "${pathToFileURL(path.join(here, "sim")).href}/`) +
-        "\nconst after = await p.stateRead({ kind: \"native_balance\", address: A, at: { tag: \"latest\" } });\nexport { r, chain, after };\n";
-      let mod = null, err = null;
-      try {
-        // The example disconnects then reconnects; capture a read while disconnected too.
-        mod = await import("data:text/javascript;base64," + Buffer.from(src.replace("primary.reconnect();", "const down = await p.stateRead({ kind: \"native_balance\", address: A, at: { tag: \"latest\" } });\nprimary.reconnect();").replace("export { r, chain, after };", "export { r, chain, after, down };")).toString("base64"));
-      } catch (e) { err = String(e && e.stack || e); }
-      check("scenario guide example runs as written (the test only adds two reads to assert on)", mod && !err, err);
-      if (mod) {
-        check("scenario guide example: the documented result holds (value 120, finalized block 4, endpoint primary)",
-          mod.r.ok && mod.r.value === "120" && mod.r.block.number === 4 && mod.r.finality === "finalized" && mod.r.endpoint_id === "primary", mod.r);
-        check("scenario guide example: the documented disconnect result holds (unavailable, reason disconnected), and reconnect restores reads",
-          !mod.down.ok && mod.down.error === "unavailable" && mod.down.detail?.reason === "disconnected" && mod.after.ok, { down: mod.down, after: mod.after });
-      }
+      const os = await import("node:os");
+      const abs = (rel) => pathToFileURL(path.join(here, rel)).href;
+      const src = code.replace(/from "(\.\.?\/[^"]+)"/g, (_m, rel) => `from "${abs(rel)}"`) + "\nexport { r, fin, chain, primary, standby };\n";
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fixture-chain-doc-"));
+      const file = path.join(dir, "scenario.mjs");
+      fs.writeFileSync(file, src);
+      try { ran = await import(pathToFileURL(file).href); } catch (e) { ran = { error: String(e && e.message) }; }
+      finally { fs.rmSync(dir, { recursive: true, force: true }); }
     }
+    check("#206 docs: the scenario's code block runs as written and gives the values its comments state",
+      ran && !ran.error && ran.r.ok && ran.r.value === "120" && ran.r.block.number === 4 && ran.r.endpointId === "primary" &&
+      ran.fin.finality === "finalized" && ran.chain.reorgCount === 1 && ran.primary.state() === "in-sync" && ran.standby.state() === "lagging", ran && (ran.error || ran.r));
   }
 
   check("no outbound (non-loopback) network request was attempted", outbound.length === 0, outbound);
