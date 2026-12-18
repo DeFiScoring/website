@@ -41,6 +41,8 @@ import { createCheckpointer, canonicalRows, lineage as cpLineage } from "../work
 import crypto from "node:crypto";
 import { createHealthRecorder, probeEndpoint, adminHealthView, freshness as healthFreshness } from "../worker/lib/chain/health.js";
 import { createPolicyRouter } from "../worker/lib/chain/routing-policy.js";
+import { addCredential, verifyCredential, activateCredential, revokeCredential, withCredential, CredentialError } from "../worker/lib/chain/credentials.js";
+import { D1 } from "./d1.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
@@ -514,6 +516,87 @@ const OUTCOMES = [
     const staleView = await read6("y", y6.finalized, { now: () => asOf + 10 * 60_000 });
     o.check("routing (#258): a revocation view older than five minutes fails closed and contacts no endpoint",
       !staleView.ok && staleView.routing.effectiveStatus === "fail_closed", staleView.routing);
+
+    // Production credential store (#210, worker/lib/chain/credentials.js): the
+    // same revocation done through the store, not modelled as quarantine. The
+    // registry is left as it was; each adapter runs inside withCredential, so a
+    // revoked reference refuses the call before the endpoint is contacted, and a
+    // reference revoked while a call is out discards its result.
+    {
+      const { x: x7, y: y7 } = twoChains();
+      const eps7 = [...["x-primary", "x-standby", "x-only"].map((id) => createEndpoint(x7.chain, { id })), createEndpoint(y7.chain, { id: "y-primary" })];
+      const db7 = new D1("./migrations");
+      const t7 = () => x7.chain.clock.now() * 1000;
+      const env7 = { HEALTH_DB: db7, AUDIT_ENV: "test" };
+      const owner = { principal: { id: "fixture-owner", assignments: [{ role_id: "owner", status: "active", scope_json: null, expires_at: null }] }, user: { id: "fixture-owner" }, mode: "roles" };
+      const why = { reason: "node acceptance outcome 6 fixture" };
+      for (const [cid, ch] of [["chain-x", x7.chain], ["chain-y", y7.chain]]) {
+        await db7.prepare("INSERT INTO chains (id, family, expected_network_id, native_unit, status, created_at, updated_at) VALUES (?, 'evm', ?, 'ETH', 'active', 0, 0)").bind(cid, ch.networkId).run();
+      }
+      const raw7 = {}, calls7 = new Map();
+      for (const e of eps7) {
+        const cid = e.chain === x7.chain ? "chain-x" : "chain-y";
+        await db7.prepare("INSERT INTO providers (id, name, kind, owner_class, status, created_at, updated_at) VALUES (?, ?, 'simulator', 'third_party', 'active', 0, 0)").bind("sim-" + e.id, "fixture " + e.id).run();
+        await db7.prepare("INSERT INTO provider_endpoints (id, provider_id, chain_id, created_at, updated_at) VALUES (?, ?, ?, 0, 0)").bind(e.id, "sim-" + e.id, cid).run();
+        const secret = "FIXTURE_" + e.id.toUpperCase().replace(/-/g, "_"), ref = "cred:" + secret;
+        env7[secret] = "fixture-" + crypto.randomBytes(12).toString("hex");   // built at run time, never a literal
+        await addCredential(env7, owner, { endpointId: e.id, ref, secretName: secret, envClass: "fixture" }, { ...why, now: t7() });
+        await verifyCredential(env7, owner, ref, { ...why, now: t7(), probe: async () => ({ ok: true, networkId: e.chain.networkId }) });
+        await activateCredential(env7, owner, ref, { ...why, now: t7() });
+        raw7[e.id] = await make205(ctx, "simulator_205", e, expectedOf(e.chain));
+      }
+      let hold = null;   // when set, the next call on that endpoint waits for it (an in-flight request)
+      const guarded = Object.fromEntries(Object.entries(raw7).map(([id, a]) => [id, Object.fromEntries(Object.entries(a).map(([k, v]) =>
+        [k, typeof v !== "function" ? v : async (...args) => {
+          try {
+            return await withCredential(env7, id, async () => {
+              calls7.set(id, (calls7.get(id) || 0) + 1);
+              const out = await v(...args);
+              if (hold && hold.id === id) { const h = hold; hold = null; h.reached(); await h.release; }
+              return out;
+            }, { now: t7(), clock: t7 });
+          } catch (err) {
+            if (!(err instanceof CredentialError)) throw err;
+            return { ok: false, error: { code: "unavailable", detail: "credential_" + (err.detail?.reason || err.code) }, endpointId: id, observedAt: t7() };
+          }
+        }]))]));
+      const reg7 = mergeRegistries(simulatorRegistry({ chainId: "chain-x", chain: x7.chain, endpoints: eps7.slice(0, 3) }), simulatorRegistry({ chainId: "chain-y", chain: y7.chain, endpoints: eps7.slice(3) }));
+      const read7 = (rev, block) => createPolicyRouter({ registry: reg7, adapters: guarded, revision: revs[rev], profile: "test",
+        revocation: { asOf: t7() }, now: t7 }).read("getBalanceAt", { address: C, block }, { routingKey: "acceptance" });
+      const yBefore7 = view(await read7("y", y7.finalized));
+      const xBefore7 = await read7("x", x7.finalized);
+      // revoke exactly the references of x-primary and x-only (M6: every reference)
+      const revoke7 = ctx.mutation === "M6" ? eps7.map((e) => e.id) : ["x-primary", "x-only"];
+      for (const id of revoke7) await revokeCredential(env7, owner, "cred:FIXTURE_" + id.toUpperCase().replace(/-/g, "_"), { ...why, now: t7() });
+      const before7 = calls7.get("x-primary") || 0;
+      const xAfter7 = await read7("x", x7.finalized);
+      const xoAfter7 = await read7("xo", x7.finalized);
+      const yAfter7 = view(await read7("y", y7.finalized));
+      const states7 = (await db7.prepare("SELECT endpoint_id, state FROM chain_credentials ORDER BY endpoint_id").all()).results;
+      o.check("credentials (#210): after revokeCredential, chain X is served by its standby; the revoked endpoint's attempt fails closed (unavailable) without being contacted",
+        xBefore7.ok && xBefore7.routing.servedEndpointId === "x-primary" && xAfter7.ok && xAfter7.routing.servedEndpointId === "x-standby" &&
+        xAfter7.routing.attempts[0]?.endpointId === "x-primary" && xAfter7.routing.attempts[0]?.code === "unavailable" && (calls7.get("x-primary") || 0) === before7 && xAfter7.value === xBefore7.value,
+        { before: xBefore7.routing, after: xAfter7.routing });
+      o.check("credentials (#210): chain X without a fallback returns an error and no value, and x-only is never contacted",
+        !xoAfter7.ok && !("value" in xoAfter7) && (calls7.get("x-only") || 0) === 0, { r: xoAfter7.routing, calls: calls7.get("x-only") });
+      o.check("credentials (#210): chain Y's routed answer is byte-identical and its reference is still active",
+        yAfter7 === yBefore7 && states7.find((s) => s.endpoint_id === "y-primary")?.state === "active", { states: states7, diff: firstDiff(JSON.parse(yBefore7), JSON.parse(yAfter7)) });
+      // in flight: x-standby's reference is revoked while its read is out
+      let reached; const atUpstream = new Promise((r) => { reached = r; });
+      let release; hold = { id: "x-standby", reached, release: new Promise((r) => { release = r; }) };
+      const inflight = read7("x", x7.finalized);
+      // If the read never reaches x-standby (it was already refused), there is nothing in flight to revoke.
+      const reachedUpstream = await Promise.race([atUpstream.then(() => true), inflight.then(() => false)]);
+      if (reachedUpstream) await revokeCredential(env7, owner, "cred:FIXTURE_X_STANDBY", { ...why, now: t7() });
+      hold = null;
+      release();
+      const r7 = await inflight;
+      o.check("credentials (#210): a reference revoked while its request is in flight has the result discarded (unavailable, no value)",
+        reachedUpstream && !r7.ok && !("value" in r7) && r7.routing.attempts.some((a) => a.endpointId === "x-standby" && a.code === "unavailable"), { reachedUpstream, routing: r7.routing });
+      const blob7 = JSON.stringify([xAfter7, xoAfter7, r7, states7]);
+      o.check("credentials (#210): no fixture secret value appears in any routed result or stored state",
+        !eps7.some((e) => blob7.includes(env7["FIXTURE_" + e.id.toUpperCase().replace(/-/g, "_")])), null);
+    }
   }],
 
   ["7", "No new real infrastructure: offline, simulator-backed endpoints only", async (ctx, o) => {
@@ -542,7 +625,7 @@ const OUTCOMES = [
 // A mutation that breaks a property only executable with another issue's code
 // is itself not applicable until that code is present.
 // Mutations that a production module must catch as well, and the check prefix of that module.
-const PRODUCTION_PATH_MUTATIONS = { M1: ["checkpointer (#208)"], M3: ["checkpointer (#208)", "routing (#258)"], M4: ["health (#209)"], M5: ["checkpointer (#208)"], M6: ["routing (#258)"] };
+const PRODUCTION_PATH_MUTATIONS = { M1: ["checkpointer (#208)"], M3: ["checkpointer (#208)", "routing (#258)"], M4: ["health (#209)"], M5: ["checkpointer (#208)"], M6: ["routing (#258)", "credentials (#210)"] };
 const MUTATION_REQUIRES = { M4: () => (freshnessLib ? null : "needs #146 freshness() (PR #283) to evaluate staleness") };
 
 export const MUTATIONS = Object.freeze({
@@ -667,6 +750,7 @@ const CHECKPOINT = P("worker/lib/chain/checkpoint.js", "#208");
 const HTTPS = P("worker/lib/chain/adapters/https-rpc.js", "#212");
 const HEALTH = P("worker/lib/chain/health.js", "#209");
 const ROUTING = P("worker/lib/chain/routing-policy.js", "#258");
+const CREDENTIALS = P("worker/lib/chain/credentials.js", "#210");
 const CONNECTOR = P("worker/lib/chain/adapters/connector.js + connector/protocol.js", "#213");
 const DECIDED_BY = {
   "1": [FOLLOWER, ...(iface ? [P("worker/lib/chain/interface.js", "#205")] : []), CHECKPOINT, HTTPS, CONNECTOR],
@@ -674,11 +758,10 @@ const DECIDED_BY = {
   "3": [FOLLOWER, CHECKPOINT, HTTPS, HEALTH, ROUTING],
   "4": [...(freshnessLib ? [P("worker/lib/freshness.js", "#146")] : []), HEALTH, FOLLOWER],
   "5": [FOLLOWER, CHECKPOINT, HTTPS, CONNECTOR],
-  "6": [D("test/sim/credentials.mjs", "#210 credential store"), FOLLOWER, ROUTING, ...(registryLib ? [P("worker/lib/provider-registry.js", "#204")] : [])],
+  "6": [D("test/sim/credentials.mjs", "#210 credential store"), FOLLOWER, ROUTING, CREDENTIALS, ...(registryLib ? [P("worker/lib/provider-registry.js", "#204")] : [])],
   "7": [D("test/node-acceptance.mjs outbound guard", "CI with outbound network disabled (#81)")],
 };
 const NOT_YET_DRIVEN = [
-  { module: "worker/lib/chain/credentials.js", issue: "#210", outcomes: ["6"], see_also: "test/chain-credentials.mjs" },
 ].map((m) => ({ ...m, present: exists(m.module) }));
 const doubleDecided = Object.entries(DECIDED_BY).filter(([, ms]) => ms.some((m) => m.kind === "reference_double")).map(([id]) => id);
 

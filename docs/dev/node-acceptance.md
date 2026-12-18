@@ -31,7 +31,7 @@ An outcome passes only if both the follower checks and the production checks pas
 | `M3` | `checkpointer (#208)` and `routing (#258)` |
 | `M4` | `health (#209)` |
 | `M5` | `checkpointer (#208)` |
-| `M6` | `routing (#258)` |
+| `M6` | `routing (#258)` and `credentials (#210)` |
 
 ## Outcomes and what is executed today
 
@@ -42,7 +42,7 @@ An outcome passes only if both the follower checks and the production checks pas
 | 3 | Lineage through disconnect | Primary (simulator) disconnected at block 6, standby (fake_rpc) serves 6–11, failback at 12. Ranges have no gap or overlap; observations name endpoint and transport session; features match an uninterrupted run. **Checkpointer and health:** simulator primary, `https_rpc` standby. The primary serves 1–5, then is disconnected. The health probe marks it unhealthy and `failed_over_from`, and the checkpointer fails over on that signal. The standby serves 6–15. Failback comes after two healthy rounds, and the primary serves 16. **Routing:** the policy router skips the unhealthy primary, serves the standby, then returns to the primary. The endpoint it names matches the result envelope. Lineage has no gap, overlap or unattributed row. Every block names the endpoint on its result envelope, and the rows equal an uninterrupted run. | None |
 | 4 | Users informed when stale | All sources lag by 3 days of block time. The follower holds the last verified block and keeps the value. The #146 `freshness()` evaluator returns `stale` with the block time, then clears. So does the #209 freshness envelope, which also shows a backup-source note. With no budget, the envelope says `unavailable`, never current. | Public API field and rendered page at desktop width and 390px (#209, #110/#111) |
 | 5 | Reorg replayed once | 3-block reorg above finalized on both kinds: replaced observations are orphaned, the apply counter is 1 per key, a second replay is a no-op, and the published snapshot hash is unchanged. **Checkpointer:** on all three #205 kinds, the interactive checkpointer rewinds once at depth 3, orphans every replaced observation and lands on the new head. A replay from block 1 applies nothing, and the published rows' hash is unchanged. | None |
-| 6 | Revoke one credential | Chain X falls back to its standby or becomes unavailable, depending on configuration. The revoked endpoint is never contacted again. Chain Y's answer is byte-identical. **Routing:** with the revoked endpoints quarantined in the registry, chain X is routed to its standby and the revoked endpoint is not contacted. The X-only scope gets `no_eligible_endpoint`. Chain Y's routed answer is byte-identical, and a revocation view older than five minutes fails closed. | #210 `credentials.js` (until then, revocation is shown as the #214 quarantine) |
+| 6 | Revoke one credential | Chain X falls back to its standby or becomes unavailable, depending on configuration. The revoked endpoint is never contacted again. Chain Y's answer is byte-identical. **Routing:** with the revoked endpoints quarantined in the registry, chain X is routed to its standby and the revoked endpoint is not contacted. The X-only scope gets `no_eligible_endpoint`. Chain Y's routed answer is byte-identical, and a revocation view older than five minutes fails closed. **Credentials:** the same revocation through `credentials.js` (`revokeCredential` on fixture references in D1), with each adapter run inside `withCredential`. Chain X's revoked endpoint fails closed (`unavailable`) without being contacted, and the router serves the standby. X-only returns an error with no value. Chain Y is byte-identical and its reference stays active. A reference revoked while its request is in flight has the result discarded. | Revocation of a real connector instance (#213 sessions) |
 | 7 | No real infrastructure | Non-loopback `fetch` is refused and recorded; every endpoint contacted is backed by the fixture chain | — |
 
 Integrations are used when they are on the base. The report lists which ones were present.
@@ -72,4 +72,7 @@ CI uploads both reports as the `node-readiness` artifact and adds the Markdown t
 Features still come from the reference follower in `test/sim/replay.mjs`, so every outcome is still decided at least partly by a double. Since S26 (2026-12-18), the suite also drives every node production module on main:
 - `checkpoint.js` in outcomes 1, 3 and 5;
 - `health.js` in outcomes 3 and 4;
-- `routing-policy.js` in outcomes 3 and 6. #210 (`credentials.js`) is in #359. Switching each outcome to its production module, with the same assertions, is the remaining M3 work. Nothing here shows readiness for a real node. It shows that the contract holds on synthetic fixtures.
+- `routing-policy.js` in outcomes 3 and 6;
+- `credentials.js` in outcome 6 (since #359 merged).
+
+Switching each outcome to its production module, with the same assertions, is the remaining M3 work. Nothing here shows readiness for a real node. It shows that the contract holds on synthetic fixtures.

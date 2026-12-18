@@ -1,8 +1,8 @@
-<!-- Snapshot of `NODE_READINESS_MD=<path> node test/node-acceptance.mjs`, run on 2026-12-18 offline (DFS-20261218-S26) at main 2e6340fa plus the S26 production-path change, so the commit line names the base. Generated output: rerun the command for the current state; this file is not updated automatically. -->
+<!-- Snapshot of `NODE_READINESS_MD=<path> node test/node-acceptance.mjs`, run on 2026-12-18 offline (DFS-20261218-S26) on branch claude/gracious-keller-nrl5nc after merging main 12e853ac, plus the S26 outcome 6 credentials change; the commit line names the merge commit. Generated output: rerun the command for the current state; this file is not updated automatically. -->
 
 # Bring-your-own-node readiness (#215)
 
-Commit `2e4955399b7479c105d6a5911b29e31bbe78ea89` · stage: fixture-chain (pre-M3)
+Commit `67ea572c2489a59ce6f1808d077ddcf478af6a05` · stage: fixture-chain (pre-M3)
 
 **Suite: not ready.** M1 node-track gate (outcomes 1, 2, 7): **pass**. Outcomes 1, 2, 3, 4, 5, 6, 7 were decided at least partly by test doubles, so a pass there shows the contract holds on fixtures, not that production code meets it.
 
@@ -13,12 +13,12 @@ Commit `2e4955399b7479c105d6a5911b29e31bbe78ea89` · stage: fixture-chain (pre-M
 | 3 | Source lineage preserved through a disconnect, failover and failback | Passed | fake_rpc, https_rpc, simulator, simulator_205 | 15/15 | `test/sim/replay.mjs` (test double for #208 checkpoint follower); `worker/lib/chain/checkpoint.js` (#208); `worker/lib/chain/adapters/https-rpc.js` (#212); `worker/lib/chain/health.js` (#209); `worker/lib/chain/routing-policy.js` (#258) | None |
 | 4 | Users informed when stale; no value fabricated or zeroed | Not applicable yet | fake_rpc, simulator | 8/8 | `worker/lib/freshness.js` (#146); `worker/lib/chain/health.js` (#209); `test/sim/replay.mjs` (test double for #208 checkpoint follower) | stale marker in the public API response; stale marker in the rendered page at desktop width and 390px |
 | 5 | Reorganization replayed exactly once; published snapshot unchanged | Passed | connector, fake_rpc, https_rpc, simulator, simulator_205 | 22/22 | `test/sim/replay.mjs` (test double for #208 checkpoint follower); `worker/lib/chain/checkpoint.js` (#208); `worker/lib/chain/adapters/https-rpc.js` (#212); `worker/lib/chain/adapters/connector.js + connector/protocol.js` (#213) | None |
-| 6 | Revoking one connector credential leaves unrelated chains unaffected | Passed | simulator, simulator_205 | 9/9 | `test/sim/credentials.mjs` (test double for #210 credential store); `test/sim/replay.mjs` (test double for #208 checkpoint follower); `worker/lib/chain/routing-policy.js` (#258); `worker/lib/provider-registry.js` (#204) | None |
+| 6 | Revoking one connector credential leaves unrelated chains unaffected | Passed | simulator, simulator_205 | 14/14 | `test/sim/credentials.mjs` (test double for #210 credential store); `test/sim/replay.mjs` (test double for #208 checkpoint follower); `worker/lib/chain/routing-policy.js` (#258); `worker/lib/chain/credentials.js` (#210); `worker/lib/provider-registry.js` (#204) | None |
 | 7 | No new real infrastructure: offline, simulator-backed endpoints only | Passed | fake_rpc, simulator | 3/3 | `test/node-acceptance.mjs outbound guard` (test double for CI with outbound network disabled (#81)) | None |
 
 ## Evidence provenance
 
-Every result below comes from fixtures at commit `2e4955399b7479c105d6a5911b29e31bbe78ea89`. No live node, service or credential contributed.
+Every result below comes from fixtures at commit `67ea572c2489a59ce6f1808d077ddcf478af6a05`. No live node, service or credential contributed.
 
 | # | Evidence | Fixture scenarios | Endpoints read | Guarded by mutation |
 |---|---|---|---|---|
@@ -33,7 +33,5 @@ Every result below comes from fixtures at commit `2e4955399b7479c105d6a5911b29e3
 ## Production modules on this commit that this suite does not drive yet
 
 None.
-
-Not on this commit yet: `worker/lib/chain/credentials.js` (#210).
 
 Mutation fixtures: 7, each required to fail its own outcome only. Offline: no real node, credential or network was used.
