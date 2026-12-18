@@ -28,8 +28,8 @@ Severity uses the issues' own terms. **Critical** means the acceptance text says
 
 | ID | Issue | Severity | Expected | Observed | Probe |
 |---|---|---|---|---|---|
-| S18-F01 | #803 | **critical** | A notification of unknown `kind` does not change the current revision | A and B treat any non-`withdrawal` kind as a correction: current becomes revision 2, which is acknowledged | N01 |
-| S18-F02 | #803 | **critical** | A restricted record delivered with `amount: "0"` is refused or flagged ("a restricted amount is never zero") | A and B pass it on as zero without a flag | R03 |
+| S18-F01 | #803 | **critical, fixed** | A notification of unknown `kind` does not change the current revision | Was: A and B treated any non-`withdrawal` kind as a correction, making revision 2 current and acknowledged. **Fixed 2026-12-18:** both consumers now report other kinds in `ignored` and never apply them | N01 |
+| S18-F02 | #803 | **critical, fixed** | A restricted record delivered with `amount: "0"` is refused or flagged ("a restricted amount is never zero") | Was: A and B passed it on as zero without a flag. **Fixed 2026-12-18:** both now withhold any amount on a `restricted` or `withheld` record (amount `null`, `amount_error: restricted_amount_withheld`) | R03 |
 | S18-F03 | #803 | high | Every revision withdrawn leaves no current revision | B sets current to `-Infinity` (`Math.max()` of an empty set). The existing suite cannot see this, because `JSON.stringify(-Infinity)` is `"null"` | N02 |
 | S18-F04 | #803 | high | Exact decimals, integer blocks, and ISO 8601 instants with offsets | A accepts `"1e3"` as an amount. A and B accept block `"100.5"` (B truncates it to 100). A orders `at` as strings, so `10:00+02:00` sorts after `09:00Z` and loses an acknowledgement | R04, R05, N03 |
 | S18-F05 | #871 | medium | The same position shows the same displayed HF on every surface | At HF = 1.00005 exactly, `worker/lib/loan-health.js` (half-up) shows `1.0001` and the Pro report (`canon.js`, half-even) shows `1.0000`. Breach flags use the exact value and are correct | cross-surface |
@@ -114,6 +114,12 @@ The #794 probe ran against a detached worktree of PR #955 (`0efd8571`). It calls
 
 The probe is not committed, because that module is not on `main`. Run it again once #955 merges.
 
+### Fix record, 2026-12-18 (F01, F02)
+
+- **Interpretation.** The withholding rule covers `rights: restricted` and `state: withheld`. The contract names "restricted"; including "withheld" is this session's reading and is an owner decision. Withholding to `null` rather than refusing the envelope keeps the other records usable.
+- **Evidence.** The new checks in `test/risk-reconstruction.mjs` fail on the consumers at `a3d0bfdc` (revision 2 promoted; amount `"0"` passed on) and pass with the fix: 41/43 before, 43/43 after. The strict list in `test/s18-independent-reconstruction.mjs` reported all four cases as fixed and has been updated.
+- **Independence.** The fix was written by this session, the same one that found the defects, so it is not an independently reviewed fix. The consumers' independence from each other is unchanged: the two fixes are separate code in each file.
+
 ## 6. Acceptance status by issue
 
 "Open (owner)" means the criterion needs a person or decision this session cannot supply.
@@ -121,7 +127,7 @@ The probe is not committed, because that module is not on `main`. Run it again o
 ### #803
 
 - Field recovery, states, versions and delivery orders: **met by C**. **Failed by A and B** on F01–F04.
-- "Any critical mismatch blocks the affected integration": **F01 and F02 are critical**, so the integration is **blocked**.
+- "Any critical mismatch blocks the affected integration": F01 and F02 were critical and are **fixed** (2026-12-18), with regression checks in `test/risk-reconstruction.mjs` that fail on the old consumers. F03 and F04 remain open (high, not critical).
 - Independent reviewer sign-off: **open (owner)**.
 
 ### #871
@@ -167,7 +173,7 @@ The probe is not committed, because that module is not on `main`. Run it again o
 
 ## 7. Release blockers named by this record
 
-1. **#803 integration.** F01 and F02 are critical under the issue's own rule.
+1. **#803 integration.** F01 and F02 (critical) are fixed. The blocker that remains is independent human sign-off. F03 and F04 are open but not critical.
 2. **#808 external annex.** F11 and F12. A wrapper name can currently carry an implied legal status labelled `verified`.
 3. **#821 claim publication.** F06 and F08. A quantitative claim can be registered without evidence and can survive reopening and supersession.
 4. **#823 external distribution.** F09. The decision fails open when time is unknown.
