@@ -402,6 +402,11 @@ check("no documented request reached an unstubbed third party", unexpected.lengt
   for (const { c, res } of v1Results.filter(({ c }) => c.status === 503)) {
     check(`${c.method} ${c.target} (503) → cache-control: no-store, as §9 says`, res.headers.get("cache-control") === "no-store", res.headers.get("cache-control"));
   }
+  const writes = v1Results.filter(({ c }) => c.method !== "GET" && c.method !== "HEAD");
+  check("api.md §9 documents a write (POST /api/v1/corrections)", writes.length > 0, null);
+  for (const { c, res } of writes) {
+    check(`${c.method} ${c.target} (${res.status}) → cache-control: no-store, as §9 says`, res.headers.get("cache-control") === "no-store", res.headers.get("cache-control"));
+  }
   const pinnedReads = v1Results.filter(({ c }) => c.method === "GET" && /[?&]snapshot=/.test(c.target) && c.status === 200);
   check("api.md §9 documents a snapshot-addressed read", pinnedReads.length > 0, null);
   for (const { c, res } of pinnedReads) {

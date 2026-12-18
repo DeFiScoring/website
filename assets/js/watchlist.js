@@ -167,7 +167,7 @@
               <option value="">Add protocol…</option>
               ${protocolOptions}
             </select>
-            <input class="defi-wl__input" id="defi-wl-token" type="text" placeholder="…or token: ethereum:0x…" autocomplete="off">
+            <input class="defi-wl__input" id="defi-wl-token" type="text" aria-label="Token (chain:address)" placeholder="…or token: ethereum:0x…" autocomplete="off">
           </div>
           <div class="defi-wl__hint">Protocols use DeFiLlama slugs. Tokens use <code>chain:0xaddress</code> (e.g. <code>ethereum:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48</code> for USDC).</div>
         ` : ''}

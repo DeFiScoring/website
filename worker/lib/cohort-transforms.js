@@ -23,21 +23,27 @@
 
 import { circulatingCapUsd, sumCaps, parseDecimal, formatFixed, roundHalfEven, CAP_STATUS } from './cap-math.js';
 
-export const COHORT_TRANSFORMS_VERSION = '1.0.0';
+export const COHORT_TRANSFORMS_VERSION = '2.0.0';
 
+// RWA (rules 2.0.0, docs/methodology/rwa-cohorts.md): both RWA cohorts rank
+// one value, supply x issuer NAV per token, as RWA.xyz's bridged token value
+// does. Market value (supply x market price) and a reported fund-level NAV
+// are comparison measures only: shown beside the ranked value, never ranked.
 export const MEASURE = Object.freeze({
-  rwaDistributed: 'rwa_distributed',
-  rwaRepresented: 'rwa_represented',
-  rwaNav: 'rwa_nav',
+  rwaNavValue: 'rwa_nav_value',
+  rwaMarketValue: 'rwa_market_value',
+  rwaFundNav: 'rwa_fund_nav',
   nftIndicative: 'nft_indicative_value',
 });
 
+// RWA cohorts are split by tokenization type (whether the token can move to
+// wallets outside the issuing platform), not by valuation basis.
 export const COHORT = Object.freeze({
-  'rwa-distributed': MEASURE.rwaDistributed,
-  'rwa-represented': MEASURE.rwaRepresented,
-  'rwa-nav': MEASURE.rwaNav,
+  'rwa-distributed': MEASURE.rwaNavValue,
+  'rwa-represented': MEASURE.rwaNavValue,
   'nft-indicative': MEASURE.nftIndicative,
 });
+export const TOKENIZATION_TYPES = Object.freeze(['distributed', 'represented']);
 
 export const COHORT_STATUS = Object.freeze({ noneYet: 'none-yet', published: 'published', partial: 'partial', unavailable: 'unavailable' });
 
@@ -54,6 +60,8 @@ export const ROW_STATUS = Object.freeze({
   notApplicable: 'not-applicable',
   excludedSpam: 'excluded-spam',
   identityUnresolved: 'identity-unresolved',
+  excludedStablecoin: 'excluded-stablecoin',
+  typeUnclassified: 'type-unclassified',
 });
 
 const RANKABLE = new Set([ROW_STATUS.computed, ROW_STATUS.curated, ROW_STATUS.partial]);
@@ -139,7 +147,8 @@ export function rankCohort(cohort, rows, { asOf, reference, referenceBudgetMs } 
   const rankable = sorted.filter((r) => RANKABLE.has(r.status) && r.value && r.value.status === CAP_STATUS.computed);
   rankable.sort((a, b) => (a.value.sortKey > b.value.sortKey ? -1 : a.value.sortKey < b.value.sortKey ? 1 : byId(a, b)));
   const ranked = rankable.map((r, i) => ({ ...r, rank: i + 1 }));
-  const excluded = sorted.filter((r) => r.status === ROW_STATUS.excludedSpam || r.status === ROW_STATUS.identityUnresolved);
+  const EXCLUDED = new Set([ROW_STATUS.excludedSpam, ROW_STATUS.identityUnresolved, ROW_STATUS.excludedStablecoin]);
+  const excluded = sorted.filter((r) => EXCLUDED.has(r.status));
   const notApplicable = sorted.filter((r) => r.status === ROW_STATUS.notApplicable);
   const withheld = sorted.filter((r) => !rankable.includes(r) && !excluded.includes(r) && !notApplicable.includes(r));
   const totalTerms = ranked.filter((r) => r.inTotal !== false).map((r) => r.value);
@@ -177,8 +186,6 @@ export function rankCohort(cohort, rows, { asOf, reference, referenceBudgetMs } 
 
 // ---- RWA (#171) ------------------------------------------------------------------
 
-export const RWA_MEASURES = Object.freeze({ distributed: MEASURE.rwaDistributed, represented: MEASURE.rwaRepresented, nav: MEASURE.rwaNav });
-
 function curatedProblem(c) {
   if (!c) return null;
   if (!c.steward_role || !ROLE_RE.test(c.steward_role)) return 'curated-without-steward-role';
@@ -187,93 +194,144 @@ function curatedProblem(c) {
   return null;
 }
 
-/**
- * One RWA asset × one measure.
- *   asset: { id, measures: ['distributed'|'represented'|'nav', …], inFungibleTotal? }
- *   observations (kind = the measure name):
- *     distributed: { supply: {base, decimals}, price: {amount, currency}, fx?, observed_at, source, evidence }
- *     represented: { amount: {value, currency}, fx?, observed_at, source, evidence, curated? }
- *     nav:         { amount: {value, currency}, valuation_date, fx?, observed_at, source, evidence, curated? }
- *   An observation with status 'empty' (a successful but empty feed) or
- *   'unavailable' is withheld, never treated as zero.
- */
-export function rwaRow(asset, key, observations, { asOf, navBudgetMs } = {}) {
-  const measure = RWA_MEASURES[key];
-  if (!measure) throw new TypeError(`unknown RWA measure ${key}`);
-  const base = { id: asset.id, measure, inTotal: !asset.inFungibleTotal, alsoInFungibleTotal: !!asset.inFungibleTotal };
-  if (!(asset.measures || []).includes(key)) return { ...base, status: ROW_STATUS.notApplicable, reason: 'measure does not apply to this asset' };
-  const o = latest(observations, asset.id, key, asOf);
-  if (!o) return { ...base, status: ROW_STATUS.withheld, reason: 'no-observation' };
-  const dated = { observedAt: o.observed_at, source: o.source ?? null };
-  if (o.status === 'empty') return { ...base, ...dated, status: ROW_STATUS.unavailable, reason: 'empty-feed' };
-  if (o.status === 'unavailable') return { ...base, ...dated, status: ROW_STATUS.unavailable, reason: 'source-unavailable' };
-  const cp = curatedProblem(o.curated);
-  if (cp) return { ...base, ...dated, status: ROW_STATUS.withheld, reason: cp };
-  if (!o.curated && (!o.source || !o.evidence)) return { ...base, ...dated, status: ROW_STATUS.withheld, reason: 'no-evidence' };
-  if (key === 'distributed' && o.curated) return { ...base, ...dated, status: ROW_STATUS.withheld, reason: 'distributed-must-be-chain-observed' };
+/** An asset's tokenization type, or the reason it cannot be placed in a cohort. */
+export function tokenizationType(asset) {
+  const t = asset.tokenizationType;
+  if (!TOKENIZATION_TYPES.includes(t)) return { type: null, reason: t == null ? 'type-not-declared' : 'type-unknown' };
+  const p = curatedProblem(asset.typeEvidence);
+  if (!asset.typeEvidence || p) return { type: null, reason: p ? p.replace('curated', 'type') : 'type-without-evidence' };
+  return { type: t, evidence: { stewardRole: asset.typeEvidence.steward_role, documentRef: asset.typeEvidence.document_ref, reviewDate: asset.typeEvidence.review_date } };
+}
 
-  let value;
-  if (key === 'distributed') {
-    const r = circulatingCapUsd(o.supply, o.price, o.fx);
-    value = r.status === CAP_STATUS.computed || r.status === CAP_STATUS.observedZero ? { ...r, measure } : r;
-  } else {
-    if (!o.amount || !ISO.test(String(o.amount.currency || ''))) return { ...base, ...dated, status: ROW_STATUS.withheld, reason: 'amount-currency-invalid' };
-    if (key === 'nav') {
-      if (!Number.isInteger(o.valuation_date)) return { ...base, ...dated, status: ROW_STATUS.withheld, reason: 'nav-without-valuation-date' };
-      // The FX used for a non-USD NAV must be observed for the valuation date.
-      if (o.amount.currency !== 'USD' && o.fx && o.fx.date !== isoDay(o.valuation_date)) {
-        return { ...base, ...dated, valuationDate: o.valuation_date, status: ROW_STATUS.withheld, reason: 'fx-not-for-valuation-date' };
-      }
-    }
-    value = amountUsd(o.amount.value, o.amount.currency, o.fx, measure);
-  }
-  if (value.status !== CAP_STATUS.computed && value.status !== CAP_STATUS.observedZero) {
-    return { ...base, ...dated, status: ROW_STATUS.withheld, reason: value.status === CAP_STATUS.missingFx ? 'missing-fx' : value.reason || value.status };
-  }
-  const row = { ...base, ...dated, value, status: o.curated ? ROW_STATUS.curated : ROW_STATUS.computed };
-  if (o.curated) row.curated = { stewardRole: o.curated.steward_role, documentRef: o.curated.document_ref, reviewDate: o.curated.review_date };
-  if (key === 'nav') {
-    row.valuationDate = o.valuation_date;
-    row.navAgeMs = asOf != null ? asOf - o.valuation_date : null;
-    if (navBudgetMs != null && asOf != null && row.navAgeMs > navBudgetMs) {
-      return { ...base, ...dated, status: ROW_STATUS.staleNav, reason: 'nav-older-than-budget', valuationDate: o.valuation_date, navAgeMs: row.navAgeMs,
-        history: { value: value.value, currency: 'USD', valuationDate: o.valuation_date } };
-    }
-  }
-  return row;
+const usable = (o) => {
+  if (!o) return 'no-observation';
+  if (o.status === 'empty') return 'empty-feed';
+  if (o.status === 'unavailable') return 'source-unavailable';
+  const cp = curatedProblem(o.curated);
+  if (cp) return cp;
+  if (!o.curated && (!o.source || !o.evidence)) return 'no-evidence';
+  return null;
+};
+const withheldStatus = (reason) => (reason === 'empty-feed' || reason === 'source-unavailable' ? ROW_STATUS.unavailable : ROW_STATUS.withheld);
+
+/** Exact USD value of `supply` × a per-token amount, or a withheld reason. */
+function perTokenValue(supply, perToken, fx, measure) {
+  const r = circulatingCapUsd(supply, perToken, fx);
+  if (r.status === CAP_STATUS.computed || r.status === CAP_STATUS.observedZero) return { value: { ...r, measure } };
+  return { reason: r.status === CAP_STATUS.missingFx ? 'missing-fx' : r.reason || r.status };
 }
 
 /**
- * The three RWA cohorts, each ranked within its own measure. There is no
- * cross-measure total. When both distributed and NAV are computed for an
- * asset, a divergence block states their exact ratio; it is flagged when the
- * caller passes `divergenceThreshold` (set after baseline measurement).
+ * One RWA asset, ranked by supply × issuer NAV per token (rwa_nav_value).
+ *   asset: { id, tokenizationType: 'distributed'|'represented',
+ *            typeEvidence: { steward_role, document_ref, review_date },
+ *            assetClass?: 'stablecoin' }
+ *   observations (by kind):
+ *     supply:   { supply: {base, decimals}, observed_at, source, evidence, curated? }
+ *               token supply, netted per #164 by the caller. A distributed
+ *               asset's supply must be chain-observed; a represented asset's
+ *               may be platform-reported with steward evidence (curated).
+ *     nav:      { navPerToken: {amount, currency}, valuation_date, series?, fx?,
+ *                 observed_at, source, evidence, curated? } issuer-reported
+ *     price:    { price: {amount, currency}, fx?, observed_at, source, evidence }   comparison only
+ *     fund_nav: { amount: {value, currency}, valuation_date, fx?, observed_at, source, evidence } comparison only
+ * A stale NAV is withheld with dated history. (RWA.xyz carries the last NAV
+ * forward; this transform does not present a stale value as current.)
+ */
+export function rwaRow(asset, observations, { asOf, navBudgetMs } = {}) {
+  const measure = MEASURE.rwaNavValue;
+  const tt = tokenizationType(asset);
+  const base = { id: asset.id, measure, tokenizationType: tt.type, ...(tt.evidence ? { typeEvidence: tt.evidence } : {}) };
+  // RWA.xyz excludes stablecoins from RWA figures; they are counted once, in the fungible total.
+  if (asset.assetClass === 'stablecoin') return { ...base, status: ROW_STATUS.excludedStablecoin, reason: 'stablecoin-counted-in-fungible-total' };
+  if (!tt.type) return { ...base, status: ROW_STATUS.typeUnclassified, reason: tt.reason };
+
+  const so = latest(observations, asset.id, 'supply', asOf);
+  const sp = usable(so);
+  if (sp) return { ...base, status: withheldStatus(sp), reason: `supply:${sp}` };
+  if (so.curated && tt.type === 'distributed') return { ...base, status: ROW_STATUS.withheld, reason: 'supply:distributed-must-be-chain-observed' };
+  const supply = { base: so.supply?.base, decimals: so.supply?.decimals, observedAt: so.observed_at, source: so.source ?? null,
+    ...(so.curated ? { curated: { stewardRole: so.curated.steward_role, documentRef: so.curated.document_ref, reviewDate: so.curated.review_date } } : {}) };
+
+  const no = latest(observations, asset.id, 'nav', asOf);
+  const np = usable(no);
+  if (np) return { ...base, supply, status: withheldStatus(np), reason: `nav:${np}` };
+  const nt = no.navPerToken;
+  if (!nt || !ISO.test(String(nt.currency || ''))) return { ...base, supply, status: ROW_STATUS.withheld, reason: 'nav:currency-invalid' };
+  if (!Number.isInteger(no.valuation_date)) return { ...base, supply, status: ROW_STATUS.withheld, reason: 'nav:without-valuation-date' };
+  // The FX used for a non-USD NAV must be observed for the valuation date.
+  if (nt.currency !== 'USD' && no.fx && no.fx.date !== isoDay(no.valuation_date)) {
+    return { ...base, supply, valuationDate: no.valuation_date, status: ROW_STATUS.withheld, reason: 'nav:fx-not-for-valuation-date' };
+  }
+  const nav = { perToken: nt.amount, currency: nt.currency, valuationDate: no.valuation_date, series: no.series ?? null, source: no.source ?? null,
+    ...(no.curated ? { curated: { stewardRole: no.curated.steward_role, documentRef: no.curated.document_ref, reviewDate: no.curated.review_date } } : {}) };
+  const navAgeMs = asOf != null ? asOf - no.valuation_date : null;
+  const v = perTokenValue({ base: supply.base, decimals: supply.decimals }, { amount: nt.amount, currency: nt.currency }, no.fx, measure);
+  if (!v.value) return { ...base, supply, nav, status: ROW_STATUS.withheld, reason: `value:${v.reason}` };
+  if (navBudgetMs != null && navAgeMs != null && navAgeMs > navBudgetMs) {
+    return { ...base, supply, nav, navAgeMs, status: ROW_STATUS.staleNav, reason: 'nav-older-than-budget',
+      history: { value: v.value.value, currency: 'USD', valuationDate: no.valuation_date } };
+  }
+  return { ...base, supply, nav, navAgeMs, value: v.value, status: so.curated || no.curated ? ROW_STATUS.curated : ROW_STATUS.computed };
+}
+
+/** Comparison measures for one asset: market value and reported fund NAV. Never ranked. */
+function rwaComparisons(asset, row, observations, asOf) {
+  const out = { id: asset.id };
+  const supply = row.supply && { base: row.supply.base, decimals: row.supply.decimals };
+  const po = latest(observations, asset.id, 'price', asOf);
+  if (supply && po && !usable(po) && !po.curated) {
+    const m = perTokenValue(supply, po.price, po.fx, MEASURE.rwaMarketValue);
+    if (m.value) out.marketValue = { measure: MEASURE.rwaMarketValue, value: m.value.value, observedAt: po.observed_at };
+    if (m.value && row.value) out.marketToNavValue = ratio6(m.value, row.value);
+  }
+  const fo = latest(observations, asset.id, 'fund_nav', asOf);
+  if (fo && !usable(fo) && fo.amount && Number.isInteger(fo.valuation_date)) {
+    const f = amountUsd(fo.amount.value, fo.amount.currency, fo.fx, MEASURE.rwaFundNav);
+    if (f.status === CAP_STATUS.computed) {
+      out.fundNav = { measure: MEASURE.rwaFundNav, value: f.value, valuationDate: fo.valuation_date };
+      if (row.value) out.tokenShareOfFundNav = ratio6(row.value, f);
+    }
+  }
+  return out;
+}
+
+/**
+ * The two RWA cohorts: rwa-distributed and rwa-represented, both ranked by
+ * rwa_nav_value. An asset sits in the cohort of its tokenization type.
+ * Assets without an evidenced type are listed in `unclassified` (outside both
+ * denominators); stablecoins are excluded rows of their type's cohort when
+ * typed, else listed in `unclassified` with the stablecoin reason.
+ * `comparisons` carries market value and fund NAV beside the ranked value; a
+ * market/NAV ratio is flagged only when the caller passes
+ * `divergenceThreshold` (set after baseline measurement).
  */
 export function rwaCohorts(assets, observations, { asOf, navBudgetMs, references = {}, referenceBudgetMs, divergenceThreshold } = {}) {
-  const rowsBy = { distributed: [], represented: [], nav: [] };
-  for (const a of [...assets].sort(byId)) for (const k of Object.keys(rowsBy)) rowsBy[k].push(rwaRow(a, k, observations, { asOf, navBudgetMs }));
-  const divergence = [];
+  const rowsBy = { distributed: [], represented: [] };
+  const unclassified = [], comparisons = [];
   for (const a of [...assets].sort(byId)) {
-    const d = rowsBy.distributed.find((r) => r.id === a.id), n = rowsBy.nav.find((r) => r.id === a.id);
-    if (!d || !n || !d.value || !n.value || d.value.status !== CAP_STATUS.computed || n.value.status !== CAP_STATUS.computed) continue;
-    const ratio = ratio6(d.value, n.value);
-    const entry = { id: a.id, distributedUsd: d.value.value, navUsd: n.value.value, distributedToNav: ratio };
-    if (divergenceThreshold != null) {
-      const dev = parseDecimal(ratio), one = 1_000_000n;
+    const row = rwaRow(a, observations, { asOf, navBudgetMs });
+    if (row.tokenizationType) rowsBy[row.tokenizationType].push(row);
+    else unclassified.push({ id: a.id, status: row.status, reason: row.reason });
+    if (row.status === ROW_STATUS.excludedStablecoin || row.status === ROW_STATUS.typeUnclassified) continue;
+    const c = rwaComparisons(a, row, observations, asOf);
+    if (c.marketToNavValue && divergenceThreshold != null) {
+      const dev = parseDecimal(c.marketToNavValue), one = 1_000_000n, th = parseDecimal(divergenceThreshold);
       const off = dev.int > one ? dev.int - one : one - dev.int;
-      entry.flagged = off > parseDecimal(divergenceThreshold).int * 10n ** BigInt(6 - parseDecimal(divergenceThreshold).scale);
-      entry.threshold = divergenceThreshold;
+      c.flagged = off > th.int * 10n ** BigInt(6 - th.scale);
+      c.threshold = divergenceThreshold;
     }
-    divergence.push(entry);
+    if (Object.keys(c).length > 1) comparisons.push(c);
   }
   return {
     asOf: asOf ?? null,
+    rulesVersion: COHORT_TRANSFORMS_VERSION,
     cohorts: {
       'rwa-distributed': rankCohort('rwa-distributed', rowsBy.distributed, { asOf, reference: references['rwa-distributed'], referenceBudgetMs }),
       'rwa-represented': rankCohort('rwa-represented', rowsBy.represented, { asOf, reference: references['rwa-represented'], referenceBudgetMs }),
-      'rwa-nav': rankCohort('rwa-nav', rowsBy.nav, { asOf, reference: references['rwa-nav'], referenceBudgetMs }),
     },
-    divergence,
+    unclassified,
+    comparisons,
   };
 }
 

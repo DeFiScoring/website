@@ -23,7 +23,7 @@ import { overrideState, toReviewQueueOverrides } from "../worker/lib/overrides.j
 import { freshness, freshnessReport, DATASETS } from "../worker/lib/freshness.js";
 import { submitRequest, stewardAction, currentState } from "../worker/lib/corrections.js";
 import { applyEvent } from "../worker/lib/registry-lifecycle.js";
-import { rehearse, manifestOf, DATA_CLASSES } from "../scripts/restore-rehearsal.mjs";
+import { rehearse, manifestOf, exportManifest, DATA_CLASSES } from "../scripts/restore-rehearsal.mjs";
 import { buildAuditRow, commitAudited, verifyAuditChain } from "../worker/lib/audit.js";
 import { gateRelease, HOLD_REASON, ROUTE_CLASS, SEMANTIC_RESPONSE, SEMANTIC_OWNER } from "../worker/lib/reliability/release-gate.js";
 
@@ -151,7 +151,7 @@ const iso = (ms) => new Date(ms).toISOString();
 {
   const fixture = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/restore-rehearsal/fixture.json"), "utf8"));
   let t = 0; const clock = () => (t += 1); // deterministic: every clock read advances 1 ms
-  const r = rehearse({ fixture, manifest: manifestOf(fixture), target: "local", clock });
+  const r = rehearse({ fixture, manifest: manifestOf(fixture), exportManifest: exportManifest(fixture), target: "local", clock });
   const measured = r.by_class.map((c) => c.class);
   check("9: the local drill passes and reports a verification time per data class it exercises",
     r.status === "passed" && measured.join() === "1,2,5,7,9" && r.by_class.every((c) => c.verify_ms > 0), r.by_class);
