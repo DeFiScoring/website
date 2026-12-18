@@ -36,3 +36,4 @@ Checked with `scripts/verification/validation-probes.mjs` (record: `docs/verific
   - A source that cannot be admitted blocks historical inference.
 - **Unverified.**
   - No independent reviewer has recreated a dated decision. The recreation check in the suite runs from the manifest alone, but it was written by this session.
+- **DFS-20261218-S02 (2026-12-17).** `overlapOnce` kept whichever amount came first when a position was reported twice with different amounts, so the result depended on order. It concatenated string amounts (`"0400300"`) and accepted negative or missing amounts. Now each dependency is `quantified`, or `unresolved` with its problems and `amount: null`. Independent oracle: `test/evidence-oracles.mjs`.

@@ -22,3 +22,9 @@ PASS  identical choices are stable
 
 14/14 passed
 ```
+
+## DFS-20261218-S02 (2026-12-17)
+
+- A NaN circulating amount used to be ranked first with `cap: null`. A negative amount or a numeric string was ranked as well. These are now unrankable with the reason `supply_invalid` (or `price_invalid`).
+- Capitalisations are compared at 15 significant digits, so `3 × 0.1` and `1 × 0.3` share a rank.
+- Independent oracle: `test/evidence-oracles.mjs`.

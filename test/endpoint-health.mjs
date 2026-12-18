@@ -100,6 +100,56 @@ const FIELDS = ["last_verified", "head_lag_blocks", "finalized_lag_blocks", "reo
 for (const id of Object.keys(fx).filter((x) => x !== "unprobed")) {
   check(`${id}: admin row carries all seven metric groups`, FIELDS.every((k) => k in by[id].metrics), Object.keys(by[id].metrics || {}));
 }
+
+// ---- expected values of all seven fields per fixture (#209 acceptance 1) -----------------------
+// Derived from the fixture's own facts (chain, endpoint configuration and
+// the reads this suite made), not from the recorder, then compared field by
+// field. The six fixtures without virtual latency must show p95 = 0 for every
+// op class; the slow fixture is checked against its configured latency band
+// here and against an independent p95 reference below.
+{
+  const HEAD = chain.head.number, FIN = 50;
+  const viewHead = { "in-sync": HEAD, lagging: HEAD - 12, stalled: 30, erroring: HEAD, slow: HEAD, divergent: HEAD, "failover-primary": HEAD };
+  // Reads beyond an endpoint's own head fail as `unavailable`: traffic reads blocks 20..39 twice, divergence rounds read 48..50.
+  const reads = [...Array(40)].map((_, i) => 20 + (i % 20)).concat([48, 49, 50]);
+  const beyond = (id) => reads.filter((b) => b > viewHead[id]).length;
+  const expect = (id) => ({
+    last_verified: { number: viewHead[id], canonical: id !== "divergent" },
+    head_lag_blocks: HEAD - viewHead[id],
+    finalized_lag_blocks: FIN - Math.min(FIN, viewHead[id]),
+    reorg_depth: { latest: null, max: null },
+    latency_p95_zero: id !== "slow",
+    errors: id === "erroring" ? "band" : id === "failover-primary" ? { total: 3, codes: ["unavailable"] } : { total: beyond(id), codes: beyond(id) ? ["unavailable"] : [] },
+    divergence: id === "divergent" ? { count: 3, block: 50 } : { count: 0, block: null },
+    fallback: id === "in-sync" ? "failed_over_to" : id === "failover-primary" ? "failed_over_from" : "standby",
+  });
+  const actual = (id) => {
+    const m = by[id].metrics, cls = Object.values(m.latency);
+    const lv = m.last_verified;
+    return {
+      last_verified: { number: lv.number, canonical: lv.hash === chain.blockByNumber(lv.number).hash },
+      head_lag_blocks: m.head_lag_blocks,
+      finalized_lag_blocks: m.finalized_lag_blocks,
+      reorg_depth: m.reorg_depth,
+      latency_p95_zero: cls.length > 0 && cls.every((c) => c.p95_ms === 0 && c.samples > 0),
+      errors: id === "erroring" ? "band" : { total: m.errors.total, codes: Object.keys(m.errors.by_code).sort() },
+      divergence: { count: m.divergence.count, block: m.divergence.latest?.block ?? null },
+      fallback: m.fallback.state,
+    };
+  };
+  for (const id of Object.keys(viewHead)) {
+    const e = expect(id), a = actual(id);
+    const diff = Object.keys(e).filter((k) => JSON.stringify(e[k]) !== JSON.stringify(a[k]));
+    check(`${id}: all seven admin fields carry the expected values (last verified, lag, reorg depth, p95, errors, divergence, fallback)`, diff.length === 0,
+      Object.fromEntries(diff.map((k) => [k, { expected: e[k], actual: a[k] }])));
+  }
+  const divHash = by.divergent.metrics.last_verified.hash;
+  check("divergent: last verified hash is the endpoint's own block, not the canonical one", divHash !== chain.blockByNumber(HEAD).hash && (await fx.divergent.adapter.getBlock({ block: HEAD })).value?.hash === divHash, divHash);
+  const sl = by.slow.metrics.latency;
+  check("slow: p95 for head and state reads is at least the fixture's 400 ms floor and bounded (≤ 2400 ms, three reads at the 800 ms ceiling)", ["head", "state"].every((k) => sl[k] && sl[k].p95_ms >= 400 && sl[k].p95_ms <= 800 * 3), sl);
+  check("erroring: the error total equals the sum of the counts by code",
+    by.erroring.metrics.errors.total === Object.values(by.erroring.metrics.errors.by_code).reduce((x, y) => x + y, 0), by.erroring.metrics.errors);
+}
 check("in-sync: healthy, lag 0, last verified block = chain head", by["in-sync"].health === "healthy" && by["in-sync"].metrics.head_lag_blocks === 0 && by["in-sync"].metrics.last_verified.number === chain.head.number && by["in-sync"].metrics.last_verified.hash === chain.head.hash, by["in-sync"]);
 check("lagging by 12: head lag 12 → degraded (above 5, below 20)", by.lagging.metrics.head_lag_blocks === 12 && by.lagging.health === "degraded" && by.lagging.reasons.includes("head_lag"), by.lagging);
 check("stalled at 30: head lag = head − 30 → unhealthy", by.stalled.metrics.head_lag_blocks === chain.head.number - 30 && by.stalled.health === "unhealthy", by.stalled.metrics.head_lag_blocks);

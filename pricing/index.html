@@ -166,17 +166,35 @@ keywords: "DeFi scoring pricing, on-chain credit score plans, Pro Plus Enterpris
 <section class="pr-compare" id="reports" aria-labelledby="pr-reports-h">
   <h2 class="pr-h2" id="pr-reports-h">Reports by plan</h2>
   <p class="pr-table__legend">Generated from the same permission rules the app and server use. “Separate permission” features need their own agreement and are never enabled by buying a plan. No prices are shown or changed here.</p>
+  <div class="pr-two" id="pr-two">
+    <h3 class="pr-h3" id="pr-two-h">Compare two plans</h3>
+    <div class="pr-two__pick">
+      <label for="pr-two-a">First plan <select id="pr-two-a"></select></label>
+      <label for="pr-two-b">Second plan <select id="pr-two-b"></select></label>
+    </div>
+    <div id="pr-two-table" aria-live="polite"></div>
+  </div>
   <div class="pr-compare__scroll" id="pr-reports-table"><p>Loading…</p></div>
+  <p class="pr-table__legend" id="pr-reports-ai">Reports are built without AI. Creating, previewing and exporting a report never uses assistant (AI) requests; assistant usage, where a plan includes it, is counted and shown separately in your account.</p>
   <noscript><p>Pro, Plus and Enterprise include creating, saving and exporting personal reports (PDF, CSV, JSON) on your device. Client review, signed copies, archiving and sharing are separate permissions.</p></noscript>
 </section>
 <script type="module">
   import { comparisonRows } from "{{ '/assets/js/pro/plans.js' | relative_url }}";
   const c = comparisonRows();
   const cell = (v) => v === "included" ? "✓ Included" : v === "separate" ? "Separate permission" : "—";
+  const table = (t, caption, cls) =>
+    `<table class="${cls}"><caption style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap">${caption}</caption><thead><tr><th scope="col">&nbsp;</th>${t.plans.map((p) => `<th scope="col">${p.label}</th>`).join("")}</tr></thead><tbody>` +
+    t.rows.map((r) => `<tr><th scope="row">${r.label}</th>${t.plans.map((p) => `<td data-tier-label="${p.label}">${cell(r.cells[p.id])}</td>`).join("")}</tr>`).join("") +
+    `</tbody></table>`;
   document.getElementById("pr-reports-table").innerHTML =
-    `<table class="pr-compare__table"><caption style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap">What each plan can create, save, export, archive and share</caption><thead><tr><th scope="col">&nbsp;</th>${c.plans.map((p) => `<th scope="col">${p.label}</th>`).join("")}</tr></thead><tbody>` +
-    c.rows.map((r) => `<tr><th scope="row">${r.label}</th>${c.plans.map((p) => `<td data-tier-label="${p.label}">${cell(r.cells[p.id])}</td>`).join("")}</tr>`).join("") +
-    `</tbody></table><p class="pr-table__legend">${c.note}</p>`;
+    table(c, "What each plan can create, save, export, archive and share", "pr-compare__table") + `<p class="pr-table__legend">${c.note}</p>`;
+  const a = document.getElementById("pr-two-a"), b = document.getElementById("pr-two-b");
+  for (const [sel, def] of [[a, "pro"], [b, "enterprise"]]) sel.innerHTML = c.plans.map((p) => `<option value="${p.id}"${p.id === def ? " selected" : ""}>${p.label}</option>`).join("");
+  const two = () => {
+    const t = comparisonRows([a.value, b.value]);
+    document.getElementById("pr-two-table").innerHTML = table(t, `${t.plans[0].label} compared with ${t.plans[1].label}`, "pr-two__table");
+  };
+  a.onchange = b.onchange = two; two();
 </script>
 {%- endif %}
 

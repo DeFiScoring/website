@@ -1,0 +1,341 @@
+{
+ "schema": "cohort-study-slice/1",
+ "issue": 794,
+ "synthetic": true,
+ "$comment": "Reduced synthetic slice. Times are seconds from an arbitrary epoch; the cutoff is day 200 and the target is 180 days at one deployment.",
+ "prereg": {
+  "deployment": "aave-v3-ethereum-core",
+  "target_days": 180,
+  "cutoff": 17280000,
+  "allowed_data": [
+   "fixture-events"
+  ],
+  "historical_feasibility": "synthetic slice only; a real run needs an admitted archive source (#785) and owner budget clearance",
+  "label_maturity_days": 30,
+  "failure_thresholds": {
+   "min_coverage": 0.95,
+   "max_censored_share": 0.2,
+   "min_population": 10
+  },
+  "registered_at": 864000
+ },
+ "slice": {
+  "positions": [
+   {
+    "id": "c01",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q1",
+    "opened_at": 2592000,
+    "observed_until": 17280000,
+    "events": [
+     {
+      "t": 5184000,
+      "kind": "distress"
+     },
+     {
+      "t": 5270400,
+      "kind": "liquidation",
+      "residual_debt": "0"
+     }
+    ]
+   },
+   {
+    "id": "c02",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q1",
+    "opened_at": 2678400,
+    "observed_until": 17280000,
+    "events": [
+     {
+      "t": 6048000,
+      "kind": "distress"
+     },
+     {
+      "t": 6134400,
+      "kind": "liquidation",
+      "residual_debt": "1250000000"
+     }
+    ]
+   },
+   {
+    "id": "c03",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q1",
+    "opened_at": 3024000,
+    "observed_until": 17280000,
+    "events": [
+     {
+      "t": 6912000,
+      "kind": "distress"
+     },
+     {
+      "t": 7084800,
+      "kind": "top_up"
+     }
+    ]
+   },
+   {
+    "id": "c04",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q1",
+    "opened_at": 3110400,
+    "observed_until": 17280000,
+    "events": [
+     {
+      "t": 7776000,
+      "kind": "repay_full"
+     }
+    ]
+   },
+   {
+    "id": "c05",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q1",
+    "opened_at": 3456000,
+    "observed_until": 17280000,
+    "events": [
+     {
+      "t": 8208000,
+      "kind": "migration",
+      "destination": "fixture:morpho-market-1"
+     }
+    ]
+   },
+   {
+    "id": "c06",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q1",
+    "opened_at": 3542400,
+    "observed_until": 17280000,
+    "events": [
+     {
+      "t": 8294400,
+      "kind": "migration"
+     }
+    ]
+   },
+   {
+    "id": "c07",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q1",
+    "opened_at": 3888000,
+    "observed_until": 17280000,
+    "events": [
+     {
+      "t": 8640000,
+      "kind": "disappeared"
+     }
+    ]
+   },
+   {
+    "id": "c08",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q1",
+    "opened_at": 4320000,
+    "observed_until": 17280000,
+    "events": [
+     {
+      "t": 10368000,
+      "kind": "distress"
+     }
+    ]
+   },
+   {
+    "id": "c09",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q3",
+    "opened_at": 15984000,
+    "observed_until": 17280000,
+    "events": []
+   },
+   {
+    "id": "c10",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q3",
+    "opened_at": 16243200,
+    "observed_until": 17280000,
+    "events": [
+     {
+      "t": 17193600,
+      "kind": "distress"
+     }
+    ]
+   },
+   {
+    "id": "c11",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q1",
+    "opened_at": 4752000,
+    "observed_until": 17280000,
+    "events": [
+     {
+      "t": 12960000,
+      "kind": "repay_full"
+     },
+     {
+      "t": 18144000,
+      "kind": "liquidation",
+      "residual_debt": "0"
+     }
+    ]
+   },
+   {
+    "id": "c12",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q1",
+    "opened_at": 5184000,
+    "observed_until": 17280000,
+    "events": [
+     {
+      "t": 11232000,
+      "kind": "liquidation",
+      "available_at": 17712000
+     }
+    ]
+   },
+   {
+    "id": "c13",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "restricted",
+    "partition": "2026-q1",
+    "opened_at": 5616000,
+    "observed_until": 17280000,
+    "events": []
+   },
+   {
+    "id": "c14",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "unregistered-indexer",
+    "rights": "permitted",
+    "partition": "2026-q1",
+    "opened_at": 6048000,
+    "observed_until": 17280000,
+    "events": []
+   },
+   {
+    "id": "c15",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q1",
+    "opened_at": 432000,
+    "observed_until": 17280000,
+    "events": []
+   },
+   {
+    "id": "c16",
+    "deployment": "aave-v3-other",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q1",
+    "opened_at": 6480000,
+    "observed_until": 17280000,
+    "events": []
+   },
+   {
+    "id": "c17",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q1",
+    "opened_at": 6912000,
+    "observed_until": 17280000,
+    "events": [
+     {
+      "t": 12096000,
+      "kind": "repay_full"
+     }
+    ],
+    "label_revisions": [
+     {
+      "rev": 1,
+      "label": "repaid",
+      "at": 12960000,
+      "reviewer": "reviewer-a"
+     },
+     {
+      "rev": 1,
+      "label": "rescued",
+      "at": 12960000,
+      "reviewer": "reviewer-b"
+     },
+     {
+      "rev": 2,
+      "label": "repaid",
+      "at": 19872000,
+      "reviewer": "reviewer-a"
+     }
+    ]
+   },
+   {
+    "id": "c18",
+    "deployment": "aave-v3-ethereum-core",
+    "source": "fixture-events",
+    "rights": "permitted",
+    "partition": "2026-q1",
+    "opened_at": 7344000,
+    "observed_until": 17280000,
+    "events": [],
+    "available_at": 17366400
+   }
+  ],
+  "history": [
+   [
+    1728000,
+    17280000
+   ]
+  ],
+  "friction": {
+   "failed_calls": [
+    {
+     "at": 8640000,
+     "call": "fixture:getLogs",
+     "error": "range_too_large",
+     "retried": true
+    }
+   ],
+   "costs": {
+    "status": "not_measured",
+    "reason": "no isolated environment (#80)"
+   },
+   "unresolved_bias": [
+    "positions that migrate to an unindexed venue are unresolved, not repaid; their share bounds any success rate"
+   ]
+  }
+ },
+ "gap_slice_history": [
+  [
+   1728000,
+   9504000
+  ],
+  [
+   10454400,
+   17280000
+  ]
+ ]
+}
