@@ -139,4 +139,3 @@ Probes: document overflow, one `h1`, `<main>`, skip link as the first Tab stop, 
 - No probe fired on all personas and widths: 22 before and 54 after.
 - Swept routes without a registry row (orphans): none.
 - Registry rows never swept: none.
-

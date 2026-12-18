@@ -98,6 +98,7 @@ lines.push(`- Routes in the registry: ${total}. Routes swept: ${A.size}.`);
 lines.push(`- No probe fired on all personas and widths: ${cleanBefore} before and ${cleanAfter} after.`);
 lines.push(`- Swept routes without a registry row (orphans): ${orphans.length ? orphans.join(", ") : "none"}.`);
 lines.push(`- Registry rows never swept: ${unswept.length ? unswept.join(", ") : "none"}.`, "");
-fs.writeFileSync(path.join(DIR, "matrix.md"), lines.join("\n") + "\n");
+// Exactly one trailing newline: CI runs git diff --check.
+fs.writeFileSync(path.join(DIR, "matrix.md"), lines.join("\n").replace(/\n+$/, "") + "\n");
 console.log(`matrix.md: ${total} routes, clean ${cleanBefore} → ${cleanAfter}; orphans ${orphans.length}, unswept ${unswept.length}`);
 if (orphans.length || unswept.length) process.exit(1);
