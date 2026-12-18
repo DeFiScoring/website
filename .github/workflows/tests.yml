@@ -337,6 +337,9 @@ jobs:
       - name: Design P20 and P25 phone boards (browser, #735, #740)
         run: node test/prototype-713-p20-p25.cjs
 
+      - name: Design network admission test modes (browser, #739)
+        run: node test/prototype-713-o24-test-modes.cjs
+
       - name: Performance baseline, structure only (browser, #537)
         run: node test/perf-baseline.cjs
 
