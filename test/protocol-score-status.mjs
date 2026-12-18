@@ -275,9 +275,11 @@ for (const slug of ["malformed-array", "malformed-string", "malformed-null", "no
   check("healthy: legacy breakdown keys kept",
     body.pillars.trust.age_component === 50 && body.pillars.liveness.stability_component === 50 &&
     body.pillars.security.verified === 60 && body.pillars.security.real === true, body.pillars);
-  // `model` stays free for the registered model descriptor that
-  // worker/lib/legacy-additive.js adds (test/api-legacy-additive.mjs).
-  check("healthy: status_version present, and no model key is taken", body.status_version === "1" && !("model" in body), body.model);
+  // `model` is only the registered model descriptor that the route adds at
+  // serve time (worker/lib/legacy-additive.js, #180); the handler takes no
+  // `model` key of its own (test/api-legacy-additive.mjs).
+  check("healthy: status_version present, and model is only the registered legacy descriptor",
+    body.status_version === "1" && JSON.stringify(body.model) === JSON.stringify({ family_id: "protocol-safety", version: "legacy-2026", superseded_by: null }), body.model);
   check("healthy: vocabulary clean", vocabOk(body), findVocabularyViolations(body));
 }
 
