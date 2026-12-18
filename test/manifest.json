@@ -400,6 +400,7 @@
   {"id": "risk-rare-event", "file": "test/risk-rare-event.mjs", "lane": "runner", "prerequisites": [], "owner": "#772", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
   {"id": "risk-rating-stability", "file": "test/risk-rating-stability.mjs", "lane": "runner", "prerequisites": [], "owner": "#824", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
   {"id": "risk-reconstruction", "file": "test/risk-reconstruction.mjs", "lane": "runner", "prerequisites": [], "owner": "#803", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
+  {"id": "risk-release-gates", "file": "test/risk-release-gates.mjs", "lane": "runner", "prerequisites": [], "owner": "#832", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
   {"id": "risk-research-assistant", "file": "test/risk-research-assistant.mjs", "lane": "runner", "prerequisites": [], "owner": "#806", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
   {"id": "risk-review-telemetry", "file": "test/risk-review-telemetry.mjs", "lane": "runner", "prerequisites": [], "owner": "#802", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
   {"id": "risk-scan-scope", "file": "test/risk-scan-scope.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#760", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
