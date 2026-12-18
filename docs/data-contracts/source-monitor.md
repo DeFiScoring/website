@@ -60,7 +60,11 @@ Freshness has one owner. `cfg.freshness` is the injected #146 `freshness()`. Wit
 
 `aggregate(sources, results, cfg)` takes sources `{ source_id, configured, corroborated_by?, licence_class? }` and returns one row per source:
 
-`{ source_id, state, reasons[], last_success, last_failure, consecutive_failures, latest_latency_ms, latest_attempts, schema_drift, diverging, divergence_bp, data_status, data_age_ms, licence }`
+`{ source_id, state, reasons[], last_success, last_failure, consecutive_failures, latest_latency_ms, latest_attempts, schema_drift, diverging, divergence_bp, divergence, data_status, data_age_ms, licence }`
+
+`divergence` is `null` for a source without `corroborated_by`. Otherwise it records what was compared:
+`{ compared_sources: [primary_id, corroborating_id], primary: { source_id, value, observed_at }, corroborating: { source_id, value, observed_at }, observation_skew_ms, evaluated_at }`.
+Each side is that source's latest successful value and the time it was observed; a later failed probe does not replace it. A side with no value has `value` and `observed_at` null, and no divergence is claimed. When the two observations are more than one monitor interval apart, `reasons` gains `divergence_observation_skew:<s>s`.
 
 | State | When |
 |---|---|
@@ -93,6 +97,8 @@ When several conditions hold, the most severe is reported: `unknown` > `failing`
 
 - `opened` when a source first enters an alerting state (`failing`, `rate-limited`, `misconfigured`, `schema-drift`, `diverging` or `unknown`);
 - `resolved` when the source leaves it.
+
+Each notice is `{ source_id, kind, state, owner_issue, recovery_action }`. `owner_issue` is `SOURCE_MONITOR_OWNER` (#201). On `opened`, `recovery_action` is the first step for that state, from `SOURCE_RECOVERY`; on `resolved` it is `null`.
 
 Moving between alerting states updates the incident without notifying again. `degraded`, stale data and an unknown licence never open one. The monitor never generates an end-user alert.
 

@@ -1,0 +1,54 @@
+---
+layout: dashboard
+title: Reports – DeFi Scoring
+permalink: /dashboard/reports/
+dashboard_section: reports
+dashboard_title: Reports
+dashboard_subtitle: Build, save and export a dated risk review of your own book. Everything stays on this device.
+description: "Create, save, preview and export personal risk reports (PDF, CSV, JSON) locally."
+sitemap: false
+noindex: true
+---
+<!-- Pro reports (#743, #776–#778). Behind the `pro_reports` flag: the
+     sidebar item only shows when _config.yml sets it, and the page itself
+     only creates reports when the server's capability answer allows it. -->
+<style>
+  #pro-reports{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);max-width:100%;overflow-wrap:anywhere}
+  @media (min-width:1024px){#pro-reports{grid-template-columns:minmax(320px,420px) minmax(0,1fr);align-items:start}
+    #pro-preview{grid-column:2;grid-row:1 / span 3;position:sticky;top:12px}}
+  @media (max-width:1023px){#pro-reports:not(.has-draft) #pro-preview{display:none}
+    #pro-reports.has-draft #pro-library,#pro-reports.has-draft #pro-caps{display:none}
+    #pro-reports.has-draft #pro-composer{order:-2}#pro-reports.has-draft #pro-preview{order:-1}}
+  .pr-card{background:rgba(255,255,255,.03);border:1px solid rgba(0,245,255,.14);border-radius:12px;padding:14px;min-width:0}
+  .pr-h{font-size:17px;margin:0 0 8px;color:#f5f9ff}.pr-h3{font-size:14px;margin:12px 0 6px;color:#f5f9ff}
+  .pr-muted{color:var(--defi-text-dim,#a9b4c6);font-size:13px;margin:4px 0}
+  .pr-warn{border-left:3px solid #f5a524;padding:6px 10px;background:rgba(245,165,36,.08);color:#ffe2a8;margin:8px 0}
+  .pr-empty{padding:10px;border:1px dashed rgba(255,255,255,.2);border-radius:8px}
+  .pr-btn{min-height:44px;padding:8px 12px;margin:4px 6px 4px 0;border-radius:8px;border:1px solid rgba(0,245,255,.35);background:transparent;color:#e7f6ff;font:inherit;cursor:pointer}
+  .pr-btn--primary{background:#00b8c4;color:#04131a;border-color:#00b8c4;font-weight:700}
+  .pr-btn[disabled]{opacity:.55;cursor:not-allowed}
+  .pr-btn:focus-visible,.pr-mini:focus-visible,.pr-link:focus-visible,.pr-input:focus-visible,[data-sec]:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+  .pr-mini{min-width:44px;min-height:44px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:transparent;color:#e7f6ff}
+  .pr-link{background:none;border:0;color:#7fe7ff;text-decoration:underline;font:inherit;cursor:pointer;padding:10px 0;text-align:left}
+  .pr-input{display:block;width:100%;max-width:100%;box-sizing:border-box;min-height:44px;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.25);color:#f5f9ff;font:inherit}
+  .pr-label{display:block;font-size:13px;margin:10px 0 4px;color:#cfe3f2}.pr-check{display:flex;gap:8px;align-items:flex-start;margin:10px 0;font-size:14px}
+  .pr-fieldset{border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:8px 12px;margin:10px 0}
+  .pr-sections{list-style:decimal inside;padding:0;margin:0}.pr-sections li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 6px;border-bottom:1px solid rgba(255,255,255,.08)}
+  .pr-list{list-style:none;padding:0;margin:8px 0}.pr-list li{padding:2px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+  .pr-badge{font-size:12px;padding:1px 6px;border-radius:6px;border:1px solid currentColor}
+  .pr-badge--superseded{color:#c7a0ff}.pr-badge--exported{color:#7fe7a0}.pr-badge--previewed{color:#7fe7ff}.pr-badge--draft{color:#cfd8e3}
+  .pr-mode{padding:6px 10px;border-radius:8px;border:2px solid #cfd8e3}.pr-mode--exceptions_only,.pr-mode--withheld{border-color:#f5a524}.pr-mode--historical{border-color:#c7a0ff}
+  .pr-table{width:100%;border-collapse:collapse;font-size:13px}.pr-table th,.pr-table td{border-bottom:1px solid rgba(255,255,255,.08);padding:6px 4px;text-align:left;vertical-align:top}
+  .pr-doc{width:100%;min-height:70vh;border:1px solid rgba(255,255,255,.2);border-radius:8px;background:#fff}
+  .pr-actions{display:flex;flex-wrap:wrap}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+</style>
+<div id="pro-live" class="sr-only" aria-live="polite"></div>
+<div id="pro-reports">
+  <section id="pro-composer" class="pr-card" aria-labelledby="pr-comp-h" hidden></section>
+  <section id="pro-preview" class="pr-card" tabindex="-1" aria-label="Report preview"></section>
+  <section id="pro-library" class="pr-card" aria-labelledby="pr-lib-h"><p class="pr-muted">Loading reports…</p></section>
+  <section id="pro-caps" class="pr-card" aria-label="Capabilities"></section>
+</div>
+<noscript><p>Reports are built in your browser and need JavaScript. Nothing is sent to our servers.</p></noscript>
+<script type="module" src="{{ '/assets/js/pro/reports-app.js' | relative_url }}"></script>

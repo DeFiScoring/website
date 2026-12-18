@@ -21,10 +21,20 @@
 //
 // Nothing here is wired into worker/index.js; it is used by tests and, once
 // coordinated on #200, by the admin console (#244) and the read path (#205).
+//
+// Authorization (S12 criterion 44, #242): worker code changes routing only
+// through `routingAdmin`, which checks `routing.publish` for the caller's
+// scope and, for approve and apply, a step-up grant bound to the exact
+// revision and content hash, consumed in the same D1 batch as the change.
+// The raw propose/approve/apply/reject/proposeRollback below take a bare
+// actor and are for tests and the simulator; test/control-plane-adversarial.mjs
+// fails if any file under worker/ other than this one imports them.
 // ----------------------------------------------------------------------------
 
 import { routability, CAPABILITIES } from "../provider-registry.js";
 import { OPERATIONS, RETRYABLE, capabilityFor } from "./interface.js";
+import { authorize } from "../permissions.js";
+import { checkStepUp } from "../step-up.js";
 
 export const REVISION_STATES = Object.freeze(["proposed", "approved", "active", "superseded", "rejected"]);
 export const FULL_SHARE = 10000;   // basis points
@@ -251,7 +261,7 @@ export async function propose(db, registry, { scope: scopeIn, content, actor, re
  * Approve exactly the content that was reviewed: `contentHash` must be the
  * revision's hash, and the approver must not be the proposer.
  */
-export async function approve(db, { revisionId, contentHash: approvedHash, actor, evidence = null, now = Date.now() }) {
+export async function approve(db, { revisionId, contentHash: approvedHash, actor, evidence = null, now = Date.now(), extra = [] }) {
   const who = actorId(actor);
   const rev = await getRevision(db, revisionId);
   if (!rev) throw new RoutingError("revision_not_found");
@@ -265,6 +275,7 @@ export async function approve(db, { revisionId, contentHash: approvedHash, actor
       .bind(who, now, approvedHash, evidence, revisionId),
     eventStmt(db, scope, { kind: "approved", revisionId, actor: who, now,
       guard: { sql: "EXISTS (SELECT 1 FROM routing_revisions WHERE id = ? AND approved_by = ? AND approved_at = ?)", binds: [revisionId, who, now] } }),
+    ...extra,
   ]);
   if (!res[0].meta.changes) throw new RoutingError("not_proposed");
   return getRevision(db, revisionId);
@@ -298,7 +309,7 @@ export async function reject(db, { revisionId, actor, reason, now = Date.now() }
  * changes and the outbox event are one D1 batch: they happen together or not
  * at all.
  */
-export async function apply(db, registry, { revisionId, expectedActiveId = null, actor, reason, now = Date.now(), profile = "production" }) {
+export async function apply(db, registry, { revisionId, expectedActiveId = null, actor, reason, now = Date.now(), profile = "production", extra = [] }) {
   const who = actorId(actor);
   const why = needReason(reason);
   const rev = await getRevision(db, revisionId);
@@ -333,6 +344,7 @@ export async function apply(db, registry, { revisionId, expectedActiveId = null,
     .bind(now, revisionId, ...moved.binds));
   stmts.push(eventStmt(db, scope, { kind: rev.kind === "rollback" ? "rolled_back" : "applied", revisionId, fromRevisionId: expectedActiveId,
     actor: who, reason: why, now, detail: { contentHash: rev.content_hash }, guard: moved }));
+  stmts.push(...extra);
   const res = await db.batch(stmts);
   if (!res[0].meta.changes) throw new RoutingError("active_conflict");
   return loadActive(db, scope);
@@ -371,6 +383,77 @@ export async function proposeRollback(db, registry, { scope: scopeIn, toRevision
   content.allocations = content.allocations.map((a) => ({ ...a, endpoint_version: registry.endpoints.find((e) => e.id === a.endpoint_id).version }));
   return propose(db, registry, { scope, content, actor, reason: `${needReason(reason)} (rollback to ${toRevisionId})`, idempotencyKey, now, profile, kind: "rollback" });
 }
+
+// ---- authorized entry points (the only ones worker code may call) -------------------
+
+export const ROUTING_PERMISSION = "routing.publish";
+/** Operations that need a fresh step-up grant (when the routing class is enforced). */
+export const ROUTING_STEP_UP_OPS = Object.freeze(["approve", "apply"]);
+
+/** The resource an assignment's scope is matched against. */
+export function routingResource(scope) {
+  return { env: scope.env, chain_id: scope.chainId, capability: scope.capability, workload: scope.workload };
+}
+async function revisionScope(db, revisionId) {
+  const rev = await getRevision(db, revisionId);
+  if (!rev) throw new RoutingError("revision_not_found");
+  return { rev, scope: { env: rev.env, chainId: rev.chain_id, capability: rev.capability, workload: rev.workload } };
+}
+
+/**
+ * Authorize one routing operation for `auth` ({ user, principal, mode }, as
+ * requirePrincipal returns it). Refuses with RoutingError("forbidden") or the
+ * step-up body (`step_up_required` / `step_up_unavailable`). Returns the
+ * step-up check (null when step-up is not required) for the caller to consume.
+ */
+export async function authorizeRouting(env, auth, op, { scope, payload = {}, grantId = null, now = Date.now() }) {
+  if (!auth || !auth.user || !auth.user.id || !auth.principal) throw new RoutingError("forbidden", "no_principal");
+  const d = authorize(auth.principal, ROUTING_PERMISSION, routingResource(scope), { mode: auth.mode });
+  if (!d.allow) throw new RoutingError("forbidden", d.reason);
+  if (!ROUTING_STEP_UP_OPS.includes(op)) return null;
+  const su = await checkStepUp(env, { principal: auth.user, action: ROUTING_PERMISSION, resource: routingResource(scope), payload: { op, ...payload }, grantId, now });
+  if (!su.required) return null;
+  if (!su.ok) throw new RoutingError(su.body.error, su.body);
+  return su;
+}
+
+const consumeStmts = (db, su, revisionId, now) => (su ? [su.consume(db, "routing:" + revisionId, now)] : []);
+
+/**
+ * Routing changes on behalf of a signed-in principal. Each call authorizes
+ * first and writes nothing when refused. Step-up payloads bind the grant to
+ * the exact change: approve → { op, revision_id, content_hash };
+ * apply → { op, revision_id, content_hash, expected_active_id }.
+ */
+export const routingAdmin = Object.freeze({
+  async propose(env, auth, registry, args) {
+    await authorizeRouting(env, auth, "propose", { scope: scopeOf(args.scope), now: args.now });
+    return propose(env.HEALTH_DB, registry, { ...args, actor: { id: auth.user.id } });
+  },
+  async proposeRollback(env, auth, registry, args) {
+    await authorizeRouting(env, auth, "propose", { scope: scopeOf(args.scope), now: args.now });
+    return proposeRollback(env.HEALTH_DB, registry, { ...args, actor: { id: auth.user.id } });
+  },
+  async reject(env, auth, { revisionId, reason, now = Date.now() }) {
+    const { scope } = await revisionScope(env.HEALTH_DB, revisionId);
+    await authorizeRouting(env, auth, "reject", { scope, now });
+    return reject(env.HEALTH_DB, { revisionId, actor: { id: auth.user.id }, reason, now });
+  },
+  async approve(env, auth, { revisionId, contentHash, evidence = null, stepUpGrant = null, now = Date.now() }) {
+    const db = env.HEALTH_DB;
+    const { scope } = await revisionScope(db, revisionId);
+    const su = await authorizeRouting(env, auth, "approve", { scope, grantId: stepUpGrant, now,
+      payload: { revision_id: revisionId, content_hash: contentHash ?? null } });
+    return approve(db, { revisionId, contentHash, actor: { id: auth.user.id }, evidence, now, extra: consumeStmts(db, su, revisionId, now) });
+  },
+  async apply(env, auth, registry, { revisionId, expectedActiveId = null, reason, stepUpGrant = null, now = Date.now(), profile = "production" }) {
+    const db = env.HEALTH_DB;
+    const { rev, scope } = await revisionScope(db, revisionId);
+    const su = await authorizeRouting(env, auth, "apply", { scope, grantId: stepUpGrant, now,
+      payload: { revision_id: revisionId, content_hash: rev.content_hash, expected_active_id: expectedActiveId } });
+    return apply(db, registry, { revisionId, expectedActiveId, actor: { id: auth.user.id }, reason, now, profile, extra: consumeStmts(db, su, revisionId, now) });
+  },
+});
 
 // ---- effective policy and routing ----------------------------------------------
 
