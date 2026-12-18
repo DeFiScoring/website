@@ -164,6 +164,15 @@ success statistics. The release-evidence gate fails on a missing applicable
 result or an inconsistent revision identity, attaching route verdicts and the
 seeded-clock configuration.
 
+Each hold carries `expected_response`: `{ effect, action, owner_issue }`,
+from `SEMANTIC_RESPONSE`. `effect` is `hold_publication` for a payload
+failure: the last good payload stays up, marked by its age. It is
+`hold_release` for missing evidence or a split revision identity: the
+candidate does not ship. The failing route classes (an API returning HTML, a
+broken rendering, an expired probe session) map to `investigate`: nothing is
+held. Every hold reason and every failing route class has an entry, and
+`test/operational-verification.mjs` checks this.
+
 ## Operator frames
 
 Phone (390 px) and desktop (1440 px) frames for the Health view, the
@@ -180,3 +189,32 @@ store, a seeded clock, an in-memory alert ledger and a fake sender. No
 production setting, secret, DNS, billing or provider access is touched;
 nothing is deployed. Owner-only items (real activation, credential or
 infrastructure decisions) remain blocked for the designated owner per #202.
+
+## Verification addendum (2026-12-16)
+
+These suites re-verify E1–E7 and #259/#531 on fixtures, and they cover the gaps listed below:
+- `test/reliability-verify-e.mjs` (56 checks);
+- `test/reliability-verify-259.mjs` (22);
+- `test/restore-coordinated.mjs` (14).
+
+Every change is additive, and the earlier suites still pass unchanged.
+
+| Item | Finding | Change |
+|---|---|---|
+| E1: scheduled attempt vs completed coverage | No module separated an invoked run from a covered slot | New `slot-coverage.js`. A slot is `covered` only by a completed run with evidence for every asset or a recorded deliberate skip. An invoked run that never completed is `attempted_not_covered`. A dropped run stays `due`, and duplicate run records count once. Fact age comes from `observed_at`, never `written_at`. `disabled` and `stalled` are separate job states |
+| E1: incomplete telemetry | Unknown outcomes were folded into `bad` with no separate count | `reconcile()` also returns `unknown`. With any unknown outcome, `reportedLevel()` returns `state: unknown` with a lower bound and no claim |
+| E2: historical cutoff | `decide()` took no publication cutoff | With `historical` and `cutoff` set, a package published after the cutoff is `unavailable`. Otherwise the status is reported as of the cutoff, any later change is named separately, and nothing is endorsed |
+| E2: restored selector | No generation check | A package whose `generation` differs from `current_generation` is denied (`restored_older_selector`) before any 304 or current serve |
+| E3: fence | `admitWrite` admitted a newer, foreign generation, although its docstring said "equals" | A newer generation is refused with `fenced_unknown_generation` |
+| E3: stale rows | No row-level publication gate | `publishGate()` requires the fence generation, an open manifest check, revalidated evidence for every cited key, and no post-restore supersession or withdrawal |
+| E4: attempt ids | Attempt ids were global, so attempt 1 of event B was treated as already applied after attempt 1 of event A | Attempt ids are scoped per logical event |
+| E6: idempotency keys | Keys were global across tenants, so tenant B's job could be dropped as a duplicate of tenant A's | Keys are per tenant |
+| E6: missing signal | An exhausted budget with no recorded signal cycle never shed replay | It sheds at once. `maxReplayInFlight` bounds replay concurrency |
+| E7: freshness in the gate | `gateRelease` did not apply fact freshness | With `freshness_budget_s` set, a stale fact holds the release (`stale_fact`). The seeded journey covers failure, a republish that does not recover the gate, containment, and recovery |
+| E5: D1 claim | Claim-before-send was tested only on an in-memory ledger | It is now verified through `D1AlertStore` on the migrated schema: the row is `sending` in D1 at send time; an overlapping claim, a partly claimable message, and a reconciled `outcome_unknown` row all send nothing |
+
+**Still not run:**
+- the real scheduled entry point under workerd;
+- phone and desktop frames;
+- the remote restore drill;
+- live traffic.

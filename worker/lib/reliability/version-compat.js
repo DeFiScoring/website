@@ -43,7 +43,9 @@ export const QUARANTINE_REASON = Object.freeze({
  * @property {number} attempt       transport attempt id (a fresh attempt does not re-apply)
  */
 
-/** A transport attempt is identified within its message, never across messages. */
+// Attempt ids are scoped to their logical event: attempt 1 of event A says
+// nothing about attempt 1 of event B. A transport attempt is identified
+// within its message, never across messages.
 export function attemptKey(msg) {
   return `${msg.id}#${msg.attempt}`;
 }

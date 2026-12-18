@@ -44,8 +44,29 @@ export const ACTIONS = Object.freeze({
   "lead.opt_out":      { criticality: "routine",  resource: "lead",           fields: ["marketing_opt_out"] },
   "lead.delete":       { criticality: "critical", resource: "lead",           fields: ["existed", "deleted"] },
   "retention.run":     { criticality: "critical", resource: "retention",      fields: ["ok", "deleted", "cutoff_ms"] },
+  // Governance (#239): role assignment lifecycle.
+  "role.grant":        { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status"] },
+  "role.change":       { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status"] },
+  "role.revoke":       { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status"] },
+  "role.expire":       { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status"] },
   // Control plane (#204/#214): registry changes are versioned in
   // provider_registry_versions and also audited here once routes exist.
+  "owner.bootstrap":   { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status", "env", "error"] },
+  "role.revoke_all":   { criticality: "critical", resource: "principal",       fields: ["principal_id", "role_ids", "revoked", "sessions_ended", "grants_cancelled", "error"] },
+  // Owner recovery (#243, worker/lib/owner.js RECOVERY_AUDIT_ACTIONS): ids, states and times only.
+  "owner.recovery_request":  { criticality: "critical", resource: "owner_recovery", fields: ["kind", "beneficiary_id", "subject_owner_id", "status", "wait_ms", "earliest_completion_at", "notified", "env", "error"] },
+  "owner.recovery_verify":   { criticality: "critical", resource: "owner_recovery", fields: ["status", "method", "verified_by", "error"] },
+  "owner.recovery_cancel":   { criticality: "critical", resource: "owner_recovery", fields: ["status", "cancelled_by", "error"] },
+  "owner.recovery_complete": { criticality: "critical", resource: "owner_recovery", fields: ["status", "kind", "beneficiary_id", "assignment_id", "revoked_assignment_ids", "subject_access_ended", "error"] },
+  "owner.recovery_restore_guard": { criticality: "critical", resource: "owner_recovery", fields: ["status", "closed_by_audit", "from_status"] },
+  // A revocation re-applied after a database restore (S08-25): the restored
+  // assignment row was active although the audit log records it revoked.
+  "credential.restore_guard": { criticality: "critical", resource: "chain_credential", fields: ["ref", "endpoint_id", "from_state", "to_state", "by_audit_seq", "version"] },
+  "node.restore_guard": { criticality: "critical", resource: "provider_endpoint", fields: ["from_state", "to_state", "from_bps", "to_bps", "version", "by_audit_seq", "revoked_refs"] },
+  "role.restore_guard": { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "status", "revoked_by_audit", "revoked_at"] },
+  "node.transition":   { criticality: "critical", resource: "provider_endpoint", fields: ["from_state", "to_state", "from_bps", "to_bps", "version", "evidence_ref", "kind", "revoked_refs"] },
+  // Credential references (#210): never a value; fingerprint at most.
+  "credential.change": { criticality: "critical", resource: "chain_credential", fields: ["ref", "endpoint_id", "kind", "from_state", "to_state", "fingerprint", "env_class", "expires_at", "replaces_ref", "version"] },
   "registry.endpoint.update": { criticality: "critical", resource: "provider_endpoint", fields: ["enrollment_state", "traffic_bps", "priority", "version"] },
   // Backfill controls (#145, worker/handlers/admin/backfill.js): operator
   // state changes on an offline-planned job; no external effect.
@@ -113,7 +134,11 @@ const HASHED = ["id", "chain_seq", "prev_hash", "actor_id", "actor_wallet", "act
   "target_type", "target_id", "scope_env", "before_json", "after_json", "reason", "request_id", "outcome",
   "completes_id", "created_at"];
 export function rowHash(row) {
-  return sha256Hex(JSON.stringify(HASHED.map((k) => row[k] ?? null)));
+  const fields = HASHED.map((k) => row[k] ?? null);
+  // step_up_json (#242) joins the hash only when present, so rows written
+  // before it existed keep their hashes and the chain still verifies.
+  if (row.step_up_json != null) fields.push(row.step_up_json);
+  return sha256Hex(JSON.stringify(fields));
 }
 
 function requestId(request) {
@@ -124,7 +149,7 @@ function requestId(request) {
  * Build one audit row (not yet chained). `env.AUDIT_ENV` names the
  * environment; absent, it is recorded as "unspecified", never guessed.
  */
-export function buildAuditRow(env, { actor, action, targetId, before, after, reason, outcome = "succeeded", completesId = null, request, ipHash = null, now = Date.now(), reqId }) {
+export function buildAuditRow(env, { actor, action, targetId, before, after, reason, outcome = "succeeded", completesId = null, request, ipHash = null, now = Date.now(), reqId, stepUp = null }) {
   const spec = ACTIONS[action];
   if (!spec) throw new AuditError("unknown_action", 500);
   if (!actor || !actor.id) throw new AuditError("actor_required", 500);
@@ -132,7 +157,9 @@ export function buildAuditRow(env, { actor, action, targetId, before, after, rea
   return {
     id: newId(),
     actor_id: String(actor.id),
-    actor_wallet: actor.primary_wallet || "",
+    // Walletless and system actors have no wallet: null, never "" (#236).
+    // actorWalletStatus() says why; see storedActorWallet() for the column.
+    actor_wallet: actor.primary_wallet || null,
     actor_role: actor.role || null,
     action,
     criticality: spec.criticality,
@@ -147,12 +174,58 @@ export function buildAuditRow(env, { actor, action, targetId, before, after, rea
     completes_id: completesId,
     ip_hash: ipHash,
     created_at: now,
+    step_up_json: stepUp ? JSON.stringify(stepUp) : null,
   };
 }
 
 const COLS = ["id", "actor_id", "actor_wallet", "actor_role", "action", "criticality", "target_type", "target_id",
   "scope_env", "before_json", "after_json", "reason", "request_id", "outcome", "completes_id", "ip_hash",
-  "created_at", "chain_seq", "prev_hash", "row_hash"];
+  "created_at", "chain_seq", "prev_hash", "row_hash", "step_up_json"];
+
+/**
+ * Why a row has (or lacks) an actor wallet (#236): "present"; "system" for a
+ * system actor (actor_id "system:…"); "none" for a walletless account.
+ * Accepts an audit row or an actor ({ id, primary_wallet }).
+ */
+export function actorWalletStatus(rowOrActor) {
+  const wallet = rowOrActor && (rowOrActor.actor_wallet ?? rowOrActor.primary_wallet);
+  if (wallet) return "present";
+  const id = String((rowOrActor && (rowOrActor.actor_id ?? rowOrActor.id)) || "");
+  return id.startsWith("system:") ? "system" : "none";
+}
+
+/**
+ * An audit row as a reader should see it: a missing actor wallet is null with
+ * actor_wallet_status, whether it was stored as NULL or, before the column
+ * accepted NULL, as "". The stored row (and its hash) is not changed.
+ */
+export function presentAuditRow(row) {
+  return { ...row, actor_wallet: row.actor_wallet || null, actor_wallet_status: actorWalletStatus(row) };
+}
+
+// admin_audit_log.actor_wallet is NOT NULL in migration 0009. Until the
+// proposed migration (test/fixtures/admin-audit/proposed-actor-wallet-nullable.sql)
+// is applied, a missing wallet is stored as "" and hashed as stored, exactly
+// as before; once the column accepts NULL, it is stored and hashed as NULL.
+// The column's nullability is read once per database binding.
+const walletNullable = new WeakMap();
+async function actorWalletNullable(db) {
+  if (walletNullable.has(db)) return walletNullable.get(db);
+  let nullable = false;
+  try {
+    const cols = (await db.prepare("PRAGMA table_info(admin_audit_log)").all()).results || [];
+    const c = cols.find((x) => x.name === "actor_wallet");
+    nullable = !!c && Number(c.notnull) === 0;
+  } catch { nullable = false; }
+  walletNullable.set(db, nullable);
+  return nullable;
+}
+/** Forget the cached nullability (tests that apply a migration to a live binding). */
+export function forgetAuditSchema(db) { walletNullable.delete(db); }
+export async function storedActorWallet(db, wallet) {
+  if (wallet) return wallet;
+  return (await actorWalletNullable(db)) ? null : "";
+}
 
 async function chainHead(db) {
   return db.prepare("SELECT chain_seq, row_hash FROM admin_audit_log WHERE chain_seq IS NOT NULL ORDER BY chain_seq DESC LIMIT 1").first();
@@ -160,6 +233,37 @@ async function chainHead(db) {
 function insertStmt(db, row) {
   return db.prepare(`INSERT INTO admin_audit_log (${COLS.join(", ")}) VALUES (${COLS.map(() => "?").join(", ")})`)
     .bind(...COLS.map((k) => row[k] ?? null));
+}
+
+/**
+ * Trigger aborts that mean "refused", not "audit store down":
+ *   step_up_grant_invalid — the step-up grant is not usable (#242)
+ *   last_owner            — the change would leave no durable owner (#243)
+ *   already_bootstrapped  — the owner ceremony already ran here (#243)
+ * Owner-guard refusals are themselves recorded (outcome "failed").
+ */
+const GUARDS = [
+  { re: /step_up_grant_invalid/, code: "step_up_required", status: 403 },
+  { re: /\blast_owner\b/, code: "last_owner", status: 409, recordRefusal: true },
+  { re: /already_bootstrapped/, code: "already_bootstrapped", status: 409, recordRefusal: true },
+  { re: /cas_conflict/, code: "version_conflict", status: 409 },   // a batch guard (migration 0035) saw a lost CAS
+  { re: /credential_(immutable|transition|unverified)/, code: "credential_conflict", status: 409 },   // migration 0033
+  // Owner recovery (#243): triggers in the proposed owner_recovery_requests table
+  // (test/fixtures/owner/proposed-owner-recovery.sql).
+  { re: /\brecovery_not_ready\b/, code: "recovery_not_ready", status: 409 },
+  { re: /\brecovery_closed\b/, code: "recovery_closed", status: 409 },
+  { re: /\brecovery_binding_immutable\b/, code: "recovery_binding_immutable", status: 409 },
+];
+/** The trigger guards commitAudited maps to a typed refusal (code → status). */
+export const AUDIT_GUARDS = Object.freeze(GUARDS.map((g) => Object.freeze({ code: g.code, status: g.status, recordRefusal: !!g.recordRefusal })));
+
+async function recordRefusal(env, row, code) {
+  const refused = {
+    ...row, id: newId(), outcome: "failed", step_up_json: null,
+    after_json: JSON.stringify({ error: code }),
+    reason: ((row.reason || "") + " [refused: " + code + "]").trim(),
+  };
+  try { await commitAudited(env, refused, []); } catch { /* the refusal itself stands */ }
 }
 
 /**
@@ -179,12 +283,19 @@ export async function commitAudited(env, row, mutations = []) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const head = await chainHead(db);
-      const chained = { ...row, chain_seq: head ? head.chain_seq + 1 : 1, prev_hash: head ? head.row_hash : null };
+      const chained = { ...row, actor_wallet: await storedActorWallet(db, row.actor_wallet),
+        chain_seq: head ? head.chain_seq + 1 : 1, prev_hash: head ? head.row_hash : null };
       chained.row_hash = rowHash(chained);
       await db.batch([insertStmt(db, chained), ...mutations]);
       return chained;
     } catch (e) {
       lastErr = e;
+      // A database guard aborted the batch: the change did not happen.
+      const guard = GUARDS.find((g) => g.re.test(String(e && e.message)));
+      if (guard) {
+        if (guard.recordRefusal) await recordRefusal(env, row, guard.code);
+        throw new AuditError(guard.code, guard.status);
+      }
       if (!/UNIQUE|constraint/i.test(String(e && e.message))) break;
     }
   }

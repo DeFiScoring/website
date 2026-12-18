@@ -1,0 +1,132 @@
+{
+  "schema": "gateway-eligibility/1",
+  "issue": 786,
+  "pilot": 712,
+  "network": "ethereum",
+  "revision": "2026-12-16.1",
+  "activation": "none",
+  "note": "Public statuses only. The private worksheet (grant figures, terms text, account identifiers) is kept by the owner outside this repository. Every gate is unresolved until a reviewer records pass or blocked with a review date and an expiry.",
+  "gates": [
+    {
+      "id": "account_region_eligibility",
+      "status": "unresolved",
+      "reviewer": null,
+      "reviewed_on": null,
+      "expires_on": null,
+      "condition": "Account and region eligible for the Ethereum Gateway product"
+    },
+    {
+      "id": "upstream_dependencies",
+      "status": "unresolved",
+      "reviewer": null,
+      "reviewed_on": null,
+      "expires_on": null,
+      "condition": "Upstream node providers behind the Gateway identified"
+    },
+    {
+      "id": "subscription_terms",
+      "status": "unresolved",
+      "reviewer": null,
+      "reviewed_on": null,
+      "expires_on": null,
+      "condition": "Subscription term and renewal confirmed in writing"
+    },
+    {
+      "id": "grant_terms",
+      "status": "unresolved",
+      "reviewer": null,
+      "reviewed_on": null,
+      "expires_on": null,
+      "condition": "Grant currency, term, balance, expiry, applicable products, caps and overage confirmed privately"
+    },
+    {
+      "id": "archive_routing",
+      "status": "unresolved",
+      "reviewer": null,
+      "reviewed_on": null,
+      "expires_on": null,
+      "condition": "Archive reads routed and depth per method stated"
+    },
+    {
+      "id": "rate_response_limits",
+      "status": "unresolved",
+      "reviewer": null,
+      "reviewed_on": null,
+      "expires_on": null,
+      "condition": "Rate and response-size limits stated"
+    },
+    {
+      "id": "support",
+      "status": "unresolved",
+      "reviewer": null,
+      "reviewed_on": null,
+      "expires_on": null,
+      "condition": "Support channel and response time stated"
+    },
+    {
+      "id": "recovery",
+      "status": "unresolved",
+      "reviewer": null,
+      "reviewed_on": null,
+      "expires_on": null,
+      "condition": "Incident and recovery commitments stated"
+    },
+    {
+      "id": "availability_sla",
+      "status": "unresolved",
+      "reviewer": null,
+      "reviewed_on": null,
+      "expires_on": null,
+      "condition": "Availability commitment (SLA) confirmed in writing"
+    },
+    {
+      "id": "rights.private_review",
+      "status": "unresolved",
+      "reviewer": null,
+      "reviewed_on": null,
+      "expires_on": null,
+      "condition": "Rights confirmed for the private review use"
+    },
+    {
+      "id": "rights.exported_report",
+      "status": "unresolved",
+      "reviewer": null,
+      "reviewed_on": null,
+      "expires_on": null,
+      "condition": "Rights confirmed for the exported report use"
+    },
+    {
+      "id": "rights.public_rating",
+      "status": "unresolved",
+      "reviewer": null,
+      "reviewed_on": null,
+      "expires_on": null,
+      "condition": "Rights confirmed for the public rating use"
+    },
+    {
+      "id": "rights.institutional_api",
+      "status": "unresolved",
+      "reviewer": null,
+      "reviewed_on": null,
+      "expires_on": null,
+      "condition": "Rights confirmed for the institutional api use"
+    },
+    {
+      "id": "rights.connected_assistant",
+      "status": "unresolved",
+      "reviewer": null,
+      "reviewed_on": null,
+      "expires_on": null,
+      "condition": "Rights confirmed for the connected assistant use"
+    },
+    {
+      "id": "test_access",
+      "status": "unresolved",
+      "reviewer": null,
+      "reviewed_on": null,
+      "expires_on": null,
+      "condition": "Test-access endpoint approved for the C3 qualification run, separate from commercial release"
+    }
+  ],
+  "quote": null
+}
