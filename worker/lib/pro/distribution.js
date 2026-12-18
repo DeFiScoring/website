@@ -10,7 +10,14 @@
 //   retrieve(db, r2, { artifact_id, format, token, if_none_match, now })      → HTTP-shaped { status, headers, body }
 //   correct(db, { artifact_id, replacement_id, kind, reason, now })           links old digest → replacement; notices
 //   history(db, { artifact_id, token, now })                                  authorized historical view
-//   reconcileAfterRestore(db, revocationLog)                                  re-apply revocations newer than the backup
+//   reconcileAfterRestore(db, revocationLog, { attested })                    re-apply revocations newer than the backup;
+//                                                                             ok only when the log is proven complete (#751)
+//   revocationLogDigest(entries)                                              head digest kept outside the restored D1
+//   restoreReport(db, revocationLog, { attested, now, clock })                offline reconciliation record (#751)
+//
+// A grant is readable only while (#751, #779): it is unrevoked and unexpired,
+// its copy is not withdrawn, it names the copy's own book, and the book's
+// owner still holds an unrevoked `client_share` consent for that book.
 // ----------------------------------------------------------------------------
 
 import { sha256Hex } from "../../../assets/js/pro/canon.js";
@@ -29,6 +36,13 @@ export async function createGrant(db, { artifact_id, book_id, recipient_ref, exp
   const exp = instant(expires_at);
   if (!exp) return { ok: false, reason: "invalid_expiry" };
   if (!stillValid(exp, now)) return { ok: false, reason: "expiry_not_in_future" };
+  // A link is only issued for a copy of the named book whose owner consents to sharing it.
+  const bound = await db.prepare(
+    `SELECT i.book_id, b.owner_user_id,
+            (SELECT COUNT(*) FROM pro_consent_receipts c WHERE c.user_id = b.owner_user_id AND c.scope = 'client_share' AND c.book_id = i.book_id AND c.revoked_at IS NULL) AS share_consents
+       FROM pro_issued i LEFT JOIN pro_books b ON b.book_id = i.book_id WHERE i.artifact_id = ?`).bind(artifact_id).first();
+  if (!bound || bound.book_id !== book_id || !bound.owner_user_id) return { ok: false, reason: "artifact_not_in_book" };
+  if (!(Number(bound.share_consents) > 0)) return { ok: false, reason: "share_consent_required" };
   const tok = random();
   const grant_id = grantIdOf(tok);
   await db.prepare(`INSERT INTO pro_access_grants (grant_id, artifact_id, book_id, recipient_ref, expires_at, created_at) VALUES (?,?,?,?,?,?)`)
@@ -44,13 +58,37 @@ export async function revokeGrant(db, { grant_id, now }) {
   ]);
 }
 
+// One query decides every condition, so a stale row in one table cannot
+// re-open access that another table has closed.
+const GRANT_SQL = `SELECT g.*, i.status AS artifact_status, i.object_key, i.sha256, i.format, i.issued_at, i.replaced_by, i.revision_digest,
+         i.book_id AS artifact_book_id, b.owner_user_id AS book_owner,
+         (SELECT COUNT(*) FROM pro_consent_receipts c
+           WHERE c.user_id = b.owner_user_id AND c.scope = 'client_share' AND c.book_id = g.book_id AND c.revoked_at IS NULL) AS share_consents
+    FROM pro_access_grants g
+    JOIN pro_issued i ON i.artifact_id = g.artifact_id
+    LEFT JOIN pro_books b ON b.book_id = g.book_id
+   WHERE g.grant_id = ?`;
+
+/** Why a grant row is not readable, or null when it is. Never returned to the reader. */
+export function grantRefusal(g, now) {
+  if (!g) return "unknown_grant";
+  if (g.revoked_at) return "grant_revoked";
+  if (!stillValid(g.expires_at, now)) return "grant_expired";
+  if (g.artifact_status === "withdrawn") return "artifact_withdrawn";
+  if (g.book_id !== g.artifact_book_id) return "book_mismatch";
+  if (!g.book_owner) return "book_unknown";
+  if (!(Number(g.share_consents) > 0)) return "share_consent_absent";
+  return null;
+}
+
+async function grantRow(db, grant_id) {
+  return db.prepare(GRANT_SQL).bind(grant_id).first();
+}
+
 async function checkGrant(db, token, now) {
   if (!token || typeof token !== "string") return null;
-  const g = await db.prepare(
-    `SELECT g.*, i.status AS artifact_status, i.object_key, i.sha256, i.format, i.issued_at, i.replaced_by, i.revision_digest
-       FROM pro_access_grants g JOIN pro_issued i ON i.artifact_id = g.artifact_id WHERE g.grant_id = ?`).bind(grantIdOf(token)).first();
-  if (!g || g.revoked_at || !stillValid(g.expires_at, now) || g.artifact_status === "withdrawn") return null;
-  return g;
+  const g = await grantRow(db, grantIdOf(token));
+  return grantRefusal(g, now) ? null : g;
 }
 
 export async function retrieve(db, r2, { token, format, if_none_match, now }) {
@@ -124,27 +162,128 @@ export async function history(db, { token, now }) {
   };
 }
 
+/* ---------------- restore (#751) ---------------- */
+
+export const REVOCATION_KINDS = Object.freeze(["grant", "artifact", "mandate", "correction", "consent"]);
+// Kinds that must leave access closed. A correction keeps the old copy readable, labelled superseded.
+const CLOSING_KINDS = new Set(["grant", "artifact", "mandate", "consent"]);
+
+/**
+ * Digest of the revocation log in order. The restore procedure keeps
+ * { count, digest } outside the D1 that is being restored (#941 keeps the R2
+ * ledger), so a truncated, older or edited copy of the log is detected.
+ */
+export function revocationLogDigest(entries) {
+  const lines = (entries || []).map((r) => [r.kind, r.ref_id, r.at, r.detail ?? ""].map((v) => String(v ?? "")).join("\u001f"));
+  return "sha256:" + sha256Hex("pro-revocation-log/1\n" + lines.join("\n"));
+}
+
+function verifyLog(entries, attested) {
+  const reasons = [];
+  if (!attested || !Number.isInteger(attested.count) || typeof attested.digest !== "string") reasons.push("no_attested_head");
+  else if (entries.length < attested.count) reasons.push("log_older_than_attested");
+  else if (entries.length > attested.count) reasons.push("attestation_older_than_log");
+  else if (revocationLogDigest(entries) !== attested.digest) reasons.push("log_digest_mismatch");
+  let last = -Infinity;
+  for (const r of entries) {
+    if (r.seq == null) continue;
+    if (!(Number(r.seq) > last)) { reasons.push("log_order_invalid"); break; }
+    last = Number(r.seq);
+  }
+  return reasons;
+}
+
 /**
  * After a D1 restore from a backup, re-apply every revocation recorded after
  * the backup point (the log is replicated out of band). A restore must never
  * re-open access that was removed.
+ *
+ * Every recognised revocation is applied, because applying one only narrows
+ * access. `ok` is true only when the log matches the separately retained
+ * attestation and no entry was refused; otherwise the restore fence stays
+ * closed (#751: missing, older or inconsistent records keep access closed).
  */
-export async function reconcileAfterRestore(db, revocations) {
+export async function reconcileAfterRestore(db, revocations, { attested } = {}) {
+  const entries = Array.isArray(revocations) ? revocations : [];
+  const reasons = Array.isArray(revocations) ? verifyLog(entries, attested) : ["log_unreadable"];
+  const rejected = [];
+  const by_kind = {};
   let applied = 0;
-  for (const r of revocations) {
+  for (let idx = 0; idx < entries.length; idx++) {
+    const r = entries[idx] || {};
+    const at = instant(r.at);
+    if (!REVOCATION_KINDS.includes(r.kind)) { rejected.push({ index: idx, reason: "unknown_kind" }); continue; }
+    if (typeof r.ref_id !== "string" || !r.ref_id) { rejected.push({ index: idx, reason: "missing_ref" }); continue; }
+    if (!at) { rejected.push({ index: idx, reason: "invalid_time" }); continue; }
     let res;
     if (r.kind === "grant") res = await db.prepare(`UPDATE pro_access_grants SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL`).bind(r.at, r.ref_id).run();
     else if (r.kind === "artifact") res = await db.prepare(`UPDATE pro_issued SET status = 'withdrawn' WHERE artifact_id = ? AND status <> 'withdrawn'`).bind(r.ref_id).run();
     else if (r.kind === "mandate") res = await db.prepare(`UPDATE pro_mandates SET revoked_at = ? WHERE mandate_id = ? AND revoked_at IS NULL`).bind(r.at, r.ref_id).run();
+    else if (r.kind === "consent") res = await db.prepare(`UPDATE pro_consent_receipts SET revoked_at = ? WHERE receipt_id = ? AND revoked_at IS NULL`).bind(r.at, r.ref_id).run();
     else if (r.kind === "correction") {
       let d; try { d = JSON.parse(r.detail || "null"); } catch { d = null; }
-      if (!d?.replacement_id || !d.correction_id) continue;
+      if (!d?.replacement_id || !d.correction_id) { rejected.push({ index: idx, reason: "correction_detail_invalid" }); continue; }
       const rep = await db.prepare(`SELECT 1 FROM pro_issued WHERE artifact_id = ?`).bind(d.replacement_id).first();
       // Status only moves forward: a withdrawn copy is never brought back as superseded.
       res = await db.prepare(`UPDATE pro_issued SET status = 'superseded', replaced_by = ? WHERE artifact_id = ? AND status = 'issued'`).bind(rep ? d.replacement_id : null, r.ref_id).run();
       if (rep) await db.prepare(`INSERT OR IGNORE INTO pro_corrections (correction_id, artifact_id, replacement_id, kind, reason, at) VALUES (?,?,?, 'correction', ?, ?)`).bind(d.correction_id, r.ref_id, d.replacement_id, String(d.reason ?? ""), r.at).run();
     }
-    applied += res?.meta.changes || 0;
+    const n = res?.meta.changes || 0;
+    applied += n;
+    by_kind[r.kind] = (by_kind[r.kind] || 0) + n;
   }
-  return { applied };
+  if (rejected.length) reasons.push("entries_rejected");
+  return { ok: reasons.length === 0, applied, by_kind, rejected, reasons };
+}
+
+/**
+ * Offline reconciliation record for a restore rehearsal (#751 criterion 5):
+ * affected objects per class, reads that are still denied, reads that would
+ * still succeed although a closing revocation covers them, copies already
+ * served before revocation (beyond service control) and elapsed time.
+ * `resume_allowed` requires a verified log and zero unauthorized open reads.
+ * Counts and opaque ids only: no token, recipient, client or wallet value.
+ */
+export async function restoreReport(db, revocations, { attested, now, clock = () => Date.now() } = {}) {
+  const t0 = clock();
+  const rec = await reconcileAfterRestore(db, revocations, { attested });
+  const entries = Array.isArray(revocations) ? revocations : [];
+  const affected = {};
+  for (const r of entries) if (REVOCATION_KINDS.includes(r?.kind)) affected[r.kind] = (affected[r.kind] || 0) + 1;
+  const ref = (k) => entries.filter((r) => r?.kind === k && typeof r.ref_id === "string").map((r) => r.ref_id);
+
+  // Every grant a closing revocation reaches: directly, through its copy, or through its book's consent.
+  const consentBooks = [];
+  for (const id of ref("consent")) {
+    const c = await db.prepare(`SELECT book_id FROM pro_consent_receipts WHERE receipt_id = ?`).bind(id).first();
+    if (c?.book_id) consentBooks.push(c.book_id);
+  }
+  const grantIds = new Set(ref("grant"));
+  for (const a of ref("artifact")) for (const g of (await db.prepare(`SELECT grant_id FROM pro_access_grants WHERE artifact_id = ?`).bind(a).all()).results) grantIds.add(g.grant_id);
+  for (const b of consentBooks) for (const g of (await db.prepare(`SELECT grant_id FROM pro_access_grants WHERE book_id = ?`).bind(b).all()).results) grantIds.add(g.grant_id);
+
+  let denied = 0, unauthorized_open = 0, unresolved_copies = 0;
+  const open_refs = [];
+  for (const id of [...grantIds].sort()) {
+    const row = await grantRow(db, id);
+    if (grantRefusal(row, now)) denied++;
+    else { unauthorized_open++; open_refs.push(id); }
+    const served = await db.prepare(`SELECT COUNT(*) AS n FROM pro_access_receipts WHERE grant_id = ? AND outcome = 'served'`).bind(id).first();
+    if (Number(served?.n) > 0) unresolved_copies++;
+  }
+  for (const id of ref("mandate")) {
+    const m = await db.prepare(`SELECT revoked_at FROM pro_mandates WHERE mandate_id = ?`).bind(id).first();
+    if (m && !m.revoked_at) { unauthorized_open++; open_refs.push(id); } else denied++;
+  }
+  return {
+    schema: "pro-restore-report/1",
+    log: { entries: entries.length, digest: revocationLogDigest(entries), verified: !rec.reasons.some((x) => x !== "entries_rejected"), reasons: rec.reasons },
+    affected, applied: rec.applied, applied_by_kind: rec.by_kind, rejected: rec.rejected,
+    reads: { checked: grantIds.size + ref("mandate").length, denied, unauthorized_open, open_refs },
+    // Lower bound: receipts written after the backup point are not in the restored D1.
+    unresolved_copies: { served_before_revocation: unresolved_copies, note: DOWNLOADED_COPY_LIMITATION, lower_bound: true },
+    elapsed_ms: Math.max(0, clock() - t0),
+    resume_allowed: rec.ok && unauthorized_open === 0,
+    closing_kinds: [...CLOSING_KINDS],
+  };
 }
