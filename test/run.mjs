@@ -153,6 +153,7 @@ const SUITES = [
   ["overrides", "risk overrides: withhold or less favourable only, mandatory expiry and evidence, fail-closed audit, marked items"],
   ["states", "data states: an outage never reads as a zero; vocabulary matches docs/state-vocabulary.md"],
   ["canvas-inventory", "every chart canvas has a table equivalent, or is listed as non-data or pending (#137)"],
+  ["methodology-hub", "methodology hub (#220): generated model pages equal the cards, gate status and registry; claims and link safety"],
   ["research-index", "public asset index: dated demo fixtures, source adapter stands in for the rankings API, page never ranks"],
   ["research-detail", "asset detail fixtures: contributions sum to the rating, attribution, gaps, withheld shows nothing"],
   ["loadtest", "load-test driver: production refused, five workloads dry-run offline, abort rules, limits and cost never estimated (#203)"],
