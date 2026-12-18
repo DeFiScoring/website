@@ -88,6 +88,37 @@
       transient: ["view"],
       migrations: {},
     },
+    // Portfolio pin (#233): a stored look-through run, not a date. The screen
+    // path is the same as portfolio_exposure; this kind is the pinned-run
+    // contract. The exposure kind above stays non-pinnable.
+    portfolio: {
+      path: "/research/portfolio/", version: 1, pin: { key: "run", stored: "pinned_snapshot_id" },
+      keys: {
+        id: { pattern: PRT },
+        run: { pattern: /^lkt_[0-9a-f]{32}$/, pin: true },
+        scenario: { values: ["peg_loss", "liquidity_withdrawal", "oracle_interruption"] },
+        asset_id: { pattern: ID },
+        discount: { pattern: /^(?:0(?:\.\d{1,6})?|1(?:\.0{1,6})?)$/ },
+      },
+      transient: ["view"],
+      migrations: {},
+    },
+    // Review queue (#235). The page path is proposed; the keys match
+    // parseItemQuery. A work queue is not a snapshot.
+    review_queue: {
+      path: "/research/review/queue/", version: 1, pin: null,
+      keys: {
+        type: { set: true, values: ["evidence_review_due", "override_expiring", "correction_request",
+          "reconciliation_finding", "withheld_missing_fact", "model_card_review_due"] },
+        state: { set: true, values: ["open", "claimed", "resolved", "dismissed"], default: ["claimed", "open"] },
+        subject_id: { pattern: /^[A-Za-z0-9_.:-]{1,80}$/ },
+        holder: { pattern: /^[A-Za-z0-9_.:-]{1,80}$/ },
+        overdue: { values: ["true", "false"] },
+        sort: { values: ["age", "due"], default: "age" },
+      },
+      transient: ["view", "cursor", "limit"],
+      migrations: {},
+    },
   };
 
   // Screens not built yet. The keys follow the API each screen would call,
@@ -109,12 +140,13 @@
     incident_queue: {
       path: null, version: 1, pinnable: false, screen: "not built (#232)",
       keys: {
-        status: { list: true, pattern: /^(?:open|acknowledged|dispositioned|reopened)$/ },
-        severity: { list: true, pattern: /^(?:info|warning|critical)$/ },
-        subject_type: { list: true, pattern: /^(?:asset|deployment|collection|entity|protocol|other)$/ },
+        status: { set: true, values: ["open", "acknowledged", "dispositioned", "reopened"] },
+        severity: { set: true, values: ["info", "warning", "critical"] },
+        subject_type: { set: true, values: ["asset", "deployment", "collection", "entity", "protocol", "other"] },
         class: { pattern: /^[a-z][a-z0-9_]{0,40}$/ },
-        attribution: { list: true, pattern: /^(?:complete|partial|unavailable|none)$/ },
+        attribution: { set: true, values: ["complete", "partial", "unavailable", "none"] },
         assignee: { pattern: /^[A-Za-z0-9_.:-]{1,80}$/ },
+        min_age_ms: { pattern: /^\d{1,15}$/ },
         sort: { values: ["-opened_at", "opened_at", "-last_event_at", "-severity"], default: "-opened_at" },
       },
       transient: ["view", "cursor", "limit"],
@@ -151,6 +183,16 @@
         if (bad.length) dropped.push({ key: k, reason: "invalid", value: bad.join(",") });
         if (spec.maxItems && list.length > spec.maxItems) { dropped.push({ key: k, reason: "too_many", value: list.slice(spec.maxItems).join(",") }); list = list.slice(0, spec.maxItems); }
         if (list.length) out[k] = list;
+        return;
+      }
+      if (spec.set) {
+        var got = {}, vals = (Array.isArray(raw) ? raw : String(raw).split(",")).map(function (x) { return String(x).trim(); }).filter(function (x) {
+          if (!x || got[x]) return false; got[x] = true; return true; });
+        var badSet = vals.filter(function (x) { return spec.values.indexOf(x) < 0; });
+        vals = vals.filter(function (x) { return spec.values.indexOf(x) >= 0; }).sort();
+        if (badSet.length) dropped.push({ key: k, reason: "invalid", value: badSet.join(",") });
+        if (!vals.length || (spec.default && vals.join(",") === spec.default.slice().sort().join(","))) return;
+        out[k] = vals;
         return;
       }
       var v = String(raw).trim();
@@ -192,7 +234,12 @@
     var s = schema(kind);
     var m = migrate(kind, view.params || {}, view.params_schema_version);
     var p = Object.assign({}, m.params), notes = m.notes.slice();
-    if (s.pinnable === false) {
+    if (s.pin === null) {
+      if (view.pin_mode === "pinned") notes.push("This screen shows live work, not a snapshot; the view opens with the current queue.");
+    } else if (s.pin) {
+      if (view.pin_mode === "live") delete p[s.pin.key];
+      else if (view[s.pin.stored]) p[s.pin.key] = view[s.pin.stored];
+    } else if (s.pinnable === false) {
       if (view.pin_mode === "pinned") notes.push("This screen has no snapshot to pin, so the view opens on current data.");
     } else if (view.pin_mode === "live") delete p.as_of;
     else if (view.pinned_as_of) p.as_of = view.pinned_as_of;

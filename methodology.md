@@ -78,6 +78,7 @@ bands below, with no conversion factor.
 | :--- | :--- | :--- |
 | No Aave V3, Spark, Compound V3 or Morpho Blue position on any chain | 50 | `real: false` |
 | Borrowing, but the collateral backing it could not be read | 50 | `real: true` |
+| Borrowing, but the borrowed token's price could not be observed (and Comet does not report the account liquidatable) | 50 | `real: true` |
 | Supplying with **zero debt** | 80 | `real: true` |
 | Lowest HF ≥ 3.00 | 95 | `real: true` |
 | Lowest HF 2.00 – 3.00 | 85 | `real: true` |
@@ -93,6 +94,15 @@ or punitive. When a Compound borrow is visible but its backing is not, scoring
 it as safe would guess in the wallet's favour and scoring it as liquidatable
 would guess against it; the amount is reported as `unassessableDebtUsd` so the
 gap is visible rather than absorbed.
+
+Compound V3 debt and supply are denominated in the market's base token (USDC
+in every market scanned today). They are valued at the price the market itself
+uses — its `baseTokenPriceFeed()` read through `getPrice()` — not at $1 a token,
+so a depeg moves the health factor. When that price cannot be read, the
+position keeps its token amount but has no USD value: it is counted in
+`unpricedDebtPositions`, left out of the USD totals, and the score is marked
+partial (`compound-v3:price` in its failed inputs) rather than stored as
+complete. Such a borrow is never read as a zero-debt supplier.
 
 #### B. Portfolio Health — 25%
 
@@ -406,6 +416,8 @@ Each rating also states its own **model confidence** (low, medium or high) and i
 Assets are ranked by circulating capitalization within one cohort, such as fungible tokens or NFT collections. Rank measures size, not quality or safety: rank 1 is the largest asset in its cohort, not the least risky one. There is no rank across cohorts.
 
 Equal capitalization shares a rank, and the next rank is skipped: 1, 2, 2, 4. An asset that cannot be ranked, for example because its circulating supply is missing, is listed without a rank and with the reason.
+
+Circulating capitalization is circulating supply × observed price × the FX rate to USD when the price is quoted in another currency. It is computed in exact decimal arithmetic, with no floating point: supply, price and rate are multiplied without rounding. The result is rounded **once**, at the end, using **half-even** rounding, to **6 decimal places** of USD. Ranks compare those published values. A missing FX rate leaves the asset unranked with the reason `missing-fx`; a rate of 1 is never assumed. A stablecoin is valued at its observed price, not at par, so a depeg moves its rank. The full rules, including the internal scale, are in the capitalization data contract (`docs/data-contracts/capitalization.md`, section “Internal representation and rounding”), which states the same mode and precision.
 
 ### 7.2 Peer groups {#peer-groups}
 

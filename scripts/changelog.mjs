@@ -24,8 +24,9 @@
 //       --expect <N>        fail if there is no note for #N (opt-in; whether
 //                           every PR must carry a note is not decided).
 //       --require-current   fail if the assembled region of CHANGELOG.md is
-//                           not what --write would produce (only if the owner
-//                           chooses to keep the assembled file committed).
+//                           not what --write would produce. The owner chose a
+//                           committed file (#598): run this on main after the
+//                           refresh, not on PRs, which add notes only.
 //   node scripts/changelog.mjs --report [same options]
 //       the same output, always exit 0 (a warning step, not a gate).
 //   node scripts/changelog.mjs --print     the assembled CHANGELOG.md on stdout
@@ -33,6 +34,10 @@
 //   node scripts/changelog.mjs --release   move the notes into CHANGELOG.md as
 //       ordinary sections (above the existing ones) and delete the note files
 //   --root <dir> (default: the repository), --dir <notes dir>, --changelog <file>
+//   --order merge|number   merge (default, owner decision on #598): most recently
+//       landed note first on HEAD's first-parent history, notes not yet landed
+//       above them; number: highest number first. Outside a Git work tree,
+//       merge falls back to number.
 //
 // Exit: 0 ok, 1 problems, 2 bad arguments or an unreadable --base.
 import fs from "node:fs";
@@ -148,23 +153,66 @@ export function outside(text) {
 
 export const order = (a, b) => (b.id - a.id) || byte(a.slug, b.slug);
 
-// The notes block, newest number first (ties by slug). Output depends only on
-// the set of notes, never on the order they are given in.
-export function block(notes) {
-  const sorted = [...notes].sort(order);
+// Merge order (owner decision on #598, 2026-12-16): the note whose file
+// landed most recently on the first-parent history comes first. `landed` maps
+// a note file name to its landing sequence (0 = newest landing). Notes not yet
+// landed (still on a PR branch) come before every landed note, newest number
+// first. Without a `landed` map this is the number order above.
+export function mergeOrder(landed) {
+  if (!landed) return order;
+  const seq = (n) => (landed.has(n.file) ? landed.get(n.file) : -1);
+  return (a, b) => {
+    const sa = seq(a), sb = seq(b);
+    if ((sa < 0) !== (sb < 0)) return sa < 0 ? -1 : 1;
+    return (sa - sb) || order(a, b);
+  };
+}
+
+// note file → landing sequence on the first-parent history of `ref`
+// (0 = most recent). A squash or a merge commit counts where it lands; a
+// file added, deleted and added again counts at its latest addition. Returns
+// null when `root` is not a Git work tree, so callers fall back to numbers.
+export function isShallow(root) {
+  try { return execFileSync("git", ["rev-parse", "--is-shallow-repository"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "true"; }
+  catch { return false; }
+}
+
+export function landedOrder(root, ref = "HEAD", dir = NOTES_DIR) {
+  let out;
+  try {
+    out = execFileSync("git", ["log", "--first-parent", "--diff-merges=first-parent", "--diff-filter=A", "--name-only", "--format=@@%H", ref, "--", `${dir}/`],
+      { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  } catch { return null; }
+  const landed = new Map();
+  let seq = -1;
+  for (const line of out.split("\n")) {
+    if (line.startsWith("@@")) { seq++; continue; }
+    const f = line.trim();
+    if (!f.startsWith(`${dir}/`)) continue;
+    const name = f.slice(dir.length + 1);
+    if (!landed.has(name)) landed.set(name, seq);
+  }
+  return landed;
+}
+
+// The notes block, in merge order when `landed` is given, else newest number
+// first (ties by slug). Output depends only on the set of notes and `landed`,
+// never on the order the notes are given in.
+export function block(notes, landed = null) {
+  const sorted = [...notes].sort(mergeOrder(landed));
   return sorted.length ? `${START}\n\n${sorted.map((n) => n.section).join("\n\n")}\n\n${END}` : `${START}\n${END}`;
 }
 
 // CHANGELOG.md with the notes assembled into the marker region. Text outside
 // the region is returned unchanged; with no markers the region goes right
 // under the title, and with no notes and no markers nothing changes.
-export function assemble(notes, existing) {
+export function assemble(notes, existing, landed = null) {
   const r = region(existing);
   if (r?.error) throw new Error(`CHANGELOG.md: ${r.error}`);
-  if (r) return existing.slice(0, r.start) + block(notes) + existing.slice(r.end);
+  if (r) return existing.slice(0, r.start) + block(notes, landed) + existing.slice(r.end);
   if (!notes.length) return existing;
   const at = titleEnd(existing);
-  return existing.slice(0, at) + block(notes) + "\n\n" + existing.slice(at);
+  return existing.slice(0, at) + block(notes, landed) + "\n\n" + existing.slice(at);
 }
 
 // Offset just past "# Changelog\n" and the blank line after it.
@@ -177,8 +225,8 @@ function titleEnd(text) {
 
 // Release: the notes become ordinary sections directly under the (now empty)
 // marker region, above every existing section; the caller deletes the files.
-export function release(notes, existing) {
-  const sorted = [...notes].sort(order);
+export function release(notes, existing, landed = null) {
+  const sorted = [...notes].sort(mergeOrder(landed));
   const emptied = assemble([], existing);
   if (!sorted.length) return emptied;
   const r = region(emptied);
@@ -188,7 +236,7 @@ export function release(notes, existing) {
 }
 
 // Problems in CHANGELOG.md itself and between it and the notes.
-export function checkChangelog(notes, text, { requireCurrent = false } = {}) {
+export function checkChangelog(notes, text, { requireCurrent = false, landed = null } = {}) {
   const problems = [];
   const t = norm(text);
   t.split("\n").forEach((l, i) => { if (CONFLICT.test(l)) problems.push({ code: "conflict-marker", file: "CHANGELOG.md", message: `CHANGELOG.md:${i + 1}: merge conflict marker` }); });
@@ -206,7 +254,7 @@ export function checkChangelog(notes, text, { requireCurrent = false } = {}) {
     else problems.push({ code: "conflicts-with-changelog", file: n.file, message: `${n.file}: CHANGELOG.md has a section with the heading ${JSON.stringify(n.heading)} and a different body` });
   }
   if (requireCurrent && !r?.error && !problems.some((p) => p.code === "no-title")) {
-    const want = assemble(notes, t);
+    const want = assemble(notes, t, landed);
     if (want !== t) problems.push({ code: "stale", file: "CHANGELOG.md", message: "CHANGELOG.md is not what `node scripts/changelog.mjs --write` produces" });
   }
   return problems;
@@ -254,7 +302,7 @@ export function readRef(root, ref, dir = NOTES_DIR, changelog = "CHANGELOG.md") 
 // ------------------------------------------------------------------- CLI
 
 export function parseArgs(argv) {
-  const o = { mode: null, base: null, expect: [], requireCurrent: false, json: false, root: null, dir: NOTES_DIR, changelog: "CHANGELOG.md" };
+  const o = { mode: null, base: null, expect: [], requireCurrent: false, json: false, root: null, dir: NOTES_DIR, changelog: "CHANGELOG.md", order: "merge" };
   const modes = { "--check": "check", "--report": "report", "--print": "print", "--write": "write", "--release": "release" };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -267,6 +315,7 @@ export function parseArgs(argv) {
     else if (a === "--root") o.root = val();
     else if (a === "--dir") o.dir = val();
     else if (a === "--changelog") o.changelog = val();
+    else if (a === "--order") { const v = val(); if (!["merge", "number"].includes(v)) throw new Error(`--order takes merge or number, not ${v}`); o.order = v; }
     else throw new Error(`unknown argument ${a}`);
   }
   if (!o.mode) throw new Error(`choose one of ${Object.keys(modes).join(", ")}`);
@@ -278,15 +327,23 @@ export function run(o) {
   const root = o.root;
   const text = fs.readFileSync(path.join(root, o.changelog), "utf8");
   const { notes, problems } = validate(readNotes(path.join(root, o.dir)));
-  problems.push(...checkChangelog(notes, text, { requireCurrent: o.requireCurrent }));
-  problems.push(...expectNotes(notes, o.expect));
+  const landed = o.order === "merge" ? landedOrder(root, "HEAD", o.dir) : null;
   const warnings = [];
+  // A shallow clone cannot see when each note landed: every note looks added
+  // by the oldest fetched commit. Assembling or verifying from it would
+  // silently fall back to number order, so it is refused, not guessed.
+  if (o.order === "merge" && landed && isShallow(root)) {
+    const p = { code: "shallow-history", file: o.dir, message: "merge order needs the full first-parent history (fetch-depth: 0); this clone is shallow" };
+    if (o.requireCurrent || ["print", "write", "release"].includes(o.mode)) problems.push(p); else warnings.push(p);
+  }
+  problems.push(...checkChangelog(notes, text, { requireCurrent: o.requireCurrent && !problems.some((p) => p.code === "shallow-history"), landed }));
+  problems.push(...expectNotes(notes, o.expect));
   if (o.base) {
     const base = readRef(root, o.base, o.dir, o.changelog);
     problems.push(...lostEntries(base.entries, notes, text));
     warnings.push(...directSections(base.text, text));
   }
-  return { notes, problems, warnings, text };
+  return { notes, problems, warnings, text, landed };
 }
 
 function main() {
@@ -300,7 +357,7 @@ function main() {
   const file = path.join(o.root, o.changelog);
   if (o.mode === "print" || o.mode === "write" || o.mode === "release") {
     if (r.problems.length) { for (const p of r.problems) console.error(`${p.code}  ${p.message}`); process.exit(1); }
-    const out = o.mode === "release" ? release(r.notes, r.text) : assemble(r.notes, r.text);
+    const out = o.mode === "release" ? release(r.notes, r.text, r.landed) : assemble(r.notes, r.text, r.landed);
     if (o.mode === "print") { process.stdout.write(out); return; }
     fs.writeFileSync(file, out);
     if (o.mode === "release") for (const n of r.notes) fs.rmSync(path.join(o.root, o.dir, n.file));

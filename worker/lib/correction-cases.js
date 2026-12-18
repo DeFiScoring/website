@@ -245,8 +245,23 @@ export function reviewerStudy(reference, responses) {
  * it. deliveries: [{ channel, recipient, state }] where state is one of
  * NOTICE_STATES; a delivered notice is not a confirmed reading.
  */
-export function buildNotice({ caseFile, authority, version, effective_at, outcome, deliveries = [] }) {
+export function buildNotice({ caseFile, authority, version, version_digest = null, panel = null, effective_at, outcome, deliveries = [] }) {
   if (authority !== caseFile.opened.final_authority) return { ok: false, reason: 'not_authorised' };
+  // Approval is bound to one publication version: the panel's sealed result
+  // must be approved or adjudicated for exactly the artifact digest of the
+  // version this notice publishes. An approval for an earlier or later
+  // artifact, or one invalidated by an edit, issues nothing.
+  let approval = null;
+  if (panel) {
+    const r = panel.compare();
+    if (r.state !== 'approved' && r.state !== 'adjudicated') return { ok: false, reason: 'not_approved', state: r.state };
+    if (panel.case_id !== caseFile.opened.case_id) return { ok: false, reason: 'approval_for_another_case' };
+    if (typeof version_digest !== 'string' || version_digest !== panel.artifact_digest) {
+      return { ok: false, reason: 'approval_not_for_this_version', approved_artifact: panel.artifact_digest, version_digest };
+    }
+    approval = { state: r.state, judgment: r.judgment, artifact_digest: panel.artifact_digest, evidence_digest: panel.evidence_digest,
+      commitments: panel.visible().commitments };
+  }
   for (const d of deliveries) {
     if (!CHANNELS.includes(d.channel)) throw new TypeError(`unknown channel ${d.channel}`);
     if (!NOTICE_STATES.includes(d.state)) throw new TypeError(`unknown delivery state ${d.state}`);
@@ -256,7 +271,7 @@ export function buildNotice({ caseFile, authority, version, effective_at, outcom
   return {
     ok: true,
     notice: {
-      case_id: caseFile.opened.case_id, version, effective_at,
+      case_id: caseFile.opened.case_id, version, version_digest, approval, effective_at,
       changed: outcome.replaced.map((r) => ({ id: r.id, effective_at: r.effective_at, before: r.before, after: r.after })),
       unaffected: outcome.unaffected,
       added: outcome.added,
