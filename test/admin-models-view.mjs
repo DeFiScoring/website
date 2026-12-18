@@ -173,7 +173,7 @@ check("200 read: contract 1.0.0 and read_only", res.status === 200 && body.contr
 {
   const html = renderModels(body);
   check("no control, form or inline handler is rendered", !CONTROL.test(html));
-  check("every table has column headers", (html.match(/<table/g) || []).length === 2 && (html.match(/<thead><tr><th scope="col">/g) || []).length === 2);
+  check("every table has column headers", (html.match(/<table class="dt ds-admin__table /g) || []).length === 2 && (html.match(/<\/caption><thead><tr><th scope="col"/g) || []).length === 2);
   const r3 = html.slice(html.indexOf(`data-version="${v3}"`)); const row3 = r3.slice(0, r3.indexOf("</tr>"));
   check("v3 row: gate not passed with the artifact named, validation report not recorded, promotion refused", row3.includes("Gate not passed") && row3.includes("confidence_rules")
     && row3.includes("Validation report: Not recorded") && row3.includes(BLOCKER_LABEL.gate_not_passed), row3);

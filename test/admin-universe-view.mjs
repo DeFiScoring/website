@@ -213,7 +213,8 @@ check("policy version is the one in force", S.universe.policy_version === "1.0.0
 {
   const html = renderUniverse(body);
   check("no control, form or inline handler is rendered", !CONTROL.test(html));
-  check("every table has column headers", (html.match(/<table/g) || []).length === (html.match(/<thead><tr><th scope="col">/g) || []).length && (html.match(/<table/g) || []).length >= 5);
+  // Tables come from the shared module (#535): each has a caption and a header row.
+  check("every table has column headers and a caption", (html.match(/<table/g) || []).length === (html.match(/<caption [^>]*>[^<]+<\/caption><thead><tr><th scope="col"/g) || []).length && (html.match(/<table class="dt ds-admin__table /g) || []).length >= 5);
   const evil = structuredClone(body);
   evil.sections.universe.queue[0].subject_id = "<img src=x onerror=alert(1)>";
   evil.sections.licences.sources[0].name = "<script>x</script>";

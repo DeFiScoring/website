@@ -6,7 +6,7 @@ The read side of all four #241 sections. The console stays read-only (owner deci
 
 Files:
 - `worker/handlers/admin/universe-read.js`: `handleAdminUniverseRead(request, env, { now })` and `universeReadModel(env, { now })`.
-- `assets/js/admin-universe-view.js`: pure renderers. `renderUniverse(body, { httpStatus })` returns HTML; it makes no requests. It also exports the shared helpers the models and incidents views use (`count`, `recorded`, `when`, `table`, `renderReadGate`).
+- `assets/js/admin-universe-view.js`: pure renderers. `renderUniverse(body, { httpStatus })` returns HTML; it makes no requests. It also exports the shared helpers the models and incidents views use (`count`, `recorded`, `when`, `table`, `renderReadGate`). `table(id, title, columns, items, rowAttrs)` builds a static table through the shared `DefiTable` module (`assets/js/data-table.js`, #535), so these three views add no table markup of their own (`test/table-markup-baseline.mjs`).
 
 Tests: `test/admin-universe-view.mjs`.
 

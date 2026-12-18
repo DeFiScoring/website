@@ -192,10 +192,10 @@ check("no actor wallet is returned", !JSON.stringify(body).includes("0xfixture")
 {
   const html = renderIncidents(body);
   check("no control, form or inline handler is rendered", !CONTROL.test(html));
-  check("tables have column headers", (html.match(/<table/g) || []).length === 2 && (html.match(/<thead><tr><th scope="col">/g) || []).length === 2);
+  check("tables have column headers", (html.match(/<table class="dt ds-admin__table /g) || []).length === 2 && (html.match(/<\/caption><thead><tr><th scope="col"/g) || []).length === 2);
   const baseRow = html.slice(html.indexOf('data-incident="' + byScope("chain:base")[0].id)); const br = baseRow.slice(0, baseRow.indexOf("</tr>"));
   check("the incomplete incident reads 'Record incomplete' with the missing row, and 'Open' with no closed time", br.includes("Record incomplete") && br.includes("Missing: audit row for endpoint transition et_fx_5") && br.includes(">Open<"), br);
-  check("post-incident note and release record read 'Not recorded'", (html.match(/<td>Not recorded<\/td><td>Not recorded<\/td>/g) || []).length === body.incidents.length);
+  check("post-incident note and release record read 'Not recorded'", (html.match(/<td [^>]*data-col="note">Not recorded<\/td><td [^>]*data-col="release_record">Not recorded<\/td>/g) || []).length === body.incidents.length);
   const seqs = [...html.matchAll(/data-event="([^"]+)" data-seq="(\d+)"/g)].map((x) => x[1]);
   check("rendered history keeps the stored order", JSON.stringify(seqs) === JSON.stringify(body.timeline.map((t) => t.id)));
   check("the closed node incident shows its rollback target", html.includes("Endpoint ep_fx_eth to 0 bps") && html.includes(`Model version ${v1}`));

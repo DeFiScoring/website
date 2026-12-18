@@ -20,6 +20,9 @@
  */
 
 import { escapeHtml, redact } from "./admin-sources-view.js";
+// The shared accessible table (#535). A classic script that sets
+// globalThis.DefiTable; imported here for that side effect.
+import "./data-table.js";
 
 export { escapeHtml, redact };
 const e = escapeHtml;
@@ -51,8 +54,20 @@ export function ageText(msv) {
 export function pill(kind, label) {
   return `<span class="pill pill--${e(String(kind || "unknown").replace(/[^a-z0-9_-]/gi, ""))}">${e(label)}</span>`;
 }
-export function table(cls, heads, rows) {
-  return `<div class="ds-admin__table-wrap"><table class="ds-admin__table ${e(cls)}"><thead><tr>${heads.map((h) => `<th scope="col">${e(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+/**
+ * A static table through the shared module (#535): DefiTable owns the markup.
+ *   id       table id, unique on the page
+ *   title    caption
+ *   columns  [{ key, label, cell(item) -> escaped html, rowHeader?, attrs? }]
+ *   items    rows in API order
+ *   rowAttrs(item) -> { name: raw value }   escaped by DefiTable
+ * No column is sortable and no control is wired: the console is read-only.
+ */
+export function table(id, title, columns, items, rowAttrs) {
+  return globalThis.DefiTable.html({
+    id, className: `ds-admin__table ${id}`, caption: { title },
+    columns: columns.map((c) => ({ ...c, sort: undefined })), rows: items, rowAttrs,
+  });
 }
 
 /** Gate for a non-2xx answer. No server text is echoed. */
@@ -78,10 +93,16 @@ function renderUniverseSection(s) {
       .map(([k, v]) => `<dt>${e(k)}</dt><dd data-count="${e(k.toLowerCase().replace(/ /g, "_"))}">${e(count(v))}</dd>`).join("") + `</dl>`;
   const policy = `<p>Inclusion policy ${e(recorded(s.policy_version))}.</p>`;
   if (s.status === "empty") return `<section data-section="universe" data-state="empty">${head}${policy}<p>No assets are catalogued yet.</p></section>`;
-  const rows = (s.queue || []).map((r) => `<tr data-decision="${e(r.decision)}"><th scope="row">${e(r.subject_id)}</th><td>${e(DECISION_LABEL[r.decision] || UNKNOWN)}</td>`
-    + `<td>${(r.reasons || []).length ? e(r.reasons.join(", ")) : NOT_RECORDED}</td><td>${e(recorded(r.class))}</td><td>${(r.chains || []).length ? e(r.chains.join(", ")) : NOT_RECORDED}</td>`
-    + `<td>${e(when(r.decided_at))}</td><td>${e(recorded(r.decided_by_kind))}</td><td>${e(when(r.review_by))}</td></tr>`);
-  const queue = rows.length ? table("ds-universe__queue", ["Subject", "Decision", "Reasons", "Class", "Chains", "Decided", "Decided by", "Review by"], rows)
+  const queue = (s.queue || []).length ? table("ds-universe__queue", "Excluded and unranked subjects", [
+    { key: "subject", label: "Subject", rowHeader: true, cell: (r) => e(r.subject_id) },
+    { key: "decision", label: "Decision", cell: (r) => e(DECISION_LABEL[r.decision] || UNKNOWN) },
+    { key: "reasons", label: "Reasons", cell: (r) => (r.reasons || []).length ? e(r.reasons.join(", ")) : NOT_RECORDED },
+    { key: "class", label: "Class", cell: (r) => e(recorded(r.class)) },
+    { key: "chains", label: "Chains", cell: (r) => (r.chains || []).length ? e(r.chains.join(", ")) : NOT_RECORDED },
+    { key: "decided", label: "Decided", cell: (r) => e(when(r.decided_at)) },
+    { key: "decided_by", label: "Decided by", cell: (r) => e(recorded(r.decided_by_kind)) },
+    { key: "review_by", label: "Review by", cell: (r) => e(when(r.review_by)) },
+  ], s.queue, (r) => ({ "data-decision": r.decision }))
     : `<p>No excluded or unranked subjects.</p>`;
   return `<section data-section="universe" data-state="populated">${head}${policy}${counts}<h3>Excluded and unranked</h3>${queue}</section>`;
 }
@@ -117,19 +138,29 @@ function renderCohort(c) {
     .map(([k, v]) => `<dt>${e(k)}</dt><dd data-total="${e(k.toLowerCase())}">${e(count(v))}</dd>`).join("") + `</dl>`;
   const meta = `<p>Snapshot ${e(h.snapshot_id)} at ${e(when(h.snapshot_at))}, published ${e(when(h.published_at))}.</p>`;
   if (c.status === "empty") return `<section data-cohort="${e(c.cohort)}" data-state="empty"><h3>${e(c.cohort)}</h3>${meta}${totals}<p>This snapshot has no coverage rows.</p></section>`;
-  const rows = (c.rows || []).map((r) => {
-    const ref = r.reference ? `${e(recorded(r.reference.source))} · ${e(when(r.reference.as_of))} · ${r.reference.licence ? e(r.reference.licence) : "Terms not recorded"}` : "";
-    return `<tr data-chain="${e(r.chain)}" data-metric="${e(r.metric)}" data-status="${e(COVERAGE_STATUS[r.status] ? r.status : "unknown")}"><td>${e(r.chain === "*" ? "All chains" : r.chain)}</td><td>${e(METRIC_LABEL[r.metric] || r.metric)}</td>`
-      + `<td>${coverageValue(r)}</td><td>${e(COVERAGE_STATUS[r.status] || UNKNOWN)}${r.reason ? `<br><small>${e(r.reason)}</small>` : ""}</td><td>${ref}</td></tr>`;
-  });
+  const cid = String(c.cohort || "cohort").replace(/[^a-z0-9_-]/gi, "-");
+  const rows = table(`ds-coverage__rows-${cid}`, `Coverage for ${c.cohort}`, [
+    { key: "chain", label: "Chain", cell: (r) => e(r.chain === "*" ? "All chains" : r.chain) },
+    { key: "measure", label: "Measure", cell: (r) => e(METRIC_LABEL[r.metric] || r.metric) },
+    { key: "coverage", label: "Coverage", cell: coverageValue },
+    { key: "status", label: "Status", cell: (r) => `${e(COVERAGE_STATUS[r.status] || UNKNOWN)}${r.reason ? `<br><small>${e(r.reason)}</small>` : ""}` },
+    { key: "reference", label: "Reference", cell: (r) => r.reference ? `${e(recorded(r.reference.source))} · ${e(when(r.reference.as_of))} · ${r.reference.licence ? e(r.reference.licence) : "Terms not recorded"}` : "" },
+  ], c.rows || [], (r) => ({ "data-chain": r.chain, "data-metric": r.metric, "data-status": COVERAGE_STATUS[r.status] ? r.status : "unknown" }));
   const withheld = (c.withheld || []).length
-    ? table("ds-coverage__withheld", ["Withheld because", "Rows"], c.withheld.map((w) => `<tr><th scope="row">${e(recorded(w.reason))}</th><td>${e(count(w.count))}</td></tr>`))
+    ? table(`ds-coverage__withheld-${cid}`, `Withheld rows for ${c.cohort}`, [
+      { key: "reason", label: "Withheld because", rowHeader: true, cell: (w) => e(recorded(w.reason)) },
+      { key: "rows", label: "Rows", cell: (w) => e(count(w.count)) },
+    ], c.withheld)
     : `<p>No rows withheld.</p>`;
-  const trend = (c.trend || []).map((t) => `<tr data-metric="${e(t.metric)}"><th scope="row">${e(METRIC_LABEL[t.metric] || t.metric)}</th><td>${e(ratioPct(t.ratio) ?? "Not available")}</td><td>${t.previous_snapshot_id ? e(ratioPct(t.previous_ratio) ?? "Not available") : "No earlier snapshot"}</td></tr>`);
+  const trend = (c.trend || []).length ? table(`ds-coverage__trend-${cid}`, `${c.cohort} against the previous snapshot`, [
+    { key: "measure", label: "Measure", rowHeader: true, cell: (t) => e(METRIC_LABEL[t.metric] || t.metric) },
+    { key: "this", label: "This snapshot", cell: (t) => e(ratioPct(t.ratio) ?? "Not available") },
+    { key: "previous", label: "Previous", cell: (t) => t.previous_snapshot_id ? e(ratioPct(t.previous_ratio) ?? "Not available") : "No earlier snapshot" },
+  ], c.trend, (t) => ({ "data-metric": t.metric })) : "";
   return `<section data-cohort="${e(c.cohort)}" data-state="populated"><h3>${e(c.cohort)}</h3>${meta}${totals}`
-    + table("ds-coverage__rows", ["Chain", "Measure", "Coverage", "Status", "Reference"], rows)
+    + rows
     + `<h4>Withheld rows</h4>${withheld}`
-    + (trend.length ? `<h4>Against the previous snapshot</h4>${table("ds-coverage__trend", ["Measure", "This snapshot", "Previous"], trend)}` : "")
+    + (trend ? `<h4>Against the previous snapshot</h4>${trend}` : "")
     + `</section>`;
 }
 
@@ -154,15 +185,19 @@ function renderLicencesSection(s) {
     : `<p data-register="${e(s.register?.status || "unknown")}">Licence register status: ${e(recorded(s.register?.status))}.</p>`;
   if (s.status === "empty") return `<section data-section="licences" data-state="empty">${head}${reg}<p>No sources are registered.</p></section>`;
   const fields = Object.keys(BASIS_LABEL);
-  const rows = (s.sources || []).map((r) => {
+  const missingText = (r) => {
     const missing = (r.public_output_missing || []).map((m) => MISSING_LABEL[m] || m);
-    return `<tr data-source="${e(r.source_id)}"><th scope="row">${e(r.name || r.source_id)}</th><td>${e(recorded(r.kind))}</td><td>${e(recorded(r.status))}</td>`
-      + `<td data-col="licence_id">${r.licence_id ? e(r.licence_id) : pill("unknown", NOT_RECORDED)}</td>`
-      + fields.map((f) => `<td data-col="${f}">${e(recorded(r.basis ? r.basis[f] : null))}</td>`).join("")
-      + `<td data-col="public_output">${missing.length ? `Cannot be enabled. Missing: ${e(missing.join("; "))}` : "Nothing missing is recorded"}</td></tr>`;
-  });
+    return missing.length ? `Cannot be enabled. Missing: ${e(missing.join("; "))}` : "Nothing missing is recorded";
+  };
   return `<section data-section="licences" data-state="populated">${head}${reg}`
-    + table("ds-licences__table", ["Source", "Kind", "Status", "Licence reference", ...fields.map((f) => BASIS_LABEL[f]), "Public output"], rows) + `</section>`;
+    + table("ds-licences__table", "Source licences", [
+      { key: "source", label: "Source", rowHeader: true, cell: (r) => e(r.name || r.source_id) },
+      { key: "kind", label: "Kind", cell: (r) => e(recorded(r.kind)) },
+      { key: "status", label: "Status", cell: (r) => e(recorded(r.status)) },
+      { key: "licence_id", label: "Licence reference", attrs: { "data-col": "licence_id" }, cell: (r) => r.licence_id ? e(r.licence_id) : pill("unknown", NOT_RECORDED) },
+      ...Object.keys(BASIS_LABEL).map((f) => ({ key: f, label: BASIS_LABEL[f], attrs: { "data-col": f }, cell: (r) => e(recorded(r.basis ? r.basis[f] : null)) })),
+      { key: "public_output", label: "Public output", attrs: { "data-col": "public_output" }, cell: missingText },
+    ], s.sources || [], (r) => ({ "data-source": r.source_id })) + `</section>`;
 }
 
 // ---- 4. freshness ------------------------------------------------------------------
@@ -178,16 +213,20 @@ const FRESHNESS_LABEL = {
 function renderFreshnessSection(s) {
   const head = `<h2>Data freshness</h2>`;
   if (!s || s.status === "unavailable") return `<section data-section="freshness" data-state="unavailable">${head}<p>Freshness cannot be read. This does not mean the data is fresh.</p></section>`;
-  const rows = (s.rows || []).map((r) => {
-    const [k, l] = FRESHNESS_LABEL[r.freshness] || ["unknown", UNKNOWN];
-    return `<tr data-dataset="${e(r.dataset)}" data-freshness="${e(FRESHNESS_LABEL[r.freshness] ? r.freshness : "unknown")}"><th scope="row">${e(r.dataset)}</th>`
-      + `<td>${pill(k, l)}</td><td>${e(when(r.as_of))}</td><td>${e(r.age_ms == null ? UNKNOWN : ageText(r.age_ms))}</td>`
-      + `<td>${e(ageText(r.stale_after_ms))} / ${e(ageText(r.withhold_after_ms))}<br><small>${r.budget === "approved" ? "Approved" : "Provisional"}</small></td>`
-      + `<td>${e(recorded(r.owner_job))}</td><td>${e(r.backlog == null ? NOT_RECORDED : count(r.backlog))}</td><td>${e(r.quarantined_inputs == null ? NOT_RECORDED : count(r.quarantined_inputs))}</td></tr>`;
-  });
+  const label = (r) => FRESHNESS_LABEL[r.freshness] || ["unknown", UNKNOWN];
+  const rows = table("ds-freshness__table", "Data freshness", [
+    { key: "dataset", label: "Dataset", rowHeader: true, cell: (r) => e(r.dataset) },
+    { key: "status", label: "Status", cell: (r) => pill(...label(r)) },
+    { key: "as_of", label: "As of", cell: (r) => e(when(r.as_of)) },
+    { key: "age", label: "Age", cell: (r) => e(r.age_ms == null ? UNKNOWN : ageText(r.age_ms)) },
+    { key: "budget", label: "Stale / withhold after", cell: (r) => `${e(ageText(r.stale_after_ms))} / ${e(ageText(r.withhold_after_ms))}<br><small>${r.budget === "approved" ? "Approved" : "Provisional"}</small>` },
+    { key: "owner_job", label: "Owner job", cell: (r) => e(recorded(r.owner_job)) },
+    { key: "backlog", label: "Backlog", cell: (r) => e(r.backlog == null ? NOT_RECORDED : count(r.backlog)) },
+    { key: "quarantined", label: "Quarantined inputs", cell: (r) => e(r.quarantined_inputs == null ? NOT_RECORDED : count(r.quarantined_inputs)) },
+  ], s.rows || [], (r) => ({ "data-dataset": r.dataset, "data-freshness": FRESHNESS_LABEL[r.freshness] ? r.freshness : "unknown" }));
   const partial = s.status === "partial" ? `<p data-state="partial">Job history cannot be read, so as-of times are unknown.</p>` : "";
   return `<section data-section="freshness" data-state="${e(s.status)}">${head}<p>Evaluated ${e(when(s.evaluated_at))} by the shared freshness evaluator (registry ${e(recorded(s.registry_version))}). Budgets marked provisional are not yet approved.</p>${partial}`
-    + table("ds-freshness__table", ["Dataset", "Status", "As of", "Age", "Stale / withhold after", "Owner job", "Backlog", "Quarantined inputs"], rows) + `</section>`;
+    + rows + `</section>`;
 }
 
 // ---- page ---------------------------------------------------------------------------

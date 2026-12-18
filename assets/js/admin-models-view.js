@@ -61,28 +61,38 @@ function promotionCell(v) {
 
 export function renderVersions(versions) {
   if (!versions.length) return `<p data-state="empty">No model versions are registered.</p>`;
-  const rows = versions.map((v) => `<tr data-version="${e(v.version_id)}" data-state="${e(STATE_LABEL[v.candidate_state] ? v.candidate_state : "unknown")}">`
-    + `<th scope="row">${e(v.version_id)}</th><td>${e(recorded(v.class_label))}</td><td>${e(STATE_LABEL[v.candidate_state] || UNKNOWN)}</td>`
-    + `<td data-col="gate">${gateCell(v)}</td><td data-col="validation">${validationCell(v)}</td><td data-col="review">${reviewCell(v)}</td>`
-    + `<td data-col="canary">${v.canary?.plan_recorded ? "Plan recorded" : `Plan: ${NOT_RECORDED}`}${v.canary?.guardrail_halts ? `<br>${e(String(v.canary.guardrail_halts))} guardrail halt(s)` : ""}</td>`
-    + `<td data-col="promotion">${promotionCell(v)}</td></tr>`);
-  return table("ds-models__versions", ["Version", "Class", "State", "Gate results", "Validation", "Proposal and review", "Canary", "Promotion"], rows);
+  return table("ds-models__versions", "Model versions", [
+    { key: "version", label: "Version", rowHeader: true, cell: (v) => e(v.version_id) },
+    { key: "class", label: "Class", cell: (v) => e(recorded(v.class_label)) },
+    { key: "state", label: "State", cell: (v) => e(STATE_LABEL[v.candidate_state] || UNKNOWN) },
+    { key: "gate", label: "Gate results", attrs: { "data-col": "gate" }, cell: gateCell },
+    { key: "validation", label: "Validation", attrs: { "data-col": "validation" }, cell: validationCell },
+    { key: "review", label: "Proposal and review", attrs: { "data-col": "review" }, cell: reviewCell },
+    { key: "canary", label: "Canary", attrs: { "data-col": "canary" }, cell: (v) => `${v.canary?.plan_recorded ? "Plan recorded" : `Plan: ${NOT_RECORDED}`}${v.canary?.guardrail_halts ? `<br>${e(String(v.canary.guardrail_halts))} guardrail halt(s)` : ""}` },
+    { key: "promotion", label: "Promotion", attrs: { "data-col": "promotion" }, cell: promotionCell },
+  ], versions, (v) => ({ "data-version": v.version_id, "data-state": STATE_LABEL[v.candidate_state] ? v.candidate_state : "unknown" }));
 }
 
 const KIND_LABEL = { review: "Review", transition: "Transition", promotion: "Promotion", rollback: "Rollback", guardrail_halt: "Guardrail halt" };
 
 export function renderModelTimeline(events) {
   if (!events.length) return `<p data-state="empty">No model history is recorded.</p>`;
-  const rows = events.map((t) => {
-    let what = "";
-    if (t.kind === "transition") what = `${STATE_LABEL[t.from] || t.from} → ${STATE_LABEL[t.to] || t.to}`;
-    else if (t.kind === "promotion") what = `Promoted${t.previous_version_id ? `, replacing ${t.previous_version_id}` : ""}${t.what ? `: ${t.what}` : ""}`;
-    else if (t.kind === "rollback") what = `Withdrawn; restored ${recorded(t.restored_version_id)}`;
-    else if (t.kind === "review") what = `${t.decision === "approved" ? "Approved" : "Rejected"} against ${recorded(t.previous_version_id)}`;
-    else if (t.kind === "guardrail_halt") what = `${recorded(t.metric)} ${t.observed} over limit ${t.limit}`;
-    return `<tr data-kind="${e(KIND_LABEL[t.kind] ? t.kind : "unknown")}"><td>${e(when(t.at))}</td><td>${e(KIND_LABEL[t.kind] || UNKNOWN)}</td><th scope="row">${e(t.version_id)}</th><td>${e(what)}</td><td>${e(recorded(t.actor_role))}</td><td>${e(recorded(t.reason))}</td></tr>`;
-  });
-  return table("ds-models__timeline", ["Time", "Event", "Version", "What", "Actor role", "Reason"], rows);
+  const what = (t) => {
+    if (t.kind === "transition") return `${STATE_LABEL[t.from] || t.from} → ${STATE_LABEL[t.to] || t.to}`;
+    if (t.kind === "promotion") return `Promoted${t.previous_version_id ? `, replacing ${t.previous_version_id}` : ""}${t.what ? `: ${t.what}` : ""}`;
+    if (t.kind === "rollback") return `Withdrawn; restored ${recorded(t.restored_version_id)}`;
+    if (t.kind === "review") return `${t.decision === "approved" ? "Approved" : "Rejected"} against ${recorded(t.previous_version_id)}`;
+    if (t.kind === "guardrail_halt") return `${recorded(t.metric)} ${t.observed} over limit ${t.limit}`;
+    return "";
+  };
+  return table("ds-models__timeline", "Promotion and rollback history", [
+    { key: "time", label: "Time", cell: (t) => e(when(t.at)) },
+    { key: "event", label: "Event", cell: (t) => e(KIND_LABEL[t.kind] || UNKNOWN) },
+    { key: "version", label: "Version", rowHeader: true, cell: (t) => e(t.version_id) },
+    { key: "what", label: "What", cell: (t) => e(what(t)) },
+    { key: "actor_role", label: "Actor role", cell: (t) => e(recorded(t.actor_role)) },
+    { key: "reason", label: "Reason", cell: (t) => e(recorded(t.reason)) },
+  ], events, (t) => ({ "data-kind": KIND_LABEL[t.kind] ? t.kind : "unknown" }));
 }
 
 export function renderModels(body, { httpStatus = 200 } = {}) {

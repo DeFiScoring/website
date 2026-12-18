@@ -45,20 +45,30 @@ function target(t) {
 
 export function renderIncidentList(incidents) {
   if (!incidents.length) return `<p data-state="no_incidents">No incident is recorded.</p>`;
-  const rows = incidents.map((i) => `<tr data-incident="${e(i.id)}" data-status="${e(i.status === "closed" ? "closed" : "open")}" data-record="${e(i.record === "complete" ? "complete" : "incomplete")}">`
-    + `<th scope="row">${e(i.scope)}</th><td>${e(typeLabel(i.trigger))}</td><td>${e(when(i.opened_at))}</td>`
-    + `<td>${i.status === "closed" ? e(when(i.closed_at)) : pill("warn", "Open")}</td><td>${e(target(i.rollback_target))}</td>`
-    + `<td>${e(recorded(i.note_ref))}</td><td>${e(recorded(i.release_record))}</td>`
-    + `<td>${i.record === "complete" ? "Complete" : `${pill("bad", "Record incomplete")}<ul>${(i.missing || []).map((m) => `<li>Missing: ${e(m)}</li>`).join("")}</ul>`}</td></tr>`);
-  return table("ds-incidents__list", ["Scope", "Opened by", "Opened", "Closed", "Rollback target", "Post-incident note", "Release record", "Record"], rows);
+  return table("ds-incidents__list", "Incidents", [
+    { key: "scope", label: "Scope", rowHeader: true, cell: (i) => e(i.scope) },
+    { key: "opened_by", label: "Opened by", cell: (i) => e(typeLabel(i.trigger)) },
+    { key: "opened", label: "Opened", cell: (i) => e(when(i.opened_at)) },
+    { key: "closed", label: "Closed", cell: (i) => i.status === "closed" ? e(when(i.closed_at)) : pill("warn", "Open") },
+    { key: "rollback_target", label: "Rollback target", cell: (i) => e(target(i.rollback_target)) },
+    { key: "note", label: "Post-incident note", attrs: { "data-col": "note" }, cell: (i) => e(recorded(i.note_ref)) },
+    { key: "release_record", label: "Release record", attrs: { "data-col": "release_record" }, cell: (i) => e(recorded(i.release_record)) },
+    { key: "record", label: "Record", cell: (i) => i.record === "complete" ? "Complete" : `${pill("bad", "Record incomplete")}<ul>${(i.missing || []).map((m) => `<li>Missing: ${e(m)}</li>`).join("")}</ul>` },
+  ], incidents, (i) => ({ "data-incident": i.id, "data-status": i.status === "closed" ? "closed" : "open", "data-record": i.record === "complete" ? "complete" : "incomplete" }));
 }
 
 export function renderTimeline(events) {
   if (!events.length) return `<p data-state="empty">No history is recorded.</p>`;
-  const rows = events.map((t, n) => `<tr data-event="${e(t.id)}" data-seq="${n}"${t.missing?.length ? ' data-record="incomplete"' : ""}><td>${e(when(t.at_iso))}</td><th scope="row">${e(typeLabel(t.type))}</th>`
-    + `<td>${e(t.scope)}</td><td>${e(recorded(t.target))}</td><td>${e(recorded(t.actor_id))}${t.actor_role ? `<br><small>${e(t.actor_role)}</small>` : ""}</td><td>${e(recorded(t.reason))}</td>`
-    + `<td>${e(t.source)}${t.missing?.length ? `<br>${pill("bad", "Missing: " + t.missing.join("; "))}` : ""}</td></tr>`);
-  return table("ds-incidents__timeline", ["Time", "Event", "Scope", "Target", "Actor", "Reason", "Stored in"], rows);
+  const seq = new Map(events.map((t, n) => [t, n]));
+  return table("ds-incidents__timeline", "History", [
+    { key: "time", label: "Time", cell: (t) => e(when(t.at_iso)) },
+    { key: "event", label: "Event", rowHeader: true, cell: (t) => e(typeLabel(t.type)) },
+    { key: "scope", label: "Scope", cell: (t) => e(t.scope) },
+    { key: "target", label: "Target", cell: (t) => e(recorded(t.target)) },
+    { key: "actor", label: "Actor", cell: (t) => `${e(recorded(t.actor_id))}${t.actor_role ? `<br><small>${e(t.actor_role)}</small>` : ""}` },
+    { key: "reason", label: "Reason", cell: (t) => e(recorded(t.reason)) },
+    { key: "source", label: "Stored in", cell: (t) => `${e(t.source)}${t.missing?.length ? `<br>${pill("bad", "Missing: " + t.missing.join("; "))}` : ""}` },
+  ], events, (t) => ({ "data-event": t.id, "data-seq": seq.get(t), ...(t.missing?.length ? { "data-record": "incomplete" } : {}) }));
 }
 
 export function renderIncidents(body, { httpStatus = 200 } = {}) {
