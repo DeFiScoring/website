@@ -4,7 +4,7 @@
 //   node scripts/build-prototype-713.mjs          writes prototype/713/
 //   node scripts/build-prototype-713.mjs --check  exits 1 if prototype/713/ is stale
 //
-// Source: docs/design/issue-713/pass{1,2,3,4}/*.dc.html and each canvas.json.
+// Source: docs/design/issue-713/pass{1,2,3,5}/*.dc.html and each canvas.json.
 // Each board becomes prototype/713/<pass>/<Board>.html: its markup as a JSON
 // tree, its Component class as an inline script, rendered in the browser by
 // prototype/713/dc-lite.js. prototype/713/screens.html lists every screen.
@@ -23,7 +23,7 @@ const PASSES = [
   { id: "pass1", canvas: "51GYGgS6yphZkZp9eHcY5d", name: "Pass 1 · prompts 00–06 and 08" },
   { id: "pass2", canvas: "Pf2TDCdGSNkda7Y4UmWFnP", name: "Pass 2 · prompts 07, 09–11 and tablet" },
   { id: "pass3", canvas: "KjGZjDsSMXfovPv2PaD3bc", name: "Pass 3 · prompts 12–26 and traceability" },
-  { id: "pass4", canvas: "WwbTwofCwtJLwZpPW23py2", name: "Pass 4 · gap closure for #716–#722, #724, #725, #728" },
+  { id: "pass5", canvas: "WwbTwofCwtJLwZpPW23py2", name: "Pass 5 · gap closure for #716–#722, #724, #725, #728" },
 ];
 
 // ------------------------------------------------------------------ parsing
