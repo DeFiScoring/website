@@ -48,6 +48,52 @@ function check(name, cond, detail) {
   check("after expiry without conversion evidence: value unresolved", noev.pt_value === null && noev.value_state === "unresolved_missing_conversion_evidence");
   check("admission requirements are documented", ADMISSION_REQUIREMENTS.length >= 4);
 }
+
+// Boundaries (S13, DFS-20261218-S13): order independence, sign, uncovered funding, branches.
+{
+  const rules = { venue: "venue_test", margin_mode: "cross", rules_version: "rules_test_1", initial_margin: "5000", notional: "100000", retention_rate: "0.10" };
+  const a = transferCeiling({ ...rules, balances: [{ id: "b1", amount: "12000", view: "spot" }, { id: "b1", amount: "9000", view: "margin" }] });
+  const b = transferCeiling({ ...rules, balances: [{ id: "b1", amount: "9000", view: "margin" }, { id: "b1", amount: "12000", view: "spot" }] });
+  check("one balance id with two amounts is refused, not resolved to whichever came first",
+    a.state === "conflicting_balance" && a.transfer_ceiling === null && a.balance_id === "b1" && JSON.stringify(a.amounts) === '["12000","9000"]', a);
+  check("…and the refusal is the same in either input order", JSON.stringify(a) === JSON.stringify(b), { a, b });
+  check("a refused ceiling leaves the whole bill unmet", billShortfall({ ceiling: a.transfer_ceiling, bill: "3000" }).at_least === "3000");
+  const same = transferCeiling({ ...rules, balances: [{ id: "b1", amount: "12000.00", view: "spot" }, { id: "b1", amount: "12000", view: "margin" }] });
+  check("the same amount in two spellings is one balance", same.state === "assessed" && same.equity === "12000" && same.transfer_ceiling === "2000", same);
+  const edge = transferCeiling({ ...rules, balances: [{ id: "b1", amount: "10000" }] });
+  check("boundary: equity exactly at the requirement gives a ceiling of 0, not negative", edge.transfer_ceiling === "0", edge);
+  const under = transferCeiling({ ...rules, balances: [{ id: "b1", amount: "7000" }] });
+  check("below the requirement the ceiling is 0, never negative", under.transfer_ceiling === "0" && billShortfall({ ceiling: under.transfer_ceiling, bill: "3000" }).at_least === "3000", under);
+}
+{
+  const base = { underlying_qty: "10", price: "2000", days: 5, margin: "500", custodian_claim: "3000", release_delay_days: 1, settlement_due_days: 2 };
+  const fav = stressMatched({ ...base, funding_rate_per_day: "-0.001" });
+  check("favourable funding: unavailable margin 0, never negative; the 100 credit is reported, not counted",
+    fav.unavailable_margin === "0" && fav.margin_after_funding === "500" && fav.funding_credit_unreconciled === "100" && fav.funding_cost === "-100", fav);
+  const big = stressMatched({ ...base, funding_rate_per_day: "0.01" });
+  check("funding 1,000 against margin 500: all 500 unavailable and 500 reported uncovered",
+    big.unavailable_margin === "500" && big.margin_after_funding === "0" && big.funding_uncovered === "500", big);
+  const exact = stressMatched({ ...base, funding_rate_per_day: "0.005" });
+  check("boundary: funding exactly equal to margin leaves 0 and nothing uncovered", exact.margin_after_funding === "0" && exact.funding_uncovered === "0" && exact.unavailable_margin === "500", exact);
+  const un = stressMatched({ ...base, funding_rate_per_day: "0.001", long_qty: "10", short_qty: "9" });
+  check("an unmatched pair reports its net directional exposure (10 long, 9 short at 2,000 = 2,000)",
+    un.net_directional === "2000" && un.gross_exposure === "38000" && un.underlying_counted_once === "20000" && un.funding_cost === "90", un);
+  const due = stressMatched({ ...base, funding_rate_per_day: "0", release_delay_days: 2, settlement_due_days: 2 });
+  check("boundary: a release on the settlement day is in time", due.custodian.missed_settlement === false && due.custodian.available_by_settlement === "3000");
+}
+{
+  const edges = [
+    { from: "wallet", to: "pt_mkt", kind: "buy", amount: "100" },
+    { from: "pt_mkt", to: "lend_a", kind: "collateral", amount: "60" },
+    { from: "pt_mkt", to: "lend_b", kind: "collateral", amount: "40" },
+    { from: "lend_a", to: "wallet2", kind: "borrow", amount: "30" },
+  ];
+  const br = tracePtLoop({ edges, discount: "0.05", expired: false, conversion_evidence: true, start: "wallet" });
+  check("a node with two outgoing edges stops with branch_not_traced and the untraced amount, not a silent first-edge pick",
+    br.unresolved?.reason === "branch_not_traced" && br.unresolved.at_node === "pt_mkt" && br.unresolved.amount === "100" && br.complete === false, br);
+  const lin = tracePtLoop({ edges: [{ from: "w", to: "p", kind: "buy", amount: "50" }], discount: "0", expired: false, conversion_evidence: true, start: "w" });
+  check("a path that ends without repeating is complete", lin.complete === true && lin.unresolved === null && lin.net === "50", lin);
+}
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
