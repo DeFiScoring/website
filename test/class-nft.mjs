@@ -259,6 +259,20 @@ check("card claims no price view, valuation or safety", !/price target|fair valu
   check("sales: the filtered series claims no source of its own", !("source" in a.filtered.provenance) && !("as_of" in a.filtered.provenance));
 }
 
+// ── #621 robustness regressions (point in time, redelivery) ─────────────────
+// Synthetic variants of fixture dossiers; the relational versions run in test/validation-class-robustness.mjs.
+{
+  const whale = FIXTURES.find((f) => f.id === "one_holder").dossier.holders.balances;
+  check("#621: an identical holder row delivered twice counts once", holderConcentration([whale[0], ...whale]).top_share === holderConcentration(whale).top_share);
+  const h = healthy("col_late");
+  const late = (f) => ({ ...f, as_of: "2026-12-02T00:00:00.000Z" });
+  const ev = evaluateNftCollection({ ...h, sales: late(h.sales), holders: late(h.holders), bids: late(h.bids), metadata: late(h.metadata) }, FIXTURE_PARAMS, { as_of: AS_OF });
+  check("#621: sales, holder, bid and metadata observations dated after the evaluation time are absent",
+    ev.dimensions.every((d) => d.state === "insufficient"), ev.dimensions);
+  const fl = floorView([{ source: "late", as_of: "2026-12-02T00:00:00.000Z", floor: 9 }], { has_sales: true, as_of: AS_OF, max_age_days: 2 });
+  check("#621: a floor dated after the evaluation time is unavailable", fl[0].state === "unavailable" && fl[0].reason === "observed_after_evaluation_time", fl);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);

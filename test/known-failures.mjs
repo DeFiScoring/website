@@ -50,6 +50,16 @@ check("fixture: an entry expiring today is still valid", one({ ...ok, expires: "
 check("fixture: an issue that is not #n is rejected", codes(one({ ...ok, issue: "119" })).includes("bad-issue"));
 check("fixture: an empty signature is rejected", codes(one({ ...ok, signature: {} })).includes("empty-signature"));
 check("fixture: a malformed date is rejected", codes(one({ ...ok, added: "Dec 1" })).includes("bad-date"));
+check("fixture: a reviewer outside the register's reviewers is rejected",
+  codes(one({ ...ok, reviewer: "someone" }, { reviewers: ["Risk owner"] })).join() === "bad-reviewer" && one({ ...ok, reviewer: "Risk owner" }, { reviewers: ["Risk owner"] }).length === 0);
+check("fixture: an entry for a suite that does not read the register is rejected", codes(one(ok, { suites: ["other"] })).join() === "unknown-suite");
+check("fixture: a bounded signature needs bound_reason",
+  codes(one({ ...ok, signature: { maxCalls: { lte: 63 } } })).join() === "bound-without-reason" && one({ ...ok, signature: { maxCalls: { lte: 63 } }, bound_reason: "r" }).length === 0);
+check("fixture: an expiry further than max_expiry_days from added (or reviewed) is rejected",
+  codes(one({ ...ok, added: "2026-12-01", expires: "2027-06-01" }, { max_expiry_days: 120 })).join() === "expiry-too-far" &&
+  one({ ...ok, added: "2026-06-01", reviewed: "2026-12-01", expires: "2027-03-01" }, { max_expiry_days: 120 }).length === 0);
+check("the register is strict: epics fail validation, and every entry's reviewer and suite come from its own lists",
+  reg.strict_epics === true && Array.isArray(reg.reviewers) && reg.reviewers.length > 0 && Array.isArray(reg.suites) && Number.isInteger(reg.max_expiry_days));
 check("fixture: an epic is reported only when strict_epics is on",
   one({ ...ok, issue: "#106" }, { epics: ["#106"] }).length === 0 && codes(one({ ...ok, issue: "#106" }, { epics: ["#106"], strict_epics: true })).join() === "epic");
 
@@ -81,22 +91,53 @@ function runWith(suite, mutate) {
 }
 const find = (es, s, c) => es.find((e) => e.suite === s && e.case === c);
 
-// A changed observation (the page is now marked partial) changes the
+// The job-matrix allowances were retired with #143 (the suite now asserts no
+// score row and a deferred tick for a faulted wallet). Registering one again
+// for a case that passes is an unexpected pass, and the suite fails, asking
+// for the retirement proof.
+const relisted = runWith("job-matrix", (es) => { es.push({ suite: "job-matrix", case: "rescore:timeout:b", issue: "#143", signature: { faultedRows: 1 }, cause: "rescore-faulted-wallet-persisted", reviewer: "Risk owner", added: "2026-12-15", expires: "2027-01-15", note: "mutation" }); });
+check("mutation: job-matrix fails when an entry is registered for a case that now passes (no row is persisted for the faulted wallet)",
+  relisted.code === 1 && /FAIL  rescore × timeout \(b\) no score is persisted[^\n]*registered as an expected failure \(#143\) but now passes; retire the entry with a check of the fixed behaviour/.test(relisted.out), relisted.out.slice(-1500));
+// A changed failure form: the registered signature says a per-entry source
+// is present; the case fails without one.
+const form = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "tokens-merged-map-names-tier").signature.sourced = true; });
+check("mutation: provider-scenarios fails when an allowed case fails differently, naming both signatures",
+  form.code === 1 && /"id":"tokens-merged-map-names-tier","allowance":"signature-changed"/.test(form.out) &&
+  /registered \{"kind":"value","marked":false,"dated":false,"sourced":true\}, observed \{"kind":"value","marked":false,"dated":false,"sourced":false\}/.test(form.out), form.out.slice(-1500));
+// A changed observation (the answer is now marked) changes the
 // signature: an allowance never absorbs a different failure. The job-matrix
 // allowances were retired with #143 (#683), so this runs on provider-scenarios.
-const sig = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "nft-moralis-cursor").signature.marked = true; });
+const sig = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "token-price-defillama-time-dropped").signature.marked = true; });
 check("mutation: provider-scenarios fails when an allowed case fails differently, naming both signatures",
-  sig.code === 1 && /"id":"nft-moralis-cursor","allowance":"signature-changed"/.test(sig.out) && /registered \{"kind":"value","marked":true,"dated":false,"sourced":true\}/.test(sig.out), sig.out.slice(-1500));
-const cls = runWith("provider-matrix", (es) => { find(es, "provider-matrix", "getNativeBalance:error-envelope").signature.result = "null"; });
-check("mutation: provider-matrix fails when an allowed defect returns a different result class",
+  sig.code === 1 && /"id":"token-price-defillama-time-dropped","allowance":"signature-changed"/.test(sig.out) && /registered \{"kind":"value","marked":true,"dated":false,"sourced":false\}/.test(sig.out), sig.out.slice(-1500));
+// The provider-matrix error-body allowances were retired when #119 fixed them,
+// so the mutation re-registers one of those cases with its old signature: the
+// fixed read no longer matches it, and the suite must say so.
+const cls = runWith("provider-matrix", (es) => { es.push({ suite: "provider-matrix", case: "getNativeBalance:error-envelope", issue: "#119",
+  signature: { result: "zero", tiers: "stops-at-moralis" }, cause: "provider-error-body-read-as-data", reviewer: "test",
+  added: "2026-12-09", expires: "2027-03-14", note: "re-registered by the mutation test" }); });
+check("mutation: provider-matrix fails when a registered defect returns a different result class",
   cls.code === 1 && /FAIL  known defect still present \(#119, provider-error-body-read-as-data\) — getNativeBalance:error-envelope/.test(cls.out) && /"allowance":"signature-changed"/.test(cls.out), cls.out.slice(-1500));
-const exp = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "nft-moralis-cursor").expires = "2026-12-01"; });
+const exp = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "token-price-defillama-time-dropped").expires = "2026-12-01"; });
 check("expiry: provider-scenarios fails on an expired entry, naming it",
-  exp.code === 1 && /provider-scenarios:nft-moralis-cursor allowance expired on 2026-12-01 \(#119\)/.test(exp.out), exp.out.slice(-1500));
-const gone = runWith("provider-scenarios", (es) => { es.splice(es.indexOf(find(es, "provider-scenarios", "nft-moralis-cursor")), 1); });
+  exp.code === 1 && /provider-scenarios:token-price-defillama-time-dropped allowance expired on 2026-12-01 \(#119\)/.test(exp.out), exp.out.slice(-1500));
+const gone = runWith("provider-scenarios", (es) => { es.splice(es.indexOf(find(es, "provider-scenarios", "token-price-defillama-time-dropped")), 1); });
 check("retirement: removing an entry whose case still fails turns it into an ordinary failure (not-registered)",
-  gone.code === 1 && /"id":"nft-moralis-cursor","allowance":"not-registered"/.test(gone.out), gone.out.slice(-1500));
+  gone.code === 1 && /"id":"token-price-defillama-time-dropped","allowance":"not-registered"/.test(gone.out), gone.out.slice(-1500));
 check("register: job-matrix holds no allowances since #143 was fixed (#683)", !reg.entries.some((e) => e.suite === "job-matrix"));
+check("register: provider-matrix holds no allowances since the #119 error-body reads were fixed", !reg.entries.some((e) => e.suite === "provider-matrix"));
+check("register: the four pagination entries are retired (a truncated list is unavailable, #119 ruling 2026-12-18)",
+  !reg.entries.some((e) => ["erc20-alchemy-pagekey", "nft-alchemy-pagekey", "nft-moralis-cursor", "nft-reservoir-continuation"].includes(e.case)));
+check("register: batch-slot-dropped is retired (a short batch answer now throws, #119)", !reg.entries.some((e) => e.case === "batch-slot-dropped"));
+const ghostS = runWith("provider-scenarios", (es) => { es.push({ ...find(es, "provider-scenarios", "token-price-defillama-time-dropped"), case: "no-such-case" }); });
+check("mismatch: provider-scenarios fails on an entry naming a case it does not have",
+  ghostS.code === 1 && /FAIL  every provider-scenarios entry in test\/known-failures.json names a case that exists[^\n]*no-such-case/.test(ghostS.out), ghostS.out.slice(-1500));
+const ghostM = runWith("provider-matrix", (es) => { es.push({ suite: "provider-matrix", case: "noSuchRead:error-envelope", issue: "#119", signature: { result: "error-as-data", tiers: "all" }, cause: "provider-error-body-read-as-data", reviewer: "Risk owner", added: "2026-12-09", expires: "2027-03-14", note: "mutation" }); });
+check("mismatch: provider-matrix fails on an entry naming a read it never exercises",
+  ghostM.code === 1 && /FAIL  known defect still present[^\n]*noSuchRead:error-envelope[^\n]*never exercised/.test(ghostM.out), ghostM.out.slice(-1500));
+const ghostJ = runWith("job-matrix", (es) => { es.push({ suite: "job-matrix", case: "rescore:no-such-kind:a", issue: "#143", signature: { ok: false }, cause: "c", reviewer: "Risk owner", added: "2026-12-15", expires: "2027-01-15", note: "mutation" }); });
+check("mismatch: job-matrix fails on an entry naming a case it never reaches",
+  ghostJ.code === 1 && /FAIL  every job-matrix entry in test\/known-failures.json was reached[^\n]*rescore:no-such-kind:a/.test(ghostJ.out), ghostJ.out.slice(-1500));
 rmSync(tmp, { recursive: true, force: true });
 
 console.log(`\n${passed}/${passed + failed} passed`);

@@ -1,0 +1,59 @@
+---
+layout: default
+title: Trust center and service status
+permalink: /trust/
+description: "Service status, data freshness, corrections and how to raise a problem with DeFi Scoring."
+sitemap: false
+---
+<!-- Trust center (#820). Public and privacy-safe: no account, book or wallet
+     data is read or shown. Component health comes only from evidence; a
+     component with no health evidence is "Unknown", never "Operational".
+     Logic: assets/js/pro/trust.js (tested in test/pro-product.mjs). -->
+<style>
+  .tc{max-width:900px;margin:0 auto;padding:24px 16px;overflow-wrap:anywhere}
+  .tc h1{font-size:28px;margin:0 0 8px}.tc h2{font-size:20px;margin:28px 0 8px}
+  .tc table{width:100%;border-collapse:collapse}.tc th,.tc td{text-align:left;padding:8px 6px;border-bottom:1px solid rgba(255,255,255,.12);vertical-align:top}
+  .tc .st{font-weight:700}.tc .st--operational{color:#7fe7a0}.tc .st--degraded,.tc .st--interrupted{color:#ffd166}.tc .st--unknown{color:#cfd8e3}
+  .tc .banner{border-left:4px solid #ffd166;padding:8px 12px;background:rgba(255,209,102,.08);margin:12px 0}
+  .tc a:focus-visible,.tc button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+  .tc button{min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid rgba(0,245,255,.4);background:transparent;color:inherit;font:inherit;cursor:pointer}
+</style>
+<div class="tc">
+  <h1>Trust center</h1>
+  <p>What is working now, how fresh the data is, and how to tell us when something is wrong. This page never shows account or portfolio details.</p>
+  <div id="tc-banner" role="status" aria-live="polite"></div>
+  <h2 id="tc-status-h">Service status</h2>
+  <table aria-labelledby="tc-status-h"><thead><tr><th scope="col">Component</th><th scope="col">State</th><th scope="col">Last verified</th></tr></thead>
+    <tbody id="tc-rows"><tr><td colspan="3">Checking…</td></tr></tbody></table>
+  <p><button type="button" id="tc-retry">Check again</button></p>
+  <p>A component shows <strong>Unknown</strong> when we have no current health evidence for it. That does not mean it is working.</p>
+  <h2>Corrections and replaced results</h2>
+  <p>When a published result is corrected, it links to its replacement. Copies of the earlier result that were already shared or downloaded are not updated automatically.</p>
+  <h2>Methods and coverage</h2>
+  <p><a href="/methodology/">Methodology</a> explains how scores are produced and when we abstain. Unsupported networks, protocols and assets are not scored, and nothing is inferred about them.</p>
+  <h2>Help and challenges</h2>
+  <ul>
+    <li><a href="/dashboard/report-issue/">Report a problem or challenge a result</a></li>
+    <li><a href="/terms/">Terms</a> · <a href="/privacy/">Privacy</a> · <a href="/disclaimer/">Disclaimer</a></li>
+    <li>Accessibility: if any page cannot be used with a keyboard, a screen reader or at 200% text, <a href="/dashboard/report-issue/">tell us</a>.</li>
+  </ul>
+</div>
+<script type="module">
+  import { publicStatus, COMPONENTS } from "{{ '/assets/js/pro/trust.js' | relative_url }}";
+  const LABEL = { site: "Website", price_feeds: "Price feeds", chain_reads: "Chain reads", scoring: "Scoring", report_exports: "Report exports (server)", issued_reports: "Issued reports" };
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  async function load() {
+    const now = new Date().toISOString();
+    const health = {};
+    try {
+      const r = await fetch("/health", { cache: "no-store" });
+      if (r.ok && (await r.json()).ok === true) health.site = { state: "ok", last_verified_at: now };
+    } catch { /* no evidence → unknown */ }
+    const s = publicStatus(health, { now });
+    document.getElementById("tc-rows").innerHTML = s.components.map((c) =>
+      `<tr><th scope="row">${esc(LABEL[c.component])}</th><td><span class="st st--${esc(c.state)}">${esc(c.label)}</span></td><td>${c.last_verified_at ? esc(new Date(c.last_verified_at).toUTCString()) : "No evidence"}</td></tr>`).join("");
+    document.getElementById("tc-banner").innerHTML = s.banner ? `<p class="banner">${esc(s.banner)} Scores shown elsewhere are dated, not current.</p>` : "";
+  }
+  document.getElementById("tc-retry").addEventListener("click", load);
+  load();
+</script>

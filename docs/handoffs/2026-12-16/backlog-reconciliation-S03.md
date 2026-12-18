@@ -59,7 +59,7 @@ A further 115 claims don't name a session.
 
 | Issues | Notes | Proposed owner |
 |---|---|---|
-| #844–#873 (30) | Children of #843. #874 (S15) landed the deterministic core. Seven suites from it are on `main` but not in the runner: portfolio-membership #844, portfolio-cutoff #847, flow-reconcile #849, loan-health #850, model-compare #851, usage-ledger #857 and agent-plan #862. They are `deferred` in `test/manifest.json` until a #200 runner request. | S15 |
+| #844–#873 (30) | Children of #843. #874 (S15) landed the deterministic core. Its seven suites (portfolio-membership #844, portfolio-cutoff #847, flow-reconcile #849, loan-health #850, model-compare #851, usage-ledger #857 and agent-plan #862) were `deferred` and moved into the runner on `claude/dreamy-sagan-udye7x` (2026-12-17). | S15 |
 | #222 | Has no claim but has PRs: #708, #387 and #883 merged; #901 is open. v1 `data_status` rule 3 is on `main` through #554. | S10 (author of #708) |
 | #532 | Extract the remaining domain logic from `worker/index.js`. The ratchet is on #919 (3343 → 3340 lines). This is ongoing work under #255. | S03 |
 | #758, #759 | Reliability E6 and E7. #886 merged; #906 (#759) is open. | Author of #906; #759 needs the owner's sign-off |

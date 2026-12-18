@@ -1,0 +1,6781 @@
+{
+ "summary": {
+  "note": "This is emulation in headless Chromium 158.0.8127.88 (Playwright 1.65.2). It is not a test with people, physical devices or assistive technology.",
+  "renders": 558,
+  "failures": 0,
+  "warnings": 480,
+  "invariants": {
+   "checked": 164,
+   "passed": 164
+  },
+  "widths": [
+   320,
+   390,
+   430,
+   768,
+   1440,
+   720
+  ]
+ },
+ "failures": [],
+ "warnings": [
+  "pass4/A07Phone?scenario=reviewer@320: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=reviewer@390: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=reviewer@430: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=reviewer@768: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=reviewer@1440: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=reviewer@720: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=analyst@320: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=analyst@390: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=analyst@430: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=analyst@768: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=analyst@1440: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=analyst@720: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=viewer@320: 2 text elements under 16px",
+  "pass4/A07Phone?scenario=viewer@390: 2 text elements under 16px",
+  "pass4/A07Phone?scenario=viewer@430: 2 text elements under 16px",
+  "pass4/A07Phone?scenario=viewer@768: 2 text elements under 16px",
+  "pass4/A07Phone?scenario=viewer@1440: 2 text elements under 16px",
+  "pass4/A07Phone?scenario=viewer@720: 2 text elements under 16px",
+  "pass4/A07Phone?scenario=switch@320: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=switch@390: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=switch@430: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=switch@768: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=switch@1440: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=switch@720: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=expired@320: 2 text elements under 16px",
+  "pass4/A07Phone?scenario=expired@390: 2 text elements under 16px",
+  "pass4/A07Phone?scenario=expired@430: 2 text elements under 16px",
+  "pass4/A07Phone?scenario=expired@768: 2 text elements under 16px",
+  "pass4/A07Phone?scenario=expired@1440: 2 text elements under 16px",
+  "pass4/A07Phone?scenario=expired@720: 2 text elements under 16px",
+  "pass4/A07Phone?scenario=offline@320: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=offline@390: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=offline@430: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=offline@768: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=offline@1440: 8 text elements under 16px",
+  "pass4/A07Phone?scenario=offline@720: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=reviewer@320: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=reviewer@390: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=reviewer@430: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=reviewer@768: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=reviewer@1440: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=reviewer@720: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=analyst@320: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=analyst@390: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=analyst@430: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=analyst@768: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=analyst@1440: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=analyst@720: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=viewer@320: 2 text elements under 16px",
+  "pass4/A07Desk?scenario=viewer@390: 2 text elements under 16px",
+  "pass4/A07Desk?scenario=viewer@430: 2 text elements under 16px",
+  "pass4/A07Desk?scenario=viewer@768: 2 text elements under 16px",
+  "pass4/A07Desk?scenario=viewer@1440: 2 text elements under 16px",
+  "pass4/A07Desk?scenario=viewer@720: 2 text elements under 16px",
+  "pass4/A07Desk?scenario=switch@320: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=switch@390: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=switch@430: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=switch@768: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=switch@1440: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=switch@720: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=expired@320: 2 text elements under 16px",
+  "pass4/A07Desk?scenario=expired@390: 2 text elements under 16px",
+  "pass4/A07Desk?scenario=expired@430: 2 text elements under 16px",
+  "pass4/A07Desk?scenario=expired@768: 2 text elements under 16px",
+  "pass4/A07Desk?scenario=expired@1440: 2 text elements under 16px",
+  "pass4/A07Desk?scenario=expired@720: 2 text elements under 16px",
+  "pass4/A07Desk?scenario=offline@320: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=offline@390: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=offline@430: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=offline@768: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=offline@1440: 8 text elements under 16px",
+  "pass4/A07Desk?scenario=offline@720: 8 text elements under 16px",
+  "pass4/D10Phone?scenario=ok@320: 7 text elements under 16px",
+  "pass4/D10Phone?scenario=ok@390: 7 text elements under 16px",
+  "pass4/D10Phone?scenario=ok@430: 7 text elements under 16px",
+  "pass4/D10Phone?scenario=ok@768: 7 text elements under 16px",
+  "pass4/D10Phone?scenario=ok@1440: 7 text elements under 16px",
+  "pass4/D10Phone?scenario=ok@720: 7 text elements under 16px",
+  "pass4/D10Phone?scenario=unsupported@320: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=unsupported@390: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=unsupported@430: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=unsupported@768: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=unsupported@1440: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=unsupported@720: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=quota@320: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=quota@390: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=quota@430: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=quota@768: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=quota@1440: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=quota@720: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=stale@320: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=stale@390: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=stale@430: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=stale@768: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=stale@1440: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=stale@720: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=superseded@320: 7 text elements under 16px",
+  "pass4/D10Phone?scenario=superseded@390: 7 text elements under 16px",
+  "pass4/D10Phone?scenario=superseded@430: 7 text elements under 16px",
+  "pass4/D10Phone?scenario=superseded@768: 7 text elements under 16px",
+  "pass4/D10Phone?scenario=superseded@1440: 7 text elements under 16px",
+  "pass4/D10Phone?scenario=superseded@720: 7 text elements under 16px",
+  "pass4/D10Phone?scenario=nullzero@320: 8 text elements under 16px",
+  "pass4/D10Phone?scenario=nullzero@390: 8 text elements under 16px",
+  "pass4/D10Phone?scenario=nullzero@430: 8 text elements under 16px",
+  "pass4/D10Phone?scenario=nullzero@768: 8 text elements under 16px",
+  "pass4/D10Phone?scenario=nullzero@1440: 8 text elements under 16px",
+  "pass4/D10Phone?scenario=nullzero@720: 8 text elements under 16px",
+  "pass4/D10Phone?scenario=revoked@320: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=revoked@390: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=revoked@430: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=revoked@768: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=revoked@1440: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=revoked@720: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=nokey@320: 5 text elements under 16px",
+  "pass4/D10Phone?scenario=nokey@390: 5 text elements under 16px",
+  "pass4/D10Phone?scenario=nokey@430: 5 text elements under 16px",
+  "pass4/D10Phone?scenario=nokey@768: 5 text elements under 16px",
+  "pass4/D10Phone?scenario=nokey@1440: 5 text elements under 16px",
+  "pass4/D10Phone?scenario=nokey@720: 5 text elements under 16px",
+  "pass4/D10Phone?scenario=offline@320: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=offline@390: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=offline@430: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=offline@768: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=offline@1440: 6 text elements under 16px",
+  "pass4/D10Phone?scenario=offline@720: 6 text elements under 16px",
+  "pass4/M11Phone?scenario=setup@320: 7 text elements under 16px",
+  "pass4/M11Phone?scenario=setup@390: 7 text elements under 16px",
+  "pass4/M11Phone?scenario=setup@430: 7 text elements under 16px",
+  "pass4/M11Phone?scenario=setup@768: 7 text elements under 16px",
+  "pass4/M11Phone?scenario=setup@1440: 7 text elements under 16px",
+  "pass4/M11Phone?scenario=setup@720: 7 text elements under 16px",
+  "pass4/M11Phone?scenario=preview@320: 8 text elements under 16px",
+  "pass4/M11Phone?scenario=preview@390: 8 text elements under 16px",
+  "pass4/M11Phone?scenario=preview@430: 8 text elements under 16px",
+  "pass4/M11Phone?scenario=preview@768: 8 text elements under 16px",
+  "pass4/M11Phone?scenario=preview@1440: 8 text elements under 16px",
+  "pass4/M11Phone?scenario=preview@720: 8 text elements under 16px",
+  "pass4/M11Phone?scenario=granted@320: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=granted@390: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=granted@430: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=granted@768: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=granted@1440: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=granted@720: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=strict@320: 4 text elements under 16px",
+  "pass4/M11Phone?scenario=strict@390: 4 text elements under 16px",
+  "pass4/M11Phone?scenario=strict@430: 4 text elements under 16px",
+  "pass4/M11Phone?scenario=strict@768: 4 text elements under 16px",
+  "pass4/M11Phone?scenario=strict@1440: 4 text elements under 16px",
+  "pass4/M11Phone?scenario=strict@720: 4 text elements under 16px",
+  "pass4/M11Phone?scenario=expired@320: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=expired@390: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=expired@430: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=expired@768: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=expired@1440: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=expired@720: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=revoked@320: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=revoked@390: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=revoked@430: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=revoked@768: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=revoked@1440: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=revoked@720: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=quota@320: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=quota@390: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=quota@430: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=quota@768: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=quota@1440: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=quota@720: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=tokens@320: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=tokens@390: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=tokens@430: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=tokens@768: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=tokens@1440: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=tokens@720: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=denied@320: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=denied@390: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=denied@430: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=denied@768: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=denied@1440: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=denied@720: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=stale@320: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=stale@390: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=stale@430: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=stale@768: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=stale@1440: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=stale@720: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=prohibited@320: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=prohibited@390: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=prohibited@430: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=prohibited@768: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=prohibited@1440: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=prohibited@720: 11 text elements under 16px",
+  "pass4/M11Phone?scenario=offline@320: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=offline@390: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=offline@430: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=offline@768: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=offline@1440: 10 text elements under 16px",
+  "pass4/M11Phone?scenario=offline@720: 10 text elements under 16px",
+  "pass4/M11Desk?scenario=setup@320: 13 text elements under 16px",
+  "pass4/M11Desk?scenario=setup@390: 13 text elements under 16px",
+  "pass4/M11Desk?scenario=setup@430: 13 text elements under 16px",
+  "pass4/M11Desk?scenario=setup@768: 13 text elements under 16px",
+  "pass4/M11Desk?scenario=setup@1440: 13 text elements under 16px",
+  "pass4/M11Desk?scenario=setup@720: 13 text elements under 16px",
+  "pass4/M11Desk?scenario=preview@320: 14 text elements under 16px",
+  "pass4/M11Desk?scenario=preview@390: 14 text elements under 16px",
+  "pass4/M11Desk?scenario=preview@430: 14 text elements under 16px",
+  "pass4/M11Desk?scenario=preview@768: 14 text elements under 16px",
+  "pass4/M11Desk?scenario=preview@1440: 14 text elements under 16px",
+  "pass4/M11Desk?scenario=preview@720: 14 text elements under 16px",
+  "pass4/M11Desk?scenario=granted@320: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=granted@390: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=granted@430: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=granted@768: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=granted@1440: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=granted@720: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=strict@320: 10 text elements under 16px",
+  "pass4/M11Desk?scenario=strict@390: 10 text elements under 16px",
+  "pass4/M11Desk?scenario=strict@430: 10 text elements under 16px",
+  "pass4/M11Desk?scenario=strict@768: 10 text elements under 16px",
+  "pass4/M11Desk?scenario=strict@1440: 10 text elements under 16px",
+  "pass4/M11Desk?scenario=strict@720: 10 text elements under 16px",
+  "pass4/M11Desk?scenario=expired@320: 16 text elements under 16px",
+  "pass4/M11Desk?scenario=expired@390: 16 text elements under 16px",
+  "pass4/M11Desk?scenario=expired@430: 16 text elements under 16px",
+  "pass4/M11Desk?scenario=expired@768: 16 text elements under 16px",
+  "pass4/M11Desk?scenario=expired@1440: 16 text elements under 16px",
+  "pass4/M11Desk?scenario=expired@720: 16 text elements under 16px",
+  "pass4/M11Desk?scenario=revoked@320: 17 text elements under 16px",
+  "pass4/M11Desk?scenario=revoked@390: 17 text elements under 16px",
+  "pass4/M11Desk?scenario=revoked@430: 17 text elements under 16px",
+  "pass4/M11Desk?scenario=revoked@768: 17 text elements under 16px",
+  "pass4/M11Desk?scenario=revoked@1440: 17 text elements under 16px",
+  "pass4/M11Desk?scenario=revoked@720: 17 text elements under 16px",
+  "pass4/M11Desk?scenario=quota@320: 19 text elements under 16px",
+  "pass4/M11Desk?scenario=quota@390: 19 text elements under 16px",
+  "pass4/M11Desk?scenario=quota@430: 19 text elements under 16px",
+  "pass4/M11Desk?scenario=quota@768: 19 text elements under 16px",
+  "pass4/M11Desk?scenario=quota@1440: 19 text elements under 16px",
+  "pass4/M11Desk?scenario=quota@720: 19 text elements under 16px",
+  "pass4/M11Desk?scenario=tokens@320: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=tokens@390: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=tokens@430: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=tokens@768: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=tokens@1440: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=tokens@720: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=denied@320: 20 text elements under 16px",
+  "pass4/M11Desk?scenario=denied@390: 20 text elements under 16px",
+  "pass4/M11Desk?scenario=denied@430: 20 text elements under 16px",
+  "pass4/M11Desk?scenario=denied@768: 20 text elements under 16px",
+  "pass4/M11Desk?scenario=denied@1440: 20 text elements under 16px",
+  "pass4/M11Desk?scenario=denied@720: 20 text elements under 16px",
+  "pass4/M11Desk?scenario=stale@320: 19 text elements under 16px",
+  "pass4/M11Desk?scenario=stale@390: 19 text elements under 16px",
+  "pass4/M11Desk?scenario=stale@430: 19 text elements under 16px",
+  "pass4/M11Desk?scenario=stale@768: 19 text elements under 16px",
+  "pass4/M11Desk?scenario=stale@1440: 19 text elements under 16px",
+  "pass4/M11Desk?scenario=stale@720: 19 text elements under 16px",
+  "pass4/M11Desk?scenario=prohibited@320: 20 text elements under 16px",
+  "pass4/M11Desk?scenario=prohibited@390: 20 text elements under 16px",
+  "pass4/M11Desk?scenario=prohibited@430: 20 text elements under 16px",
+  "pass4/M11Desk?scenario=prohibited@768: 20 text elements under 16px",
+  "pass4/M11Desk?scenario=prohibited@1440: 20 text elements under 16px",
+  "pass4/M11Desk?scenario=prohibited@720: 20 text elements under 16px",
+  "pass4/M11Desk?scenario=offline@320: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=offline@390: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=offline@430: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=offline@768: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=offline@1440: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=offline@720: 18 text elements under 16px",
+  "pass4/M11Desk?scenario=loading@320: 3 text elements under 16px",
+  "pass4/M11Desk?scenario=loading@390: 3 text elements under 16px",
+  "pass4/M11Desk?scenario=loading@430: 3 text elements under 16px",
+  "pass4/M11Desk?scenario=loading@768: 3 text elements under 16px",
+  "pass4/M11Desk?scenario=loading@1440: 3 text elements under 16px",
+  "pass4/M11Desk?scenario=loading@720: 3 text elements under 16px",
+  "pass4/V19Review?scenario=review@320: 5 text elements under 16px",
+  "pass4/V19Review?scenario=review@390: 5 text elements under 16px",
+  "pass4/V19Review?scenario=review@430: 5 text elements under 16px",
+  "pass4/V19Review?scenario=review@768: 5 text elements under 16px",
+  "pass4/V19Review?scenario=review@1440: 5 text elements under 16px",
+  "pass4/V19Review?scenario=review@720: 5 text elements under 16px",
+  "pass4/V19Review?scenario=sameauthor@320: 5 text elements under 16px",
+  "pass4/V19Review?scenario=sameauthor@390: 5 text elements under 16px",
+  "pass4/V19Review?scenario=sameauthor@430: 5 text elements under 16px",
+  "pass4/V19Review?scenario=sameauthor@768: 5 text elements under 16px",
+  "pass4/V19Review?scenario=sameauthor@1440: 5 text elements under 16px",
+  "pass4/V19Review?scenario=sameauthor@720: 5 text elements under 16px",
+  "pass4/V19Review?scenario=approved@320: 5 text elements under 16px",
+  "pass4/V19Review?scenario=approved@390: 5 text elements under 16px",
+  "pass4/V19Review?scenario=approved@430: 5 text elements under 16px",
+  "pass4/V19Review?scenario=approved@768: 5 text elements under 16px",
+  "pass4/V19Review?scenario=approved@1440: 5 text elements under 16px",
+  "pass4/V19Review?scenario=approved@720: 5 text elements under 16px",
+  "pass4/V19Review?scenario=intact@320: 6 text elements under 16px",
+  "pass4/V19Review?scenario=intact@390: 6 text elements under 16px",
+  "pass4/V19Review?scenario=intact@430: 6 text elements under 16px",
+  "pass4/V19Review?scenario=intact@768: 6 text elements under 16px",
+  "pass4/V19Review?scenario=intact@1440: 6 text elements under 16px",
+  "pass4/V19Review?scenario=intact@720: 6 text elements under 16px",
+  "pass4/V19Review?scenario=nokey@320: 6 text elements under 16px",
+  "pass4/V19Review?scenario=nokey@390: 6 text elements under 16px",
+  "pass4/V19Review?scenario=nokey@430: 6 text elements under 16px",
+  "pass4/V19Review?scenario=nokey@768: 6 text elements under 16px",
+  "pass4/V19Review?scenario=nokey@1440: 6 text elements under 16px",
+  "pass4/V19Review?scenario=nokey@720: 6 text elements under 16px",
+  "pass4/V19Review?scenario=altered@320: 6 text elements under 16px",
+  "pass4/V19Review?scenario=altered@390: 6 text elements under 16px",
+  "pass4/V19Review?scenario=altered@430: 6 text elements under 16px",
+  "pass4/V19Review?scenario=altered@768: 6 text elements under 16px",
+  "pass4/V19Review?scenario=altered@1440: 6 text elements under 16px",
+  "pass4/V19Review?scenario=altered@720: 6 text elements under 16px",
+  "pass4/V19Review?scenario=superseded@320: 7 text elements under 16px",
+  "pass4/V19Review?scenario=superseded@390: 7 text elements under 16px",
+  "pass4/V19Review?scenario=superseded@430: 7 text elements under 16px",
+  "pass4/V19Review?scenario=superseded@768: 7 text elements under 16px",
+  "pass4/V19Review?scenario=superseded@1440: 7 text elements under 16px",
+  "pass4/V19Review?scenario=superseded@720: 7 text elements under 16px",
+  "pass4/V19Review?scenario=incomplete@320: 6 text elements under 16px",
+  "pass4/V19Review?scenario=incomplete@390: 6 text elements under 16px",
+  "pass4/V19Review?scenario=incomplete@430: 6 text elements under 16px",
+  "pass4/V19Review?scenario=incomplete@768: 6 text elements under 16px",
+  "pass4/V19Review?scenario=incomplete@1440: 6 text elements under 16px",
+  "pass4/V19Review?scenario=incomplete@720: 6 text elements under 16px",
+  "pass4/V19Review?scenario=offline@320: 5 text elements under 16px",
+  "pass4/V19Review?scenario=offline@390: 5 text elements under 16px",
+  "pass4/V19Review?scenario=offline@430: 5 text elements under 16px",
+  "pass4/V19Review?scenario=offline@768: 5 text elements under 16px",
+  "pass4/V19Review?scenario=offline@1440: 5 text elements under 16px",
+  "pass4/V19Review?scenario=offline@720: 5 text elements under 16px",
+  "pass4/G22Life?scenario=overview@320: 13 text elements under 16px",
+  "pass4/G22Life?scenario=overview@390: 13 text elements under 16px",
+  "pass4/G22Life?scenario=overview@430: 13 text elements under 16px",
+  "pass4/G22Life?scenario=overview@768: 13 text elements under 16px",
+  "pass4/G22Life?scenario=overview@1440: 13 text elements under 16px",
+  "pass4/G22Life?scenario=overview@720: 13 text elements under 16px",
+  "pass4/G22Life?scenario=batch@320: 13 text elements under 16px",
+  "pass4/G22Life?scenario=batch@390: 13 text elements under 16px",
+  "pass4/G22Life?scenario=batch@430: 13 text elements under 16px",
+  "pass4/G22Life?scenario=batch@768: 13 text elements under 16px",
+  "pass4/G22Life?scenario=batch@1440: 13 text elements under 16px",
+  "pass4/G22Life?scenario=batch@720: 13 text elements under 16px",
+  "pass4/G22Life?scenario=rotating@320: 11 text elements under 16px",
+  "pass4/G22Life?scenario=rotating@390: 11 text elements under 16px",
+  "pass4/G22Life?scenario=rotating@430: 11 text elements under 16px",
+  "pass4/G22Life?scenario=rotating@768: 11 text elements under 16px",
+  "pass4/G22Life?scenario=rotating@1440: 11 text elements under 16px",
+  "pass4/G22Life?scenario=rotating@720: 11 text elements under 16px",
+  "pass4/G22Life?scenario=revoked@320: 11 text elements under 16px",
+  "pass4/G22Life?scenario=revoked@390: 11 text elements under 16px",
+  "pass4/G22Life?scenario=revoked@430: 11 text elements under 16px",
+  "pass4/G22Life?scenario=revoked@768: 11 text elements under 16px",
+  "pass4/G22Life?scenario=revoked@1440: 11 text elements under 16px",
+  "pass4/G22Life?scenario=revoked@720: 11 text elements under 16px",
+  "pass4/G22Life?scenario=hardstop@320: 10 text elements under 16px",
+  "pass4/G22Life?scenario=hardstop@390: 10 text elements under 16px",
+  "pass4/G22Life?scenario=hardstop@430: 10 text elements under 16px",
+  "pass4/G22Life?scenario=hardstop@768: 10 text elements under 16px",
+  "pass4/G22Life?scenario=hardstop@1440: 10 text elements under 16px",
+  "pass4/G22Life?scenario=hardstop@720: 10 text elements under 16px",
+  "pass4/G22Life?scenario=failed@320: 10 text elements under 16px",
+  "pass4/G22Life?scenario=failed@390: 10 text elements under 16px",
+  "pass4/G22Life?scenario=failed@430: 10 text elements under 16px",
+  "pass4/G22Life?scenario=failed@768: 10 text elements under 16px",
+  "pass4/G22Life?scenario=failed@1440: 10 text elements under 16px",
+  "pass4/G22Life?scenario=failed@720: 10 text elements under 16px",
+  "pass4/G22Life?scenario=duplicate@320: 10 text elements under 16px",
+  "pass4/G22Life?scenario=duplicate@390: 10 text elements under 16px",
+  "pass4/G22Life?scenario=duplicate@430: 10 text elements under 16px",
+  "pass4/G22Life?scenario=duplicate@768: 10 text elements under 16px",
+  "pass4/G22Life?scenario=duplicate@1440: 10 text elements under 16px",
+  "pass4/G22Life?scenario=duplicate@720: 10 text elements under 16px",
+  "pass4/G22Life?scenario=strict@320: 10 text elements under 16px",
+  "pass4/G22Life?scenario=strict@390: 10 text elements under 16px",
+  "pass4/G22Life?scenario=strict@430: 10 text elements under 16px",
+  "pass4/G22Life?scenario=strict@768: 10 text elements under 16px",
+  "pass4/G22Life?scenario=strict@1440: 10 text elements under 16px",
+  "pass4/G22Life?scenario=strict@720: 10 text elements under 16px",
+  "pass4/G22Life?scenario=retracted@320: 10 text elements under 16px",
+  "pass4/G22Life?scenario=retracted@390: 10 text elements under 16px",
+  "pass4/G22Life?scenario=retracted@430: 10 text elements under 16px",
+  "pass4/G22Life?scenario=retracted@768: 10 text elements under 16px",
+  "pass4/G22Life?scenario=retracted@1440: 10 text elements under 16px",
+  "pass4/G22Life?scenario=retracted@720: 10 text elements under 16px",
+  "pass4/G22Life?scenario=offline@320: 10 text elements under 16px",
+  "pass4/G22Life?scenario=offline@390: 10 text elements under 16px",
+  "pass4/G22Life?scenario=offline@430: 10 text elements under 16px",
+  "pass4/G22Life?scenario=offline@768: 10 text elements under 16px",
+  "pass4/G22Life?scenario=offline@1440: 10 text elements under 16px",
+  "pass4/G22Life?scenario=offline@720: 10 text elements under 16px",
+  "pass4/F18Csv?scenario=start@320: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=start@390: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=start@430: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=start@768: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=start@1440: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=start@720: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=map@320: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=map@390: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=map@430: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=map@768: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=map@1440: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=map@720: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=review@320: 7 text elements under 16px",
+  "pass4/F18Csv?scenario=review@390: 7 text elements under 16px",
+  "pass4/F18Csv?scenario=review@430: 7 text elements under 16px",
+  "pass4/F18Csv?scenario=review@768: 7 text elements under 16px",
+  "pass4/F18Csv?scenario=review@1440: 7 text elements under 16px",
+  "pass4/F18Csv?scenario=review@720: 7 text elements under 16px",
+  "pass4/F18Csv?scenario=confirm@320: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=confirm@390: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=confirm@430: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=confirm@768: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=confirm@1440: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=confirm@720: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=done@320: 6 text elements under 16px",
+  "pass4/F18Csv?scenario=done@390: 6 text elements under 16px",
+  "pass4/F18Csv?scenario=done@430: 6 text elements under 16px",
+  "pass4/F18Csv?scenario=done@768: 6 text elements under 16px",
+  "pass4/F18Csv?scenario=done@1440: 6 text elements under 16px",
+  "pass4/F18Csv?scenario=done@720: 6 text elements under 16px",
+  "pass4/F18Csv?scenario=undone@320: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=undone@390: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=undone@430: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=undone@768: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=undone@1440: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=undone@720: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=manual@320: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=manual@390: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=manual@430: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=manual@768: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=manual@1440: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=manual@720: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=empty@320: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=empty@390: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=empty@430: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=empty@768: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=empty@1440: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=empty@720: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=bad@320: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=bad@390: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=bad@430: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=bad@768: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=bad@1440: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=bad@720: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=cols@320: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=cols@390: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=cols@430: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=cols@768: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=cols@1440: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=cols@720: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=offline@320: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=offline@390: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=offline@430: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=offline@768: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=offline@1440: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=offline@720: 4 text elements under 16px",
+  "pass4/R00States?scenario=loading@320: 2 text elements under 16px",
+  "pass4/R00States?scenario=loading@390: 2 text elements under 16px",
+  "pass4/R00States?scenario=loading@430: 2 text elements under 16px",
+  "pass4/R00States?scenario=loading@768: 2 text elements under 16px",
+  "pass4/R00States?scenario=loading@1440: 2 text elements under 16px",
+  "pass4/R00States?scenario=loading@720: 2 text elements under 16px",
+  "pass4/R00States?scenario=offline@320: 2 text elements under 16px",
+  "pass4/R00States?scenario=offline@390: 2 text elements under 16px",
+  "pass4/R00States?scenario=offline@430: 2 text elements under 16px",
+  "pass4/R00States?scenario=offline@768: 2 text elements under 16px",
+  "pass4/R00States?scenario=offline@1440: 2 text elements under 16px",
+  "pass4/R00States?scenario=offline@720: 2 text elements under 16px",
+  "pass4/R00States?scenario=error@320: 2 text elements under 16px",
+  "pass4/R00States?scenario=error@390: 2 text elements under 16px",
+  "pass4/R00States?scenario=error@430: 2 text elements under 16px",
+  "pass4/R00States?scenario=error@768: 2 text elements under 16px",
+  "pass4/R00States?scenario=error@1440: 2 text elements under 16px",
+  "pass4/R00States?scenario=error@720: 2 text elements under 16px",
+  "pass4/R00States?scenario=retried@320: 2 text elements under 16px",
+  "pass4/R00States?scenario=retried@390: 2 text elements under 16px",
+  "pass4/R00States?scenario=retried@430: 2 text elements under 16px",
+  "pass4/R00States?scenario=retried@768: 2 text elements under 16px",
+  "pass4/R00States?scenario=retried@1440: 2 text elements under 16px",
+  "pass4/R00States?scenario=retried@720: 2 text elements under 16px"
+ ],
+ "keyboard": {
+  "Main": [
+   "All prototype screens",
+   "Pass 4 hub",
+   "All screens",
+   "Phone · active book, switch, queue, approval",
+   "Desktop · bulk review, viewer isolation",
+   "Prior desktop (pass 2)",
+   "Phone · key, 200/422/429/503, null is not zero",
+   "Prior desktop (pass 2)",
+   "Partner embed (pass 2)",
+   "Phone · grant, egress, costs, revoke",
+   "Desktop · grants, conversation, compatibility",
+   "Prior phone (pass 2)",
+   "Phone · disposition, replay, export history",
+   "Prior desktop (pass 3)",
+   "Phone · versions, batch, rotation, events, embeds",
+   "Prior desktop (pass 3)",
+   "Phone · manual entry, CSV mapping, review, undo",
+   "Prior desktop import (pass 3)",
+   "Shared loading, offline and retry states",
+   "Wallet (pass 3)",
+   "Protocol (pass 3)",
+   "Collateral (pass 3)",
+   "RWA dossier (pass 3)",
+   "Portfolio (pass 3)"
+  ],
+  "A07Phone": [
+   "All prototype screens",
+   "Pass 4 hub",
+   "Hub",
+   "Reviewer",
+   "Analyst",
+   "Viewer",
+   "Switch mid-draft",
+   "Consent expired",
+   "Other client report",
+   "No books",
+   "Offline",
+   "Loading",
+   "Review and approve",
+   "Request changes",
+   "Assign watch to me",
+   "Switch to Book Harbor",
+   "Switch to Book Ridge",
+   "INPUT"
+  ],
+  "A07Desk": [
+   "All prototype screens",
+   "Pass 4 hub",
+   "Hub",
+   "Reviewer",
+   "Analyst",
+   "Viewer",
+   "Switch mid-draft",
+   "Consent expired",
+   "Other client report",
+   "No books",
+   "Offline",
+   "Loading",
+   "Switch to Book Harbor",
+   "Switch to Book Ridge",
+   "INPUT",
+   "Selected P-01",
+   "Select P-02",
+   "Select P-03",
+   "Assign watch to me",
+   "Review and approve",
+   "Request changes"
+  ],
+  "D10Phone": [
+   "All prototype screens",
+   "Pass 4 hub",
+   "Hub",
+   "200",
+   "422",
+   "429",
+   "503",
+   "Superseded",
+   "Null read as 0",
+   "Key revoked",
+   "No key",
+   "Offline",
+   "Loading",
+   "Remove evidence:read",
+   "Revoke",
+   "Request",
+   "Response body, wraps",
+   "Diagnostics, no credential",
+   "Desktop explorer (pass 2)",
+   "Partner embed at 280, 390, desktop",
+   "Integration lifecycle and events"
+  ],
+  "M11Phone": [
+   "All prototype screens",
+   "Pass 4 hub",
+   "Hub",
+   "Set up",
+   "Preview",
+   "Active",
+   "Strict mode",
+   "Expired",
+   "Revoked",
+   "Data quota",
+   "AI token budget",
+   "Denied",
+   "Stale input",
+   "Out of scope ask",
+   "Offline",
+   "Loading",
+   "ChatGPT · unverified",
+   "Claude · unverified",
+   "Local agent you run · unverified",
+   "Public ratings only",
+   "Book North · C-017 · aggregate",
+   "Book North · C-017 · positions by alias",
+   "24 hours",
+   "7 days",
+   "30 days",
+   "Open the −15% stress view (no AI)",
+   "Preview what leaves"
+  ],
+  "M11Desk": [
+   "All prototype screens",
+   "Pass 4 hub",
+   "Hub",
+   "Set up",
+   "Preview",
+   "Active",
+   "Strict mode",
+   "Expired",
+   "Revoked",
+   "Data quota",
+   "AI token budget",
+   "Denied",
+   "Stale input",
+   "Out of scope ask",
+   "Offline",
+   "Loading",
+   "ChatGPT · unverified",
+   "Claude · unverified",
+   "Local agent you run · unverified",
+   "Public ratings only",
+   "Book North · C-017 · aggregate",
+   "Book North · C-017 · positions by alias",
+   "24 hours",
+   "7 days",
+   "30 days",
+   "Open the −15% stress view (no AI)",
+   "Preview what leaves"
+  ],
+  "V19Review": [
+   "All prototype screens",
+   "Pass 4 hub",
+   "Hub",
+   "Review",
+   "You prepared it",
+   "Approved",
+   "Verify: intact",
+   "Key unavailable",
+   "Altered",
+   "Superseded",
+   "Incomplete",
+   "Viewer",
+   "Offline",
+   "Loading",
+   "INPUT",
+   "Approve rev 3",
+   "Escalate",
+   "INPUT",
+   "Verify locally (simulated)",
+   "Export library (desktop, pass 3)",
+   "Recipient view and print (pass 3)",
+   "All prototype screens"
+  ],
+  "G22Life": [
+   "All prototype screens",
+   "Pass 4 hub",
+   "Hub",
+   "Overview",
+   "Batch job",
+   "Rotation overlap",
+   "Revoked now",
+   "Hard quota stop",
+   "Failed delivery",
+   "Duplicate event",
+   "Strict tenant",
+   "Retracted embed",
+   "Offline",
+   "Loading",
+   "Sandbox",
+   "Production",
+   "Rotate with 30-minute overlap",
+   "Revoke immediately",
+   "Replay evt_301 once",
+   "Send test fixture",
+   "Evidence and method",
+   "Evidence and method",
+   "Full portal (desktop, pass 3)",
+   "Developer sandbox and responses"
+  ],
+  "F18Csv": [
+   "All prototype screens",
+   "Pass 4 hub",
+   "Hub",
+   "Start",
+   "Map columns",
+   "Review rows",
+   "Confirm",
+   "Imported",
+   "Undone",
+   "Manual entry",
+   "Empty file",
+   "Not CSV",
+   "Missing columns",
+   "Offline",
+   "Reading file",
+   "Enter one holding by hand",
+   "Read a CSV file on this phone",
+   "Desktop import with address watch (pass 3)",
+   "Exposure, limits and scenarios (pass 3)"
+  ],
+  "R00States": [
+   "All prototype screens",
+   "Pass 4 hub",
+   "Hub",
+   "Loading",
+   "Offline",
+   "Error",
+   "Retried",
+   "Wallet #729",
+   "Protocol #730",
+   "Collateral #731",
+   "RWA dossier #732",
+   "Portfolio #733",
+   "Open Wallet board (#729)"
+  ]
+ },
+ "results": [
+  {
+   "id": "pass4/Main?scenario=hub@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/Main?scenario=hub@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": [],
+   "tabStops": 24,
+   "noFocusRing": 0,
+   "clicked": 0
+  },
+  {
+   "id": "pass4/Main?scenario=hub@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/Main?scenario=hub@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/Main?scenario=hub@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/Main?scenario=hub@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=reviewer@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=reviewer@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": [
+    {
+     "desc": "approval names book, client and revision",
+     "ok": true
+    }
+   ],
+   "tabStops": 18,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/A07Phone?scenario=reviewer@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=reviewer@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=reviewer@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=reviewer@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=analyst@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=analyst@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": [
+    {
+     "desc": "same author cannot approve",
+     "ok": true
+    }
+   ],
+   "tabStops": 17,
+   "noFocusRing": 0,
+   "clicked": 12
+  },
+  {
+   "id": "pass4/A07Phone?scenario=analyst@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=analyst@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=analyst@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=analyst@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=viewer@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=viewer@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": [
+    {
+     "desc": "viewer sees no other book or client (D1)",
+     "ok": true
+    },
+    {
+     "desc": "viewer cannot issue or approve",
+     "ok": true
+    }
+   ],
+   "tabStops": 12,
+   "noFocusRing": 0,
+   "clicked": 9
+  },
+  {
+   "id": "pass4/A07Phone?scenario=viewer@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=viewer@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=viewer@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=viewer@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=switch@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=switch@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": [],
+   "tabStops": 19,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/A07Phone?scenario=switch@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=switch@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=switch@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=switch@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=expired@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=expired@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": [
+    {
+     "desc": "expired consent hides positions and notes",
+     "ok": true
+    }
+   ],
+   "tabStops": 15,
+   "noFocusRing": 0,
+   "clicked": 11
+  },
+  {
+   "id": "pass4/A07Phone?scenario=expired@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=expired@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=expired@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=expired@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=denied@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=denied@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": [
+    {
+     "desc": "denial reveals no book, client or author",
+     "ok": true
+    }
+   ],
+   "tabStops": 13,
+   "noFocusRing": 0,
+   "clicked": 9
+  },
+  {
+   "id": "pass4/A07Phone?scenario=denied@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=denied@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=denied@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=denied@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=empty@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=empty@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": [],
+   "tabStops": 13,
+   "noFocusRing": 0,
+   "clicked": 9
+  },
+  {
+   "id": "pass4/A07Phone?scenario=empty@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=empty@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=empty@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=empty@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=offline@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=offline@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": [],
+   "tabStops": 14,
+   "noFocusRing": 0,
+   "clicked": 9
+  },
+  {
+   "id": "pass4/A07Phone?scenario=offline@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=offline@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=offline@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=offline@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=loading@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=loading@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": [],
+   "tabStops": 12,
+   "noFocusRing": 0,
+   "clicked": 9
+  },
+  {
+   "id": "pass4/A07Phone?scenario=loading@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=loading@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=loading@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Phone?scenario=loading@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=reviewer@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=reviewer@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": [],
+   "tabStops": 21,
+   "noFocusRing": 0,
+   "clicked": 17
+  },
+  {
+   "id": "pass4/A07Desk?scenario=reviewer@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=reviewer@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=reviewer@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=reviewer@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=analyst@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=analyst@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": [],
+   "tabStops": 20,
+   "noFocusRing": 0,
+   "clicked": 15
+  },
+  {
+   "id": "pass4/A07Desk?scenario=analyst@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=analyst@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=analyst@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=analyst@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=viewer@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=viewer@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": [
+    {
+     "desc": "viewer sees no other book or client (D1)",
+     "ok": true
+    }
+   ],
+   "tabStops": 12,
+   "noFocusRing": 0,
+   "clicked": 9
+  },
+  {
+   "id": "pass4/A07Desk?scenario=viewer@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=viewer@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=viewer@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=viewer@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=switch@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=switch@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": [],
+   "tabStops": 22,
+   "noFocusRing": 0,
+   "clicked": 17
+  },
+  {
+   "id": "pass4/A07Desk?scenario=switch@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=switch@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=switch@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=switch@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=expired@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=expired@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": [],
+   "tabStops": 15,
+   "noFocusRing": 0,
+   "clicked": 11
+  },
+  {
+   "id": "pass4/A07Desk?scenario=expired@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=expired@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=expired@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=expired@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=denied@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=denied@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": [
+    {
+     "desc": "denial reveals no book, client or author",
+     "ok": true
+    }
+   ],
+   "tabStops": 13,
+   "noFocusRing": 0,
+   "clicked": 9
+  },
+  {
+   "id": "pass4/A07Desk?scenario=denied@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=denied@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=denied@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=denied@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=empty@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=empty@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": [],
+   "tabStops": 13,
+   "noFocusRing": 0,
+   "clicked": 9
+  },
+  {
+   "id": "pass4/A07Desk?scenario=empty@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=empty@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=empty@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=empty@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=offline@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=offline@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": [],
+   "tabStops": 17,
+   "noFocusRing": 0,
+   "clicked": 12
+  },
+  {
+   "id": "pass4/A07Desk?scenario=offline@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=offline@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=offline@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=offline@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=loading@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=loading@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": [],
+   "tabStops": 12,
+   "noFocusRing": 0,
+   "clicked": 9
+  },
+  {
+   "id": "pass4/A07Desk?scenario=loading@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=loading@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=loading@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/A07Desk?scenario=loading@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=ok@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=ok@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": [
+    {
+     "desc": "no credential-shaped string",
+     "ok": true
+    },
+    {
+     "desc": "result shows status, block, scale, direction, method, refresh",
+     "ok": true
+    },
+    {
+     "desc": "legacy, sandbox and proposed v2 are distinguished",
+     "ok": true
+    }
+   ],
+   "tabStops": 21,
+   "noFocusRing": 0,
+   "clicked": 12
+  },
+  {
+   "id": "pass4/D10Phone?scenario=ok@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=ok@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=ok@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=ok@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=unsupported@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=unsupported@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": [
+    {
+     "desc": "no credential-shaped string",
+     "ok": true
+    },
+    {
+     "desc": "422 carries no value",
+     "ok": true
+    },
+    {
+     "desc": "legacy, sandbox and proposed v2 are distinguished",
+     "ok": true
+    }
+   ],
+   "tabStops": 21,
+   "noFocusRing": 0,
+   "clicked": 12
+  },
+  {
+   "id": "pass4/D10Phone?scenario=unsupported@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=unsupported@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=unsupported@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=unsupported@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=quota@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=quota@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": [
+    {
+     "desc": "no credential-shaped string",
+     "ok": true
+    },
+    {
+     "desc": "legacy, sandbox and proposed v2 are distinguished",
+     "ok": true
+    }
+   ],
+   "tabStops": 22,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/D10Phone?scenario=quota@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=quota@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=quota@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=quota@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=stale@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=stale@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": [
+    {
+     "desc": "no credential-shaped string",
+     "ok": true
+    },
+    {
+     "desc": "503 carries no value",
+     "ok": true
+    },
+    {
+     "desc": "legacy, sandbox and proposed v2 are distinguished",
+     "ok": true
+    }
+   ],
+   "tabStops": 21,
+   "noFocusRing": 0,
+   "clicked": 12
+  },
+  {
+   "id": "pass4/D10Phone?scenario=stale@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=stale@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=stale@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=stale@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=superseded@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=superseded@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": [
+    {
+     "desc": "no credential-shaped string",
+     "ok": true
+    },
+    {
+     "desc": "legacy, sandbox and proposed v2 are distinguished",
+     "ok": true
+    }
+   ],
+   "tabStops": 21,
+   "noFocusRing": 0,
+   "clicked": 12
+  },
+  {
+   "id": "pass4/D10Phone?scenario=superseded@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=superseded@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=superseded@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=superseded@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=nullzero@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=nullzero@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": [
+    {
+     "desc": "no credential-shaped string",
+     "ok": true
+    },
+    {
+     "desc": "null shown as not computed, wrong 0 flagged",
+     "ok": true
+    },
+    {
+     "desc": "legacy, sandbox and proposed v2 are distinguished",
+     "ok": true
+    }
+   ],
+   "tabStops": 22,
+   "noFocusRing": 0,
+   "clicked": 12
+  },
+  {
+   "id": "pass4/D10Phone?scenario=nullzero@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=nullzero@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=nullzero@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=nullzero@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=revoked@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=revoked@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": [
+    {
+     "desc": "no credential-shaped string",
+     "ok": true
+    },
+    {
+     "desc": "legacy, sandbox and proposed v2 are distinguished",
+     "ok": true
+    }
+   ],
+   "tabStops": 20,
+   "noFocusRing": 0,
+   "clicked": 11
+  },
+  {
+   "id": "pass4/D10Phone?scenario=revoked@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=revoked@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=revoked@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=revoked@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=nokey@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=nokey@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": [
+    {
+     "desc": "no credential-shaped string",
+     "ok": true
+    },
+    {
+     "desc": "legacy, sandbox and proposed v2 are distinguished",
+     "ok": true
+    }
+   ],
+   "tabStops": 20,
+   "noFocusRing": 0,
+   "clicked": 11
+  },
+  {
+   "id": "pass4/D10Phone?scenario=nokey@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=nokey@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=nokey@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=nokey@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=offline@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=offline@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": [
+    {
+     "desc": "no credential-shaped string",
+     "ok": true
+    },
+    {
+     "desc": "legacy, sandbox and proposed v2 are distinguished",
+     "ok": true
+    }
+   ],
+   "tabStops": 19,
+   "noFocusRing": 0,
+   "clicked": 10
+  },
+  {
+   "id": "pass4/D10Phone?scenario=offline@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=offline@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=offline@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=offline@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=loading@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=loading@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": [
+    {
+     "desc": "no credential-shaped string",
+     "ok": true
+    },
+    {
+     "desc": "legacy, sandbox and proposed v2 are distinguished",
+     "ok": true
+    }
+   ],
+   "tabStops": 13,
+   "noFocusRing": 0,
+   "clicked": 10
+  },
+  {
+   "id": "pass4/D10Phone?scenario=loading@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=loading@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=loading@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/D10Phone?scenario=loading@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=setup@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=setup@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": [
+    {
+     "desc": "every host is marked unverified",
+     "ok": true
+    },
+    {
+     "desc": "three cost sources kept separate",
+     "ok": true
+    },
+    {
+     "desc": "zero-hosted-inference path offered",
+     "ok": true
+    },
+    {
+     "desc": "public ratings only by default",
+     "ok": true
+    },
+    {
+     "desc": "activity log holds no private values",
+     "ok": true
+    }
+   ],
+   "tabStops": 27,
+   "noFocusRing": 0,
+   "clicked": 23
+  },
+  {
+   "id": "pass4/M11Phone?scenario=setup@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=setup@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=setup@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=setup@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=preview@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=preview@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": [
+    {
+     "desc": "every host is marked unverified",
+     "ok": true
+    },
+    {
+     "desc": "three cost sources kept separate",
+     "ok": true
+    },
+    {
+     "desc": "zero-hosted-inference path offered",
+     "ok": true
+    },
+    {
+     "desc": "activity log holds no private values",
+     "ok": true
+    }
+   ],
+   "tabStops": 27,
+   "noFocusRing": 0,
+   "clicked": 23
+  },
+  {
+   "id": "pass4/M11Phone?scenario=preview@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=preview@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=preview@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=preview@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 8,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=granted@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=granted@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": [
+    {
+     "desc": "every host is marked unverified",
+     "ok": true
+    },
+    {
+     "desc": "three cost sources kept separate",
+     "ok": true
+    },
+    {
+     "desc": "zero-hosted-inference path offered",
+     "ok": true
+    },
+    {
+     "desc": "activity log holds no private values",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Phone?scenario=granted@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=granted@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=granted@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=granted@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=strict@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=strict@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": [
+    {
+     "desc": "every host is marked unverified",
+     "ok": true
+    },
+    {
+     "desc": "three cost sources kept separate",
+     "ok": true
+    },
+    {
+     "desc": "zero-hosted-inference path offered",
+     "ok": true
+    },
+    {
+     "desc": "strict mode: nothing can be approved",
+     "ok": true
+    },
+    {
+     "desc": "activity log holds no private values",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/M11Phone?scenario=strict@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=strict@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=strict@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=strict@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=expired@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=expired@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": [
+    {
+     "desc": "every host is marked unverified",
+     "ok": true
+    },
+    {
+     "desc": "three cost sources kept separate",
+     "ok": true
+    },
+    {
+     "desc": "zero-hosted-inference path offered",
+     "ok": true
+    },
+    {
+     "desc": "activity log holds no private values",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Phone?scenario=expired@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=expired@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=expired@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=expired@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=revoked@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=revoked@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": [
+    {
+     "desc": "every host is marked unverified",
+     "ok": true
+    },
+    {
+     "desc": "three cost sources kept separate",
+     "ok": true
+    },
+    {
+     "desc": "zero-hosted-inference path offered",
+     "ok": true
+    },
+    {
+     "desc": "revocation explains no recall",
+     "ok": true
+    },
+    {
+     "desc": "activity log holds no private values",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Phone?scenario=revoked@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=revoked@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=revoked@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=revoked@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=quota@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=quota@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": [
+    {
+     "desc": "every host is marked unverified",
+     "ok": true
+    },
+    {
+     "desc": "three cost sources kept separate",
+     "ok": true
+    },
+    {
+     "desc": "zero-hosted-inference path offered",
+     "ok": true
+    },
+    {
+     "desc": "quota stop: no overage or fallback",
+     "ok": true
+    },
+    {
+     "desc": "activity log holds no private values",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Phone?scenario=quota@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=quota@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=quota@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=quota@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=tokens@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=tokens@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": [
+    {
+     "desc": "every host is marked unverified",
+     "ok": true
+    },
+    {
+     "desc": "three cost sources kept separate",
+     "ok": true
+    },
+    {
+     "desc": "zero-hosted-inference path offered",
+     "ok": true
+    },
+    {
+     "desc": "activity log holds no private values",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Phone?scenario=tokens@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=tokens@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=tokens@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=tokens@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=denied@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=denied@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": [
+    {
+     "desc": "every host is marked unverified",
+     "ok": true
+    },
+    {
+     "desc": "three cost sources kept separate",
+     "ok": true
+    },
+    {
+     "desc": "zero-hosted-inference path offered",
+     "ok": true
+    },
+    {
+     "desc": "denied request discloses zero fields",
+     "ok": true
+    },
+    {
+     "desc": "activity log holds no private values",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Phone?scenario=denied@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=denied@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=denied@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=denied@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=stale@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=stale@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": [
+    {
+     "desc": "every host is marked unverified",
+     "ok": true
+    },
+    {
+     "desc": "three cost sources kept separate",
+     "ok": true
+    },
+    {
+     "desc": "zero-hosted-inference path offered",
+     "ok": true
+    },
+    {
+     "desc": "activity log holds no private values",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Phone?scenario=stale@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=stale@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=stale@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=stale@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=prohibited@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=prohibited@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": [
+    {
+     "desc": "every host is marked unverified",
+     "ok": true
+    },
+    {
+     "desc": "three cost sources kept separate",
+     "ok": true
+    },
+    {
+     "desc": "zero-hosted-inference path offered",
+     "ok": true
+    },
+    {
+     "desc": "activity log holds no private values",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Phone?scenario=prohibited@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=prohibited@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=prohibited@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=prohibited@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=offline@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=offline@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": [
+    {
+     "desc": "every host is marked unverified",
+     "ok": true
+    },
+    {
+     "desc": "three cost sources kept separate",
+     "ok": true
+    },
+    {
+     "desc": "zero-hosted-inference path offered",
+     "ok": true
+    },
+    {
+     "desc": "activity log holds no private values",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Phone?scenario=offline@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=offline@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=offline@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=offline@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=loading@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=loading@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": [
+    {
+     "desc": "every host is marked unverified",
+     "ok": true
+    },
+    {
+     "desc": "three cost sources kept separate",
+     "ok": true
+    },
+    {
+     "desc": "zero-hosted-inference path offered",
+     "ok": true
+    },
+    {
+     "desc": "activity log holds no private values",
+     "ok": true
+    }
+   ],
+   "tabStops": 16,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/M11Phone?scenario=loading@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=loading@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=loading@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Phone?scenario=loading@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=setup@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=setup@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": [
+    {
+     "desc": "compatibility table claims nothing",
+     "ok": true
+    }
+   ],
+   "tabStops": 27,
+   "noFocusRing": 0,
+   "clicked": 23
+  },
+  {
+   "id": "pass4/M11Desk?scenario=setup@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=setup@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=setup@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=setup@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=preview@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 14,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=preview@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 14,
+   "invariants": [
+    {
+     "desc": "compatibility table claims nothing",
+     "ok": true
+    }
+   ],
+   "tabStops": 27,
+   "noFocusRing": 0,
+   "clicked": 23
+  },
+  {
+   "id": "pass4/M11Desk?scenario=preview@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 14,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=preview@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 14,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=preview@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 14,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=preview@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 14,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=granted@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=granted@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": [
+    {
+     "desc": "compatibility table claims nothing",
+     "ok": true
+    },
+    {
+     "desc": "−15% answer is deterministic with EX-104",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Desk?scenario=granted@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=granted@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=granted@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=granted@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=strict@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=strict@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": [
+    {
+     "desc": "compatibility table claims nothing",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/M11Desk?scenario=strict@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=strict@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=strict@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=strict@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=expired@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 16,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=expired@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 16,
+   "invariants": [
+    {
+     "desc": "compatibility table claims nothing",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Desk?scenario=expired@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 16,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=expired@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 16,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=expired@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 16,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=expired@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 16,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=revoked@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 17,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=revoked@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 17,
+   "invariants": [
+    {
+     "desc": "compatibility table claims nothing",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Desk?scenario=revoked@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 17,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=revoked@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 17,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=revoked@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 17,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=revoked@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 17,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=quota@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 19,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=quota@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 19,
+   "invariants": [
+    {
+     "desc": "compatibility table claims nothing",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Desk?scenario=quota@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 19,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=quota@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 19,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=quota@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 19,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=quota@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 19,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=tokens@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=tokens@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": [
+    {
+     "desc": "compatibility table claims nothing",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Desk?scenario=tokens@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=tokens@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=tokens@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=tokens@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=denied@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 20,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=denied@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 20,
+   "invariants": [
+    {
+     "desc": "compatibility table claims nothing",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Desk?scenario=denied@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 20,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=denied@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 20,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=denied@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 20,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=denied@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 20,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=stale@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 19,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=stale@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 19,
+   "invariants": [
+    {
+     "desc": "compatibility table claims nothing",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Desk?scenario=stale@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 19,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=stale@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 19,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=stale@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 19,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=stale@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 19,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=prohibited@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 20,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=prohibited@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 20,
+   "invariants": [
+    {
+     "desc": "compatibility table claims nothing",
+     "ok": true
+    },
+    {
+     "desc": "no order or credit decision depicted",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Desk?scenario=prohibited@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 20,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=prohibited@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 20,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=prohibited@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 20,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=prohibited@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 20,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=offline@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=offline@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": [
+    {
+     "desc": "compatibility table claims nothing",
+     "ok": true
+    }
+   ],
+   "tabStops": 26,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/M11Desk?scenario=offline@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=offline@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=offline@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=offline@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 18,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=loading@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=loading@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": [
+    {
+     "desc": "compatibility table claims nothing",
+     "ok": true
+    }
+   ],
+   "tabStops": 16,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/M11Desk?scenario=loading@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=loading@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=loading@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/M11Desk?scenario=loading@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=review@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=review@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": [
+    {
+     "desc": "verification outcomes are distinct",
+     "ok": true
+    }
+   ],
+   "tabStops": 22,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/V19Review?scenario=review@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=review@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=review@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=review@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=sameauthor@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=sameauthor@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": [
+    {
+     "desc": "same author cannot approve",
+     "ok": true
+    },
+    {
+     "desc": "verification outcomes are distinct",
+     "ok": true
+    }
+   ],
+   "tabStops": 18,
+   "noFocusRing": 0,
+   "clicked": 12
+  },
+  {
+   "id": "pass4/V19Review?scenario=sameauthor@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=sameauthor@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=sameauthor@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=sameauthor@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=approved@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=approved@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": [
+    {
+     "desc": "verification outcomes are distinct",
+     "ok": true
+    }
+   ],
+   "tabStops": 18,
+   "noFocusRing": 0,
+   "clicked": 12
+  },
+  {
+   "id": "pass4/V19Review?scenario=approved@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=approved@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=approved@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=approved@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=intact@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=intact@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": [
+    {
+     "desc": "verification outcomes are distinct",
+     "ok": true
+    }
+   ],
+   "tabStops": 22,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/V19Review?scenario=intact@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=intact@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=intact@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=intact@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=nokey@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=nokey@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": [
+    {
+     "desc": "verification outcomes are distinct",
+     "ok": true
+    }
+   ],
+   "tabStops": 22,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/V19Review?scenario=nokey@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=nokey@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=nokey@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=nokey@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=altered@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=altered@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": [
+    {
+     "desc": "verification outcomes are distinct",
+     "ok": true
+    }
+   ],
+   "tabStops": 22,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/V19Review?scenario=altered@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=altered@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=altered@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=altered@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=superseded@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=superseded@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": [
+    {
+     "desc": "verification outcomes are distinct",
+     "ok": true
+    }
+   ],
+   "tabStops": 22,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/V19Review?scenario=superseded@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=superseded@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=superseded@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=superseded@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=incomplete@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=incomplete@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": [
+    {
+     "desc": "verification outcomes are distinct",
+     "ok": true
+    }
+   ],
+   "tabStops": 22,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/V19Review?scenario=incomplete@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=incomplete@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=incomplete@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=incomplete@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=viewer@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=viewer@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": [
+    {
+     "desc": "verification outcomes are distinct",
+     "ok": true
+    }
+   ],
+   "tabStops": 15,
+   "noFocusRing": 0,
+   "clicked": 11
+  },
+  {
+   "id": "pass4/V19Review?scenario=viewer@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=viewer@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=viewer@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=viewer@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=offline@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=offline@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": [
+    {
+     "desc": "verification outcomes are distinct",
+     "ok": true
+    }
+   ],
+   "tabStops": 18,
+   "noFocusRing": 0,
+   "clicked": 12
+  },
+  {
+   "id": "pass4/V19Review?scenario=offline@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=offline@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=offline@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=offline@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 5,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=loading@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=loading@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": [
+    {
+     "desc": "verification outcomes are distinct",
+     "ok": true
+    }
+   ],
+   "tabStops": 14,
+   "noFocusRing": 0,
+   "clicked": 11
+  },
+  {
+   "id": "pass4/V19Review?scenario=loading@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=loading@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=loading@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/V19Review?scenario=loading@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=overview@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=overview@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": [
+    {
+     "desc": "sandbox or production named on every view",
+     "ok": true
+    }
+   ],
+   "tabStops": 24,
+   "noFocusRing": 0,
+   "clicked": 17
+  },
+  {
+   "id": "pass4/G22Life?scenario=overview@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=overview@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=overview@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=overview@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=batch@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=batch@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": [
+    {
+     "desc": "sandbox or production named on every view",
+     "ok": true
+    }
+   ],
+   "tabStops": 25,
+   "noFocusRing": 0,
+   "clicked": 18
+  },
+  {
+   "id": "pass4/G22Life?scenario=batch@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=batch@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=batch@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=batch@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 13,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=rotating@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=rotating@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": [
+    {
+     "desc": "sandbox or production named on every view",
+     "ok": true
+    }
+   ],
+   "tabStops": 23,
+   "noFocusRing": 0,
+   "clicked": 16
+  },
+  {
+   "id": "pass4/G22Life?scenario=rotating@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=rotating@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=rotating@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=rotating@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=revoked@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=revoked@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": [
+    {
+     "desc": "sandbox or production named on every view",
+     "ok": true
+    }
+   ],
+   "tabStops": 22,
+   "noFocusRing": 0,
+   "clicked": 15
+  },
+  {
+   "id": "pass4/G22Life?scenario=revoked@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=revoked@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=revoked@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=revoked@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 11,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=hardstop@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=hardstop@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": [
+    {
+     "desc": "sandbox or production named on every view",
+     "ok": true
+    }
+   ],
+   "tabStops": 24,
+   "noFocusRing": 0,
+   "clicked": 17
+  },
+  {
+   "id": "pass4/G22Life?scenario=hardstop@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=hardstop@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=hardstop@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=hardstop@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=failed@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=failed@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": [
+    {
+     "desc": "sandbox or production named on every view",
+     "ok": true
+    }
+   ],
+   "tabStops": 24,
+   "noFocusRing": 0,
+   "clicked": 17
+  },
+  {
+   "id": "pass4/G22Life?scenario=failed@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=failed@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=failed@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=failed@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=duplicate@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=duplicate@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": [
+    {
+     "desc": "sandbox or production named on every view",
+     "ok": true
+    }
+   ],
+   "tabStops": 24,
+   "noFocusRing": 0,
+   "clicked": 17
+  },
+  {
+   "id": "pass4/G22Life?scenario=duplicate@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=duplicate@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=duplicate@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=duplicate@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=strict@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=strict@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": [
+    {
+     "desc": "strict tenant: no enabled external delivery control",
+     "ok": true
+    },
+    {
+     "desc": "sandbox or production named on every view",
+     "ok": true
+    }
+   ],
+   "tabStops": 22,
+   "noFocusRing": 0,
+   "clicked": 15
+  },
+  {
+   "id": "pass4/G22Life?scenario=strict@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=strict@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=strict@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=strict@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=retracted@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=retracted@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": [
+    {
+     "desc": "light and dark embeds show retraction, method and evidence",
+     "ok": true
+    },
+    {
+     "desc": "sandbox or production named on every view",
+     "ok": true
+    }
+   ],
+   "tabStops": 24,
+   "noFocusRing": 0,
+   "clicked": 17
+  },
+  {
+   "id": "pass4/G22Life?scenario=retracted@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=retracted@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=retracted@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=retracted@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=offline@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=offline@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": [
+    {
+     "desc": "sandbox or production named on every view",
+     "ok": true
+    }
+   ],
+   "tabStops": 20,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/G22Life?scenario=offline@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=offline@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=offline@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=offline@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 10,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=loading@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=loading@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": [
+    {
+     "desc": "sandbox or production named on every view",
+     "ok": true
+    }
+   ],
+   "tabStops": 16,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/G22Life?scenario=loading@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=loading@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=loading@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/G22Life?scenario=loading@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=start@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=start@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    },
+    {
+     "desc": "full flow by clicks: file → map → review → confirm → import → undo",
+     "ok": true
+    }
+   ],
+   "tabStops": 19,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/F18Csv?scenario=start@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=start@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=start@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=start@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=map@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=map@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    }
+   ],
+   "tabStops": 19,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/F18Csv?scenario=map@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=map@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=map@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=map@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=review@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=review@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    },
+    {
+     "desc": "invalid units and overlap isolated per row",
+     "ok": true
+    }
+   ],
+   "tabStops": 25,
+   "noFocusRing": 0,
+   "clicked": 20
+  },
+  {
+   "id": "pass4/F18Csv?scenario=review@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=review@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=review@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=review@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=confirm@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=confirm@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    }
+   ],
+   "tabStops": 19,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/F18Csv?scenario=confirm@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=confirm@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=confirm@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=confirm@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=done@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=done@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    },
+    {
+     "desc": "wrapper counted once; unknown not 0; shares as F18Phone",
+     "ok": true
+    }
+   ],
+   "tabStops": 18,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/F18Csv?scenario=done@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=done@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=done@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=done@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=undone@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=undone@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    },
+    {
+     "desc": "undo restores the prior book exactly",
+     "ok": true
+    }
+   ],
+   "tabStops": 18,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/F18Csv?scenario=undone@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=undone@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=undone@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=undone@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=manual@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=manual@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    },
+    {
+     "desc": "manual entry rejects an ambiguous decimal, then adds and undoes",
+     "ok": true
+    }
+   ],
+   "tabStops": 28,
+   "noFocusRing": 0,
+   "clicked": 21
+  },
+  {
+   "id": "pass4/F18Csv?scenario=manual@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=manual@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=manual@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=manual@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=empty@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=empty@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    }
+   ],
+   "tabStops": 18,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/F18Csv?scenario=empty@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=empty@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=empty@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=empty@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=bad@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=bad@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    }
+   ],
+   "tabStops": 18,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/F18Csv?scenario=bad@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=bad@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=bad@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=bad@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=cols@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=cols@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    },
+    {
+     "desc": "units and dates never assumed",
+     "ok": true
+    }
+   ],
+   "tabStops": 19,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/F18Csv?scenario=cols@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=cols@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=cols@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=cols@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=offline@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=offline@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    },
+    {
+     "desc": "offline: nothing is queued or imported",
+     "ok": true
+    }
+   ],
+   "tabStops": 18,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/F18Csv?scenario=offline@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=offline@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=offline@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=offline@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=loading@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=loading@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    }
+   ],
+   "tabStops": 17,
+   "noFocusRing": 0,
+   "clicked": 12
+  },
+  {
+   "id": "pass4/F18Csv?scenario=loading@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=loading@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=loading@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=loading@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=loading@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=loading@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": [
+    {
+     "desc": "no current value before data arrives",
+     "ok": true
+    }
+   ],
+   "tabStops": 13,
+   "noFocusRing": 0,
+   "clicked": 9
+  },
+  {
+   "id": "pass4/R00States?scenario=loading@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=loading@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=loading@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=loading@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=offline@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=offline@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": [
+    {
+     "desc": "no current value before data arrives",
+     "ok": true
+    }
+   ],
+   "tabStops": 14,
+   "noFocusRing": 0,
+   "clicked": 10
+  },
+  {
+   "id": "pass4/R00States?scenario=offline@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=offline@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=offline@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=offline@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=error@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=error@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": [
+    {
+     "desc": "no current value before data arrives",
+     "ok": true
+    }
+   ],
+   "tabStops": 14,
+   "noFocusRing": 0,
+   "clicked": 10
+  },
+  {
+   "id": "pass4/R00States?scenario=error@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=error@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=error@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=error@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=retried@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=retried@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": [
+    {
+     "desc": "no current value before data arrives",
+     "ok": true
+    }
+   ],
+   "tabStops": 13,
+   "noFocusRing": 0,
+   "clicked": 9
+  },
+  {
+   "id": "pass4/R00States?scenario=retried@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=retried@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=retried@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  },
+  {
+   "id": "pass4/R00States?scenario=retried@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 2,
+   "invariants": []
+  }
+ ]
+}

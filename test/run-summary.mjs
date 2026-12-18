@@ -3,6 +3,9 @@
 //   - a failed suite is named with its counts and first failing check, in the
 //     log, as a GitHub annotation and in the job summary;
 //   - a suite that crashes before printing a count is still reported failed;
+//   - a suite past its timeout, or killed from outside, is reported failed
+//     with its checks so far (#556); a complete result per suite (#593);
+//   - expected-failure allowances are totalled by cause in the summary (#568);
 //   - the wallet-score fixture answers every upstream read the scan makes and
 //     lets nothing else through.
 // Standalone: node --no-warnings --import ./test/lib/net-guard.mjs test/run-summary.mjs
@@ -12,7 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 // Installed here too, before the upstream fixture wraps fetch, so a bare run sends nothing either.
 import "./lib/net-guard.mjs";
-import { parseSuiteOutput, runSuite, report, mdCell, classify } from "./lib/run-summary.mjs";
+import { parseSuiteOutput, runSuite, report, mdCell, classify, knownFailureTotals } from "./lib/run-summary.mjs";
 import { suiteResult } from "./lib/suite-result.mjs";
 import { answer, EMPTY_WALLET, calls, resetCalls } from "./lib/wallet-score-upstream.mjs";
 
@@ -31,6 +34,16 @@ function check(name, cond, detail) {
     m && m[1].trim() === "", m && m[1]);
   check("test/run.mjs: every suite is started with the net guard preloaded",
     /"--import", "\.\/test\/lib\/net-guard\.mjs"/.test(run));
+  // #593: process.exit() in a suite cannot drop output, because every suite is
+  // a node script started through runSuite, which preloads the shared helper
+  // test/lib/blocking-stdio.mjs. A suite started any other way, or with the
+  // preload turned off, would lose that guarantee.
+  const starts = [...run.matchAll(/\b(runSuite|spawn|spawnSync|exec|execSync|execFile)\s*\(/g)].map((x) => x[1]);
+  check("#593: test/run.mjs starts every suite through runSuite with node and the blocking-stdio preload (no other spawn, no opt-out)",
+    starts.length === 1 && starts[0] === "runSuite" && /runSuite\(process\.execPath, \[/.test(run) && !/blockingStdio/.test(run) && /path\.join\(here, `\$\{name\}\.mjs`\)/.test(run), starts);
+  const lib = readFileSync(new URL("./lib/run-summary.mjs", import.meta.url), "utf8");
+  check("#593: runSuite adds the blocking-stdio preload to every node command unless a caller opts out",
+    /const argv = node && blockingStdio \? \["--import", BLOCKING_STDIO, \.\.\.args\] : args;/.test(lib) && /blockingStdio = true/.test(lib));
 }
 
 // --- parsing suite output ---------------------------------------------------------------
@@ -176,6 +189,41 @@ function check(name, cond, detail) {
     killed.code !== 0 && killed.signal === "SIGTERM" && /interrupted by SIGTERM after 1 check/.test(killed.firstFailure || "") &&
     /signal SIGTERM/.test(kl.join("\n")) && /::error title=Suite interrupted failed[^\n]*interrupted by SIGTERM/.test(kl.join("\n")) &&
     /interrupted by SIGTERM/.test(readFileSync(kmd, "utf8")), { killed, kl, md: readFileSync(kmd, "utf8") });
+  // #556: a suite that hangs is stopped at its timeout and named, with its last check.
+  const hung = await runSuite(process.execPath, ["-e", "console.log('PASS first'); console.log('PASS second check'); setInterval(() => {}, 1000)"], { echo: false, timeoutMs: 700, killGraceMs: 300 });
+  const hl = []; const hmd = path.join(mkdtempSync(path.join(tmpdir(), "run-summary-to-")), "h.md");
+  report([{ name: "hung", ...hung }], { env: { GITHUB_ACTIONS: "true", GITHUB_STEP_SUMMARY: hmd }, log: (x) => hl.push(x) });
+  check("timeout: a suite still running at its timeout is stopped and failed, naming the timeout, its PASS count and last check",
+    hung.status === "failed" && hung.timedOut === true && hung.ms < 5000 &&
+    /^timed out after 1 s with 2 PASS line\(s\); last check: second check/.test(hung.firstFailure || ""), hung);
+  check("timeout: the log, the annotation and the job summary say it timed out",
+    /FAILED  hung  2\/2  signal SIGTERM  timed out/.test(hl.join("\n")) && /::error title=Suite hung failed \(2\/2\)::First failing check: timed out after 1 s/.test(hl.join("\n")) &&
+    /\| `hung` \| \*\*FAIL\*\* \|[^\n]*timed out after 1 s/.test(readFileSync(hmd, "utf8")), { hl, md: readFileSync(hmd, "utf8") });
+  // A suite that ignores SIGTERM is killed after the grace period.
+  const stubborn = await runSuite(process.execPath, ["-e", "process.on('SIGTERM', () => {}); console.log('PASS a'); setInterval(() => {}, 1000)"], { echo: false, timeoutMs: 500, killGraceMs: 300 });
+  check("timeout: a suite that ignores SIGTERM is killed (SIGKILL) after the grace period and still reported as timed out",
+    stubborn.status === "failed" && stubborn.signal === "SIGKILL" && stubborn.timedOut && stubborn.ms < 5000, { s: stubborn.signal, ms: stubborn.ms });
+  // A suite whose child process keeps the output pipes open after the suite was stopped.
+  const orphan = await runSuite(process.execPath, ["-e",
+    "const { spawn } = require('node:child_process'); spawn(process.execPath, ['-e', 'setTimeout(() => {}, 4000)'], { stdio: 'inherit' }); console.log('PASS parent'); setInterval(() => {}, 1000)"],
+    { echo: false, timeoutMs: 500, killGraceMs: 300 });
+  check("timeout: a stopped suite whose child still holds the pipes is reported without waiting for the child",
+    orphan.status === "failed" && orphan.timedOut && orphan.ms < 3000, { ms: orphan.ms, st: orphan.status });
+  const quick = await runSuite(process.execPath, ["-e", "console.log('PASS a'); console.log('1/1 passed')"], { echo: false, timeoutMs: 10000 });
+  check("timeout: a suite that finishes inside its timeout is unaffected", quick.status === "passed" && !quick.timedOut, quick);
+  // A suite killed from outside (OOM killer, runner cancellation) mid-run.
+  const pidFile = path.join(mkdtempSync(path.join(tmpdir(), "run-summary-kill-")), "pid");
+  const ext = runSuite(process.execPath, ["-e", `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); console.log('PASS a'); setInterval(() => {}, 1000)`], { echo: false });
+  for (let i = 0; i < 100; i++) {
+    let pid = null;
+    try { pid = Number(readFileSync(pidFile, "utf8")); } catch { /* not written yet */ }
+    if (pid) { await new Promise((r) => setTimeout(r, 100)); process.kill(pid, "SIGKILL"); break; }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  const extR = await ext;
+  check("a suite killed from outside (SIGKILL) is a failure that says it was interrupted, with its checks so far",
+    extR.status === "failed" && extR.signal === "SIGKILL" && /interrupted by SIGKILL after 1 check/.test(extR.firstFailure || ""), extR);
+
   // N07: no GitHub variables: a readable plain summary, no workflow commands, nothing written.
   const plain = [];
   const n = report([{ name: "a", code: 1, passed: 1, total: 2, refused: 0, firstFailure: "x | y" }, { name: "b", code: 0, passed: 3, total: 3, refused: 0, firstFailure: null }],
@@ -280,6 +328,45 @@ function check(name, cond, detail) {
     /\| `ok` \| pass \| 1000\/1000 \| 1000 \| 0 \| 1000 \| yes \|/.test(t) &&
     /\| `cut` \| \*\*INCOMPLETE\*\* \| 1000\/1000 \| 1000 \| 0 \| 1000 \| no \|/.test(t) &&
     /\| `nm` \| \*\*FAIL\*\* \| 85\/86 \| 85 \| 1 \| 86 \| yes \|/.test(t), t);
+}
+
+// --- #568: expected-failure allowances in the summary ---------------------------------------------
+{
+  const kfLine = (o) => "known-failures " + JSON.stringify(o);
+  const a = parseSuiteOutput(kfLine({ suite: "provider-scenarios", allowed: 10, byCause: { partial: 5, time: 5 }, oldestDays: 5 }) + "\n10/10 passed\n");
+  const b = parseSuiteOutput(kfLine({ suite: "provider-matrix", allowed: 6, byCause: { partial: 2, envelope: 4 }, oldestDays: 6 }) + "\n15/15 passed\n");
+  const c = parseSuiteOutput(kfLine({ suite: "job-matrix", allowed: 0, byCause: {}, oldestDays: null }) + "\n120/120 passed\n");
+  check("the known-failures line is read, and is not a count or a failure", a.knownFailures?.allowed === 10 && a.total === 10 && a.lines.fail === 0, a);
+  const rows = [{ name: "provider-scenarios", code: 0, ...a }, { name: "provider-matrix", code: 0, ...b }, { name: "job-matrix", code: 0, ...c }];
+  const t = knownFailureTotals(rows);
+  check("allowances add up across suites by cause group, with the oldest age",
+    t.allowed === 16 && JSON.stringify(t.byCause) === JSON.stringify({ partial: 7, time: 5, envelope: 4 }) && t.oldestDays === 6 && !("job-matrix" in t.bySuite), t);
+  const lg = []; const md = path.join(mkdtempSync(path.join(tmpdir(), "run-summary-kf-")), "k.md");
+  report(rows, { env: { GITHUB_STEP_SUMMARY: md }, log: (x) => lg.push(x) });
+  check("the npm test summary prints the allowances by cause with the oldest age",
+    /expected failures: 16 allowance\(s\) in test\/known-failures\.json, oldest 6 day\(s\); by cause envelope 4, partial 7, time 5/.test(lg.join("\n")), lg);
+  check("the job summary has an expected-failures table by cause",
+    /#### Expected failures: 16 allowance\(s\), oldest 6 day\(s\)/.test(readFileSync(md, "utf8")) && /\| partial \| 7 \|/.test(readFileSync(md, "utf8")), readFileSync(md, "utf8"));
+  const lg2 = [];
+  report([{ name: "slow", code: 0, passed: 1, total: 1, ms: 9000, budgetMs: 5000, lines: { pass: 1, fail: 0 }, final: { source: "count", passed: 1, failed: 0, total: 1 } }], { env: {}, log: (x) => lg2.push(x) });
+  check("a suite over its time budget is listed in the summary but still passes", /over time budget \(test\/manifest\.json budget_s\): slow 9\.0 s > 5\.0 s/.test(lg2.join("\n")) && /1\/1 suites passed/.test(lg2.join("\n")), lg2);
+}
+
+// --- #593: the real research-detail suite read late, through runSuite ------------------------------
+{
+  // The suite that lost 491 of its 662 lines at exit on a busy machine. Kept
+  // to 3 runs in npm test; RESEARCH_DETAIL_RUNS=20 repeats the acceptance trial.
+  const runs = Number(process.env.RESEARCH_DETAIL_RUNS || 3);
+  let full = 0, seen = [];
+  for (let i = 0; i < runs; i++) {
+    const p = runSuite(process.execPath, ["--no-warnings", "--import", "./test/lib/net-guard.mjs", path.join(here, "research-detail.mjs")],
+      { echo: false, cwd: path.resolve(here, ".."), env: { ...process.env, DEFI_NET_GUARD: "enforce" } });
+    const t0 = Date.now(); while (Date.now() - t0 < 400) {}
+    const r = await p;
+    seen.push(`${r.passed}/${r.total} ${r.status}`);
+    if (r.status === "passed" && r.lines.pass === r.total && r.total >= 662) full++;
+  }
+  check(`#593: research-detail read by a parent busy for 400 ms after spawn is complete in ${runs} of ${runs} runs`, full === runs, seen);
 }
 
 // --- the wallet-score fixture ----------------------------------------------------------------

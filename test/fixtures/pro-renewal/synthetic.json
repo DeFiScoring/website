@@ -1,0 +1,15 @@
+{
+  "_comment": "S35 synthetic inputs for scripts/validation/pro-renewal-economics.mjs (#831 extension). Every rate is a placeholder in nano-units (1 unit = 1e9) shaped like the #793 meters. None is a quote, an invoice or a measured figure, and no price is set. Replace with #793's measured figures before any owner decision.",
+  "usage": {
+    "personal": { "paid_subscriber_months": 200, "report_sessions": 600, "requests_per_session": 2, "local_reports": 450, "synced_drafts": 0, "issued_copies": 0, "issued_copy_months": 0, "recipient_opens": 0, "support_contacts": 12, "analyst_minutes": 0, "ai_accepted_nanos": 0 },
+    "advisor_issuing": { "paid_subscriber_months": 40, "report_sessions": 320, "requests_per_session": 2, "local_reports": 160, "synced_drafts": 160, "issued_copies": 120, "issued_copy_months": 600, "recipient_opens": 360, "support_contacts": 10, "analyst_minutes": 0, "ai_accepted_nanos": 0 },
+    "empty_month": { "paid_subscriber_months": 0, "report_sessions": 0, "requests_per_session": 2, "local_reports": 0, "synced_drafts": 0, "issued_copies": 0, "issued_copy_months": 0, "recipient_opens": 0, "support_contacts": 0, "analyst_minutes": 0, "ai_accepted_nanos": 0 }
+  },
+  "scenarios": {
+    "low":     { "platform_base": 5000000000,  "capability_request": 300,  "draft_sync_write": 1000, "issue_render_job": 2000000,  "issue_signing": 500000,  "issued_copy_storage": 15000,  "recipient_delivery": 400,  "price_source": 50000000,  "support_contact": 2000000000, "analyst_minute": 1000000000 },
+    "central": { "platform_base": 25000000000, "capability_request": 500,  "draft_sync_write": 1500, "issue_render_job": 5000000,  "issue_signing": 1000000, "issued_copy_storage": 30000,  "recipient_delivery": 800,  "price_source": 150000000, "support_contact": 4000000000, "analyst_minute": 1500000000 },
+    "high":    { "platform_base": 80000000000, "capability_request": 1000, "draft_sync_write": 3000, "issue_render_job": 20000000, "issue_signing": 5000000, "issued_copy_storage": 100000, "recipient_delivery": 2000, "price_source": 500000000, "support_contact": 8000000000, "analyst_minute": 2500000000 }
+  },
+  "placeholder_deductions": { "payment_percent_bp": 290, "payment_fixed": 300000000 },
+  "test_price_grid_nanos": [10000000000, 20000000000, 30000000000]
+}
