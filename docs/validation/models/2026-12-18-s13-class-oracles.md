@@ -44,10 +44,10 @@ NOTE  registered divergence transfer_ceiling / one_balance_id_two_amounts: 1 cas
 NOTE  registered divergence stress_matched / funding_exceeds_margin: 8 case(s); #771; resolved by claude/s13-r12-boundaries (synthetic-leverage/2)
 NOTE  registered divergence stress_matched / favourable_funding: 1 case(s); #771; resolved by claude/s13-r12-boundaries (synthetic-leverage/2)
 NOTE  registered divergence stress_matched / unmatched_legs: 1 case(s); #771; resolved by claude/s13-r12-boundaries (synthetic-leverage/2)
-NOTE  registered divergence peg_features / fields:episodes[*].unobserved_seconds,episodes[*].recovery_bound: 6 case(s); #189; resolved by #189 (fix not yet proposed; the rule is pegFeatures step 7 in docs/models/oracles.md)
-NOTE  registered divergence peg_features / venue_spread_at_limit: 2 case(s); #189; resolved by #189 (round the spread as max_deviation is rounded)
-NOTE  registered divergence peg_features / mixed_timestamp_spellings: 1 case(s); #189; resolved by #189 (group by parsed instant)
-NOTE  registered divergence nav_age / nav_age_within_display_rounding_of_limit: 1 case(s); #190; resolved by #190 (compare the unrounded age; keep rounding for display)
+NOTE  registered divergence peg_features / fields:episodes[*].unobserved_seconds,episodes[*].recovery_bound: 6 case(s); #189; resolved by #1022 (claude/s13-peg-nav-fixes)
+NOTE  registered divergence peg_features / venue_spread_at_limit: 2 case(s); #189; resolved by #1022 (claude/s13-peg-nav-fixes)
+NOTE  registered divergence peg_features / mixed_timestamp_spellings: 1 case(s); #189; resolved by #1022 (claude/s13-peg-nav-fixes)
+NOTE  registered divergence nav_age / nav_age_within_display_rounding_of_limit: 1 case(s); #190; resolved by #1022 (claude/s13-peg-nav-fixes)
 PASS  cases: every function has a negative or boundary case
 31/31 passed
 ```
@@ -91,9 +91,9 @@ With `worker/lib/risk/synthetic-leverage.js` from `claude/s13-r12-boundaries` (#
 | `transferCeiling` depends on input order when one balance id has two amounts | #771 | `transfer_ceiling/neg-conflicting-balance` | `claude/s13-r12-boundaries` |
 | `stressMatched`: negative margin after funding; favourable funding credited; legs not read | #771 | 10 `stress_matched` cases (8 random, all with funding > margin) | `claude/s13-r12-boundaries` |
 | `pegFeatures` credits gap time to the wrong episode. The gap after an episode's first observation is counted nowhere, and the gap after its recovery observation is counted in it. A depeg with 50 unobserved minutes reports `unobserved_seconds: 0` and an exact recovery time; a fully observed episode followed by a gap is marked `recovery_bound: "upper"`. | #189 | `peg_features/gap-inside-episode`, `peg_features/gap-after-recovery`, 4 random | Not yet proposed; rule in the spec |
-| `pegFeatures` compares the venue spread in binary floats: 1.1 and 1.0 against a 0.1 limit is conflicting | #189 | `peg_features/boundary-spread-exactly-at-limit`, 1 random | Not yet proposed |
-| `pegFeatures` groups points by timestamp string, so `…00Z` and `…00.000Z` are two instants | #189 | `peg_features/mixed-timestamp-spellings` | Not yet proposed |
-| `evaluateRwa` rounds NAV age to 2 dp before the limit checks: 3 days 5 minutes against a 3-day confidence limit raises no note | #190 | `nav_age/boundary-just-past-confidence-limit-by-minutes` | Not yet proposed |
+| `pegFeatures` compares the venue spread in binary floats: 1.1 and 1.0 against a 0.1 limit is conflicting | #189 | `peg_features/boundary-spread-exactly-at-limit`, 1 random | #1022 |
+| `pegFeatures` groups points by timestamp string, so `…00Z` and `…00.000Z` are two instants | #189 | `peg_features/mixed-timestamp-spellings` | #1022 |
+| `evaluateRwa` rounds NAV age to 2 dp before the limit checks: 3 days 5 minutes against a 3-day confidence limit raises no note | #190 | `nav_age/boundary-just-past-confidence-limit-by-minutes` | #1022 |
 
 ## Other checks executed on this branch
 
@@ -115,7 +115,7 @@ With `worker/lib/risk/synthetic-leverage.js` from `claude/s13-r12-boundaries` (#
   - network-profile inheritance;
   - `tracePtLoop`.
   See "Not covered" in the spec.
-- Fixes for the three `pegFeatures` defects (#189) and the NAV rounding defect (#190), each with its register entry removed in the same change.
+- Merge #1022 (fixes for the three `pegFeatures` defects and the NAV rounding defect). With it, `peg_features` and `nav_age` agree 55/55 and 415/415 for seeds 1–3. Whichever of #987 and #1022 merges second removes the four entries.
 - Card decisions on #190: whether a `valuation_at` after as-of is an error or fresh, and whether a conflicting NAV still shows `nav_total`. The oracle does not test either.
 - Session 01 to confirm the tolerance policy. Session 02 to decide whether the oracle result is quoted in the #527 implementation check.
 - A runner line (S03) so the oracle runs in `npm test`. Until then it is a deferred manifest entry.

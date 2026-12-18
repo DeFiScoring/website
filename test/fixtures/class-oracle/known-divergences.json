@@ -44,28 +44,28 @@
       ],
       "issue": "#189",
       "reason": "pegFeatures credits each coverage gap to the wrong episode. The gap after an episode's first observation is left out, and the gap after its recovery observation is put in. A depeg with 50 unobserved minutes reports 0 unobserved seconds and an exact recovery time; a gap after recovery marks a fully observed episode as an upper bound. The oracle counts the gap time between the episode's start and its recovery (or the window end).",
-      "resolved_by": "#189 (fix not yet proposed; the rule is pegFeatures step 7 in docs/models/oracles.md)"
+      "resolved_by": "#1022 (claude/s13-peg-nav-fixes)"
     },
     {
       "fn": "peg_features",
       "when": "venue_spread_at_limit",
       "issue": "#189",
       "reason": "The venue spread is compared in binary floats: prices 1.1 and 1.0 differ by 0.10000000000000009, so a spread exactly at a 0.1 limit makes the point conflicting. Deviation is already rounded for this reason; spread is not. The oracle reads prices as decimals.",
-      "resolved_by": "#189 (round the spread as max_deviation is rounded)"
+      "resolved_by": "#1022 (claude/s13-peg-nav-fixes)"
     },
     {
       "fn": "peg_features",
       "when": "mixed_timestamp_spellings",
       "issue": "#189",
       "reason": "Points are grouped by the timestamp string, so one instant spelled 2026-06-01T00:00:00Z and 2026-06-01T00:00:00.000Z becomes two timestamps with one venue each, and fails the venue minimum. The oracle groups by instant.",
-      "resolved_by": "#189 (group by parsed instant)"
+      "resolved_by": "#1022 (claude/s13-peg-nav-fixes)"
     },
     {
       "fn": "nav_age",
       "when": "nav_age_within_display_rounding_of_limit",
       "issue": "#190",
       "reason": "evaluateRwa rounds NAV age to 2 dp before comparing it with the limits, so a NAV up to about 7 minutes past a limit (3.0035 days against 3) is treated as within it. The oracle compares the exact age and rounds only the displayed figure.",
-      "resolved_by": "#190 (compare the unrounded age; keep rounding for display)"
+      "resolved_by": "#1022 (claude/s13-peg-nav-fixes)"
     }
   ]
 }
