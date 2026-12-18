@@ -107,6 +107,8 @@ const SUITES = [
   ["evidence-types", "evidence taxonomy: envelope validation, credential-free locators, lineage independence, call-site classification"],
   ["replay", "replay datasets: manifest hashes, fail-closed fetch, seeded generator, recorder scrubbing, R2 and queue shims"],
   ["morpho", "Morpho Blue: market discovery, derived per-market health factors, pillar parity"],
+  ["lending-pilot", "lending pilot fixtures: Aave replay, alert comparison, cohort study, Morpho look-through, topology (#712, #785-#796)"],
+  ["source-activation", "source activation packet and gate: offline, synthetic; PR #884 cross-checks skipped when absent (#195, #712, #785-#787, #793)"],
   ["cap-math", "capitalization arithmetic: exact BigInt fixed point, one half-even rounding, no peg or 1:1 FX (#163)"],
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
   ["site-build", "Pages build: route manifest, nothing internal published, dashboard noindex, parity check is strict"],
