@@ -19,7 +19,7 @@
   // -------- Curated liquidity dossier -----------------------------------
   // secondaryMarketVolume: trailing 30-day USD volume across DEX + OTC desks
   // redemptionTimeline: representative settlement window for primary redemption
-  // fireSaleRisk: stress-test outcome for forced unwind under typical haircut
+  // fireSaleRisk: curated fire-sale risk class (research judgement, not a modelled unwind)
   // onChainLiquidity: % of TVL held in immediately-redeemable instruments (last 7 days)
   // redemptionHistory: avg days to primary-redeem (last 7 monthly observations)
   const LIQUIDITY_DATA = {
@@ -238,7 +238,8 @@
       <div class="defi-card">
         <div style="font-size:11px;color:var(--defi-text-dim);line-height:1.5">
           Liquidity assessment combines primary-redemption settlement window, trailing 30-day secondary-market depth,
-          on-chain redeemable share of TVL, and a fire-sale stress test under a typical-haircut unwind.
+          on-chain redeemable share of TVL, and a curated fire-sale risk class (Low / Medium / High) from the research
+          record; the class is a research judgement, not a modelled stress test.
           T+5 / 7+ day / 30-day-notice timelines apply score deductions. Not investment advice. Full methodology in /methodology/.
         </div>
       </div>`;

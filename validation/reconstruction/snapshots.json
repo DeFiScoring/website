@@ -1,0 +1,8 @@
+[
+{"case":"S1","snapshot_retained":true,"sources_retained":true,"method_retained":true},
+{"case":"S2","snapshot_retained":true,"sources_retained":false,"method_retained":true},
+{"case":"S3","snapshot_retained":true,"sources_retained":true,"method_retained":false},
+{"case":"S4","snapshot_retained":false,"sources_retained":true,"method_retained":true},
+{"case":"S5","snapshot_retained":false,"sources_retained":false,"method_retained":false},
+{"case":"S6","snapshot_retained":true,"sources_retained":false,"method_retained":false}
+]

@@ -1,6 +1,6 @@
 # Capitalization: counting each economic asset once
 
-Rules version: 1.0.0
+Rules version: 1.1.0
 Status: proposed (issue #164, parent #111)
 Kernel: `worker/lib/supply-netting.js` (`NETTING_RULES_VERSION`)
 Tests: `test/supply-netting.mjs`, universe and oracle in `test/fixtures/cap/netting-universe.mjs`
@@ -36,12 +36,12 @@ These rules read the #150 edge kinds. Direction: `from` *wraps* / *is bridged fr
 ## Counting rules
 
 1. An asset's **counted supply** is the exact sum of the circulating supply of its native deployments. Legs at different decimals are aligned exactly (`counted.decimals` is the largest leg's).
-2. A **bridged leg** is listed with reason `bridged-representation-of-escrowed-supply`, the deployment it is backed by, and the edge's evidence locator. It is never added.
+2. A **bridged leg** is listed with reason `bridged-representation-of-escrowed-supply`, the deployment it is backed by, and the edge's evidence locator. It is never added. The leg appears both in `legs` and in `excluded`, where the backing deployment is `backed_by` and the locator is `evidence`.
 3. A bridged leg is **reconciled** against its escrow observation: `residual = minted − escrow`.
    - If |residual| is above the tolerance, the status is `unreconciled` and the reason is `escrow-and-minted-do-not-reconcile`. The residual is shown, signed.
    - A missing escrow observation gives `unreconciled` with reason `escrow-unobserved` and residual `null`, never `0`.
    - The tolerance is 0 in v1. A non-zero value will be set after baseline measurement.
-4. **Policy for `unreconciled`, v1: flag.** The counted supply comes only from evidenced native legs, so the row keeps its cap. The flag and the residual are shown with it.
+4. **Policy for `unreconciled`: withhold** (from 1.1.0). An escrow that does not match the minted bridged supply means the asset's supply is not established, so the row publishes no counted supply and no cap and is left out of totals; the signed residual (or `null` when the escrow is unobserved) stays visible. This matches #165, where an `unreconciled` flag withholds the row as `unreconciled-representation`. In 1.0.0 the row was flagged and kept its cap.
 5. A **wrapped**, **receipt** or **separately registered bridged** asset keeps its own counted supply and cap for display, with a `representation` object (`kind`, `of`, `ratio`, `evidence`). It is left out of universe and cohort totals with reason `counted-once-via-underlying`.
 6. **No netting without evidence.** Netting never happens on assumption. The row is `backing-unknown`, its counted supply is withheld, and it is unranked with the issue's wording "duplicate representation unresolved" in any of these cases:
    - `relationship-without-evidence`: the edge's `evidence_locator` is empty;
@@ -64,7 +64,7 @@ These rules read the #150 edge kinds. Direction: `from` *wraps* / *is bridged fr
 - it is not a representation;
 - it has a computed (or observed-zero) cap.
 
-Every other row is listed in `notInTotal` with its reason (the status, `counted-once-via-underlying`, `excluded-by-inclusion-policy`, `no-price-observation`, or the cap-math status). Nothing is dropped silently.
+Every other row is listed in `notInTotal` with its reason (the status, `counted-once-via-underlying`, `excluded-by-inclusion-policy`, `no-price-observation`, or the cap-math status). Nothing is dropped silently. A `counted-once-via-underlying` row also names the canonical asset in `counted_via`.
 
 `naiveTotal` adds every observed, non-withdrawn leg of every priced, policy-included row with no netting. It is published only to tests. Its job is to show that the oracle's planted duplicate amount is exactly the difference.
 
@@ -74,7 +74,7 @@ Every other row is listed in `notInTotal` with its reason (the status, `counted-
 |---|---|---|
 | `no-representations` | native legs only, nothing excluded | published |
 | `netted` | a leg was excluded, or the asset is itself a representation; the legs and reasons are listed | published |
-| `unreconciled` | an escrow residual is beyond tolerance, or the escrow is unobserved | published, flagged (v1) |
+| `unreconciled` | an escrow residual is beyond tolerance, or the escrow is unobserved | withheld (from 1.1.0; flagged in 1.0.0) |
 | `backing-unknown` | a duplicate exists but cannot be resolved from evidence | withheld (unranked) |
 | `cycle-detected` | the asset is on a representation loop | withheld |
 | `partial` | a native leg's supply is unavailable or conflicting | withheld |
@@ -90,3 +90,4 @@ Every other row is listed in `notInTotal` with its reason (the status, `counted-
 ## History
 
 - 1.0.0: first version (#164).
+- 1.1.0: `unreconciled` is withheld instead of flagged (rule 4), to match #165. Decided by the project owner.

@@ -1,0 +1,3845 @@
+{
+  "summary": {
+    "snapshot": {
+      "id": "ds-demo-2026-12-01",
+      "cohort": "fungible",
+      "as_of": "2026-12-01T00:00:00Z",
+      "demo": true,
+      "universe_count": 30,
+      "universe_note": "Top 30 fungible assets by circulating capitalization in the demo catalogue of 1,214 fungible assets",
+      "catalogue_count": 1214,
+      "tie_policy": "Equal capitalization shares a rank; the next rank is skipped (1, 2, 2, 4).",
+      "tie_policy_url": "/methodology/#ranking",
+      "coverage": {
+        "entities_rated": 27,
+        "entities_total": 30,
+        "cap_weighted": "0.962",
+        "note": "Rated share of the universe by count and by capitalization, as published with the snapshot"
+      },
+      "model_version": "asset-2026.12-demo",
+      "freshness_budget_hours": 24,
+      "corrections": [
+        {
+          "date": "2026-12-03",
+          "asset_id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+          "note": "KEL bridge exposure corrected from 14% to 11% after reconciliation; rating unchanged."
+        }
+      ]
+    },
+    "assets": 30,
+    "checks": 476,
+    "mismatches": 0,
+    "pageErrors": [],
+    "browser": "chromium"
+  },
+  "results": [
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "json",
+      "field": "band",
+      "expected": "low",
+      "actual": "low",
+      "ok": true
+    },
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "json",
+      "field": "value",
+      "expected": 18,
+      "actual": "18",
+      "ok": true
+    },
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "412800000000",
+      "actual": "412800000000",
+      "ok": true
+    },
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 18,
+      "actual": "18",
+      "ok": true
+    },
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "low",
+      "actual": "low",
+      "ok": true
+    },
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "json",
+      "field": "band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "json",
+      "field": "value",
+      "expected": 24,
+      "actual": "24",
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.11-demo",
+      "actual": "asset-2026.11-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "96400000000",
+      "actual": "96400000000",
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 24,
+      "actual": "24",
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_r1mf4gvxceey4pc2ntybgas549",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "json",
+      "field": "band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "json",
+      "field": "value",
+      "expected": 22,
+      "actual": "22",
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "71250000000",
+      "actual": "71250000000",
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 22,
+      "actual": "22",
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_q3hk77edr9byteq5z812g45k3r",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "json",
+      "field": "band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "json",
+      "field": "value",
+      "expected": 31,
+      "actual": "31",
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "33900000000",
+      "actual": "33900000000",
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 31,
+      "actual": "31",
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "json",
+      "field": "band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "json",
+      "field": "value",
+      "expected": 35,
+      "actual": "35",
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "21700000000",
+      "actual": "21700000000",
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 35,
+      "actual": "35",
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "json",
+      "field": "band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "json",
+      "field": "value",
+      "expected": 47,
+      "actual": "47",
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "14200000000",
+      "actual": "14200000000",
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 47,
+      "actual": "47",
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "json",
+      "field": "band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "json",
+      "field": "value",
+      "expected": 38,
+      "actual": "38",
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "9800000000",
+      "actual": "9800000000",
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 38,
+      "actual": "38",
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "surface": "json",
+      "field": "status",
+      "expected": "partially_assessed",
+      "actual": "partially_assessed",
+      "ok": true
+    },
+    {
+      "id": "ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "surface": "json",
+      "field": "band",
+      "expected": null,
+      "actual": null,
+      "ok": true
+    },
+    {
+      "id": "ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "surface": "json",
+      "field": "value",
+      "expected": "null",
+      "actual": "null",
+      "ok": true
+    },
+    {
+      "id": "ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "7450000000",
+      "actual": "7450000000",
+      "ok": true
+    },
+    {
+      "id": "ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": "",
+      "actual": "",
+      "ok": true
+    },
+    {
+      "id": "ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "",
+      "actual": "",
+      "ok": true
+    },
+    {
+      "id": "ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "partially_assessed",
+      "actual": "partially_assessed",
+      "ok": true
+    },
+    {
+      "id": "ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "index",
+      "field": "no number for withheld",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "detail",
+      "field": "Not scored",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "json",
+      "field": "status",
+      "expected": "withheld",
+      "actual": "withheld",
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "json",
+      "field": "band",
+      "expected": null,
+      "actual": null,
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "json",
+      "field": "value",
+      "expected": "null",
+      "actual": "null",
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "6100000000",
+      "actual": "6100000000",
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": "",
+      "actual": "",
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "",
+      "actual": "",
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "withheld",
+      "actual": "withheld",
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "rating-permalink",
+      "field": "withheld, no number",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "json",
+      "field": "band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "json",
+      "field": "value",
+      "expected": 41,
+      "actual": "41",
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "5300000000",
+      "actual": "5300000000",
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 41,
+      "actual": "41",
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "json",
+      "field": "band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "json",
+      "field": "value",
+      "expected": 29,
+      "actual": "29",
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "5300000000",
+      "actual": "5300000000",
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 29,
+      "actual": "29",
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_tsrff77n7r0stckps83k7py6yr",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "json",
+      "field": "band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "json",
+      "field": "value",
+      "expected": 27,
+      "actual": "27",
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "4880000000",
+      "actual": "4880000000",
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 27,
+      "actual": "27",
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "json",
+      "field": "band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "json",
+      "field": "value",
+      "expected": 52,
+      "actual": "52",
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "4410000000",
+      "actual": "4410000000",
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 52,
+      "actual": "52",
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "json",
+      "field": "band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "json",
+      "field": "value",
+      "expected": 58,
+      "actual": "58",
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "3970000000",
+      "actual": "3970000000",
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 58,
+      "actual": "58",
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "json",
+      "field": "band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "json",
+      "field": "value",
+      "expected": 44,
+      "actual": "44",
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "3520000000",
+      "actual": "3520000000",
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 44,
+      "actual": "44",
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_86xvas1w6e43dw3s85k3mq85er",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "json",
+      "field": "band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "json",
+      "field": "value",
+      "expected": 39,
+      "actual": "39",
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "3110000000",
+      "actual": "3110000000",
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 39,
+      "actual": "39",
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "json",
+      "field": "band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "json",
+      "field": "value",
+      "expected": 33,
+      "actual": "33",
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "2760000000",
+      "actual": "2760000000",
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 33,
+      "actual": "33",
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_69zq730gekkjv2ynmn4a2j9812",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "json",
+      "field": "band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "json",
+      "field": "value",
+      "expected": 49,
+      "actual": "49",
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "2490000000",
+      "actual": "2490000000",
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 49,
+      "actual": "49",
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_kha34krs7f6g66468tk7afps5c",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "json",
+      "field": "band",
+      "expected": "high",
+      "actual": "high",
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "json",
+      "field": "value",
+      "expected": 61,
+      "actual": "61",
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "2200000000",
+      "actual": "2200000000",
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 61,
+      "actual": "61",
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "high",
+      "actual": "high",
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "json",
+      "field": "band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "json",
+      "field": "value",
+      "expected": 46,
+      "actual": "46",
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "1980000000",
+      "actual": "1980000000",
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 46,
+      "actual": "46",
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "json",
+      "field": "band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "json",
+      "field": "value",
+      "expected": 55,
+      "actual": "55",
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "1760000000",
+      "actual": "1760000000",
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 55,
+      "actual": "55",
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "json",
+      "field": "band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "json",
+      "field": "value",
+      "expected": 30,
+      "actual": "30",
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "1530000000",
+      "actual": "1530000000",
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 30,
+      "actual": "30",
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "moderate",
+      "actual": "moderate",
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "json",
+      "field": "band",
+      "expected": "high",
+      "actual": "high",
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "json",
+      "field": "value",
+      "expected": 63,
+      "actual": "63",
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "1390000000",
+      "actual": "1390000000",
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 63,
+      "actual": "63",
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "high",
+      "actual": "high",
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "json",
+      "field": "band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "json",
+      "field": "value",
+      "expected": 57,
+      "actual": "57",
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "1240000000",
+      "actual": "1240000000",
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 57,
+      "actual": "57",
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "json",
+      "field": "band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "json",
+      "field": "value",
+      "expected": 50,
+      "actual": "50",
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "1080000000",
+      "actual": "1080000000",
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 50,
+      "actual": "50",
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "json",
+      "field": "band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "json",
+      "field": "value",
+      "expected": 59,
+      "actual": "59",
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "960000000",
+      "actual": "960000000",
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 59,
+      "actual": "59",
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "json",
+      "field": "band",
+      "expected": "high",
+      "actual": "high",
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "json",
+      "field": "value",
+      "expected": 67,
+      "actual": "67",
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "870000000",
+      "actual": "870000000",
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 67,
+      "actual": "67",
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "high",
+      "actual": "high",
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "json",
+      "field": "band",
+      "expected": "high",
+      "actual": "high",
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "json",
+      "field": "value",
+      "expected": 72,
+      "actual": "72",
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "790000000",
+      "actual": "790000000",
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 72,
+      "actual": "72",
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "high",
+      "actual": "high",
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "index",
+      "field": "severity shown",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "detail",
+      "field": "value /100",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "detail",
+      "field": "rank",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "json",
+      "field": "status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "json",
+      "field": "band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "json",
+      "field": "value",
+      "expected": 54,
+      "actual": "54",
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": "720000000",
+      "actual": "720000000",
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": 54,
+      "actual": "54",
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "elevated",
+      "actual": "elevated",
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "rated",
+      "actual": "rated",
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "rating-permalink",
+      "field": "value",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_rk22dh492g8ah6x56waah9xxmt",
+      "surface": "index",
+      "field": "row present",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_rk22dh492g8ah6x56waah9xxmt",
+      "surface": "index",
+      "field": "no number for withheld",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_rk22dh492g8ah6x56waah9xxmt",
+      "surface": "detail",
+      "field": "Not scored",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_rk22dh492g8ah6x56waah9xxmt",
+      "surface": "json",
+      "field": "snapshot_id",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_rk22dh492g8ah6x56waah9xxmt",
+      "surface": "json",
+      "field": "status",
+      "expected": "withheld",
+      "actual": "withheld",
+      "ok": true
+    },
+    {
+      "id": "ast_rk22dh492g8ah6x56waah9xxmt",
+      "surface": "json",
+      "field": "band",
+      "expected": null,
+      "actual": null,
+      "ok": true
+    },
+    {
+      "id": "ast_rk22dh492g8ah6x56waah9xxmt",
+      "surface": "json",
+      "field": "value",
+      "expected": "null",
+      "actual": "null",
+      "ok": true
+    },
+    {
+      "id": "ast_rk22dh492g8ah6x56waah9xxmt",
+      "surface": "json",
+      "field": "model_version",
+      "expected": "asset-2026.12-demo",
+      "actual": "asset-2026.12-demo",
+      "ok": true
+    },
+    {
+      "id": "ast_rk22dh492g8ah6x56waah9xxmt",
+      "surface": "json",
+      "field": "cap_usd",
+      "expected": null,
+      "actual": null,
+      "ok": true
+    },
+    {
+      "id": "ast_rk22dh492g8ah6x56waah9xxmt",
+      "surface": "csv",
+      "field": "rating.value",
+      "expected": "",
+      "actual": "",
+      "ok": true
+    },
+    {
+      "id": "ast_rk22dh492g8ah6x56waah9xxmt",
+      "surface": "csv",
+      "field": "rating.band",
+      "expected": "",
+      "actual": "",
+      "ok": true
+    },
+    {
+      "id": "ast_rk22dh492g8ah6x56waah9xxmt",
+      "surface": "csv",
+      "field": "rating.status",
+      "expected": "withheld",
+      "actual": "withheld",
+      "ok": true
+    },
+    {
+      "id": "ast_rk22dh492g8ah6x56waah9xxmt",
+      "surface": "csv",
+      "field": "snapshot_id column",
+      "expected": "ds-demo-2026-12-01",
+      "actual": "ds-demo-2026-12-01",
+      "ok": true
+    },
+    {
+      "id": "ast_rk22dh492g8ah6x56waah9xxmt",
+      "surface": "rating-permalink",
+      "field": "withheld, no number",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    },
+    {
+      "id": "ast_rk22dh492g8ah6x56waah9xxmt",
+      "surface": "rating-permalink",
+      "field": "names model",
+      "expected": true,
+      "actual": true,
+      "ok": true
+    }
+  ]
+}
