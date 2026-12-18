@@ -30,7 +30,7 @@ check("every entry has an owner: an issue (#n) or a named role, never \"unassign
   manifest.entries.every((e) => /^#\d+$/.test(e.owner) || (manifest.owner_roles || []).includes(e.owner)));
 check("every entry that runs has a time budget and a timeout at least as long",
   manifest.entries.filter((e) => e.lane !== "helper").every((e) => e.budget_s > 0 && e.timeout_s >= e.budget_s));
-check("runner timeouts stay inside the 10-minute worker-tests job, so a hung suite is named before the job is cancelled",
+check("runner timeouts stay inside the 15-minute worker-tests job, so a hung suite is named before the job is cancelled",
   manifest.entries.filter((e) => e.lane === "runner").every((e) => e.timeout_s <= 300));
 check("test/run.mjs reads its timeouts and budgets from this manifest",
   /readFileSync\(path\.join\(here, "manifest\.json"\)/.test(readFileSync(path.join(root, "test", "run.mjs"), "utf8")) && /timeoutMs:/.test(readFileSync(path.join(root, "test", "run.mjs"), "utf8")));
