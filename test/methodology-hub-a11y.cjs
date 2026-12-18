@@ -110,9 +110,26 @@ async function cards(browser, base, vp, HUB, overallText) {
     if (c.slug === HUB.cards[0].slug) {
       // Keyboard: the first table-of-contents link moves to its section.
       const toc = await page.$eval(".mh-toc a", (a) => a.getAttribute("href"));
+      // landing.css scrolls smoothly, and headless Chromium sometimes stops that
+      // animation after one frame (about 1 run in 7 here; it never stops with
+      // instant scrolling, and disabling scroll anchoring does not help). The
+      // check is that Enter reaches the section, so it runs as a visitor who asked
+      // for reduced motion, which landing.css serves with instant scrolling. The
+      // smooth-scroll animation itself is not covered.
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.focus(".mh-toc a");
       await page.keyboard.press("Enter");
-      ok(`${vp.name} ${c.slug}: table of contents link moves to its section`, new URL(page.url()).hash === toc);
+      // The hash lands asynchronously after the key press: wait for the section
+      // to be in view rather than reading the URL or position at once.
+      const moved = await page.waitForFunction((h) => {
+        const t = document.querySelector(h);
+        if (location.hash !== h || !t) return false;
+        const top = t.getBoundingClientRect().top;
+        return top >= 0 && top < innerHeight;
+      }, toc, { timeout: 5000 }).then(() => true, () => false);
+      const top = await page.$eval(toc, (el) => el.getBoundingClientRect().top);
+      ok(`${vp.name} ${c.slug}: table of contents link moves to its section`, moved && top >= 0 && top < vp.height, { hash: new URL(page.url()).hash, top });
+      await page.emulateMedia({ reducedMotion: null });
       await shot(page, `card-${c.slug}-${vp.name}`);
     }
   }
