@@ -6,7 +6,8 @@
     { "lines": 3343, "functions": 78, "date": "2026-12-15", "reason": "baseline recorded by session 03 (sprint 10) at c7ea61f5 (PR #687), with the S02 integration patch applied", "ref": "#532" },
     { "lines": 3340, "functions": 78, "date": "2026-12-15", "reason": "account export moved to worker/lib/account-export.js (S12 request 3 on #200, PR #686)", "ref": "#255" },
     { "lines": 3343, "functions": 78, "date": "2026-12-17", "reason": "protocol abstention reads and writes stay at the three call sites in the protocol score handlers; no new top-level function", "ref": "#551" },
+    { "lines": 3344, "functions": 78, "date": "2026-12-18", "reason": "the /api/score/{slug} route serves the #180 additive fields: one import line; the wrapper lives in worker/lib/legacy-additive.js, no new top-level function", "ref": "#180" },
     { "lines": 3348, "functions": 78, "date": "2026-12-18", "reason": "route /api/v2/reports* to worker/handlers/reports-v2.js: one import and one four-line prefix branch; the handler owns every sub-path, no new top-level function", "ref": "#774" },
-    { "lines": 3349, "functions": 78, "date": "2026-12-18", "reason": "the /api/score/{slug} route serves the #180 additive fields: one import line; the wrapper lives in worker/lib/legacy-additive.js, no new top-level function", "ref": "#180" }
+    { "lines": 3349, "functions": 78, "date": "2026-12-18", "reason": "merge of main: the #180 additive import stays beside the #774 reports route; one line over the 3348 ceiling, no new top-level function", "ref": "#1015" }
   ]
 }

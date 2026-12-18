@@ -63,17 +63,19 @@ Role behaviour on both approve and rollback: Publisher 1 and 2 can propose and a
 
 ## Checks run
 
-`test/prototype-713-p20-p25.cjs`: 52/52 passed, in about 20 s. It runs as a browser step in `.github/workflows/tests.yml` and is listed in `test/manifest.json`. Like the other browser checks it is not part of `npm test`. `test/prototype-713.mjs`: 10/10. Full `npm test`: 354/354 suites.
+`test/prototype-713-p20-p25.cjs`: 54/54 passed, in about 20 s. It runs as a browser step in `.github/workflows/tests.yml` and is listed in `test/manifest.json`. Like the other browser checks it is not part of `npm test`. `test/prototype-713.mjs`: 10/10. Full `npm test`: 354/354 suites.
 
 | Check | Result |
 |---|---|
-| All 26 scenarios × 390×844, 320×568, 1440×900 and 1440 at 200% (720 CSS px): render, no script errors, no document overflow, nothing outside the board, every control named, research-prototype label present | pass (8/8 groups) |
+| All 26 scenarios × 390×844, 320×568 (Inter, and a forced wide fallback font), 1440×900 and 1440 at 200% (720 CSS px): render, no script errors, no document overflow, nothing outside the board, every control named, research-prototype label present | pass (10/10 groups) |
 | Tab walk: every stop has a 2 px cyan outline (I20Settings 66 stops, M25Review 69) | pass |
 | Focusable buttons and links at least 44 px high | pass |
 | #735 journeys: expired invite, no seat then seat freed with role recheck, owner revoke-then-invite, GBP/EUR/CHF currency, offline local vs queued vs synced, consent receipt online and offline, export, deletion with retention, offline correction, viewer denial, loading, error then retry | 25/25 pass |
 | #740 journeys: self-promotion refused, other publisher approves, research cannot approve, blocked candidate, calibration totals, cohorts, exceptions, rollback with refused self-approval then approval, stale and offline, support denied, error then retry | 13/13 pass |
 
 The 320 check injects the phone-frame rule from DeFiScoring/website#905 (`.p713-fixed>*{max-width:100%}`). Until #905 merges, the built page draws these boards 390 px wide, and a 320 viewport scrolls sideways, like every other phone board. The check shows that the boards' own content reflows to 320.
+
+CI has no Inter and draws the boards in a wider fallback font. On the first CI run of DeFiScoring/website#990, M25Review's tables grew past the board at 320 px (20 elements outside it), which the local run with Inter did not show. The tables now use fixed layout with wrapping cells, and the check has a second 320 view that forces a wide fallback font, so a local run sees what CI sees.
 
 Screenshots are in `docs/design/issue-713/qa/s16/`: 390 at 2×, plus 320 and 1440.
 

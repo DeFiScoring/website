@@ -11,10 +11,9 @@
 import { runDifferential } from "../validation/independent/s18/differential.mjs";
 
 const KNOWN = new Set([
-  "R03:A", "R03:B",   // restricted record with amount "0" passed on as zero
+  // Fixed: R03:A, R03:B (S18-F02) and N01:A, N01:B (S18-F01).
   "R04:A",            // "1e3" accepted as an exact decimal
   "R05:A", "R05:B",   // non-integer block accepted (B truncates to 100)
-  "N01:A", "N01:B",   // unknown kind treated as a correction and promoted
   "N02:B",            // all revisions withdrawn gives current = -Infinity
   "N03:A",            // offsets ordered as strings, not instants
 ]);
