@@ -7,7 +7,7 @@
     "colour": 12
   },
   "assets/css/admin.css": {
-    "colour": 44,
+    "colour": 46,
     "font": 3
   },
   "assets/css/color/aqua.css": {
@@ -62,7 +62,7 @@
     "colour": 3
   },
   "assets/css/dashboard.css": {
-    "colour": 107,
+    "colour": 109,
     "font": 4,
     "numeric": 7
   },
@@ -241,5 +241,28 @@
   },
   "assets/js/yield-risk-adjusted.js": {
     "colour": 30
+  },
+  "_includes/dashboard/pro-shell.html": {
+    "colour": 6
+  },
+  "_includes/dashboard/pro-styles.html": {
+    "colour": 32
+  },
+  "assets/css/methodology-hub.css": {
+    "colour": 17
+  },
+  "assets/js/admin-universe-view.js": {
+    "colour": 2
+  },
+  "assets/js/dashboard-alerts.js": {
+    "colour": 1
+  },
+  "assets/js/pro/export.js": {
+    "colour": 6,
+    "font": 1,
+    "numeric": 1
+  },
+  "assets/js/pro/screen-samples.js": {
+    "colour": 29
   }
 }

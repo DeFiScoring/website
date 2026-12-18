@@ -10,3 +10,9 @@
 - The wallet scanner takes each exposure's band and high-risk flag from
   `/api/exposure`.
 - `test/browser-scorers.mjs` also fails on an unlisted band table.
+- When the scoring service does not answer, the dashboard now says the
+  score is unavailable ("not a zero") instead of showing a "Preliminary"
+  300–850 number. That number came from a separate, unregistered browser
+  formula (`defi-onchain.js`) shown under the wallet band names; it is
+  removed. The scan now also finds linear score-scale remaps and inline
+  weighted composites, so such a formula cannot come back unlisted.

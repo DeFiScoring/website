@@ -86,6 +86,7 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
     - `consecutive_unreachable`: how many attestations in a row, this one included, got no answer. `attestation-unreachable-repeated` (`attention`) at three; one or two stay the `unknown` they were. A run whose artifact could not be read neither counts nor ends the row.
     - `previous_run`: what the completed scheduled run before this one left. `evidence-missing` (`attention`) when it uploaded no `attestation` artifact, the artifact has expired or is not a zip, or it lacks a readable `attestation.json` or `evidence.json`. `evidence-unread` (`unknown`) when the artifact could not be fetched, which is not a claim that it is missing.
     - `--fail-on <code,…>` ends the report step with exit 1 when one of the named findings is present and not `info`. It accepts the seven findings of these two bullets and nothing else; another code, or `--fail-on` with no code at all (no value, or an empty one such as an unset variable), is a usage error (exit 2). `attest.yml` passes all seven codes: schedule gaps, repeated outages and missing or unreadable evidence fail that step. Other findings remain advisory.
+  - **Smoke streak (#84).** `smoke.consecutive_unverified` counts the deploy records read that ended `published-unverified` in a row, newest first (`consecutiveUnverified()` in `scripts/release-record.mjs`): the first `published-verified` or `verify-rerun-passed` ends the row, and `not-published` neither counts nor ends it. `smoke.records_read` says how many records that was taken from. Two or more is `smoke-unverified-repeated` (`attention`; the limit is `maxConsecutiveUnverified`). The summary has a "Smoke streak" row. It is kept apart from `consecutive_unreachable` (attestation answers) and from score-data freshness, which this report does not read (admin health and `job_runs` `last_success_at` carry it). It is not one of the `--fail-on` codes.
   - **A release that did not stay, and a second publisher (#548).** Workers Builds (Cloudflare's Git integration) also deploys each `main` commit, about a minute after the Actions upload, so a release can verify and then be replaced.
     - `release-displaced` (`attention`): each observation on hand with a usable time (this attestation, and the earlier runs' attestations read above) is set against the ledger entry published last before it. When that entry ended verified, the observation is at most 30 minutes after its upload finished, and it found an unidentified release (`unknown-release`) or another commit on either marker, the release was displaced. The finding names the verified run, version and upload time, and the first such observation with its time, offset in minutes and settle-check label. `displacements` in `evidence.json` lists every one. An observation that got no answer displaces nothing, and a release that never verified is `served-run-unverified` instead.
     - Limit: the hourly report reads only the previous scheduled run's attestation when this one got an answer, and the schedule rarely lands within 30 minutes of a release. The finding is reliable when the report is given the settle checks (below), as its own attestation or as history.
@@ -136,6 +137,40 @@ Not decided here. The report learns the served commit from production and the ve
 What is implemented is the part that is true under all three until A or B exists: the report states what the ledger has on record for the served commit and that the version was not read from production (`version_identity: unverified`, the "version identity unverified" row, and the `info` finding `served-version-identity-unverified`). It shows no served version id, compares none with `upload.version_id`, changes no Worker response and adds no credential. The note is `info`, which is option C's reading; if the owner wants commit-level identity to block `verified`, it becomes `unknown`. Under A or B, the "Serving version" row and both version findings would give way to a comparison of the served version id with the record's.
 
 Also left as it is: a mismatched record of the serving run leaves the ledger without that commit, as any unread record of the serving run does. The ledger step is given the fetch report (`--fetch-report`), so it does not call that commit "never published by the deploy workflow": the publisher is `unknown` and names the runs whose record could not be read, the report adds `publisher-unknown` (`unknown`) in place of `publisher-unidentified`, and the ledger step prints no error line for it. This happens while a re-run of the serving run is in progress, and until its record job has written a record. A deploy-run list that could not be read at all, and a run for the served commit that left no record (`absent`, `expired`), still read as `publisher-unidentified`.
+
+## Static release per component (S20; #584, #585, #570)
+
+`/health` names the Worker's commit and `/release.json` the static site's. Before the Pages cutover the Worker's assets serve `/release.json`, so the Worker's deploy run is also the static release. After the cutover (#81, #570) Cloudflare Pages serves it, and the static release is a `pages.yml` run with its own record (`component: "pages"`) in its own ledger (`ledger.pages`).
+
+Until S20 the report judged only the Worker: the static stamp was looked up in the Worker's entries, and the `verified` condition read only the Worker run's end state. After the cutover, a failed Pages release of commit X served behind a verified Worker release of X would have read `verified`. That is the #584 defect again, for the second component. The collector could not read Pages records either: `pages.yml` uploads `pages-release-record` / `pages-release-record.json`, and the collector only knew `release-record`.
+
+**Declared topology.** `--static-publisher worker|pages`, or `RELEASE_STATIC_PUBLISHER`, on both `release-ledger.mjs` and `release-evidence.mjs report`. The default is `worker`, today's state. Any other value exits 2. Which value is true is a fact about Cloudflare routing, so it is declared, not guessed: switching to `pages` is part of cutover step 2–4 in `docs/pages-migration.md`, as the `RELEASE_STATIC_PUBLISHER` repository variable.
+
+**Collector.** `collect --workflow pages.yml` reads the Pages artifact and file (`RECORD_SOURCES`). A record of the other component under a run is `mismatched` on `component`. A Worker record in a Pages run is not that run's record, and the reverse holds too.
+
+**With `pages`:**
+- The site's commit is matched against the Pages ledger only, never filled in from the Worker's. A served static commit with no Pages release on record is `publisher-unidentified` ("never published by the Pages workflow (pages.yml)").
+- `static_release` (schema: `docs/schemas/release-evidence-static-release.schema.json`) carries the Pages run, its deployment id, its end state, its records coverage and the Pages rollback target. `verified` comes from that record alone.
+- `verified` needs the Worker release and the static release to be verified, the Pages records to be complete, and a Pages rollback target to exist.
+
+| Finding | Severity | When |
+|---|---|---|
+| `static-run-unverified` | attention (unknown with no end state) | The Pages run that published the served static commit ended `published-unverified` or `outcome-uncertain`, or its check was not about its upload |
+| `static-run-reverify-failed` | attention (unknown if unreachable) | Its latest check failed after it was verified |
+| `static-deployment-unverified` | unknown (info if all verified) | More than one Pages deployment of the served commit; `/release.json` cannot say which serves |
+| `static-deployment-identity-unverified` | info | One deployment on record, known by commit only |
+| `static-rollback-none` | attention | No verified Pages deployment to return to (a Worker rollback never names one) |
+| `static-records-not-collected`, `static-records-listing-*`, `static-records-<read failure>` | unknown | Pages records not collected, not listed, or not read |
+| `static-publisher-invalid` | unknown | `buildEvidence` given a value other than `worker` or `pages` |
+| `static-publisher-inconsistent` | unknown | The ledger was built for one topology and the report declares the other |
+
+**Partial deployment.** Worker B verified and Pages B not published, with the site still on verified A: the attestation is `mixed` (`production-mixed`, attention), and `static_release` shows that A is verified on its own record. One component published and the other did not, and the report says which.
+
+**Workflow.** In `attest.yml`, both the scheduled `attest` job and the `settle` job collect `pages.yml` records into `records/pages`, with a second `collect --workflow pages.yml` step. The ledger walks sub-directories, so it builds the Pages ledger, while the report's `--dir` reads the top level only, so the smoke streak still counts Worker records alone. Both jobs pass `RELEASE_STATIC_PUBLISHER` from the repository variable, defaulting to `worker`. This is harmless before the cutover: with the variable unset, the Pages fetch report is not used. (Applied 2026-12-18 from `docs/handoffs/2026-12-18/S20-attest-pages-evidence.patch`, re-based onto the #548 settle-job guard.)
+
+**What it does not do.** Pages checks run against the deployment's `pages.dev` URLs, so the binding is the deployment id on the record, not the production host. Production names no Pages deployment id.
+
+Tests: `test/release-evidence-components.mjs`, with failure fixtures in `test/fixtures/release-evidence-components/cases.json`.
 
 ## External completion heartbeat (#573)
 
@@ -193,7 +228,23 @@ A release is only shown to stay if production still serves it some minutes later
    `--offset-minutes <n>` (a whole number, 0 or more) and `--after-run <run id>` are written to `attestation.json` as `observation: { offset_minutes, after_run_id, label }` and shown as an "Observation" row in its summary and on the report's "Production" row. They change neither the state nor the exit code: anything but `match` exits 1 (`unreachable` exits 0 with a warning, as always, and proves nothing). A value that is not one is a usage error (exit 2).
 3. Read the result: `match` at +5 and +30 min with the same commit. A `release-displaced` finding, `unknown-release`, or another commit within 30 minutes means a second publisher replaced the release; `--second-publisher` names its build.
 
-Until the S03 patch adds the `workflow_run` settle jobs to `attest.yml`, steps 1 and 2 are run by hand (`workflow_dispatch` of `deploy.yml` with `verify_only`, or the command above).
+The `settle` job in `attest.yml` runs steps 2 and 3 after every completed `Deploy to Cloudflare` run on `main` (`workflow_run`). By hand: `workflow_dispatch` of `deploy.yml` with `verify_only`, or the command above.
+
+**Settle verdict (2026-12-17).** The job's colour comes from `scripts/settle-verdict.mjs`, not from the attestation's own exit code. The attestation compares production with `main`'s head at +5 or +30 min, and that raised false alarms on 16 Dec (runs 49933340008 and 49934699705, +5 min, `behind`):
+- deploy run 49931893124 (`415a3acc`) skipped `upload` because main had moved on, still completed `success`, and triggered a settle check;
+- production then rightly still served the last release, while the next deploy (`1e3b4946`) was still running.
+
+The verdict judges the release the triggering run published, `github.event.workflow_run.head_sha`:
+
+| Verdict | When | Exit |
+|---|---|---|
+| `not-published` | the run's `upload` job did not succeed; the attestation, ledger and report steps are skipped | 0 |
+| `settled` | production serves the released commit (even if `main` has moved on) | 0 |
+| `superseded` | production serves a later commit on `main`: a later release replaced it and settles itself | 0 |
+| `displaced` | production serves an older commit, a build with no release stamp (`unknown-release`), a commit not on `main`, or mixed commits | 1 |
+| `unknown` | production or the GitHub compare API did not answer; never clean, never displaced | 0, with a warning |
+
+A job list that cannot be read fails the job: it is never taken as "published nothing". `settle.json` is uploaded with the other evidence. Tests: `test/settle-verdict.mjs`, which also runs the publish check as the runner does.
 
 ## Open for review (#586)
 

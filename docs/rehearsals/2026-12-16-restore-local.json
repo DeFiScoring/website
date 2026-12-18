@@ -1,0 +1,51 @@
+{
+  "rehearsed_on": "2026-12-16",
+  "fixture": "test/fixtures/restore-rehearsal/fixture.json",
+  "status": "passed",
+  "failed": [],
+  "target": "local",
+  "restore_point": "2026-12-01T00:00:00Z",
+  "checks": [
+    {
+      "name": "immutable_hash_mismatch",
+      "ok": true
+    },
+    {
+      "name": "append_only_not_enforced",
+      "ok": true
+    },
+    {
+      "name": "snapshot_evidence_missing",
+      "ok": true
+    },
+    {
+      "name": "audit_gap",
+      "ok": true
+    },
+    {
+      "name": "credential_rerevoked",
+      "ok": true
+    },
+    {
+      "name": "account_redeleted",
+      "ok": true
+    },
+    {
+      "name": "billing_not_reapplied",
+      "ok": true
+    },
+    {
+      "name": "relationship_orphaned",
+      "ok": true
+    },
+    {
+      "name": "link_rerevoked",
+      "ok": true
+    },
+    {
+      "name": "audit_actor_unattributable",
+      "ok": true
+    }
+  ],
+  "duration_ms": 1.873
+}

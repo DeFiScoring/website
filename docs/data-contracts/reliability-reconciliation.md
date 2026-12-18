@@ -1,0 +1,192 @@
+# Reliability: reconciling scheduled coverage with real service outcomes
+
+Decision: Reliability cluster E1–E7 (#753–#759), delivery #715, experience #713.
+Owner: data engineer, with worker/API review. Suites: `test/reliability-*.mjs`.
+Modules: `worker/lib/reliability/*.js`. Contract version `1.0.0`.
+
+This record is the single place that states how the platform answers "was the
+service actually good?" when telemetry is incomplete. The governing rule for
+the whole cluster:
+
+> **Missing telemetry must never improve the reported service level.**
+
+Every counter is derived from a versioned eligibility set plus observed
+outcomes. A request that was never eligible contributes nothing; duplicated
+instrumentation never inflates a total; an empty eligibility set yields no
+data, never "100% of nothing".
+
+## E1 · Coverage reconciliation (#753)
+
+`worker/lib/reliability/coverage-reconcile.js`, `slo-budget.js`; suite
+`test/reliability-coverage.mjs`.
+
+- **Eligibility** is a set keyed by logical request id. The first-seen record
+  wins; later rows for the same id are `duplicate_instrumentation` and are
+  excluded. Synthetic checks, unsupported requests and deliberate skips are
+  excluded with typed reasons (`EXCLUSION`).
+- **Outcomes** are `good`, `bad`, `withheld` (valid withholding, e.g. an
+  all-`real:false` row under #590) or `excluded`. A request whose outcome is
+  unknown is bad by default for reporting.
+- **Service level** is `good / eligible`, or `null` when there is no data.
+- **Diagnostic sampling** at fractions 1, 0.1 and 0.01 scales only the
+  diagnostic volume; business totals are byte-identical at every fraction.
+  Synthetic marker strings (wallet, portfolio, private body, query markers)
+  never appear in logs or exports.
+- **Error-budget replay** (`replayBudget`) walks a synthetic 30-day window
+  sequence — spikes, long burns, sparse demand, missing windows, recovery —
+  and emits a transition only on a genuine state change. A window with
+  incomplete measurement is `unknown` and its service claim is withheld.
+
+The blind spot, stated plainly: when the entire Cloudflare path is
+unavailable the evaluator cannot run at all, so no window is evaluated and no
+service level is claimed. That absence is itself the signal; it is never
+rendered as uptime.
+
+## E2 · Publication authority (#754)
+
+`worker/lib/reliability/publication-authority.js`; suite
+`test/reliability-authority.mjs`.
+
+One decision function, `decide()`, is the single verdict point so the Worker
+and Pages routing agree. A package is `current`, `superseded`, `withdrawn` or
+`unknown`. Only a verified current package, or an explicit unavailability
+(HTTP 200 unavailable, #591), may be served as current. After revocation or
+expiry, no successful current numeric result and no `304` that endorses the
+withdrawn package is returned; an unchanged *eligible* package may revalidate
+under the documented cache policy. A control-read outage or unresolved
+permission fails closed. A permitted historical view identifies supersession
+or withdrawal, the original observation time and the successor where one
+exists. A private report variant is never stored in a shared cache.
+
+## E3 · Restore fencing (#755)
+
+`worker/lib/reliability/restore-fencing.js`; suite
+`test/reliability-restore.mjs`.
+
+A restored D1 timeline is fenced at a new generation. Any write carrying an
+older generation — a stale lease, queued work, a delayed callback or a KV
+entry — is refused (`fenced_stale_generation`). Duplicate evidence is
+revalidated against the object store before publishing: matching bytes may be
+reused; missing and divergent evidence withhold the result with distinct
+reasons; a deliberately expired object is never silently recreated. Diagnosis
+never overwrites conflicting data and never destroys unreferenced objects.
+Publication stays closed on a lost authority, a partial inventory or a
+contradictory release manifest; verified reopening requires a new generation,
+a reconciliation record and approval evidence.
+
+## E4 · Mixed-version compatibility (#756)
+
+`worker/lib/reliability/version-compat.js`; suite
+`test/reliability-versions.mjs`.
+
+Each message is applied exactly once, explicitly held, or quarantined with a
+stable reason; no unsupported message reaches publication. Producer and
+consumer versions inter-operate within one major version. Corrections
+converge to the highest authorised sequence; an explicit later authorised
+reversal restores an earlier value with separate lineage. Opaque ETags and
+arrival timestamps alone cannot order incomparable revisions — both
+candidates are preserved for review. A reused identity with changed bytes is
+a conflict, never a silent overwrite. A retry after a lost acknowledgement
+applies exactly once.
+
+## E5 · Durable claim in the alert scanner (#757)
+
+Suite `test/reliability-alert-claim.mjs`, driving the real
+`worker/lib/alert-delivery.js` claim → send → finish path.
+
+A message whose rows cannot be claimed is not sent (`not_claimed`); an
+unclaimed attempt produces zero sends and no successful cooldown. An
+overlapping tick cannot re-claim a row already `sending`. If a send succeeds
+but the completion write fails, the rows stay `sending`; `reconcile()` later
+marks them `failed: outcome_unknown` and they are never re-sent automatically
+— operator replay is the only way to send again (the at-most-once rule). A
+known rejection at max attempts is a distinct state from a known success. A
+1,099-rule burst is paged under an explicit synthetic D1 budget with
+checkpoint and completion writes reserved, and is eventually covered across
+ticks.
+
+## E6 · Replay saturation and tenant contention (#758)
+
+`worker/lib/reliability/contention.js`; suite
+`test/reliability-contention.mjs`.
+
+Live reads keep a frozen latency / error-rate / fact-age envelope while
+replay is saturated; live reads are never shed. New replay admissions stop
+within one scheduler cycle of the budget signal. Concurrent jobs across
+tenants make fair progress with one job per idempotency key and no
+cross-tenant output; a deferred job keeps a durable id, reason, age and next
+eligible action, and cancelling or resuming cannot charge the quota twice.
+Like-for-like resource use is compared across runs and a synthetic increase
+above 10% is flagged for review.
+
+## E7 · Release gate on a seeded ranking journey (#759)
+
+`worker/lib/reliability/release-gate.js`; suite
+`test/reliability-release-gate.mjs`.
+
+Freshness is inclusive: a fact at exactly the 3,600-second budget passes, one
+at 3,601 fails, and re-publishing an old observation cannot renew its fact
+age. A route returning HTTP 200 is not proof of health: each seeded anomaly —
+duplicate or reordered ranks, a missing timestamp, a changed cohort
+denominator, an unexpected policy revision, a mismatched snapshot hash —
+yields its own hold reason. Valid empty and withheld responses, a failed API
+returning HTML, a broken rendering with a healthy API, and an expired private
+session are classified separately. Synthetic probes never inflate user
+success statistics. The release-evidence gate fails on a missing applicable
+result or an inconsistent revision identity, attaching route verdicts and the
+seeded-clock configuration.
+
+Each hold carries `expected_response`: `{ effect, action, owner_issue }`,
+from `SEMANTIC_RESPONSE`. `effect` is `hold_publication` for a payload
+failure: the last good payload stays up, marked by its age. It is
+`hold_release` for missing evidence or a split revision identity: the
+candidate does not ship. The failing route classes (an API returning HTML, a
+broken rendering, an expired probe session) map to `investigate`: nothing is
+held. Every hold reason and every failing route class has an entry, and
+`test/operational-verification.mjs` checks this.
+
+## Operator frames
+
+Phone (390 px) and desktop (1440 px) frames for the Health view, the
+publication-authority denial, the alert-claim recovery and the release-gate
+hold are **not run**. They belong to the #713 / #716 design boards. This
+record does not treat a missing frame as a passing keyboard, reflow or
+recovery test. The working and denied paths that are tested are the offline
+suites named above.
+
+## Fixtures and scope
+
+Every fixture is synthetic: invented request streams, a `Map`-backed object
+store, a seeded clock, an in-memory alert ledger and a fake sender. No
+production setting, secret, DNS, billing or provider access is touched;
+nothing is deployed. Owner-only items (real activation, credential or
+infrastructure decisions) remain blocked for the designated owner per #202.
+
+## Verification addendum (2026-12-16)
+
+These suites re-verify E1–E7 and #259/#531 on fixtures, and they cover the gaps listed below:
+- `test/reliability-verify-e.mjs` (56 checks);
+- `test/reliability-verify-259.mjs` (22);
+- `test/restore-coordinated.mjs` (14).
+
+Every change is additive, and the earlier suites still pass unchanged.
+
+| Item | Finding | Change |
+|---|---|---|
+| E1: scheduled attempt vs completed coverage | No module separated an invoked run from a covered slot | New `slot-coverage.js`. A slot is `covered` only by a completed run with evidence for every asset or a recorded deliberate skip. An invoked run that never completed is `attempted_not_covered`. A dropped run stays `due`, and duplicate run records count once. Fact age comes from `observed_at`, never `written_at`. `disabled` and `stalled` are separate job states |
+| E1: incomplete telemetry | Unknown outcomes were folded into `bad` with no separate count | `reconcile()` also returns `unknown`. With any unknown outcome, `reportedLevel()` returns `state: unknown` with a lower bound and no claim |
+| E2: historical cutoff | `decide()` took no publication cutoff | With `historical` and `cutoff` set, a package published after the cutoff is `unavailable`. Otherwise the status is reported as of the cutoff, any later change is named separately, and nothing is endorsed |
+| E2: restored selector | No generation check | A package whose `generation` differs from `current_generation` is denied (`restored_older_selector`) before any 304 or current serve |
+| E3: fence | `admitWrite` admitted a newer, foreign generation, although its docstring said "equals" | A newer generation is refused with `fenced_unknown_generation` |
+| E3: stale rows | No row-level publication gate | `publishGate()` requires the fence generation, an open manifest check, revalidated evidence for every cited key, and no post-restore supersession or withdrawal |
+| E4: attempt ids | Attempt ids were global, so attempt 1 of event B was treated as already applied after attempt 1 of event A | Attempt ids are scoped per logical event |
+| E6: idempotency keys | Keys were global across tenants, so tenant B's job could be dropped as a duplicate of tenant A's | Keys are per tenant |
+| E6: missing signal | An exhausted budget with no recorded signal cycle never shed replay | It sheds at once. `maxReplayInFlight` bounds replay concurrency |
+| E7: freshness in the gate | `gateRelease` did not apply fact freshness | With `freshness_budget_s` set, a stale fact holds the release (`stale_fact`). The seeded journey covers failure, a republish that does not recover the gate, containment, and recovery |
+| E5: D1 claim | Claim-before-send was tested only on an in-memory ledger | It is now verified through `D1AlertStore` on the migrated schema: the row is `sending` in D1 at send time; an overlapping claim, a partly claimable message, and a reconciled `outcome_unknown` row all send nothing |
+
+**Still not run:**
+- the real scheduled entry point under workerd;
+- phone and desktop frames;
+- the remote restore drill;
+- live traffic.

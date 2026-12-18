@@ -27,6 +27,7 @@ export const NOT_EXPORTED = {
   users: "the profile is exported from the session's user record",
   sessions: "session records are credentials, not account data",
   admin_notes: "staff notes; inclusion is a separate owner decision (#255)",
+  wallet_proof_challenges: "one-use proof-of-control challenges are nonces, like sessions; each verified outcome is exported under wallet_proofs and the membership history (#846)",
 };
 
 // key → { tables it covers, read(db, userId) → value }
@@ -79,21 +80,72 @@ export const SECTIONS = {
     },
   },
   portfolios: {
-    tables: ["portfolios", "portfolio_sources", "portfolio_positions", "portfolio_import_runs"],
+    tables: ["portfolios", "portfolio_sources", "portfolio_positions", "portfolio_import_runs", "portfolio_membership_events", "wallet_proofs"],
     read: async (db, u) => {
       const pfs = await all(db, "SELECT id, name, base_currency, created_at, updated_at FROM portfolios WHERE user_id = ? ORDER BY created_at, id", u);
       const owned = "SELECT id FROM portfolios WHERE user_id = ?";
       const sources = await all(db, `SELECT id, portfolio_id, type, ref, label, created_at FROM portfolio_sources WHERE portfolio_id IN (${owned}) ORDER BY created_at, id`, u);
       const positions = await all(db, `SELECT position_id, portfolio_id, source_id, run_id, holder_ref, chain, asset_id, raw_ref, quantity, read, label, as_of, provenance_json, created_at FROM portfolio_positions WHERE portfolio_id IN (${owned}) ORDER BY created_at, position_id`, u);
       const runs = await all(db, `SELECT id, portfolio_id, source_id, status, created_at, confirmed_at FROM portfolio_import_runs WHERE portfolio_id IN (${owned}) ORDER BY created_at, id`, u);
+      // Membership history and verified proofs (#844, #846, migration 0056).
+      const events = await all(db, `SELECT portfolio_id, seq, op, account_id, source, purpose, role, flags_json, proof_json, effective_at, known_at, reverts, recorded_at FROM portfolio_membership_events WHERE portfolio_id IN (${owned}) ORDER BY portfolio_id, seq`, u);
+      const proofs = await all(db, `SELECT proof_id, portfolio_id, account_id, network, purpose, kind, generation, verified_at, expires_at, policy, effective_block, used_at, used_seq FROM wallet_proofs WHERE user_id = ? ORDER BY verified_at, proof_id`, u);
       const of = (rows, id) => rows.filter((r) => r.portfolio_id === id).map(({ portfolio_id, ...r }) => r);
       return pfs.map((p) => ({
         ...p,
         sources: of(sources, p.id),
         positions: of(positions, p.id).map(({ provenance_json, ...r }) => ({ ...r, provenance: parse(provenance_json) })),
         import_runs: of(runs, p.id),
+        membership: of(events, p.id).map(({ flags_json, proof_json, ...r }) => ({ ...r, flags: parse(flags_json), proof: proof_json === null ? null : parse(proof_json) })),
+        wallet_proofs: of(proofs, p.id),
       }));
     },
+  },
+  // Asset watchlists (#226, migration 0060): canonical asset ids and notes.
+  asset_watchlists: {
+    tables: ["asset_watchlists", "asset_watchlist_items"],
+    read: async (db, u) => {
+      const lists = await all(db, "SELECT id, name, created_at, updated_at FROM asset_watchlists WHERE user_id = ? ORDER BY created_at, id", u);
+      const items = await all(db, "SELECT i.list_id, i.asset_id, i.note, i.added_at, i.added_snapshot_id FROM asset_watchlist_items i JOIN asset_watchlists l ON l.id = i.list_id WHERE l.user_id = ? ORDER BY i.added_at, i.asset_id", u);
+      return lists.map((l) => ({ ...l, items: items.filter((i) => i.list_id === l.id).map(({ list_id, ...i }) => i) }));
+    },
+  },
+  // Lists are arrays here so an empty result is [] and only a failed read is null.
+  asset_watchlist_visits: {
+    tables: ["asset_watchlist_visits"],
+    read: async (db, u) => all(db, "SELECT last_visit_at, previous_visit_at FROM asset_watchlist_visits WHERE user_id = ?", u),
+  },
+  // Threshold rules on assets, watchlists and portfolios (#227, migration 0060).
+  // Channel ids only; destinations are in alert_channels above.
+  subject_alert_rules: {
+    tables: ["subject_alert_rules"],
+    read: async (db, u) => (await all(db,
+      "SELECT id, target_type AS subject_type, target_id AS subject_id, metric, comparator, trigger_level, clear_level, dwell_json, channels_json, notify_coverage_loss, status, version, state, coverage, state_since, last_value, last_observed_at, created_at, updated_at FROM subject_alert_rules WHERE user_id = ? ORDER BY created_at, id", u,
+    )).map(({ dwell_json, channels_json, trigger_level, clear_level, ...r }) => ({ ...r, trigger: trigger_level, clear: clear_level, dwell: dwell_json === null ? null : parse(dwell_json), channels: parse(channels_json) })),
+  },
+  // Quiet period and per-channel overrides (#228, migration 0060).
+  alert_preferences: {
+    tables: ["alert_preferences"],
+    read: async (db, u) => (await all(db, "SELECT prefs_json, version, updated_at FROM alert_preferences WHERE user_id = ?", u))
+      .map(({ prefs_json, ...r }) => ({ prefs: parse(prefs_json), ...r })),
+  },
+  // Kept outside the portfolio rows so a restored book can be reconciled
+  // (#844); it outlives a deleted portfolio, so it is its own section.
+  // Shared observations (#848, migration 0059): what each book subscribes to
+  // and what was projected to it. The shared jobs and observations are public
+  // read results with no owner, so they are not account data.
+  observation_subscriptions: {
+    tables: ["shared_observation_subscriptions"],
+    read: (db, u) => all(db, "SELECT portfolio_id, account_id, membership_version, alerting, created_at FROM shared_observation_subscriptions WHERE user_id = ? ORDER BY portfolio_id, account_id", u),
+  },
+  observation_projections: {
+    tables: ["shared_observation_projections"],
+    read: async (db, u) => (await all(db, "SELECT obs_id, portfolio_id, membership_version, outcome, dropped_reason, alerts_json, ai_run_json, ai_skipped, projected_at FROM shared_observation_projections WHERE user_id = ? ORDER BY projected_at, obs_id, portfolio_id", u))
+      .map(({ alerts_json, ai_run_json, ...r }) => ({ ...r, alerts: parse(alerts_json), ai_run: ai_run_json === null ? null : parse(ai_run_json) })),
+  },
+  membership_removals: {
+    tables: ["portfolio_membership_removals"],
+    read: (db, u) => all(db, "SELECT portfolio_id, account_id, seq, effective_at, known_at, recorded_at FROM portfolio_membership_removals WHERE user_id = ? ORDER BY known_at, portfolio_id, seq", u),
   },
 };
 

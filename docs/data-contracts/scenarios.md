@@ -129,3 +129,96 @@ the handler.
   its ratio is shown as `1`. A template that replicates a specific protocol
   must use that protocol's own integer rules instead. In stale mode the health
   factor is `range_not_available`.
+
+## Dependency and price shocks (#519, contract 2.1.0)
+
+Module: `worker/lib/scenario-shocks.js`. Tests: `test/scenarios.mjs`, the #519
+section. The three templates above, their data and their 2.0.0 runs are
+unchanged. The new runs report `contract_version: "2.1.0"`. They extend the
+2.0.0 run document additively with `shocks[]`, `affected_nodes[]`,
+`assumptions[].class`, `recovery` and, for a composite, `attribution[]` and
+`conservation`. **Status: engine only**, like the rest of this contract: the
+handler, tables, quota and page stay with #231.
+
+### Templates (version 1)
+
+The generated assumptions page for each template version is
+[`scenario-assumptions.md`](scenario-assumptions.md). `test/scenarios.mjs`
+fails if that file differs from `assumptionsDocument()`, so the page always
+shows the data the engine reads.
+
+| Template | Affected holdings, from recorded edges | Effect |
+|---|---|---|
+| `bridge_failure@1` | legs with a path node that has a current `depends_on` edge, `dependency_type: bridge`, to `bridge_id` | `markdown` (a stated fraction) or `non_transferable` (value change not modelled) |
+| `issuer_unavailability@1` | `role: issuer`: `issued_by` or `depends_on:issuer` to `entity_id`. `role: custodian`: `custodied_by` or `depends_on:custodian` | non-redeemable; value change only when a `discount` is stated |
+| `network_halt@1` | `settles_on` to `network_id` (`col_`), from a path node or the leg's `deployment_id` | immobile for `halt_hours`; value change only when a `discount` is stated |
+| `price_shock@1` | legs whose underlying is in `classes` (from `asset_meta`) or named in `asset_ids` | `direction` × `magnitude`. Pegged assets are excluded unless named, and listed in `excluded[]` with `pegged_not_named` |
+
+- **No shock size is set by a template.** Every size parameter is
+  request-only (no default, no range) until #113 publishes values. Bounds are
+  structural (0–1 for fractions).
+- **Assumptions by class.** `mechanics` covers what is shocked and the
+  recorded edges, each with its `source_ref` and `evidence_locator`.
+  `behaviour` covers stated sizes, with source `request`.
+- **Recovery.** `recovery` is `"none assumed"` unless the request states a
+  fraction. A stated fraction scales the change: `sign × value × f × (1 − r)`.
+- **Ranges.** Change is monotone in `f` and `r`. `low` and `high` take `f` at
+  its bounds and `r` at the opposite bounds.
+- **Closed and disputed edges are never followed** (the #517 view rule).
+- An `opaque` leg is matched when a known node on its path rests on the
+  shocked entity: its value is known, only its composition is not.
+  `price_shock` matches on the underlying, so an opaque leg never matches it,
+  as in `peg_loss`.
+
+### Errors added
+
+- `422 template_not_available` with `missing_edge_kind[]` (for example
+  `["depends_on:bridge"]`) when no holding of the subject has a current edge
+  of the required kind, whatever its target. No numbers are returned.
+- `422 insufficient_inputs` with `missing: [{ evidence: "dependency_view" }]`
+  when no view is supplied.
+
+When edges of the kind exist but none reaches the named target, the run is
+`not_applicable` with change `0`.
+
+### Composite runs
+
+`runComposite({ subject, as_of, horizon?, shocks: [2..8] })` applies an
+ordered list of the four templates above and `peg_loss@1` (the depeg leg) to
+one subject.
+
+- A leg is affected once, by the first shock in order that touches it. Later
+  shocks list it in `attribution[].also_touched_by` and change nothing. Order
+  is part of the request and of `run_id`.
+- `conservation`: `total_before = affected + unaffected`, where `affected` is
+  the union of legs, each counted once. `total_exposure_after = total_before +
+  value_change`. `affected_without_value_change` is the frozen or
+  non-redeemable value for which no discount was stated.
+- `shocks[].status` is one of `applied`, `not_applicable`,
+  `template_not_available` (with `missing_edge_kind`) or
+  `insufficient_inputs`. The run is `computed`, `partially_applicable` or
+  `not_applicable`.
+
+### Breach search
+
+`breachSearch(request, inputs, { parameter, metric, comparator, limit,
+tolerance, max_evaluations = 64 })` finds the smallest value of one numeric
+parameter, within its published bounds, at which `metric comparator limit`
+holds (`lt`, `lte`, `gt` or `gte`). It works on the new templates and on the
+three #231 templates.
+
+- **Method.** Deterministic bisection on exact decimals. It evaluates both
+  bounds first: a breach at the lower bound returns that bound, and no breach
+  at the upper bound returns `not_breached_within_bounds`.
+- **Evaluation bound.** At most `2 + ⌈log2((max − min) / tolerance)⌉`
+  evaluations (`evaluationBound()`). A tolerance that needs more than
+  `max_evaluations` is refused with `tolerance_too_fine`.
+- **Refusals.** `search_refused` with `parameter_not_monotone` when the
+  template does not declare the parameter monotone for that metric
+  (`monotone_metrics` on the new templates, `BREACH_MONOTONE` for the #231
+  ones), and with `metric_not_available` when the metric has no value.
+- **Output.** The result is a property of the scenario under its stated
+  assumptions, not a likelihood. It carries the disclaimer, the bracket
+  `{ not_breached, breached }`, `evaluations` and `evaluation_bound`.
+- **Search bounds.** Every finished search, including a found breach, carries
+  `bounds: [min, max]`, the parameter range it searched (added 2026-12-16).

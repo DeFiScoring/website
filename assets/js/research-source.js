@@ -31,6 +31,13 @@
   async function getJson(url) {
     var res = await fetch(url, { headers: { Accept: "application/json" } });
     if (!res.ok) { var e = new Error("HTTP " + res.status); e.status = res.status; throw e; }
+    // #139: the Pages SPA fallback answers a missing fixture with the home
+    // page and HTTP 200. A fixture that is not JSON does not exist: not-found,
+    // never "unavailable".
+    var type = (res.headers && res.headers.get && res.headers.get("content-type")) || "";
+    if (url.indexOf(FIXTURES) === 0 && type && !/json/i.test(type)) {
+      var nf = new Error("HTTP 404 (served " + type.split(";")[0] + ")"); nf.status = 404; throw nf;
+    }
     return res.json();
   }
 
@@ -153,7 +160,7 @@
   }
 
   async function fixtureAsset(id, asOf) {
-    if (!ID_RE.test(id || "")) return { ok: false, reason: "not-found", message: "'" + (id || "") + "' is not an asset identifier." };
+    if (!ID_RE.test(id || "")) return { ok: false, reason: "not-found", message: id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier." };
     var d;
     try {
       d = await getJson(FIXTURES + "assets/" + id + ".json");
@@ -359,7 +366,7 @@
     }
   }
   async function rating(id, snapshotId) {
-    if (!ID_RE.test(id || "")) return { ok: false, reason: "not-found", message: "'" + (id || "") + "' is not an asset identifier." };
+    if (!ID_RE.test(id || "")) return { ok: false, reason: "not-found", message: id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier." };
     if (live()) {
       try {
         return Object.assign({ ok: true, demo: false }, await getJson((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/ratings/" +
@@ -396,5 +403,25 @@
       corrections: corrections, changelog: related, changelog_ok: cl.ok };
   }
 
-  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, licences: licences, changelog: changelog, rating: rating, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
+  // #136/#139: after a navigation (a cold load or deep link, and back/forward)
+  // focus lands on the view's heading, so a screen reader starts at the new
+  // view and Tab continues from it. A cold load leaves alone a control the
+  // reader already reached while the data loaded; back/forward always moves.
+  function focusHeading(force) {
+    if (typeof document === "undefined") return;
+    var h = document.querySelector("main h1") || document.querySelector("h1");
+    if (!h) return;
+    if (!h.hasAttribute("tabindex")) h.setAttribute("tabindex", "-1");
+    var a = document.activeElement;
+    if (!force && a && a !== document.body && a !== document.documentElement && a !== h) return;
+    h.focus({ preventScroll: !force });
+  }
+
+  // A page restored from the back/forward cache runs no script again: move
+  // focus to its heading there too.
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("pageshow", function (e) { if (e.persisted) focusHeading(true); });
+  }
+
+  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, licences: licences, changelog: changelog, rating: rating, focusHeading: focusHeading, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
 })(typeof window !== "undefined" ? window : globalThis);

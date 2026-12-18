@@ -1,9 +1,10 @@
 // Design tokens (#533): one source, separate semantic groups, contrast, ratchet.
 //
-// Not yet in test/run.mjs SUITES (owned by S03; requested on #200). Run it with
+// In test/run.mjs SUITES. Run it with
 //   node test/design-tokens.mjs
 // The browser half (charts and the light theme in a real page) is
-// test/design-tokens-browser.cjs.
+// test/design-tokens-browser.cjs (deferred: it needs a built site and Chromium,
+// and a .cjs file is not a runner suite).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

@@ -1,0 +1,38 @@
+{
+  "_note": "Synthetic. #752 challenge journey. No real wallets, accounts or reviewers.",
+  "artifacts": [
+    {
+      "version": "rpt_a_2026-12-01_v1", "artifact_id": "rpt_a", "book_id": "book_a", "kind": "pro",
+      "dated": "2026-12-01T10:00:00Z", "available": true, "method": "hf-v1",
+      "statements": [
+        { "id": "collateral_1000", "label": "Collateral (USD)", "value": { "status": "observed", "value": "125000" }, "effective_at": "2026-12-01T10:00:00Z", "inputs": ["inp_collateral"] },
+        { "id": "threshold", "label": "Liquidation threshold", "value": { "status": "observed", "value": "0.8" }, "effective_at": "2026-12-01T10:00:00Z", "inputs": ["inp_threshold"] },
+        { "id": "debt_1000", "label": "Debt at 10:00 (USD)", "value": { "status": "observed", "value": "80000" }, "effective_at": "2026-12-01T10:00:00Z", "inputs": ["inp_debt"] },
+        { "id": "hf_1000", "label": "Health factor at 10:00", "value": { "status": "observed", "value": "1.25" }, "effective_at": "2026-12-01T10:00:00Z", "inputs": ["inp_debt", "inp_collateral", "inp_threshold"] }
+      ],
+      "wallet_associations": [ { "id": "wa_01", "label": "Wallet 0xSYNTH…01 in Book A", "effective_at": "2026-12-01T10:00:00Z" } ]
+    },
+    {
+      "version": "rpt_b_2026-12-01_v1", "artifact_id": "rpt_b", "book_id": "book_b", "kind": "advisor",
+      "dated": "2026-12-01T10:00:00Z", "available": true,
+      "statements": [ { "id": "hf_1000", "label": "Health factor at 10:00", "value": { "status": "observed", "value": "2.1" }, "effective_at": "2026-12-01T10:00:00Z", "inputs": ["inp_debt_b"] } ]
+    },
+    {
+      "version": "pub_overview_v1", "artifact_id": "pub_overview", "book_id": "book_a", "kind": "public",
+      "dated": "2026-12-01T10:00:00Z", "available": true,
+      "statements": [ { "id": "hf_1000", "label": "Health factor", "value": { "status": "observed", "value": "1.25" }, "effective_at": "2026-12-01T10:00:00Z", "inputs": [] } ]
+    }
+  ],
+  "grants": [
+    { "viewer": "rec_1", "book_id": "book_a", "versions": ["rpt_a_2026-12-01_v1", "pub_overview_v1"] },
+    { "viewer": "rec_2", "book_id": "book_b", "versions": ["rpt_b_2026-12-01_v1"] },
+    { "viewer": "rec_3", "book_id": "book_a", "versions": ["rpt_a_2026-12-01_v1"] }
+  ],
+  "staff": { "reviewers": ["rv_a", "rv_b", "rv_c"], "approver": "ap_1" },
+  "corrected_statements": [
+    { "id": "collateral_1000", "label": "Collateral (USD)", "value": { "status": "observed", "value": "125000" }, "effective_at": "2026-12-01T10:00:00Z", "inputs": ["inp_collateral"] },
+    { "id": "threshold", "label": "Liquidation threshold", "value": { "status": "observed", "value": "0.8" }, "effective_at": "2026-12-01T10:00:00Z", "inputs": ["inp_threshold"] },
+    { "id": "debt_1000", "label": "Debt at 10:00 (USD)", "value": { "status": "observed", "value": "88000" }, "effective_at": "2026-12-01T10:00:00Z", "inputs": ["inp_debt"] },
+    { "id": "hf_1000", "label": "Health factor at 10:00", "value": { "status": "observed", "value": "1.1364" }, "effective_at": "2026-12-01T10:00:00Z", "inputs": ["inp_debt", "inp_collateral", "inp_threshold"] }
+  ]
+}
