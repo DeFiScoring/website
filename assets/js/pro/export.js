@@ -59,7 +59,7 @@ export function toJSON(model) {
   if (model.sources) out.sources = model.sources;
   if (model.flows) out.flows = model.flows;
   if (model.commentary) out.commentary = model.commentary;
-  if (model.attachments?.length) out.attachments = model.attachments;
+  if (model.attachments?.length) { out.attachments = model.attachments; out.attachments_basis = model.attachments_basis || { currency: model.currency, unit: model.unit }; }
   if (model.left_out.length) out.left_out_by_layout = model.left_out;
   // Seal over the whole export (#870), written last so a truncated file loses it.
   out.integrity = { schema: INTEGRITY_SCHEMA, content_digest: "sha256:" + sha256Hex(canonicalJson(out)) };
@@ -158,7 +158,10 @@ export function toCSV(model) {
     }
   }
   for (const x of model.exclusions) R({ ...base, record_type: "exclusion", id: x.position_id, status: x.status, reason: x.reason });
+  // Attached rows carry their own basis: frozen values are never converted or scaled (#783, #784).
+  const abase = { ...base, ...(model.attachments_basis || {}) };
   for (const a of model.attachments || []) {
+    const base = abase;
     R({ ...base, record_type: "attachment", section: a.section, id: a.id, kind: a.kind, as_of: a.as_of, detail: a.title, reason: a.source_route });
     a.rows.forEach((r, i) => R({ ...base, record_type: "attachment_row", section: a.section, id: `${a.id}#${i + 1}`, kind: a.kind,
       status: r.state, reason: r.reason, value: isDecimal(r.value || "") ? r.value : null, as_of: r.at || a.as_of,
@@ -233,6 +236,9 @@ export function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+// A short number or exact ratio in an attached table never wraps mid-value (#783, #784).
+const SHORT_NUMBER = /^-?\d{1,15}(\.\d{1,12})?(\/\d{1,15})?$/;
+
 export function toPrintHTML(model) {
   assertExportable(model);
   model = layoutScope(model);
@@ -257,10 +263,16 @@ export function toPrintHTML(model) {
   sec.scenarios = scenTable("Scenarios (assumption: every collateral value × (1 + shock); liquidation thresholds unchanged)", model.scenarios.filter((s) => s.id !== "baseline"));
   sec.coverage = `<table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Status</th><th>Reason</th></tr></thead><tbody>${model.exclusions.map((x) => `<tr><td class="id">${esc(x.position_id)}</td><td>${esc(x.status)}</td><td>${esc(x.reason)}</td></tr>`).join("") || '<tr><td colspan="3">None</td></tr>'}</tbody></table>
 ${model.qualifications.length ? `<ul>${model.qualifications.map((q) => `<li>${esc(q.code)}${q.ids ? ": " + esc(q.ids.join(", ")) : ""}</li>`).join("")}</ul>` : ""}`;
+  const ab = model.attachments_basis;
+  const basisNote = ab && (ab.currency !== model.currency || ab.unit !== model.unit)
+    ? ` · values as frozen in ${esc(ab.currency)}, unit ${esc(ab.unit)}: not converted to ${esc(model.currency)}${model.unit !== "1" ? ` or scaled to unit ${esc(model.unit)}` : ""}`
+    : "";
   const attached = (section) => (model.attachments || []).filter((a) => a.section === section).map((a) => `<div class="attached"><h3>${esc(a.title)}</h3>
-<p class="tag">Attached section, as of ${esc(a.as_of)}${a.source_route ? ` · from ${esc(a.source_route)}` : ""} · frozen in this revision</p>
-<table><caption>${esc(a.title)}</caption><thead><tr><th>Item</th><th>Value</th><th>State</th><th>Time</th><th>Evidence</th><th>Reason</th></tr></thead><tbody>${a.rows.map((r) => `<tr><td>${esc(r.label)}</td><td>${esc(r.value ?? "—")}</td><td>${esc(r.state ?? "")}</td><td>${esc(r.at ?? "")}</td><td class="id">${esc(r.evidence_id ?? "")}</td><td>${esc(r.reason ?? "")}</td></tr>`).join("")}</tbody></table>
+<p class="tag">Attached section, as of ${esc(a.as_of)}${a.source_route ? ` · from ${esc(a.source_route)}` : ""} · frozen in this revision${basisNote}</p>
+<table><caption>${esc(a.title)}</caption><thead><tr><th>Item</th><th>Value</th><th>State</th><th>Time</th><th>Evidence</th><th>Reason</th></tr></thead><tbody>${a.rows.map((r) => `<tr><td>${esc(r.label)}</td><td${SHORT_NUMBER.test(r.value ?? "") ? ' class="num"' : ""}>${esc(r.value ?? "—")}</td><td>${esc(r.state ?? "")}</td><td>${esc(r.at ?? "")}</td><td class="id">${esc(r.evidence_id ?? "")}</td><td>${esc(r.reason ?? "")}</td></tr>`).join("")}</tbody></table>
 ${a.notes.length ? `<ul>${a.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>`).join("");
+  // R15/R16 sections (#783, #784) attached to the exposure section, after the book's own tables.
+  sec.exposure += attached("exposure");
   sec.incidents = attached("incidents") || `<p>Incidents recorded in this revision: ${model.qualifications.filter((q) => q.code === "evidence_retracted").length ? "evidence retracted (see coverage)" : "none"}.</p>`;
   const explain = model.commentary ? `<div class="commentary"><p class="tag">Explanation — not a computed figure. Method ${esc(model.commentary.method)}; evidence ${esc(model.commentary.evidence_ids.join(", "))}; accepted ${esc(model.commentary.accepted_receipt)}</p><p class="note">${esc(model.commentary.text)}</p></div>` : "";
   sec.notes = explain + (model.notes.length ? `<div class="commentary"><p class="tag">Commentary — not a computed figure</p>${model.notes.map((n) => `<p class="note">${esc(n.text)}</p>`).join("")}</div>` : explain ? "" : "<p>No notes.</p>");

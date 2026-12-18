@@ -251,6 +251,35 @@ for (const g of PEER_GROUPS) {
     JSON.stringify(fwd) === JSON.stringify(rev) && fwd.as_of === hoursBefore(10) && fwd.source === "s3" && fwd.first_breach === hoursBefore(30), { fwd, rev });
 }
 
+// ── #189 boundaries found by the calculation oracle (DFS-20261218-S13) ──
+{
+  const T = (min) => new Date(Date.parse("2026-06-01T00:00:00.000Z") + min * 60000).toISOString();
+  const P = { reference_currency: "USD", reference_value: 1, tolerance: 0.005, window: { start: T(0), end: T(120) }, min_venues: 2, max_venue_spread: 0.01, max_age_seconds: 600, as_of: T(120) };
+  const at = (min, a, b = a) => [{ t: T(min), venue: "va", price: a, quote: "USD" }, { t: T(min), venue: "vb", price: b, quote: "USD" }];
+  const every = (from, to, step, price) => Array.from({ length: (to - from) / step + 1 }, (_, i) => at(from + i * step, price(from + i * step))).flat();
+  // Depegged at 0, next observation at 60 min (50 min unobserved), recovered at 60.
+  const inside = pegFeatures([...at(0, 0.98), ...every(60, 120, 10, () => 1)], P);
+  check("#189 peg: the gap right after an episode's first observation counts in that episode, and recovery is an upper bound",
+    inside.episodes.length === 1 && inside.episodes[0].unobserved_seconds === 3000 && inside.episodes[0].recovery_seconds === 3600 && inside.episodes[0].recovery_bound === "upper", inside.episodes);
+  // Fully observed episode 0–20 min, then recovered at 20 and a gap after it.
+  const after = pegFeatures([...every(0, 10, 10, () => 0.98), ...at(20, 1), ...every(60, 120, 10, () => 1)], P);
+  check("#189 peg: a gap after the recovery observation is not part of the episode, so recovery is exact",
+    after.episodes.length === 1 && after.episodes[0].unobserved_seconds === 0 && after.episodes[0].recovery_seconds === 1200 && !("recovery_bound" in after.episodes[0]) && after.seconds_unobserved === 1800, after.episodes);
+  // Unrecovered: every gap from the episode start to the window end counts.
+  // Depegged at 60 and 115, nothing between 70 and 115: 45 min unobserved inside the open episode.
+  const open = pegFeatures([...every(0, 50, 10, () => 1), ...at(60, 0.98), ...at(115, 0.98)], P);
+  check("#189 peg: an unrecovered episode counts its gaps up to the window end", open.state === "depegged_in_window" && open.episodes[0].unobserved_seconds === 2700 && open.episodes[0].recovery_seconds === null, open.episodes);
+  const spread = pegFeatures(every(0, 120, 10, () => 1).map((p) => (p.venue === "va" ? { ...p, price: 1.1 } : { ...p, price: 1.0 })), { ...P, tolerance: 0.2, max_venue_spread: 0.1 });
+  check("#189 peg: a venue spread exactly at the limit is usable, not conflicting (1.1 − 1.0 is not above 0.1)", spread.state === "within_tolerance", spread.state);
+  const over = pegFeatures(every(0, 120, 10, () => 1).map((p) => (p.venue === "va" ? { ...p, price: 1.1001 } : p)), { ...P, tolerance: 0.2, max_venue_spread: 0.1 });
+  check("#189 peg: a venue spread just above the limit is still conflicting", over.state === "conflicting", over.state);
+  const short = T(0).replace(".000Z", "Z");
+  const mixed = [{ t: short, venue: "va", price: 1, quote: "USD" }, { t: T(0), venue: "vb", price: 1, quote: "USD" }, ...every(10, 120, 10, () => 1)];
+  const one = pegFeatures(mixed, P), rev = pegFeatures([...mixed].reverse(), P);
+  check("#189 peg: one instant written two ways is one observation time with both venues", one.seconds_unobserved === 0 && one.gaps.length === 0, one.gaps);
+  check("#189 peg: the published timestamp does not depend on input order", JSON.stringify(one) === JSON.stringify(rev));
+}
+
 // ── #621 robustness regression (stale quarantine through the clock) ─────────
 {
   const pts = series(["venue_a", "venue_b", "venue_c"], () => 0.0005);

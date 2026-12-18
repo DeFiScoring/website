@@ -144,6 +144,34 @@ for (const answer of STRIPE_ANSWERS) {
   }
 }
 
+/* ---------- 3. storage failures on public routes, through the router ---------- */
+
+{
+  const DRIVER = "D1_ERROR: no such table: s17_secret_table: SQLITE_ERROR";
+  const broken = { prepare() { const f = { bind: () => f, all: async () => { throw new Error(DRIVER); }, first: async () => { throw new Error(DRIVER); }, run: async () => { throw new Error(DRIVER); } }; return f; } };
+  const benv = { HEALTH_DB: broken, SESSION_HMAC_KEY: "unit-test", ACCOUNT_API_ORIGIN: origin, ACCOUNT_APP_ORIGIN: origin };
+  const W = "0x" + "cd".repeat(20);
+  const cases = [
+    ["GET /api/watchlist/<wallet>", "GET", `/api/watchlist/${W}`, null, 500, "DB read failed"],
+    ["DELETE /api/watchlist/<wallet>", "DELETE", `/api/watchlist/${W}?item=aave`, null, 500, "DB delete failed"],
+    ["GET /api/votes/<slug>", "GET", "/api/votes/aave", null, 500, "DB read failed"],
+    ["GET /api/auth/me with a signed session (top-level catch)", "GET", "/api/auth/me", cookie, 500, "internal_error"],
+  ];
+  for (const [label, method, p, cookie, status, code] of cases) {
+    const logs = [];
+    const realError = console.error;
+    console.error = (...a) => logs.push(a.map(String).join(" "));
+    let res, text;
+    try {
+      res = await worker.fetch(new Request(origin + p, { method, headers: { origin, "cf-connecting-ip": "192.0.2.48", ...(cookie ? { cookie } : {}) } }), benv);
+      text = await res.text();
+    } finally { console.error = realError; }
+    check(`${label}: the database error text is not in the response`, !/s17_secret_table|SQLITE_ERROR|D1_ERROR/.test(text), text);
+    check(`${label}: answers ${status} with the fixed message "${code}"`, res.status === status && JSON.parse(text).error === code, { status: res.status, text });
+    check(`${label}: the database error text is in the server log`, logs.some((l) => l.includes("s17_secret_table")), logs);
+  }
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

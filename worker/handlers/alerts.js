@@ -334,7 +334,7 @@ export async function handleAlertDeliveriesList(request, env) {
   const limit = Math.max(1, Math.min(200, parseInt(url.searchParams.get("limit") || "50", 10)));
 
   const { results } = await env.HEALTH_DB.prepare(
-    `SELECT id, rule_id, channel_id, fired_at, status, payload_json, error_message, delivered_at
+    `SELECT id, rule_id, channel_id, fired_at, status, reason, payload_json, error_message, delivered_at
      FROM alert_deliveries WHERE user_id = ?
      ORDER BY fired_at DESC LIMIT ?`
   ).bind(auth.user.id, limit).all();
