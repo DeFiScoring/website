@@ -18,6 +18,10 @@
 //     (#195) allows it. The default licence class is "restricted", and a
 //     restricted capture is refused under test/datasets/. Write it to a
 //     directory outside the repository instead.
+//   - The manifest names its provenance (#199): `source` (the hosts read,
+//     never a credential), `captured_at` (UTC) and `permitted_use` (what the
+//     licence class allows). verifyDataset() rejects a recorded dataset
+//     missing any of the three.
 //
 // Outside the CLI, makeRecorder() and scrubCapture() are exported for the
 // offline test, which feeds a sample containing a fake key and a fake
@@ -26,7 +30,7 @@ import { randomBytes, createHmac } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { canonicalJson, sha256, requestIdentity, DATASET_FORMAT_VERSION, DATASETS_DIR, COMMITTABLE_RECORDED, LICENCE_CLASSES } from "../test/lib/replay.mjs";
+import { canonicalJson, sha256, requestIdentity, DATASET_FORMAT_VERSION, DATASETS_DIR, COMMITTABLE_RECORDED, LICENCE_CLASSES, PERMITTED_USE } from "../test/lib/replay.mjs";
 import { containsCredential } from "../worker/lib/evidence.js";
 
 const ADDRESS = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g;
@@ -107,12 +111,28 @@ export function scrubCapture(entries, { secrets = [], originals = [] } = {}) {
   return originals.filter((a) => lower.includes(a.toLowerCase()));
 }
 
-export function recordedManifest(id, entries, { licenceClass = "restricted", description = "Developer capture." } = {}) {
+/**
+ * The hosts a capture read from, taken from each entry's request identity
+ * (method, then the credential-free locator). Sorted and de-duplicated.
+ */
+export function captureSources(entries) {
+  const hosts = new Set();
+  for (const e of entries) {
+    // safeLocator() drops the scheme: "GET host[:port]/path?query".
+    const m = /^[A-Z]+ ([a-z0-9.-]+)(?::\d+)?(?:[/?]|$)/i.exec(String(e.request || ""));
+    if (m) hosts.add(m[1].toLowerCase());
+  }
+  return [...hosts].sort();
+}
+
+export function recordedManifest(id, entries, { licenceClass = "restricted", description = "Developer capture.", capturedAt = new Date().toISOString(), source } = {}) {
   if (!LICENCE_CLASSES.includes(licenceClass) || licenceClass === "synthetic") throw new Error(`recorder: licence class must be one of restricted, ${COMMITTABLE_RECORDED.join(", ")}`);
   const responses = canonicalJson({ entries });
   const manifest = {
     format: DATASET_FORMAT_VERSION, id, version: 1, status: "draft", description,
     provenance: "recorded", licence_class: licenceClass,
+    // #199: where it came from, when, and what the licence class permits.
+    source: source || captureSources(entries), captured_at: capturedAt, permitted_use: PERMITTED_USE[licenceClass],
     disclaimer: "Recorded capture with credentials removed and addresses pseudonymised. It is not evidence about any customer.",
     files: { "responses.json": sha256(Buffer.from(responses)) },
   };

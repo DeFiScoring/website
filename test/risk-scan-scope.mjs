@@ -1,0 +1,118 @@
+// Risk R1 (#760): a filtered or interrupted wallet scan must not replace the
+// latest complete scan. It must leave the default badge, the latest complete
+// history and the rescore scheduler's watermark unchanged, and it carries its
+// own scope and time. Runs the real Worker on the D1 shim with every provider
+// mocked (harness copied from test/legacy-health-score.mjs). Synthetic wallets.
+import { D1, KV } from "./d1.mjs";
+import worker from "../worker/index.js";
+
+const ORIGIN = "https://defiscoring.com";
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const ETH_USD = 2500;
+const WEI_PER_USD = 400000000000000n;
+// mode: "empty" (every source answers "nothing"), "down" (every upstream fails),
+// "snapshot-error" (empty wallet, Snapshot answers a GraphQL error body), "healthy"
+let mode = "empty";
+const HEALTHY_USD = 3000;
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+globalThis.fetch = async (input, init) => {
+  const u = String(input?.url || input);
+  let host = "";
+  try { host = new URL(u).hostname; } catch { /* not a URL */ }
+  const on = (d) => host === d || host.endsWith("." + d);
+  const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+  if (mode === "down") {
+    if (on("snapshot.org") || on("etherscan.io") || on("coingecko.com") || on("llama.fi")) return J({ error: "down" }, 500);
+    throw new TypeError("fetch failed");
+  }
+  if (u.startsWith("https://api.etherscan.io/v2/api")) {
+    const q = new URL(u).searchParams;
+    const action = q.get("action");
+    const eth = q.get("chainid") === "1";
+    if (action === "balance") {
+      return J({ status: "1", message: "OK", result: mode === "healthy" && eth ? String(BigInt(HEALTHY_USD) * WEI_PER_USD) : "0" });
+    }
+    if (action === "txlist") {
+      if (mode === "healthy" && eth) return J({ status: "1", message: "OK", result: [{ timeStamp: String(nowSec() - 86400 * 700) }] });
+      return J({ status: "0", message: "No transactions found", result: [] });
+    }
+    if (action === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
+    return J({ status: "0", message: "No records found", result: [] });
+  }
+  if (on("coingecko.com")) {
+    const q = new URL(u).searchParams;
+    const ids = (q.get("ids") || "").split(",");
+    const out = {};
+    if (ids.includes("ethereum")) out.ethereum = { usd: ETH_USD };
+    return J(out);
+  }
+  if (on("llama.fi")) return J({ coins: {} });
+  if (on("snapshot.org")) {
+    if (mode === "snapshot-error") return J({ errors: [{ message: "Too many requests" }] });
+    if (mode === "healthy") return J({ data: { votes: Array.from({ length: 4 }, (_, i) => ({ id: "v" + i, created: nowSec() - 86400 * (10 + i), space: { id: "s" + i } })) } });
+    return J({ data: { votes: [] } });
+  }
+  if (init && typeof init.body === "string" && init.body.includes("jsonrpc")) {
+    const body = JSON.parse(init.body);
+    const one = (r) => ({ jsonrpc: "2.0", id: r.id, result: "0x" + "0".repeat(64 * 6) });
+    return J(Array.isArray(body) ? body.map(one) : one(body));
+  }
+  return J({});
+};
+
+const env = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), ETHERSCAN_API_KEY: "stub",
+  ALLOWED_ORIGINS: ORIGIN, SESSION_HMAC_KEY: "k" };
+let n = 0;
+const addr = () => "0x" + (0xab000 + ++n).toString(16).padStart(40, "0");
+let ip = 0;
+const call = (req) => {
+  req.headers.set("CF-Connecting-IP", "198.51.100." + (++ip % 250));
+  return worker.fetch(req, env, { waitUntil() {} });
+};
+
+async function scan(wallet, qs = "") {
+  const res = await call(new Request(ORIGIN + "/api/wallet-score?wallet=" + wallet + qs));
+  return { status: res.status, json: await res.json() };
+}
+async function state(wallet) {
+  const rows = (await env.HEALTH_DB.prepare("SELECT score, computed_at, source_json FROM health_scores WHERE wallet = ? ORDER BY computed_at").bind(wallet).all()).results || [];
+  const wm = (await env.HEALTH_DB.prepare("SELECT MAX(computed_at) AS w FROM health_scores WHERE wallet = ?").bind(wallet).first()).w;
+  const badge = await (await call(new Request(ORIGIN + "/badge/" + wallet + ".svg"))).text();
+  const hist = await (await call(new Request(ORIGIN + "/api/health-score/" + wallet + "/history"))).json().catch(() => null);
+  return { rows: rows.length, watermark: wm, badge, history: JSON.stringify(hist) };
+}
+
+mode = "healthy";
+const w = addr();
+const full = await scan(w);
+check("a complete scan is scored and persisted", full.json.scored !== false && (await state(w)).rows === 1, full.json);
+const before = await state(w);
+await new Promise((r) => setTimeout(r, 5));
+await env.DEFI_CACHE.m.forEach((_, k) => { if (/score|wallet|portfolio/i.test(k)) env.DEFI_CACHE.m.delete(k); });
+const filtered = await scan(w, "&chains=ethereum");
+const after = await state(w);
+check("filtered scan: no row is added to the complete history", after.rows === before.rows, { before: before.rows, after: after.rows });
+check("filtered scan: the rescore scheduler watermark is unchanged", after.watermark === before.watermark, { before: before.watermark, after: after.watermark });
+check("filtered scan: the default badge is unchanged", after.badge === before.badge);
+check("filtered scan: the latest complete history is unchanged", after.history === before.history);
+check("filtered output carries its scope and its own time",
+  filtered.json.scan_scope && filtered.json.scan_scope.complete === false && JSON.stringify(filtered.json.scan_scope.chains) === '["ethereum"]' &&
+  typeof filtered.json.scan_scope.scanned_at === "string" && filtered.json.scan_scope.persisted === false, filtered.json.scan_scope);
+check("a complete scan says so", full.json.scan_scope && full.json.scan_scope.complete === true && full.json.scan_scope.persisted === true, full.json.scan_scope);
+
+// Interrupted: every source fails mid-way; nothing is persisted (#124), and the scope says why.
+mode = "down";
+await env.DEFI_CACHE.m.forEach((_, k) => { if (/score|wallet|portfolio/i.test(k)) env.DEFI_CACHE.m.delete(k); });
+const down = await scan(w);
+const afterDown = await state(w);
+check("interrupted scan: history, watermark and badge unchanged", afterDown.rows === before.rows && afterDown.watermark === before.watermark && afterDown.badge === before.badge);
+check("interrupted scan output is marked not persisted", down.json.scan_scope && down.json.scan_scope.persisted === false, down.json.scan_scope);
+
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

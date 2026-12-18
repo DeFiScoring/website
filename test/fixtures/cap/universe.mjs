@@ -107,7 +107,7 @@ export function fold(events) {
   return st;
 }
 
-// ---- the eight scenarios --------------------------------------------------------
+// ---- the named scenarios --------------------------------------------------------
 // Each scenario adds events on top of the base universe and names the
 // snapshot instants its assertions read. The assertions live in
 // test/cap-scenarios.mjs.
@@ -157,5 +157,15 @@ export const scenarios = {
     ...assetEvents({ label: "TIEB", whole: "6000", price: "1" }),
     // A restatement observed after the T1 snapshot; T1 replays must not see it.
     ev("supply", T1 + 3 * DAY, { subject_id: Dp("TIEA@eip155:1"), measure: "circulating", base: tokens("3100", 18), decimals: 18, status: "observed" }, "supply:TIEA:restated"),
+  ],
+  // Duplicate tickers and a stale floor in one dataset (#168 residual check):
+  // two assets share a ticker, and of two collections one floor goes stale
+  // while the other is refreshed before each snapshot.
+  "9-duplicate-ticker-stale-floor": () => [
+    ...assetEvents({ label: "TWNA", ticker: "TWIN", whole: "1000", price: "4" }),
+    ...assetEvents({ label: "TWNB", ticker: "TWIN", whole: "1000", price: "0.03" }),
+    ...collectionEvents({ label: "STL2", floor: "2", eligible: 4000, floorAt: T0 }),
+    ...collectionEvents({ label: "FRS2", floor: "6", eligible: 700 }),
+    ...[T1 - 3_600_000, T2 - 3_600_000].map((t) => ev("floor", t, { subject_id: C("FRS2"), amount: "6", currency: "USD", source: "fixture-marketplace" }, `floor:${C("FRS2")}:${t}`)),
   ],
 };

@@ -19,6 +19,15 @@
 // Every suite also gets test/lib/blocking-stdio.mjs preloaded, so a suite
 // that ends with process.exit() cannot drop output the runner has not read.
 //
+// A suite given `timeoutMs` that is still running at that point is stopped
+// (SIGTERM, then SIGKILL after a grace period) and reported failed with
+// "timed out after N s", its counts so far and its last check, instead of
+// holding the job until the workflow's own timeout cancels it unnamed (#556).
+//
+// Suites that read test/known-failures.json print one `known-failures {...}`
+// line; the summary adds up the allowances by cause group, with the oldest
+// age, in the log and the job summary (#568).
+//
 // At the end the runner prints a compact table of suites that did not pass.
 // Under GitHub Actions it also writes one row per suite to the job summary
 // ($GITHUB_STEP_SUMMARY) and one `::error` annotation per suite that did not
@@ -38,6 +47,8 @@ const PASSED_FAILED = /\b(\d+) passed, (\d+) failed\b/;
 const PASS_LINE = /^PASS\b/;
 const FAIL_LINE = /^FAIL\s+(.+)$/;
 const GUARD = /net-guard: (\d+) outbound attempt\(s\) refused/;
+const KNOWN_FAILURES_PREFIX = "known-failures ";
+const KILL_GRACE_MS = 5000;
 // The first thrown error of a suite that crashed before printing a FAIL line.
 const CRASH = /^((?:[A-Z]\w*)?Error(?: \[[A-Z_]+\])?: .+)$/m;
 
@@ -48,11 +59,11 @@ const strip = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
 // (stdout and stderr keep separate partial lines), then call end().
 export function createScanner() {
   const carry = { out: "", err: "" };
-  const s = { pass: 0, fail: 0, firstFail: null, lastFail: null, final: null, finals: 0, refused: 0, tail: "", lines: 0 };
+  const s = { pass: 0, fail: 0, firstFail: null, lastFail: null, lastPass: null, final: null, finals: 0, refused: 0, tail: "", lines: 0, knownFailures: null };
   const line = (raw) => {
     const l = strip(raw).replace(/\r$/, "");
     s.lines++;
-    if (PASS_LINE.test(l)) { s.pass++; return; }
+    if (PASS_LINE.test(l)) { s.pass++; s.lastPass = l.replace(/^PASS\s+/, "").slice(0, 200); return; }
     let m = FAIL_LINE.exec(l);
     if (m) { s.fail++; const t = failText(m[1]); if (s.firstFail === null) s.firstFail = t; s.lastFail = t; return; }
     if (l.startsWith(SUITE_RESULT_PREFIX)) {
@@ -63,6 +74,13 @@ export function createScanner() {
         if (Number.isInteger(j.total) && j.total !== j.passed + j.failed) s.final.inconsistent = j.total;
         s.finals++;
       }
+      return;
+    }
+    if (l.startsWith(KNOWN_FAILURES_PREFIX)) {
+      try {
+        const j = JSON.parse(l.slice(KNOWN_FAILURES_PREFIX.length));
+        if (j && Number.isInteger(j.allowed)) s.knownFailures = { allowed: j.allowed, byCause: j.byCause || {}, oldestDays: Number.isInteger(j.oldestDays) ? j.oldestDays : null };
+      } catch { /* malformed: ignored, the suite's own checks gate it */ }
       return;
     }
     if ((m = PASSED_FAILED.exec(l))) { s.final = { source: "passed-failed", passed: +m[1], failed: +m[2], total: +m[1] + +m[2] }; s.finals++; return; }
@@ -89,6 +107,8 @@ export function createScanner() {
       failedChecks: f ? f.failed : linesCounted ? s.fail : null,
       firstFailure: s.firstFail ?? (crash ? ("crashed: " + crash[1].split(process.cwd() + path.sep).join("")).slice(0, 200) : null),
       lastFailure: s.lastFail,
+      lastPass: s.lastPass,
+      knownFailures: s.knownFailures,
       refused: s.refused,
       lines: { pass: s.pass, fail: s.fail },
       final: f,
@@ -137,7 +157,8 @@ export function classify(r, { expectedSuite = r.expectedSuite ?? null } = {}) {
 // `echo: false` keeps the output only for scanning (used by test/run-summary.mjs).
 // `blockingStdio: false` starts a node suite without the preload (tests only).
 // `suite` names the suite the result line must report; it defaults to the file name.
-export function runSuite(cmd, args, { echo = true, blockingStdio = true, suite, ...opts } = {}) {
+// `timeoutMs` stops a suite that runs longer and reports it failed as timed out.
+export function runSuite(cmd, args, { echo = true, blockingStdio = true, suite, timeoutMs, killGraceMs = KILL_GRACE_MS, ...opts } = {}) {
   // A SUITES entry whose file is missing gets an actionable message instead
   // of a module-resolution stack trace.
   const cwd = opts.cwd || process.cwd();
@@ -157,10 +178,40 @@ export function runSuite(cmd, args, { echo = true, blockingStdio = true, suite, 
     const sc = createScanner();
     const started = Date.now();
     const p = spawn(cmd, argv, { ...opts, env, stdio: ["inherit", "pipe", "pipe"] });
+    let timedOut = false, done = false;
+    const timers = [];
+    const stop = (sig) => { try { p.kill(sig); } catch { /* already gone */ } };
+    if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+      timers.push(setTimeout(() => {
+        timedOut = true;
+        stop("SIGTERM");
+        timers.push(setTimeout(() => stop("SIGKILL"), killGraceMs));
+      }, timeoutMs));
+    }
     p.stdout.on("data", (c) => { if (echo) process.stdout.write(c); sc.feed(c, "out"); });
     p.stderr.on("data", (c) => { if (echo) process.stderr.write(c); sc.feed(c, "err"); });
-    p.on("close", (code, signal) => {
+    // A child of the suite that outlives it keeps the pipes open, and "close"
+    // never comes. After a timeout, the suite's own exit is enough.
+    p.on("exit", (code, signal) => {
+      if (!timedOut) return;
+      timers.push(setTimeout(() => { p.stdout.destroy(); p.stderr.destroy(); finish(code, signal); }, killGraceMs));
+    });
+    p.on("close", (code, signal) => finish(code, signal));
+    function finish(code, signal) {
+      if (done) return;
+      done = true;
+      for (const t of timers) clearTimeout(t);
       const r = { code: code ?? 1, signal, expectedSuite, ms: Date.now() - started, ...sc.end() };
+      if (timedOut) {
+        r.timedOut = true;
+        if (r.code === 0 && !signal) r.code = 1;
+        r.firstFailure = `timed out after ${Math.round(timeoutMs / 1000)} s with ${r.lines.pass} PASS line(s)` +
+          (r.lastPass ? `; last check: ${r.lastPass}` : "") + (r.firstFailure ? `; ${r.firstFailure}` : "");
+        r.status = "failed";
+        r.reason = r.firstFailure;
+        resolve(r);
+        return;
+      }
       // A failure always says why: interrupted, or exited before printing a check.
       if (signal && !(r.firstFailure && !/^crashed: /.test(r.firstFailure))) {
         r.firstFailure = `interrupted by ${signal} after ${r.passed ?? 0} check(s)` + (r.firstFailure ? `; ${r.firstFailure}` : "");
@@ -169,7 +220,7 @@ export function runSuite(cmd, args, { echo = true, blockingStdio = true, suite, 
       }
       Object.assign(r, classify(r));
       resolve(r);
-    });
+    }
   });
 }
 
@@ -179,6 +230,23 @@ const counts = (r) => (r.total == null ? "no count printed" : `${r.passed}/${r.t
 export const mdCell = (s) => (s == null ? "" : String(s).replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/[\r\n]+/g, " "));
 const esc = (s) => String(s).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 const verdict = (r) => (r.status ? { status: r.status, reason: r.reason ?? null } : classify(r));
+
+// Expected-failure allowances across suites (#568): totals by cause group and
+// the oldest allowance, from each suite's `known-failures {...}` line.
+export function knownFailureTotals(rows) {
+  const byCause = {}, bySuite = {};
+  let allowed = 0, oldestDays = null;
+  for (const r of rows) {
+    const k = r.knownFailures;
+    if (!k) continue;
+    allowed += k.allowed;
+    if (k.allowed) bySuite[r.name] = k.allowed;
+    for (const [c, n] of Object.entries(k.byCause || {})) byCause[c] = (byCause[c] || 0) + n;
+    if (k.oldestDays != null) oldestDays = oldestDays == null ? k.oldestDays : Math.max(oldestDays, k.oldestDays);
+  }
+  return { allowed, byCause, bySuite, oldestDays };
+}
+const secs = (ms) => (ms == null ? "" : (ms / 1000).toFixed(1));
 
 // Returns the number of suites that did not pass (failed + incomplete).
 export function report(results, { env = process.env, log = console.log } = {}) {
@@ -190,10 +258,17 @@ export function report(results, { env = process.env, log = console.log } = {}) {
   const total = rows.reduce((a, r) => a + (r.total || 0), 0);
   const tail = (failed.length ? `, ${failed.length} failed` : "") + (incomplete.length ? `, ${incomplete.length} incomplete` : "");
   log(`\n\x1b[1m── summary\x1b[0m  ${rows.length - bad.length}/${rows.length} suites passed${tail}, ${checks}/${total} checks`);
+  const kf = knownFailureTotals(rows);
+  if (kf.allowed) {
+    log(`  expected failures: ${kf.allowed} allowance(s) in test/known-failures.json, oldest ${kf.oldestDays ?? "?"} day(s); by cause ` +
+      Object.entries(kf.byCause).sort().map(([c, n]) => `${c} ${n}`).join(", "));
+  }
+  const over = rows.filter((r) => r.budgetMs && r.ms != null && r.ms > r.budgetMs);
+  if (over.length) log(`  over time budget (test/manifest.json budget_s): ` + over.map((r) => `${r.name} ${secs(r.ms)} s > ${secs(r.budgetMs)} s`).join(", "));
   for (const r of bad) {
     const why = r.firstFailure && r.code !== 0 ? r.firstFailure : r.reason || r.firstFailure;
     log(`  ${r.status === "failed" ? "FAILED" : "INCOMPLETE"}  ${r.name}  ${counts(r)}` + (r.refused ? `  net-guard refused ${r.refused}` : "") +
-      (r.signal ? `  signal ${r.signal}` : "") +
+      (r.signal ? `  signal ${r.signal}` : "") + (r.timedOut ? `  timed out` : "") +
       (r.code !== 0 && why ? `\n          first failing check: ${why}` : why ? `\n          reason: ${why}` : ""));
   }
   if (env.GITHUB_ACTIONS === "true") {
@@ -209,16 +284,39 @@ export function report(results, { env = process.env, log = console.log } = {}) {
     const cell = (v) => (v == null ? "" : String(v));
     const md = [
       `### Worker suites: ${rows.length - bad.length}/${rows.length} passed${tail} (${checks}/${total} checks)`, "",
-      "| Suite | Result | Checks | Passed | Failed | Total | Complete | Net-guard refused | First failing check or reason |",
-      "|---|---|---|---|---|---|---|---|---|",
+      "| Suite | Result | Checks | Passed | Failed | Total | Complete | Net-guard refused | Seconds | First failing check or reason |",
+      "|---|---|---|---|---|---|---|---|---|---|",
       ...[...bad, ...rows.filter((r) => r.status === "passed")].map((r) =>
         `| \`${r.name}\` | ${r.status === "passed" ? "pass" : r.status === "failed" ? "**FAIL**" : "**INCOMPLETE**"} | ${counts(r)} | ` +
         `${cell(r.passed)} | ${cell(r.failedChecks ?? (r.total != null && r.passed != null ? r.total - r.passed : null))} | ${cell(r.total)} | ` +
-        `${r.status === "incomplete" ? "no" : r.total != null ? "yes" : "no"} | ${r.refused || 0} | ` +
+        `${r.status === "incomplete" ? "no" : r.total != null ? "yes" : "no"} | ${r.refused || 0} | ${secs(r.ms)} | ` +
         `${r.status === "passed" ? "" : mdCell(r.code !== 0 ? r.firstFailure || r.reason : r.reason)} |`),
       "",
+      ...(kf.allowed ? [
+        `#### Expected failures: ${kf.allowed} allowance(s), oldest ${kf.oldestDays ?? "?"} day(s) (test/known-failures.json)`, "",
+        "| Cause group | Allowances |", "|---|---|",
+        ...Object.entries(kf.byCause).sort().map(([c, n]) => `| ${mdCell(c)} | ${n} |`), "",
+      ] : []),
     ].join("\n");
     try { appendFileSync(env.GITHUB_STEP_SUMMARY, md); } catch { /* the summary is a convenience, never the gate */ }
   }
   return bad.length;
+}
+
+// Machine-readable totals for validation evidence (#571): one row per suite
+// with its verdict and counts, and the run totals. test/run.mjs writes it to
+// $RUN_SUMMARY_JSON when that is set; scripts/validation-evidence.mjs reads it.
+export function summaryRecord(results) {
+  const rows = results.map((r) => ({ ...r, ...verdict(r) }));
+  const names = (s) => rows.filter((r) => r.status === s).map((r) => r.name);
+  return {
+    schema: "run-summary/1",
+    suites: rows.length,
+    suites_passed: names("passed").length,
+    failed_suites: names("failed"),
+    incomplete_suites: names("incomplete"),
+    checks_passed: rows.reduce((a, r) => a + (r.passed || 0), 0),
+    checks_total: rows.reduce((a, r) => a + (r.total || 0), 0),
+    rows: rows.map((r) => ({ name: r.name, status: r.status, passed: r.passed ?? null, total: r.total ?? null })),
+  };
 }

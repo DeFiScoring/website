@@ -269,6 +269,28 @@ try {
   g = evaluateSchemaGate({ files, readyThrough: "" });
   check("schema gate: no attestation → reported, not enforced (owner turns enforcement on by setting the variable)", g.ok && g.state === "unattested", g);
   check("schema gate: no attestation with --require → refused", !evaluateSchemaGate({ files, readyThrough: "", require: true }).ok);
+  // Release check 27: /health is parsed as JSON and proves liveness and the
+  // Worker revision, never schema readiness. A production whose /health is
+  // perfectly healthy for this exact candidate still leaves both D1 gates
+  // closed when there is no attestation or evidence, and a health body handed
+  // to them changes nothing.
+  {
+    const healthy = await smokeOf(production());
+    const hRow = healthy.out.results.find((r) => r.name === "worker-health");
+    check("#27 /health {ok:true, release:C} passes worker-health and worker-release (liveness and revision only)",
+      hRow?.ok && healthy.out.results.find((r) => r.name === "worker-release")?.ok, healthy.out.results);
+    check("#27 the smoke record claims nothing about the D1 schema", !/schema[-_ ]?read|d1|migration/i.test(JSON.stringify(healthy.rec).replace(/"schema":1/, "")), healthy.rec);
+    const gHealthy = evaluateSchemaGate({ files, readyThrough: "", require: true, health: { ok: true, release: C } });
+    check("#27 a healthy /health does not open the attestation gate: no attestation with --require is still refused",
+      !gHealthy.ok && gHealthy.state === "unattested", gHealthy);
+    const eHealthy = await evaluateEvidence({ manifestText: null, databaseId: "db", maxAgeHours: 24, health: { ok: true, release: C } });
+    check("#27 a healthy /health does not open the evidence gate: no D1 evidence manifest is still 'missing'",
+      !eHealthy.ok && eHealthy.state === "missing", eHealthy);
+    const gateSrc = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../scripts/release-schema-gate.mjs"), "utf8")
+      .replace(/^\s*\/\/.*$/gm, "");
+    check("#27 the schema gate never requests /health or anything else over the network",
+      !/\bfetch\s*\(|["'`]\/health\b|https?:\/\//.test(gateSrc), (gateSrc.match(/\bfetch\s*\(|["'`]\/health\b|https?:\/\/[^\s"'`]*/g) || []));
+  }
   check("schema gate: the real migrations/ directory is read (sorted, .sql only)", migrationFiles().length > 0 && migrationFiles().every((f) => /^\d{4}_.+\.sql$/.test(f)));
   rec = buildRecord({ commit: C, test: "success", build: "success", candidate: "failure", schema: "refused", upload: "skipped", verify: "skipped",
     lastVerified: PREV, lastVerifiedRecord: prior });

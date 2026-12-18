@@ -41,10 +41,10 @@ globalThis.fetch = async (input, init) => {
     const action = q.get("action");
     const eth = q.get("chainid") === "1";
     if (action === "balance") {
-      return J({ status: "1", message: "OK", result: mode === "healthy" && eth ? String(BigInt(HEALTHY_USD) * WEI_PER_USD) : "0" });
+      return J({ status: "1", message: "OK", result: (mode === "healthy" || mode === "partial") && eth ? String(BigInt(HEALTHY_USD) * WEI_PER_USD) : "0" });
     }
     if (action === "txlist") {
-      if (mode === "healthy" && eth) return J({ status: "1", message: "OK", result: [{ timeStamp: String(nowSec() - 86400 * 700) }] });
+      if ((mode === "healthy" || mode === "partial") && eth) return J({ status: "1", message: "OK", result: [{ timeStamp: String(nowSec() - 86400 * 700) }] });
       return J({ status: "0", message: "No transactions found", result: [] });
     }
     if (action === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
@@ -59,6 +59,7 @@ globalThis.fetch = async (input, init) => {
   }
   if (on("llama.fi")) return J({ coins: {} });
   if (on("snapshot.org")) {
+    if (mode === "partial") return J({ error: "down" }, 503);
     if (mode === "snapshot-error") return J({ errors: [{ message: "Too many requests" }] });
     if (mode === "healthy") return J({ data: { votes: Array.from({ length: 4 }, (_, i) => ({ id: "v" + i, created: nowSec() - 86400 * (10 + i), space: { id: "s" + i } })) } });
     return J({ data: { votes: [] } });
@@ -73,6 +74,15 @@ globalThis.fetch = async (input, init) => {
 
 const env = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), ETHERSCAN_API_KEY: "stub",
   ALLOWED_ORIGINS: ORIGIN, SESSION_HMAC_KEY: "k" };
+// Record every KV put (key, ttl) and every SQL statement prepared, so the
+// abstention TTL (#551: 120 s for a wallet) and the absence of any INSERT can be
+// asserted directly, not only through a row count the schema also guards.
+const puts = [];
+{ const put = env.DEFI_CACHE.put.bind(env.DEFI_CACHE);
+  env.DEFI_CACHE.put = (k, v, o) => { puts.push({ k, ttl: o?.expirationTtl ?? null, v }); return put(k, v, o); }; }
+const prepared = [];
+{ const prep = env.HEALTH_DB.prepare.bind(env.HEALTH_DB);
+  env.HEALTH_DB.prepare = (sql) => { prepared.push(sql); return prep(sql); }; }
 let n = 0;
 const addr = () => "0x" + (0xab000 + ++n).toString(16).padStart(40, "0");
 let ip = 0;
@@ -107,7 +117,9 @@ const CASES = [
 for (const [name, m, scored, reason] of CASES) {
   mode = m;
   const a = addr(), b = addr();
+  const putsBefore = puts.length, prepBefore = prepared.length;
   const L = await legacy(a);
+  const legacyPuts = puts.slice(putsBefore), legacySql = prepared.slice(prepBefore);
   const C = await current(b);
   check(`${name}: legacy route answers 200`, L.status === 200 && L.json.success === true, L);
   check(`${name}: legacy and /api/wallet-score agree on scored (${scored}) and reason (${reason})`,
@@ -132,6 +144,12 @@ for (const [name, m, scored, reason] of CASES) {
   if (!scored) {
     check(`${name}: no number (was 520 / 575 · Poor)`, L.json.score === null && L.json.persisted === false, { score: L.json.score });
     check(`${name}: zero rows written`, (await rows(a)).length === 0, await rows(a));
+    check(`${name}: no INSERT INTO health_scores was even prepared (the code guard, not the schema, stops it)`,
+      !legacySql.some((q) => /INSERT\s+INTO\s+health_scores/i.test(q)), legacySql.filter((q) => /INSERT/i.test(q)));
+    const held = legacyPuts.filter((p) => p.k === "health:v2:" + a);
+    check(`${name}: the labelled abstention is cached under health:v2 for exactly 120 s (#551) and holds no number or band`,
+      held.length === 1 && held[0].ttl === 120 && JSON.parse(held[0].v).score === null && JSON.parse(held[0].v).score_band === "unscored",
+      held.map((p) => ({ ttl: p.ttl, v: String(p.v).slice(0, 120) })));
     check(`${name}: badge reads as unscanned`, /no scan yet/.test(await badge(a)));
     // S02-N15: the same shape /api/wallet-score answers with (production-compatible), band "unscored",
     // and every pillar that was not read is labelled real:false (its 50 is the shared placeholder, not a reading).
@@ -158,6 +176,31 @@ for (const [name, m, scored, reason] of CASES) {
     check(`${name}: legacy field names kept`, ["wallet", "score", "score_band", "pillars", "adjustments", "persisted", "history", "cached"]
       .every((k) => k in L.json), Object.keys(L.json));
   }
+}
+{
+  // One provider fails (Snapshot 503), the rest are healthy: the answer may carry
+  // a number, but it is labelled partial with inputs_failed, nothing is stored in
+  // D1, and the cached copy keeps the label when it is replayed.
+  mode = "partial";
+  const a = addr();
+  const putsBefore = puts.length, prepBefore = prepared.length;
+  const L = await legacy(a);
+  const sql = prepared.slice(prepBefore), cached = puts.slice(putsBefore).filter((p) => p.k === "health:v2:" + a);
+  check("one provider down: the answer is labelled partial and names the failed input",
+    L.json.status === "partial" && Array.isArray(L.json.inputs_failed) && L.json.inputs_failed.length > 0, { status: L.json.status, failed: L.json.inputs_failed });
+  check("one provider down: no health_scores row and no INSERT prepared",
+    (await rows(a)).length === 0 && !sql.some((q) => /INSERT\s+INTO\s+health_scores/i.test(q)), sql.filter((q) => /INSERT/i.test(q)));
+  const v = cached[0] ? JSON.parse(cached[0].v) : null;
+  check("one provider down: any cached copy keeps status partial and inputs_failed (it cannot replay as complete)",
+    cached.length <= 1 && (!v || (v.status === "partial" && Array.isArray(v.inputs_failed) && v.inputs_failed.length > 0)), v && { status: v.status, failed: v.inputs_failed });
+  // Owner decision (#551, 2026-12-16): a partial result is cached for the brief
+  // 120 s TTL, like an abstention, not the 1800 s score TTL.
+  check("one provider down: the partial copy is cached for exactly 120 s (#551 owner decision)",
+    cached.length === 1 && cached[0].ttl === 120, cached.map((p) => p.ttl));
+  mode = "healthy";
+  const R = await legacy(a);
+  check("one provider down, replayed from cache: still partial, still not persisted",
+    R.json.status === "partial" && (await rows(a)).length === 0, { status: R.json.status, cached: R.json.cached });
 }
 {
   mode = "snapshot-error";
