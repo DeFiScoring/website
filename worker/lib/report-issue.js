@@ -1,34 +1,29 @@
-// Trailer for in-app issue reports (POST /api/report-issue → a GitHub issue).
+// In-app issue report → GitHub issue payload (S17, #541 data flow).
 //
-// The issue is public. Only the page path goes into it: no wallet address,
-// no User-Agent, no query string or fragment (either can carry an address).
-// A client that still sends `wallet` or `userAgent` has them ignored
-// (owner decision 2026-12-17, #541).
-
-// "https://x/dashboard/?address=0x…#y" → "/dashboard/"; "" when unusable.
-export function reportPagePath(page) {
-  if (!page) return "";
-  let p;
-  try { p = new URL(String(page), "https://report.invalid").pathname; } catch { return ""; }
-  return p.replace(/[`\s]/g, "").slice(0, 200);
-}
-
-export function reportTrailer(data, now = new Date()) {
-  const page = reportPagePath(data && data.page);
-  return [
-    "",
-    "---",
-    "**Reported via DeFi Scoring in-app form**",
-    "Page: " + (page ? "`" + page + "`" : "(unknown)"),
-    "Submitted: " + now.toISOString(),
-  ].join("\n");
-}
+// The report endpoint is unauthenticated and files the issue with a token that
+// has write access to a public repository. Only the title and body are the
+// reporter's own text. Everything else the token can do on the reporter's
+// behalf is fixed here:
+//
+//   - labels come from a closed list keyed by report type. A client-supplied
+//     label that is not on the list is dropped, so a caller cannot set triage
+//     or priority labels, or create new labels;
+//   - the issue is public, so the trailer carries only the page path (no
+//     query string or fragment) and the time: no wallet address and no
+//     User-Agent, even when an older client still sends them (owner decision
+//     2026-12-17, #541; S15). The path is single-line plain text with
+//     backticks removed, so it cannot close the code span and inject markdown;
+//   - @mentions in the reporter's text are defused so the bot account cannot
+//     be used to notify arbitrary GitHub users;
+//   - an upstream error is reduced to a status code, and the GitHub response
+//     text is never returned to the caller.
+//
+// Pure functions; worker/index.js handleReportIssue calls them.
 
 export const REPORT_LABELS = Object.freeze({ bug: "bug", feature: "enhancement", enhancement: "enhancement", feedback: "feedback" });
 export const BASE_LABEL = "user-report";
 export const LIMITS = Object.freeze({ title: 200, body: 8000, page: 500, ua: 300 });
 
-const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
 // One line of plain text: control characters and backticks removed, length capped.
 export function plainField(v, max) {
@@ -58,11 +53,32 @@ export function reportLabels(data) {
   return [...out];
 }
 
+// "https://x/dashboard/?address=0x…#y" → "/dashboard/"; "" when unusable.
+export function reportPagePath(page) {
+  if (!page) return "";
+  let p;
+  try { p = new URL(String(page), "file:///").pathname; } catch { return ""; }   // a base with no host: nothing is fetched
+  return plainField(p, LIMITS.page);
+}
+
+// Server-written trailer: page path and time only (#541 owner decision).
+export function reportTrailer(data, now = new Date()) {
+  const page = reportPagePath(data && data.page);
+  return [
+    "",
+    "---",
+    "**Reported via DeFi Scoring in-app form**",
+    "Page: " + (page ? "`" + page + "`" : "(unknown)"),
+    "Submitted: " + now.toISOString(),
+  ].join("\n");
+}
+
 /**
  * Validate a report body and build the GitHub issue payload.
  * @returns {{ ok: true, issue: { title, body, labels } } | { ok: false, status: number, error: string }}
  */
-export function buildIssue(data, { userAgent = null, now = new Date() } = {}) {
+// `userAgent` is accepted for call compatibility and ignored (#541 owner decision).
+export function buildIssue(data, { now = new Date() } = {}) {
   if (!data || typeof data !== "object" || Array.isArray(data)) return { ok: false, status: 400, error: "invalid_json" };
   const title = String(data.title ?? "").trim();
   const text = String(data.body ?? "").trim();
@@ -70,18 +86,7 @@ export function buildIssue(data, { userAgent = null, now = new Date() } = {}) {
   if (title.length > LIMITS.title) return { ok: false, status: 400, error: "title_too_long" };
   if (text.length > LIMITS.body) return { ok: false, status: 400, error: "body_too_long" };
 
-  const page = plainField(data.page, LIMITS.page);
-  const wallet = typeof data.wallet === "string" && ADDRESS.test(data.wallet.trim()) ? data.wallet.trim() : null;
-  const ua = plainField(data.userAgent || userAgent || "", LIMITS.ua);
-  const trailer = [
-    "",
-    "---",
-    "**Reported via DeFi Scoring in-app form**",
-    "Page: " + (page ? "`" + page + "`" : "(unknown)"),
-    "Wallet (reported by the browser, not verified): " + (wallet ? "`" + wallet + "`" : "(not connected)"),
-    "User-Agent: " + (ua ? "`" + ua + "`" : "(unknown)"),
-    "Submitted: " + now.toISOString(),
-  ].join("\n");
+  const trailer = reportTrailer(data, now);
 
   return {
     ok: true,

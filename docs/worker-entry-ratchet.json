@@ -39,11 +39,11 @@
       "ref": "#541"
     },
     {
-      "lines": 3348,
-      "functions": 78,
+      "lines": 3118,
+      "functions": 64,
       "date": "2026-12-18",
-      "reason": "route /api/v2/reports* to worker/handlers/reports-v2.js: one import and one four-line prefix branch; the handler owns every sub-path, no new top-level function",
-      "ref": "#774"
+      "reason": "merge of main into S15: protocol abstention cache writes kept beside the 120 s partial-score TTL; allowlisted issue labels and defused mentions on the path-only report",
+      "ref": "#994"
     }
   ]
 }

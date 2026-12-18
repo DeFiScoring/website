@@ -52,6 +52,7 @@ export const SEMANTIC_RESPONSE = Object.freeze({
   [HOLD_REASON.MISMATCHED_SNAPSHOT_HASH]: { effect: "hold_publication", action: "Treat the payload as not from its snapshot; reconstruct from the snapshot and compare before anything is served." },
   [HOLD_REASON.MISSING_APPLICABLE_RESULT]: { effect: "hold_release", action: "Run the missing journey checks against the candidate; a release does not ship on missing evidence." },
   [HOLD_REASON.INCONSISTENT_REVISION_IDENTITY]: { effect: "hold_release", action: "Rebuild the evidence against one revision; never combine evidence from two builds." },
+  [HOLD_REASON.STALE_FACT]: { effect: "hold_publication", action: "Keep the last good payload, marked by its age; refresh the underlying fact from its source, since republishing never renews fact age." },
   [ROUTE_CLASS.API_HTML_FAILURE]: { effect: "investigate", action: "The API returned HTML (an error page): check the Worker route and the upstream error before trusting any data." },
   [ROUTE_CLASS.RENDER_BROKEN]: { effect: "investigate", action: "The API is healthy but the page does not render: roll back the site build, not the data." },
   [ROUTE_CLASS.SESSION_EXPIRED]: { effect: "investigate", action: "Not a service failure: the probe's session expired. Refresh the probe identity; count nothing against users." },

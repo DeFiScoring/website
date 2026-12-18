@@ -75,7 +75,11 @@ function mock({ outputs = good, behaviour = {} } = {}) {
   return b;
 }
 const mkLedger = () => new PayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n });
-const scope = (o = {}) => ({ member_id: "m1", book_id: "book_north", tariff_revision: "t5", rate_revision: PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
+// Explicit price acceptance (worker/lib/price-acceptance.js, #984): fixtures accept exactly the scope they reserve,
+// unless a test passes its own `acceptance` (null for none).
+const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "quote", ref: "fixture-quote", member_id: s.member_id, book_id: s.book_id,
+  max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: Number.MAX_SAFE_INTEGER } });
+const scope = (o = {}) => accepted({ member_id: "m1", book_id: "book_north", tariff_revision: "t5", rate_revision: PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
   permission: true, quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
 const planFor = (o) => A.compilePlan({ view, consent_version: 3, model: M20, scenario: "collateral −15%", available: { trace: true, news_rights: true }, ...o }).plan;
 const panel = planFor({ mode: "panel", specialists: ["portfolio", "trade_flow", "source"], editor: true });
@@ -103,6 +107,8 @@ section("A. paid inference starts only from an authorized reservation");
     ["A3 expired quote", scope({ quote_expires_at: NOW - 1 }), "quote_expired"],
     ["A4 stale membership", scope({ current_membership_version: 8 }), "stale_membership"],
     ["A5 maximum above the member cap", scope({ max_nano: 70_000_000n }), "over_member_cap"],
+    ["A9 no explicit price acceptance", scope({ acceptance: null }), "price_not_accepted"],
+    ["A10 an acceptance for a smaller maximum", scope({ acceptance: { kind: "quote", ref: "q", member_id: "m1", book_id: "book_north", max_nano: "1000", rate_revision: PRICE_BOOK.revision, tariff_revision: "t5", accepted_at: 0, expires_at: Number.MAX_SAFE_INTEGER } }), "above_accepted_maximum"],
   ]) {
     const bx = mock();
     const rx = await run({ scope: sc, binding: bx });
