@@ -14,7 +14,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const JSON_PATH = path.join(root, "docs/architecture/prerequisites.json");
 export const MD_PATH = path.join(root, "docs/architecture/prerequisites.md");
 const STATUSES = ["undecided", "approved", "declined", "superseded"];
-const REQUIRED = ["id", "item", "unlocks", "without_it", "earliest_milestone", "owner", "status", "consumers"];
+const REQUIRED = ["id", "item", "unlocks", "without_it", "earliest_milestone", "owner", "status", "needed_for", "evidence", "activation_gate", "consumers"];
+// Where a row must be approved: a gate on the real-node activation path, or a milestone gate.
+const NODE_GATES = ["shadow", "canary", "primary"];
+const ROW_GATES = [...NODE_GATES, "M2 gate", "M3 gate"];
 // Figures the register must not assert: a currency amount, or a size or rate with a unit.
 const FIGURE = /[$€£]\s?\d|\b\d+(\.\d+)?\s?(USD|EUR|GB|TB|MB|req\/s|rps|per month|\/month)\b/i;
 
@@ -30,6 +33,11 @@ export function validate(reg) {
     if (r.status === "approved" && !(r.decision && r.decision.date && r.decision.scope && r.decision.by)) problems.push(`${r.id}:approved_without_decision`);
     if (r.status === "declined" && !(r.decision && r.decision.reason)) problems.push(`${r.id}:declined_without_reason`);
     if (FIGURE.test(JSON.stringify(r))) problems.push(`${r.id}:asserts_a_figure`);
+    // Fixture work never waits for a register row: every row is needed for live activation only.
+    if (r.needed_for && r.needed_for !== "live activation") problems.push(`${r.id}:needed_for_fixture_work`);
+    if (r.activation_gate && !ROW_GATES.includes(r.activation_gate)) problems.push(`${r.id}:unknown_activation_gate`);
+    if (r.owner_operated_node && r.activation_gate && !NODE_GATES.includes(r.activation_gate)) problems.push(`${r.id}:owner_node_outside_activation_path`);
+    if (!("external_party" in r)) problems.push(`${r.id}:missing_external_party`);
     for (const c of r.consumers || []) {
       if (c.relation !== "blocked_by") continue;
       if (c.milestone === "M0" || c.milestone === "M1") problems.push(`${r.id}:blocks_${c.milestone}:${c.issue}`);
@@ -43,6 +51,14 @@ export function validate(reg) {
   for (const p of reg.pending_before_gate || []) {
     const r = rows.find((x) => x.id === p.row);
     if (!r || !(r.consumers || []).some((c) => c.issue === p.issue && c.relation === "blocked_by")) problems.push(`pending:${p.issue}:${p.row}:stale`);
+  }
+  // Repository deliverables that fixture work needs: each names its issue and the suite that proves it,
+  // and none is a register row (those are owner decisions, not repository work).
+  if (!(reg.fixture_prerequisites || []).length) problems.push("fixture_prerequisites:missing");
+  for (const f of reg.fixture_prerequisites || []) {
+    if (!f.issue || !f.deliverable || !f.evidence || typeof f.on_main !== "boolean") problems.push(`fixture:${f.issue || "?"}:incomplete`);
+    if (f.on_main === false && !f.where) problems.push(`fixture:${f.issue}:off_main_without_location`);
+    if (rows.some((r) => r.id === f.row || r.id === f.id)) problems.push(`fixture:${f.issue}:is_a_register_row`);
   }
   const gates = (reg.activation_path || []).map((g) => g.gate).join(">");
   if (gates !== "simulator>shadow>canary>primary") problems.push("activation_path:gates");
@@ -66,6 +82,8 @@ Each row says what works without the item, so that its absence never reads as a 
 
 ## Rows
 
+Every row is an owner decision, needed for live activation only; none is needed for fixture work, which the next section lists. Each row also says whether it depends on an outside party.
+
 ${row(["Id", "Item", "Unlocks", "Without it", "Earliest", "Owner", "Status", "Consumers"])}
 ${row(Array(8).fill("---"))}
 ${reg.rows.map((r) => row([`\`${r.id}\``, r.item + (r.owner_operated_node ? " *(owner-operated node)*" : ""), r.unlocks, r.without_it, r.earliest_milestone, r.owner, r.status + (r.decision ? ` (${r.decision.date || ""} ${r.decision.scope || r.decision.reason || ""})` : ""), r.consumers.map((c) => `${c.issue} ${c.milestone || "epic"} ${c.relation}`).join("; ")])).join("\n")}
@@ -74,6 +92,20 @@ Relations:
 - \`blocked_by\`: the issue cannot finish without the item. Only these are checked against the rule.
 - \`enhancement\`: the issue works without the item, and the item would improve it.
 - \`later\`: the issue names the item as a later step.
+
+### Evidence and gate per row
+
+${row(["Id", "Needed for", "Evidence before approval", "Approved at", "Outside party"])}
+${row(Array(5).fill("---"))}
+${reg.rows.map((r) => row([`\`${r.id}\``, r.needed_for, r.evidence, r.activation_gate, r.external_party || "none (owner-side)"])).join("\n")}
+
+## Repository deliverables for fixture work
+
+These are not register rows and need no owner decision: fixture work depends only on them. Each is proven by the suite named, on synthetic data with no live node or service.
+
+${row(["Issue", "Deliverable", "Evidence", "On main"])}
+${row(Array(4).fill("---"))}
+${reg.fixture_prerequisites.map((f) => row([f.issue, f.deliverable, `\`${f.evidence}\``, f.on_main ? "yes" : `no: ${f.where}`])).join("\n")}
 
 ## Pending before a gate
 

@@ -28,6 +28,9 @@ import {
   envelope, respond, errorBody, parseAsOf, encodeCursor, decodeCursor, ERROR_CODES,
 } from '../../lib/read-envelope.js';
 
+// The wording rule for list counts (#157): never "all assets".
+const COVERAGE_WORDING = 'counts are of catalogued subjects, not of every asset that exists';
+
 const PREFIX = '/api/v1';
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
@@ -271,7 +274,7 @@ async function listAssets(ctx) {
   if (more) nextQ.set('cursor', encodeCursor({ after: last.id, as_of: ctx.asOf, known_at: ctx.knownAt }));
   const coverage = {
     scope: 'catalogue',
-    wording: 'counts are of catalogued subjects, not of every asset that exists',
+    wording: COVERAGE_WORDING,
     catalogued: rows.length, ...counts,
   };
   const body = envelope({
@@ -360,7 +363,9 @@ async function excluded(ctx) {
   }));
   const body = envelope({
     data, status: data.length ? 'populated' : 'empty', asOf: ctx.now, knownAt: ctx.knownAt, now: ctx.now,
-    policyVersion: POLICY_V1.version, coverage: { scope: 'catalogue', ...r.counts }, self: ctx.self, methodologyUrl: r.policy_url,
+    policyVersion: POLICY_V1.version,
+    // #157: every list states how many catalogued subjects matched its filters, beside the queue totals.
+    coverage: { scope: 'catalogue', wording: COVERAGE_WORDING, matched: data.length, ...r.counts }, self: ctx.self, methodologyUrl: r.policy_url,
   });
   return respond(body, { request: ctx.request });
 }

@@ -39,5 +39,44 @@ sitemap: false
     </table>
   </div>
 
+  {% if site.pro_reports %}
+  <p id="port-report" style="margin-top:14px" hidden>
+    <a class="defi-btn defi-btn--ghost" style="display:inline-block;text-decoration:none;margin-bottom:6px" id="port-report-link" href="{{ '/dashboard/reports/?from=portfolio' | relative_url }}">Create a report from this portfolio</a>
+    <span id="port-report-note" class="defi-card__delta" style="display:block;font-size:12px;color:var(--defi-text-dim)"></span>
+  </p>
+  {% endif %}
+
   <div id="port-notice" class="defi-card__delta" style="margin-top:14px;font-size:12px;color:var(--defi-text-dim);display:none"></div>
 </div>
+
+{% if site.pro_reports %}
+<script type="module">
+  // #743: hand this portfolio to the Reports page. The snapshot goes into
+  // this tab's sessionStorage only; the Reports page reads it once.
+  import { portfolioHandoff, writeHandoff } from "{{ '/assets/js/pro/handoff.js' | relative_url }}";
+  const box = document.getElementById("port-report");
+  const link = document.getElementById("port-report-link");
+  const note = document.getElementById("port-report-note");
+  let current = null;
+  document.addEventListener("defi:portfolio-loaded", (e) => {
+    // A late response for a wallet that is no longer selected is not offered.
+    const now = String(window.DefiState?.wallet || "").toLowerCase();
+    const of = String(e.detail?.address || e.detail?.wallet || "").toLowerCase();
+    const r = e.detail && now && of === now ? portfolioHandoff(e.detail) : { ok: false };
+    current = r.ok ? r.handoff : null;
+    box.hidden = !current;
+    if (current) {
+      const missing = current.input.positions.filter((p) => p.status === "missing").length;
+      const failed = current.input.positions.filter((p) => p.status === "excluded").length;
+      note.textContent = [missing ? `${missing} unpriced holding(s) will be listed as not assessed.` : "",
+        failed ? `${failed} chain(s) could not be scanned and will be listed as excluded.` : ""].filter(Boolean).join(" ");
+    }
+  });
+  link.addEventListener("click", (e) => {
+    if (!current || !writeHandoff(sessionStorage, current)) {
+      e.preventDefault();
+      note.textContent = "This browser blocked session storage, so the portfolio cannot be handed to Reports. Open Reports and start from a template instead.";
+    }
+  });
+</script>
+{% endif %}

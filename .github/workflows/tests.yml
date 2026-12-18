@@ -2,6 +2,17 @@ name: Tests
 
 # Runs the worker integration suite on every PR and on every push to main.
 #
+# Pull requests and merge-queue commits reach this workflow through ci.yml
+# (`workflow_call`), whose job "CI verdict" reads its result (#572). It has no
+# pull_request trigger of its own, so it never runs twice for one change.
+# Pushes to main still start it directly. The check names on a pull request
+# are "Tests / Worker integration suite" and "Tests / Site build, deploy
+# dry-run and browser checks".
+#
+# Both jobs write validation evidence (#571, scripts/validation-evidence.mjs):
+# the tested commit, the lockfile digest, the runtime and the totals, as an
+# artifact. Both also name the revision they tested in the job summary (#596).
+#
 # The suite boots the real worker/index.js against a node:sqlite-backed D1
 # shim running the real migrations/, so it exercises actual routing, actual
 # SQL, and actual signature verification — only third-party HTTP is stubbed.
@@ -13,7 +24,9 @@ name: Tests
 # workflow declares its own Node version.
 
 on:
-  pull_request:
+  # Pull requests (any base branch) and merge_group, through ci.yml. No
+  # secrets are passed in: fork and Dependabot pull requests run as is (#131).
+  workflow_call:
   push:
     branches: [main]
 
@@ -31,6 +44,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The revision this job tested, beside the base and head it came from
+      # (#596). On a pull request the checkout is GitHub's merge commit.
+      - name: Revision under test
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        run: |
+          tested=$(git rev-parse HEAD)
+          echo "### Tested revision \`$tested\` ($GITHUB_EVENT_NAME; base \`${BASE_SHA:-none}\`, head \`$HEAD_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -56,6 +79,11 @@ jobs:
         run: |
           [ -n "$BASE_SHA" ] || { echo "::error title=contract-index::the pull_request event names no base commit"; exit 1; }
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          # pull_request.base.sha can stay on an older main. The suite still
+          # receives that SHA, and it does not call a migration edited when the
+          # same bytes are already on origin/main. Fetch that tip so the
+          # comparison can see them.
+          git fetch --no-tags --depth=1 origin main
 
       # Report only (#84, #578): a locked-version change of a package behind
       # the financial modules, or behind sign-in, signatures and stored hashes
@@ -69,20 +97,26 @@ jobs:
         run: node scripts/financial-deps.mjs --base "$BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # The runner's own guarantees: every suite under the enforcing net
-      # guard, failed suites named with counts. A separate step for the same
-      # reason as the toolchain check below; its SUITES line is requested on #200.
+      # guard, failed, incomplete and timed-out suites named with counts. It
+      # runs as its own step before npm test, so a broken runner is reported
+      # on its own (test/manifest.json lane workflow-step).
       - name: Test runner (offline mode, failure summary)
         run: node --no-warnings --import ./test/lib/net-guard.mjs test/run-summary.mjs
 
-      # test/run.mjs exits non-zero when any suite fails, so this step alone
-      # is the gate. Every suite runs under the enforcing net guard (no
-      # outbound connections). On failure it annotates each failed suite with
-      # its check count and first failing check, and writes the per-suite
-      # table to the job summary (test/lib/run-summary.mjs).
+      # test/run.mjs exits non-zero when any suite fails, ends with exit 0 but
+      # no complete result (#593), or runs past its timeout_s in
+      # test/manifest.json (#556). It is one of several gating steps in this
+      # job. Every suite runs under the enforcing net guard (no outbound
+      # connections). Each suite that did not pass gets an annotation with its
+      # counts and first failing check or reason; the job summary has one row
+      # per suite (counts, completeness, seconds) and the expected-failure
+      # allowances by cause (#568) (test/lib/run-summary.mjs).
       - name: Run test suites
+        id: suite
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           CONTRACT_INDEX_BASE: ${{ github.event.pull_request.base.sha }}
+          RUN_SUMMARY_JSON: ${{ runner.temp }}/run-summary.json
         run: npm test
 
       # The #215 node readiness report as an artifact and in the job summary
@@ -103,26 +137,62 @@ jobs:
             node-readiness.json
             node-readiness.md
 
-      # Separate step rather than a test/run.mjs entry while open PRs edit
-      # that file (#200); fold it into SUITES once they land. It runs whenever
-      # the install succeeded, even if a suite failed, so a toolchain problem
-      # is never hidden behind a suite failure (or the reverse). The job still
-      # fails if either step fails.
+      # Its own step (deploy.yml runs it too; test/manifest.json lane
+      # workflow-step). It runs whenever the install succeeded, even if a
+      # suite failed, so a toolchain problem is never hidden behind a suite
+      # failure (or the reverse). The job still fails if either step fails.
       - name: Deploy toolchain (Node + lockfile Wrangler, workflows agree)
+        id: toolchain
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node test/toolchain.mjs
 
-      # Deploy end states and the upload/verify job split (#132).
+      # Deploy end states and the upload/verify job split (#132). npm test
+      # also runs this suite (test/manifest.json rerun.reason). The three
+      # release steps run even when an earlier step failed, so each of their
+      # failures is reported in the same run instead of being skipped.
       - name: Release record (upload vs verify)
+        id: release-record
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node test/release-record.mjs
 
       # Build once, upload exactly that: release config and asset digests (deploy audit).
       - name: Release assets (build-free upload config, digests)
+        id: release-assets
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node test/release-assets.mjs
 
       # Release contract fixtures: stale/cancelled candidate, wrong artifact, partial upload, smoke mismatch, missing stamp, rollback record.
       - name: Release contract (exact revision)
+        id: release-contract
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node test/worker-release-contract.mjs
+
+      # Evidence of what this job validated (#571): written once, whatever
+      # the outcome, so a failed, cancelled or skipped step is on record and a
+      # verifier refuses it. A skipped step is recorded as `skipped`.
+      - name: Validation evidence
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          INSTALL: ${{ steps.install.outcome }}
+          SUITE: ${{ steps.suite.outcome }}
+          TOOLCHAIN: ${{ steps.toolchain.outcome }}
+          RELEASE_RECORD: ${{ steps.release-record.outcome }}
+          RELEASE_ASSETS: ${{ steps.release-assets.outcome }}
+          RELEASE_CONTRACT: ${{ steps.release-contract.outcome }}
+        run: >
+          node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/validation-evidence.json"
+          --summary-json "$RUNNER_TEMP/run-summary.json"
+          --prereq "install=$INSTALL" --prereq "suite=$SUITE" --prereq "toolchain=$TOOLCHAIN"
+          --prereq "release-record=$RELEASE_RECORD" --prereq "release-assets=$RELEASE_ASSETS" --prereq "release-contract=$RELEASE_CONTRACT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        with:
+          name: validation-evidence-suite-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation-evidence.json
+          if-no-files-found: error
+          retention-days: 30
 
   # Builds the static site exactly once, the way production does: through
   # `wrangler deploy --dry-run`, whose build.command (wrangler.jsonc) runs the
@@ -144,6 +214,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The revision this job tested, beside the base and head it came from
+      # (#596). On a pull request the checkout is GitHub's merge commit.
+      - name: Revision under test
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        run: |
+          tested=$(git rev-parse HEAD)
+          echo "### Tested revision \`$tested\` ($GITHUB_EVENT_NAME; base \`${BASE_SHA:-none}\`, head \`$HEAD_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
+
       # runner.temp is not available in a job-level env. Later steps, including
       # the failure upload, read this directory (#579).
       - name: Browser failure directory
@@ -160,6 +240,7 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
+        id: install
         run: npm ci
 
       # Same preflight as the deploy job: a Node outside engines.node or a CLI
@@ -205,6 +286,12 @@ jobs:
       - name: Public asset index (browser, #217)
         run: node test/research-index-a11y.cjs
 
+      - name: Methodology hub (browser, #220)
+        run: node test/methodology-hub-a11y.cjs
+
+      - name: Research pages, automated accessibility (axe, #217)
+        run: node test/research-axe-a11y.cjs
+
       - name: Public asset detail (browser, #218)
         run: node test/research-asset-a11y.cjs
 
@@ -224,6 +311,13 @@ jobs:
       # by keyboard at 1280 and 390 px: discover, inspect, compare, export.
       # Its dates are covered offline by test/workerd-flow-util.mjs (npm test).
       # The name is quoted: unquoted, YAML reads " #565)" as a comment.
+      # Reflow at 390px and 200%, keyboard reach, deep links, data states and
+      # charts over every view in test/acceptance/views.json. Fails on any
+      # failure not listed as a linked known deviation, and when Chromium did
+      # not run (#139, #140). About 140 s.
+      - name: Browser acceptance matrix (browser, #139)
+        run: node test/acceptance/browser-matrix.cjs --engines chromium --require-engines chromium
+
       - name: 'Keyboard flow on the Worker in workerd (browser, #565)'
         run: node test/workerd-flow.cjs
 
@@ -254,6 +348,21 @@ jobs:
       - name: Registry record panel on the asset page (browser, read API v1)
         run: node test/registry-record-a11y.cjs
 
+      - name: Shared accessible table (browser, #535)
+        run: node test/data-table-a11y.cjs
+
+      - name: "#713 prototype pass 5 pages: states, reflow, behaviour (browser, #716)"
+        run: node test/prototype-713-pass5.cjs
+
+      - name: Design P20 and P25 phone boards (browser, #735, #740)
+        run: node test/prototype-713-p20-p25.cjs
+
+      - name: Design network admission test modes (browser, #739)
+        run: node test/prototype-713-o24-test-modes.cjs
+
+      - name: Performance budgets and structure (browser, #537)
+        run: node test/perf-baseline.cjs
+
       - name: Admin Health tab job queues (browser, #148)
         run: node test/admin-health-ui.mjs
 
@@ -278,6 +387,29 @@ jobs:
       - name: Access states on the rehearsal copy (browser, #597)
         run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/access-state-a11y.cjs
 
+      # The research views of the matrix exist only on the rehearsal copy. About 90 s.
+      - name: Browser acceptance matrix, research views on the rehearsal copy (browser, #139)
+        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/acceptance/browser-matrix.cjs --views test/acceptance/views-research.json --engines chromium --require-engines chromium
+
+      - name: Pro reports page (browser, #743, #774-#778)
+        run: node test/pro-ui.cjs
+
+      - name: R15/R16 report sections, print visual check (browser, #783, #784)
+        run: node test/pro-risk-print.cjs
+
+      - name: Route-sweep UI fixes (browser, #1032-#1039, #1043)
+        run: node test/s38-ui-fixes.cjs
+
+      # pro_shell and pro_reports stay off in _config.yml. A flag-on copy is
+      # built into its own directory; the suite also checks the default _site/.
+      - name: Build the Pro shell rehearsal copy (#809)
+        run: |
+          printf 'pro_shell: true\npro_reports: true\n' > "$RUNNER_TEMP/pro-flags.yml"
+          bundle exec jekyll build --config _config.yml,"$RUNNER_TEMP/pro-flags.yml" --destination "$RUNNER_TEMP/site-pro"
+
+      - name: Pro responsive shell, flag on and off (browser, #809)
+        run: PRO_SHELL_SITE="$RUNNER_TEMP/site-pro" node test/pro-shell.cjs
+
       - name: Upload first browser failure (#579)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -286,3 +418,42 @@ jobs:
           path: ${{ runner.temp }}/browser-failures
           if-no-files-found: ignore
           retention-days: 14
+
+      # Evidence of this job (#571): every browser script above with the job's
+      # status. No step in this job has continue-on-error, so `success` means
+      # each one ran and passed; a script under continue-on-error would be
+      # recorded as `unknown` and refused by the verifier.
+      - name: Validation evidence (site and browser checks)
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          JOB_STATUS: ${{ job.status }}
+        run: >
+          node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/validation-evidence.json"
+          --prereq "job=$JOB_STATUS"
+          --browser-workflow .github/workflows/tests.yml --browser-job jekyll-build --job-status "$JOB_STATUS"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        with:
+          name: validation-evidence-site-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation-evidence.json
+          if-no-files-found: error
+          retention-days: 30
+
+  # The one stable check to require on main (#78): green only when every job
+  # above succeeded. Skipped or cancelled jobs count as failures here.
+  # test/workflow-guards.mjs fails if a job is added above and not listed.
+  required:
+    name: Tests result
+    needs: [worker-tests, jekyll-build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: All jobs succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for r in $RESULTS; do [ "$r" = success ] || { echo "::error::a required job ended $r ($RESULTS)"; exit 1; }; done
+          echo "### Tests: all jobs succeeded" >> "$GITHUB_STEP_SUMMARY"
