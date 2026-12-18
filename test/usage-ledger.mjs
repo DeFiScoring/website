@@ -146,7 +146,11 @@ console.log("checks 28-33: plan changes, receipts, concurrency, exactly once, fa
   check("29: the usage journal entry names the price-book revision", L.journal.filter((e) => e.kind === "usage").every((e) => e.price_book_revision === REV), null);
   const L2 = mk(); run(L2, "x");
   const wrong = L2.settle("x", { ...priced, rate_revision: "synthetic-other" }, NOW + 1);
-  check("29: usage priced on another price-book revision is not charged", wrong.charged_nano === 0n && wrong.reason === "rate revision mismatch", wrong);
+  // PR #898's rule (owner decision 2026-12-18): refused, nothing charged or released, the hold stays open.
+  check("29: usage priced on another price-book revision is refused; nothing captured; job and hold stay open",
+    wrong.ok === false && wrong.code === "rate_revision_mismatch" && L2.jobs.get("x").state === "dispatched" && !L2.journal.some((e) => e.kind === "capture" || e.kind === "release"), wrong);
+  const right = L2.settle("x", priced, NOW + 2);
+  check("29: the correctly priced settlement then settles once, and the journal reconciles", right.ok && !right.duplicate && L2.jobs.get("x").state === "settled" && L2.reconcile().ok, right);
   // 30 (#858)
   const L3 = mk();
   const results = await Promise.all(Array.from({ length: 12 }, (_, i) => Promise.resolve().then(() => L3.reserve({ key: `c${i}`, scope: scope({ member_id: i % 2 ? "m1" : "m2", max_nano: 22_950_000n }), now: NOW }))));

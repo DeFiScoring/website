@@ -179,9 +179,9 @@ What the two score routes do today when their inputs cannot be read:
 |---|---|---|---|
 | `GET /api/score/{slug}`, upstream unreadable | 502, `score: null`, `status: unavailable`, `reason` | n/a (not stored) | numeric-free abstention, 300 s |
 | `GET /api/score/{slug}`, evidence too thin | 200, `score: null`, `band: null`, `status: insufficient`, `reason`, `coverage` | n/a | numeric-free abstention, 300 s |
-| `GET /api/score/{slug}`, DeFiLlama answered, the explorer did not | 200, a score with no points for contract age or source, `status: partial`, `coverage` 0.5, `reason` | n/a | the score, for the normal six hours (open decision 8) |
+| `GET /api/score/{slug}`, DeFiLlama answered, the explorer did not | 200, a score with no points for contract age or source, `status: partial`, `coverage` 0.5, `reason` | n/a | the score, for 120 s (`PARTIAL_CACHE_TTL_SECONDS`), not the six hours an observed score gets (decision 8, owner 2026-12-16); the last-good copy is unchanged |
 | `GET /api/wallet-score`, sources down or no footprint | 200, `scored: false`, `score: null`, `reason` | none | none |
-| `POST /api/health-score` (legacy), same engine | same `scored` / `reason` as above | none | labelled abstention under `health:v2:` for `HEALTH_ABSTAIN_TTL_SECONDS` (default 120 s) |
+| `POST /api/health-score` (legacy), same engine | same `scored` / `reason` as above | none | labelled abstention under `health:v2:` for `HEALTH_ABSTAIN_TTL_SECONDS` (default 120 s); a `partial` result is cached for the same 120 s, not 1800 s (#551, owner 2026-12-16) |
 
 Rules that hold on every route, tested together in `test/unavailable-inputs.mjs`:
 
@@ -276,7 +276,14 @@ Recorded here so that the code does not take them silently.
 7. **Resolved: prior outage rows (#590).** The policy in "A score stored
    before the fix" applies to all current-score readers. Production row-class
    counts were recorded read-only on #590; no production rows were changed here.
-8. **A score computed while the explorer was down.** When DeFiLlama answers
+8. **Resolved: a score computed while the explorer was down (#551).** Owner
+   decision, 2026-12-16: such a `partial` score is cached for 120 s
+   (`PARTIAL_CACHE_TTL_SECONDS`), not six hours, and a `partial` wallet result
+   on the legacy `POST /api/health-score` for the same 120 s, not 1800 s. The
+   stale-labelled last-good copy keeps its own lifetime. Tested in
+   `test/protocol-score-status.mjs`, `test/legacy-health-score.mjs` and
+   `test/unavailable-inputs.mjs`. The record before the decision follows.
+   When DeFiLlama answers
    and both Etherscan reads fail (timeout, HTTP error, quota, or no API key),
    the protocol route returns a number without contract age or source
    verification: `partial`, coverage 0.5, which is exactly the threshold of
@@ -290,5 +297,5 @@ Recorded here so that the code does not take them silently.
    request during an explorer outage reads DeFiLlama and the explorer again.
    The helpers also return the same "nothing" for a failed read and for an
    explorer that answered with no transactions or no source record, so the
-   two cannot be told apart yet. `test/unavailable-inputs.mjs` pins today's
-   behaviour under this number.
+   two cannot be told apart yet. `test/unavailable-inputs.mjs` pins the
+   decided behaviour under this number.

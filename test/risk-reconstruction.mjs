@@ -86,6 +86,32 @@ const norm = (r) => Object.fromEntries(FIELDS.map((f) => [f, r[f] ?? null]));
   check("a restricted record delivered with amount \"0\" is withheld and flagged in both consumers (S18-F02)",
     ra.amount === null && rb.amount === null && ra.amount_error === "restricted_amount_withheld" && rb.amount_error === "restricted_amount_withheld", { ra, rb });
 }
+{
+  // S18-F03 and S18-F04 regression checks.
+  const os = await import("node:os");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "s18-f03-"));
+  const rec = { ...a.records[0], record: "x1", revision: 1, extra: undefined };
+  const jl = (ns) => { const p = path.join(tmp, `n${Math.random()}.jsonl`); fs.writeFileSync(p, ns.map((n) => JSON.stringify(n)).join("\n") + "\n"); return p; };
+  const allGone = [{ event: "e1", record: "x1", revision: 1, kind: "withdrawal", at: "2026-12-11T00:00:00Z" }];
+  const na = A.applyNotifications([rec], allGone), nb = B.replayNotifications([rec], jl(allGone));
+  check("every revision withdrawn leaves current null in both consumers, never -Infinity (S18-F03)", na.current.x1 === null && nb.current.x1 === null, { a: na.current.x1, b: String(nb.current.x1) });
+  const offsets = [
+    { event: "e1", record: "x1", revision: 2, kind: "correction", at: "2026-12-11T10:00:00+02:00" },
+    { event: "e2", record: "x1", revision: 3, kind: "correction", at: "2026-12-11T09:00:00Z" },
+  ];
+  const oa = A.applyNotifications([rec], offsets), ob = B.replayNotifications([rec], jl(offsets));
+  check("ISO 8601 offsets are ordered by instant in both consumers: 08:00Z before 09:00Z, both acknowledged (S18-F04)",
+    oa.current.x1 === 3 && ob.current.x1 === 3 && oa.acks.length === 2 && ob.acks.length === 2, { oa: oa.acks, ob: ob.acks });
+  const bad = { ...a.records[0], amount: "1e3", block: "100.5" };
+  delete bad.extra;
+  fs.writeFileSync(path.join(tmp, "e.json"), JSON.stringify({ schema: "review-interchange", version: "1.0", records: [bad] }));
+  const ra = A.readEnvelope(path.join(tmp, "e.json")).records[0];
+  fs.writeFileSync(path.join(tmp, "r.csv"), FIELDS.join(",") + "\n" + FIELDS.map((f) => bad[f] ?? "").join(",") + "\n");
+  const rb = B.readCsv(path.join(tmp, "r.csv"))[0];
+  check("\"1e3\" is flagged as not an exact decimal in both consumers (S18-F04)", ra.amount_error === "not_decimal" && rb.amount_error === "not_decimal", { ra: ra.amount_error, rb: rb.amount_error });
+  check("block \"100.5\" is flagged and withheld, never truncated to 100, in both consumers (S18-F04)",
+    ra.block === null && rb.block === null && ra.block_error === "not_integer" && rb.block_error === "not_integer", { a: ra.block, b: rb.block });
+}
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
