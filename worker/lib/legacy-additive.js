@@ -7,9 +7,16 @@
  * overwritten. The values come from the #174 legacy inventory, so the scale and
  * direction stated here cannot drift from the documented contract.
  *
- *   quantity  the quantity the number is inventoried as  (#174)
+ *   quantity  the quantity the number is inventoried as  (#174)  wallet payload only
  *   scale    { min, max, direction, bands_ref }          (#174)
  *   model    { family_id, version, superseded_by }      protocol payload only
+ *
+ * The protocol payload gets no `quantity`. The #174 inventory names the
+ * Protocol Safety Score's quantity `risk_severity` (non-conforming: it runs
+ * the other way), and no unversioned route may carry an asset-severity value
+ * (#180; test/api-legacy-shapes.mjs refuses `quantity: "risk_severity"`). Which
+ * quantity name, if any, the legacy protocol route should state is an owner
+ * ruling; until then `scale.direction` says how the number reads.
  *
  * `subject` is not added here. The wallet payload already carries it as
  * `{ subject_type, subject_id }`, set by the handler (#156, worker/lib/subject.js),
@@ -18,7 +25,11 @@
  * when it does, the reference is built with worker/lib/subject.js, never as
  * `{ type, id }`.
  *
- * Not wired into the router: worker/index.js is a #200-coordinated file.
+ * Served (#180): GET /api/wallet-score returns walletAdditive(body), and the
+ * /api/score/{slug} route passes its body through serveProtocolAdditive at
+ * serve time. Stored copies (score cache, last-good, abstention cache) are the
+ * handler's own payload, without these keys, so a replay never meets a clash.
+ * POST /api/health-score is not wired: its future waits on #173.
  * Asset risk severity never appears here (it lives only under /api/v1).
  */
 import { LEGACY_INVENTORY } from './quantity.js';
@@ -26,7 +37,7 @@ import { LEGACY_INVENTORY } from './quantity.js';
 /** What each payload may gain here. The wallet payload already has its own `model` (a version string). */
 export const ADDITIVE_KEYS = Object.freeze({
   wallet: Object.freeze(['quantity', 'scale']),
-  protocol: Object.freeze(['quantity', 'scale', 'model']),
+  protocol: Object.freeze(['scale', 'model']),
 });
 const BANDS_REF = Object.freeze({
   wallet_score: 'docs/api-migration.md#wallet-credit-score-get-apiwallet-score',
@@ -60,15 +71,36 @@ export function walletAdditive(body) {
 }
 
 /**
- * GET /api/score/{slug} body → body plus quantity, scale and model. No `subject`:
- * a slug is not a protocol subject id (#159).
- * The quantity is the inventoried one; `scale.direction` says it runs opposite
- * to asset risk severity, and the inventory marks it non-conforming (#119).
+ * GET /api/score/{slug} body → body plus scale and model. No `subject`:
+ * a slug is not a protocol subject id (#159). No `quantity`: the inventoried
+ * one is `risk_severity`, which no unversioned route may carry (see above).
+ * `scale.direction` says the number runs opposite to asset risk severity.
  */
 export function protocolAdditive(body, { model = LEGACY_PROTOCOL_MODEL } = {}) {
-  const e = entry('protocol_safety_score');
   return add(body, {
-    quantity: e.quantity, scale: scaleOf('protocol_safety_score'),
+    scale: scaleOf('protocol_safety_score'),
     model: { family_id: model.family_id, version: model.version, superseded_by: model.superseded_by ?? null },
   });
+}
+
+/**
+ * What the /api/score/{slug} route serves. A score-shaped body (it states a
+ * data `status` and a `score`, null included: scored, partial, stale, an
+ * abstention or unavailable) gains scale and model, so the scale is
+ * stated scored or not. Anything else (an invalid slug, an unknown protocol,
+ * a non-object body) is returned as it is. A body that already carries one of
+ * the keys is refused, as in protocolAdditive, never overwritten.
+ */
+export function serveProtocolAdditive(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+  if (!('status' in body) || !('score' in body)) return body;
+  return protocolAdditive(body);
+}
+
+/** GET /api/score/{slug} Response → the same Response, its score-shaped body with scale and model added. Status and headers kept. */
+export async function serveLegacyProtocol(res) {
+  const body = await res.clone().json().catch(() => null);
+  const out = serveProtocolAdditive(body);
+  if (out === body) return res;
+  return new Response(JSON.stringify(out), { status: res.status, headers: res.headers });
 }

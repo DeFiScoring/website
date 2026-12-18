@@ -44,19 +44,22 @@ Clients must ignore unknown keys until `api.md` marks these stable.
 
 Served now:
 - `subject: { subject_type, subject_id }` on the wallet payload (`GET /api/wallet-score`), since #156. `subject_type` is `wallet` and `subject_id` is the lower-case address. The golden record lists it for the three wallet cases, so `test/api-legacy-shapes.mjs` fails if it is removed or reshaped.
+- `scale: { min, max, direction, bands_ref }` (#174) on both score payloads (#180), and `quantity` (`wallet_creditworthiness`) on the wallet payload. The wallet payload states them whether or not it is scored. On `GET /api/score/{slug}` every score-shaped answer carries them, including partial, stale, abstaining and `unavailable` (502) answers. An invalid slug (400) or an unknown protocol (404) does not.
+- `model: { family_id, version, superseded_by }` on the protocol payload: `protocol-safety`, `legacy-2026`, `superseded_by: null`. The wallet payload keeps its own `model` (a version string), unchanged.
 
 Not served yet:
-- `quantity` and `scale: { min, max, direction, bands_ref }` (#174) on both score payloads;
-- `model: { family_id, version, superseded_by }` on the protocol payload;
+- `quantity` on the protocol payload. The #174 inventory names it `risk_severity`, and no unversioned route may carry an asset-severity value, so it waits for an owner ruling on the name. Until then, `scale.direction` (`higher_is_safer`) says how the number reads.
 - `subject` on the protocol payload. A protocol `subject_id` is a `prt_…` registry id, not a slug, so this waits for the slug mapping (#159). It will have the same `{ subject_type, subject_id }` shape.
+- These fields on `POST /api/health-score`. Its future waits on #173.
 
-Serving the unserved fields changes the shared router, which waits for coordination on #200. The values of `quantity`, `scale` and the protocol `model` are already fixed by `worker/lib/legacy-additive.js`. That module takes the quantity and the scale `{min, max, direction}` from the #174 legacy inventory, and the protocol `model` from the registered legacy model (`protocol-safety@legacy-2026`, with `superseded_by: null`). It adds no `subject` and leaves the served one as it is. It refuses to overwrite any existing key.
+The values come from `worker/lib/legacy-additive.js`. That module takes the wallet quantity and both scales `{min, max, direction}` from the #174 legacy inventory, and the protocol `model` from the registered legacy model. It adds no `subject` and leaves the served one as it is. It refuses to overwrite any existing key. The protocol fields are added when the answer is served, so the stored copies (score cache, last-good and abstention cache) hold only the handler's own payload. A replay gets the fields once, with the same values.
 
-`test/api-legacy-additive.mjs` applies it to live legacy responses and checks:
-- every legacy key keeps its value, including every `null` on the unscored wallet response;
-- the wallet `subject` after it is the served one, unchanged, and no output carries a `{ type, id }` subject;
+`test/api-legacy-additive.mjs` checks the real router's HTTP responses:
+- the served body, minus the additive keys, run through the module again rebuilds the served body exactly. So every legacy key keeps its value and nothing else was added;
+- every `null` on the unscored wallet response is still `null`;
+- the wallet `subject` is the served one, unchanged, and no output carries a `{ type, id }` subject;
 - the golden shapes still pass;
-- a body that already has `quantity`, `scale` or (protocol) `model` is refused;
+- a body that already has one of the keys it adds is refused;
+- a cache replay carries the same values, and the stored copies have none of the keys;
+- an `unavailable` protocol answer keeps its 502, `status` and null `score`, and still states its scale;
 - no asset-severity value appears.
-
-Until the router change ships, `quantity`, `scale` and the protocol `model` are checked on the module's output, not over HTTP. When it ships, the golden-shape test passes unchanged, since additions are allowed, and the same value checks move to the HTTP responses. That follow-up belongs to #180.

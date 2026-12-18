@@ -48,6 +48,7 @@
  */
 
 import { cacheProtocolAbstention, readProtocolAbstention } from "./lib/protocol-abstention.js";
+import { serveLegacyProtocol } from "./lib/legacy-additive.js";
 import { handlePortfolio }       from "./handlers/portfolio.js";
 import { handleDeFi }            from "./handlers/defi.js";
 import { handleNfts }            from "./handlers/nfts.js";
@@ -2878,7 +2879,7 @@ async function dispatch(request, env, peekedAddr) {
     }
 
     if (request.method === "GET" && url.pathname.startsWith("/api/score/")) {
-      return handleProtocolScore(url.pathname.slice("/api/score/".length), env);
+      return serveLegacyProtocol(await handleProtocolScore(url.pathname.slice("/api/score/".length), env)); // #180: added at serve time
     }
 
     // T5 — multi-chain composite wallet score (300-850). Sibling endpoint
