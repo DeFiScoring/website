@@ -286,6 +286,8 @@ const METRICS = ["fcp_ms", "lcp_ms", "ready_ms", "tbt_ms", "cls", "sort_ms", "re
       const enforce = budgets.status === "approved";
       const missing = samples.filter((s) => !(((budgets.routes || {})[s.route] || {})[cell(s)])).map((s) => `${s.route} ${cell(s)}`);
       ok("budgets: every measured route × profile × state has a budget", missing.length === 0, [...new Set(missing)]);
+      ok("budgets: an approved budget file carries its approval record (date and approver)",
+        !enforce || !!(budgets.approval && budgets.approval.date && budgets.approval.by), budgets.approval || null);
       const found = [];
       for (const s of samples) for (const b of breaches(s, budgets)) if (b.metric !== "budget") found.push({ route: s.route, cell: cell(s), ...b });
       const byKey = {};
