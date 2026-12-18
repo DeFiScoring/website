@@ -2,11 +2,130 @@
 
 <!-- changelog-notes:start (assembled by scripts/changelog.mjs from _changelog/; edit the note files, not this block) -->
 
+## Unreleased — Workload isolation for shared provider budgets (#144)
+
+- `worker/lib/workload-isolation.js`: lane admission for customer, ingest, backfill and replay work on one provider window.
+  - A customer reserve that background work cannot take.
+  - A backfill share capped beneath forward ingestion (#145).
+  - Background shedding under customer pressure.
+  - Replay at zero provider cost, from dataset transport into a `replay:*` sink only, never started from a request (#197).
+  - Two-phase reserve/commit/release with idempotent op ids, per-window booking for out-of-order charges, and lapsing holds for interrupted jobs.
+- `docs/data-contracts/workload-isolation.md`: the contract, the observability fields and the proposed alerts.
+- `test/workload-isolation.mjs` with `test/fixtures/workload-isolation/scenarios.json`: 12 failure fixtures, 200 seeded interleavings, and a `clean-cohort-25` replay that leaves provider windows and the published store byte-identical.
+- Unrouted and off by default. A durable shared ledger needs an owner-approved binding.
+
+## Unreleased — #803 consumers: unknown notification kinds and restricted amounts (#1011)
+
+Test code only (`test/consumers/`). Nothing in the product changes.
+
+- Both review-interchange consumers now report a notification whose kind is
+  neither `correction` nor `withdrawal`, and never apply it. Before this, such
+  a notification made its revision current (S18-F01, #803).
+- Both consumers now withhold an amount delivered on a restricted or withheld
+  record, and flag it, so a delivered `"0"` can no longer read as zero
+  (S18-F02, #803).
+
+## Unreleased — Settle checks judge the release the deploy run published (#548)
+
+CI only. No production setting, publisher or deployment changes.
+
+- The +5 and +30 minute settle checks in `attest.yml` no longer go red when
+  the deploy run that triggered them published nothing. A run whose `upload`
+  was skipped because `main` had moved on still completes as `success`; its
+  settle check used to compare production with `main`'s newer head and report
+  `behind` (attest run 50182266116 after deploy run 50180856677, 17 Dec).
+- `scripts/settle-verdict.mjs` decides the job's colour against the commit
+  the run released: `not-published`, `settled` and `superseded` are green;
+  an older commit, an unstamped build, a commit not on `main` or mixed
+  commits are `displaced` and red; a production or GitHub read that fails is
+  `unknown`, never clean and never displaced.
+- Written by S15 on 17 Dec (`2a9272ca`); that commit reached its branch after
+  PR #874 had merged, so it never shipped. Carried onto `main` unchanged by
+  S29.
+
 ## Unreleased — Changelog notes take merge order from main's history (#999, #598)
 
 - `scripts/changelog.mjs` reads the landing order from `--landed-ref`, which defaults to `origin/main` when the clone has it and otherwise to `HEAD`. The ref is named in the output. On a PR branch that had merged main, every note brought in by that merge used to tie and fall back to number order, and that order reached main through #946.
 - `CHANGELOG.md` is refreshed to main's landing order. The notes are the same, and nothing outside the assembled region changes.
 - On a shallow clone, `test/changelog.mjs` now reports the merge-order check as not run instead of leaving it out of the total.
+
+## Unreleased — Node track: production checkpointer in the acceptance suite, health values, connector review (#215, #209, #207)
+
+Test and documentation changes only. No route, binding, migration or flag
+changes. Nothing is enrolled or activated.
+
+- The bring-your-own-node acceptance suite (#215) now runs the production
+  checkpointer (#208) over the HTTPS (#212) and outbound-connector (#213)
+  adapters for outcomes 1, 3 and 5. The readiness report names them as
+  deciding modules. It still says every outcome is partly decided by a test
+  double, because features come from the reference follower.
+- Node health (#209): the admin view's seven fields are checked against
+  expected values on every fixture, not only for presence.
+- Outbound connector (#207): an independent review is recorded, with Option B
+  and C limits read from Cloudflare documentation. One finding is in private
+  security triage, so the design is not accepted yet.
+
+## Unreleased — Serve the Pro report capabilities route (#774)
+
+`/api/v2/reports*` is now routed in the Worker. Only one route answers with data: `GET /api/v2/reports/capabilities`. It needs a session and returns the server's decision for the caller's own subscription: what the account may create, save and export, and why not where it may not. Every other route keeps answering `404 feature_disabled` while `PRO_REPORT_FLAGS` is unset, which is today's setting.
+
+- With the flags off, these routes now read no report tables, so nothing new is touched before the report storage migration lands.
+- Cross-site POSTs are refused by the existing origin check before the handler runs.
+
+## Unreleased — Release evidence judges the static release on its own record (#584)
+
+_S20; also #585 and #570._
+
+- `scripts/release-evidence.mjs`: `collect --workflow pages.yml` now reads the
+  Pages artifact (`pages-release-record` / `pages-release-record.json`,
+  `RECORD_SOURCES`). A record of the other component is `mismatched` on
+  `component`.
+- `scripts/release-ledger.mjs` `identifyPublisher` and the `report` command
+  take a declared static publisher (`--static-publisher worker|pages`, or
+  `RELEASE_STATIC_PUBLISHER`; default `worker`, other values exit 2). With
+  `pages`, `/release.json` is matched against the Pages ledger only, and
+  `verified` also needs the Pages release to be verified by its own record.
+  New findings: `static-run-unverified`, `static-run-reverify-failed`,
+  `static-deployment-unverified`, `static-rollback-none`, `static-records-*`,
+  `static-publisher-invalid` and `static-publisher-inconsistent`. Also a
+  "Static release" summary row.
+- Default behaviour is unchanged. Workflow wiring for the cutover is the S03
+  handoff `docs/handoffs/2026-12-18/S20-attest-pages-evidence.patch`.
+
+## Unreleased — Crosswalk findings are kept, and provider coverage reconciles to the registry (#154)
+
+- Provider reconciliation findings are now stored by migration
+  `0058_crosswalk_findings.sql`, with a ledger row for every provider run:
+  - each finding keeps both sides' values, their sources, the observation
+    time and a stable dedupe key;
+  - running the same listing again changes nothing.
+- A partial, failed or empty provider run is recorded but clears no finding
+  and changes no mapping. An outage is never read as a resolution.
+- A finding a steward has dismissed or accepted is not reopened by later
+  runs.
+- A coverage summary per provider and chain, as of any time, counts every
+  registry deployment once as mapped, disputed or unmapped. Its totals
+  equal the registry's own.
+- Nothing schedules the runs yet, and no public route serves the summary
+  (#109, #157).
+
+## Unreleased — Risk prototype pass 5 for ten design briefs (#716)
+
+- Covers #716–#722, #724, #725 and #728 (issue #713 prototype). New research prototype pages under `prototype/713/pass5/` (noindex, simulated data, not linked
+  from site navigation), built from `docs/design/issue-713/pass5/`. Each brief has a phone page at
+  390, a reflow page at 320 and a desktop page at 1440:
+  - shared frame, state labels and fixture viewer (#716);
+  - landing and sample portfolio (#717);
+  - phone navigation, deep links and first-run recovery (#718);
+  - watchlist changes and unknown positions (#719);
+  - health factor and liquidation sensitivity (#720);
+  - alert rules, escalation with reassign, and retractions (#721);
+  - score scales, missing inputs and evidence changes (#722);
+  - Pro report creation and CSV/JSON export on the device, with no AI tokens (#724);
+  - plan boundaries on mobile (#725);
+  - discovery, comparable peers and point-in-time rankings (#728).
+- Browser checks at 390, 320 and 1440 px cover every state, reflow and 31 behaviours
+  (`test/prototype-713-pass5.cjs`). Not tested with people, devices or assistive technology.
 
 ## Unreleased — `/api/v1` examples in api.md, replayed against the router (#157, #166)
 
@@ -984,6 +1103,11 @@ open. No production setting, secret, or route changed.
 - The wallet scanner takes each exposure's band and high-risk flag from
   `/api/exposure`.
 - `test/browser-scorers.mjs` also fails on an unlisted band table.
+- The scan also finds linear score-scale remaps and inline weighted
+  composites. It now lists the dashboard's preliminary browser wallet number
+  (`defi-onchain.js`), which maps an unregistered six- or three-factor
+  composite onto 300–850. That number is pinned open pending an owner
+  decision (`docs/models/inventory-reconciliation.md`). Nothing shown changes.
 
 ## Unreleased — Alert digests: bounded size, cross-runtime limit checks, subject-rule library (#228, #227)
 
