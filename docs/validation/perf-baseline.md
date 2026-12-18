@@ -1,6 +1,6 @@
 # Browser performance lab baseline (#537)
 
-Status: **report-only baseline**. No budget or limit is set from these numbers. Budgets per route come after this baseline is reviewed, as #537 requires, and the check stays report-only until they are approved.
+Status: **report-only baseline**, taken on 15 December. Budgets per route were proposed on 18 December from a fresh measured run: see [perf-budgets.md](perf-budgets.md). They are reported on every run and are not enforced until the owner approves them.
 
 - Tool: `test/perf-baseline.cjs`, using the shared browser harness (static server over a site build, `/api/*` stubs, every third-party request aborted).
 - Inventory of third-party hosts per route: `test/fixtures/perf-hosts.json`.
@@ -81,6 +81,7 @@ Sorting a large table is measured separately by `test/data-table-a11y.cjs` (#535
      - The asset page does the same with `#rg-panel`.
    - Reserving the results area's height before data arrives would remove most of this.
    - This is a finding for the research screens (#217, #218, #219). No change is made here.
+   - **Fixed on 18 December** (DFS-20261218-S23): 0.40–0.58 → 0.02–0.09 with complete data. See [perf-budgets.md](perf-budgets.md#layout-shift-fix-before-and-after).
 2. **Third-party hosts.**
    - Every measured route asks for `fonts.googleapis.com`.
    - The signed-out dashboard home also calls `api.coingecko.com` and `api.llama.fi` directly from the browser. It loads Chart.js from `cdn.jsdelivr.net` and the icon library from `unpkg.com`.
@@ -112,8 +113,8 @@ SITE_DIR=dist CHARTJS_FILE=/path/to/chart.umd.js node test/perf-baseline.cjs --r
 ## Not done (remaining #537 acceptance)
 
 - [ ] Runs on the CI and mobile profiles. This baseline is one unthrottled cloud machine.
-- [ ] A CI step: S03 via #200. Check mode (one run, no `--runs`) needs no network.
-- [ ] Budgets per route and their tolerance, after this baseline is reviewed, plus a heavy-script regression check against them.
+- [x] A CI step: the structural checks run in the CI browser job (#917).
+- [~] Budgets per route and their tolerance, plus a heavy-script regression check against them: proposed and evaluated on every run, enforced after owner approval ([perf-budgets.md](perf-budgets.md)).
 - [ ] Third-party bytes. They need a run with those hosts reachable, which this harness forbids by design.
 - [ ] The inventory of scripts loaded on routes that do not use them. Today only the chart library is checked.
 - [ ] Measuring real visitors stays an open question for the owner, and nothing here collects it.
