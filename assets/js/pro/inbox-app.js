@@ -12,6 +12,7 @@ import { buildInbox, stressPosition, parseShock, comparisonDraft, STRESS_PRESETS
 import { offeredRules, createCaseBook } from "./alert-cases.js";
 import { createLedger } from "./coverage-ledger.js";
 import { esc } from "./export.js";
+import { incidentAttachment, attachmentHandoff } from "./attachments.js";
 import { fixed } from "./canon.js";
 import { SAMPLE_NOTICE, NOW, INBOX_OBSERVATIONS, INBOX_BOOK, CASE_EVENTS, CASE_DELIVERIES, LEDGER_FIXTURES, LEDGER_LP, LEDGER_CONTEXTS } from "./screen-samples.js";
 
@@ -163,11 +164,20 @@ function renderCaseDetail() {
     <button type="button" class="pr-btn" id="pc-ack"${c.ack ? " disabled" : ""}>Acknowledge</button>
     <button type="button" class="pr-btn" id="pc-assign">Assign to me</button>
     <button type="button" class="pr-btn" id="pc-close"${c.state === "closed" ? " disabled" : ""}>Close case</button>
+    <button type="button" class="pr-btn pr-btn--primary" id="pc-to-report">Add incident to report</button>
   </div>
+  <p class="pr-muted" id="pc-to-report-note">The report keeps this case as it is now: original times, gaps, corrections and delivery receipts, dated and frozen. Later changes to the case need a new report revision.</p>
   <details><summary class="pr-btn">Incident section as it appears in an exported report</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(JSON.stringify({ case_id: s.case_id, original_event: s.original_event, timeline: s.timeline, unreported_gaps: s.unreported_gaps, replacement: s.replacement, explanation: s.explanation }, null, 2))}</pre></details>`;
   $("#pc-ack").onclick = () => { book.ack(c.id, "you", NOW); renderCases(); $("#pc-detail-h").focus(); say("Acknowledged. The case stays open until it recovers or you close it."); };
   $("#pc-assign").onclick = () => { book.assign(c.id, "you", "you", NOW); renderCases(); $("#pc-detail-h").focus(); say("Assigned to you; the reassignment is recorded."); };
   $("#pc-close").onclick = () => { book.close(c.id, NOW); renderCases(); $("#pc-detail-h").focus(); say("Case closed. Its history is kept."); };
+  $("#pc-to-report").onclick = () => {
+    const att = incidentAttachment(book.reportSection(c.id), { book_id: INBOX_BOOK.book_id });
+    const h = attachmentHandoff({ source: "inbox", route: "/dashboard/inbox/#cases", book_id: INBOX_BOOK.book_id, cutoff: att.as_of, attachments: [att] });
+    try { sessionStorage.setItem("defiscoring.pro.handoff", JSON.stringify(h)); }
+    catch { say("This browser blocked session storage, so the incident could not be carried to Reports."); return; }
+    location.href = "/dashboard/reports/?from=inbox&template=personal_risk_review";
+  };
 }
 
 /* ---------------- #812 coverage ---------------- */

@@ -245,3 +245,62 @@ export const PLAN_FIXTURES = [
   { label: "Pro, invoice status unknown", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", invoice_status: "unrecognised" } },
 ];
 export const ADMIN_ROLES = ["operator", "reviewer", "ops_viewer", "research_lead", "research", "finance", "admin", "support", "member"];
+
+/* ---------------- #813–#815 research samples (synthetic) ---------------- */
+
+/** #813: a lending protocol whose implementation changed after its assessment. */
+export const RESEARCH_AT = "2026-12-10";
+export const DOSSIER_INPUT = {
+  protocol: "syn-lend", kind: "lending",
+  deployments: [{ implementation: "0ximplA", effective_from: "2026-01-01" }, { implementation: "0ximplB", effective_from: "2026-11-01" }],
+  assessments: [{ id: "as1", implementation: "0ximplA", date: "2026-06-01" }],
+  parameters: [{ name: "Liquidation threshold", value: "0.80", effective_at: "2026-01-01" }, { name: "Liquidation threshold", value: "0.75", proposed_at: "2026-12-05" }],
+  liquidity: { tvl: "100000000", available_withdrawals: "12000000", credit_limits: "5000000", debt_outstanding: "60000000", sources: [{ tvl: "100000000" }, { tvl: "98000000" }] },
+  audits: [{ ref: "AUD-1", date: "2025-12-01", implementation: "0ximplA" }],
+};
+/** Books for "open the affected book": the viewer is a member of one only. */
+export const DOSSIER_BOOKS = [
+  { id: "bk_sample", members: ["you"], positions: [{ id: "p1", market: "syn-lend:weth" }] },
+  { id: "bk_other", members: ["someone-else"], positions: [{ id: "p9", market: "syn-lend:weth" }] },
+];
+export const DOSSIER_EVENT = { market: "syn-lend:weth", at: "2026-12-05T00:00:00Z", kind: "parameter_proposed" };
+
+const rev = (value, extra = {}) => ({ value, at: "2026-12-01", evidence_id: `ev_${String(value).replace(/[^A-Za-z0-9]/g, "")}`, ...extra });
+/** #814: one subject per class, each with one field withheld for its class's typical reason. */
+export const CLASS_SUBJECTS = {
+  native: { id: "NAT", class: "native", method_version: "1", evidence: { issuance_schedule: rev("fixed"), holder_concentration: rev("0.4"), governance_power: rev("token-vote") } },
+  stablecoin: { id: "STB", class: "stablecoin", method_version: "1", evidence: { reserve: rev("x", { state: "disputed" }), redemption_terms: rev("T+1", { kind: "issuer_claim" }), peg_deviation: rev("0.001"), attestation: rev("2026-11", { expires_at: "2026-11-30" }) } },
+  collateral: { id: "COL", class: "collateral", method_version: "1", evidence: { oracle_source: rev("chainlink-syn"), oracle_freshness: rev("3600", { state: "stale" }), liquidity_depth: rev("2000000"), haircut: rev("0.1") } },
+  rwa: { id: "RWA", class: "rwa", method_version: "1", evidence: { issuer: rev("Issuer One"), legal_review: rev("opinion-1", { kind: "legal_review" }), issuer_claim: rev("1:1", { kind: "issuer_claim" }), redemption_window: rev("x", { state: "locked" }), holder_eligibility: rev("accredited") } },
+  nft: { id: "NFT", class: "nft", method_version: "1", evidence: { floor: rev("2", { state: "thin_market" }), sales_volume: rev("3"), unique_buyers: rev("2"), trait_rarity: rev("n/a") } },
+};
+export const CLASS_PEERS = [
+  { id: "A", class: "stablecoin", method_version: "2", score: 80 }, { id: "B", class: "stablecoin", method_version: "2", score: 75 },
+  { id: "C", class: "stablecoin", method_version: "2", score: 70 }, { id: "D", class: "stablecoin", method_version: "2", score: 60, delisted_at: "2026-10-01" },
+  { id: "E", class: "rwa", method_version: "1", score: 90 }, { id: "F", class: "stablecoin", method_version: "1", score: 99 },
+  { id: "G", class: "stablecoin", method_version: "2", score: 50, listed_from: "2027-01-01" },
+];
+
+/** #815: two strategies sharing a wrapper, a cycle, and a position with pending, receivable and restricted legs. */
+export const LOOKTHROUGH = {
+  shared: {
+    holdings: [{ id: "h1", wrapper: "stratA", units: "10" }, { id: "h2", wrapper: "stratB", units: "20" }],
+    wrappers: {
+      stratA: { total_units: "100", legs: [{ to: "W", units: "50" }, { to: "USDC", units: "50" }] },
+      stratB: { total_units: "200", legs: [{ to: "W", units: "100" }, { to: "loopX", units: "100" }] },
+      W: { total_units: "1000", capacity: { exit_per_day: "10000", asset: "ETH" }, legs: [{ to: "ETH", units: "1000" }] },
+      loopX: { total_units: "10", legs: [{ to: "loopY", units: "10" }] },
+      loopY: { total_units: "10", legs: [{ to: "loopX", units: "10" }] },
+    },
+  },
+  claims: {
+    holdings: [{ id: "h", wrapper: "pos", units: "1" }],
+    wrappers: { pos: { total_units: "1", legs: [
+      { to: "ETH", units: "1" }, { to: "ETH", units: "2", kind: "pending_withdrawal" }, { to: "USDC", units: "30", kind: "fee_receivable" },
+      { to: "USDC", units: "100", kind: "margin_restricted" }, { to: "SYN", units: "5", status: "inaccessible", reason: "leg_inaccessible" },
+    ] } },
+  },
+  assets: { ETH: { price: "2000" }, USDC: { price: "1" } },
+  tranches: [{ id: "senior", principal: "800" }, { id: "junior", principal: "200" }],
+  loss: "250",
+};

@@ -95,6 +95,27 @@ const observeStaging = (env, o = {}) => observeEffective(env, { desired: desired
   const g = dispatchGate(cross, desiredStaging);
   check("cross-environment binding: the runtime gate refuses dispatch", !g.allowed && g.reasons.includes("cross_environment_binding:NODE_CACHE"), g);
 
+  // Detection only: finding cross-environment drift changes nothing, on either side.
+  calls.length = 0;
+  const desiredBefore = JSON.stringify(desiredStaging);
+  const xEnv = stagingEnv({ kvMarker: "kv:production/node-cache", dbMarker: "d1:production/health" });
+  const kvRaw = xEnv.NODE_CACHE, dbRaw = xEnv.HEALTH_DB;
+  const migBefore = JSON.stringify(dbRaw.db.prepare("SELECT name FROM d1_migrations ORDER BY id").all());
+  const x2 = await observeStaging(xEnv);
+  const r2 = reconcile(desiredStaging, x2.manifest);
+  const g2 = dispatchGate(x2, desiredStaging);
+  check("cross-environment D1 and KV bindings are both detected (reconcile blocked; gate names each binding)",
+    r2.status === "blocked" && r2.diff.filter((d) => d.kind === "cross_environment_reference").length >= 2 &&
+    g2.reasons.includes("cross_environment_binding:NODE_CACHE") && g2.reasons.includes("cross_environment_binding:HEALTH_DB"), { r2: r2.diff, g2 });
+  check("detecting cross-environment drift writes nothing: no put, send, exec, run, batch, fetch or writeDataPoint",
+    calls.length > 0 && !calls.some((c) => WRITE.test(c)), calls);
+  check("the other environment's resources keep their own identity markers and migration history",
+    kvRaw.m.get("cp:identity") === "kv:production/node-cache" &&
+    dbRaw.db.prepare("SELECT ref FROM cp_identity").get().ref === "d1:production/health" &&
+    JSON.stringify(dbRaw.db.prepare("SELECT name FROM d1_migrations ORDER BY id").all()) === migBefore, null);
+  check("the desired manifest is unchanged and frozen after reconciling the drift (no in-place fix)",
+    JSON.stringify(desiredStaging) === desiredBefore && Object.isFrozen(desiredStaging) && Object.isFrozen(x2.manifest), null);
+
   const missing = await observeStaging(stagingEnv({ drop: ["NODE_DISPATCH"] }));
   const rm = reconcile(desiredStaging, missing.manifest);
   check("missing required binding → awaiting_binding; dispatch refused", rm.status === "awaiting_binding" && !dispatchGate(missing, desiredStaging).allowed && !canDispatchRealWork(desiredStaging, missing.manifest).ok, { rm, g: dispatchGate(missing, desiredStaging) });

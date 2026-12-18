@@ -14,7 +14,7 @@
 
 import { buildRevision } from "./revision.js";
 import { createLibrary, draftFromView, TEMPLATES } from "./library.js";
-import { defaultLayout, moveSection, setNotes, setSettings, previewModel, SECTION_LABELS } from "./composer.js";
+import { defaultLayout, moveSection, setNotes, setSettings, previewModel, normalizeLayout, SECTION_LABELS } from "./composer.js";
 import { toJSON, toCSV, toPrintHTML, filenameFor, deliver, esc } from "./export.js";
 import { resolveCapabilities, DENIAL_REASONS } from "./capabilities.js";
 import { SAMPLE_INPUT, SAMPLE_LABEL } from "./sample.js";
@@ -169,7 +169,8 @@ function doPreview(announce = true) {
     if (!freeze()) return;
     if (!savedAuthorized()) { state.revision = null; return deny(); }
   } else if (!freeze()) return;
-  const m = previewModel(state.revision, state.layout, { audience: state.audience, mode: state.mode, currency: state.currency, restricted_fields: state.audience === "recipient" ? ["quantity"] : [] });
+  const m = previewModel(state.revision, state.layout, { audience: state.audience, mode: state.mode, currency: state.currency, restricted_fields: state.audience === "recipient" ? ["quantity"] : [],
+    ...(state.resumed ? { freshnessAt: new Date().toISOString() } : {}) });
   state.model = m;
   if (m.status === "ready" || m.status === "withheld") state.authorized.add(state.revision.digest);
   renderPreview();
@@ -191,6 +192,7 @@ function renderPreview() {
   el.innerHTML = `<h2 class="pr-h">Preview</h2>
   <p class="pr-mode pr-mode--${esc(m.output_mode)}"><strong>${esc(m.output_label)}</strong></p>
   <p class="pr-muted">Coverage ${esc(m.coverage.label)} · Cutoff ${esc(m.cutoff)} · ${esc(m.currency)} · Revision <code>${esc(m.revision_id)}</code></p>
+  ${m.freshness ? `<p class="${m.freshness.status === "stale" ? "pr-warn" : "pr-muted"}" id="pr-freshness" role="status" data-freshness="${esc(m.freshness.status)}">${esc(m.freshness.message)}</p>` : ""}
   <div class="pr-actions" role="group" aria-label="Export">
    ${["pdf", "csv", "json"].map((f) => `<button type="button" class="pr-btn" data-export="${f}" ${canExport(f) ? "" : "disabled"}>${f.toUpperCase()}</button>`).join("")}
   </div><div id="pr-export-status" role="status" class="pr-muted"></div>
@@ -261,15 +263,15 @@ function startDraft(template, handoff) {
   const d = draftFromView(view, { template });
   d.input = handoff?.input || null;
   state.draft = d; state.layout = defaultLayout(d.layout.sections); state.layout = setNotes(state.layout, d.layout.notes_enabled);
-  state.model = null; state.revision = null; state.mode = "current";
+  state.model = null; state.revision = null; state.mode = "current"; state.resumed = false;
   renderComposer(); renderPreview();
   $("#pr-comp-h")?.focus();
 }
 function openDraft(id) {
   const d = state.lib.get(id);
   if (!d) return say("That draft is no longer available");
-  state.draft = d; state.layout = d.layout?.settings ? d.layout : setNotes(defaultLayout(d.layout?.sections), d.layout?.notes_enabled);
-  state.model = null; state.revision = null;
+  state.draft = d; state.layout = normalizeLayout(d.layout || {});
+  state.model = null; state.revision = null; state.resumed = true;
   renderComposer(); doPreview(false);
   $("#pr-comp-h")?.focus();
 }

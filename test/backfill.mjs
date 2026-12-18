@@ -20,7 +20,7 @@
  */
 import { D1, KV } from "./d1.mjs";
 import { fixtureAdapter, FIXTURE_BASE } from "../worker/lib/ingest-adapters.js";
-import { planBackfill, controlBackfill, runBackfillTick, backfillReport, exportRows, dryRun, specProblems, BACKFILL_JOB, PARTITION_STATES } from "../worker/lib/backfill.js";
+import { planBackfill, controlBackfill, runBackfillTick, backfillReport, backfillFindings, exportRows, dryRun, specProblems, BACKFILL_JOB, PARTITION_STATES } from "../worker/lib/backfill.js";
 import { runScheduledIngest } from "../worker/handlers/ingest.js";
 
 const results = [];
@@ -219,6 +219,9 @@ for (const [label, cursor, problem] of [
   check("4: the other nine pages are present, and nothing is written for page 7",
     rows.length === 18 && !rows.some((r) => r.observed_at === T - 4 * DAY), rows.length);
   check("4: the failing page was tried gap_after (2) times before being recorded", served.filter((s) => s === "hist:7!").length === 2, served);
+  const f = await backfillFindings(env, "gap");
+  check("4: findings list the gap as kind missing, and nothing as restated",
+    f.available && f.findings.length === 1 && f.findings[0].kind === "missing" && f.findings[0].page === "7" && f.findings[0].reason === "http_502", f);
 }
 
 /* ---------- 5. restatement on replay ---------- */
@@ -239,6 +242,11 @@ for (const [label, cursor, problem] of [
     revs.length === 2 && revs[0].value === "102.00" && revs[1].value === "999.00" && revs[0].ingested_at < revs[1].ingested_at, revs);
   const total = (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM ingest_staging").first()).n;
   check("5: unchanged values are not duplicated by the replay", total === 21, total);
+  const f = await backfillFindings(env, "r2");
+  const r = f.findings.filter((x) => x.kind === "restated");
+  check("5: findings list the restated value as kind restated, with both revisions in ingestion order, and no missing finding",
+    f.available && f.findings.length === 1 && r.length === 1 && r[0].subject_id === "asset:hist:a" && r[0].observed_at === T - 9 * DAY
+    && r[0].revisions.map((x) => x.value).join() === "102.00,999.00", f);
 }
 
 /* ---------- 6. race for one partition ---------- */

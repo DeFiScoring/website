@@ -73,6 +73,8 @@ Only the case's final authority can issue a version-specific status. The notice 
 - the effective time;
 - the case head hash.
 
+Approval is bound to one publication version. When the case's `ReviewPanel` is passed, the notice is issued only if the panel is `approved` or `adjudicated`, belongs to this case, and its artifact digest equals the notice's `version_digest`. Otherwise it is refused: `not_approved` (with the panel state, for example `pending` or `invalidated` after an edit), `approval_for_another_case` or `approval_not_for_this_version`. An issued notice records `approval` (the state, judgment, artifact and evidence digests, and the blind commitments). A notice built without a panel records `approval: null` and never implies a review.
+
 Deliveries are reconciled per channel (`alert`, `report_copy`, `api`, `tool`) and per state (`failed`, `pending`, `delivered`, `read_confirmed`). Delivered is never counted as read. The notice says that copies already downloaded cannot be retracted, and never claims otherwise.
 
 ## Not claimed
