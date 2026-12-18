@@ -84,7 +84,13 @@ export function classify(primary, secondary = []) {
 export function healthFactor({ collateral, threshold, debt }) {
   if (debt == null) return { status: 'withheld', value: null, reason: 'debt_missing' };
   if (!D.isDecimal(collateral) || !D.isDecimal(threshold) || !D.isDecimal(debt)) throw new TypeError('decimal strings required');
+  // A sign or unit error is not a health factor (DFS-20261218-S02): negative
+  // collateral or debt, and a threshold outside (0, 1] (e.g. 80 for 80%),
+  // withhold the figure instead of publishing it as observed.
   if (D.isZero(debt)) return { status: 'withheld', value: null, reason: 'no_debt' };
+  if (debt.startsWith('-')) return { status: 'withheld', value: null, reason: 'invalid_debt' };
+  if (collateral.startsWith('-')) return { status: 'withheld', value: null, reason: 'invalid_collateral' };
+  if (threshold.startsWith('-') || D.isZero(threshold) || D.cmp(threshold, '1') > 0) return { status: 'withheld', value: null, reason: 'invalid_threshold' };
   return { status: 'observed', value: D.div(D.mul(collateral, threshold), debt, 4) };
 }
 
