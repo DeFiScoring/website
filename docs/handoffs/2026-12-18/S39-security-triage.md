@@ -24,7 +24,7 @@ Alert triage by disposition is therefore still an owner step.
 |---|---|---|---|
 | S39-F1 | Suspension enforcement: one credential path did not follow account suspension | Moderate. An enforcement bypass of an operator control. No other tenant's data is exposed | **Fixed in this branch**, with regression and mutation checks |
 | S39-F2 | `POST /api/account/retention/run`: a shared-secret mutation with no audit row, and a non-constant-time token comparison | Low. Already recorded publicly in `docs/admin-audit.md` ("retire it") | **Patch handed to S03** (`worker/index.js` is a shared file) |
-| S39-F3 | Data exposure on a documented account route | Moderate (privacy) | **Owner decision.** The fix changes published account copy (S11) and the DSAR process. The recommended fix is in the private text |
+| S39-F3 | Data exposure on a documented account route | Moderate (privacy) | **Deferred by the owner on 2026-12-18 ("leave it for now"). Not fixed.** The fix changes published account copy (S11) and the DSAR process. The recommended fix is in the private text |
 
 ## What changed
 
@@ -78,4 +78,4 @@ No shared integration file is edited. `test/api-keys.mjs` is already in the runn
 - Alert triage needs access this session does not have.
 - Filing the advisory needs owner access.
 - F2 stays live until S03 applies the patch.
-- F3 stays live until the owner decides.
+- F3 is deferred by the owner (2026-12-18). The route is unchanged. Revisit it with the private advisory, and do not reopen it without the owner.
