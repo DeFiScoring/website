@@ -1,4 +1,4 @@
-## Unreleased — Candidate wallet model 2026.12: exact-share concentration penalty (#760)
+## Unreleased — Candidate wallet model 2026.12: exact-share concentration penalty (#950, #760)
 
 Owner decision 2026-12-16.
 
