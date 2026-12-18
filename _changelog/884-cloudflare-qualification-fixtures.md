@@ -1,4 +1,4 @@
-## Unreleased — Cloudflare qualification on fixtures: admission, Gateway gates, strict reads, outbox, rewind, position math, costs (#712)
+## Unreleased — Cloudflare qualification on fixtures: admission, Gateway gates, strict reads, outbox, rewind, position math, costs (#884, #712)
 
 Fixture-only work for #785–#789, #791 and #793. Nothing is wired into a route, binding or migration, and no live source is called.
 
@@ -34,3 +34,13 @@ Fixture-only work for #785–#789, #791 and #793. Nothing is wired into a route,
   - Unpriced meters stay variables, so the totals are lower bounds.
   - Unit costs and D1-vs-R2 operation counts are included.
 - Contract: `docs/data-contracts/cloudflare-qualification.md`.
+
+Gap-fills (S12, stacked on this PR):
+
+- #785: the generated admission view escapes backslashes before pipes, which closes CodeQL alert js/incomplete-sanitization. The view's bytes are unchanged.
+- #788: `missingRanges()` (also exported as `gaps()`) reports each missing block range with an alert flag, instead of only a held watermark.
+- #788: when a window arrives again with a different hash or end, or overlaps a held window, it is refused before any write. The refusal is recorded as a fork signal and routed to fork classification.
+- #789: a rewind reports the balances and alerts it changes.
+- #793: cost totals roll up into storage, replay, API, report, shared ingest and platform, and reconcile against gross. Replay usage has its own cost line; a shared meter's allowance is counted once. New `replay_1000_blocks` unit vector, proposed and not measured.
+- #785–#791: the seven suites from #884, plus the new `test/qualification-gaps.mjs`, are registered in the runner.
+- Verification record: `docs/verification/2026-12-18-qualification-s12.md`.

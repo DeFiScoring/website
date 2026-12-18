@@ -150,7 +150,8 @@ const cell = (v) => {
   if (Array.isArray(v)) return v.length ? v.map((x) => `\`${x}\``).join(", ") : "none";
   return String(v);
 };
-const esc = (s) => String(s).replace(/\|/g, "\\|").replace(/\n/g, " ");
+// Backslashes first, so an input "\\|" cannot turn the escape into a literal pipe.
+export const esc = (s) => String(s).replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ");
 
 /** The generated human view. Deterministic: same record, same bytes. */
 export function renderAdmissionView(doc) {
