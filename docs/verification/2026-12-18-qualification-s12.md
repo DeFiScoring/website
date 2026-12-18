@@ -110,3 +110,5 @@ Key: **met (fixture)** means a test demonstrates the criterion on synthetic or r
 ## Integration
 
 #884 is a draft whose head has not moved since 2026-12-16. This branch is stacked on it so the diff shows only these changes. S13, or any later owner of #884, can merge `claude/upbeat-mendel-ydw2i4` into #884 to clear both CI failures. When #884 and #955 both land, `test/manifest.json` and `test/run.mjs` need the mechanical union described above.
+
+**Changelog duplicate.** Before this branch, #884 and #955 each added a `_changelog/712-*` note, and `test/changelog.mjs` failed with duplicate-id whenever both were present. This branch renames #884's note to its PR number, `884-cloudflare-qualification-fixtures.md`, with the heading `(#884, #712)`. The checker passes with #955's `712-lending-pilot-fixtures.md` beside it. If #884 lands without this branch, the duplicate comes back.
