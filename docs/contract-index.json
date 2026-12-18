@@ -468,7 +468,8 @@
    "status": "main",
    "owner_issue": 848,
    "note": "claimed by DFS-20261218-S07 on #200 (issuecomment-7826236168): 0056 was S07's (#973), 0057 requested by S10, 0058 left for S14 under the first-request rule; shared jobs with no tenant, book or payer column, a membership-aware subscription index, append-only observations kept as evidence, per-book projections; additive",
-   "sha256": "4b4c08d4886a99f0bfe642edd845b0afe924d6973d4d89d24cdc85b7f1c94013"
+   "sha256": "4b4c08d4886a99f0bfe642edd845b0afe924d6973d4d89d24cdc85b7f1c94013",
+   "pr": 998
   }
  ],
  "tables": [
@@ -4121,7 +4122,7 @@
    "test": "test/shared-observation-store-d1.mjs",
    "status": "requested",
    "note": "DFS-20261218-S07: requested on #200 after the 0059 claim; anchor after membership-store-d1",
-   "pr": 0
+   "pr": 998
   }
  ]
 }

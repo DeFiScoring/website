@@ -106,13 +106,14 @@ export const SECTIONS = {
   // Shared observations (#848, migration 0059): what each book subscribes to
   // and what was projected to it. The shared jobs and observations are public
   // read results with no owner, so they are not account data.
+  observation_subscriptions: {
+    tables: ["shared_observation_subscriptions"],
+    read: (db, u) => all(db, "SELECT portfolio_id, account_id, membership_version, alerting, created_at FROM shared_observation_subscriptions WHERE user_id = ? ORDER BY portfolio_id, account_id", u),
+  },
   observation_projections: {
-    tables: ["shared_observation_subscriptions", "shared_observation_projections"],
-    read: async (db, u) => ({
-      subscriptions: await all(db, "SELECT portfolio_id, account_id, membership_version, alerting, created_at FROM shared_observation_subscriptions WHERE user_id = ? ORDER BY portfolio_id, account_id", u),
-      projections: (await all(db, "SELECT obs_id, portfolio_id, membership_version, outcome, dropped_reason, alerts_json, ai_run_json, ai_skipped, projected_at FROM shared_observation_projections WHERE user_id = ? ORDER BY projected_at, obs_id, portfolio_id", u))
-        .map(({ alerts_json, ai_run_json, ...r }) => ({ ...r, alerts: parse(alerts_json), ai_run: ai_run_json === null ? null : parse(ai_run_json) })),
-    }),
+    tables: ["shared_observation_projections"],
+    read: async (db, u) => (await all(db, "SELECT obs_id, portfolio_id, membership_version, outcome, dropped_reason, alerts_json, ai_run_json, ai_skipped, projected_at FROM shared_observation_projections WHERE user_id = ? ORDER BY projected_at, obs_id, portfolio_id", u))
+      .map(({ alerts_json, ai_run_json, ...r }) => ({ ...r, alerts: parse(alerts_json), ai_run: ai_run_json === null ? null : parse(ai_run_json) })),
   },
   membership_removals: {
     tables: ["portfolio_membership_removals"],
