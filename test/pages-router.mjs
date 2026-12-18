@@ -334,9 +334,10 @@ async function answer(res, method) {
       return { status: v.status, success: vj.success === true, error: vj.error, cookie: v.headers.getSetCookie().join("; ") };
     };
     const allowedList = String(ALLOWED || "").split(",").map((s) => s.trim()).filter(Boolean);
-    const hostOf = (origin) => { try { return new URL(origin).hostname; } catch { return ""; } };
+    const parsed = (origin) => { try { return new URL(origin); } catch { return null; } };
     check("SIWE: production's ALLOWED_ORIGINS lists the apex and no pages.dev host",
-      allowedList.includes(ORIGIN) && allowedList.every((origin) => { const host = hostOf(origin); return host !== "pages.dev" && !host.endsWith(".pages.dev"); }),
+      allowedList.some((origin) => { const u = parsed(origin); return u && u.protocol === "https:" && u.hostname === "defiscoring.com"; }) &&
+      allowedList.every((origin) => { const host = parsed(origin)?.hostname || ""; return host !== "pages.dev" && !host.endsWith(".pages.dev"); }),
       ALLOWED);
     seenByWorker.length = 0;
     const apex = await signIn(ORIGIN);
