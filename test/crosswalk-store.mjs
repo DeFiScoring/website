@@ -1,4 +1,4 @@
-/* Crosswalk findings, run ledger and coverage summary (#154, migration 0056).
+/* Crosswalk findings, run ledger and coverage summary (#154, migration 0058).
  * Standalone: `node test/crosswalk-store.mjs`. Synthetic listings only; no network.
  */
 import { D1 } from "./d1.mjs";
@@ -38,13 +38,13 @@ function capturing(db) {
 const mappingsHash = async (db) => createHash("sha256").update(JSON.stringify((await db.prepare("SELECT * FROM registry_identifier_mappings ORDER BY id").all()).results)).digest("hex");
 const count = async (db, sql, ...b) => (await db.prepare(sql).bind(...b).first()).n;
 
-/* ---------- 1. migration 0056 is additive ---------- */
-const sql0056 = fs.readFileSync(path.join(MIGRATIONS, "0056_crosswalk_findings.sql"), "utf8");
-check("0056 creates only new tables, alters and drops nothing", /CREATE TABLE IF NOT EXISTS crosswalk_runs/.test(sql0056) && /CREATE TABLE IF NOT EXISTS crosswalk_findings/.test(sql0056) && !/\bALTER\b|\bDROP\b/i.test(sql0056.replace(/^--.*$/gm, "")));
-check("0056 touches no registry_* table", !/registry_\w+/.test(sql0056.replace(/^--.*$/gm, "")));
+/* ---------- 1. migration 0058 is additive ---------- */
+const sql0058 = fs.readFileSync(path.join(MIGRATIONS, "0058_crosswalk_findings.sql"), "utf8");
+check("0058 creates only new tables, alters and drops nothing", /CREATE TABLE IF NOT EXISTS crosswalk_runs/.test(sql0058) && /CREATE TABLE IF NOT EXISTS crosswalk_findings/.test(sql0058) && !/\bALTER\b|\bDROP\b/i.test(sql0058.replace(/^--.*$/gm, "")));
+check("0058 touches no registry_* table", !/registry_\w+/.test(sql0058.replace(/^--.*$/gm, "")));
 
 const oldDir = fs.mkdtempSync(path.join(os.tmpdir(), "xws-old-"));
-for (const f of fs.readdirSync(MIGRATIONS)) if (f.endsWith(".sql") && f < "0056") fs.copyFileSync(path.join(MIGRATIONS, f), path.join(oldDir, f));
+for (const f of fs.readdirSync(MIGRATIONS)) if (f.endsWith(".sql") && f < "0058") fs.copyFileSync(path.join(MIGRATIONS, f), path.join(oldDir, f));
 const oldDb = new D1(oldDir);
 check("old schema: store reports itself unavailable", (await storeAvailable(oldDb)) === false);
 const oldCov = await coverageSummary(oldDb, { asOf: T0 });

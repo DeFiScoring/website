@@ -263,7 +263,7 @@ Asset status at a time is rebuilt from the `effective_at` of its events. The rep
 
 ## Crosswalk findings, run ledger and coverage (#154)
 
-Migration `migrations/0056_crosswalk_findings.sql` (slot requested on #200; renamed if session 03 allocates another). Library `worker/lib/crosswalk-store.js` (`CROSSWALK_STORE_VERSION` 1.0.0). Tests: `node test/crosswalk-store.mjs`.
+Migration `migrations/0058_crosswalk_findings.sql` (slot requested on #200; renamed if session 03 allocates another). Library `worker/lib/crosswalk-store.js` (`CROSSWALK_STORE_VERSION` 1.0.0). Tests: `node test/crosswalk-store.mjs`.
 
 Neither table is a `registry_*` table. The store writes no registry table, and the test captures every statement it sends to prove it. A finding is a report: a mapping changes only through `crosswalk-apply.js` or a steward `closeRow`.
 
@@ -330,7 +330,7 @@ Indexes: `(dedupe_key, id)` for lookups and `(state, provider)` for the open que
 
 Each deployment is counted exactly once per provider, in total and per CAIP-2 chain. So `mapped + disputed + unmapped` equals the registry's own deployment count for that chain, and the summary reports `reconciles: true` only when that holds everywhere.
 
-The summary also gives each provider's latest run as of then, and its open findings by type as known then. Without migration 0056 it still answers from the registry, with `store: 'unavailable'`.
+The summary also gives each provider's latest run as of then, and its open findings by type as known then. Without migration 0058 it still answers from the registry, with `store: 'unavailable'`.
 
 ### Limitations
 
@@ -342,7 +342,7 @@ The summary also gives each provider's latest run as of then, and its open findi
 
 - **Old Worker, new schema:** nothing reads these tables, and the existing suites run with the migration applied.
 - **New Worker, old schema:** every read checks `registryAvailable()` and answers `{ status: 'unavailable' }`. The test runs this against a database built only from the migrations before `0018`.
-- **0056 (#154):** the old Worker never reads `crosswalk_*`. In the new library, `storeAvailable()` gates every store read, and on a database without 0056 `recordRun()` answers `{ status: 'unavailable' }` (`test/crosswalk-store.mjs` builds one from the migrations before `0056`).
+- **0058 (#154):** the old Worker never reads `crosswalk_*`. In the new library, `storeAvailable()` gates every store read, and on a database without 0058 `recordRun()` answers `{ status: 'unavailable' }` (`test/crosswalk-store.mjs` builds one from the migrations before `0058`).
 - **Rollback:** deploy the previous Worker and leave the tables in place. The migration is forward-only and idempotent (`IF NOT EXISTS`).
 
 ## History

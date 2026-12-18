@@ -1,6 +1,7 @@
--- 0056 · Crosswalk run ledger and reconciliation findings (#154). Slot
--- requested on #200 by DFS-20261218-S14 (issuecomment-7824548349); renamed
--- if session 03 allocates another number.
+-- 0058 · Crosswalk run ledger and reconciliation findings (#154). Slot per
+-- the #200 first-request rule: 0056 went to S07 (#973), 0057 to S10, so S14's
+-- request (issuecomment-7824548349) moved to 0058 (issuecomment-7826236168).
+-- Renamed if session 03 allocates another number.
 --
 -- Additive: two new tables, no existing table altered. The pure diff is
 -- worker/lib/reconcile.js; the writes are worker/lib/crosswalk-store.js. The

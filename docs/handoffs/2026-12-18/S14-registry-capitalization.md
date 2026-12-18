@@ -2,7 +2,7 @@
 
 **Base:** `main` @ `a0141620`. **Branch:** `claude/friendly-allen-80bmfv`. **PR:** #983 (draft).
 
-The mission covered ten candidate issues. Most of the work had already landed, or was held by other sessions' open PRs. This session claimed only the part that no one held. The rest it verified on the branch, with 0056 applied, and recorded below.
+The mission covered ten candidate issues. Most of the work had already landed, or was held by other sessions' open PRs. This session claimed only the part that no one held. The rest it verified on the branch, with 0058 applied, and recorded below.
 
 ## 1. Claims and eligibility
 
@@ -19,11 +19,11 @@ The mission covered ten candidate issues. Most of the work had already landed, o
 | #164 double counting | Per-leg amounts in #904; rules 1.1.0 in #878. | No, held by #904 and #878 | Verified |
 | #165 rank snapshots | Every acceptance item met (134/134), 16 Dec. The scheduled builder waits on #109 and #161. | No, done or blocked | Verified |
 
-**Migration slot:** `0056` requested on #200 ([comment](https://github.com/DeFiScoring/website/issues/200#issuecomment-7824548349)). `0053` is on main, and #898 carries `0054` and `0055`. The SUITES line was requested in the same comment.
+**Migration slot:** `0058`. My #200 request ([comment](https://github.com/DeFiScoring/website/issues/200#issuecomment-7824548349)) named `0056`, but S07 had claimed it five minutes earlier (#973, now on main) and S10 asked for `0057` first, so under the first-request rule it moved to `0058` (S07 slot note, [comment](https://github.com/DeFiScoring/website/issues/200#issuecomment-7826236168)). `0053` is on main, and #898 carries `0054` and `0055`. The SUITES line was requested in the same comment.
 
 ## 2. Delivered (#983)
 
-- **`migrations/0056_crosswalk_findings.sql`:** additive. It creates `crosswalk_runs` (an append-only ledger) and `crosswalk_findings` (one open row per dedupe key, closed rows frozen, never deleted). Its CHECK refuses a non-complete run that clears anything.
+- **`migrations/0058_crosswalk_findings.sql`:** additive. It creates `crosswalk_runs` (an append-only ledger) and `crosswalk_findings` (one open row per dedupe key, closed rows frozen, never deleted). Its CHECK refuses a non-complete run that clears anything.
 - **`worker/lib/crosswalk-store.js`:** `recordRun`, `priorFor`, `closeFinding`, `openFindings` and `coverageSummary(asOf, knownAt)`.
 - **Contract:** the section "Crosswalk findings, run ledger and coverage (#154)" in `docs/data-contracts/registry.md`.
 - **Index and manifest:** `docs/contract-index.json` (migration `main` + sha256, two tables, the runner request) and `test/manifest.json` (deferred until S03 adds the line).
@@ -33,9 +33,9 @@ These requirements from the brief are covered here:
 - **Identifiers independent of symbols.** Findings key on contract or provider id. Duplicate tickers raise no conflict, and the ticker is carried for the steward but never compared.
 - **Missing evidence.** A partial, failed or empty run clears nothing and changes no mapping. Coverage shows `last_run: null` rather than zero for a provider that has never run.
 - **Time-bounded mappings.** Coverage follows the registry's bitemporal as-of rule: a closed mapping stops counting from its `valid_to`, and history keeps it.
-- **Backwards compatibility.** The new library on a pre-0056 database answers `unavailable`. The old Worker never reads the new tables. The public API suites pass with 0056 applied (§3).
+- **Backwards compatibility.** The new library on a pre-0058 database answers `unavailable`. The old Worker never reads the new tables. The public API suites pass with 0058 applied (§3).
 
-## 3. Verification (branch with 0056 applied, offline)
+## 3. Verification (branch with 0058 applied, offline)
 
 | Suite | Result | Issue |
 |---|---|---|
@@ -96,7 +96,7 @@ Adding a class follows the change procedure in `classification.md` §7, which is
 ## 6. Unresolved dependencies
 
 1. **S03 (#200):**
-   - confirm slot `0056`, or allocate another (only the file name and index row change);
+   - confirm slot `0058`, or allocate another (only the file name and index row change);
    - apply the `crosswalk-store` SUITES line, then move the manifest lane from `deferred` to `runner`;
    - a cron entry for the scheduled reconcile job.
 2. **#109:** job-run ids for `run_id` / `recorded_by`.

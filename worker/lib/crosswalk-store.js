@@ -1,5 +1,5 @@
 // worker/lib/crosswalk-store.js — durable crosswalk findings, the provider
-// run ledger and the coverage summary (#154). Migration 0056.
+// run ledger and the coverage summary (#154). Migration 0058.
 // ----------------------------------------------------------------------------
 // reconcile.js is the pure diff. This module stores what it found:
 //
@@ -44,7 +44,7 @@ export class CrosswalkStoreError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 
-/** True when migration 0056 has been applied to this database. */
+/** True when migration 0058 has been applied to this database. */
 export async function storeAvailable(db) {
   try {
     const row = await db.prepare(
