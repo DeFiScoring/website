@@ -53,3 +53,4 @@ Checked with `scripts/verification/validation-probes.mjs` (record: `docs/verific
   - No challenger has been fitted or compared on observed episodes.
   - The tail-dependence challenger is registered but not fitted.
   - The decision signature is `blocked_for_owner`.
+- **DFS-20261218-S02 (2026-12-17).** `robustRanking` no longer treats a missing or non-numeric scenario value as 0. Before, `[null, null]` against `[15, 25]` returned a robust ranking. It now returns `scenario_value_missing`, `tied_in_every_scenario` or `no_scenarios`. The residual probe T6 was stale: it predates the required `calibration_rule`, so three of its checks failed on main and its first passed for the wrong reason. It is corrected. Independent oracle: `test/evidence-oracles.mjs`.
