@@ -4064,6 +4064,13 @@
    "note": "S05 7740829931 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200); budgets approved and enforced 2026-12-18 (DFS-20261218-S23)"
   },
   {
+   "file": ".github/workflows/tests.yml",
+   "entry": "pro-risk-print browser step (#783, #784)",
+   "pr": 985,
+   "status": "main",
+   "note": "node test/pro-risk-print.cjs; needs Chromium, no site build; a visual baseline from another Chromium major is skipped with a label (DFS-20261218-S11); applied by session 03 (DFS-20261218-S03)"
+  },
+  {
    "file": "test/run.mjs",
    "entry": "alert-store-d1-limits",
    "test": "test/alert-store-d1-limits.mjs",
@@ -4142,6 +4149,14 @@
    "status": "requested",
    "note": "DFS-20261218-S07: requested on #200 after the 0056 claim; anchor after proof-binding",
    "pr": 973
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-risk-exports",
+   "test": "test/pro-risk-exports.mjs",
+   "pr": 985,
+   "status": "main",
+   "note": "node suite, no network; listed as deferred in test/manifest.json until applied (DFS-20261218-S11); applied by session 03 (DFS-20261218-S03)"
   },
   {
    "file": "test/run.mjs",
