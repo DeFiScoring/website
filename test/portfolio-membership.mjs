@@ -62,6 +62,10 @@ check("historical snapshot is not rewritten by the later correction", snap3After
 check("corrected snapshot is a distinct object with a different hash", M.snapshotAt(book, T(3), T(10)).snapshot_hash !== snap3Before.snapshot_hash, null);
 check("constant cohort days 1–9 excludes the removed-and-relinked B", M.constantCohort(book, T(1), T(9)).map((x) => x.slice(-4)).join() === "11ce", M.constantCohort(book, T(1), T(9)));
 check("each accepted change increments the version by one", book.version === 5 && book.events.map((e) => e.seq).join() === "1,2,3,4,5", book.version);
+check("a snapshot names the membership version known at k (#1018): 4 on day 9, 5 on day 10 and now",
+  snap3Before.membership_version === 4 && M.snapshotAt(book, T(3), T(10)).membership_version === 5 && M.snapshotAt(book, T(3)).membership_version === book.version,
+  [snap3Before.membership_version, M.snapshotAt(book, T(3), T(10)).membership_version]);
+check("an empty book's snapshot is version 0", M.snapshotAt(M.emptyBook("b0", "t0"), T(1)).membership_version === 0, null);
 
 console.log("watching grants nothing; primary login needs recovery");
 {

@@ -1,4 +1,4 @@
-## Unreleased — Asset watchlists, threshold rules and alert preferences: store, routes and delivery fixes (#226, #227, #228)
+## Unreleased — Asset-watchlist store, alert metric catalogue, quiet-hour DST fixes (#226, #227, #228)
 
 Off by default: the routes answer only when `ACCOUNT_RISK_API_ENABLED` is
 `"true"`. They need migration 0060 applied first.
@@ -24,10 +24,11 @@ Off by default: the routes answer only when `ACCOUNT_RISK_API_ENABLED` is
   - a missing registry is answered 503.
 - Account export includes the new tables. The asset-watchlist store's delete
   no longer relies on foreign-key cascade.
-- #897's `alert-metrics.js` is not carried, because it duplicated
-  `alert-rules-v1.js`.
+- The alert metric catalogue is `alert-rules-v1.js`. #897's
+  `alert-metrics.js`, its test and its contract are removed, because they
+  duplicated it and nothing imports them.
 
-Carried from #897 (S10R):
+Also from #897 (S10R):
 
 - #226: `worker/lib/asset-watchlist-store-d1.js`, a D1 store for asset
   watchlists  (now migration 0060).
