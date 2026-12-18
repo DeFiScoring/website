@@ -15,6 +15,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { COPIED, MUTANTS, runMutants, exitCodeFor } from "../scripts/score-mutants.mjs";
+import { BOUNDARY_TABLE_SHA256, boundaryTableHash } from "../worker/lib/model-registry.js";
+import { SCORE_MODEL_VERSION } from "../worker/lib/score.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -38,6 +40,8 @@ function makeRoot(edit = () => {}) {
   const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "score-mutants-root-"));
   roots.push(dir);
   for (const f of [...COPIED, RUNNER]) fs.cpSync(path.join(root, f), path.join(dir, f), { recursive: true });
+  // Installed packages, as in a checkout (the suite imports the registry, #592).
+  fs.symlinkSync(fs.realpathSync(path.join(root, "node_modules")), path.join(dir, "node_modules"), "dir");
   edit(dir);
   return dir;
 }
@@ -64,7 +68,7 @@ try {
     MUTANTS.filter((m) => m.id.startsWith("M")).map((m) => [m.before, m.after]));
   check("the six composite changes listed in #592 are in the list",
     ["Lr.lowestHealthFactor > 2.0)", "if (Ph.activeChains >= 3) {", "Lr.lowestHealthFactor < 1.0)",
-      "Ph.topPositionShare > 0.80)", "Math.max(300, Math.min(850, baseScore))", "(0.35 * Lr.value)"]
+      "ph.topPositionShare > 0.80,", "Math.max(300, Math.min(850, baseScore))", "(0.35 * Lr.value)"]
       .every((before) => MUTANTS.some((m) => m.area === "Composite" && m.before === before)));
   check("the changes found in review are in the list: age rounding, the above direction, the score-change delta, the pinned budgets",
     [["Age days", /^Math\.ceil\(/], ["Age days", /^Math\.round\(/], ["Alarm above", /v >= cfg\.trigger/], ["Clear above", /v < cfg\.clear/],
@@ -155,6 +159,15 @@ try {
     t.loan_health_factor = t.loan_health_factor.filter(([hf]) => Math.abs(hf - 1) > 0.001);
     t.row_counts.loan_health_factor = t.loan_health_factor.length;
   }));
+  // The weakened table stands in for a reviewed one: its hash is recorded in
+  // this root's registry, or the frozen-table check (#592) would stop the run.
+  {
+    const reg = path.join(noRows, "worker/lib/model-registry.js");
+    const table = JSON.parse(fs.readFileSync(path.join(noRows, FIXTURE), "utf8")).score_model[SCORE_MODEL_VERSION];
+    const src = fs.readFileSync(reg, "utf8");
+    const was = BOUNDARY_TABLE_SHA256.score_model[SCORE_MODEL_VERSION];
+    fs.writeFileSync(reg, src.replace(was, boundaryTableHash(table)));
+  }
   const survived = cli(noRows, ["--only", "M01"]);
   check("command line: a change that survives exits 1",
     survived.code === 1 && /^survived\s+M01\s/m.test(survived.out) && /\n0 of 1 changes detected, 1 survived, 0 setup error\(s\)\n$/.test(survived.out), survived);

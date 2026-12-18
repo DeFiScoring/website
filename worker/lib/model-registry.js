@@ -197,6 +197,30 @@ export const LEGACY_MODELS = Object.freeze([
   },
 ]);
 
+/**
+ * Frozen boundary tables (#592, owner decision 2026-12-16). The sha256 of each
+ * published version's table in test/fixtures/score-boundaries.json, hashed as
+ * canonical JSON with `$`-prefixed comment keys removed. A published version's
+ * thresholds never change: a different table is a new version, with its own
+ * entry here. test/score-boundaries.mjs fails when a listed table no longer
+ * matches, and when any version older than the one the code declares has no
+ * entry. Kept apart from the parameter documents so that recording a hash does
+ * not change a registered version's params_hash.
+ */
+export const BOUNDARY_TABLE_SHA256 = Object.freeze({
+  score_model: Object.freeze({ '2026.11': 'c969a9307415eb1131553b35aae255e2fd42e3ad1600e4e748e033e9cfc075ef' }),
+  freshness_registry: Object.freeze({ '1': 'ccc11993e9384fb9d8cf006f6a033c8eaece5f239cbd3c2699bb0ccb577b349a' }),
+  alert_state: Object.freeze({ '1': 'c756cb5cc18845955508bf9984699287807a6ceb9008d98e7eeb4f354ca04584' }),
+});
+
+/** The hash BOUNDARY_TABLE_SHA256 records for one table: comments do not count. */
+export function boundaryTableHash(table) {
+  const strip = (v) => (Array.isArray(v) ? v.map(strip)
+    : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !k.startsWith('$')).map(([k, x]) => [k, strip(x)]))
+      : v);
+  return paramsHash(strip(table));
+}
+
 /** Families serving production outputs today: a later version of these is a change and needs change control (#185). */
 export const LIVE_LEGACY_FAMILIES = Object.freeze(LEGACY_MODELS.filter((m) => m.target_state === 'active').map((m) => m.family.family_id));
 

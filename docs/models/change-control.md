@@ -90,9 +90,23 @@ Limits: the list is targeted, not every possible edit. Not pinned:
 - the legacy four-pillar ladder in `worker/index.js` (#551, PR #300) and the protocol-score thresholds;
 - the freshness budgets of the other five datasets (`supply_observation`, `protocol_catalog`, `sanctions_list`, `nft_floor`, `rwa_dossier_review`): a changed budget there passes this suite and needs no version bump to do so;
 - in the alert rules, the default triggers of `health_factor` (1.5) and `liquidation_risk` (1.1) rules, dwell and the coverage grace period;
-- the content of an existing version's table. `row_counts` catches a dropped row, not a row and its count edited together; that is what review of the table is for.
+- ~~the content of an existing version's table~~: closed (#592, owner decision 2026-12-16). `BOUNDARY_TABLE_SHA256` in `worker/lib/model-registry.js` records the sha256 of each published table (`score_model`, `freshness_registry`, `alert_state`; comment keys excluded). The suite fails when a recorded table changes, and when any version older than the code's current one has no recorded hash. Editing a published version's thresholds therefore means a new version and a new table. Recording the hash is part of the change that publishes the version.
 
-**Open for the model owner.** Just above 80% the portfolio pillar and the concentration penalty disagree. The pillar bands the exact largest-holding share; the -50 `over_concentrated` adjustment compares the share after rounding to three decimals. A largest holding of 80.04% therefore takes the lower pillar value (63 instead of 73 in the fixture wallet) without the penalty, which applies only once the share rounds to 80.1%. The table pins this as it is today (80.00%: 678, 80.04%: 664, 80.10%: 614). Whether it is intended is not decided; changing it is a model revision.
+**Decided (#760, owner decision 2026-12-16): a candidate version, 2026.12.** Just above 80% the portfolio pillar and the concentration penalty disagree under 2026.11. The pillar bands the exact largest-holding share, but the −50 `over_concentrated` adjustment compares the share after rounding to three decimals. A largest holding of 80.04% therefore takes the lower pillar value (63 instead of 73 in the fixture wallet) without the penalty. The 2026.11 table keeps pinning this (80.00%: 678, 80.04%: 664, 80.10%: 614); a published table does not change.
+
+The candidate `CANDIDATE_MODEL_VERSION = '2026.12'` in `worker/lib/score.js` compares the exact share in basis points. Above 8000 bp the penalty applies and exactly 8000 bp it does not, so 80.004%, 80.04% and 80.06% give 614 and 80.00% gives 678. Its table is `score_model["2026.12"]` in `test/fixtures/score-boundaries.json`, which also checks every case with the inputs in reverse order. Some wallets just above 80% drop 50 points under it.
+
+It is **not served**. `computeWalletScore` evaluates it only when called with `{ model: '2026.12' }`, and every route still scores, stores and labels 2026.11. To serve it, the owner takes it through change control (#185) and the code then follows:
+
+1. Register `wallet-credit@2026.12` in the registry (a `LEGACY_MODELS` entry with the 2026.11 parameter document plus `concentration_penalty: { threshold_bp: 8000, share: "exact" }`).
+2. Record an approved review against 2026.11, with this table's hash as `fixtures_hash`.
+3. Run a shadow comparison of the stored wallets under both versions, and record the run and a canary plan.
+4. Record the promotion, retire 2026.11, and in the same reviewed change:
+   - set `SCORE_MODEL_VERSION = '2026.12'`;
+   - record the 2026.12 table hash in `BOUNDARY_TABLE_SHA256`;
+   - update `methodology.md` (version and history) and `_config.yml` `model_version`.
+
+Steps 2–4 are owner actions on live records. The wallet score has no shadow evaluator in `worker/lib/model-change.js` yet; that runner covers asset-risk families.
 
 ## Shadow privacy
 Shadow evaluations are written to lineage (`model_evaluations`) and the impact report to `model_shadow_runs`; no public read returns either. `test/model-change.mjs` runs a shadow cycle and then reads every `/api/v1/models` path, every GET path in `V1_ROUTES` (through `handleV1`) and the snapshot reads (latest, by id, items, and the shadow evaluation ids used as snapshot ids). None contains a shadow evaluation id, the impact hash or impact fields, and outside the registry listing none names the shadow version. The registry listing shows the shadow version's state and parameter hash only. Whether draft and shadow versions should be listed at all is an owner decision. The lineage reader `lineageChain(evaluation_id)` would return a shadow evaluation if a future route accepted an evaluation id; such a route must check that the id is referenced by a published snapshot item (request to the lineage/snapshot owner).
