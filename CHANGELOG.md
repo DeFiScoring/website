@@ -8,6 +8,384 @@
 - `CHANGELOG.md` is refreshed to main's landing order. The notes are the same, and nothing outside the assembled region changes.
 - On a shallow clone, `test/changelog.mjs` now reports the merge-order check as not run instead of leaving it out of the total.
 
+## Unreleased — `/api/v1` examples in api.md, replayed against the router (#157, #166)
+
+No route, handler, migration or flag changes.
+
+- `api.md` gains §9. It documents the public `/api/v1` reads (directory,
+  resolve, excluded queue, entities, change feed, corrections, rankings,
+  snapshots, capitalization, history and coverage) and the corrections
+  intake. Each route has a request and its response. The section also
+  describes the envelope, typed errors, `as_of`/`known_at`, pagination,
+  caching, and the rule that unknown values are `null` with a reason, never
+  `0`. Counts are of catalogued subjects, not of the whole market.
+- `test/api-contract.mjs` replays every `/api/v1` example through the real
+  router, on a synthetic registry rebuilt for each request and at a fixed
+  clock. On top of the existing shape checks, it requires:
+  - exact values for the fields an integrator branches on;
+  - strict nulls;
+  - the v1 envelope;
+  - an example for every `V1_ROUTES` row;
+  - the cache headers the page promises.
+
+  A request example may now carry a body, and a `// 503 — storage
+  unavailable` example is replayed against unreadable storage.
+- New `test/lib/v1-world.mjs`: the synthetic world from `test/v1-payloads.mjs`,
+  moved into a module so it can be shared.
+
+## Unreleased — Liquidation cascade research prototype on fixtures (#509)
+
+Research tooling only. Nothing is served, scheduled, stored or shown, and every
+input is synthetic. Figures are scenario results for stated inputs, not
+forecasts or probabilities.
+
+- A specification and prototype extend the #509 reference case (#704) to
+  several lending markets that share one collateral depth ladder and one mark.
+  The liquidations' own sales move the mark, and depth refills at a stated
+  rate. With both at zero and one market, it reduces to the reference case.
+- Each market's result splits into a direct part (the market run alone) and an
+  indirect part (through the shared depth and mark), and the parts sum exactly
+  to the joint result, so nothing is counted twice.
+- Ablations compare the model with the single-step baseline. Ranges over
+  stated parameter bounds use the stress lab's result shape, and are withheld
+  when any point in the grid abstains.
+- An independent Python calculation agrees exactly with the prototype on every
+  fixture and on seeded cases.
+
+## Unreleased — Security and trust register, outside-service disclosure gate, and error-text hardening (#541)
+
+No page is published yet. That needs the owner's attestation and a recorded
+security review of the text.
+
+- `_data/trust_register.json` holds the trust page's statements, the
+  confirmation rows behind each one, and the processor list.
+  `scripts/trust-register.mjs` checks it, and `test/trust-register.mjs` runs
+  the check (50 checks).
+  - The build check fails when a processor has no purpose, a statement has no
+    confirmation row, an owner attestation is past its review date, or a
+    footer link is empty (the four #541 fixtures).
+  - It also fails on certification, audit, uptime, compliance, encryption or
+    isolation wording, and on internal names.
+- **Every outbound call in the Worker** (39 call sites) and **every external
+  origin in the browser's Content-Security-Policy** (12) must map to a listed
+  processor. Every literal host in `worker/` must be a processor host or a
+  listed link. Adding a new third party without listing it fails the test.
+- Re-deriving the list from the code found services that S15's draft did not
+  list: Telegram (alerts), GitHub (the in-app issue form, whose reports are
+  public), and the static CDNs. The check also confirms The Graph is not
+  called.
+- privacy.md section 5 differs from the processor list. The differences are
+  recorded in a list that can only shrink. privacy.md itself is unchanged,
+  because it is legal text (#544).
+- `docs/trust/confirmation-record.md` is generated from the register. The
+  test fails if it is out of date.
+
+Security fixes found while listing outside services:
+
+- **Billing checkout and portal** (`worker/handlers/billing.js`): when Stripe
+  refuses a request, the signed-in caller gets only `stripe_checkout_failed`
+  or `stripe_portal_failed`.
+  - Before, the response carried Stripe's own message. That message can name
+    customer and price identifiers, and for a rejected key it quotes the key
+    in masked form.
+  - The log line now records only Stripe's status, type and code, so the
+    message is kept out of the logs too.
+- **`test/error-exposure.mjs`** (18 checks) lists every place in `worker/`
+  that puts exception text into a response (CWE-209), with who can receive it.
+  - A new place fails. A fixed place must be removed from the list, so the
+    list only shrinks.
+  - 12 public places remain, all in `worker/index.js`, including the top-level
+    catch that S12 recorded (#944). Their fixes are requested from S03.
+- **In-app issue reports:** `worker/lib/report-issue.js` builds the GitHub
+  issue payload. Only the title and body come from the reporter:
+  - labels come from a fixed list;
+  - the page, wallet and user-agent fields cannot inject markdown, and the
+    wallet is marked as not verified;
+  - mentions are defused;
+  - GitHub's response text is not returned to the caller.
+
+  `test/report-issue.mjs` has 30 checks, plus 5 router checks that print GAP
+  until S03 applies `docs/handoffs/2026-12-17/S17-report-issue-wiring.patch`
+  to `worker/index.js`. With the patch applied, all 35 pass.
+
+## Unreleased — Workflows: dependency-review-action v5 (#976, #574)
+
+- Dependency review moves from v4.9.0 (Node 20) to v5.0.1 (Node 24). Its
+  inputs are unchanged and the failure threshold stays `high`.
+
+## Unreleased — Workflows: upload-artifact v7 in the Pages workflow (#975, #574)
+
+- pages.yml's five uploads move from upload-artifact v4 (Node 20) to v7.0.2
+  (Node 24), matching the other workflows and its download-artifact v8 pair.
+  Uploads stay zipped and still report the artifact id that the credentialed
+  jobs check before uploading to Cloudflare.
+
+## Unreleased — Independent oracle for the validation math (#248, #249, #251)
+
+Verification only. No product claim, displayed number, route or model changes.
+
+- New suite `s28-validation-oracle`. It re-derives these from the written specs and agrees exactly on seeded synthetic cases:
+  - concordance;
+  - Spearman correlation;
+  - lead-time quartiles, missed events, false alarms and censoring;
+  - peg-loss, drawdown and liquidity-shock labels;
+  - the volatility baseline;
+  - walk-forward event attribution.
+- Ten divergences from the specs and two open questions are recorded for their owners. Each one is pinned to `docs/verification/s28/evidence-records.json`. Among them:
+  - a missing price is labelled as a peg loss or a 100% drawdown;
+  - abstaining before an event removes the event from the walk-forward counts;
+  - the comparison counts unresolved horizons as non-events;
+  - the comparison checks its minimum on decision rows rather than distinct, paired events.
+
+## Unreleased — per-leg netting amounts at publication (#164)
+
+Owner decision (15 Dec 2026): each netted leg records its own amount, so netted rows can be published and replayed.
+
+- `worker/lib/cohort-selection.js`: the per-leg contract (`NETTING_CONTRACT_VERSION` 1.0.0).
+  - An `inputs.netted` entry with `supply_obs_id` is an amounted leg: `{supply_obs_id, amount_base, decimals, chain, reason, counted?}`.
+  - Counted supply is the gross supply minus the uncounted legs, in exact integer arithmetic at the larger scale. The cap is recomputed from it.
+  - The worksheet reports `netting_applied`: the gross amount, each leg (amount, chain, source, `observed_at`) and the counted amount.
+  - Seven `netting-*` refusal reasons.
+  - Entries without amounts keep the earlier behaviour (the cited supply must already be net).
+- `worker/lib/rank-snapshot.js`: `loadCitedObservations` also loads the legs' supply observations, in chunks of at most 90 ids.
+- `test/rank-snapshot.mjs`: 14 new checks (148/148). A controlled regression that drops the subtraction fails 6 of them.
+- Docs: `docs/data-contracts/capitalization.md` "Netted rows".
+
+No migration, no change to `test/run.mjs` or `worker/index.js`, and no change to the snapshot hash or the row schema.
+
+## Unreleased — Usage and AI costs screen behind pro_shell (#860, #856, #861)
+
+Simulated data only. The page makes no request and reserves, charges or collects nothing. It is off by default (`pro_shell`).
+
+- `dashboard/usage.html` with `assets/js/pro/usage-app.js` and `usage-view.js`: plan rights apart from AI charges, a quote with an estimate and a hard maximum, explicit acceptance (tick box, no double submission), a receipt, a monthly statement with CSV, a personal ceiling, and the weekly review with its own ceiling, pause, reconfirm and cancel.
+- `scripts/usage-sample.mjs` generates `assets/js/pro/usage-sample.js` from the real contracts; `--check` fails when they differ.
+- An unknown amount shows "Unavailable", never zero. A report viewer sees no financial detail.
+- `_data/nav.yml`: one Pro sidebar entry. `test/site-build.mjs` and `test/pages-router.mjs`: 30 dashboard pages.
+- Tests: `test/pro-usage.mjs` (43 checks) and `test/pro-usage.cjs` (42 browser checks), both deferred in `test/manifest.json` until the runner lists them.
+- Design evidence: `docs/design/usage-856-861/`.
+
+## Unreleased — Metered AI ledger: acceptance, ceilings, immutable prices, reconciliation (#858, #856, #857, #859, #860, #861)
+
+Fixtures only. Nothing here binds a Durable Object, calls a model, charges, collects or changes a price. Every route stays `qualified: false`.
+
+- S15's usage modules (#856–#861) are now on main: plan rights that keep Pro
+  reporting at zero AI, Workers AI receipts, the per-payer Durable Object,
+  settlement, the quote/receipt/statement builders and recurring reviews.
+- No AI hold without an explicit acceptance of the exact price shown
+  (`worker/lib/price-acceptance.js`).
+- Members can set their own monthly AI ceiling. Each recurring review has a
+  separate monthly AI ceiling; when it is spent, the AI section is skipped and
+  nothing is charged.
+- Price-book revisions are immutable. Usage that names no revision is no
+  longer charged.
+- Provider usage is reconciled against customer receipts
+  (`worker/lib/usage-reconcile.js`). Any difference freezes paid dispatch.
+- A per-run cost model (`worker/lib/usage-economics.js`) leaves unpriced
+  infrastructure as unpriced rather than guessing it.
+- Invariants and their checks: `docs/data-contracts/usage-ledger-invariants.md`.
+
+## Unreleased — Plan comparison and account states for Pro reports (#817)
+
+Behind `pro_reports` and `pro_shell`, both off. Synthetic billing records only. No checkout, no price change, no billing call.
+
+- On the pricing page and the workspace Plan tab you can compare any two plans
+  side by side. The comparison fits a 320 px screen with no scrolling and no
+  word split across lines. It comes from the same capability rules as the
+  full table, the New report button and the server check.
+- The account panel now shows renewal (renews, ends after a cancelled renewal,
+  ended), restoration after a lapse, an expiring trial, and seats (in use,
+  full, over, unknown). Seats never decide whether you can make your own
+  report.
+- Assistant (AI) usage has its own line, apart from the report entitlement.
+  Reports never use AI. Usage beyond the allowance shows its cost as unknown,
+  not zero, until a unit price is on record.
+- A missing or unreadable plan record is shown as Unknown and no longer throws.
+  New report work pauses. Local files stay available.
+
+## Unreleased — Account center: currency on return, data rights, team, notifications and company sign-in (#816)
+
+Behind `pro_shell`, off. Synthetic data only. Nothing is sent, deleted or switched on.
+
+- When you come back to a view saved in another currency, values show only
+  with a rate dated within the last 24 hours. Otherwise they are withheld and
+  the currency label stays as it was. They are never shown in USD under
+  another label.
+- Deletion receipts read the answer the existing `POST /api/account/delete`
+  gives. Finished, kept under a retention rule, did not finish (207) and
+  unavailable are separate states. A receipt lists what was removed and what
+  was kept, until when and why. It links to the issue form. It never says a
+  downloaded file was deleted.
+- Team members are listed with their roles, removed and invited states, and
+  seats. Only owners and admins see full email addresses.
+- The assistant-written digest follows the AI permission. Withdrawing AI
+  leaves the other notification channels as they were.
+- Company sign-in shows a readiness checklist only. It is never switched on
+  from here, and an owner who can sign in by email code is required as the
+  recovery path.
+
+## Unreleased — Challenge a figure, blind review and corrected report, on fixtures (#752)
+
+A research prototype behind the `challenge_journey` preview gate. Simulated data only; no route, notice or deletion is live.
+
+- A recipient of a dated Pro or advisor report can challenge one figure or one
+  wallet association in the exact version they hold. A repeat submission
+  returns the same case. Their case status never shows reviewer identity,
+  private notes or another book.
+- Two reviewers seal judgments without seeing each other's. A conflict
+  recuses and returns the case for assignment. Insufficient evidence, no
+  judgment, disputed and publication pending are separate states. An edit
+  after approval stops the approval from publishing.
+- A correction links the original and the replacement both ways, lists what
+  changed and what still stands, and is told apart from a later event.
+  Revoked or restricted access gets a minimal status. No text claims that a
+  downloaded copy was deleted.
+- Report history, the HTML page and print show the same version status line.
+- Revocation and restore are synthetic inputs until #751 lands.
+
+## Unreleased — Phone boards for settings, consent and model review (#735, #740)
+
+Research prototype only, on simulated data. Nothing here is product code.
+
+- New 390 px board `pass3/I20Settings` (#735). It covers the seven settings
+  checks that only had a desktop frame: wallets, privacy, display currency,
+  invitations, consent receipts, export, and correction or deletion. A
+  missing or stale exchange rate keeps amounts in USD, labelled USD.
+  Device-only, queued-offline and synced changes are listed apart. An
+  expired invitation or a full team shows nothing from the book.
+- New 390 px board `pass3/M25Review` (#740). It covers backtests, cohorts,
+  exceptions and rollback. The candidate model is shown beside the approved
+  one. A proposer pressing approve on their own release or rollback is
+  refused and logged.
+- Every state of both boards opens with `?scenario=`. Coverage3, the coverage
+  map and the pass 3 hub are updated: 132 of 203 checks now have phone and
+  desktop frames, up from 122.
+- New browser check `test/prototype-713-p20-p25.cjs`, 52/52 in emulation.
+  The record is in `docs/handoffs/2026-12-17/design-p20-p25-phone.md`.
+
+## Unreleased — Test shims: KV expiry, batch atomicity pinned, cron completion vs invocation, D1 delivery order (#142, #82, #197)
+
+- `test/d1.mjs` KV now honours `expirationTtl` and `expiration` against an injectable clock (`new KV({ now })`, default `Date.now()` read per call): an expired key reads as missing and is left out of `list()`, which now reports each live key's `expiration`. Values stay plain strings in `.m`.
+- New deferred suite `test/shim-semantics.mjs` (29 checks): D1 `batch()` all-or-nothing on UNIQUE, FOREIGN KEY and CHECK failures at any position, no open transaction after a failure, concurrent batches do not mix; KV expiry at the boundary; a D1 + KV fixture through `worker.fetch` with an expired and an unexpired rate-limit bucket; an inventory that classifies every KV fake under `test/`.
+- New deferred suite `test/cron-completion.mjs` (12 checks): through `worker.scheduled`, a tick where one retention-prune sub-task fails records the invocation and its finish as `failed` and leaves `last_success_at` (jobSummary and job-lag) at the previous healthy tick; invoked-never-finished, `partial` and `skipped` runs are never completions.
+- New deferred suite `test/write-order-d1.mjs` (8 checks): on the D1 observation store, reversed and shuffled delivery leave identical rows and the same latest value (by effective time); replaying the whole sequence adds no row; a repeated attempt id adds no attempt.
+
+## Unreleased — Evidence modules refuse plugged ledgers, sign errors and unknown provenance (#747, #750, #772, #773, #826, #828)
+
+- Lending ledgers no longer reconcile when the gap is closed by an oversized
+  rounding, a negative fee, a misspelt movement direction or a receipt used
+  twice (#747).
+- A health factor is withheld, not published, for negative debt or
+  collateral, or for a threshold written as a percent (#750).
+- A challenger ranking is not robust when scenario values are missing. A
+  tie is reported as a tie (#772).
+- A second observation with no known upstream source does not count as
+  independent corroboration (#773).
+- A position reported twice with different amounts leaves the overlap
+  unresolved, whatever the order of the reports (#826).
+- A NaN or negative circulating supply yields no rank. Equal
+  capitalisations share a rank despite rounding noise (#828).
+- A new suite, `test/evidence-oracles.mjs`, recomputes each issue's stated
+  figures with its own exact arithmetic. Synthetic fixtures only.
+
+## Unreleased — Wallet-feature purpose policy fails closed on malformed grants and inherited names (#745)
+
+- A grant whose subject set is not a list, or a grants context that is not a
+  list, is now denied with `no_authorization_decision`. Before this change,
+  `decide()` threw an error.
+- A purpose or action named `__proto__`, `constructor`, `toString` or
+  `hasOwnProperty` is now `unknown_purpose` or `unknown_action`. It used to be
+  reported as a disabled purpose. The audit record stores `unknown` in place
+  of the name.
+- The permitted-fields and retention table is frozen at every level, so a
+  caller cannot add a field or lengthen retention at run time.
+- Fixtures only. The policy is still not wired into any handler (#239, #156).
+
+## Unreleased — Outcome cohort: no rate before review, reviewer labels reconciled, observed-only means observed (#748)
+
+- A cohort that meets its support rule is `eligible_for_review` with its
+  counts only. The probability is withheld until the calibration review
+  approves it.
+- Reviewer final labels must agree with the ledger outcomes they adjudicate.
+  Any mismatch blocks calibration as `adjudication_not_reconciled` and is
+  listed row by row.
+- A cohort with observed and unresolved rows is mixed evidence. It is no
+  longer labelled `observed_evidence_only`.
+- The residual checks from 2026-12-16 are applied: the plan must match its
+  sealed registration, and a position with a missing status stays in the
+  population as `unknown`.
+- Synthetic fixtures only. No empirical benchmark is complete, and no
+  reviewer has adjudicated real labels.
+
+## Unreleased — Independent verification record S18 (#803, #871, #821, #823, #808, #794, #873)
+
+Verification only. No product behaviour changes, and nothing is enabled.
+Every input is synthetic.
+
+- A third review-interchange consumer, written from the contract alone, matches
+  the answer key. Differential cases show that the two existing consumers
+  promote a notification of unknown kind, and pass on a restricted record's
+  `"0"` as zero. Under #803 both are critical, so the integration stays blocked
+  (#803).
+- An exact-arithmetic oracle confirms every Pro report health factor, buffer,
+  LTV, subtotal and flow figure across JSON, CSV and print. At an exact
+  rounding tie, the loan-health page and the Pro report round the displayed
+  health factor differently (#871).
+- Probes record fail-open behaviour in the research evidence register, the
+  permitted-use matrix and the diligence annex. None of the three is used in
+  production (#821, #823, #808).
+- Draft release rows for #873: all untested, none released.
+
+Record: `docs/verification/2026-12-18-s18-independent-verification.md`.
+
+## Unreleased — Lending pilot fixtures and the source activation packet (#712)
+
+Offline modules and suites for the five Cloudflare qualification items that
+PR #884 does not build:
+
+- an Aave replay from a pinned manifest (#790);
+- shared repricing compared with periodic alerts on one fixture (#792);
+- a preregistered outcome cohort study (#794);
+- a Morpho market and vault look-through (#795);
+- hub/spoke and hooked-pool topology with per-deployment admission (#796).
+
+The Aave and Morpho fixtures are reconciled against independent Python
+references.
+
+Also added:
+
+- `docs/decisions/source-activation-packet.{json,md}`, the owner decision
+  packet for #195 and #785–#787. It lists 13 decisions, the evidence for each
+  of the 25 network decisions, the Gateway gates, the pinned-read assumptions
+  and the assurance levels.
+- A gate that keeps reachability separate from permission to use and
+  redistribute data.
+- Independent probes for the #884 fixtures.
+
+No source is enabled, nothing is purchased, and no setting, secret or route
+changed.
+
+## Unreleased — Portfolio membership and proof of control on D1 (#973, #844, #846)
+
+Migration `0056_portfolio_membership.sql`, additive. Nothing is wired to a
+route yet (the authenticated endpoints are #847); no flag changes.
+
+- Membership changes for a portfolio are stored as an append-only event log.
+  Each change names the version it was made against; SQL lets exactly one of
+  two stale editors write, and the other gets `409 stale_version`.
+- A watched or imported address never records control. A client cannot
+  claim proof: control is recorded only from a stored, unexpired, unused
+  proof for the same book, account, purpose and membership generation.
+- Proof challenges are one-use and expiring. Of racing completions exactly
+  one gets an outcome. A removal or relink spends every pending challenge for
+  that account in that book only. Contract and delegated accounts stay
+  unverified without an admitted exact-chain state read; no network is ever
+  defaulted.
+- Every removal is also written to a log that is not keyed to the portfolio
+  row, so a book restored from a backup is reconciled and a revoked link
+  does not come back. Deleting the user deletes the log.
+- A request that carries a private key, seed phrase or mnemonic is refused
+  before anything is read or stored. No signature is stored.
+
 ## Unreleased — Browser client and export acceptance gaps (#538, #222, #124)
 
 - `assets/js/api-client.js` (item 38): a replaced request never surfaces its answer.
@@ -141,13 +519,24 @@ Behind `pro_shell` and `pro_reports`, both still off. Everything runs on simulat
 - The diligence annex (#808) is in its own pull request and is not part of
   this change. Reports still work without it.
 
-## Unreleased — Route weight checks run in CI (#537)
+## Unreleased — Route weight checks in CI; research pages stop jumping when data arrives; proposed budgets (#537)
 
 - `test/perf-baseline.cjs` runs in the CI browser job. It fails when the
   chart library is requested on a route that draws no chart, or when a route
   asks for a third-party host not listed in `test/fixtures/perf-hosts.json`.
-  Its regression fixture is an injected third-party script. Timings are
-  reported only; no budget is set before the baseline is reviewed.
+  Its regression fixture is an injected third-party script.
+- Fixed: the research index, asset detail and comparison pages moved by
+  0.40–0.58 of the screen (cumulative layout shift) when their data landed.
+  Measured after the fix: 0.02–0.09 at 1280px and 390px. The pages now
+  reserve one screen, the index filters appear with the first answer, and the
+  asset page stays busy until its content is written.
+- Fixed: a hidden, empty status strip drew a bordered box on the research index
+  while loading and when the data was unavailable.
+- Added: per-route budgets for weight, requests, layout shift and the "good"
+  timing thresholds, set from a measured run (`test/fixtures/perf-budgets.json`,
+  `docs/validation/perf-budgets.md`). They are proposed: a breach is reported,
+  and fails only once the owner approves them. A heavy-script fixture checks the
+  evaluator on every run.
 
 ## Unreleased — Every route is reachable or unlinked on purpose; index search contract tested (#536)
 
@@ -635,6 +1024,19 @@ Option A of #598. Owner decision (2026-12-16): adopt it, list notes in merge ord
 - Existing `CHANGELOG.md` sections are unchanged.
 
 <!-- changelog-notes:end -->
+
+## Unreleased — Workflows: actions/checkout v7 everywhere (#574)
+
+- attest.yml, pages.yml and the deploy verify job move from checkout v4
+  (Node 20) to v7.0.1 (Node 24), the release the other workflows already
+  use. No input changes. `checkout v4` leaves the pending-majors list, so a
+  v4 pin coming back fails the action check.
+
+## Unreleased — Workflows: dependency-review-action v5 (#574)
+
+- Dependency review moves from v4.9.0 (Node 20) to v5.0.1 (Node 24). Its
+  inputs are unchanged and the failure threshold stays `high`.
+
 ## Unreleased — NFT indicative value under its own key (#172)
 
 Owner decision (15 Dec 2026): the NFT cohort is never served as a capitalization.
