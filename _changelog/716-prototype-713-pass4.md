@@ -1,6 +1,6 @@
-## Unreleased — #713 prototype pass 4 for #716–#722, #724, #725, #728
+## Unreleased — Risk prototype pass 4 for ten design briefs (#716)
 
-- New research prototype pages under `prototype/713/pass4/` (noindex, simulated data, not linked
+- Covers #716–#722, #724, #725 and #728 (issue #713 prototype). New research prototype pages under `prototype/713/pass4/` (noindex, simulated data, not linked
   from site navigation), built from `docs/design/issue-713/pass4/`. Each brief has a phone page at
   390, a reflow page at 320 and a desktop page at 1440:
   - shared frame, state labels and fixture viewer (#716);
