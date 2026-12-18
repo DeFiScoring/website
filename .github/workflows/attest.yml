@@ -62,6 +62,9 @@ on:
       - test/release-evidence.mjs
       - scripts/ci-baseline.mjs
       - test/ci-baseline.mjs
+      # The settle checks' verdict (#548).
+      - scripts/settle-verdict.mjs
+      - test/settle-verdict.mjs
       - .github/workflows/attest.yml
 
 permissions:
@@ -95,6 +98,7 @@ jobs:
       - run: node test/release-ledger.mjs
       - run: node test/release-evidence.mjs
       - run: node test/ci-baseline.mjs
+      - run: node test/settle-verdict.mjs
 
   attest:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -194,7 +198,11 @@ jobs:
   # deploy run on main completed, against main's head, then reported on with
   # that attestation as its own, so a verified release replaced within 30
   # minutes is `release-displaced` and a Workers Builds production build on
-  # the commit is `second-publisher-build`. Red for anything but `match`.
+  # the commit is `second-publisher-build`. The job's colour comes from
+  # scripts/settle-verdict.mjs: a run whose `upload` did not succeed published
+  # nothing and is not settled; production still serving the commit the run
+  # released, or a later release, is fine even when main has moved on; red for
+  # an older commit, an unstamped build or a commit not on main.
   settle:
     if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
     name: Settle check +${{ matrix.offset }} min
@@ -213,7 +221,17 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
+      - name: Did the deploy run publish?
+        id: published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AFTER_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          upload=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$AFTER_RUN/jobs?per_page=100" --jq '[.jobs[] | select(.name == "upload")][0].conclusion // "not-run"')
+          echo "upload=$upload" >> "$GITHUB_OUTPUT"
+          [ "$upload" = "success" ] || echo "::notice::deploy run $AFTER_RUN published nothing (upload: $upload); nothing to settle"
       - name: Wait until +${{ matrix.offset }} min after the deploy run completed
+        if: steps.published.outputs.upload == 'success'
         env:
           DONE: ${{ github.event.workflow_run.updated_at }}
           OFFSET: ${{ matrix.offset }}
@@ -222,10 +240,16 @@ jobs:
           if [ "$t" -gt 0 ]; then sleep "$t"; fi
       - name: main's head
         id: main
+        if: steps.published.outputs.upload == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" >> "$GITHUB_OUTPUT"
       - name: Attest https://defiscoring.com (+${{ matrix.offset }} min)
+        id: attest
+        if: steps.published.outputs.upload == 'success'
+        # Its verdict is against main's head; the settle verdict below decides
+        # the job's colour against the commit this run released.
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           MAIN_SHA: ${{ steps.main.outputs.sha }}
@@ -236,26 +260,37 @@ jobs:
           --main "$MAIN_SHA" --offset-minutes "$OFFSET"
           --after-run "$AFTER_RUN" --json attestation.json
       - name: Collect release records
-        if: always()
+        if: always() && steps.published.outputs.upload == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-evidence.mjs collect --repo "$GITHUB_REPOSITORY" --dir records --report fetch-report.json
       - name: Release ledger
-        if: always()
+        if: always() && steps.published.outputs.upload == 'success'
         run: node scripts/release-ledger.mjs --dir records --attestation attestation.json --fetch-report fetch-report.json --out ledger.json
       - name: Settle evidence
-        if: always()
+        if: always() && steps.published.outputs.upload == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
           node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
           --fetch-report fetch-report.json --dir records --base https://defiscoring.com
           --repo "$GITHUB_REPOSITORY" --second-publisher --out evidence.json
+      - name: Settle verdict (against the commit this run released)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPLOAD: ${{ steps.published.outputs.upload }}
+          RELEASED: ${{ github.event.workflow_run.head_sha }}
+          AFTER_RUN: ${{ github.event.workflow_run.id }}
+        run: >
+          node scripts/settle-verdict.mjs --upload "$UPLOAD" --released "$RELEASED"
+          --attestation attestation.json --repo "$GITHUB_REPOSITORY" --run "$AFTER_RUN" --json settle.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: settle-${{ matrix.offset }}
           path: |
+            settle.json
             attestation.json
             ledger.json
             fetch-report.json

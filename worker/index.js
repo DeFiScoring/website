@@ -118,6 +118,7 @@ import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
 import { handleAdminBackfill } from "./handlers/admin/backfill.js";
 import { handleV1 } from "./handlers/v1/index.js";
+import { handleReportsV2 } from "./handlers/reports-v2.js";
 import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
 import { isInternalPath } from "./lib/internal-paths.js";
 
@@ -2766,6 +2767,10 @@ async function dispatch(request, env, peekedAddr) {
       if (res) return res;
     }
 
+    // Pro reports (#774; docs/data-contracts/reports-v2.md): each route but capabilities is off until its PRO_REPORT_FLAGS flag.
+    if (url.pathname === "/api/v2/reports" || url.pathname.startsWith("/api/v2/reports/")) {
+      return handleReportsV2(request, env, { session: requireSession, r2: env.PRO_REPORTS_R2, queue: env.PRO_REPORTS_QUEUE });
+    }
     if (request.method === "GET" && url.pathname.startsWith("/onchain/")) {
       return handleOnchain(url.pathname.slice("/onchain/".length), env);
     }
