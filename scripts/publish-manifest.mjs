@@ -32,13 +32,17 @@ export function listFiles(dir) {
 
 // The files that must not be published by `target`. A file is refused when
 // its top-level entry is not listed (or is listed only for the other target),
-// it has a forbidden extension, or any segment is a dot-file/directory.
+// it has a forbidden extension, its base name matches a forbidden_names
+// pattern (a secret or key file with an ordinary extension, #41 of the
+// release checks), or any segment is a dot-file/directory.
 export function checkPublishManifest(files, manifest = MANIFEST, target = "pages") {
   if (!TARGETS.includes(target)) throw new Error(`unknown publish target ${JSON.stringify(target)} (${TARGETS.join(" | ")})`);
   const other = (target === "pages" ? manifest.only_worker : manifest.only_pages) || [];
   const top = new Set(manifest.top_level.filter((t) => !other.includes(t)));
   const banned = new RegExp(`\\.(${manifest.forbidden_extensions.join("|")})$`, "i");
-  return files.filter((f) => !top.has(f.split("/")[0]) || banned.test(f) || f.split("/").some((p) => p.startsWith(".")));
+  const names = (manifest.forbidden_names || []).map((n) => new RegExp(n, "i"));
+  return files.filter((f) => !top.has(f.split("/")[0]) || banned.test(f) || names.some((n) => n.test(f.split("/").pop())) ||
+    f.split("/").some((p) => p.startsWith(".")));
 }
 
 // Names and sha256 of every published file, sorted by path; no contents.

@@ -112,6 +112,67 @@ const own = ["docs/identity-hygiene.md", "scripts/identity-hygiene-check.mjs", "
   .flatMap((f) => fs.readFileSync(f, "utf8").split("\n").map((text, i) => ({ file: f, line: i + 1, text })));
 check("the files of this change pass the check themselves", own.length > 100 && scanLines(own, loadAllowlist()).length === 0, scanLines(own, loadAllowlist()));
 
+// ---- this checkout: the check runs from the test suite ---------------------------------
+// (1) The owner and identity process files are scanned in full, always. A
+//     finding names file, line and kind only.
+export const GOVERNED = [
+  "docs/CONTRIBUTING.md", "SECURITY.md", "threat_model.md",
+  "docs/identity-hygiene.md", "docs/owner-lifecycle.md", "docs/step-up.md", "docs/architecture/verified-identity.md",
+  "docs/process/pull-request-template.md", "docs/process/issue-template-config.yml",
+  "test/fixtures/owner/proposed-owner-recovery.sql",
+  "worker/lib/owner.js", "worker/lib/identity-link.js", "worker/lib/step-up.js",
+  ...(fs.existsSync("docs/rehearsals") ? fs.readdirSync("docs/rehearsals").filter((f) => f.endsWith(".md")).map((f) => "docs/rehearsals/" + f) : []),
+];
+const governedMissing = GOVERNED.filter((f) => !fs.existsSync(f));
+check("the governed process files exist", governedMissing.length === 0, governedMissing);
+const governedLines = GOVERNED.filter((f) => fs.existsSync(f)).flatMap((f) => fs.readFileSync(f, "utf8").split("\n").map((text, i) => ({ file: f, line: i + 1, text })));
+const governedFindings = scanLines(governedLines, loadAllowlist());
+check("the governed process files pass the check in full", governedFindings.length === 0, governedFindings);
+{
+  const contributing = fs.existsSync("docs/CONTRIBUTING.md") ? fs.readFileSync("docs/CONTRIBUTING.md", "utf8") : "";
+  check("docs/CONTRIBUTING.md carries the hygiene rule, the private-triage route and the check command",
+    contributing.includes("the designated owner") && contributing.includes("docs/identity-hygiene.md") && contributing.includes("SECURITY.md") &&
+    contributing.includes("scripts/identity-hygiene-check.mjs") && contributing.includes("IDENTITY_HYGIENE_BASE"));
+  const tpl = fs.existsSync("docs/process/pull-request-template.md") ? fs.readFileSync("docs/process/pull-request-template.md", "utf8") : "";
+  check("the PR template draft carries the hygiene checklist", /designated owner/.test(tpl) && tpl.includes("scripts/identity-hygiene-check.mjs") && /private vulnerability reporting/.test(tpl));
+}
+// (2) Lines added since IDENTITY_HYGIENE_BASE (CI sets it to the merge base).
+//     Without it the diff scan is not run and the suite says so; it never
+//     passes silently on a missing base.
+{
+  const base = process.env.IDENTITY_HYGIENE_BASE;
+  if (base) {
+    const r2 = spawnSync(process.execPath, ["scripts/identity-hygiene-check.mjs", "--base", base], { encoding: "utf8" });
+    check(`lines added since ${base.slice(0, 12)} pass the check (exit 0)`, r2.status === 0, (r2.stdout + r2.stderr).split("\n").slice(0, 20).join("\n"));
+  } else {
+    console.log("NOTE  diff scan not run: IDENTITY_HYGIENE_BASE is unset (CI sets it to the merge base; see docs/CONTRIBUTING.md)");
+  }
+}
+
+// ---- no test fixture reuses a deployed identity value (S12 criterion 49) --------------
+// A wallet address or e-mail written into the deployed configuration names a
+// real principal. A fixture must use a throwaway key's address instead, so the
+// suite never links that principal to anything. Only file names are reported.
+{
+  const IDENTITY = /\b0x[0-9a-fA-F]{40}\b|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+  const deployedValues = (text) => [...new Set((text.match(IDENTITY) || []).map((v) => v.toLowerCase()))]
+    .filter((v) => !(v.startsWith("0x") && isSyntheticAddress(v)) && !/@(example\.(com|org|net)|[^@]*\.(test|invalid|example))$/.test(v));
+  const reusing = (values, files) => files.filter(({ text }) => { const t = text.toLowerCase(); return values.some((v) => t.includes(v)); }).map((f) => f.file);
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(path.join(dir, e.name)) : /\.(m?js|cjs|json|sql)$/.test(e.name) ? [path.join(dir, e.name)] : []);
+
+  const values = ["wrangler.jsonc", "cloudflare.toml"].filter((f) => fs.existsSync(f)).flatMap((f) => deployedValues(fs.readFileSync(f, "utf8")));
+  const testFiles = walk("test").map((f) => ({ file: f, text: fs.readFileSync(f, "utf8") }));
+  const hits = reusing(values, testFiles);
+  check("no file under test/ contains a wallet address or e-mail from the deployed configuration (file names only)", hits.length === 0, hits);
+
+  const deployed = addr();
+  check("self-test: a fixture holding a deployed address is flagged, by file name only",
+    JSON.stringify(reusing(deployedValues(`"ADMIN": "${deployed}"`), [{ file: "test/x.mjs", text: `const A = "${deployed.toUpperCase()}";` }])) === '["test/x.mjs"]');
+  check("self-test: a throwaway-key address that is not deployed is not flagged",
+    reusing(deployedValues(`"ADMIN": "${addr()}"`), [{ file: "test/x.mjs", text: `const A = "${addr()}";` }]).length === 0);
+}
+
 check("no network request was attempted", fetched === 0, fetched);
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\nidentity-hygiene: ${results.length - failed}/${results.length} passed`);

@@ -275,9 +275,11 @@ for (const slug of ["malformed-array", "malformed-string", "malformed-null", "no
   check("healthy: legacy breakdown keys kept",
     body.pillars.trust.age_component === 50 && body.pillars.liveness.stability_component === 50 &&
     body.pillars.security.verified === 60 && body.pillars.security.real === true, body.pillars);
-  // `model` stays free for the registered model descriptor that
-  // worker/lib/legacy-additive.js adds (test/api-legacy-additive.mjs).
-  check("healthy: status_version present, and no model key is taken", body.status_version === "1" && !("model" in body), body.model);
+  // `model` is only the registered model descriptor that the route adds at
+  // serve time (worker/lib/legacy-additive.js, #180); the handler takes no
+  // `model` key of its own (test/api-legacy-additive.mjs).
+  check("healthy: status_version present, and model is only the registered legacy descriptor",
+    body.status_version === "1" && JSON.stringify(body.model) === JSON.stringify({ family_id: "protocol-safety", version: "legacy-2026", superseded_by: null }), body.model);
   check("healthy: vocabulary clean", vocabOk(body), findVocabularyViolations(body));
 }
 
@@ -289,6 +291,12 @@ for (const slug of ["malformed-array", "malformed-string", "malformed-null", "no
     puts.length > 0 && puts.every((p) => p.k.startsWith("score:v2:") || p.k.startsWith("score:lastgood:v2:") || p.k.startsWith("score:abstain:v2:")) &&
     puts.some((p) => p.k.startsWith("score:v2:")) && !puts.some((p) => /^score:(lastgood:)?v1:/.test(p.k)), puts.map((p) => p.k));
   check("a score is cached for 6h", puts.find((p) => p.k === "score:v2:healthy")?.ttl === 21600, puts);
+  // #551 owner decision (2026-12-16): a partial score is replayed for 120 s, not 6 h.
+  check("a partial score (no primary contract) is cached for exactly 120 s, not 6 h (#551)",
+    puts.filter((p) => p.k === "score:v2:no-contract").length > 0 && puts.filter((p) => p.k === "score:v2:no-contract").every((p) => p.ttl === 120),
+    puts.filter((p) => p.k.endsWith("no-contract")));
+  check("…and its last-good copy keeps its own (longer) TTL",
+    (puts.find((p) => p.k === "score:lastgood:v2:no-contract")?.ttl ?? 0) > 120, puts.filter((p) => p.k.endsWith("no-contract")));
   const written = puts.map((p) => p.k.replace(/^score:(lastgood:)?v2:/, ""));
   check("a withheld score is never written to the cache (score or last-observed copy)",
     ["name-only", "tvl-zero", "one-point"].every((slug) => !written.includes(slug)), written);

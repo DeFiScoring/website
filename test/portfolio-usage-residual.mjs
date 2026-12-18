@@ -288,8 +288,14 @@ section("T10 a chart selection resolves to the cited economic transaction");
 const NOWU = Date.parse("2026-12-15T12:00:00Z");
 const M20 = "@cf/openai/gpt-oss-20b";
 const mkLedger = (L, o = {}) => new L({ payer_id: "pay_fixture", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n, ...o });
-const scope = (o = {}) => ({ member_id: "m1", book_id: "book_north", tariff_revision: "t5", rate_revision: P.PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
+const scope0 = (o = {}) => ({ member_id: "m1", book_id: "book_north", tariff_revision: "t5", rate_revision: P.PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
   permission: true, quote_expires_at: NOWU + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
+const scope = (o = {}) => accepted(scope0(o));
+// Explicit price acceptance (price-acceptance.js): fixtures accept exactly the scope they reserve,
+// unless a test passes its own `acceptance` (null for none).
+const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "quote", ref: "fixture-quote", member_id: s.member_id, book_id: s.book_id,
+  max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: Number.MAX_SAFE_INTEGER } });
+
 const dispatched = (L, key, o = {}) => { const r = L.reserve({ key, scope: scope(o), now: NOWU }); L.allocate(key, [{ task: "portfolio", max_nano: r.job.max_nano }]); L.dispatch(key); return r; };
 
 /* ═════════════ T11 #856 ═════════════ */
@@ -433,7 +439,7 @@ section("T15 estimate, maximum and receipt stay consistent after cancellation");
     const plan = SA.compilePlan({ view, consent_version: 3, model: M20, scenario: null, available: { trace: true, news_rights: true }, mode: "panel", specialists: ["portfolio", "trade_flow"], editor: true }).plan;
     const ctl = new AbortController();
     const out = { portfolio: { claims: [{ id: "p1", kind: "health_factor", account_scope: "acct-B", value: "0.8", book_id: "book_north", sources: [] }] }, trade_flow: { claims: [] } };
-    const binding = { calls: 0, async run(model, input) { this.calls++; const body = JSON.parse(input.messages[0].content); const t = body.input?.measures ? "portfolio" : "trade_flow"; if (t === "portfolio") ctl.abort();
+    const binding = { calls: 0, async run(model, input) { this.calls++; const body = ((r) => (r.untrusted_evidence ? { ...r, input: r.untrusted_evidence } : r))(JSON.parse(input.messages.find((m) => m.role === "user").content)); const t = body.input?.measures ? "portfolio" : "trade_flow"; if (t === "portfolio") ctl.abort();
       return { choices: [{ message: { content: JSON.stringify(out[t]) }, finish_reason: "stop" }], usage: { prompt_tokens: 2000, completion_tokens: 350 } }; } };
     const facts = { book_id: "book_north", cutoff: NOWU, loans: { "acct-B": { hf: "0.8" } }, pnl: { net: "0", internal_transfers: "0" }, prices: {}, exposure: { net: "0" }, governance: {}, sources: {}, coverage_statement: "Coverage: fixture.", abstentions: [] };
     const L3 = mkLedger(SL.PayerLedger);
@@ -509,7 +515,7 @@ const afacts = { book_id: "book_north", cutoff: NOWU, loans: { "acct-A": { hf: "
   sources: { "src-1": { origin: "wire-A", as_of: NOWU - DAY }, "src-3": { origin: "desk-B", as_of: NOWU - DAY } }, coverage_statement: "Coverage: 2 of 2 loans assessed.", abstentions: [] };
 function mockBinding(outputs) {
   const b = { calls: [], async run(model, input) {
-    const body = JSON.parse(input.messages[0].content);
+    const body = ((r) => (r.untrusted_evidence ? { ...r, input: r.untrusted_evidence } : r))(JSON.parse(input.messages.find((m) => m.role === "user").content));
     const task = body.approved ? "editor" : body.input.measures ? "portfolio" : body.input.flows ? "trade_flow" : "source";
     b.calls.push({ task, body });
     return { choices: [{ message: { content: JSON.stringify(outputs[task]) }, finish_reason: "stop" }], usage: { prompt_tokens: 2000, completion_tokens: 350 } };
