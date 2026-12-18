@@ -61,14 +61,7 @@
   ],
   "positions": [],
   "subtotals": [],
-  "scenarios": [
-    {
-      "id": "baseline",
-      "shock": "0",
-      "label": "Baseline",
-      "markets": []
-    }
-  ],
+  "scenarios": [],
   "exclusions": [],
   "notes": [],
   "redactions": [],
@@ -170,8 +163,14 @@
     "currency": "USD",
     "unit": "1"
   },
+  "left_out_by_layout": [
+    {
+      "data": "baseline_loans",
+      "section": "loans"
+    }
+  ],
   "integrity": {
     "schema": "export-integrity/1",
-    "content_digest": "sha256:0217c570770fb7fb2fd4a14ad029843101898d883aa9ae87889a454c0f6369c4"
+    "content_digest": "sha256:c317886ca8fb084d5cba57e544659e8d783fc12b6c4c78be963930e30ce55117"
   }
 }

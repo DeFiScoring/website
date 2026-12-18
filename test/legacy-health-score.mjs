@@ -194,8 +194,9 @@ for (const [name, m, scored, reason] of CASES) {
   check("one provider down: any cached copy keeps status partial and inputs_failed (it cannot replay as complete)",
     cached.length <= 1 && (!v || (v.status === "partial" && Array.isArray(v.inputs_failed) && v.inputs_failed.length > 0)), v && { status: v.status, failed: v.inputs_failed });
   // Owner decision (#551, 2026-12-16): a partial result is cached for the brief
-  // 120 s TTL, like an abstention. The TTL is chosen in worker/index.js (shared,
-  // S03); the `ttl === 120` check lands with that change (requested on #200).
+  // 120 s TTL, like an abstention, not the 1800 s score TTL.
+  check("one provider down: the partial copy is cached for exactly 120 s (#551 owner decision)",
+    cached.length === 1 && cached[0].ttl === 120, cached.map((p) => p.ttl));
   mode = "healthy";
   const R = await legacy(a);
   check("one provider down, replayed from cache: still partial, still not persisted",

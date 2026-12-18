@@ -73,6 +73,28 @@ The result reports recovery time by data class (#531). `load_ms` is the shared d
 
 The test is `test/restore-rehearsal.mjs`. Dated records are kept under `docs/rehearsals/`.
 
+## Coordinated restore (added 2026-12-16)
+
+Some records must come back from the same restore point, because a fact in one is evidenced in another. The groups are listed in `recovery-classes.json`, and the rehearsal enforces them through the `coordinated_restore_point` check whenever a fixture declares per-table restore points.
+
+| Group | Classes | Why they must restore together | After the restore |
+|---|---|---|---|
+| `identity_and_money` | 1 Accounts, sessions, billing · 2 Configuration · 7 Audit | Mismatched points can revive a revoked key, re-apply a charge, or leave audit rows that name deleted accounts | Re-apply the corrective ledger (deletions, revocations, processed billing ids, configuration edits) and re-append audit rows from the outbox |
+| `publication` | 3 Registry · 5 Snapshots · 6 Model registry · 9 Evidence | A snapshot is publishable only when its asset is admitted, its model version exists and every evidence hash resolves in R2 | Revalidate the manifest against R2 and re-append registry events. Publication stays closed until both pass |
+| `ingestion` | 4 Observations · 8 Job state | A cursor ahead of the observations leaves a silent gap; a cursor behind them applies data twice | Resume cursors from D1 and re-run idempotently |
+
+Caches (class 10) are rebuilt, not restored.
+
+The coordinated fixture (`test/fixtures/restore-rehearsal/coordinated.json`, checked by `test/restore-coordinated.mjs`) adds four things to the base fixture:
+- configuration deletions and edits;
+- a registry lifecycle event;
+- audit rows re-appended from the outbox;
+- per-table restore points.
+
+Its added checks are `config_reapplied`, `registry_reconciled`, `audit_outbox_reappended` and `coordinated_restore_point`. Older fixtures keep their seven checks.
+
+Every recovery objective (RPO and RTO) is `pending_owner` in `recovery-classes.json` until the baseline is measured.
+
 ## Migration versus data rollback
 
 | Kind of change | Recovery |

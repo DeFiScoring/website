@@ -1,0 +1,287 @@
+{
+  "schema": "pro-report-examples/1",
+  "generator": "scripts/validation/pro-report-examples.mjs",
+  "fixture": "test/fixtures/pro-reports/ex-104.json",
+  "note": "Synthetic data only. Open the .html in a browser and print to PDF; it is the same document the Reports preview shows.",
+  "cases": [
+    {
+      "template": "personal_risk_review",
+      "state": "complete",
+      "audience": "owner",
+      "presentation": "usd_units",
+      "why": "Complete personal report: every section, nothing left out but the stress scenarios it does not show",
+      "revision_digest": "sha256:65787f3f01454abba26eda2fc680f2d344ec45071a31e34e05ad90b044426ff0",
+      "output_mode": "standard",
+      "download_names": {
+        "json": "defiscoring-report-2026-12-01-65787f3f0145.json",
+        "csv": "defiscoring-report-2026-12-01-65787f3f0145.csv",
+        "html": "defiscoring-report-2026-12-01-65787f3f0145.html"
+      },
+      "files": {
+        "json": {
+          "name": "personal_risk_review--complete--owner--usd_units.json",
+          "sha256": "cc51d9ab29930cf635ca1e0ab8b969a50ccd917ee566c7807e5d4794577d1299",
+          "bytes": 5196
+        },
+        "csv": {
+          "name": "personal_risk_review--complete--owner--usd_units.csv",
+          "sha256": "8a93e1d34dfcd73587c4cfd1c2fa3f1324f93753bbb0ee1cf7b0dbf824828231",
+          "bytes": 3264
+        },
+        "html": {
+          "name": "personal_risk_review--complete--owner--usd_units.html",
+          "sha256": "f67a1cec85ae4daa6acb4dac62e76dec9aeb72e94781d97b25f657af3e679bb1",
+          "bytes": 4936
+        }
+      }
+    },
+    {
+      "template": "personal_risk_review",
+      "state": "exceptions",
+      "audience": "owner",
+      "presentation": "usd_units",
+      "why": "One unpriced and one excluded holding: labelled exceptions-only, unknown value out of totals",
+      "revision_digest": "sha256:5ad10ce544e2532e78280ed8bf7d5ef5305461bfd971cee3497107b2e336fd9a",
+      "output_mode": "exceptions_only",
+      "download_names": {
+        "json": "defiscoring-exceptions-only-2026-12-01-5ad10ce544e2.json",
+        "csv": "defiscoring-exceptions-only-2026-12-01-5ad10ce544e2.csv",
+        "html": "defiscoring-exceptions-only-2026-12-01-5ad10ce544e2.html"
+      },
+      "files": {
+        "json": {
+          "name": "personal_risk_review--exceptions--owner--usd_units.json",
+          "sha256": "a566cec88e98b523fca9a58d5469938d2449b3c9fad4069775d2e7d09478be4f",
+          "bytes": 6214
+        },
+        "csv": {
+          "name": "personal_risk_review--exceptions--owner--usd_units.csv",
+          "sha256": "2b6b2730dccdeff918e5c45c200b1163098081e0a0cc2c4f3fbb3eb35d7d0f64",
+          "bytes": 3903
+        },
+        "html": {
+          "name": "personal_risk_review--exceptions--owner--usd_units.html",
+          "sha256": "aaa38155098e638a03b30ae62801d4e6c217aab6c82be466a575b3143595e8d0",
+          "bytes": 5550
+        }
+      }
+    },
+    {
+      "template": "personal_risk_review",
+      "state": "exceptions",
+      "audience": "recipient",
+      "presentation": "eur_thousands",
+      "why": "Recipient copy in EUR thousands: no quantity, no owner-only note, dated FX rate",
+      "revision_digest": "sha256:5ad10ce544e2532e78280ed8bf7d5ef5305461bfd971cee3497107b2e336fd9a",
+      "output_mode": "exceptions_only",
+      "download_names": {
+        "json": "defiscoring-exceptions-only-2026-12-01-5ad10ce544e2.json",
+        "csv": "defiscoring-exceptions-only-2026-12-01-5ad10ce544e2.csv",
+        "html": "defiscoring-exceptions-only-2026-12-01-5ad10ce544e2.html"
+      },
+      "files": {
+        "json": {
+          "name": "personal_risk_review--exceptions--recipient--eur_thousands.json",
+          "sha256": "1f75abdb6744f7ce187d16cfe1cba8b14d8ed2048a6508e45d54f7f2085abc9c",
+          "bytes": 6300
+        },
+        "csv": {
+          "name": "personal_risk_review--exceptions--recipient--eur_thousands.csv",
+          "sha256": "a649a0c6492ad73e6460415ef23be06fafa22a1e5163539f4918dcb91cd58472",
+          "bytes": 3937
+        },
+        "html": {
+          "name": "personal_risk_review--exceptions--recipient--eur_thousands.html",
+          "sha256": "16dfd35232d29e7caad7391d6043d8da9dd5a1838bf7449e7ff7c10032a6fd4d",
+          "bytes": 5583
+        }
+      }
+    },
+    {
+      "template": "personal_risk_review",
+      "state": "historical",
+      "audience": "owner",
+      "presentation": "usd_units",
+      "why": "Dated historical report",
+      "revision_digest": "sha256:f4a9e76dfac3410e0626561e7a6226a6c41d8583246e064c605f5772fb2ffba9",
+      "output_mode": "historical",
+      "download_names": {
+        "json": "defiscoring-historical-2026-12-01-f4a9e76dfac3.json",
+        "csv": "defiscoring-historical-2026-12-01-f4a9e76dfac3.csv",
+        "html": "defiscoring-historical-2026-12-01-f4a9e76dfac3.html"
+      },
+      "files": {
+        "json": {
+          "name": "personal_risk_review--historical--owner--usd_units.json",
+          "sha256": "417367af7381561147526ee998687823163c1bd080c560400f0bb577a14c8e94",
+          "bytes": 6206
+        },
+        "csv": {
+          "name": "personal_risk_review--historical--owner--usd_units.csv",
+          "sha256": "1fa0b73041cf4d4fec581161b99b23e525094a360b7e5e327565a363c5e7bd84",
+          "bytes": 3894
+        },
+        "html": {
+          "name": "personal_risk_review--historical--owner--usd_units.html",
+          "sha256": "a273eae32cedd16acac25fa19f1b277e0303e8ae33c50da0f1d0b2d0307bed94",
+          "bytes": 5541
+        }
+      }
+    },
+    {
+      "template": "personal_risk_review",
+      "state": "withheld",
+      "audience": "owner",
+      "presentation": "usd_units",
+      "why": "Retracted evidence: withheld, no figures in any format",
+      "revision_digest": "sha256:20fe658729b64b6975f18cbde4d36299b8c9fd019ebaa1e06d094a5076a55aed",
+      "output_mode": "withheld",
+      "download_names": {
+        "json": "defiscoring-withheld-2026-12-01-20fe658729b6.json",
+        "csv": "defiscoring-withheld-2026-12-01-20fe658729b6.csv",
+        "html": "defiscoring-withheld-2026-12-01-20fe658729b6.html"
+      },
+      "files": {
+        "json": {
+          "name": "personal_risk_review--withheld--owner--usd_units.json",
+          "sha256": "21ee51893c413f65766f1ecd43cbbd71e68982add5123ba6c25392353e146f83",
+          "bytes": 5262
+        },
+        "csv": {
+          "name": "personal_risk_review--withheld--owner--usd_units.csv",
+          "sha256": "fb9269dfc4ab5b113c27926560727ad4f46e81bf35a76609a3f165de5cf297c7",
+          "bytes": 3515
+        },
+        "html": {
+          "name": "personal_risk_review--withheld--owner--usd_units.html",
+          "sha256": "44ec3174600006ebfff84fd82a20b7c88891708145d1a921e154138f12dd72f2",
+          "bytes": 2307
+        }
+      }
+    },
+    {
+      "template": "lending_stress",
+      "state": "exceptions",
+      "audience": "owner",
+      "presentation": "usd_units",
+      "why": "Lending stress: −15% and −20% collateral; holdings left out by layout and named as such",
+      "revision_digest": "sha256:75ce1ebe5e4ef01bf8aa25230edbc9868bb96d18f309c1d32964634fadf015fa",
+      "output_mode": "exceptions_only",
+      "download_names": {
+        "json": "defiscoring-exceptions-only-2026-12-01-75ce1ebe5e4e.json",
+        "csv": "defiscoring-exceptions-only-2026-12-01-75ce1ebe5e4e.csv",
+        "html": "defiscoring-exceptions-only-2026-12-01-75ce1ebe5e4e.html"
+      },
+      "files": {
+        "json": {
+          "name": "lending_stress--exceptions--owner--usd_units.json",
+          "sha256": "2ccdd6f90d5ca335888c5f46cf7d42765a40d543a52ec2b6c3427495f4a69465",
+          "bytes": 3938
+        },
+        "csv": {
+          "name": "lending_stress--exceptions--owner--usd_units.csv",
+          "sha256": "aed00bc1ef5e7613f55f93e5ed0cc4429140f93f94197b0de5dd9190ce00564f",
+          "bytes": 2762
+        },
+        "html": {
+          "name": "lending_stress--exceptions--owner--usd_units.html",
+          "sha256": "6146fffcc0a3dfff2fd4b9b3b0d4bf508e6a930423375898ead62b5842fa49e6",
+          "bytes": 4199
+        }
+      }
+    },
+    {
+      "template": "multi_asset_exposure",
+      "state": "complete",
+      "audience": "owner",
+      "presentation": "usd_units",
+      "why": "Multi-asset exposure without loans",
+      "revision_digest": "sha256:31dfb399c53ad5642356a7cd56dee4fa1e0d61a865bcf225ce22889ccd0c79f0",
+      "output_mode": "standard",
+      "download_names": {
+        "json": "defiscoring-report-2026-12-01-31dfb399c53a.json",
+        "csv": "defiscoring-report-2026-12-01-31dfb399c53a.csv",
+        "html": "defiscoring-report-2026-12-01-31dfb399c53a.html"
+      },
+      "files": {
+        "json": {
+          "name": "multi_asset_exposure--complete--owner--usd_units.json",
+          "sha256": "0cf4a2a666277a04683c04a31725692132957334a1fd2dc48332dcafb29d1216",
+          "bytes": 4439
+        },
+        "csv": {
+          "name": "multi_asset_exposure--complete--owner--usd_units.csv",
+          "sha256": "06b7721389c5f50e91f44546d81794072dd2397cd50041091a64ac05aca2173b",
+          "bytes": 2801
+        },
+        "html": {
+          "name": "multi_asset_exposure--complete--owner--usd_units.html",
+          "sha256": "95311725ac3ab9d47673db0c9c2236b085493e3234051d9cdeb98fb13cb67d94",
+          "bytes": 4244
+        }
+      }
+    },
+    {
+      "template": "exceptions",
+      "state": "exceptions",
+      "audience": "owner",
+      "presentation": "usd_units",
+      "why": "Exceptions only: coverage exceptions and method, no figures",
+      "revision_digest": "sha256:4ee8cbee35b19cd0232d587026061a0df285e2cf55bcb51e339c645e50df7760",
+      "output_mode": "exceptions_only",
+      "download_names": {
+        "json": "defiscoring-exceptions-only-2026-12-01-4ee8cbee35b1.json",
+        "csv": "defiscoring-exceptions-only-2026-12-01-4ee8cbee35b1.csv",
+        "html": "defiscoring-exceptions-only-2026-12-01-4ee8cbee35b1.html"
+      },
+      "files": {
+        "json": {
+          "name": "exceptions--exceptions--owner--usd_units.json",
+          "sha256": "de5ff196dd8b47dc7b184d57c9714739cd006c697e85ee0c06fb375e7e1ebf3c",
+          "bytes": 2447
+        },
+        "csv": {
+          "name": "exceptions--exceptions--owner--usd_units.csv",
+          "sha256": "44817181ce3e7d35b15f7f4df9f2e52907c3672dc09909c4a534492dc9fc762e",
+          "bytes": 2211
+        },
+        "html": {
+          "name": "exceptions--exceptions--owner--usd_units.html",
+          "sha256": "a3957e80650599ea3291d6c12e7bc6bcf06fb7a673bea129b735a18c4ae052be",
+          "bytes": 3288
+        }
+      }
+    },
+    {
+      "template": "blank",
+      "state": "complete",
+      "audience": "owner",
+      "presentation": "usd_units",
+      "why": "Blank: summary, coverage and method; every figure named as left out",
+      "revision_digest": "sha256:2514f1568fa9b347569de09dad42e8ce7b232c1ec4af409f29ffcdd7ffa6e438",
+      "output_mode": "standard",
+      "download_names": {
+        "json": "defiscoring-report-2026-12-01-2514f1568fa9.json",
+        "csv": "defiscoring-report-2026-12-01-2514f1568fa9.csv",
+        "html": "defiscoring-report-2026-12-01-2514f1568fa9.html"
+      },
+      "files": {
+        "json": {
+          "name": "blank--complete--owner--usd_units.json",
+          "sha256": "15a42d45b1f44dae397353327f55d380e61533b26c3aace6f7c8c1f38837ab40",
+          "bytes": 2077
+        },
+        "csv": {
+          "name": "blank--complete--owner--usd_units.csv",
+          "sha256": "62ff493faebcf1ff1e940f03afe29309c62c65ea880547aeb830c59f8897b08f",
+          "bytes": 1918
+        },
+        "html": {
+          "name": "blank--complete--owner--usd_units.html",
+          "sha256": "d10753d8ace7e27d5129bef6d8b9378089110b70de0d4bd934a48a602333a3f0",
+          "bytes": 2976
+        }
+      }
+    }
+  ]
+}

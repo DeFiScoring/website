@@ -1626,6 +1626,12 @@
    "owner_issue": 759,
    "status": "merged",
    "doc": "docs/data-contracts/reliability-reconciliation.md"
+  },
+  {
+   "id": "universe-change",
+   "owner_issue": 241,
+   "status": "draft",
+   "doc": "docs/data-contracts/universe-change.md"
   }
  ],
  "shared_files": [
@@ -4019,10 +4025,10 @@
   },
   {
    "file": ".github/workflows/tests.yml",
-   "entry": "perf-baseline browser step, structure only (#537)",
+   "entry": "perf-baseline browser step, budgets and structure (#537)",
    "pr": 694,
    "status": "main",
-   "note": "S05 7740829931 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+   "note": "S05 7740829931 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200); budgets approved and enforced 2026-12-18 (DFS-20261218-S23)"
   },
   {
    "file": ".github/workflows/tests.yml",
@@ -4126,6 +4132,14 @@
    "status": "requested",
    "pr": 983,
    "note": "DFS-20261218-S14: crosswalk findings and run ledger (#154), migration 0058; line text on #200 issuecomment-7824548349"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "universe-change",
+   "test": "test/universe-change.mjs",
+   "status": "requested",
+   "note": "DFS-20261218-S32: requested on #200; anchor after admin-sources-view",
+   "pr": 1012
   }
  ]
 }

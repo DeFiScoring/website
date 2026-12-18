@@ -39,6 +39,7 @@ function assertExportable(model) {
 
 export function toJSON(model) {
   assertExportable(model);
+  model = layoutScope(model);
   const out = {
     schema: EXPORT_SCHEMA,
     revision_id: model.revision_id, revision_digest: model.revision_digest, parent_revision: model.parent_revision,
@@ -59,9 +60,45 @@ export function toJSON(model) {
   if (model.flows) out.flows = model.flows;
   if (model.commentary) out.commentary = model.commentary;
   if (model.attachments?.length) { out.attachments = model.attachments; out.attachments_basis = model.attachments_basis || { currency: model.currency, unit: model.unit }; }
+  if (model.left_out.length) out.left_out_by_layout = model.left_out;
   // Seal over the whole export (#870), written last so a truncated file loses it.
   out.integrity = { schema: INTEGRITY_SCHEMA, content_digest: "sha256:" + sha256Hex(canonicalJson(out)) };
   return JSON.stringify(out, null, 2) + "\n";
+}
+
+/**
+ * Section scope (S35). Every format carries only what the layout shows, so
+ * PDF, CSV and JSON agree with the on-screen preview. Data whose section is
+ * not in the layout is left out of all three and named in `left_out`, so an
+ * empty list never reads as "nothing held". Identity (revision, digest,
+ * sources) is not scoped: it is in every file.
+ */
+export const SECTION_SCOPE = Object.freeze([
+  { data: "positions", section: "exposure" }, { data: "subtotals", section: "exposure" },
+  { data: "account_subtotals", section: "exposure" }, { data: "flows", section: "exposure" },
+  { data: "baseline_loans", section: "loans" }, { data: "stress_scenarios", section: "scenarios" },
+  { data: "exclusions", section: "coverage" }, { data: "notes", section: "notes" }, { data: "commentary", section: "notes" },
+]);
+export function layoutScope(model) {
+  if (model.scoped) return model;
+  const shown = new Set((model.sections || []).map((s) => s.id));
+  const has = (d) => {
+    const v = d === "baseline_loans" ? model.scenarios.filter((s) => s.id === "baseline") : d === "stress_scenarios" ? model.scenarios.filter((s) => s.id !== "baseline") : model[d];
+    return Array.isArray(v) ? v.length > 0 : v != null;
+  };
+  const left_out = SECTION_SCOPE.filter((x) => !shown.has(x.section) && has(x.data)).map((x) => ({ data: x.data, section: x.section }));
+  const out = (sec) => !shown.has(sec);
+  return {
+    ...model, scoped: true, left_out,
+    positions: out("exposure") ? [] : model.positions,
+    subtotals: out("exposure") ? [] : model.subtotals,
+    account_subtotals: out("exposure") ? [] : model.account_subtotals,
+    flows: out("exposure") ? null : model.flows,
+    scenarios: model.scenarios.filter((s) => !out(s.id === "baseline" ? "loans" : "scenarios")),
+    exclusions: out("coverage") ? [] : model.exclusions,
+    notes: out("notes") ? [] : model.notes,
+    commentary: out("notes") ? null : model.commentary,
+  };
 }
 
 /* ---------------- CSV ---------------- */
@@ -77,6 +114,7 @@ export function csvCell(v) {
 
 export function toCSV(model) {
   assertExportable(model);
+  model = layoutScope(model);
   const rows = [CSV_COLUMNS];
   const R = (o) => rows.push(CSV_COLUMNS.map((c) => o[c] ?? null));
   const base = { currency: model.currency, unit: model.unit, revision_digest: model.revision_digest };
@@ -85,6 +123,7 @@ export function toCSV(model) {
   for (const m of model.methods || []) R({ ...base, record_type: "meta", id: `method:${m.id}`, detail: m.version });
   R({ ...base, record_type: "meta", id: "coverage", coverage: model.coverage.label });
   if (model.omitted_sections?.length) R({ ...base, record_type: "meta", id: "omitted_sections", detail: model.omitted_sections.map((s) => `${s.id} (${s.reason})`).join("; ") });
+  if (model.left_out.length) R({ ...base, record_type: "meta", id: "left_out_by_layout", detail: model.left_out.map((x) => `${x.data} (${x.section})`).join("; ") });
   if (model.fx) R({ ...base, record_type: "meta", id: "fx", detail: model.fx.rate, as_of: model.fx.as_of });
   for (const p of model.positions) {
     R({ ...base, record_type: "position", section: p.section, id: p.id, kind: p.kind, chain: p.chain, asset: p.asset,
@@ -190,6 +229,9 @@ export function verifyExport(text) {
 
 /* ---------------- print ---------------- */
 
+const LEFT_OUT_LABEL = { positions: "holdings", subtotals: "subtotals", account_subtotals: "account subtotals", flows: "flows",
+  baseline_loans: "loans at the cutoff", stress_scenarios: "stress scenarios", exclusions: "coverage exceptions", notes: "notes", commentary: "explanation" };
+
 export function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
@@ -199,6 +241,7 @@ const SHORT_NUMBER = /^-?\d{1,15}(\.\d{1,12})?(\/\d{1,15})?$/;
 
 export function toPrintHTML(model) {
   assertExportable(model);
+  model = layoutScope(model);
   const size = model.paper === "Letter" ? "Letter" : "A4";
   const v = (x) => (x ? esc(x.display) : '<span class="na">not valued</span>');
   const sec = {};
@@ -258,6 +301,7 @@ footer.disc{border-top:1px solid #999;margin-top:14px;padding-top:6px;font-size:
 </style></head><body>
 <header class="run"><h1>${esc(model.title)}</h1>
 <p><span class="mode">${esc(model.output_label)}</span></p>
+${model.left_out.length ? `<p class="omitted" data-left-out="${esc(model.left_out.map((x) => x.data).join(" "))}">Not in this report's layout, so left out of every format: ${model.left_out.map((x) => `${esc(LEFT_OUT_LABEL[x.data])} (${esc(x.section)} section)`).join(", ")}.</p>` : ""}
 ${model.omitted_sections?.length ? `<p class="omitted">Sections omitted from this report: ${model.omitted_sections.map((s) => `${esc(s.label)} (${s.reason === "notes_turned_off" ? "notes turned off" : "not included"})`).join(", ")}.</p>` : ""}
 <p>Period ${esc(model.period)} · Cutoff ${esc(model.cutoff)} · Observed ${esc(model.observed_at)} · Currency ${esc(model.currency)}${model.unit !== "1" ? ` (unit ${esc(model.unit)})` : ""}${model.fx ? ` · FX ${esc(model.fx.rate)} as of ${esc(model.fx.as_of)}` : ""} · Mode ${esc(model.mode)}</p>
 <p class="id">Revision ${esc(model.revision_id)} · ${esc(model.revision_digest)}</p></header>
