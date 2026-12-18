@@ -15,7 +15,7 @@ Client: `assets/js/threshold-rule.js` (`/research/alerts/rule/`), which calls
 |---|---|---|---|
 | `rating.value` (/100, above) | asset, asset_watchlist | published item `overall.severity` | some class gate is `ready` (class-gate.js) and a snapshot is published |
 | `dimension.<k>` for each `COMMON_DIMENSIONS` key (/100, above) | asset, asset_watchlist | `dimensions[key=k].severity` when `assessed` | as above |
-| `coverage` (%, below) | asset, asset_watchlist | `coverage.value × 100` | a snapshot is published |
+| `coverage` (%, below) | asset, asset_watchlist | `coverage.value × 100`, a decimal shift of the source string with no rounding (2026-12-16: 0.7999996 is 79.99996, below 80) | a snapshot is published |
 | `portfolio.unpriced_share`, `portfolio.top_concentration` (%, above) | portfolio | portfolio-analysis | a dated portfolio series is recorded (not yet: S13) |
 
 Today no class has a gate-passed model (`class_model_not_ready`), so for assets
