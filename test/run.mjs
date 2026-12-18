@@ -63,6 +63,7 @@ const SUITES = [
   ["alert-state", "alert rule state: hysteresis, dwell, gap-safe memory, coverage loss, replay order"],
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
   ["scenarios", "stress-lab scenarios: exact decimals, stated ranges, insufficient inputs, not a forecast"],
+  ["liquidation-cascade", "liquidation cascade research prototype: shared depth, impact, replenishment, attribution identity and Python oracle (#509; synthetic)"],
   ["reserve-ladder", "reserve liquidity ladder states and redemption-run what-if with sourced haircuts, withheld on stale or undisclosed ladders (#515; synthetic)"],
   ["lookthrough", "portfolio look-through: typed positions, duplicates, conservation, cycles, concentration, privacy"],
   ["rescore", "scheduled re-scoring: stalest-first selection, freshness gate, score_change loop"],
