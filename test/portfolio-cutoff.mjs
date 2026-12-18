@@ -80,5 +80,17 @@ console.log("check 19: cross-tenant portfolio ids (#847)");
   check("the owner still seals its own snapshot", seal(okReads()).status === "complete", null);
 }
 
+console.log("membership version bound to the snapshot (#1018)");
+{
+  check("the snapshot records the membership version it was taken from", snap.membership_version === book.version, snap.membership_version);
+  const relabelled = V.sealView({ tenant_id: "tenant_a", snapshot: snap, membership_version: book.version + 1, cutoff: T0, policy, reads: okReads() });
+  check("a view cannot claim another membership version than its snapshot's", relabelled.ok === false && relabelled.code === "snapshot_version_mismatch", relabelled);
+  const implied = V.sealView({ tenant_id: "tenant_a", snapshot: snap, cutoff: T0, policy, reads: okReads() });
+  check("with no version given, the view takes the snapshot's", implied.status === "complete" && implied.membership_version === snap.membership_version && implied.view_hash === v1.view_hash, implied.membership_version);
+  const { snapshot_hash, membership_version, ...rest } = snap;
+  const unversioned = V.sealView({ tenant_id: "tenant_a", snapshot: { ...rest, snapshot_hash }, membership_version: book.version, cutoff: T0, policy, reads: okReads() });
+  check("an unversioned snapshot is refused", unversioned.ok === false && unversioned.code === "snapshot_unversioned", unversioned);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

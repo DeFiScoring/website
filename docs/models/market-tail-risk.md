@@ -121,5 +121,5 @@ None of these exist yet. "No candidate beats the baseline" remains an acceptable
 
 ## Remaining acceptance
 
-- **Walk-forward report attachment.** The backtest block has the shape to attach to the walk-forward report (`walk-forward-report/1`), but it is not yet attached by `runWalkForward`.
+- **Walk-forward report attachment.** Done on synthetic data: `runWalkForward` attaches an optional per-fold `walk-forward-tail/1` block when the spec sets `tail_risk` (see [walk-forward.md](walk-forward.md#tail-risk-block-optional-511)). Below the minimum history or backtest length, a subject abstains with the reason and counts only.
 - **Recorded-data comparison.** A comparison on recorded data, with production minimums, horizons and levels, is pending baseline measurement.

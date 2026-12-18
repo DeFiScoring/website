@@ -1,0 +1,109 @@
+{
+  "format": "s33-evidence-authz-records/1",
+  "session": "DFS-20261218-S33",
+  "base_revision": "6aa93c70",
+  "pr": 1030,
+  "not_a_review": "AI verification from a separate workstream on synthetic fixtures. Not an owner or independent human review; it enables nothing for external use.",
+  "records": [
+    {
+      "id": "S33-F01",
+      "title": "recipient links ignore client_share consent withdrawal",
+      "status": "fixed_in_pr",
+      "severity": "high",
+      "issue": "#751 (S12 finding 25 on #779)",
+      "spec": "#751 criterion 1: restricted profiles cannot enter export jobs; #816 consent centre: withdrawal means 'subsequent requests are refused'",
+      "inputs": "book bk_a with client_share consent, one grant, revokeConsent(client_share, bk_a), then retrieve / conditional retrieve / history",
+      "expected": "404 for file, conditional request (no 304) and history",
+      "observed": { "main_6aa93c70": "200 for all three (consent never read)", "pr_1030": "404, 404, 404" },
+      "evidence": "test/pro-revocation-restore.mjs section 1; mutations M1, M7, M8 caught"
+    },
+    {
+      "id": "S33-F02",
+      "title": "consent withdrawal not in the revocation log; a restore revives it",
+      "status": "fixed_in_pr",
+      "severity": "high",
+      "issue": "#751",
+      "spec": "#751 criterion 3: restore a snapshot taken before withdrawal; the stale authorization stays unusable",
+      "inputs": "VACUUM INTO backup at T1, consent withdrawn at T2, backup reopened, reconcileAfterRestore(log)",
+      "expected": "consent revoked again and the link 404 after reconciliation",
+      "observed": { "main_6aa93c70": "no consent entry exists to re-apply; link readable", "pr_1030": "consent revoked again; link 404; replay applies 0" },
+      "evidence": "test/pro-revocation-restore.mjs section 4; mutations M3, M4 caught"
+    },
+    {
+      "id": "S33-F03",
+      "title": "restore reconciliation fails open on unknown, malformed or incomplete logs",
+      "status": "fixed_in_pr",
+      "severity": "medium",
+      "issue": "#751",
+      "spec": "#751 criterion 3: missing, older or inconsistent restriction records keep affected access closed",
+      "inputs": "9 log variants: no head, truncated, stale head, edited entry, reversed order, unknown kind, bad correction detail, missing time, non-array",
+      "expected": "ok=false with a named reason for each; recognised entries still applied",
+      "observed": { "main_6aa93c70": "unknown kinds and bad corrections silently skipped; no completeness check exists", "pr_1030": "9/9 refused with the expected reason" },
+      "evidence": "test/pro-revocation-restore.mjs section 5; mutation M5 caught"
+    },
+    {
+      "id": "S33-F04",
+      "title": "archive consent withdrawn after enqueue still stores the copy",
+      "status": "fixed_in_pr",
+      "severity": "medium",
+      "issue": "#751",
+      "spec": "#751 criterion 2: revoke consent after enqueue and before publication; replaying twice produces no accessible output and a single disposition",
+      "inputs": "archived job enqueued at T1, archive consent revoked at T2, processIssueJob twice; and a withdrawal during render",
+      "expected": "one terminal state with a reason, no pro_issued row, no charge",
+      "observed": { "main_6aa93c70": "job finalized and stored (recheck read the review only)", "pr_1030": "denied/archive_consent_withdrawn, replay duplicate, 0 rows, 0 charges" },
+      "limitation": "a withdrawal during render leaves an unreferenced R2 object, never served; no sweep is built",
+      "evidence": "test/pro-revocation-restore.mjs section 3; mutation M6 caught"
+    },
+    {
+      "id": "S33-F05",
+      "title": "grant may name a different book than its copy",
+      "status": "fixed_in_pr",
+      "severity": "medium",
+      "issue": "#751 (tenant isolation)",
+      "inputs": "createGrant(artifact of bk_a, book_id bk_b) with bk_b consent; a restored row naming the wrong book",
+      "expected": "refused on create (artifact_not_in_book) and 404 on read (book_mismatch)",
+      "observed": { "main_6aa93c70": "accepted; bk_b's consent would authorize bk_a's copy once consent is checked", "pr_1030": "refused and 404" },
+      "evidence": "test/pro-revocation-restore.mjs section 2; mutation M2 caught"
+    },
+    {
+      "id": "S33-F06",
+      "title": "distributionGate proceeds when rights are missing or a decision is unrecognised",
+      "status": "open_reported_to_owner_branch",
+      "severity": "medium",
+      "issue": "#744",
+      "owner": "S14, draft PR #940 (claude/gallant-clarke-365o9k-gov @ 11e38cd3)",
+      "spec": "#744 criterion 1: unknown, expired or mismatched terms block that use even on a paid plan",
+      "inputs": "distributionGate with tenant and entitlement allowed and rights omitted / null / {decision:'maybe'} / {} / {decision:'Deny'}",
+      "expected": "blocked in all five cases",
+      "observed": { "pr_940_merged_with_main": "proceed in all five; only the exact string 'deny' blocks" },
+      "suggested_fix": "require rights to be a non-empty object whose every decision is one of DECISIONS; treat anything else as deny",
+      "evidence": "docs/verification/s33/probe-744-distribution-gate.mjs (9 gate probes, 5 fail; 5 evaluateField probes pass)"
+    },
+    {
+      "id": "S33-F07",
+      "title": "three high CodeQL alerts in the #744 prototype page",
+      "status": "open_reported_to_owner_branch",
+      "severity": "low (prototype page, synthetic data)",
+      "issue": "#744",
+      "owner": "S14, draft PR #940",
+      "observed": { "pr_940": "prototype/744/permissions-step.html:124,129,131 assign rows(...) to innerHTML; CodeQL 'DOM text reinterpreted as HTML'. Values are fixture strings today" },
+      "suggested_fix": "build rows with textContent / createElement, or route every interpolated value through esc()"
+    },
+    {
+      "id": "S33-V01",
+      "title": "#744 evaluator suite on current main",
+      "status": "verified",
+      "issue": "#744",
+      "observed": { "pr_940_merged_with_main_6aa93c70": "clean merge; field-permissions 236/236" }
+    },
+    {
+      "id": "S33-V02",
+      "title": "#746 histories against an independent oracle",
+      "status": "verified",
+      "issue": "#746",
+      "inputs": "receipts built from scratch (subject ast_oracle, values 250/240/260/270, 13:40-14:25), expectations from the issue text",
+      "observed": { "main_6aa93c70": "history-selectors 38/38; oracle 20/20", "pr_930_merged_with_main": "history-selectors 49/49; oracle 20/20" },
+      "evidence": "test/history-selectors-oracle.mjs; 6 selector mutations, all caught (one gap found and closed: a state acquired before the cutoff but effective after it)"
+    }
+  ]
+}
