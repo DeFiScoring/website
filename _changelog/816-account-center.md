@@ -1,0 +1,20 @@
+## Unreleased — Account center: currency on return, data rights, team, notifications and company sign-in (#816)
+
+Behind `pro_shell`, off. Synthetic data only. Nothing is sent, deleted or switched on.
+
+- When you come back to a view saved in another currency, values show only
+  with a rate dated within the last 24 hours. Otherwise they are withheld and
+  the currency label stays as it was. They are never shown in USD under
+  another label.
+- Deletion receipts read the answer the existing `POST /api/account/delete`
+  gives. Finished, kept under a retention rule, did not finish (207) and
+  unavailable are separate states. A receipt lists what was removed and what
+  was kept, until when and why. It links to the issue form. It never says a
+  downloaded file was deleted.
+- Team members are listed with their roles, removed and invited states, and
+  seats. Only owners and admins see full email addresses.
+- The assistant-written digest follows the AI permission. Withdrawing AI
+  leaves the other notification channels as they were.
+- Company sign-in shows a readiness checklist only. It is never switched on
+  from here, and an owner who can sign in by email code is required as the
+  recovery path.

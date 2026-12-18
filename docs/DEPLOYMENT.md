@@ -2,7 +2,7 @@
 
 Production is served by the Cloudflare Worker defined in [`wrangler.jsonc`](../wrangler.jsonc): the API routes and, as its static assets, the Jekyll `_site`, from one origin. The one publisher that should change it is [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) on a push to `main`: it tests, builds once, runs `wrangler deploy` with the release stamp, and verifies `/health` and `/release.json` ([`docs/release-publisher.md`](release-publisher.md)).
 
-That is the intended state, not yet the only one. Every path that can publish, its role, current state with dated evidence, retirement gate and rollback owner is in **[`docs/publishers.json`](publishers.json)** (#583, checked by `test/publishers.mjs`). On 2026-12-14 four paths were active: `deploy.yml`, Cloudflare Workers Builds (a second, unstamped publisher of the same Worker, to be removed under #548), `pages.yml` (Cloudflare Pages project `defiscoring-web` on `pages.dev`, not the apex yet) and the legacy GitHub Pages build. The dated record is [`docs/release-evidence-record-2026-12-14.md`](release-evidence-record-2026-12-14.md).
+That is the intended state, not yet the only one. Every path that can publish, its role, current state with dated evidence, retirement gate and rollback owner is in **[`docs/publishers.json`](publishers.json)** (#583, checked by `test/publishers.mjs`, which is not yet in `test/run.mjs` or any workflow, so CI does not run it; its runner line is pending on #200). On 2026-12-14 four paths were active: `deploy.yml`, Cloudflare Workers Builds (a second, unstamped publisher of the same Worker, to be removed under #548), `pages.yml` (Cloudflare Pages project `defiscoring-web` on `pages.dev`, not the apex yet) and the legacy GitHub Pages build. The dated record is [`docs/release-evidence-record-2026-12-14.md`](release-evidence-record-2026-12-14.md).
 
 `npm run deploy` is disabled on purpose: it used to run a bare `wrangler deploy` of whatever tree it was started in, with neither release marker. Publish by merging to `main` or with Actions → "Deploy to Cloudflare" → Run workflow.
 
@@ -17,7 +17,7 @@ That is the intended state, not yet the only one. Every path that can publish, i
 | Health | `https://defiscoring.com/health` |
 | `workers.dev` alias | `defiscoring.<account>.workers.dev`: **the production Worker** with production D1, KV, AI and secrets. It is not a staging environment and must not be used as one (#80, #134). |
 
-`www.defiscoring.com` is redirected to the apex by the Worker.
+`www.defiscoring.com` answers a 301 to the same path and query on the apex. The Worker does this today. After the Pages cutover the Pages router answers it (#570, owner choice (a)). Both give the same status and `Location`, and following it lands on a page the apex serves (`test/pages-router.mjs`, www checks).
 
 ## GitHub Pages — legacy publisher, retirement gated
 

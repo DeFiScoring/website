@@ -1,0 +1,567 @@
+diff --git a/docs/data-contracts/risk-cash-allocator.md b/docs/data-contracts/risk-cash-allocator.md
+index 34a8b74b..cb65ad2f 100644
+--- a/docs/data-contracts/risk-cash-allocator.md
++++ b/docs/data-contracts/risk-cash-allocator.md
+@@ -15,3 +15,7 @@ Module `worker/lib/risk/cash-allocator.js` (`cash-allocator/1`); test `test/risk
+ - Fees reduce the usable amount. An ineligible recipient is excluded with `recipient_ineligible`.
+ - `localInstant(date, "HH:MM", tz)` builds DST-safe settlement cutoffs.
+ - `freezeDecision()` makes an immutable per-bill record. `measureOutcomes()` counts false coverage, late settlement and unresolved outcomes separately at maturity.
++
++## Residual additions (S15, 2026-12-16)
++
++Each canonical source id is counted once; a repeat listing lands in `excluded_sources` with `duplicate_source_id`. Sources sharing a `resource_id` route through one node capped at `input.resources[id].cap`, or at the largest member cap when no cap is declared, so shared liquidity is allocated once (`shared_resources` reports cap and use). Bill output carries `due_at` and `cutoff_at`.
+diff --git a/docs/data-contracts/risk-liquidation-journal.md b/docs/data-contracts/risk-liquidation-journal.md
+index dc299192..941bbd0c 100644
+--- a/docs/data-contracts/risk-liquidation-journal.md
++++ b/docs/data-contracts/risk-liquidation-journal.md
+@@ -10,3 +10,7 @@ A threshold crossing is not an execution; this kernel keeps the steps apart.
+ - **`applyLiquidation(journal, {id, repay}, {sale?})`:** returns a new journal and never mutates its input. A repeated event id returns `duplicate`, so nothing is debited twice. An infeasible sale returns `not_executed` with the journal unchanged.
+ - **Toy venue:** `swapExactIn` is a constant-product pool. `evaluateSale` applies the positive-profit policy (proceeds − repay − gas > 0). A rejected sale leaves the pool unchanged; missing depth gives `feasible: null`. The pool is not an admitted deployment.
+ - **`report(journal, {requested, depth_available})`:** gives independent figures: `eligible_repay`, `feasible`, `executed_repay`, `unsettled_repay`, `live_debt`, `recognized_deficit` = max(0, debt − collateral value), `verified_coverage`, `health_factor`, and `input_hash`. A missing version or depth withholds the dependent figure (`{value: null, withheld}`).
++
++## Residual additions (S15, 2026-12-16)
++
++`evaluateSale` returns `amount`, `repay`, `gas` and `swap_fee` (amount × fee, in collateral units). `applyLiquidation(j, e, { sale })` journals an executed sale with entries for the collateral sold, proceeds, repayment, gas and the venue fee, plus a `settlements` record where proceeds = repay + gas + liquidator profit. A sale whose amount differs from the collateral the liquidator was paid, or whose repayment differs from the event's, gets outcome `unreconciled` and leaves the journal unchanged. `report` adds `sale_proceeds`, `fees_paid` (debt units), `swap_fees` (collateral units), `liquidator_profit` and `settlements_reconcile`.
+diff --git a/docs/data-contracts/risk-lp-ledger.md b/docs/data-contracts/risk-lp-ledger.md
+index 26ee986d..50a69c26 100644
+--- a/docs/data-contracts/risk-lp-ledger.md
++++ b/docs/data-contracts/risk-lp-ledger.md
+@@ -9,3 +9,7 @@ Module `worker/lib/risk/lp-ledger.js` (`lp-ledger/1`); test `test/risk-lp-ledger
+ - `portfolioTotal` needs every position read at one canonical block with a complete response, and a price for every **positive** amount (a verified zero needs none). Otherwise it is blocked with reasons: `unread_position`, `mixed_block_heights`, `short_response` or `unpriced_positive_amount`.
+ - `versusHolding` reports LP value = principal + fees − costs against the held basket.
+ - `rangeStatus` keeps deployed capital apart from earning liquidity. Out of range, the inventory is shown and no fee accrual is assumed.
++
++## Residual additions (S15, 2026-12-16)
++
++A later `removeLiquidity` adds to an open receivable and never overwrites it. The split stays known only while every part is known. `collect` refuses, changing nothing, with `{ refused: "no_receivable" }` when nothing is owed, or `collection_exceeds_receivable` when the amount is larger than what is owed. The receivable never goes negative.
+diff --git a/docs/data-contracts/risk-performance-ledger.md b/docs/data-contracts/risk-performance-ledger.md
+index 4832916d..5a4406a6 100644
+--- a/docs/data-contracts/risk-performance-ledger.md
++++ b/docs/data-contracts/risk-performance-ledger.md
+@@ -12,3 +12,7 @@ Module `worker/lib/risk/performance-ledger.js` (`performance-ledger/1`); test `t
+   - Source, charges, benchmark and policy versions are attached frozen.
+ - `holdBenchmark()`: the same opening basket held, valued at closing prices.
+ - `realizedFromQuote()`: a quoted APY is always withheld as performance.
++
++## Residual additions (S15, 2026-12-16)
++
++`flowMatchedBenchmark({ opening, basket, marks, flows_after })` invests the portfolio's external flows in the benchmark basket at the same marks. `comparePerformance(path, bench)` reports excess time-weighted return and excess P&L only when both sides have the same sub-periods and the same flows at the same marks; otherwise it is withheld with `flow_timing_mismatch`. Fixture: 100, +20%, +900, −10% against a basket at 1 → 1.1 → 1 gives the benchmark 10,100/11, time-weighted 0 and P&L −900/11; the excess is 2/25 and −2/11.
+diff --git a/docs/data-contracts/risk-pro-report-sections.md b/docs/data-contracts/risk-pro-report-sections.md
+index 81eff512..0a1f89ce 100644
+--- a/docs/data-contracts/risk-pro-report-sections.md
++++ b/docs/data-contracts/risk-pro-report-sections.md
+@@ -14,3 +14,7 @@ Module `worker/lib/risk/pro-report-sections.js` (`pro-report-section/1`); tests
+ - `correctSection(old, rebuild)` makes a new section with `revises.section_hash`; the old one is kept. A revised FX rate is handled this way and never silently replaces the old section.
+ - `rowsCsv` writes RFC 4180 rows. `exportSection` checks access, then makes the export idempotent per `(section_hash, format)`: a failed attempt can be retried, and a finished one is replayed without rendering again.
+ - No control in the module or the prototypes initiates a payment, withdrawal, transfer or trade.
++
++## Residual additions (S15, 2026-12-16)
++
++Treasury rows carry the obligation's `due_at`, and `cutoff_utc` comes from the allocator's dated obligation; a contradicting `ctx.cutoffs` entry throws. In the performance bridge, external flow kinds (contribution, deposit, withdrawal, transfer_in, transfer_out, external_flow) must equal the ledger's contributed − opening, or `flows_do_not_reconcile` is added to `withheld`. Opening + external + investment lines must equal closing, or `bridge_does_not_reconcile` is added. When the caller states no investment lines, an `investment_result` line is added; `reconciles` records the outcome.
+diff --git a/docs/data-contracts/risk-scenario-inputs.md b/docs/data-contracts/risk-scenario-inputs.md
+index f21d552c..4c369110 100644
+--- a/docs/data-contracts/risk-scenario-inputs.md
++++ b/docs/data-contracts/risk-scenario-inputs.md
+@@ -60,3 +60,7 @@ unchanged. Refusal: `422 inadmissible_inputs { cutoff, failures [{id, leg_id,
+ kind, codes}], legs }`. The success answer adds `input_validation {version,
+ cutoff, admitted ids}`. `scenarios.js` itself is not modified; making this the
+ only entry point is a coordination point with the #231 owner.
++
++## Residual additions (S15, 2026-12-16)
++
++Every observation needs a unit, loans included. `validateScenarioInputs(obs, { cutoff, units })` refuses a unit other than the declared one for its kind, and refuses every reading of a leg and kind that arrives in more than one unit (`unit_mismatch`). `runScenarioAdmitted` refuses with 422 `inputs_not_admitted`, listing `unbound`, when an `inputs.evidence.depth` item is not an admitted depth observation, matched on source, time and value on a leg that holds the asset.
+diff --git a/docs/data-contracts/risk-vault-waterfall.md b/docs/data-contracts/risk-vault-waterfall.md
+index fc798c89..08e3aa79 100644
+--- a/docs/data-contracts/risk-vault-waterfall.md
++++ b/docs/data-contracts/risk-vault-waterfall.md
+@@ -6,3 +6,7 @@ Module `worker/lib/risk/vault-waterfall.js` (`vault-waterfall/1`); test `test/ri
+ - `waterfall(terms, loss)` uses an explicit, reviewed `order` and tranche sizes, and asserts conservation (loss = Σ tranche losses + unabsorbed; Σ residual + Σ losses = capital). With a missing order or unreviewed terms it is `withheld` and the observed holdings are preserved. `seniorityFromName` is always `unknown`.
+ - `redemptionTiming` covers redemption before and after loss recognition, with an optional queue cap.
+ - `syncReadings` keeps `convert_to_assets`, the fee-adjusted `preview_redeem` and `max_withdraw` distinct, each carrying its version and source manifest.
++
++## Residual additions (S15, 2026-12-16)
++
++`waterfall` is withheld with `order_not_a_permutation` unless `order` names each tranche of the selected terms exactly once. It is withheld with `tranche_version_mismatch` when `tranche_versions` binds any tranche to a version other than `terms.version`.
+diff --git a/docs/data-contracts/risk-wallet-completeness.md b/docs/data-contracts/risk-wallet-completeness.md
+index 56b78214..4fbe651e 100644
+--- a/docs/data-contracts/risk-wallet-completeness.md
++++ b/docs/data-contracts/risk-wallet-completeness.md
+@@ -20,3 +20,7 @@ Results are `triggered`, `not_triggered`, or `not_defined` when the total is zer
+ `underlyingConcentration(exposures)` merges exposures only when they share a **verified** `claim_id`. A matching symbol or ticker, or an unverified claim, never merges. Each network and bridge row is kept in `rows` and in the group's `members`. Shares are exact fractions (`share_num/share_den`).
+ 
+ Not a creditworthiness statement. These are completeness and identity rules for the risk display only.
++
++## Residual additions (S15, 2026-12-16)
++
++`scanScope` takes an optional `positions` (the `countPositions` result). Unread slots (`unknown` or `unassessed` above zero) add `positions_unread`, and `complete` is true exactly when `excluded_from_history` is empty, so an unscored scan is not complete either. The handler in `worker/handlers/wallet-score.js` does not pass `positions` yet.
+diff --git a/prototype/risk-pro/performance.html b/prototype/risk-pro/performance.html
+index 6ad6dc89..c34f8730 100644
+--- a/prototype/risk-pro/performance.html
++++ b/prototype/risk-pro/performance.html
+@@ -47,7 +47,7 @@ table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px
+ <section aria-labelledby="h-states"><h2 id="h-states">Other states</h2><ul><li><a href="?state=missing_mark">missing mark</a></li><li><a href="?state=fx_revision">fx revision</a></li><li><a href="?state=unsupported_benchmark">unsupported benchmark</a></li><li><a href="?state=no_history">no history</a></li></ul><p id="statebox" class="card" hidden></p></section>
+ <p class="k">Past results; no return is guaranteed and no investment action is taken.</p>
+ </main>
+-<script type="application/json" id="data">{"section":{"schema":"pro-report-section/1","kind":"performance_attribution","window":{"from":"2026-11-01","to":"2026-11-30"},"reporting_ccy":"USD","benchmark_version":"hold-basket/1","fx_version":"fx-2026-11-30","withheld":[],"rankings_suspended":[],"exclusions":[],"disclaimer":"Past results; no return is guaranteed and no investment action is taken.","rows":[{"line":"opening","amount":"100"},{"line":"investment_gain","amount":"20"},{"line":"deposit","amount":"900"},{"line":"investment_loss","amount":"-102"},{"line":"closing","amount":"918"},{"line":"investor_pnl","amount":"-82","denominator":"money (reporting currency)"},{"line":"strategy_return_twr","amount":"2/25","denominator":"time-weighted, per unit invested"},{"line":"lp_outstanding","amount":"47","owed":"107","collected":"60"}],"revises":null,"section_hash":"sha256:a46cd56ef8d691e8525d20406ec5ac00d9238316b9cb3f23c1f61ad65efa5ce4"},"preview":{"kind":"performance_attribution","locked":true,"export":false,"value":"A reconciled return bridge separating your deposits from investment gain, with LP receivables and missing marks."},"lp":{"principal":"100","fees":"7","owed":"107","collected":"60","outstanding":"47"},"states":{"missing_mark":"Token Z has no price at 30 Nov. Its line is withheld and the portfolio ranking is suspended.","fx_revision":"The EUR rate for 30 Nov was revised. Your 1 Dec report is kept; a linked corrected version is available.","unsupported_benchmark":"No same-basket benchmark exists for this window, so no comparison is shown.","no_history":"Fewer than two valuations: no return can be computed yet."}}</script>
++<script type="application/json" id="data">{"section":{"schema":"pro-report-section/1","kind":"performance_attribution","window":{"from":"2026-11-01","to":"2026-11-30"},"reporting_ccy":"USD","benchmark_version":"hold-basket/1","fx_version":"fx-2026-11-30","withheld":[],"reconciles":true,"rankings_suspended":[],"exclusions":[],"disclaimer":"Past results; no return is guaranteed and no investment action is taken.","rows":[{"line":"opening","amount":"100"},{"line":"investment_gain","amount":"20"},{"line":"deposit","amount":"900"},{"line":"investment_loss","amount":"-102"},{"line":"closing","amount":"918"},{"line":"investor_pnl","amount":"-82","denominator":"money (reporting currency)"},{"line":"strategy_return_twr","amount":"2/25","denominator":"time-weighted, per unit invested"},{"line":"lp_outstanding","amount":"47","owed":"107","collected":"60"}],"revises":null,"section_hash":"sha256:91fdeffd8f79d9018346d8dd81e6246397ebb64c4d38fe2966f742923658bc43"},"preview":{"kind":"performance_attribution","locked":true,"export":false,"value":"A reconciled return bridge separating your deposits from investment gain, with LP receivables and missing marks."},"lp":{"principal":"100","fees":"7","owed":"107","collected":"60","outstanding":"47"},"states":{"missing_mark":"Token Z has no price at 30 Nov. Its line is withheld and the portfolio ranking is suspended.","fx_revision":"The EUR rate for 30 Nov was revised. Your 1 Dec report is kept; a linked corrected version is available.","unsupported_benchmark":"No same-basket benchmark exists for this window, so no comparison is shown.","no_history":"Fewer than two valuations: no return can be computed yet."}}</script>
+ <script>
+ 
+ const DATA = JSON.parse(document.getElementById("data").textContent);
+diff --git a/prototype/risk-pro/treasury.html b/prototype/risk-pro/treasury.html
+index 5390018c..9b87e31f 100644
+--- a/prototype/risk-pro/treasury.html
++++ b/prototype/risk-pro/treasury.html
+@@ -47,7 +47,7 @@ table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px
+ <section aria-labelledby="h-rep"><h2 id="h-rep">Pro report</h2><div id="report"></div></section>
+ <section aria-labelledby="h-states"><h2 id="h-states">Other states</h2><ul><li><a href="?state=wrong_beneficiary">wrong beneficiary</a></li><li><a href="?state=late_credit">late credit</a></li><li><a href="?state=stale">stale</a></li><li><a href="?state=empty">empty</a></li></ul><p id="statebox" class="card" hidden></p></section>
+ </main>
+-<script type="application/json" id="data">{"baseline":{"schema":"pro-report-section/1","kind":"treasury_schedule","as_of":"2026-12-10T12:00:00Z","currency":"USD","allocator_version":"cash-allocator/1","policy_version":"priority/due-date","scenario_label":"baseline","is_scenario":false,"evidence_ids":["EV-201","EV-202"],"exclusions":[{"id":"Receipt R-4 moved to day 2","reason":"scenario_inactive"},{"id":"Claim C-9","reason":"pledged_to_facility"}],"rows":[{"bill_id":"Payroll","amount":"80000","covered":"80000","shortfall":"0","shortfall_low":"0","shortfall_high":"0","status":"covered_settled","cutoff_utc":"2026-12-01T22:00:00.000Z","cutoff_local":"2026-12-01 17:00 America/New_York","settlement_tz":"America/New_York","sources":"Payroll account (restricted):50000;Operating account:30000","policy_version":"priority/due-date","scenario":"baseline","settled_display":true},{"bill_id":"Debt service","amount":"60000","covered":"30000","shortfall":"30000","shortfall_low":"30000","shortfall_high":"30000","status":"short","cutoff_utc":"2026-12-03T22:00:00.000Z","cutoff_local":"2026-12-03 17:00 America/New_York","settlement_tz":"America/New_York","sources":"Operating account:30000","policy_version":"priority/due-date","scenario":"baseline","settled_display":false},{"bill_id":"Vendor invoice","amount":"50000","covered":"30000","shortfall":"20000","shortfall_low":"0","shortfall_high":"20000","status":"unresolved_bound","cutoff_utc":"2026-12-06T22:00:00.000Z","cutoff_local":"2026-12-06 17:00 America/New_York","settlement_tz":"America/New_York","sources":"Receipt R-4 (day 4):30000","policy_version":"priority/due-date","scenario":"baseline","settled_display":false}],"revises":null,"section_hash":"sha256:d3633170c7d0714f3201c1059b0b2e2eb95c63e0cfc7abf23449202545995861"},"moved":{"schema":"pro-report-section/1","kind":"treasury_schedule","as_of":"2026-12-10T12:00:00Z","currency":"USD","allocator_version":"cash-allocator/1","policy_version":"priority/due-date","scenario_label":"Receipt R-4 moved to day 2 (hypothetical)","is_scenario":true,"evidence_ids":["EV-201","EV-202"],"exclusions":[{"id":"Claim C-9","reason":"pledged_to_facility"}],"rows":[{"bill_id":"Payroll","amount":"80000","covered":"80000","shortfall":"0","shortfall_low":"0","shortfall_high":"0","status":"covered_settled","cutoff_utc":"2026-12-01T22:00:00.000Z","cutoff_local":"2026-12-01 17:00 America/New_York","settlement_tz":"America/New_York","sources":"Payroll account (restricted):50000;Operating account:30000","policy_version":"priority/due-date","scenario":"Receipt R-4 moved to day 2 (hypothetical)","settled_display":true},{"bill_id":"Debt service","amount":"60000","covered":"60000","shortfall":"0","shortfall_low":"0","shortfall_high":"0","status":"covered_conditional","cutoff_utc":"2026-12-03T22:00:00.000Z","cutoff_local":"2026-12-03 17:00 America/New_York","settlement_tz":"America/New_York","sources":"Operating account:30000;Receipt R-4 moved to day 2:30000","policy_version":"priority/due-date","scenario":"Receipt R-4 moved to day 2 (hypothetical)","settled_display":false},{"bill_id":"Vendor invoice","amount":"50000","covered":"30000","shortfall":"20000","shortfall_low":"0","shortfall_high":"20000","status":"unresolved_bound","cutoff_utc":"2026-12-06T22:00:00.000Z","cutoff_local":"2026-12-06 17:00 America/New_York","settlement_tz":"America/New_York","sources":"Receipt R-4 (day 4):30000","policy_version":"priority/due-date","scenario":"Receipt R-4 moved to day 2 (hypothetical)","settled_display":false}],"revises":null,"section_hash":"sha256:6f70c84f291eb2d5cf86845660cb214179406b877527575e45ca54d09c46d13b"},"preview":{"kind":"treasury_schedule","locked":true,"export":false,"value":"A dated schedule of which bills are covered, by which sources, with time zones, evidence IDs and exclusions."},"states":{"wrong_beneficiary":"Receipt R-7 names a different beneficiary. It is excluded and cannot cover a bill.","late_credit":"Receipt R-5 was credited after the 17:00 New York cutoff. It counts from the next day.","stale":"Evidence EV-188 is 52 hours old. Export is paused until it is refreshed.","empty":"No dated bills in this window."}}</script>
++<script type="application/json" id="data">{"baseline":{"schema":"pro-report-section/1","kind":"treasury_schedule","as_of":"2026-12-10T12:00:00Z","currency":"USD","allocator_version":"cash-allocator/1","policy_version":"priority/due-date","scenario_label":"baseline","is_scenario":false,"evidence_ids":["EV-201","EV-202"],"exclusions":[{"id":"Receipt R-4 moved to day 2","reason":"scenario_inactive"},{"id":"Claim C-9","reason":"pledged_to_facility"}],"rows":[{"bill_id":"Payroll","amount":"80000","covered":"80000","shortfall":"0","shortfall_low":"0","shortfall_high":"0","status":"covered_settled","due_at":"2026-12-01T22:00:00.000Z","cutoff_utc":"2026-12-01T22:00:00.000Z","cutoff_local":"2026-12-01 17:00 America/New_York","settlement_tz":"America/New_York","sources":"Payroll account (restricted):50000;Operating account:30000","policy_version":"priority/due-date","scenario":"baseline","settled_display":true},{"bill_id":"Debt service","amount":"60000","covered":"30000","shortfall":"30000","shortfall_low":"30000","shortfall_high":"30000","status":"short","due_at":"2026-12-03T22:00:00.000Z","cutoff_utc":"2026-12-03T22:00:00.000Z","cutoff_local":"2026-12-03 17:00 America/New_York","settlement_tz":"America/New_York","sources":"Operating account:30000","policy_version":"priority/due-date","scenario":"baseline","settled_display":false},{"bill_id":"Vendor invoice","amount":"50000","covered":"30000","shortfall":"20000","shortfall_low":"0","shortfall_high":"20000","status":"unresolved_bound","due_at":"2026-12-06T22:00:00.000Z","cutoff_utc":"2026-12-06T22:00:00.000Z","cutoff_local":"2026-12-06 17:00 America/New_York","settlement_tz":"America/New_York","sources":"Receipt R-4 (day 4):30000","policy_version":"priority/due-date","scenario":"baseline","settled_display":false}],"revises":null,"section_hash":"sha256:95264fea60e33312d15259744e519eff0fa92af3c2ebaf94bcc421790971c1c5"},"moved":{"schema":"pro-report-section/1","kind":"treasury_schedule","as_of":"2026-12-10T12:00:00Z","currency":"USD","allocator_version":"cash-allocator/1","policy_version":"priority/due-date","scenario_label":"Receipt R-4 moved to day 2 (hypothetical)","is_scenario":true,"evidence_ids":["EV-201","EV-202"],"exclusions":[{"id":"Claim C-9","reason":"pledged_to_facility"}],"rows":[{"bill_id":"Payroll","amount":"80000","covered":"80000","shortfall":"0","shortfall_low":"0","shortfall_high":"0","status":"covered_settled","due_at":"2026-12-01T22:00:00.000Z","cutoff_utc":"2026-12-01T22:00:00.000Z","cutoff_local":"2026-12-01 17:00 America/New_York","settlement_tz":"America/New_York","sources":"Payroll account (restricted):50000;Operating account:30000","policy_version":"priority/due-date","scenario":"Receipt R-4 moved to day 2 (hypothetical)","settled_display":true},{"bill_id":"Debt service","amount":"60000","covered":"60000","shortfall":"0","shortfall_low":"0","shortfall_high":"0","status":"covered_conditional","due_at":"2026-12-03T22:00:00.000Z","cutoff_utc":"2026-12-03T22:00:00.000Z","cutoff_local":"2026-12-03 17:00 America/New_York","settlement_tz":"America/New_York","sources":"Operating account:30000;Receipt R-4 moved to day 2:30000","policy_version":"priority/due-date","scenario":"Receipt R-4 moved to day 2 (hypothetical)","settled_display":false},{"bill_id":"Vendor invoice","amount":"50000","covered":"30000","shortfall":"20000","shortfall_low":"0","shortfall_high":"20000","status":"unresolved_bound","due_at":"2026-12-06T22:00:00.000Z","cutoff_utc":"2026-12-06T22:00:00.000Z","cutoff_local":"2026-12-06 17:00 America/New_York","settlement_tz":"America/New_York","sources":"Receipt R-4 (day 4):30000","policy_version":"priority/due-date","scenario":"Receipt R-4 moved to day 2 (hypothetical)","settled_display":false}],"revises":null,"section_hash":"sha256:a50df10518bc30d62bfa253a6895848cb7f57ddbb7e7c9d6d93255e1a459dbf5"},"preview":{"kind":"treasury_schedule","locked":true,"export":false,"value":"A dated schedule of which bills are covered, by which sources, with time zones, evidence IDs and exclusions."},"states":{"wrong_beneficiary":"Receipt R-7 names a different beneficiary. It is excluded and cannot cover a bill.","late_credit":"Receipt R-5 was credited after the 17:00 New York cutoff. It counts from the next day.","stale":"Evidence EV-188 is 52 hours old. Export is paused until it is refreshed.","empty":"No dated bills in this window."}}</script>
+ <script>
+ 
+ const DATA = JSON.parse(document.getElementById("data").textContent);
+diff --git a/worker/lib/risk/cash-allocator.js b/worker/lib/risk/cash-allocator.js
+index 8f71de43..92aa35f9 100644
+--- a/worker/lib/risk/cash-allocator.js
++++ b/worker/lib/risk/cash-allocator.js
+@@ -70,7 +70,11 @@ function capacities(input, bound, scenarios, cutoffMax) {
+   const pledged = new Set();
+   for (const s of input.sources) if (s.kind === "facility") for (const c of s.secured_by ?? []) pledged.add(c);
+   const amountAt = (a) => (a == null ? (bound === "low" ? ZERO : null) : typeof a === "object" ? Q.of(a[bound]) : Q.of(a));
++  const seen = new Set();
+   for (const s of input.sources) {
++    // One canonical id is one source: a repeat listing is never counted again (#766).
++    if (seen.has(s.id)) { excluded.push({ id: s.id, reason: "duplicate_source_id" }); continue; }
++    seen.add(s.id);
+     if (s.scenario && !scenarios.includes(s.scenario)) { excluded.push({ id: s.id, reason: "scenario_inactive" }); continue; }
+     if (pledged.has(s.id)) { excluded.push({ id: s.id, reason: "pledged_to_facility" }); continue; }
+     if (s.kind === "claim" && !s.reviewed) { excluded.push({ id: s.id, reason: "unreviewed_claim" }); continue; }
+@@ -86,7 +90,7 @@ function capacities(input, bound, scenarios, cutoffMax) {
+     const from = settledFrom(s);
+     if (!from) { excluded.push({ id: s.id, reason: "no_bank_credit" }); continue; }
+     const amt = amountAt(s.amount);
+-    out.push({ id: s.id, kind: s.kind, cap: (amt ?? ZERO).sub(s.fee ?? "0").max(ZERO), from, uses: s.uses ?? null, fee: s.fee ?? null });
++    out.push({ id: s.id, kind: s.kind, cap: (amt ?? ZERO).sub(s.fee ?? "0").max(ZERO), from, uses: s.uses ?? null, fee: s.fee ?? null, resource_id: s.resource_id ?? null });
+   }
+   return { caps: out, excluded };
+ }
+@@ -121,10 +125,20 @@ function allocateBound(input, bound, scenarios, priority) {
+   const cutoffMax = Math.max(0, ...live.map((b) => t(b.cutoff_at ?? b.due_at)));
+   const { caps, excluded } = capacities(input, bound, scenarios, cutoffMax);
+   // facility borrowing base: per bill, only claims due by *that* bill's cutoff count
+-  const S = 0, T = 1, so = 2, bo = 2 + caps.length, n = bo + live.length;
++  // Sources drawing on one shared resource (a withdrawal queue, a credit line
++  // reached by several routes) pass through one node whose capacity is the
++  // declared resource cap, or else the largest member's cap: shared liquidity
++  // is allocated once, never once per route (#766).
++  const groups = [...new Set(caps.map((c) => c.resource_id).filter(Boolean))].sort();
++  const S = 0, T = 1, so = 2, bo = 2 + caps.length, ro = bo + live.length, n = ro + groups.length;
+   const cap = Array.from({ length: n }, () => new Array(n).fill(ZERO));
+   const flow = Array.from({ length: n }, () => new Array(n).fill(ZERO));
+-  caps.forEach((c, i) => { cap[S][so + i] = c.cap; });
++  groups.forEach((g, k) => {
++    const members = caps.filter((c) => c.resource_id === g);
++    const declared = input.resources?.[g]?.cap;
++    cap[S][ro + k] = declared != null ? Q.of(declared) : members.reduce((a, c) => a.max(c.cap), ZERO);
++  });
++  caps.forEach((c, i) => { if (c.resource_id) cap[ro + groups.indexOf(c.resource_id)][so + i] = c.cap; else cap[S][so + i] = c.cap; });
+   live.forEach((b, j) => caps.forEach((c, i) => {
+     if (!eligible(c, b)) return;
+     let edge = c.cap;
+@@ -144,11 +158,12 @@ function allocateBound(input, bound, scenarios, priority) {
+   return {
+     bills: live.map((b, j) => {
+       const covered = flow[bo + j][T];
+-      return { id: b.id, amount: Q.of(b.amount), covered, shortfall: Q.of(b.amount).sub(covered),
++      return { id: b.id, amount: Q.of(b.amount), covered, shortfall: Q.of(b.amount).sub(covered), due_at: b.due_at ?? null, cutoff_at: b.cutoff_at ?? b.due_at ?? null,
+         sources: caps.map((c, i) => ({ id: c.id, amount: flow[so + i][bo + j] })).filter((x) => x.amount.cmp(0) > 0) };
+     }),
+     excluded_sources: excluded, excluded_bills: excludedBills,
+-    remaining: caps.map((c, i) => ({ id: c.id, amount: c.cap.sub(flow[S][so + i]) })),
++    remaining: caps.map((c, i) => ({ id: c.id, amount: c.cap.sub(live.reduce((a, _, j) => a.add(flow[so + i][bo + j]), ZERO)) })),
++    resources: groups.map((g, k) => ({ id: g, cap: cap[S][ro + k].toString(), used: flow[S][ro + k].toString() })),
+   };
+ }
+ 
+@@ -171,6 +186,9 @@ export function allocate(input, { scenarios = [], priority = { version: "priorit
+     const settledOnly = b.sources.every((s) => { const x = input.sources.find((y) => y.id === s.id); return x?.kind === "cash" || (x?.kind === "receipt" && x.bank_credit_at && !x.scenario); });
+     return {
+       id: b.id, amount: b.amount.toString(), covered: b.covered.toString(),
++      // The obligation's own dates travel with it, so a report row can be
++      // checked against the dated obligation, not only the caller's context (#783).
++      due_at: b.due_at ? new Date(t(b.due_at)).toISOString() : null, cutoff_at: b.cutoff_at ? new Date(t(b.cutoff_at)).toISOString() : null,
+       shortfall: b.shortfall.toString(),
+       shortfall_range: { low: o.shortfall.toString(), high: b.shortfall.toString() },
+       status: b.shortfall.isZero() ? (settledOnly ? "covered_settled" : "covered_conditional") : o.shortfall.isZero() ? "unresolved_bound" : "short",
+@@ -182,6 +200,7 @@ export function allocate(input, { scenarios = [], priority = { version: "priorit
+     priority_version: priority.version, scenarios: [...scenarios].sort(),
+     bills, excluded_sources: hi.excluded_sources, excluded_bills: hi.excluded_bills,
+     remaining: hi.remaining.map((r) => ({ id: r.id, amount: r.amount.toString() })),
++    shared_resources: hi.resources,
+   };
+ }
+ 
+diff --git a/worker/lib/risk/liquidation-journal.js b/worker/lib/risk/liquidation-journal.js
+index 494535ae..6f9abafb 100644
+--- a/worker/lib/risk/liquidation-journal.js
++++ b/worker/lib/risk/liquidation-journal.js
+@@ -85,7 +85,7 @@ export function healthFactor(position, rule) {
+  * so replaying the same event never debits twice.
+  */
+ export function openJournal(position, rule) {
+-  return { version: LIQUIDATION_JOURNAL_VERSION, rule: { ...rule }, position: norm(position), applied: [], entries: [] };
++  return { version: LIQUIDATION_JOURNAL_VERSION, rule: { ...rule }, position: norm(position), applied: [], entries: [], settlements: [] };
+ }
+ const norm = (p) => ({ collateral: q(p.collateral), debt: q(p.debt), price: q(p.price) });
+ 
+@@ -129,6 +129,18 @@ export function applyLiquidation(journal, event, { sale } = {}) {
+   if (!e.eligible) return { journal, outcome: "ineligible", reason: e.reason, event_id: event.id };
+   if (sale && !sale.executed) return { journal, outcome: "not_executed", reason: sale.reason, event_id: event.id };
+   const s = seizure(journal.position, journal.rule, event.repay);
++  // An executed sale is journaled beside the seizure and must reconcile to it:
++  // the collateral sold is what the liquidator received, the repayment is the
++  // event's, and proceeds = repay + gas + liquidator profit, exactly (#762).
++  let settlement = null;
++  if (sale) {
++    const amount = q(sale.amount), repay = q(sale.repay ?? event.repay), gas = q(sale.gas ?? "0");
++    const profit = sale.proceeds.sub(repay).sub(gas);
++    const mismatch = amount.cmp(s.liquidator) !== 0 ? "sale_amount_not_seized_amount" : repay.cmp(s.repay) !== 0 ? "sale_repay_not_event_repay" : null;
++    if (mismatch) return { journal, outcome: "unreconciled", reason: mismatch, event_id: event.id };
++    settlement = { event_id: event.id, collateral_sold: amount, proceeds: sale.proceeds, repay, gas, swap_fee: sale.swap_fee ?? q(0),
++      liquidator_profit: profit, reconciles: repay.add(gas).add(profit).cmp(sale.proceeds) === 0 };
++  }
+   const position = {
+     collateral: journal.position.collateral.sub(s.seized),
+     debt: journal.position.debt.sub(s.repay),
+@@ -139,9 +151,17 @@ export function applyLiquidation(journal, event, { sale } = {}) {
+     { event_id: event.id, account: "collateral:liquidator", amount: s.liquidator, unit: "collateral" },
+     { event_id: event.id, account: "collateral:treasury", amount: s.treasury, unit: "collateral" },
+     { event_id: event.id, account: "collateral:borrower", amount: s.seized.mul(-1), unit: "collateral" },
++    ...(settlement ? [
++      { event_id: event.id, account: "collateral:liquidator", amount: settlement.collateral_sold.mul(-1), unit: "collateral", memo: "sold" },
++      { event_id: event.id, account: "proceeds:liquidator", amount: settlement.proceeds, unit: "debt" },
++      { event_id: event.id, account: "proceeds:repayment", amount: settlement.repay.mul(-1), unit: "debt" },
++      { event_id: event.id, account: "fees:gas", amount: settlement.gas.mul(-1), unit: "debt" },
++      { event_id: event.id, account: "fees:swap", amount: settlement.swap_fee, unit: "collateral", memo: "retained by the venue" },
++    ] : []),
+   ];
+   return {
+-    journal: { ...journal, position, applied: [...journal.applied, event.id], entries: [...journal.entries, ...entries] },
++    journal: { ...journal, position, applied: [...journal.applied, event.id], entries: [...journal.entries, ...entries],
++      settlements: [...(journal.settlements ?? []), ...(settlement ? [settlement] : [])] },
+     outcome: "executed", event_id: event.id, seizure: s, hf_before: e.hf, hf_after: healthFactor(position, journal.rule),
+   };
+ }
+@@ -166,9 +186,11 @@ export function evaluateSale({ pool, amount, repay, gas = "0", policy = "positiv
+   const s = swapExactIn(pool, amount);
+   const profit = s.out.sub(repay).sub(gas);
+   const feasible = policy === "positive_profit" ? profit.cmp(0) > 0 : s.out.cmp(repay) >= 0;
++  // The venue fee is stated in collateral units (amount × fee); gas in debt units.
++  const terms = { amount: q(amount), repay: q(repay), gas: q(gas), swap_fee: q(amount).mul(pool.fee ?? 0) };
+   return feasible
+-    ? { executed: true, feasible: true, proceeds: s.out, profit, pool: s.pool }
+-    : { executed: false, feasible: false, reason: "unprofitable", proceeds: s.out, profit, pool };
++    ? { executed: true, feasible: true, proceeds: s.out, profit, pool: s.pool, ...terms }
++    : { executed: false, feasible: false, reason: "unprofitable", proceeds: s.out, profit, pool, ...terms };
+ }
+ 
+ /* ---------- report ---------- */
+@@ -203,6 +225,12 @@ export function report(journal, { requested = [], depth_available = true } = {})
+     recognized_deficit: { value: pos.debt.sub(collValue).max(0) },
+     verified_coverage: pos.debt.isZero() ? withheld("no_debt") : { value: collValue.div(pos.debt) },
+     health_factor: !rv ? withheld("rule_version_missing") : { value: hf },
++    // Sale reconciliation (#762): proceeds, fees and profit, each from the journal.
++    sale_proceeds: { value: (journal.settlements ?? []).reduce((a, x) => a.add(x.proceeds), q(0)) },
++    fees_paid: { value: (journal.settlements ?? []).reduce((a, x) => a.add(x.gas), q(0)), unit: "debt" },
++    swap_fees: { value: (journal.settlements ?? []).reduce((a, x) => a.add(x.swap_fee), q(0)), unit: "collateral" },
++    liquidator_profit: { value: (journal.settlements ?? []).reduce((a, x) => a.add(x.liquidator_profit), q(0)) },
++    settlements_reconcile: (journal.settlements ?? []).every((x) => x.reconciles),
+   };
+ }
+ 
+diff --git a/worker/lib/risk/lp-ledger.js b/worker/lib/risk/lp-ledger.js
+index 3fff34cc..220a0432 100644
+--- a/worker/lib/risk/lp-ledger.js
++++ b/worker/lib/risk/lp-ledger.js
+@@ -40,18 +40,32 @@ export function accrueFees(p, { checkpoint, growth_delta_x128 }) {
+ export function removeLiquidity(p, { principal, fees, total }) {
+   const known = principal != null && fees != null;
+   const amount = known ? q(principal).add(fees) : q(total);
+-  p.receivable = { amount, split: known ? { principal: q(principal), fees: q(fees) } : "unknown" };
++  // A later removal adds to what is still owed; it never overwrites an open
++  // receivable (#768). The split stays known only while every part is known.
++  const prev = p.receivable;
++  if (!prev) p.receivable = { amount, split: known ? { principal: q(principal), fees: q(fees) } : "unknown" };
++  else {
++    const split = known && prev.split !== "unknown"
++      ? { principal: prev.split.principal.add(principal), fees: prev.split.fees.add(fees) } : "unknown";
++    p.receivable = { amount: prev.amount.add(amount), split };
++  }
+   p.expected = p.expected.add(amount);
+   p.liquidity = 0n;
+   p.entries.push({ kind: "liquidity_removed", amount: amount.toString(), split: known ? "known" : "unknown" });
+   return p;
+ }
+ 
+-/** Collecting reduces the receivable; it never creates income. */
++/**
++ * Collecting reduces the receivable; it never creates income. A collection
++ * with nothing owed, or larger than what is owed, is refused and changes
++ * nothing: { refused, owed, amount } (#768). The receivable never goes negative.
++ */
+ export function collect(p, { amount, receipt_id }) {
+   if (p.checkpoints.has("collect:" + receipt_id)) return p;
+-  p.checkpoints.add("collect:" + receipt_id);
+   const a = q(amount);
++  if (!p.receivable) return { refused: "no_receivable", owed: "0", amount: a.toString() };
++  if (a.cmp(p.receivable.amount) > 0) return { refused: "collection_exceeds_receivable", owed: p.receivable.amount.toString(), amount: a.toString() };
++  p.checkpoints.add("collect:" + receipt_id);
+   p.receivable = { ...p.receivable, amount: p.receivable.amount.sub(a) };
+   p.received = p.received.add(a);
+   p.entries.push({ kind: "collect", amount: a.toString(), income: "0" });
+diff --git a/worker/lib/risk/performance-ledger.js b/worker/lib/risk/performance-ledger.js
+index 3d8e1d1e..5bb2068e 100644
+--- a/worker/lib/risk/performance-ledger.js
++++ b/worker/lib/risk/performance-ledger.js
+@@ -158,5 +158,59 @@ export function holdBenchmark({ basket, prices_close }) {
+   return { value: v.toString() };
+ }
+ 
++/**
++ * Flow-matched benchmark (#767): the same-basket benchmark receives the
++ * portfolio's external flows at the same marks, so its time-weighted return
++ * and money result share the portfolio's cash-flow timing.
++ * opening: value at marks[0]; basket: { asset: weight } (weights sum to 1);
++ * marks: [{ asset: price }] valuation points; flows_after[j]: flow at mark j,
++ * invested in the basket at that mark's prices.
++ */
++export function flowMatchedBenchmark({ opening, basket, marks, flows_after = [] }) {
++  const w = Object.entries(basket);
++  if (w.reduce((a, [, x]) => a.add(x), ZERO).cmp(ONE) !== 0) return { withheld: ["basket_weights_not_one"] };
++  for (const [j, m] of marks.entries()) for (const [asset] of w) if (m?.[asset] == null) return { withheld: ["missing_benchmark_price:" + asset + "@" + j] };
++  const valueAt = (units, m) => w.reduce((a, [asset]) => a.add(units[asset].mul(m[asset])), ZERO);
++  const buy = (units, amount, m) => { for (const [asset, wt] of w) units[asset] = units[asset].add(q(amount).mul(wt).div(m[asset])); };
++  const units = Object.fromEntries(w.map(([a]) => [a, ZERO]));
++  buy(units, opening, marks[0]);
++  const periods = [];
++  let flow0 = q(flows_after[0] ?? "0");
++  if (!flow0.isZero()) buy(units, flow0, marks[0]);
++  let contributedExtra = flow0;
++  for (let j = 1; j < marks.length; j++) {
++    const start = valueAt(units, marks[j - 1]), end = valueAt(units, marks[j]);
++    const f = q(flows_after[j] ?? "0");
++    if (!f.isZero()) buy(units, f, marks[j]);
++    periods.push({ start_value: start.toString(), end_value: end.toString(), flow_after: f.toString() });
++  }
++  const opening0 = q(opening).add(contributedExtra);
++  const r = returns({ opening: opening0.toString(), periods });
++  return { ...r, periods, flow_schedule: flowSchedule({ opening: opening0.toString(), periods }), lead_flow: flow0.toString() };
++}
++
++/** External flows of a path keyed by the mark they land on (period i ends at mark i+1). */
++function flowSchedule({ periods }) {
++  return periods.map((p, i) => [i + 1, q(p.flow_after ?? "0")]).filter(([, f]) => !f.isZero()).map(([at, f]) => ({ at, amount: f.toString() }));
++}
++
++/**
++ * Portfolio against benchmark on one cash-flow timing (#767). Both must have
++ * the same number of sub-periods and the same external flows at the same
++ * marks; otherwise the comparison is withheld (flow_timing_mismatch).
++ */
++export function comparePerformance(path, bench) {
++  if (!bench || bench.withheld) return { state: "withheld", reasons: ["benchmark_unavailable", ...(bench?.withheld ?? [])] };
++  const port = returns(path);
++  if (port.withheld) return { state: "withheld", reasons: port.withheld };
++  const a = JSON.stringify(flowSchedule(path)), b = JSON.stringify(bench.flow_schedule);
++  if (path.periods.length !== bench.periods.length || a !== b || !q(bench.lead_flow ?? "0").isZero())
++    return { state: "withheld", reasons: ["flow_timing_mismatch"], portfolio_flows: JSON.parse(a), benchmark_flows: JSON.parse(b) };
++  return { state: "comparable", flow_schedule: JSON.parse(a),
++    excess_time_weighted: q(port.strategy_return).sub(bench.strategy_return).toString(),
++    excess_pnl: q(port.investor_pnl).sub(bench.investor_pnl).toString(),
++    portfolio: port, benchmark: { closing: bench.closing, strategy_return: bench.strategy_return, investor_pnl: bench.investor_pnl } };
++}
++
+ /** Quoted APY is a quote, not performance; it is recorded and never converted. */
+ export function realizedFromQuote() { return { withheld: ["quoted_apy_is_not_realized_performance"] }; }
+diff --git a/worker/lib/risk/pro-report-sections.js b/worker/lib/risk/pro-report-sections.js
+index efbeb9df..c8790c72 100644
+--- a/worker/lib/risk/pro-report-sections.js
++++ b/worker/lib/risk/pro-report-sections.js
+@@ -51,10 +51,18 @@ export function freePreview(kind) {
+  * ctx: { policy_version, evidence_ids, scenario_label, settlement_tz, cutoffs: {bill_id: {utc, local}}, as_of }
+  */
+ export function treasurySection(alloc, ctx, { revises = null } = {}) {
++  // A caller-supplied cutoff must agree with the dated obligation the
++  // allocator ran on; a contradicting one is refused, never written (#783).
++  for (const b of alloc.bills) {
++    const given = ctx.cutoffs?.[b.id]?.utc, own = b.cutoff_at ?? b.due_at;
++    if (given && own && Date.parse(given) !== Date.parse(own))
++      throw new Error(`cutoff mismatch for ${b.id}: context ${given}, obligation ${own}`);
++  }
+   const rows = alloc.bills.map((b) => ({
+     bill_id: b.id, amount: b.amount, covered: b.covered, shortfall: b.shortfall,
+     shortfall_low: b.shortfall_range.low, shortfall_high: b.shortfall_range.high, status: b.status,
+-    cutoff_utc: ctx.cutoffs?.[b.id]?.utc ?? null, cutoff_local: ctx.cutoffs?.[b.id]?.local ?? null, settlement_tz: ctx.settlement_tz,
++    due_at: b.due_at ?? null,
++    cutoff_utc: b.cutoff_at ?? b.due_at ?? ctx.cutoffs?.[b.id]?.utc ?? null, cutoff_local: ctx.cutoffs?.[b.id]?.local ?? null, settlement_tz: ctx.settlement_tz,
+     sources: b.sources.map((s) => `${s.id}:${s.amount}`).join(";"),
+     policy_version: alloc.priority_version, scenario: ctx.scenario_label ?? "baseline",
+     // An unresolved beneficiary receipt can never be shown as settled.
+@@ -72,11 +80,31 @@ export function treasurySection(alloc, ctx, { revises = null } = {}) {
+  * Freeze a performance attribution section from performance-ledger results.
+  * parts: { window, reporting_ccy, benchmark_version, returns, lp?: { owed, collected }, fx_version, rankings_suspended: [] }
+  */
++const EXTERNAL_FLOW_KINDS = new Set(["contribution", "deposit", "withdrawal", "transfer_in", "transfer_out", "external_flow"]);
++
+ export function performanceSection(parts, { revises = null } = {}) {
+   const r = parts.returns;
++  // Bridge to source cash flows (#784): external flow lines must equal the
++  // ledger's own external flows (contributed − opening), and opening +
++  // external flows + investment result = closing. The investment result is
++  // its own line, added when the caller states none.
++  const reasons = [];
++  const external = parts.flows.filter((f) => EXTERNAL_FLOW_KINDS.has(f.kind));
++  const investment = parts.flows.filter((f) => !EXTERNAL_FLOW_KINDS.has(f.kind));
++  const sum = (xs) => xs.reduce((a, f) => a.add(f.amount), Q.of(0));
++  let added = null, reconciles = null;
++  if (r.closing != null && r.contributed != null) {
++    const ledgerExternal = Q.of(r.contributed).sub(parts.opening);
++    if (sum(external).cmp(ledgerExternal) !== 0) reasons.push("flows_do_not_reconcile");
++    const result = Q.of(r.closing).sub(parts.opening).sub(sum(external));
++    if (!investment.length) added = { line: "investment_result", amount: result.toString() };
++    else if (sum(investment).cmp(result) !== 0) reasons.push("bridge_does_not_reconcile");
++    reconciles = reasons.length === 0;
++  }
+   const rows = [
+     { line: "opening", amount: parts.opening },
+     ...parts.flows.map((f) => ({ line: f.kind, amount: f.amount })),
++    ...(added ? [added] : []),
+     { line: "closing", amount: r.closing ?? null },
+     { line: "investor_pnl", amount: r.investor_pnl ?? null, denominator: "money (reporting currency)" },
+     { line: "strategy_return_twr", amount: r.strategy_return ?? null, denominator: "time-weighted, per unit invested" },
+@@ -84,7 +112,7 @@ export function performanceSection(parts, { revises = null } = {}) {
+   if (parts.lp) rows.push({ line: "lp_outstanding", amount: Q.of(parts.lp.owed).sub(parts.lp.collected).toString(), owed: parts.lp.owed, collected: parts.lp.collected });
+   return freeze("performance_attribution", {
+     window: parts.window, reporting_ccy: parts.reporting_ccy, benchmark_version: parts.benchmark_version, fx_version: parts.fx_version,
+-    withheld: r.withheld ?? [], rankings_suspended: parts.rankings_suspended ?? [], exclusions: parts.exclusions ?? [],
++    withheld: [...(r.withheld ?? []), ...reasons], reconciles, rankings_suspended: parts.rankings_suspended ?? [], exclusions: parts.exclusions ?? [],
+     disclaimer: "Past results; no return is guaranteed and no investment action is taken.", rows,
+   }, revises);
+ }
+diff --git a/worker/lib/risk/scan-scope.js b/worker/lib/risk/scan-scope.js
+index 9f3880d2..baf26342 100644
+--- a/worker/lib/risk/scan-scope.js
++++ b/worker/lib/risk/scan-scope.js
+@@ -15,8 +15,12 @@ export const SCAN_SCOPE_VERSION = "scan-scope/1";
+ /**
+  * filter: the ?chains= value or null; chains: the chain ids actually scanned;
+  * defaultChains: the default scan set; failed: whether any input failed.
++ * positions (optional): countPositions() for the scanned wallet. A wallet
++ * with unread position slots (unknown or unassessed > 0) is incomplete
++ * coverage, so the scan is excluded from the complete history (#760).
++ * `complete` is true exactly when no reason excludes the scan.
+  */
+-export function scanScope({ filter = null, chains = [], defaultChains = [], failed = false, scored = true, at = Date.now() } = {}) {
++export function scanScope({ filter = null, chains = [], defaultChains = [], failed = false, scored = true, positions = null, at = Date.now() } = {}) {
+   const set = new Set(chains);
+   const coversDefault = defaultChains.every((c) => set.has(c));
+   const reasons = [];
+@@ -24,9 +28,10 @@ export function scanScope({ filter = null, chains = [], defaultChains = [], fail
+   if (!coversDefault) reasons.push("default_chains_not_covered");
+   if (failed) reasons.push("input_failed");
+   if (!scored) reasons.push("not_scored");
++  if (positions && (positions.complete === false || (positions.unknown ?? 0) > 0 || (positions.unassessed ?? 0) > 0)) reasons.push("positions_unread");
+   return {
+     version: SCAN_SCOPE_VERSION,
+-    complete: !filter && coversDefault && !failed,
++    complete: reasons.length === 0,
+     chains: [...chains].sort(),
+     filter: filter || null,
+     scanned_at: new Date(at).toISOString(),
+diff --git a/worker/lib/risk/scenario-inputs.js b/worker/lib/risk/scenario-inputs.js
+index 2c3cc8b9..1cea11dc 100644
+--- a/worker/lib/risk/scenario-inputs.js
++++ b/worker/lib/risk/scenario-inputs.js
+@@ -33,6 +33,7 @@ export const FAILURE = Object.freeze({
+   AVAILABLE_BEFORE_EFFECTIVE: "available_before_effective",
+   SOURCE_MISSING: "source_missing",
+   UNIT_MISSING: "unit_missing",
++  UNIT_MISMATCH: "unit_mismatch",                      // not the declared unit, or units mixed within one leg and kind
+   NOT_DECIMAL: "not_decimal",
+   UNKNOWN_KIND: "unknown_kind",
+   CONFLICTING: "conflicting",                          // same leg, kind and time, different values
+@@ -61,7 +62,7 @@ const isDec = (v) => typeof v === "string" && D.isDecimal(v);
+  *   ok: rejected.length === 0
+  * }
+  */
+-export function validateScenarioInputs(observations = [], { cutoff } = {}) {
++export function validateScenarioInputs(observations = [], { cutoff, units = null } = {}) {
+   const cut = ms(cutoff);
+   if (cut == null) throw new TypeError("cutoff (ISO time or epoch ms) required");
+   const list = (observations || []).map((o, i) => ({ ...o, id: o?.id ?? `obs_${i}` }));
+@@ -77,9 +78,20 @@ export function validateScenarioInputs(observations = [], { cutoff } = {}) {
+     if (avail != null && avail > cut) fail(o, FAILURE.AVAILABLE_AFTER_CUTOFF);
+     if (eff != null && avail != null && avail < eff) fail(o, FAILURE.AVAILABLE_BEFORE_EFFECTIVE);
+     if (typeof o.source_id !== "string" || !o.source_id) fail(o, FAILURE.SOURCE_MISSING);
+-    if (o.kind !== "loan" && (typeof o.unit !== "string" || !o.unit)) fail(o, FAILURE.UNIT_MISSING);
++    // Every quantity carries a unit, loans included (collateral and debt are
++    // compared in it). A declared unit per kind (opts.units) must match (#761).
++    if (typeof o.unit !== "string" || !o.unit) fail(o, FAILURE.UNIT_MISSING);
++    else if (units?.[o.kind] && o.unit !== units[o.kind]) fail(o, FAILURE.UNIT_MISMATCH);
+     kindChecks(o, fail);
+   }
++  // One leg and kind in two units cannot be resolved by recency or by summing:
++  // every such reading is refused until the units are reconciled (#761).
++  const unitsSeen = new Map();
++  for (const o of list) if (typeof o.unit === "string" && o.unit && KINDS.includes(o.kind)) {
++    const k = `${o.leg_id ?? "(none)"}\u0000${o.kind}`;
++    (unitsSeen.get(k) ?? unitsSeen.set(k, []).get(k)).push(o);
++  }
++  for (const group of unitsSeen.values()) if (new Set(group.map((o) => o.unit)).size > 1) for (const o of group) fail(o, FAILURE.UNIT_MISMATCH);
+   ownershipChecks(list, fail);
+   conflictChecks(list, codes, fail);
+ 
+@@ -223,9 +235,21 @@ export function lendingCoverage(loans = [], opts = {}) {
+  * then runs scenarios.js only if every observation used was admissible.
+  * Refusal: { ok: false, http: 422, error: "inadmissible_inputs", failures }.
+  */
+-export function runScenarioAdmitted(request, inputs, observations) {
+-  const v = validateScenarioInputs(observations, { cutoff: request?.as_of });
++export function runScenarioAdmitted(request, inputs, observations, { units = null } = {}) {
++  const v = validateScenarioInputs(observations, { cutoff: request?.as_of, units });
+   if (!v.ok) return { ok: false, http: 422, error: "inadmissible_inputs", cutoff: v.cutoff, failures: v.rejected, legs: v.legs };
++  // The engine computes from inputs.evidence, so each evidence item must be one
++  // of the admitted observations (same source, time and value, on a leg that
++  // holds that asset); otherwise clean observations could vouch for different
++  // numbers (#761).
++  const unbound = [];
++  for (const [asset, e] of Object.entries(inputs?.evidence?.depth ?? {})) {
++    const legIds = new Set((inputs.legs ?? []).filter((l) => l.underlying_id === asset || (l.path ?? []).includes(asset)).map((l) => l.position_id));
++    const match = v.admitted.some((o) => o.kind === "depth" && o.source_id === e?.source && ms(o.effective_at) === ms(e?.as_of) &&
++      typeof o.value === "string" && typeof e?.value === "string" && D.isDecimal(e.value) && D.cmp(o.value, e.value) === 0 && (!legIds.size || legIds.has(o.leg_id)));
++    if (!match) unbound.push({ kind: "depth", asset_id: asset, as_of: e?.as_of ?? null, source: e?.source ?? null });
++  }
++  if (unbound.length) return { ok: false, http: 422, error: "inputs_not_admitted", cutoff: v.cutoff, unbound };
+   const out = runScenario(request, inputs);
+   return out.ok ? { ...out, input_validation: { version: v.version, cutoff: v.cutoff, admitted: v.admitted.map((o) => o.id).sort() } } : out;
+ }
+diff --git a/worker/lib/risk/vault-waterfall.js b/worker/lib/risk/vault-waterfall.js
+index ca4faac5..08fd526c 100644
+--- a/worker/lib/risk/vault-waterfall.js
++++ b/worker/lib/risk/vault-waterfall.js
+@@ -43,6 +43,15 @@ export function waterfall(terms, loss) {
+   const holdings = Object.fromEntries(Object.entries(terms?.tranches ?? {}).map(([k, v]) => [k, q(v).toString()]));
+   if (!terms?.order || !terms.order.length || !terms.reviewed)
+     return { state: "withheld", reason: terms?.order ? "terms_unreviewed" : "priority_order_missing", observed_holdings: holdings };
++  // The selected terms version governs every tranche: the order must name each
++  // tranche of those terms exactly once, and no tranche may be bound to another
++  // version. Otherwise nothing is allocated (#770).
++  const names = Object.keys(terms.tranches ?? {});
++  if (terms.order.length !== names.length || new Set(terms.order).size !== terms.order.length || !terms.order.every((n) => names.includes(n)))
++    return { state: "withheld", reason: "order_not_a_permutation", terms_version: terms.version, observed_holdings: holdings };
++  const bound = terms.tranche_versions ?? {};
++  if (Object.values(bound).some((v) => v !== terms.version))
++    return { state: "withheld", reason: "tranche_version_mismatch", terms_version: terms.version, observed_holdings: holdings };
+   let left = q(loss);
+   const losses = {}, residual = {};
+   for (const name of terms.order) {

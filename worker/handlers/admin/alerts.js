@@ -9,7 +9,7 @@
  * references the source delivery in `payload_json.replayed_from`.
  */
 
-import { requireAdmin, recordAudited, readReason } from "../../lib/admin.js";
+import { requirePermission, recordAudited, readReason } from "../../lib/admin.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 import { newId } from "../../lib/auth.js";
 import { send as sendEmail, isConfigured as emailConfigured } from "../../lib/email.js";
@@ -20,8 +20,37 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 }
 
+// The deliveries list is a support view: it says where an alert went and
+// whether it arrived, never the secret part of the destination or the
+// tenant's alert content (#759/S03 support-view check). A webhook URL can
+// carry its token in the path or query, so only its origin is shown; an
+// email keeps its first character and domain; a telegram chat id keeps its
+// last four digits. The replay route still reads the full destination
+// server-side; nothing here changes what is sent.
+export function maskDestination(kind, destination) {
+  if (destination == null || destination === "") return null;
+  const d = String(destination);
+  if (kind === "webhook") {
+    try { const u = new URL(d); return `${u.protocol}//${u.host}/…`; } catch { return "[unparseable webhook]"; }
+  }
+  if (kind === "email") {
+    const at = d.lastIndexOf("@");
+    return at > 0 ? `${d[0]}…@${d.slice(at + 1)}` : "[email]";
+  }
+  if (kind === "telegram") return d.length > 4 ? `…${d.slice(-4)}` : "…";
+  return "[hidden]";
+}
+
+// Error text from a failed send can quote the URL it called: keep its origin only.
+export function scrubErrorText(text) {
+  if (text == null) return null;
+  return String(text).replace(/\bhttps?:\/\/[^\s"'<>]+/gi, (m) => {
+    try { const u = new URL(m); return `${u.protocol}//${u.host}/…`; } catch { return "[url]"; }
+  });
+}
+
 export async function handleAdminAlertDeliveries(request, env, url) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "alerts.read");
   if (auth instanceof Response) return auth;
 
   const status = url.searchParams.get("status");
@@ -35,7 +64,7 @@ export async function handleAdminAlertDeliveries(request, env, url) {
   binds.push(limit, offset);
   const rows = await env.HEALTH_DB.prepare(
     `SELECT d.id, d.rule_id, d.channel_id, d.user_id, d.fired_at, d.status,
-            d.payload_json, d.error_message, d.delivered_at,
+            d.error_message, d.delivered_at,
             u.primary_wallet, c.kind AS channel_kind, c.destination
      FROM alert_deliveries d
      LEFT JOIN users u ON u.id = d.user_id
@@ -44,11 +73,16 @@ export async function handleAdminAlertDeliveries(request, env, url) {
      ORDER BY d.fired_at DESC LIMIT ? OFFSET ?`
   ).bind(...binds).all();
 
-  return json({ success: true, deliveries: rows.results || [], limit, offset });
+  const deliveries = (rows.results || []).map((r) => ({
+    ...r,
+    destination: maskDestination(r.channel_kind, r.destination),
+    error_message: scrubErrorText(r.error_message),
+  }));
+  return json({ success: true, deliveries, limit, offset });
 }
 
 export async function handleAdminAlertReplay(request, env, deliveryId) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "alerts.replay");
   if (auth instanceof Response) return auth;
 
   const orig = await env.HEALTH_DB.prepare(

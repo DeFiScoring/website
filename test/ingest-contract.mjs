@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadDataset, createReplay } from "./lib/replay.mjs";
+import { loadDataset, createReplay, Queue } from "./lib/replay.mjs";
 import { createFakeObservationStore } from "./lib/fake-observation-store.mjs";
 import {
   BATCH_STATUS, DEAD_LETTER_REASON, OBS_STATE,
@@ -320,10 +320,23 @@ const ALLOWED_WRITERS = new Map([
   [path.join("worker", "lib", "chain", "checkpoint-store-d1.js"), WRITE_RE],
   // alert_observations (alert rule history)
   [path.join("worker", "lib", "alert-store-d1.js"), WRITE_RE],
+  // shared_observations, shared_observation_jobs/_subscriptions/_projections
+  // (#848 shared public read jobs and per-book projections, migration 0059)
+  [path.join("worker", "lib", "shared-observation-store-d1.js"), WRITE_RE],
   // price_, supply_, fx_, tvl_observations through insert(db, table, row) (#160)
   [path.join("worker", "lib", "observations.js"), DYNAMIC_WRITE_RE],
   // registry tables through an interpolated UPDATE (no observations table)
   [path.join("worker", "lib", "registry.js"), DYNAMIC_WRITE_RE],
+  // Carried by #359. Interpolated names, none an observations table:
+  // chains, providers, provider_endpoints (versioned UPDATE, #204)
+  [path.join("worker", "lib", "provider-registry.js"), DYNAMIC_WRITE_RE],
+  // owner_recovery_requests (RECOVERY_TABLE, #243)
+  [path.join("worker", "lib", "owner.js"), DYNAMIC_WRITE_RE],
+  // endpoint_health_daily (HEALTH_TABLE, #209)
+  [path.join("worker", "lib", "chain", "health-store-d1.js"), DYNAMIC_WRITE_RE],
+  // session, API key, wallet and identity tables named by a validated table
+  // map (#531 revocation ledger; observations tables are refused there)
+  [path.join("worker", "lib", "revocation-ledger.js"), DYNAMIC_WRITE_RE],
 ]);
 const isWriter = (src) => WRITE_RE.test(src) || DYNAMIC_WRITE_RE.test(src);
 const offenders = walk("worker").filter((f) => !ALLOWED_WRITERS.has(f) && isWriter(fs.readFileSync(path.join(root, f), "utf8")));
@@ -332,6 +345,40 @@ check("a synthetic offending source is flagged by the lint", isWriter("await db.
   && isWriter("db.prepare('UPDATE supply_observations SET status = ? WHERE obs_id = ?')"));
 const stale = [...ALLOWED_WRITERS].filter(([f, re]) => !fs.existsSync(path.join(root, f)) || !re.test(fs.readFileSync(path.join(root, f), "utf8"))).map(([f]) => f);
 check("every allowlisted writer still writes (no stale allowlist entry)", stale.length === 0, stale);
+
+/* ---------- [queue] the #199 Queue shim drives applyBatch: ack, retry, dead letter ---------- */
+{
+  const items = await readBalances();
+  const ctx = { run_id: "run-q", ingested_at: "2026-01-01T00:05:00Z" };
+  const clean = createFakeObservationStore();
+  for (let i = 0; i < 25; i += 5) await applyBatch(clean, items.slice(i, i + 5), { ...ctx, attempt_id: `page-${i / 5}` });
+
+  const q = new Queue("ingest", { maxRetries: 3 });
+  for (let i = 0; i < 25; i += 5) await q.send({ page: i / 5, items: items.slice(i, i + 5) });
+  await q.send({ page: "poison", items: [] });
+  const store = createFakeObservationStore();
+  const lostAck = new Set([1, 3]);      // these pages are applied, then the ack is lost once
+  const handler = async (batch) => {
+    for (const m of batch.messages) {
+      if (m.body.page === "poison") { m.retry(); continue; }
+      await applyBatch(store, m.body.items, { ...ctx, attempt_id: `page-${m.body.page}` });
+      if (lostAck.has(m.body.page) && m.attempts === 1) m.retry(); else m.ack();
+    }
+  };
+  const out = await q.drain(handler, { batchSize: 10 });
+  check("[queue] a redelivered batch after a lost ack is applied once: contents byte-equal to a clean run",
+    store.export() === clean.export() && out.retried >= 2, out);
+  check("[queue] the poison message is dead-lettered after maxRetries, the rest are acked",
+    q.deadLetter.length === 1 && q.deadLetter[0].body.page === "poison" && q.deadLetter[0].attempts === 4 && q.acked.length === 5, { dead: q.deadLetter.length, acked: q.acked.length });
+  const q2 = new Queue("ingest-throw", { maxRetries: 2 });
+  await q2.send({ page: 0, items: items.slice(0, 5) });
+  const st2 = createFakeObservationStore();
+  let first = true;
+  await q2.drain(async (batch) => { for (const m of batch.messages) await applyBatch(st2, m.body.items, { ...ctx, attempt_id: "page-0" }); if (first) { first = false; throw new Error("consumer crashed after applying"); } });
+  const one = createFakeObservationStore();
+  await applyBatch(one, items.slice(0, 5), { ...ctx, attempt_id: "page-0" });
+  check("[queue] a consumer that throws after applying is redelivered and still applied once", st2.export() === one.export() && q2.acked.length === 1 && q2.deadLetter.length === 0);
+}
 
 /* ---------- contract document names each rule's fixture ---------- */
 const doc = fs.readFileSync(path.join(root, "docs/data-contracts/ingestion-idempotency.md"), "utf8");

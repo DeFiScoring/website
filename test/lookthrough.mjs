@@ -7,6 +7,7 @@ import {
   POSITION_STATUS, normalizePosition, dedupePositions, lookThrough, concentration,
 } from "../worker/lib/lookthrough.js";
 import { runScenario } from "../worker/lib/scenarios.js";
+import { hhi as libHhi } from "../worker/lib/concentration.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -184,6 +185,20 @@ const row_ = (c, k) => c.rows.find((r) => r.key === k);
     r.run.excluded.some((e) => e.position_id === "p09") && r.run.status === "partial", r);
   check("peg loss share uses the full valued denominator including opaque (2500.5 / 3450.5)",
     m("concentration_share_before").value === D.div("2500.5", "3450.5", 12), m("concentration_share_before"));
+}
+
+/* ---------- shared concentration library equivalence (#513) ---------- */
+{
+  // concentration() keeps exact decimal strings and is not delegated (docs/data-contracts/attribution.md).
+  // The library's float HHI over the same identified shares, rounded to the same 12 places, gives the same value.
+  const dims = ["underlying", "issuer", "custodian", "chain", "class"];
+  const pairs = dims.map((by) => {
+    const c = concentration(lt, by, GRAPH);
+    const ids = c.rows.filter((r) => !["opaque", "unknown"].includes(r.key)).map((r) => Number(r.share_of_valued));
+    return { by, helper: c.index.value, lib: Math.round(libHhi(ids, 1) * 1e12) / 1e12 };
+  });
+  check("#513 equivalence: look-through HHI equals the shared library's HHI (12 places) for every non-bridge dimension",
+    pairs.every((p) => Number(p.helper) === p.lib), pairs);
 }
 
 const failed = results.filter((r) => !r.ok).length;

@@ -159,6 +159,21 @@ check("badge has visible text, not only a colour", />\s*Unpriced<\/span>$/.test(
 check("badge carries its sentence as a title", badge.includes('title="The quantity is known'), badge);
 check("an invalid since is dropped rather than printed as Invalid Date", !S.block("stale", { since: "nope" }).includes("Invalid"));
 
+// The wallet overview's on-chain fallback (assets/js/defi-onchain.js) when
+// every upstream fails: it must answer a partial snapshot, not throw. It used
+// to return an undefined `prices` binding, so the fallback threw a
+// ReferenceError whenever /api/portfolio was unavailable.
+{
+  const box = { console: { warn() {}, log() {}, info() {} }, URL, Date, Math, JSON, Promise, Error, Array, Object, String, Number };
+  box.window = box;
+  box.fetch = async () => ({ ok: false, status: 503, json: async () => ({ success: false, error: "unavailable" }) });
+  vm.runInNewContext(fs.readFileSync(path.join(root, "assets/js/defi-onchain.js"), "utf8"), box);
+  let snap = null, err = null;
+  try { snap = await box.DefiOnchain.getWalletSnapshot("0x1111111111111111111111111111111111111111"); } catch (e) { err = String(e); }
+  check("on-chain fallback with every upstream failing returns a snapshot instead of throwing", !err && !!snap, err);
+  check("…and marks it partial, with no positions, rather than an empty observed wallet", !!snap && snap.partial === true && snap.positions.length === 0, snap && { partial: snap.partial, positions: snap.positions.length });
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : "\nall state checks passed");
 suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);
