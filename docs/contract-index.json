@@ -4007,8 +4007,8 @@
    "file": ".github/workflows/tests.yml",
    "entry": "pro-risk-print browser step (#783, #784)",
    "pr": 985,
-   "status": "requested",
-   "note": "node test/pro-risk-print.cjs; needs Chromium, no site build; a visual baseline from another Chromium major is skipped with a label (DFS-20261218-S11)"
+   "status": "main",
+   "note": "node test/pro-risk-print.cjs; needs Chromium, no site build; a visual baseline from another Chromium major is skipped with a label (DFS-20261218-S11); applied by session 03 (DFS-20261218-S03)"
   },
   {
    "file": "test/run.mjs",
@@ -4095,8 +4095,8 @@
    "entry": "pro-risk-exports",
    "test": "test/pro-risk-exports.mjs",
    "pr": 985,
-   "status": "requested",
-   "note": "node suite, no network; listed as deferred in test/manifest.json until applied (DFS-20261218-S11)"
+   "status": "main",
+   "note": "node suite, no network; listed as deferred in test/manifest.json until applied (DFS-20261218-S11); applied by session 03 (DFS-20261218-S03)"
   }
  ]
 }
