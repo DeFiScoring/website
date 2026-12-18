@@ -217,6 +217,10 @@ export function previewModel(revision, layout, opts = {}) {
     account_subtotals, sources: revision.sources || null, flows, commentary, commentary_omitted,
     // Attached sections render only inside a section this layout shows.
     attachments: (revision.attachments || []).filter((a) => sections.some((s) => s.id === a.section)),
+    // Attached rows are frozen text: never converted or scaled. They keep the
+    // revision's own currency at unit 1, whatever display currency or unit the
+    // layout picked, and every output says so (#783, #784).
+    attachments_basis: revision.attachments?.length ? { currency: revision.currency, unit: "1" } : null,
     notes, hidden_notes: hiddenNotes, redactions,
     disclosures: MANDATORY_DISCLOSURES.map((d) => ({ ...d, locked: true })),
   };

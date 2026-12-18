@@ -71,6 +71,29 @@ check('core Pro report is usable without the module', D.buildReport({ id: 'rep1'
   check('an annex covering a subject outside the report scope is withheld (#808 residual)', D.buildReport({ ...core, subjects: ['NAT'] }, { annex, entitled: true }).annex_reason === 'annex_subject_outside_report_scope');
 }
 
+{
+  // S18-F11, F12, F13 regression checks (independent verification record 2026-12-18).
+  const subj = [{ id: 'GOVX', kind: 'governance_token' }];
+  const one = (over) => D.buildAnnex({ subjects: subj, facts: [{ ...base, subject: 'GOVX', attribute: 'legal_wrapper', value: 'Plain Name Ltd', ...over }], inventory: [], as_of: '2026-12-10', revision: 'a1' }).sections[0].rows.find((r) => r.attribute === 'legal_wrapper');
+  check('S18-F11 names implying investor protection, accounting treatment or a cash equivalent are withheld',
+    ['Investor-protected Trust', 'Off-balance-sheet vehicle', 'Cash-equivalent note'].every((v) => one({ value: v }).state === 'missing'));
+  check('S18-F11 an implication inside a structured value is withheld too', one({ value: { name: 'Enforceable Claim Trust' } }).state === 'missing');
+  check('S18-F11 a plain name is still shown', one({}).state === 'verified' && one({}).value === 'Plain Name Ltd');
+  check('S18-F12 a null reviewer, verification or recheck date is missing, never verified',
+    one({ reviewer: null }).state === 'missing' && one({ verification: null }).state === 'missing' && one({ recheck_at: null }).state === 'missing');
+  check('S18-F12 an unparseable recheck date is rejected', D.validateFact('governance_token', { ...base, subject: 'GOVX', attribute: 'legal_wrapper', value: 'x', recheck_at: 'soon' }).includes('bad_date_recheck_at'));
+  const inv = [{ id: 'm1', kind: 'statistical_model', version: '1', validation_state: 'validated', approved_use: 'ranking', owner: 'owner_role' }];
+  const a2 = D.buildAnnex({ subjects: subj, facts: [{ ...base, subject: 'GOVX', attribute: 'legal_wrapper', value: 'Plain Name Ltd' }], inventory: inv, as_of: '2026-12-10', revision: 'a2', supersedes: 'a1' });
+  const pdf = D.renderPdfModel(a2);
+  check('S18-F13 the PDF model names the revision it supersedes', pdf.supersedes === 'a1');
+  const tampered = { ...pdf, inventory: pdf.inventory.map((r) => [...r]) };
+  tampered.inventory[0][3] = 'unvalidated';
+  const par = D.exportParity(tampered, D.renderPackage(a2));
+  check('S18-F13 parity compares the model inventory cell by cell', !par.equal && par.diffs.includes('inventory.m1.validation_state'), par);
+  check('S18-F13 parity reports a missing correction link', D.exportParity({ ...pdf, supersedes: null }, D.renderPackage(a2)).diffs.includes('supersedes'));
+  check('S18-F13 untouched renderings are still at parity', D.exportParity(pdf, D.renderPackage(a2)).equal);
+}
+
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

@@ -218,10 +218,21 @@ export function membersAt(book, t, k = Infinity) {
   return [...state.values()].filter((e) => e.flags.include).sort((a, b) => (a.account_id < b.account_id ? -1 : 1));
 }
 
+/** Version of the membership log as known at k: the sequence number of the last event known by then (0 for none). */
+export function versionKnownAt(book, k = Infinity) {
+  let v = 0;
+  for (const e of book.events) if (e.known_at <= k && e.seq > v) v = e.seq;
+  return v;
+}
+
 /** The as-operated book at t (what was in it), frozen as a snapshot with a hash. */
 export function snapshotAt(book, t, k = Infinity) {
   const members = membersAt(book, t, k).map((e) => ({ account_id: e.account_id, source: e.source, purpose: e.purpose, role: e.role, flags: e.flags }));
-  const body = { book_id: book.book_id, tenant_ref: opaqueRef('tref', book.tenant_id), effective_at: t, known_at: k === Infinity ? null : k, members };
+  // The membership version the snapshot was taken from (#1018): the last event
+  // known at k. It is inside the hash, so a view sealed from this snapshot can
+  // be checked against the version it claims.
+  const membership_version = versionKnownAt(book, k);
+  const body = { book_id: book.book_id, tenant_ref: opaqueRef('tref', book.tenant_id), membership_version, effective_at: t, known_at: k === Infinity ? null : k, members };
   return Object.freeze({ ...body, snapshot_hash: hashOf(body) });
 }
 
