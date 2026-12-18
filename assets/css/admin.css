@@ -240,12 +240,25 @@ body.ds-admin {
 .ds-admin__table .pill--active,
 .ds-admin__table .pill--trialing  { color: var(--ds-green);  border-color: rgba(34,197,94,.4); }
 
+/* Skip link (#1034). */
+.ds-admin__skip { position: absolute; left: 12px; top: -60px; z-index: 1000; padding: 10px 14px; border-radius: 8px; background: var(--ds-cyan); color: #05060a; font-weight: 700; text-decoration: none; }
+.ds-admin__skip:focus { top: 12px; outline: 2px solid #facc15; outline-offset: 2px; }
+.ds-admin__main:focus { outline: none; }
+
+/* Prose links (#1033): unstyled links fell back to #0000EE on the dark
+   surface. Zero specificity, so styled links keep their colour. */
+:where(body) :where(a:not([class])) { color: var(--ds-cyan); text-decoration: underline; text-underline-offset: 2px; }
+:where(body) :where(a:not([class])):focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
+
 /* ---------- gate (auth lockout) ---------- */
 .ds-admin__gate {
   display: grid;
   place-items: center;
   min-height: 60vh;
 }
+/* display:grid above outranks the user-agent [hidden] rule; without this the
+   lockout card rendered for signed-in administrators too (#1032). */
+.ds-admin__gate[hidden] { display: none; }
 .ds-admin__gate-card {
   background: var(--ds-surface);
   border: 1px solid var(--ds-border);
@@ -254,7 +267,9 @@ body.ds-admin {
   text-align: center;
   max-width: 440px;
 }
-.ds-admin__gate-card h1 { margin: 0 0 10px; font-size: 22px; }
+.ds-admin__gate-card h2 { margin: 0 0 10px; font-size: 22px; }
+/* The brand is the page h1 (#1032: with the gate hidden the console had none). */
+h1.ds-admin__brand-text { margin: 0; font-size: inherit; line-height: inherit; }
 .ds-admin__gate-card p  { margin: 0 0 18px; color: var(--ds-muted); }
 
 /* ---------- modal ---------- */

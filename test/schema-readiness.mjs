@@ -49,7 +49,8 @@ function firstFailure(order) {
 }
 // file → the earlier files it cannot be applied without, including what
 // those need. Found by leaving earlier files out one at a time, latest
-// first; a file something kept already needs is not tried.
+// first; a file something kept already needs is not tried. Then the earlier
+// files that cannot be applied after it are added (below).
 function prerequisites() {
   const needs = {};
   for (const f of files) {
@@ -60,6 +61,19 @@ function prerequisites() {
       if (!firstFailure([...without, f])) kept = without;
     }
     needs[f] = kept;
+  }
+  // An earlier file can also be needed first because it cannot be applied
+  // after this one: 0015 rebuilds users, which SQLite refuses once 0031's
+  // triggers on role_assignments name users. Applied after the file (and
+  // after what both need), such an earlier file fails; it is then a
+  // prerequisite too.
+  for (const f of files) {
+    for (const e of files.slice(0, files.indexOf(f))) {
+      if (needs[f].includes(e)) continue;
+      const base = files.filter((x) => x !== e && x !== f && (needs[f].includes(x) || needs[e].includes(x)));
+      if (firstFailure([...base, f, e])?.name === e) needs[f].push(e);
+    }
+    needs[f].sort();
   }
   return needs;
 }

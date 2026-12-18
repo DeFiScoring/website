@@ -1,0 +1,73 @@
+{
+  "matrix": "#873 independent launch decisions",
+  "prepared": "2026-12-16",
+  "status": "No row is approved. Every decision belongs to the owner; this file records evidence and blockers only.",
+  "rules": {
+    "independence": "Each row is decided on its own. Core portfolio does not wait for pricing, news licensing, hosted model quality or third-party hosts.",
+    "release_blockers": ["mistaken cross-account collateral interpretation", "hidden cost", "unauthorized disclosure", "false assurance"],
+    "research_is_not_authorization": "A positive study or evaluation result is not deployment approval.",
+    "unsupported_channels": "off"
+  },
+  "paid_analysis_gate": {
+    "conditions": {
+      "authoritative_receipts": { "met": false, "evidence": "receipts tested on synthetic price book only (test/ai-adapter.mjs); no vendor reconciliation" },
+      "rights": { "met": false, "evidence": "gpt-oss licence/terms read is an owner item (#857)" },
+      "verified_journal_recovery": { "met": false, "evidence": "restore with projection replay tested on fixtures (test/usage-settlement.mjs); no production backup drill" },
+      "authorized_commercial_settlement": { "met": false, "evidence": "collect() and topUp() return collection_disabled (worker/lib/usage-statement.js)" },
+      "explicit_price_acceptance": { "met": false, "evidence": "quote flow exists (buildQuote); no accepted live price book" },
+      "documented_quality_benefit": { "met": false, "evidence": "held-out evaluation pre-registered; live arms unrun (docs/models/heldout-eval-preregistration.md)" }
+    },
+    "panel_criteria": { "task_improvement_pp": 5, "review_time_reduction_pct": 15, "measured": false },
+    "state": "disabled"
+  },
+  "studies": [
+    { "id": "find_vulnerable_loan", "target": "10 of 12 non-engineers find the vulnerable loan within 45 s", "state": "unrun", "recruitment": "not approved" },
+    { "id": "advisor_export", "target": "5 of 6 advisors export the right book within 3 min", "state": "unrun", "recruitment": "not approved" },
+    { "id": "integrator_reproduce", "target": "3 of 4 integrators reproduce an authorized result", "state": "unrun", "recruitment": "not approved" },
+    { "id": "panel_review_time", "target": "panel cuts review time by 15% with a 5 pp task improvement", "state": "unrun", "recruitment": "not approved" }
+  ],
+  "rows": [
+    { "id": "core_portfolio", "purpose": "First-party multi-wallet book: membership, sealed view, per-scope loan health, flows, model comparison", "flag": "pi_core (proposed)",
+      "evidence": ["test/portfolio-membership.mjs", "test/portfolio-cutoff.mjs", "test/loan-health.mjs", "test/flow-reconcile.mjs", "test/model-compare.mjs", "test/launch-matrix.mjs (synthetic core demo)"],
+      "accountable_role": "owner (product)", "blockers": ["private routes #255, #745", "event-log migration slot", "#833 phone/desktop evidence", "real phone/browser compatibility not run"],
+      "review_by": "2027-01-15", "rollback": "flag off; book data kept; no recompute", "decision": "pending_owner" },
+    { "id": "pro_report", "purpose": "Personal Pro report save and export at zero AI cost", "flag": "plan_rights_v2 (proposed)",
+      "evidence": ["test/plan-rights.mjs"], "accountable_role": "owner (product, pricing)", "blockers": ["#871 report builder and exports", "public pricing table still lists PDF export on Plus only", "#805 study unrun"],
+      "review_by": "2027-01-15", "rollback": "flag off restores the public table rights", "decision": "pending_owner" },
+    { "id": "news_metadata", "purpose": "Dated headline and link for admitted sources", "flag": "news_metadata (proposed)",
+      "evidence": ["test/licence-register.mjs"], "accountable_role": "owner (licensing)", "blockers": ["#853 admission by permitted use", "per-source licence"],
+      "review_by": "2027-02-01", "rollback": "hide source cards; keep claims register", "decision": "pending_owner" },
+    { "id": "news_summary", "purpose": "Licensed summary text next to holdings", "flag": "news_summary (proposed)",
+      "evidence": [], "accountable_role": "owner (licensing)", "blockers": ["summary rights per source", "#854 origin grouping", "#855 disputed-news mapping"],
+      "review_by": "2027-02-01", "rollback": "metadata only", "decision": "pending_owner" },
+    { "id": "news_fulltext_in_analysis", "purpose": "Source text passed to a hosted specialist", "flag": "news_analysis (proposed)",
+      "evidence": ["test/agent-plan.mjs (news rights gate)"], "accountable_role": "owner (licensing, legal)", "blockers": ["model-input rights per source", "paid_analysis_gate"],
+      "review_by": "2027-03-01", "rollback": "plans list the news analyst as unavailable", "decision": "pending_owner" },
+    { "id": "model_route_gpt_oss_20b", "purpose": "Hosted specialist on Workers AI gpt-oss-20b", "flag": "route_qualified=false",
+      "evidence": ["test/ai-adapter.mjs", "test/agent-orchestrator.mjs", "test/heldout-eval.mjs (stub arms)", "docs/data-contracts/workers-ai-usage.md"],
+      "accountable_role": "owner (pilot approval, licence read)", "blockers": ["model licence/terms read", "owner-approved pilot and invoice reconciliation", "live evaluation arm"],
+      "review_by": "2027-02-01", "rollback": "route qualified=false; deterministic output only", "decision": "pending_owner" },
+    { "id": "model_route_gpt_oss_120b", "purpose": "Hosted specialist on Workers AI gpt-oss-120b", "flag": "route_qualified=false",
+      "evidence": ["test/ai-adapter.mjs", "test/heldout-eval.mjs (stub arms)"], "accountable_role": "owner (pilot approval, licence read)", "blockers": ["as 20b", "cost per accepted review unmeasured"],
+      "review_by": "2027-02-01", "rollback": "route qualified=false", "decision": "pending_owner" },
+    { "id": "billing_settlement", "purpose": "Collect usage charges", "flag": "collection disabled in code",
+      "evidence": ["test/usage-ledger.mjs", "test/payer-ledger-do.mjs", "test/usage-settlement.mjs", "test/usage-statement.mjs"], "accountable_role": "owner (finance, legal)",
+      "blockers": ["settlement route and terms", "DO binding in wrangler (S03)", "production backup drill"], "review_by": "2027-03-01", "rollback": "collection_disabled", "decision": "pending_owner" },
+    { "id": "scheduled_review", "purpose": "Recurring authorized review", "flag": "scheduled_review (proposed)",
+      "evidence": ["test/usage-statement.mjs (recurring authorization)"], "accountable_role": "owner (product, finance)", "blockers": ["paid_analysis_gate", "scheduler binding"],
+      "review_by": "2027-03-01", "rollback": "pause all schedules; nothing deleted", "decision": "pending_owner" },
+    { "id": "chatgpt", "purpose": "Read-only MCP for ChatGPT", "flag": "mcp_host_chatgpt (proposed)",
+      "evidence": ["test/mcp-portfolio.mjs", "test/mcp-hosts.mjs", "test/cross-channel.mjs"], "accountable_role": "owner (connectors)",
+      "blockers": ["OAuth authorization server", "MCP Worker config and deploy", "real account test by plan/workspace", "mobile unverified"],
+      "review_by": "2027-02-15", "rollback": "revoke all host grants; disable discovery", "decision": "pending_owner" },
+    { "id": "claude", "purpose": "Read-only MCP for Claude", "flag": "mcp_host_claude (proposed)",
+      "evidence": ["test/mcp-portfolio.mjs", "test/mcp-hosts.mjs", "test/cross-channel.mjs"], "accountable_role": "owner (connectors)",
+      "blockers": ["as ChatGPT"], "review_by": "2027-02-15", "rollback": "revoke all host grants", "decision": "pending_owner" },
+    { "id": "local_mcp", "purpose": "User-operated desktop agent over the remote MCP service", "flag": "mcp_local_client (proposed)",
+      "evidence": ["test/mcp-desktop-client.mjs"], "accountable_role": "owner (connectors)", "blockers": ["no real client verified (LM Studio unverified)", "OAuth server"],
+      "review_by": "2027-02-15", "rollback": "revoke grants", "decision": "pending_owner" },
+    { "id": "offline_file", "purpose": "Offline evidence packet with isolated reader", "flag": "offline_packet (proposed)",
+      "evidence": ["test/offline-packet.mjs", "test/cross-channel.mjs"], "accountable_role": "owner (product, privacy)", "blockers": ["#833 frames", "issuer signing decision (none issued)"],
+      "review_by": "2027-02-01", "rollback": "remove the export option; exported files cannot be recalled", "decision": "pending_owner" }
+  ]
+}

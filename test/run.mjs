@@ -9,8 +9,10 @@
 //
 // Requires Node >= 22.5 for node:sqlite.
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { runSuite, report } from "./lib/run-summary.mjs";
+import fs from "node:fs";
+import { runSuite, report, summaryRecord } from "./lib/run-summary.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
@@ -62,6 +64,7 @@ const SUITES = [
   ["alert-state", "alert rule state: hysteresis, dwell, gap-safe memory, coverage loss, replay order"],
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
   ["scenarios", "stress-lab scenarios: exact decimals, stated ranges, insufficient inputs, not a forecast"],
+  ["liquidation-cascade", "liquidation cascade research prototype: shared depth, impact, replenishment, attribution identity and Python oracle (#509; synthetic)"],
   ["reserve-ladder", "reserve liquidity ladder states and redemption-run what-if with sourced haircuts, withheld on stale or undisclosed ladders (#515; synthetic)"],
   ["lookthrough", "portfolio look-through: typed positions, duplicates, conservation, cycles, concentration, privacy"],
   ["rescore", "scheduled re-scoring: stalest-first selection, freshness gate, score_change loop"],
@@ -107,6 +110,16 @@ const SUITES = [
   ["evidence-types", "evidence taxonomy: envelope validation, credential-free locators, lineage independence, call-site classification"],
   ["replay", "replay datasets: manifest hashes, fail-closed fetch, seeded generator, recorder scrubbing, R2 and queue shims"],
   ["morpho", "Morpho Blue: market discovery, derived per-market health factors, pillar parity"],
+  ["cost-model", "Cloudflare pilot cost model: 4 profiles x 36 months, reconciliation, grant expiry, dated FX, unpriced meters (#793)"],
+  ["fork-recovery", "fork rewind: shallow reorg, finalized conflict, unknown ancestor, stall; digest-gated generation switch; range runner (#789)"],
+  ["gateway-eligibility", "Ethereum Gateway gates: silence is never approval, five uses without inheritance, lapse is restrictive, no activation (#786)"],
+  ["ingest-outbox", "ingestion outbox in simulation: fenced lease, crash matrix, one logical effect, watermarks, release pointer, DLQ receipts (#788)"],
+  ["lending-pilot", "lending pilot fixtures: Aave replay, alert comparison, cohort study, Morpho look-through, topology (#712, #785-#796)"],
+  ["network-admission", "25 network admission decisions: strict opt-in policy, requested/effective source and reason, #258 default unchanged (#785)"],
+  ["position-math", "exact LTV, health factor and buffer: protocol and display rounding, scenario boundaries, BigInt reference (#791)"],
+  ["qualification-gaps", "qualification gap-fills: escaped view cells, missing ranges, conflicting duplicates as fork signals, affected projections (#785, #788, #789)"],
+  ["source-activation", "source activation packet and gate: offline, synthetic; PR #884 cross-checks skipped when absent (#195, #712, #785-#787, #793)"],
+  ["strict-gateway", "strict single-source reads: no fallback provider, bounded backoff, lookback and log-split boundaries, hash pinning (#787)"],
   ["cap-math", "capitalization arithmetic: exact BigInt fixed point, one half-even rounding, no peg or 1:1 FX (#163)"],
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
   ["site-build", "Pages build: route manifest, nothing internal published, dashboard noindex, parity check is strict"],
@@ -141,6 +154,7 @@ const SUITES = [
   ["overrides", "risk overrides: withhold or less favourable only, mandatory expiry and evidence, fail-closed audit, marked items"],
   ["states", "data states: an outage never reads as a zero; vocabulary matches docs/state-vocabulary.md"],
   ["canvas-inventory", "every chart canvas has a table equivalent, or is listed as non-data or pending (#137)"],
+  ["methodology-hub", "methodology hub (#220): generated model pages equal the cards, gate status and registry; claims and link safety"],
   ["research-index", "public asset index: dated demo fixtures, source adapter stands in for the rankings API, page never ranks"],
   ["research-detail", "asset detail fixtures: contributions sum to the rating, attribution, gaps, withheld shows nothing"],
   ["loadtest", "load-test driver: production refused, five workloads dry-run offline, abort rules, limits and cost never estimated (#203)"],
@@ -180,10 +194,14 @@ const SUITES = [
   ["node-manifest", "node control-plane manifest preflight and drift on sanitized fixtures (#257)"],
   ["control-plane-observe", "effective control-plane configuration observed from a Worker env and fed to the #337 validator (#257)"],
   ["node-restore-credentials", "credential revocation survives a non-production restore (#257, #210)"],
+  ["control-plane-adversarial", "S12 control-plane defects closed: own-key node operations, revoked secret reuse, routing.publish + bound step-up, terminal retirement and restore guard (#258, #242, #257, #259)"],
   ["restore-rehearsal", "offline restore rehearsal: corrective ledger, immutable hashes, triggers, snapshot evidence, refusals; recovery table (#531)"],
   ["node-ops-fixtures", "node operations fixtures current and consistent with the registry and permission matrix (#209, #214, #244)"],
   ["node-ops-payloads", "operator acceptance for the node screens on payloads built by the real modules (#209, #214, #244)"],
   ["admin-nodes-view", "read-only blockchain nodes view renders the #427 payloads and #359 read responses (#244)"],
+  ["admin-incidents-view", "read-only incident and rollback history rendered from stored rows (#244)"],
+  ["admin-models-view", "read-only model validation and promotion view (#244)"],
+  ["admin-universe-view", "read-only universe, coverage, licences and freshness view (#241)"],
   ["connector", "outbound connector: platform session, adapter and reference connector over an in-memory duplex (#213, #207)"],
   ["connector-portability", "connector protocol, session and adapter independent of host platform, transport and chain family (#207, #213)"],
   // Sources, ingestion and observability.
@@ -226,6 +244,7 @@ const SUITES = [
   // Asset classes, cohorts, capitalization and coverage.
   ["common-dimensions", "common asset risk dimensions reproduce fixture values; spec and registry agree (#177)"],
   ["class-stablecoin", "stablecoin class slice: peer groups, peg, reserve, collateral, redemption, abstention (#189)"],
+  ["comet-base-price", "Compound v3 base token valued at the market's observed price, unpriced never par (#189)"],
   ["class-rwa", "RWA class slice: six factor groups from dated evidence, review expiry, size never read for severity (#190)"],
   ["class-protocol-token", "protocol-token class slice: insufficient never defaults, capitalization never read (#188)"],
   ["class-native", "native asset class slice: observed custody, ladder liquidity, cohort status with nothing omitted (#187)"],
@@ -277,6 +296,7 @@ const SUITES = [
   // Validation, policy and repository checks.
   ["validation-baselines", "liquidity, volatility and market cap baselines: versioned, as-of only, abstaining (#251; synthetic)"],
   ["validation-runner-bridge", "the #251 baselines through the walk-forward runner and comparison rule; fixture-only when absent (#248, #251)"],
+  ["s28-validation-oracle", "independent oracle for walk-forward, outcome and baseline-comparison math; spec divergences pinned to docs/verification/s28 (#248, #249, #251; synthetic)"],
   ["validation-stability", "stability and robustness invariants, each checker catching a broken variant (#250; synthetic)"],
   ["validation-class-robustness", "metamorphic robustness relations over the stablecoin, RWA and common-dimension drafts (#250)"],
   ["validation-advanced-entry", "advanced-model entry gates: no gate met without evidence; cards and registry checked (#516)"],
@@ -292,13 +312,73 @@ const SUITES = [
   ["action-pins", "every action reference in every workflow pinned to a full SHA with an exact, consistent version (#574)"],
   ["action-compat", "pinned action releases fit their workflow inputs, Node 24 runtime and artifact pairs; one major per change (#574)"],
   ["crypto-known-answers", "published known answers: digests, MACs, secp256k1, SIWE and ERC-2098 recovery, billing signature, report hash, export paths (#578)"],
+  ["security-authz-control-plane", "security criteria for node credentials, enrollment, routing and restore (#240)"],
+  ["security-authz-identity", "security criteria for sessions, OAuth and wallet proofs (#240)"],
+  ["security-authz-routes", "route-level authorization: no session, non-admin, cross-account, refusal bodies (#240)"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
+  // Admin stack and node enrollment carried by #359 (S10 carrier; S12 reviews the auth rows).
+  ["admin-acceptance-s08", "session 08 acceptance over the composed admin stack: roles, bound step-up grants, credential recovery, audit rows (S08-013..020)"],
+  ["admin-authz", "role x action authorization matrix: every principal fixture against every routed /api/admin/* endpoint (#240)"],
+  ["admin-stack-upgrade", "admin and node stack migrations applied one at a time over seeded data: rows kept, integrity and guards live (S08-005)"],
+  ["authz-identity-fields", "identity-like fields (email, display name, alert channels) are never an authorization source (#238)"],
+  ["chain-credentials", "credential references, rotation, revocation and egress/relay limits with fake credentials (#210)"],
+  ["endpoint-enrollment", "source enrollment workflow on a synthetic chain and simulated endpoints (#214)"],
+  ["enrollment-actions-conformance", "enrollment engine against the operator-action fixtures: invalid transitions, rehearsal walk, vocabularies (#214, #375)"],
+  ["owner-lifecycle", "owner lifecycle: bootstrap ceremony, last-owner guard, revocation (#243)"],
+  ["restore-guards", "one restored database, both guards: role and credential revocations re-applied from a trusted audit log (S08-N50)"],
+  ["roles", "least-privilege role model: permission matrix as data and the decision function (#239)"],
+  ["roles-restore", "a revoked operator scope stays revoked after an offline restore (S08-25)"],
+  ["step-up", "step-up for sensitive admin actions: policy rows per permission and the challenge flow (#242)"],
+  ["validation-evidence", "validation evidence: full SHA, lockfile digest, runtime, totals; stale or mismatched evidence refused by the Worker and Pages builds (#571)"],
+  ["branch-policy", "proposed main protection as data: required check names against the workflows, offline API comparison (#549)"],
+  ["pr-readiness", "revision-aware merge readiness: conflicts vs stale results, no run vs failure, pair conflicts without writing objects (#596)"],
   ["changelog", "per-PR changelog notes (trial): duplicate, malformed, conflicting and lost notes; deterministic assembly; not published (#598)"],
   ["browser-scorers", "#523 browser scorer inventory: unlisted scorers, severity labels and wallet band classes fail; RWA copies equal the registered table"],
   ["model-monitoring", "tiers, review-by, activation rule after cutover, exact-fraction indicators, one review item per breach, unset limits stay unknown (#526)"],
+  ["model-inventory", "one-registry reconciliation: cards, browser inventory and scale remaps resolve to LEGACY_MODELS or a class parameter document; no unauthorised scale transform; exact remap oracle (S21, #176 #523 #524)"],
+  ["model-validation", "independent validation record and gate: fails closed until #527, bound to the parameter hash, validator is not the author, append-only (S21, #185 #526)"],
   ["risk-cohort-evidence", "risk features derived from stored observations, coverage context, collection blocks; no public path fetches (#182)"],
   ["risk-cohort-public-reads", "first-25 public reads serve stored snapshots only (#182/#183)"],
   ["risk-cohort-packet", "first-25 reviewer packet regenerates byte for byte; independent review stays not_performed (#183)"],
+  ["risk-alert-bias", "Risk R14 (#773): alert follow-up bias and value of more evidence. Synthetic cases only."],
+  ["risk-as-known-replay", "Assurance X6 (#826): information-at-the-time replay. Synthetic analogues of a shared-pool"],
+  ["risk-bridge-ledger", "Risk R6 (#765): cross-chain claim conservation. Synthetic route, no RPC."],
+  ["risk-cash-allocator", "Risk R7 (#766): restricted cash and shared liquidity, allocated once. Synthetic treasury."],
+  ["risk-claim-dossier", "Risk R5 (#764): holder-specific redemption rights. Synthetic stablecoin and RWA share class."],
+  ["risk-diligence-annex", "Validation S8 (#808): optional institutional diligence annex (fictional assets only)."],
+  ["risk-evidence-register", "Assurance X1 (#821): evidence register. Sanitized study map; synthetic evidence events."],
+  ["risk-exit-depth", "Assurance X5 (#825): exit depth, operational delays and overlapping liquidity claims. Fixtures only."],
+  ["risk-explanation-eval", "Validation S4 (#804): explanation evaluation harness over the PG-A01–PG-A12 corpus."],
+  ["risk-fx-treasury", "Assurance X9 (#829): dated FX, payment calendars and unreliable settlement. Synthetic."],
+  ["risk-governed-change", "Risk R4 (#763): reassessment of positions affected by a governed rule"],
+  ["risk-liquidation-journal", "Risk R3 (#762): single-market liquidation journal on the issue's synthetic"],
+  ["risk-lp-ledger", "Risk R9 (#768): concentrated-liquidity principal and fee receivables. Synthetic pool."],
+  ["risk-mandate", "Assurance X7 (#827): mandate editor and portfolio limit review. Synthetic portfolio."],
+  ["risk-mobile-study", "Validation S5 (#805): mobile comprehension study protocol and gates (synthetic, de-identified)."],
+  ["risk-performance-ledger", "Risk R8 (#767): investor P&L, time-weighted return, rewards, wrappers, roll-forward. Synthetic."],
+  ["risk-permitted-use", "Assurance X3 (#823): control indicators and permitted-use policy fixtures."],
+  ["risk-pilot-economics", "Validation S6/S7 (#830, #831): pilot gates and renewal economics over synthetic records."],
+  ["risk-pro-prototype", "#783/#784/#805–#808/#822/#827/#829 research prototypes: prototype/risk-pro/ is generated by"],
+  ["risk-pro-report-sections", "Risk R15/R16 (#783, #784): Pro report sections for the treasury schedule and performance attribution."],
+  ["risk-rank-stability", "Assurance X8 (#828): historical membership and rank stability. Synthetic cohort."],
+  ["risk-rare-event", "Risk R13 (#772): rare-event validation harness. Synthetic frozen cohort."],
+  ["risk-rating-stability", "Assurance X4 (#824): rating stability and cutoff sensitivity. Synthetic blinded pairs."],
+  ["risk-reconstruction", "Validation S3 (#803): two independent consumers reconstruct the same review and corrections."],
+  ["s18-pro-report-oracle", "Independent oracle (#871, S18): exact-rational HF, buffer, LTV, subtotals, look-through and flows against JSON, CSV and print; transformed-leak probes."],
+  ["s18-assurance-probes", "Independent probes (#821, #823, #808, S18): evidence-register, permitted-use and diligence-annex controls, with a strict known-defect list."],
+  ["s18-independent-reconstruction", "Independent verification (#803, S18): consumer C from the contract alone; differential cases against A and B with strict known-defect list."],
+  ["risk-research-assistant", "Distribution I5 (#806): cited research assistant scenarios with synthetic providers."],
+  ["risk-review-telemetry", "Validation S2 (#802): completed-review measurement without client holdings. Synthetic events."],
+  ["workload-isolation", "lane admission over shared provider budgets: customer reserve, backfill share, shedding, replay to an isolated sink at zero provider cost; duplicate, out-of-order and interrupted cases (#144, #145, #197)"],
+  ["risk-scan-scope", "Risk R1 (#760): a filtered or interrupted wallet scan must not replace the"],
+  ["risk-scenario-inputs", "Risk R2 (#761): typed scenario-input validation, exact breach tests and"],
+  ["risk-staking-ledger", "Risk R10 (#769): staking and restaking losses while a withdrawal is pending. Synthetic strategies."],
+  ["risk-surface-parity", "Distribution I6 (#807): one version across Pro file, API v2 and MCP after recovery (synthetic)."],
+  ["risk-synthetic-leverage", "Risk R12 (#771): synthetic margin, PT leverage, custodian settlement. Research-only fixtures."],
+  ["risk-tenant-assurance", "Assurance X2 (#822): two-tenant synthetic acceptance matrix for the reference guard,"],
+  ["risk-vault-waterfall", "Risk R11 (#770): vault authority and senior/junior waterfall. Synthetic vault and tranched note."],
+  ["risk-wallet-completeness", "Risk R1 (#760): position counting, exact share thresholds and identity-safe"],
+  ["risk-wtp-study", "Validation S1 (#801): willingness-to-pay protocol and gate, synthetic interviews only."],
   ["deployment-evidence", "deployment control and audit evidence: none vs unknown, audit correspondence needs a basis, no audit-count input, audit copy claims, proposed schema (#506)"],
   ["loss-events", "external loss events: taxonomy v1, as-of ledger look-ahead, reviewer and source required, no loss figure without method and confidence (#507)"],
   ["protocol-track", "protocol-risk research track: applicability matrix, unset thresholds withhold, insufficient never neutral, prt_/ast_/position distinct (#505)"],
@@ -323,6 +403,10 @@ const SUITES = [
   ["attest", "production attestation: release record vs main, offline fixtures (#291)"],
   ["release-ledger", "release ledger: publication order, rollback target, verify-only runs (#297, #553)"],
   ["licence-register", "source licence register and publish-time check: display/export/API channels, expiry, shared upstream (#195)"],
+  ["residual-verification", "frozen-fixture checks for #222 snapshot identity, #234 hash coverage and incomplete inputs, #746 restatement, #750 version-bound approval, #752 correction links"],
+  ["operational-verification", "frozen-fixture checks: divergence records compared sources and times (#201), review-due rule and override expiry before publication (#235), correction retention, freshness age with budget (#241), delayed vs failed work with owner and recovery action (#148)"],
+  ["review-queue-producers", "daily review-queue producers over migration 0053: due evidence and expiring overrides become items once per cause, audit-first, capped per run (#235)"],
+  ["market-data-verification", "market-data residual checks (#153–#172, #512): schema provenance, unrounded quantity and FX precision, rank-change attribution, stability across supply revisions, finalized rows across a backfill"],
   ["reliability-coverage", "reconcile scheduled coverage vs real service outcomes when telemetry is incomplete; error-budget replay; missing telemetry never improves the level (#753)"],
   ["reliability-authority", "current publication authority before cached/conditional/historical reads; revoked packages never endorsed; tenant-isolated private variants (#754)"],
   ["reliability-restore", "fence restored D1 timelines and revalidate duplicate evidence before publishing; stale writers fenced by generation (#755)"],
@@ -330,7 +414,35 @@ const SUITES = [
   ["reliability-alert-claim", "durable claim in the active alert scanner and reconcile uncertain sends; at-most-once; no auto-retry without idempotency (#757)"],
   ["reliability-contention", "protect live reads and Pro report jobs from replay saturation and tenant contention; fair inter-tenant progress (#758)"],
   ["reliability-release-gate", "gate release evidence on a seeded ranking journey; each semantic anomaly yields its own hold reason (#759)"],
+  ["pro-reports", "personal Pro reports: capabilities, frozen revision, local library, composer/preview, local PDF/CSV/JSON export (#743, #774-#778)"],
+  ["pro-review", "client books, approval, issuance, recipient access, corrections and recurring drafts on the D1 shim (#779-#782)"],
+  ["reports-v2-route", "/api/v2/reports through worker/index.js: session, server capability decision, flagged routes off without a pro_* query, CSRF first (#774)"],
+  ["challenge-journey", "challenge a figure, blind review and corrected report on fixtures (#752)"],
+  ["pro-product", "Pro product contracts: shell, risk inbox, alerts, coverage ledger, dossiers, look-through, scope, plans, admin, trust center (#809-#820)"],
+  ["pro-attachments", "Attached report sections: incident, protocol evidence, class section and look-through frozen into the revision and exported (#811, #813-#815)"],
+  ["pro-risk-exports", "R15/R16 treasury schedule and performance attribution in the shared Pro export: PDF, CSV and JSON reconcile row by row with the frozen section; tampering caught; committed sample exports current (#783, #784)"],
+  ["pro-flows", "Flow explorer (#852): the frozen sample equals the reconcile and trace contracts; swap once, boundary re-read without changing membership, filters, superseded revision and the report section"],
+  ["pro-news", "News and governance evidence (#853-#855): permitted use, removal never reappears, grouping by origin, no averaging across windows or families, no look-ahead, holdings once, corrections, no-news state"],
+  ["portfolio-membership", "membership versioned across linked, watched and imported accounts; actor, revert, generation (#844)"],
+  ["portfolio-cutoff", "sealed portfolio view with one common cutoff; cross-tenant snapshots refused (#847)"],
+  ["flow-reconcile", "transfers, wallet boundaries, multi-hop swaps, fees and source evidence (#849, #852)"],
+  ["loan-health", "isolated loan breaches before any consolidation; numeric ordering (#850)"],
+  ["model-compare", "deterministic risk models compared only on identical inputs (#851)"],
+  ["usage-ledger", "price-book receipts, per-payer reservation and exactly-once settlement on a synthetic tariff (#856-#861)"],
+  ["agent-plan", "analysis plan over one frozen portfolio; scoped specialist calls, read-only tools (#862, #863, #869)"],
+  ["connector-boundary", "connector reads cannot reach the ledger, price book, plan compiler, fetch or an AI binding; assistant sees the browser projection (#843, #867, #869)"],
+  ["proof-binding", "proof of control bound to account, network, purpose and membership generation; one use; withdrawal and relink invalidate (#846)"],
+  ["pro-acceptance", "Pro acceptance over one frozen two-wallet fixture: reports, reconciliation, review and issuance end to end (#743-#782)"],
+  ["risk-cohort-oracle", "independent cohort oracle reproduces published states and withholds blanked inputs (#183)"],
 ];
+
+// Time limits from test/manifest.json (#556): a suite still running after its
+// timeout_s is stopped and reported as timed out, naming its last check, so a
+// hung suite cannot run into the job's own timeout unnamed. budget_s is the
+// expected time; a suite over it is listed in the summary, not failed.
+const manifest = JSON.parse(readFileSync(path.join(here, "manifest.json"), "utf8"));
+const limits = new Map(manifest.entries.filter((e) => e.lane === "runner").map((e) => [e.id, e]));
+const DEFAULT_TIMEOUT_S = manifest.default_timeout_s || 120;
 
 const [maj, min] = process.versions.node.split(".").map(Number);
 if (maj < 22 || (maj === 22 && min < 5)) {
@@ -346,10 +458,13 @@ for (const [name, desc] of SUITES) {
   const r = await runSuite(process.execPath, ["--no-warnings", "--import", "./test/lib/net-guard.mjs", path.join(here, `${name}.mjs`)], {
     cwd: repoRoot,
     env: { ...process.env, DEFI_NET_GUARD: NET_GUARD_WARN.has(name) ? "warn" : "enforce" },
+    timeoutMs: (limits.get(name)?.timeout_s || DEFAULT_TIMEOUT_S) * 1000,
   });
-  results.push({ name, ...r });
+  results.push({ name, budgetMs: limits.get(name)?.budget_s ? limits.get(name).budget_s * 1000 : null, ...r });
 }
 
 const failed = report(results);
+// Totals for the validation evidence record (#571); written only when asked.
+if (process.env.RUN_SUMMARY_JSON) fs.writeFileSync(process.env.RUN_SUMMARY_JSON, JSON.stringify(summaryRecord(results), null, 2) + "\n");
 console.log(failed ? `\n\x1b[31m${failed} suite(s) failed\x1b[0m` : "\n\x1b[32mall suites passed\x1b[0m");
 process.exit(failed ? 1 : 0);

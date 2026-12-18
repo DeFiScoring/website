@@ -141,6 +141,29 @@ const errBody = (code, message = "x") => ({ data: { error: { code, message } }, 
   const [a, b] = await Promise.all([first, second]);
   check("latest(): older request aborted, newer answered", !a.ok && a.error.kind === "aborted" && b.ok, { a: a.error, b: b.ok });
 }
+// Item 38: an older answer that completes after it was replaced is never surfaced.
+{
+  const later = (ms, v) => () => new Promise((r) => setTimeout(() => r(v), ms));
+  const api = Api.create({ mode: "fixture", fixtures: {
+    "/api/v1/rankings/fungible?q=u": later(40, { status: 200, body: rk.body }),
+    "/api/v1/rankings/fungible?q=us": later(5, { status: 200, body: rk.body }),
+  } });
+  const order = [];
+  const first = api.latest("index", (signal) => api.rankings("fungible", { q: "u" }, { signal })).then((r) => (order.push("older"), r));
+  const second = api.latest("index", (signal) => api.rankings("fungible", { q: "us" }, { signal })).then((r) => (order.push("newer"), r));
+  const [a, b] = await Promise.all([first, second]);
+  check("latest() in fixture mode: the older answer arrives last and reads aborted, not a stale success",
+    order.join() === "newer,older" && !a.ok && a.error.kind === "aborted" && b.ok, { order, a: a.error, b: b.ok });
+  // A fetch that ignores the abort signal and answers late (live mode).
+  let n = 0;
+  const deaf = async () => { const me = ++n; await new Promise((r) => setTimeout(r, me === 1 ? 40 : 5)); return { status: 200, headers: hdrs({}), text: async () => JSON.stringify(rk.body) }; };
+  const live = Api.create({ mode: "live", fetch: deaf });
+  const [c, d] = await Promise.all([
+    live.latest("index", (signal) => live.rankings("fungible", { q: "u" }, { signal })),
+    live.latest("index", (signal) => live.rankings("fungible", { q: "us" }, { signal })),
+  ]);
+  check("latest() in live mode: a fetch that ignores the signal still yields aborted for the replaced call", !c.ok && c.error.kind === "aborted" && d.ok, { c: c.error, d: d.ok });
+}
 
 // ---- Pending routes ---------------------------------------------------------------
 {
