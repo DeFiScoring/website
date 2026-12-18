@@ -10,13 +10,9 @@
 // Cases marked contract_silent are owner decisions and are reported, never asserted.
 import { runDifferential } from "../validation/independent/s18/differential.mjs";
 
-const KNOWN = new Set([
-  // Fixed: R03:A, R03:B (S18-F02) and N01:A, N01:B (S18-F01).
-  "R04:A",            // "1e3" accepted as an exact decimal
-  "R05:A", "R05:B",   // non-integer block accepted (B truncates to 100)
-  "N02:B",            // all revisions withdrawn gives current = -Infinity
-  "N03:A",            // offsets ordered as strings, not instants
-]);
+// Every contract defect found by S18 in A and B is fixed: F01/F02 (#1011), F03/F04.
+// Add an entry here only for a newly found, recorded defect.
+const KNOWN = new Set([]);
 
 const results = [];
 const check = (name, ok, detail) => {
