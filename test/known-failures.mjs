@@ -81,12 +81,12 @@ function runWith(suite, mutate) {
 }
 const find = (es, s, c) => es.find((e) => e.suite === s && e.case === c);
 
-// A changed observation (the page is now marked partial) changes the
+// A changed observation (the answer is now marked) changes the
 // signature: an allowance never absorbs a different failure. The job-matrix
 // allowances were retired with #143 (#683), so this runs on provider-scenarios.
-const sig = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "nft-moralis-cursor").signature.marked = true; });
+const sig = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "token-price-defillama-time-dropped").signature.marked = true; });
 check("mutation: provider-scenarios fails when an allowed case fails differently, naming both signatures",
-  sig.code === 1 && /"id":"nft-moralis-cursor","allowance":"signature-changed"/.test(sig.out) && /registered \{"kind":"value","marked":true,"dated":false,"sourced":true\}/.test(sig.out), sig.out.slice(-1500));
+  sig.code === 1 && /"id":"token-price-defillama-time-dropped","allowance":"signature-changed"/.test(sig.out) && /registered \{"kind":"value","marked":true,"dated":false,"sourced":false\}/.test(sig.out), sig.out.slice(-1500));
 // The provider-matrix error-body allowances were retired when #119 fixed them,
 // so the mutation re-registers one of those cases with its old signature: the
 // fixed read no longer matches it, and the suite must say so.
@@ -95,14 +95,16 @@ const cls = runWith("provider-matrix", (es) => { es.push({ suite: "provider-matr
   added: "2026-12-09", expires: "2027-03-14", note: "re-registered by the mutation test" }); });
 check("mutation: provider-matrix fails when a registered defect returns a different result class",
   cls.code === 1 && /FAIL  known defect still present \(#119, provider-error-body-read-as-data\) — getNativeBalance:error-envelope/.test(cls.out) && /"allowance":"signature-changed"/.test(cls.out), cls.out.slice(-1500));
-const exp = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "nft-moralis-cursor").expires = "2026-12-01"; });
+const exp = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "token-price-defillama-time-dropped").expires = "2026-12-01"; });
 check("expiry: provider-scenarios fails on an expired entry, naming it",
-  exp.code === 1 && /provider-scenarios:nft-moralis-cursor allowance expired on 2026-12-01 \(#119\)/.test(exp.out), exp.out.slice(-1500));
-const gone = runWith("provider-scenarios", (es) => { es.splice(es.indexOf(find(es, "provider-scenarios", "nft-moralis-cursor")), 1); });
+  exp.code === 1 && /provider-scenarios:token-price-defillama-time-dropped allowance expired on 2026-12-01 \(#119\)/.test(exp.out), exp.out.slice(-1500));
+const gone = runWith("provider-scenarios", (es) => { es.splice(es.indexOf(find(es, "provider-scenarios", "token-price-defillama-time-dropped")), 1); });
 check("retirement: removing an entry whose case still fails turns it into an ordinary failure (not-registered)",
-  gone.code === 1 && /"id":"nft-moralis-cursor","allowance":"not-registered"/.test(gone.out), gone.out.slice(-1500));
+  gone.code === 1 && /"id":"token-price-defillama-time-dropped","allowance":"not-registered"/.test(gone.out), gone.out.slice(-1500));
 check("register: job-matrix holds no allowances since #143 was fixed (#683)", !reg.entries.some((e) => e.suite === "job-matrix"));
 check("register: provider-matrix holds no allowances since the #119 error-body reads were fixed", !reg.entries.some((e) => e.suite === "provider-matrix"));
+check("register: the four pagination entries are retired (a truncated list is unavailable, #119 ruling 2026-12-18)",
+  !reg.entries.some((e) => ["erc20-alchemy-pagekey", "nft-alchemy-pagekey", "nft-moralis-cursor", "nft-reservoir-continuation"].includes(e.case)));
 check("register: batch-slot-dropped is retired (a short batch answer now throws, #119)", !reg.entries.some((e) => e.case === "batch-slot-dropped"));
 rmSync(tmp, { recursive: true, force: true });
 
