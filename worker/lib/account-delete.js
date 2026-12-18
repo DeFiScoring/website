@@ -36,6 +36,12 @@ export const USER_SCOPED = [
   ["watched_wallets", "DELETE FROM watched_wallets WHERE user_id = ?"],
   ["api_key_usage", "DELETE FROM api_key_usage WHERE key_id IN (SELECT id FROM api_keys WHERE user_id = ?)"],
   ["api_keys", "DELETE FROM api_keys WHERE user_id = ?"],
+  ["wallet_proofs", "DELETE FROM wallet_proofs WHERE user_id = ?"],
+  ["wallet_proof_challenges", "DELETE FROM wallet_proof_challenges WHERE user_id = ?"],
+  ["portfolio_membership_events", `DELETE FROM portfolio_membership_events WHERE ${inUserPortfolios}`],
+  ["portfolio_membership_removals", "DELETE FROM portfolio_membership_removals WHERE user_id = ?"],
+  ["shared_observation_projections", "DELETE FROM shared_observation_projections WHERE user_id = ?"],
+  ["shared_observation_subscriptions", "DELETE FROM shared_observation_subscriptions WHERE user_id = ?"],
   ["portfolio_positions", `DELETE FROM portfolio_positions WHERE ${inUserPortfolios}`],
   ["portfolio_import_runs", `DELETE FROM portfolio_import_runs WHERE ${inUserPortfolios}`],
   ["portfolio_sources", `DELETE FROM portfolio_sources WHERE ${inUserPortfolios}`],
@@ -45,6 +51,11 @@ export const USER_SCOPED = [
   ["account_identities", "DELETE FROM account_identities WHERE user_id = ?"],
   ["sessions", "DELETE FROM sessions WHERE user_id = ?"],
   ["wallet_connections", "DELETE FROM wallet_connections WHERE user_id = ?"],
+  ["asset_watchlist_items", "DELETE FROM asset_watchlist_items WHERE list_id IN (SELECT id FROM asset_watchlists WHERE user_id = ?)"],
+  ["asset_watchlists", "DELETE FROM asset_watchlists WHERE user_id = ?"],
+  ["asset_watchlist_visits", "DELETE FROM asset_watchlist_visits WHERE user_id = ?"],
+  ["subject_alert_rules", "DELETE FROM subject_alert_rules WHERE user_id = ?"],
+  ["alert_preferences", "DELETE FROM alert_preferences WHERE user_id = ?"],
 ];
 
 // Tables that predate the user model and key on the address itself; erased
