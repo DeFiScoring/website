@@ -13,6 +13,8 @@
   while loading and when the data was unavailable.
 - Added: per-route budgets for weight, requests, layout shift and the "good"
   timing thresholds, set from a measured run (`test/fixtures/perf-budgets.json`,
-  `docs/validation/perf-budgets.md`). They are proposed: a breach is reported,
-  and fails only once the owner approves them. A heavy-script fixture checks the
+  `docs/validation/perf-budgets.md`). A heavy-script fixture checks the
   evaluator on every run.
+- Changed: the owner approved the budgets on 2026-12-18. A route over its
+  budget now fails the CI browser job; a legitimate rise updates that route's
+  budget in the same PR, with its reason.
