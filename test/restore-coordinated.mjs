@@ -1,7 +1,7 @@
 // #531 recovery objectives by class, coordinated restore groups, and a rehearsed restore that
 // covers accounts, configuration, registry and audit history together. Offline, synthetic.
 import fs from "node:fs";
-import { rehearse, manifestOf } from "../scripts/restore-rehearsal.mjs";
+import { rehearse, manifestOf, exportManifest } from "../scripts/restore-rehearsal.mjs";
 
 const results = [];
 const check = (name, cond, detail) => { results.push({ name, ok: !!cond }); console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail))); };
@@ -9,7 +9,7 @@ const rc = JSON.parse(fs.readFileSync(new URL("../docs/architecture/recovery-cla
 const doc = fs.readFileSync(new URL("../docs/architecture/recovery.md", import.meta.url), "utf8");
 const fx = JSON.parse(fs.readFileSync(new URL("./fixtures/restore-rehearsal/coordinated.json", import.meta.url), "utf8"));
 const clone = (o) => JSON.parse(JSON.stringify(o));
-const run = (f, target) => rehearse({ fixture: f, manifest: manifestOf(fx), target });
+const run = (f, target) => rehearse({ fixture: f, manifest: manifestOf(fx), exportManifest: exportManifest(f), target });
 
 // 1. Objectives by class
 check("1: ten classes, matching the recovery.md table", rc.classes.length === 10 && rc.classes.every((c) => doc.includes(c.name.split(" (")[0])), rc.classes.map((c) => c.name));
