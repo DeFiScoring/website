@@ -5,7 +5,8 @@
 // updated. Probes with holds === null are owner decisions and are only printed.
 import { runProbes } from "../validation/independent/s18/probes-assurance.mjs";
 
-const KNOWN = new Set(["E01", "E04", "E05", "E06", "E07", "E08", "U02", "U03", "U05", "U06", "D01", "D02", "D03", "D05", "D06", "D07", "D08", "D10", "D11"]);
+// #808 D01–D03, D05–D08, D10, D11 fixed (S18-F11, F12, F13).
+const KNOWN = new Set(["E01", "E04", "E05", "E06", "E07", "E08", "U02", "U03", "U05", "U06"]);
 let pass = 0, fail = 0;
 for (const x of runProbes()) {
   const label = `${x.id} #${x.issue} ${x.criterion}`;

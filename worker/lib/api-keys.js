@@ -72,12 +72,21 @@ export async function authenticateApiKey(request, env) {
   if (!env.HEALTH_DB) return { error: "db_unavailable", status: 503 };
 
   const key_hash = await hashKey(raw);
+  // The owner row is read in the same statement as the key. A suspended
+  // account (users.suspended_at set) or a key whose owner row is gone must
+  // not authenticate: suspension stops every credential the account holds,
+  // not only its sessions (#127). Keys are not revoked on suspension, so
+  // lifting it restores them.
   const row = await env.HEALTH_DB.prepare(
-    "SELECT id, user_id, name, revoked_at FROM api_keys WHERE key_hash = ?"
+    `SELECT k.id, k.user_id, k.name, k.revoked_at,
+            u.id AS owner_id, u.suspended_at
+       FROM api_keys k LEFT JOIN users u ON u.id = k.user_id
+      WHERE k.key_hash = ?`
   ).bind(key_hash).first();
 
   if (!row) return { error: "invalid_api_key", status: 401 };
   if (row.revoked_at) return { error: "api_key_revoked", status: 401 };
+  if (!row.owner_id || row.suspended_at != null) return { error: "account_unavailable", status: 401 };
 
   const sub = await getSubscription(env, row.user_id);
   return { key_id: row.id, user_id: row.user_id, name: row.name, tier: sub.tier };

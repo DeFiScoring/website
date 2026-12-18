@@ -61,3 +61,55 @@ export function project(job, observation, books) {
   }
   return { ok: true, evidence, outcomes: out };
 }
+
+/** The shared job for one subscription: the same id groupJobs gives it. */
+export function jobFor(s) {
+  const key = jobKey(s);
+  const [source, chain, address, filter] = key.split('|');
+  return { job_id: 'obs_' + hashOf({ key }).slice(7, 23), source, chain, address, filter };
+}
+
+/**
+ * Choose which due jobs run this tick (#848). Current risk alerts have
+ * reserved capacity: background work may use at most capacity - alert_reserve
+ * slots, so a backlog of background reads can never starve an alert read.
+ * Alert jobs may use every slot. Within a lane: earliest due first, then
+ * job_id, so the plan is deterministic. A job whose lease has not expired is
+ * running elsewhere and is skipped.
+ *   jobs: [{ job_id, lane: 'risk_alert'|'background', next_due_at, lease_until }]
+ */
+export function planTick(jobs, { now, capacity, alert_reserve = 0 }) {
+  if (!Number.isInteger(capacity) || capacity < 0) return { ok: false, code: 'invalid_capacity' };
+  const reserve = Math.min(Math.max(0, alert_reserve | 0), capacity);
+  const ready = jobs.filter((j) => j.next_due_at <= now && !(j.lease_until > now))
+    .sort((a, b) => a.next_due_at - b.next_due_at || (a.job_id < b.job_id ? -1 : 1));
+  const alerts = ready.filter((j) => j.lane === 'risk_alert');
+  const background = ready.filter((j) => j.lane !== 'risk_alert');
+  const runAlerts = alerts.slice(0, capacity);
+  const bgSlots = Math.max(0, Math.min(capacity - reserve, capacity - runAlerts.length));
+  const runBackground = background.slice(0, bgSlots);
+  const run = [...runAlerts, ...runBackground];
+  const ran = new Set(run.map((j) => j.job_id));
+  return { ok: true, run, deferred: ready.filter((j) => !ran.has(j.job_id)).map((j) => ({ job_id: j.job_id, lane: j.lane, reason: j.lane === 'risk_alert' ? 'capacity' : 'reserved_for_alerts_or_capacity' })) };
+}
+
+/**
+ * Watchdog (#848): expected work against what happened. Every active job with
+ * at least one subscriber is expected to succeed once per interval. A job
+ * past interval + grace since its last success (or creation) yields one
+ * monitoring interruption per missed window. The window index makes it
+ * idempotent: running the watchdog twice in one window adds nothing.
+ *   jobs: [{ job_id, active, subscribers, interval_ms, last_success_at, created_at }]
+ */
+export function watchdog(jobs, { now, grace_ms = 0 }) {
+  const out = [];
+  for (const j of [...jobs].sort((a, b) => (a.job_id < b.job_id ? -1 : 1))) {
+    if (!j.active || !(j.subscribers > 0)) continue;
+    const since = j.last_success_at ?? j.created_at;
+    const overdue = now - since - j.interval_ms - grace_ms;
+    if (overdue <= 0) continue;
+    const window = Math.floor((now - since) / j.interval_ms);
+    out.push({ job_id: j.job_id, kind: 'interruption', since, overdue_ms: overdue, window });
+  }
+  return out;
+}

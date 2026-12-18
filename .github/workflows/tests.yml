@@ -272,6 +272,9 @@ jobs:
       - name: Public asset index (browser, #217)
         run: node test/research-index-a11y.cjs
 
+      - name: Methodology hub (browser, #220)
+        run: node test/methodology-hub-a11y.cjs
+
       - name: Public asset detail (browser, #218)
         run: node test/research-asset-a11y.cjs
 
@@ -337,7 +340,10 @@ jobs:
       - name: Design P20 and P25 phone boards (browser, #735, #740)
         run: node test/prototype-713-p20-p25.cjs
 
-      - name: Performance baseline, structure only (browser, #537)
+      - name: Design network admission test modes (browser, #739)
+        run: node test/prototype-713-o24-test-modes.cjs
+
+      - name: Performance budgets and structure (browser, #537)
         run: node test/perf-baseline.cjs
 
       - name: Admin Health tab job queues (browser, #148)
@@ -370,6 +376,12 @@ jobs:
 
       - name: Pro reports page (browser, #743, #774-#778)
         run: node test/pro-ui.cjs
+
+      - name: R15/R16 report sections, print visual check (browser, #783, #784)
+        run: node test/pro-risk-print.cjs
+
+      - name: Route-sweep UI fixes (browser, #1032-#1039, #1043)
+        run: node test/s38-ui-fixes.cjs
 
       # pro_shell and pro_reports stay off in _config.yml. A flag-on copy is
       # built into its own directory; the suite also checks the default _site/.

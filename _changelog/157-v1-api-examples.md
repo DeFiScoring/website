@@ -1,6 +1,15 @@
 ## Unreleased — `/api/v1` examples in api.md, replayed against the router (#157, #166)
 
-No route, handler, migration or flag changes.
+No route, migration or flag changes.
+
+- The corrections receipt is no longer cacheable. The answer to
+  `POST /api/v1/corrections` (the `202` receipt, which names one reporter's
+  `request_id`, and every refusal) and every `429` are now
+  `cache-control: no-store`. Before, they were `public, max-age=60`.
+- A null `fully_diluted_valuation` in the capitalization detail now names
+  its reason. It is `not-recorded` when no FDV row is on record, and
+  `licence` when the row is withheld. The pinned payloads are re-pinned:
+  three capitalization files and the intake receipt.
 
 - `api.md` gains §9. It documents the public `/api/v1` reads (directory,
   resolve, excluded queue, entities, change feed, corrections, rankings,

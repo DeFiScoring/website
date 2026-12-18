@@ -101,6 +101,15 @@ The wallet score keeps its existing `scored` / `reason` fields;
   Conflicting: NFT tiers are fallbacks read in order, so the first answering
   tier is the observation and no reconcile step applies. No alert rule or
   export reads NFT data yet (`test/nft-status-matrix.mjs` asserts this).
+- **Truncated provider lists (#119, owner ruling 2026-12-18):** a list whose
+  answer carries a next-page marker (Alchemy `pageKey`, Moralis `cursor`,
+  Reservoir `continuation`) is not the wallet's list. That tier's read fails
+  with reason `truncated` and the next tier is asked. If none answers in full,
+  the read is `unavailable` (NFT: `collections: null`, the tier listed in
+  `tiers`; ERC-20: a failed `erc20` read). It is never `partial`, never
+  labelled `observed` and never cached. Pinned in `test/provider-scenarios.mjs`.
+  Not yet covered: the reader's own caps (Alchemy ERC-20 at 100 tokens, the
+  Etherscan ERC-20 tier at 8), which drop rows without a provider marker.
 - **FX (#73):** a missing rate → `unavailable` with `requested_fiat`; amounts
   stay in USD and say so; never relabelled 1:1.
 - **Cache, badge, alerts, storage (#124):** carry `status` through; an alert
@@ -170,9 +179,9 @@ What the two score routes do today when their inputs cannot be read:
 |---|---|---|---|
 | `GET /api/score/{slug}`, upstream unreadable | 502, `score: null`, `status: unavailable`, `reason` | n/a (not stored) | numeric-free abstention, 300 s |
 | `GET /api/score/{slug}`, evidence too thin | 200, `score: null`, `band: null`, `status: insufficient`, `reason`, `coverage` | n/a | numeric-free abstention, 300 s |
-| `GET /api/score/{slug}`, DeFiLlama answered, the explorer did not | 200, a score with no points for contract age or source, `status: partial`, `coverage` 0.5, `reason` | n/a | the score, for the normal six hours (open decision 8) |
+| `GET /api/score/{slug}`, DeFiLlama answered, the explorer did not | 200, a score with no points for contract age or source, `status: partial`, `coverage` 0.5, `reason` | n/a | the score, for 120 s (`PARTIAL_CACHE_TTL_SECONDS`), not the six hours an observed score gets (decision 8, owner 2026-12-16); the last-good copy is unchanged |
 | `GET /api/wallet-score`, sources down or no footprint | 200, `scored: false`, `score: null`, `reason` | none | none |
-| `POST /api/health-score` (legacy), same engine | same `scored` / `reason` as above | none | labelled abstention under `health:v2:` for `HEALTH_ABSTAIN_TTL_SECONDS` (default 120 s) |
+| `POST /api/health-score` (legacy), same engine | same `scored` / `reason` as above | none | labelled abstention under `health:v2:` for `HEALTH_ABSTAIN_TTL_SECONDS` (default 120 s); a `partial` result is cached for the same 120 s, not 1800 s (#551, owner 2026-12-16) |
 
 Rules that hold on every route, tested together in `test/unavailable-inputs.mjs`:
 
@@ -267,7 +276,14 @@ Recorded here so that the code does not take them silently.
 7. **Resolved: prior outage rows (#590).** The policy in "A score stored
    before the fix" applies to all current-score readers. Production row-class
    counts were recorded read-only on #590; no production rows were changed here.
-8. **A score computed while the explorer was down.** When DeFiLlama answers
+8. **Resolved: a score computed while the explorer was down (#551).** Owner
+   decision, 2026-12-16: such a `partial` score is cached for 120 s
+   (`PARTIAL_CACHE_TTL_SECONDS`), not six hours, and a `partial` wallet result
+   on the legacy `POST /api/health-score` for the same 120 s, not 1800 s. The
+   stale-labelled last-good copy keeps its own lifetime. Tested in
+   `test/protocol-score-status.mjs`, `test/legacy-health-score.mjs` and
+   `test/unavailable-inputs.mjs`. The record before the decision follows.
+   When DeFiLlama answers
    and both Etherscan reads fail (timeout, HTTP error, quota, or no API key),
    the protocol route returns a number without contract age or source
    verification: `partial`, coverage 0.5, which is exactly the threshold of
@@ -281,5 +297,5 @@ Recorded here so that the code does not take them silently.
    request during an explorer outage reads DeFiLlama and the explorer again.
    The helpers also return the same "nothing" for a failed read and for an
    explorer that answered with no transactions or no source record, so the
-   two cannot be told apart yet. `test/unavailable-inputs.mjs` pins today's
-   behaviour under this number.
+   two cannot be told apart yet. `test/unavailable-inputs.mjs` pins the
+   decided behaviour under this number.
