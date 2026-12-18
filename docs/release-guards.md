@@ -5,15 +5,8 @@ the Worker (`.github/workflows/deploy.yml`, owner runbook in
 `docs/release-publisher.md`) and the static site on Cloudflare Pages
 (`.github/workflows/pages.yml`, migration plan in `docs/pages-migration.md`).
 
-> **Status (2026-12-14).** The scripts and tests below are on the branch.
-> The workflow changes they describe are in the S03 workflow patch and
-> **are not live yet**. `test/workflow-guards.mjs` lists everything the
-> live workflows do not do yet in `KNOWN_GAPS`, as strict expected
-> failures. The patch empties that list. Until it lands:
->
-> - a preview with no token fails red;
-> - a superseded Pages push fails at "Pre-upload — still the current main";
-> - nothing re-reads the PR after a preview is approved.
+> **Status.** Live. `test/workflow-guards.mjs`
+> keeps `KNOWN_GAPS` empty: a workflow change that undoes a guard fails it.
 
 ## 1. Pages preview states
 
@@ -148,18 +141,54 @@ evidence is:
 
   No other job names an environment. In each of the three, every guard
   step precedes every step whose env holds the token.
+
+  One non-publisher secret: `ATTEST_HEARTBEAT_URL` (#573), read only by the
+  "External attestation heartbeat" step of the `attest` job in attest.yml,
+  which runs on the schedule after the evidence files and their upload
+  succeeded. It is a ping URL, not a deploy credential; it names no
+  environment. `test/workflow-guards.mjs` and `test/release-ledger.mjs` pin
+  that one step and refuse any other secret in attest.yml.
 - Every third-party action is pinned to a 40-hex SHA with its version in a
   comment. The one exception on main, `ruby/setup-ruby@v1` in tests.yml, is
   pinned by the S03 patch.
 - No workflow grants a write permission, and none runs on
-  `pull_request_target` or `workflow_run`.
+  `pull_request_target`. attest.yml alone runs on `workflow_run`, as a
+  read-only observer of "Deploy to Cloudflare" on `main`: no event field in a
+  shell, no checkout of the triggering head, read permissions only, and no
+  secret in any job that can run on that event (the heartbeat's `attest` job
+  is gated to `schedule` and `workflow_dispatch`).
+- **CI verdict (#572).** For pull requests and merge-queue commits the one
+  aggregate is "CI verdict" in `.github/workflows/ci.yml`, which calls
+  tests.yml and security-quality.yml and reads both through `needs`. Rules:
+  `.github/ci-verdict.json`; fixtures: `test/ci-verdict.mjs`. No secret is
+  passed to the called workflows, so fork and Dependabot pull requests run
+  the same credential-free jobs, including the Worker dry-run (#131).
+- **Validation evidence (#571).** The deploy `test` job, both Tests jobs and
+  the Pages build write `scripts/validation-evidence.mjs` records: full commit
+  SHA, `package-lock.json` sha256, Node, runner image, run id and attempt,
+  suite and check totals, each prerequisite and each browser script with its
+  result, and a digest of all of it. The file is create-only and uploaded
+  without `overwrite`; its digest is a job output. Deploy `build` downloads
+  the record by artifact id and refuses to stamp or build unless it names
+  `$GITHUB_SHA`, this lockfile, this run, the attempt whose test job passed,
+  every runner suite, and only successes. The Pages build checks its own
+  record against the build revision before `dist/` is built. The Worker
+  upload receipt names the digest. Not yet done: the deploy candidate runs one
+  of the pull-request browser scripts, not all of them, and the duplicate
+  `npm test` runs are not removed (phase 2).
 
 ## 4. Owner actions
 
-- **OWNER-78-1** (after the patch merges, so the names exist): Settings →
-  Rules → Rulesets → new branch ruleset on `main`. Require status checks
-  "Tests result" and "Pages result", optionally "Source quality" and
-  "Dependency review". Block force pushes and deletion.
+- **OWNER-78-1** (after `.github/workflows/ci.yml` has merged and shown one
+  green and one red pull request): Settings → Rules → Rulesets → new branch
+  ruleset on `main`. Require the single status check **"CI verdict"**, source
+  GitHub Actions (#572), instead of individual job names: on a pull request
+  those are prefixed by the calling job ("Tests / …", "Security and quality /
+  …") and some are skipped by design. Block force pushes and deletion. The
+  proposed policy, with the owner's open decisions, is
+  `docs/branch-policy.json`; `node scripts/branch-policy.mjs compare` checks
+  the result offline (docs/release-publisher.md step 2). Pages checks are not
+  yet inside the verdict (`.github/ci-verdict.json` `uncovered`).
 - **OWNER-78-2:** environment `production` → deployment branches `main`
   only. Keep the Worker token there, then delete the repository-level secret
   of the same name.
@@ -219,6 +248,6 @@ an account id or a personal hostname.
 |---|---|
 | `test/preview-consent.mjs` | every consent code, as a rule and through the CLI against a loopback REST stand-in |
 | `test/pages-outcome.mjs` | every end state in §1, including malformed input (exit 2) |
-| `test/workflow-guards.mjs` | §2 executed, §3 static, plus the consent and not-configured paths executed; `KNOWN_GAPS` holds what main lacks |
+| `test/workflow-guards.mjs` | §2 executed, §3 static, plus the consent and not-configured paths executed; `KNOWN_GAPS` holds what main lacks. Run by hand: it is not yet in `test/run.mjs` or any workflow, so CI does not run it; its runner line is pending on #200 |
 | `test/ci-baseline.mjs` | `pagesOutcomes` on job lists shaped like real runs |
 | `test/lib/workflow-step.mjs` | helper: runs a workflow step or job offline with stand-in `gh`, `wrangler` and `npx` |

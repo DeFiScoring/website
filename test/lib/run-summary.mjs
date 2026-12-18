@@ -26,11 +26,11 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { SUITE_RESULT_PREFIX } from "./suite-result.mjs";
 
 const TAIL = 64 * 1024;
-const BLOCKING_STDIO = pathToFileURL(path.join(path.dirname(new URL(import.meta.url).pathname), "blocking-stdio.mjs")).href;
+const BLOCKING_STDIO = pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), "blocking-stdio.mjs")).href;
 // "45/45 passed", "26/26 coverage-inventory checks passed", "3/4 passed".
 const COUNT = /(\d+)\s*\/\s*(\d+)\b[^\n]*\bpassed\b/;
 // "86 passed, 0 failed".
@@ -221,4 +221,22 @@ export function report(results, { env = process.env, log = console.log } = {}) {
     try { appendFileSync(env.GITHUB_STEP_SUMMARY, md); } catch { /* the summary is a convenience, never the gate */ }
   }
   return bad.length;
+}
+
+// Machine-readable totals for validation evidence (#571): one row per suite
+// with its verdict and counts, and the run totals. test/run.mjs writes it to
+// $RUN_SUMMARY_JSON when that is set; scripts/validation-evidence.mjs reads it.
+export function summaryRecord(results) {
+  const rows = results.map((r) => ({ ...r, ...verdict(r) }));
+  const names = (s) => rows.filter((r) => r.status === s).map((r) => r.name);
+  return {
+    schema: "run-summary/1",
+    suites: rows.length,
+    suites_passed: names("passed").length,
+    failed_suites: names("failed"),
+    incomplete_suites: names("incomplete"),
+    checks_passed: rows.reduce((a, r) => a + (r.passed || 0), 0),
+    checks_total: rows.reduce((a, r) => a + (r.total || 0), 0),
+    rows: rows.map((r) => ({ name: r.name, status: r.status, passed: r.passed ?? null, total: r.total ?? null })),
+  };
 }

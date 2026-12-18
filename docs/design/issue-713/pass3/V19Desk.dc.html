@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>19 desktop · review queue and disposition</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t th,.t td{border-bottom:1px solid #222;padding:8px 10px;vertical-align:top;text-align:left}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; font-variant-numeric: tabular-nums; padding: 32px 4%">
+  <div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
+    <header style="display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; justify-content: space-between">
+      <div style="min-width: 0; flex: 1 1 520px">
+        <h1 style="margin: 0; font-size: 28px; letter-spacing: -0.02em">Review room · queue and disposition</h1>
+        <div style="margin-top: 4px; font-size: 14px; color: #A3A3A3">Research prototype · simulated data · simulated clock {{ clock }}</div>
+        <div style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px">
+          <span style="color: #A855F7; font-size: 14px; border: 1px dashed #A855F7; border-radius: 4px; padding: 1px 6px">Proposed</span>
+          <span style="color: #C4C4C4">No review room exists in the current navigation. Preparer and final reviewer are always different people.</span>
+        </div>
+      </div>
+      <nav aria-label="Boards" style="display: flex; flex-wrap: wrap; gap: 8px">
+        <a href="Main.dc.html" style="min-height: 44px; padding: 0 12px; display: flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 4px; text-decoration: none">Journey hub</a>
+        <a href="V19Library.dc.html" style="min-height: 44px; padding: 0 12px; display: flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 4px; text-decoration: none">Export library</a>
+        <a href="V19Phone.dc.html" style="min-height: 44px; padding: 0 12px; display: flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 4px; text-decoration: none">Recipient view 390</a>
+      </nav>
+    </header>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center">
+      <div role="group" aria-label="Signed in as" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
+        <span style="font-size: 13px; color: #A3A3A3; margin-right: 4px">Signed in as</span>
+        <sc-for list="{{ roles }}" as="r" hint-placeholder-count="3">
+          <button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ r.fg }}; background: {{ r.bg }}; border: 1px solid {{ r.bd }}">{{ r.label }}</button>
+        </sc-for>
+      </div>
+      <div role="group" aria-label="Prototype state" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
+        <span style="font-size: 13px; color: #A3A3A3; margin-right: 4px">Prototype state</span>
+        <sc-for list="{{ scens }}" as="sc" hint-placeholder-count="5">
+          <button type="button" onClick="{{ sc.pick }}" aria-pressed="{{ sc.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ sc.fg }}; background: {{ sc.bg }}; border: 1px solid {{ sc.bd }}">{{ sc.label }}</button>
+        </sc-for>
+      </div>
+    </div>
+
+    <sc-if value="{{ banner }}" hint-placeholder-val="{{ false }}">
+      <div role="status" style="display: flex; gap: 10px; align-items: flex-start; background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 12px 14px">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg>
+        <span>{{ banner }}</span>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ notice }}" hint-placeholder-val="{{ false }}">
+      <section aria-labelledby="nt19" style="background: #111; border: 1px solid #333; border-radius: 6px; padding: 24px; display: flex; flex-direction: column; gap: 10px; max-width: 760px">
+        <h2 id="nt19" style="margin: 0; font-size: 20px">{{ nTitle }}</h2>
+        <p style="margin: 0; color: #C4C4C4">{{ nBody }}</p>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px">
+          <sc-if value="{{ nRetry }}" hint-placeholder-val="{{ false }}">
+            <button type="button" onClick="{{ retry }}" style="min-height: 48px; padding: 0 20px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; cursor: pointer; color: #0A0A0A; background: #00F5FF">Retry loading the queue</button>
+          </sc-if>
+          <a href="{{ nHref }}" style="min-height: 48px; padding: 0 16px; display: flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">{{ nLink }}</a>
+        </div>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{ main }}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+        <section aria-labelledby="q19" style="flex: 1 1 400px; min-width: 0; background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px">
+            <h2 id="q19" style="margin: 0; font-size: 17px">Queue</h2>
+            <span style="font-size: 13px; color: #A3A3A3">{{ qCount }}</span>
+          </div>
+          <div role="group" aria-label="Sort queue by" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
+            <span style="font-size: 13px; color: #A3A3A3">Sort by</span>
+            <sc-for list="{{ sorts }}" as="o" hint-placeholder-count="3">
+              <button type="button" onClick="{{ o.pick }}" aria-pressed="{{ o.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 10px; cursor: pointer; color: {{ o.fg }}; background: {{ o.bg }}; border: 1px solid {{ o.bd }}">{{ o.label }}</button>
+            </sc-for>
+          </div>
+          <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+            <sc-for list="{{ queue }}" as="q" hint-placeholder-count="4">
+              <li>
+                <button type="button" onClick="{{ q.pick }}" aria-pressed="{{ q.on }}" style="width: 100%; text-align: left; min-height: 44px; font: inherit; color: #F5F5F5; background: {{ q.bg }}; border: 1px solid {{ q.bd }}; border-radius: 6px; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 4px">
+                  <span style="display: flex; justify-content: space-between; gap: 8px; align-items: center">
+                    <strong style="font-size: 15px">{{ q.id }} · {{ q.title }}</strong>
+                    <span style="flex: none; display: flex; gap: 4px; align-items: center; font-size: 13px; color: {{ q.sevFg }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="{{ q.sevIcon }}"></path></svg>{{ q.sev }}</span>
+                  </span>
+                  <span style="font-size: 14px; color: #C4C4C4">{{ q.book }}</span>
+                  <span style="font-size: 13px; color: #A3A3A3">Evidence age {{ q.ageLabel }} · clients affected {{ q.clients }} · prepared by {{ q.prep }}</span>
+                  <span style="font-size: 13px; color: {{ q.stFg }}">{{ q.status }}</span>
+                </button>
+              </li>
+            </sc-for>
+          </ul>
+          <p style="margin: 0; font-size: 13px; color: #A3A3A3">Severity reflects rule outcomes and data gaps, never a composite score. Missing evidence age is shown as Unavailable and sorts last, not as 0 seconds.</p>
+        </section>
+
+        <section aria-labelledby="dt19" style="flex: 2 1 640px; min-width: 0; background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px">
+            <div style="min-width: 0">
+              <h2 id="dt19" style="margin: 0; font-size: 19px">{{ d.id }} · {{ d.title }}</h2>
+              <div style="font-size: 14px; color: #C4C4C4">{{ d.book }} · {{ d.report }}</div>
+              <div style="font-size: 13px; color: #A3A3A3">Preparer {{ d.prep }} · final reviewer {{ assignee }} · {{ d.status }}</div>
+            </div>
+            <span style="align-self: flex-start; font-size: 13px; color: {{ dStFg }}; border: 1px solid {{ dStBd }}; border-radius: 4px; padding: 2px 8px">{{ dState }}</span>
+          </div>
+
+          <div role="tablist" aria-label="Item detail" style="display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid #262626">
+            <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="4">
+              <button type="button" role="tab" aria-selected="{{ t.on }}" onClick="{{ t.pick }}" style="min-height: 44px; font: inherit; font-size: 14px; padding: 0 14px; cursor: pointer; background: transparent; color: {{ t.fg }}; border: 0; border-bottom: 2px solid {{ t.bd }}">{{ t.label }}</button>
+            </sc-for>
+          </div>
+
+          <sc-if value="{{ tabEvidence }}" hint-placeholder-val="{{ true }}">
+            <div role="tabpanel" aria-label="Before and after evidence" style="overflow-x: auto">
+              <table class="t" style="width: 100%; min-width: 620px; font-size: 14px">
+                <caption style="text-align: left; color: #A3A3A3; font-size: 13px; padding-bottom: 6px">Before: {{ d.before }} · After: {{ d.after }}</caption>
+                <thead><tr><th scope="col" style="width: 24%; color: #A3A3A3; font-weight: 500">Item</th><th scope="col" style="width: 22%; color: #A855F7; font-weight: 500">Before</th><th scope="col" style="width: 22%; color: #A855F7; font-weight: 500">After</th><th scope="col" style="width: 32%; color: #A3A3A3; font-weight: 500">Reading</th></tr></thead>
+                <tbody>
+                  <sc-for list="{{ d.ev }}" as="e" hint-placeholder-count="6">
+                    <tr><th scope="row" style="font-weight: 400">{{ e.k }}</th><td>{{ e.b }}</td><td style="color: {{ e.aFg }}">{{ e.a }}</td><td style="color: #C4C4C4">{{ e.r }}</td></tr>
+                  </sc-for>
+                </tbody>
+              </table>
+              <p style="margin: 8px 0 0 0; font-size: 13px; color: #A3A3A3">Scenario rows for P-01 (illustrative, no fees or interest): −15% gives USD 10,625 and HF 1.0625, −20% gives 1.00, −25% gives 0.9375.</p>
+            </div>
+          </sc-if>
+          <sc-if value="{{ tabInputs }}" hint-placeholder-val="{{ false }}">
+            <div role="tabpanel" aria-label="Changed model inputs" style="overflow-x: auto">
+              <table class="t" style="width: 100%; min-width: 620px; font-size: 14px">
+                <caption style="text-align: left; color: #A3A3A3; font-size: 13px; padding-bottom: 6px">Inputs that changed between the two snapshots, and inputs that did not</caption>
+                <thead><tr><th scope="col" style="width: 28%; color: #A3A3A3; font-weight: 500">Input</th><th scope="col" style="width: 22%; color: #A855F7; font-weight: 500">Before</th><th scope="col" style="width: 22%; color: #A855F7; font-weight: 500">After</th><th scope="col" style="width: 28%; color: #A3A3A3; font-weight: 500">Change</th></tr></thead>
+                <tbody>
+                  <sc-for list="{{ d.inp }}" as="e" hint-placeholder-count="5">
+                    <tr><th scope="row" style="font-weight: 400">{{ e.k }}</th><td>{{ e.b }}</td><td>{{ e.a }}</td><td style="color: #C4C4C4">{{ e.r }}</td></tr>
+                  </sc-for>
+                </tbody>
+              </table>
+            </div>
+          </sc-if>
+          <sc-if value="{{ tabNotes }}" hint-placeholder-val="{{ false }}">
+            <div role="tabpanel" aria-label="Private notes" style="display: flex; flex-direction: column; gap: 10px">
+              <div style="font-size: 13px; color: #C4C4C4; border: 1px solid #333; border-radius: 4px; padding: 6px 10px">Internal only. Never exported, never shown in a recipient view or to a client viewer.</div>
+              <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
+                <sc-for list="{{ notes }}" as="n" hint-placeholder-count="2">
+                  <li style="background: #141414; border: 1px solid #262626; border-radius: 4px; padding: 8px 10px"><div style="font-size: 13px; color: #A3A3A3">{{ n.who }} · {{ n.t }}</div><div>{{ n.text }}</div></li>
+                </sc-for>
+              </ul>
+              <sc-if value="{{ noNotes }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: #A3A3A3">No notes on this item yet.</p></sc-if>
+              <label style="display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: #C4C4C4">Add a private note
+                <textarea rows="3" value="{{ noteDraft }}" onChange="{{ onNote }}" style="font: inherit; font-size: 16px; color: #F5F5F5; background: #0A0A0A; border: 1px solid #3A3A3A; border-radius: 4px; padding: 8px 10px"></textarea>
+              </label>
+              <button type="button" onClick="{{ addNote }}" disabled="{{ noteEmpty }}" style="align-self: flex-start; min-height: 44px; padding: 0 14px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">Add note</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{ tabActivity }}" hint-placeholder-val="{{ false }}">
+            <ol role="tabpanel" aria-label="Activity" style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px">
+              <sc-for list="{{ activity }}" as="a" hint-placeholder-count="4"><li><span style="color: #A3A3A3">{{ a.t }}</span> · {{ a.text }}</li></sc-for>
+            </ol>
+          </sc-if>
+
+          <section aria-labelledby="as19" style="border-top: 1px solid #262626; padding-top: 12px; display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end">
+            <h3 id="as19" style="margin: 0; font-size: 15px; flex-basis: 100%">Assignment</h3>
+            <label style="display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: #C4C4C4; flex: 1 1 240px">Final reviewer
+              <select value="{{ assignee }}" onChange="{{ onAssign }}" disabled="{{ cannotAssign }}" style="min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #0A0A0A; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px">
+                <option value="Reviewer 1">Reviewer 1</option>
+                <option value="Reviewer 3">Reviewer 3</option>
+                <option value="{{ d.prep }}" disabled="{{ true }}">{{ prepOption }}</option>
+              </select>
+            </label>
+            <p style="margin: 0; flex: 2 1 300px; font-size: 14px; color: #C4C4C4">{{ assignNote }}</p>
+          </section>
+
+          <section aria-labelledby="ds19" style="border-top: 1px solid #262626; padding-top: 12px; display: flex; flex-direction: column; gap: 10px">
+            <h3 id="ds19" style="margin: 0; font-size: 15px">Disposition</h3>
+            <sc-if value="{{ lockNote }}" hint-placeholder-val="{{ false }}">
+              <div style="display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: #C4C4C4; border: 1px solid #333; border-radius: 4px; padding: 8px 10px">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="M7 11V7a5 5 0 0 1 10 0v4M5 11h14v10H5z"></path></svg><span>{{ lockNote }}</span>
+              </div>
+            </sc-if>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px">
+              <button type="button" onClick="{{ approve }}" disabled="{{ noApprove }}" style="min-height: 48px; padding: 0 20px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; cursor: pointer; color: {{ apFg }}; background: {{ apBg }}">{{ approveLabel }}</button>
+              <sc-for list="{{ acts }}" as="x" hint-placeholder-count="3">
+                <button type="button" onClick="{{ x.pick }}" disabled="{{ x.off }}" aria-expanded="{{ x.exp }}" style="min-height: 48px; padding: 0 16px; font: inherit; font-size: 15px; color: {{ x.fg }}; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer">{{ x.label }}</button>
+              </sc-for>
+            </div>
+            <sc-if value="{{ formOpen }}" hint-placeholder-val="{{ false }}">
+              <div style="background: #0A0A0A; border: 1px solid #333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+                <label style="display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: #C4C4C4">{{ formLabel }}
+                  <textarea rows="3" value="{{ comment }}" onChange="{{ onComment }}" style="font: inherit; font-size: 16px; color: #F5F5F5; background: #111; border: 1px solid #3A3A3A; border-radius: 4px; padding: 8px 10px"></textarea>
+                </label>
+                <div style="font-size: 13px; color: #A3A3A3">{{ formHint }}</div>
+                <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                  <button type="button" onClick="{{ submitForm }}" disabled="{{ formEmpty }}" style="min-height: 44px; padding: 0 16px; font: inherit; font-size: 15px; color: #F5F5F5; background: #1F1F1F; border: 1px solid #525252; border-radius: 6px; cursor: pointer">{{ formSubmit }}</button>
+                  <button type="button" onClick="{{ closeForm }}" style="min-height: 44px; padding: 0 16px; font: inherit; font-size: 15px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer">Cancel</button>
+                </div>
+              </div>
+            </sc-if>
+            <div aria-live="polite" style="font-size: 14px; color: #E5E5E5">{{ outcome }}</div>
+            <sc-if value="{{ conflictOn }}" hint-placeholder-val="{{ false }}">
+              <div role="alert" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 10px 12px">
+                <span style="flex: 1 1 320px">Not applied. Reviewer 3 requested changes on this item at 12:01:25 UTC, before your action. Your draft comment is kept.</span>
+                <button type="button" onClick="{{ reload }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #6B5A0A; border-radius: 4px; cursor: pointer">Reload item and see their comment</button>
+              </div>
+            </sc-if>
+            <sc-if value="{{ approvedOn }}" hint-placeholder-val="{{ false }}">
+              <a href="V19Library.dc.html" style="align-self: flex-start; min-height: 44px; padding: 0 14px; display: flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 4px; text-decoration: none">Open the signed manifest in the export library</a>
+            </sc-if>
+          </section>
+        </section>
+      </div>
+    </sc-if>
+
+    <section aria-labelledby="st19" style="background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+      <h2 id="st19" style="margin: 0; font-size: 17px">State table · review item</h2>
+      <div style="overflow-x: auto">
+        <table class="t" style="width: 100%; min-width: 760px; font-size: 14px">
+          <caption style="text-align: left; color: #A3A3A3; font-size: 13px; padding-bottom: 6px">Review item states, what the reviewer sees, and the next step</caption>
+          <thead><tr><th scope="col" style="width: 18%; color: #A3A3A3; font-weight: 500">State</th><th scope="col" style="width: 26%; color: #A3A3A3; font-weight: 500">Trigger</th><th scope="col" style="width: 30%; color: #A3A3A3; font-weight: 500">Reviewer sees</th><th scope="col" style="width: 26%; color: #A3A3A3; font-weight: 500">Recovery or next step</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Waiting final review</th><td>Preparer submits a draft</td><td>Before/after, inputs, notes, actions</td><td>Assign a reviewer who is not the preparer</td></tr>
+            <tr><th scope="row">Self-approval blocked</th><td>Signed-in person prepared the draft</td><td>All disposition buttons disabled with the reason</td><td>Assign Reviewer 1 or Reviewer 3</td></tr>
+            <tr><th scope="row">Approved</th><td>Final reviewer approves</td><td>Immutable version, manifest MF-118-2 signed</td><td>Library: verify, deliver, compare</td></tr>
+            <tr><th scope="row">Changes requested</th><td>Reviewer comment, required</td><td>Returned to preparer, version kept</td><td>Preparer edits, new draft version</td></tr>
+            <tr><th scope="row">Rejected</th><td>Reviewer reason, required</td><td>Not exported, kept in history</td><td>Preparer may start a new draft</td></tr>
+            <tr><th scope="row">Escalated</th><td>Reviewer sends to [ESCALATION OWNER]</td><td>Item locked for disposition</td><td>Owner decides within [SLA HOURS]</td></tr>
+            <tr><th scope="row">Stale live value</th><td>12:02:00, no observation after 12:00:00</td><td>Live result withheld; dated snapshot still reviewable</td><td>Report says "as of 12:00:00 UTC"</td></tr>
+            <tr><th scope="row">Evidence unavailable</th><td>Consent expired (Book Ridge)</td><td>Values Unavailable, age Unavailable, approve disabled</td><td>Escalate or reject; renew consent outside the room</td></tr>
+            <tr><th scope="row">Queue unavailable</th><td>Queue request fails</td><td>No stale ordering is shown</td><td>Retry</td></tr>
+            <tr><th scope="row">Conflict</th><td>Another reviewer acted first</td><td>Action not applied, comment kept</td><td>Reload item</td></tr>
+            <tr><th scope="row">Empty</th><td>Nothing waiting</td><td>Count of today's dispositions</td><td>Open the library</td></tr>
+            <tr><th scope="row">Denied</th><td>Client viewer opens the room</td><td>No internal content</td><td>Link to the recipient view</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="en19" style="background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 8px">
+      <h2 id="en19" style="margin: 0; font-size: 17px">Notes for engineering</h2>
+      <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; color: #C4C4C4">
+        <li>Item fields: id, report_id, version, book_id, severity (high | medium | low, from rule outcomes), evidence_observed_at (nullable; null renders Unavailable), affected_client_ids[], preparer_id, reviewer_id, status, row_version.</li>
+        <li>GET /v2/review/queue?sort=severity|evidence_age|clients. Null evidence age sorts last. POST /v2/review/{id}/disposition {action: approve | request_changes | reject | escalate, comment, row_version} → 409 when row_version moved (conflict state).</li>
+        <li>Server enforces preparer_id ≠ reviewer_id and the reviewer role; the disabled button is a courtesy, not the control. request_changes and reject require a non-empty comment.</li>
+        <li>Private notes live in a separate store and are excluded from every export serializer and recipient endpoint. Test: export R-118 d2 and assert no note text appears.</li>
+        <li>Approval freezes the version and writes a manifest (digest, key id, evidence ids, model id). Acceptance: approving at 12:02:00 keeps "as of 12:00:00 UTC" and never labels the value current.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"role":{"type":"enum","options":["reviewer","preparer","viewer"],"default":"reviewer"},"$preview":{"width":1440,"height":1950}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { role: null, scen: 'normal', sort: 'severity', sel: 'RV-21', tab: 'evidence', disp: {}, form: '', comment: '', notes: { 'RV-21': [{ who: 'Analyst 2', t: '12:00:50 UTC', text: 'P-02 gap is the oracle, not the client. Kept it out of the HF table on purpose.' }] }, noteDraft: '', assign: {}, conflict: false }; }
+  renderVals() {
+    const st = this.state;
+    const role = st.role || this.props.role || 'reviewer';
+    const me = role === 'reviewer' ? 'Reviewer 1' : 'Analyst 2';
+    const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
+    const roles = [['reviewer', 'Reviewer 1 · final reviewer'], ['preparer', 'Analyst 2 · preparer'], ['viewer', 'Client viewer']].map(([k, label]) => ({ label, ...chip(role === k), pick: () => this.setState({ role: k, form: '', conflict: false }) }));
+    const scens = [['normal', 'Normal'], ['stale', 'Stale at 12:02:00'], ['conflict', 'Conflict on approve'], ['failed', 'Queue fails'], ['empty', 'Empty queue']].map(([k, label]) => ({ label, ...chip(st.scen === k), pick: () => this.setState({ scen: k, form: '', conflict: false }) }));
+    const stale = st.scen === 'stale';
+    const clockS = stale ? 120 : 80;
+    const clock = stale ? '15 Dec 2026 12:02:00 UTC' : '15 Dec 2026 12:01:20 UTC';
+    const W = '#FDE68A';
+    const E = (k, b, a, r, warn) => ({ k, b, a, r, aFg: warn ? W : '#F5F5F5' });
+    const I = { hi: 'M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z', md: 'M12 8v4m0 4h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', lo: 'M5 12h14' };
+    const ITEMS = [
+      { id: 'RV-21', title: 'Exceptions-only draft', book: 'Book North · C-017', report: 'R-118 d2', ap: 'Approve R-118 d2', mf: 'MF-118-2', sev: 'High', rank: 3, at: 0, clients: 1, prep: 'Analyst 2',
+        why: 'P-01 falls below the review line 1.10 at −15%; P-02 has no current price',
+        before: 'R-117 · 14 Dec 2026 12:00 UTC · finalized · EX-097', after: 'EX-104 · 15 Dec 2026 12:00:00 UTC · observed provisional',
+        ev: [E('P-01 collateral', 'USD 13,100', 'USD 12,500', '−4.6% · less room'), E('P-01 debt', 'USD 8,000', 'USD 8,000', 'Unchanged'), E('P-01 LTV', '61.1%', '64.0%', 'Higher · less room'), E('P-01 health factor', '1.31', '1.25', 'Lower · less room'), E('P-02 health factor', '1.43', 'Unavailable', 'Oracle price missing since 11:58:00 UTC · not counted as 0', true), E('P-03 on Base', 'Excluded', 'Excluded', 'Unsupported in research mode · listed separately', true), E('Positions computable', '2 of 3', '1 of 3', 'Count of positions, not a share of value')],
+        inp: [E('Collateral price, P-01', 'index 1.0000', 'index 0.9542', 'Observed fall of 4.6%'), E('Oracle price, P-02', 'Observed', 'Unavailable', 'Input missing since 11:58:00 UTC', true), E('Block', '23,992,800', '24,000,000', '7,200 blocks later'), E('Liquidation threshold', '80%', '80%', 'Unchanged'), E('Model', 'hf-demo.1', 'hf-demo.1', 'Unchanged'), E('Fees and interest', 'Not modelled', 'Not modelled', 'Illustrative scenario')] },
+      { id: 'RV-23', title: 'Correction · EX-103 retracted', book: 'Book North C-017 and Book Harbor C-021', report: 'R-118 d1 superseded by d2', ap: 'Approve correction notice', mf: 'MF-COR-07', sev: 'Medium', rank: 2, at: 40, clients: 2, prep: 'Analyst 2',
+        why: 'An approved, delivered version cited retracted evidence',
+        before: 'EX-103 · read 12:00:18 · retracted 12:00:40', after: 'EX-104 · block 24,000,000 · corrected',
+        ev: [E('Evidence', 'EX-103', 'EX-104', 'EX-103 retracted, not deleted'), E('Block 24,000,000 hash', '0x51c0…0b7d', '0x7f3a…c91e', 'Block was replaced'), E('P-01 health factor', '1.25', '1.25', 'Value unchanged'), E('R-118 (C-017)', 'd1 approved 12:00:35', 'd2', 'd1 valid but superseded'), E('R-120 (C-021)', 'd0 cited EX-103', 'd1 cites EX-104', 'Draft re-cited')],
+        inp: [E('Block hash', '0x51c0…0b7d', '0x7f3a…c91e', 'Corrected'), E('Collateral price, P-01', 'index 0.9542', 'index 0.9542', 'Unchanged'), E('Model', 'hf-demo.1', 'hf-demo.1', 'Unchanged')] },
+      { id: 'RV-24', title: 'Monthly report blocked', book: 'Book Ridge · C-034', report: 'R-121 draft', ap: 'Approve', mf: '', sev: 'Medium', rank: 2, at: null, clients: 1, prep: 'Analyst 4',
+        why: 'Client consent expired 2 Dec 2026, so nothing was read',
+        before: 'R-116 · 1 Dec 2026 · finalized', after: 'no evidence: consent expired 2 Dec 2026',
+        ev: [E('All positions', 'Read 1 Dec 2026', 'Unavailable', 'Not read since consent expired · not 0', true), E('Positions computable', 'Recorded in R-116', 'Unavailable', 'Nothing to compare', true)],
+        inp: [E('All inputs', 'R-116 inputs', 'Unavailable', 'Consent expired · nothing read', true)] },
+      { id: 'RV-22', title: 'Weekly draft', book: 'Book Harbor · C-021', report: 'R-120 d1', ap: 'Approve R-120 d1', mf: 'MF-120-1', sev: 'Low', rank: 1, at: 0, clients: 1, prep: 'Analyst 4',
+        why: 'No rule fired; one value moved',
+        before: 'R-119 · 14 Dec 2026 · finalized', after: 'EX-104 · 15 Dec 2026 12:00:00 UTC · observed provisional',
+        ev: [E('H-01 debt', 'USD 3,100', 'USD 3,100', 'Unchanged'), E('H-01 health factor', '1.64', '1.62', 'Lower · less room'), E('Positions computable', '1 of 1', '1 of 1', 'Count of positions')],
+        inp: [E('Collateral price, H-01', 'index 1.0000', 'index 0.9878', 'Observed fall of 1.2%'), E('Model', 'hf-demo.1', 'hf-demo.1', 'Unchanged')] }
+    ];
+    const age = (x) => x.at === null ? null : clockS - x.at;
+    const ageLabel = (x) => { const a = age(x); if (a === null) return 'Unavailable'; return a >= 60 ? Math.floor(a / 60) + ' min ' + (a % 60) + ' s' : a + ' s'; };
+    const statusOf = (x) => { const d = st.disp[x.id]; if (d) return d; return x.at === null ? 'Blocked · evidence unavailable' : 'Waiting final review'; };
+    const cmp = { severity: (a, b) => b.rank - a.rank || ((age(b) ?? -1) - (age(a) ?? -1)), age: (a, b) => ((age(b) ?? -1) - (age(a) ?? -1)), clients: (a, b) => b.clients - a.clients || b.rank - a.rank };
+    const list = ITEMS.slice().sort(cmp[st.sort]);
+    const sevFg = { High: W, Medium: '#E5E5E5', Low: '#C4C4C4' };
+    const sevIcon = { High: I.hi, Medium: I.md, Low: I.lo };
+    const queue = list.map(x => { const on = st.sel === x.id; const s = statusOf(x); return { ...x, ageLabel: ageLabel(x), on: on ? 'true' : 'false', bg: on ? '#1A1A1A' : '#141414', bd: on ? '#E5E5E5' : '#262626', sevFg: sevFg[x.sev], sevIcon: sevIcon[x.sev], status: s + ' · ' + x.why, stFg: s.indexOf('Blocked') === 0 ? W : '#A3A3A3', pick: () => this.setState({ sel: x.id, form: '', comment: '', conflict: false }) }; });
+    const sorts = [['severity', 'Severity'], ['age', 'Evidence age'], ['clients', 'Affected clients']].map(([k, label]) => ({ label, ...chip(st.sort === k), pick: () => this.setState({ sort: k }) }));
+    const d = ITEMS.find(x => x.id === st.sel);
+    const tabs = [['evidence', 'Before and after'], ['inputs', 'Changed inputs'], ['notes', 'Private notes'], ['activity', 'Activity']].map(([k, label]) => { const on = st.tab === k; return { label, on: on ? 'true' : 'false', fg: on ? '#F5F5F5' : '#A3A3A3', bd: on ? '#00F5FF' : 'transparent', pick: () => this.setState({ tab: k }) }; });
+    const notes = st.notes[d.id] || [];
+    const assignee = st.assign[d.id] || 'Reviewer 1';
+    const disp = st.disp[d.id];
+    const ownDraft = d.prep === me;
+    const blockedEv = d.at === null;
+    let lockNote = '';
+    if (role === 'preparer') lockNote = ownDraft ? 'You prepared this draft. Final review needs a different person with the reviewer role.' : 'Analyst 2 has the preparer role. Only a final reviewer can dispose of an item.';
+    else if (assignee !== me) lockNote = 'Assigned to ' + assignee + '. Reassign to yourself to act.';
+    else if (disp) lockNote = 'Already disposed: ' + disp + '. The version is kept in history.';
+    const canAct = !lockNote;
+    const noApprove = !canAct || blockedEv;
+    const F = st.form;
+    const actDef = [['changes', 'Request changes'], ['reject', 'Reject'], ['escalate', 'Escalate']];
+    const acts = actDef.map(([k, label]) => ({ label, off: !canAct, exp: F === k ? 'true' : 'false', fg: canAct ? '#F5F5F5' : '#A3A3A3', pick: () => this.setState({ form: k }) }));
+    const FD = { changes: ['What needs to change (required, sent to ' + d.prep + ')', 'The draft returns to the preparer. This version stays in history.', 'Send request'], reject: ['Reason for rejecting (required)', 'Rejected drafts are never exported. A new draft can be started.', 'Reject draft'], escalate: ['Why escalate (required, sent to [ESCALATION OWNER])', 'Disposition is locked until the owner decides, within [SLA HOURS].', 'Send escalation'] };
+    const fd = FD[F] || ['', '', ''];
+    const RES = { changes: 'Changes requested · returned to ' + d.prep, reject: 'Rejected · not exported', escalate: 'Escalated to [ESCALATION OWNER]' };
+    const tclock = stale ? '12:02:05' : '12:01:30';
+    const doDisp = (k) => {
+      if (st.scen === 'conflict') { this.setState({ conflict: true, form: k === 'approve' ? '' : F }); return; }
+      const v = k === 'approve' ? 'Approved by Reviewer 1 at ' + tclock + ' UTC' : RES[k] + ' at ' + tclock + ' UTC';
+      this.setState({ disp: { ...st.disp, [d.id]: v }, form: '', comment: '' });
+    };
+    const act0 = [{ t: '12:00:45 UTC', text: d.title + ' (' + d.report + ') prepared by ' + d.prep }, { t: '12:00:50 UTC', text: 'Submitted for final review, assigned to Reviewer 1' }];
+    if (d.id === 'RV-23') act0.unshift({ t: '12:00:40 UTC', text: 'EX-103 retracted, superseded by EX-104' });
+    if (st.assign[d.id]) act0.push({ t: tclock + ' UTC', text: 'Reassigned to ' + assignee });
+    if (disp) act0.push({ t: tclock + ' UTC', text: disp });
+    if (disp && disp.indexOf('Approved') === 0) act0.push({ t: tclock + ' UTC', text: 'Manifest ' + d.mf + ' signed with KEY-2026-A · version frozen' });
+    let banner = '';
+    if (stale) banner = 'Live value withheld at 12:02:00 UTC: no observation newer than 12:00:00 UTC. You can still review and approve the dated snapshot; the report will say "as of 12:00:00 UTC", never "current".';
+    if (role === 'viewer') banner = '';
+    const viewer = role === 'viewer';
+    const failed = st.scen === 'failed', empty = st.scen === 'empty';
+    let nTitle = '', nBody = '', nHref = 'Main.dc.html', nLink = 'Back to the journey hub';
+    if (viewer) { nTitle = 'The review room is internal'; nBody = 'Client viewers see approved reports through their own secure link. Queue items, private notes and review comments are not available to this role.'; nHref = 'V19Phone.dc.html'; nLink = 'Open the recipient view'; }
+    else if (failed) { nTitle = 'Queue unavailable'; nBody = 'The queue did not load at 12:01:20 UTC. Nothing is shown rather than an out-of-date order. No dispositions were lost.'; }
+    else if (empty) { nTitle = 'Nothing is waiting for review'; nBody = 'All items are disposed. Today: 3 approved, 1 changes requested, 0 rejected. New drafts appear here when a preparer submits one.'; nHref = 'V19Library.dc.html'; nLink = 'Open the export library'; }
+    const notice = viewer || failed || empty;
+    const isApproved = !!(disp && disp.indexOf('Approved') === 0);
+    const dState = disp ? (isApproved ? 'Approved · immutable' : disp.split(' at ')[0]) : (blockedEv ? 'Blocked · evidence unavailable' : 'Waiting final review');
+    return {
+      clock, roles, scens, banner, notice, nTitle, nBody, nHref, nLink, nRetry: failed && !viewer, retry: () => this.setState({ scen: 'normal' }),
+      main: !notice, qCount: list.length + ' items · sorted by ' + { severity: 'severity, then evidence age', age: 'evidence age, oldest first', clients: 'affected clients' }[st.sort],
+      sorts, queue, d, dState, dStFg: blockedEv && !disp ? W : '#E5E5E5', dStBd: blockedEv && !disp ? '#6B5A0A' : '#3A3A3A',
+      tabs, tabEvidence: st.tab === 'evidence', tabInputs: st.tab === 'inputs', tabNotes: st.tab === 'notes', tabActivity: st.tab === 'activity',
+      notes, noNotes: notes.length === 0, noteDraft: st.noteDraft, onNote: (e) => this.setState({ noteDraft: e.target.value }), noteEmpty: st.noteDraft.trim().length === 0,
+      addNote: () => { if (!st.noteDraft.trim()) return; this.setState({ notes: { ...st.notes, [d.id]: notes.concat([{ who: me, t: tclock + ' UTC', text: st.noteDraft.trim() }]) }, noteDraft: '' }); },
+      activity: act0,
+      assignee, onAssign: (e) => this.setState({ assign: { ...st.assign, [d.id]: e.target.value } }), cannotAssign: role !== 'reviewer' || !!disp, prepOption: d.prep + ' (preparer, not eligible)',
+      assignNote: role === 'reviewer' ? 'The preparer cannot be chosen. Reassigning is recorded in Activity.' : 'Only a final reviewer can reassign. The preparer is never eligible.',
+      lockNote, noApprove, apBg: noApprove ? '#262626' : '#00F5FF', apFg: noApprove ? '#C4C4C4' : '#0A0A0A', approveLabel: blockedEv ? 'Nothing to approve' : (isApproved ? 'Approved' : d.ap),
+      approve: () => doDisp('approve'), acts, formOpen: !!F && canAct, formLabel: fd[0], formHint: fd[1], formSubmit: fd[2],
+      comment: st.comment, onComment: (e) => this.setState({ comment: e.target.value }), formEmpty: st.comment.trim().length === 0,
+      submitForm: () => { if (st.comment.trim()) doDisp(F); }, closeForm: () => this.setState({ form: '', comment: '' }),
+      outcome: disp ? disp + (isApproved ? '. Version frozen; manifest ' + d.mf + ' signed with KEY-2026-A.' : '.') : '',
+      conflictOn: st.conflict, reload: () => this.setState({ conflict: false, scen: 'normal', disp: { ...st.disp, [d.id]: 'Changes requested by Reviewer 3 at 12:01:25 UTC' } }),
+      approvedOn: isApproved
+    };
+  }
+}
+</script>
+</body>
+</html>

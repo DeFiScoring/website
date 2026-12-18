@@ -1,0 +1,11 @@
+PASS  a complete scan is scored and persisted
+FAIL  filtered scan: no row is added to the complete history  →  {"before":1,"after":2}
+FAIL  filtered scan: the rescore scheduler watermark is unchanged  →  {"before":1797377269299,"after":1797377269309}
+PASS  filtered scan: the default badge is unchanged
+FAIL  filtered scan: the latest complete history is unchanged  →  undefined
+FAIL  filtered output carries its scope and its own time  →  undefined
+FAIL  a complete scan says so  →  undefined
+FAIL  interrupted scan: history, watermark and badge unchanged  →  undefined
+FAIL  interrupted scan output is marked not persisted  →  undefined
+
+2/9 passed

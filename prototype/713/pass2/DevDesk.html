@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Developer sandbox · #713 prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+input[type=checkbox]{accent-color:#E5E5E5;width:18px;height:18px}
+.kv th,.kv td{border-bottom:1px solid #1F1F1F;vertical-align:top}
+.kv tbody tr:last-child th,.kv tbody tr:last-child td{border-bottom:0}
+</style>
+<style>
+.p713-bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 16px;background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;font:14px/1.4 Inter,system-ui,sans-serif}
+.p713-bar a{color:#FDE68A;min-height:32px;display:inline-flex;align-items:center}
+.p713-stage{padding:16px 0}
+.p713-fixed{margin:0 auto;width:max-content}
+</style>
+</head>
+<body>
+<div class="p713-bar" role="note"><strong>Research prototype</strong><span>Simulated data · not the DeFi Scoring product · issue #713</span><a href="../screens.html">All prototype screens</a><a href="Main.html">Pass 2 hub</a></div>
+<main class="p713-stage" aria-label="10 desktop · sandbox, keys, responses"><div id="dc-root"></div></main>
+<script src="../dc-lite.js"></script>
+<script>DC.links({"51GYGgS6yphZkZp9eHcY5d":"pass1","Pf2TDCdGSNkda7Y4UmWFnP":"pass2","KjGZjDsSMXfovPv2PaD3bc":"pass3","WwbTwofCwtJLwZpPW23py2":"pass5"}, "pass2");</script>
+
+<script>DC.define("DevDesk", (function () {
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { r: true, e: true, key: false, revoked: false, used: 0, c: 'ok' }; }
+  renderVals() {
+    const s = this.state;
+    const base = { metric: 'health_factor', scale: 'ratio · 1.00 is the liquidation threshold', direction: 'higher_is_safer', methodology: 'hf-demo.1 · /methodology/' };
+    const C = {
+      ok: { label: '200', req: 'GET /v2/ratings/position/P-01', body: { status: 'observed', finality: 'provisional', kind: 'position', subject: 'P-01', ...base, value: 1.25, observed_block: 24000000, observed_at: '12:00:00Z', read_at: '12:00:18Z', evidence: 'EX-104', missing: [], refresh_after: '12:05:00Z' } },
+      unsup: { label: '422 unsupported', req: 'GET /v2/ratings/position/P-03', body: { error: 'unsupported_subject', subject: 'P-03', chain: 'base', value: null, missing: ['chain_not_supported'], detail: 'Base is outside this research mode' } },
+      rate: { label: '429 retry', req: 'GET /v2/ratings/position/P-01', body: { error: 'rate_limited', retry_after_seconds: 30, value: null } },
+      stale: { label: '503 stale', req: 'GET /v2/ratings/position/P-01 at 12:02:00Z', body: { error: 'stale', subject: 'P-01', value: null, last_observed_at: '12:00:00Z', missing: ['no_newer_observation'], refresh_after: '12:05:00Z' } },
+      sup: { label: 'Superseded evidence', req: 'GET /v2/evidence/EX-103', body: { id: 'EX-103', status: 'superseded', superseded_by: 'EX-104', retracted_at: '12:00:40Z', observed_block: 24000000 } },
+      zero: { label: 'Unavailable read as 0', req: 'GET /v2/ratings/position/P-02', body: { status: 'unavailable', subject: 'P-02', ...base, value: null, missing: ['oracle_price_missing'], observed_block: 24000000 } }
+    };
+    const cur = C[s.c], b = cur.body;
+    const scopeOk = s.c === 'sup' ? s.e : s.r;
+    const live = s.key && !s.revoked && scopeOk;
+    const fields = b.error ? [
+      { k: 'HTTP', v: cur.label.split(' ')[0], fg: '#FACC15' }, { k: 'Error', v: b.error, fg: '#FACC15' }, { k: 'Value', v: 'null · not zero', fg: '#E5E5E5' },
+      { k: 'Missing', v: (b.missing || []).join(', ') || '—', fg: '#E5E5E5' }, { k: 'Retry or refresh', v: b.retry_after_seconds ? 'after ' + b.retry_after_seconds + ' s' : (b.refresh_after || '—'), fg: '#E5E5E5' }, { k: 'Detail', v: b.detail || (b.last_observed_at ? 'last observed ' + b.last_observed_at : '—'), fg: '#C4C4C4' }
+    ] : b.id ? [
+      { k: 'Evidence', v: b.id, fg: '#E5E5E5' }, { k: 'Status', v: 'Superseded · retracted ' + b.retracted_at, fg: '#FACC15' }, { k: 'Replaced by', v: b.superseded_by, fg: '#E5E5E5' }, { k: 'Block', v: '24,000,000', fg: '#E5E5E5' }
+    ] : [
+      { k: 'Status', v: b.status === 'unavailable' ? 'Unavailable' : 'Observed · ' + b.finality, fg: b.status === 'unavailable' ? '#FACC15' : '#E5E5E5' },
+      { k: 'Value', v: b.value === null ? 'null · show Unavailable' : String(b.value), fg: b.value === null ? '#FACC15' : '#E5E5E5' },
+      { k: 'Scale', v: b.scale, fg: '#E5E5E5' }, { k: 'Direction', v: 'Higher is safer', fg: '#E5E5E5' },
+      { k: 'Observed block', v: '24,000,000 · 12:00:00Z', fg: '#E5E5E5' }, { k: 'Methodology', v: b.methodology, fg: '#E5E5E5' },
+      { k: 'Missing', v: b.missing.length ? b.missing.join(', ') : 'none', fg: '#E5E5E5' }, { k: 'Refresh', v: b.refresh_after || 'on next block read', fg: '#E5E5E5' }
+    ];
+    const cases = Object.entries(C).map(([id, c]) => { const on = s.c === id; return { label: c.label, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ c: id, used: s.key && !s.revoked ? s.used + 1 : s.used }) }; });
+    const canCreate = (s.r || s.e) && !(s.key && !s.revoked);
+    return {
+      sRatings: s.r, sEvidence: s.e, tRatings: () => this.setState({ r: !s.r }), tEvidence: () => this.setState({ e: !s.e }),
+      cantCreate: !canCreate, createBg: canCreate ? '#00F5FF' : '#262626', createFg: canCreate ? '#0A0A0A' : '#C4C4C4',
+      createKey: () => { if (canCreate) this.setState({ key: true, revoked: false, used: 0 }); },
+      hasKey: s.key, keyText: s.revoked ? 'dsk_sbx_••••••••3f2a · revoked' : 'dsk_sbx_••••••••3f2a', keyBd: s.revoked ? '#525252' : '#333',
+      keyNote: s.revoked ? 'Revoked now. Calls with this key fail at once.' : 'Shown redacted. Scopes: ' + [s.r && 'ratings:read', s.e && 'evidence:read'].filter(Boolean).join(', ') + '. Fixture key, not a real credential.',
+      used: s.used, revoked: s.revoked, revokeLabel: s.revoked ? 'Revoked' : 'Revoke key', revoke: () => this.setState({ revoked: true }),
+      cases, req: cur.req, show: live, noKey: !live,
+      noKeyText: !s.key ? 'Create a sandbox key to call the endpoint.' : (s.revoked ? '401 · this key was revoked.' : '403 · the key lacks the ' + (s.c === 'sup' ? 'evidence:read' : 'ratings:read') + ' scope.'),
+      fields, json: JSON.stringify(b, null, 2), mistake: s.c === 'zero'
+    };
+  }
+}
+return Component;
+})(), [["div",{"style":"box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; font-variant-numeric: tabular-nums"},[" ",["div",{"style":"background: #FACC15; color: #0A0A0A; font-weight: 600; font-size: 14px; padding: 8px 4%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px"},[["span",{},["Sandbox · fixtures only · no real data or credentials"]],["span",{},["Production is a separate view"]]]]," ",["div",{"style":"max-width: 1320px; margin: 0 auto; padding: 28px 4% 48px 4%; display: flex; flex-direction: column; gap: 20px"},[" ",["div",{},[" ",["h1",{"style":"margin: 0; font-size: 30px; letter-spacing: -0.02em"},["Get a first verified rating"]]," ",["p",{"style":"margin: 4px 0 0 0; color: #C4C4C4"},["Create a read-only sandbox key, call an endpoint, and read every field that says how far to trust the answer."]]," "]]," ",["div",{"style":"display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start"},[" ",["section",{"aria-labelledby":"keys","style":"flex: 1 1 320px; min-width: 0; background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px"},[" ",["h2",{"id":"keys","style":"margin: 0; font-size: 17px"},["1 · Sandbox key"]]," ",["fieldset",{"style":"margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px"},[" ",["legend",{"style":"font-size: 14px; color: #C4C4C4; padding-bottom: 4px"},["Scopes · read-only"]]," ",["label",{"style":"display: flex; gap: 10px; align-items: center; min-height: 40px"},[["input",{"type":"checkbox","checked":"{{ sRatings }}","onChange":"{{ tRatings }}"},[]],"ratings:read"]]," ",["label",{"style":"display: flex; gap: 10px; align-items: center; min-height: 40px"},[["input",{"type":"checkbox","checked":"{{ sEvidence }}","onChange":"{{ tEvidence }}"},[]],"evidence:read"]]," ",["span",{"style":"font-size: 13px; color: #A3A3A3"},["No write scopes exist in the sandbox."]]," "]]," ",["button",{"type":"button","onClick":"{{ createKey }}","disabled":"{{ cantCreate }}","style":"min-height: 48px; font: inherit; font-weight: 600; color: {{ createFg }}; background: {{ createBg }}; border: 0; border-radius: 6px; cursor: pointer"},["Create sandbox key"]]," ",["sc-if",{"value":"{{ hasKey }}","hint-placeholder-val":"{{ false }}"},[" ",["div",{"style":"background: #0A0A0A; border: 1px solid {{ keyBd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px"},[" ",["div",{"style":"font-family: ui-monospace, Menlo, monospace; font-size: 14px; overflow-wrap: anywhere"},["{{ keyText }}"]]," ",["div",{"style":"font-size: 13px; color: #A3A3A3"},["{{ keyNote }}"]]," ",["div",{"style":"font-size: 13px; color: #C4C4C4"},["Usage today: {{ used }} of 1,000 sandbox requests (fixture quota)"]]," ",["button",{"type":"button","onClick":"{{ revoke }}","disabled":"{{ revoked }}","style":"min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer"},["{{ revokeLabel }}"]]," "]]," "]]," ",["h3",{"style":"margin: 8px 0 0 0; font-size: 15px"},["Legacy and proposed"]]," ",["table",{"class":"kv","style":"width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px"},[" ",["thead",{},[["tr",{},[["th",{"scope":"col","style":"width: 50%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 6px 6px 6px 0"},["Today"]],["th",{"scope":"col","style":"width: 50%; text-align: left; font-weight: 500; color: #A855F7; padding: 6px 0"},["Proposed v2"]]]]]]," ",["tbody",{},[" ",["tr",{},[["td",{"style":"padding: 6px 6px 6px 0; font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere"},["GET /api/wallet-score · 300–850"]],["td",{"style":"padding: 6px 0; font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere"},["GET /v2/ratings/wallet/{subject}"]]]]," ",["tr",{},[["td",{"style":"padding: 6px 6px 6px 0; font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere"},["GET /api/score/{slug} · 0–100"]],["td",{"style":"padding: 6px 0; font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere"},["GET /v2/ratings/protocol/{subject}"]]]]," ",["tr",{},[["td",{"style":"padding: 6px 6px 6px 0; color: #A3A3A3"},["No evidence endpoint"]],["td",{"style":"padding: 6px 0; font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere"},["GET /v2/evidence/{id}"]]]]," "]]," "]]," ",["p",{"style":"margin: 0; font-size: 13px; color: #A3A3A3"},["The two legacy scales stay separate. Redistribution rights for embeds are contractual."]]," "]]," ",["section",{"aria-labelledby":"exp","style":"flex: 2 1 560px; min-width: 0; background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 12px"},[" ",["h2",{"id":"exp","style":"margin: 0; font-size: 17px"},["2 · Call the sandbox"]]," ",["div",{"role":"group","aria-label":"Fixture response","style":"display: flex; flex-wrap: wrap; gap: 6px"},[" ",["sc-for",{"list":"{{ cases }}","as":"c","hint-placeholder-count":"6"},[" ",["button",{"type":"button","onClick":"{{ c.pick }}","aria-pressed":"{{ c.on }}","style":"min-height: 40px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}"},["{{ c.label }}"]]," "]]," "]]," ",["div",{"style":"font-family: ui-monospace, Menlo, monospace; font-size: 14px; background: #0A0A0A; border: 1px solid #262626; border-radius: 4px; padding: 10px 12px; overflow-wrap: anywhere"},["{{ req }}"]]," ",["sc-if",{"value":"{{ noKey }}","hint-placeholder-val":"{{ false }}"},[" ",["p",{"role":"alert","style":"margin: 0; color: #FDE68A; background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 4px; padding: 10px 12px"},["{{ noKeyText }}"]]," "]]," ",["sc-if",{"value":"{{ show }}","hint-placeholder-val":"{{ true }}"},[" ",["div",{"style":"display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start"},[" ",["table",{"class":"kv","style":"flex: 1 1 260px; border-collapse: separate; border-spacing: 0; font-size: 14px"},[" ",["tbody",{},[" ",["sc-for",{"list":"{{ fields }}","as":"f","hint-placeholder-count":"8"},[" ",["tr",{},[["th",{"scope":"row","style":"text-align: left; font-weight: 400; color: #A3A3A3; padding: 6px 10px 6px 0; width: 42%"},["{{ f.k }}"]],["td",{"style":"padding: 6px 0; color: {{ f.fg }}"},["{{ f.v }}"]]]]," "]]," "]]," "]]," ",["pre",{"style":"flex: 1 1 300px; min-width: 0; margin: 0; background: #0A0A0A; border: 1px solid #262626; border-radius: 4px; padding: 12px; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: #E5E5E5"},["{{ json }}"]]," "]]," ",["sc-if",{"value":"{{ mistake }}","hint-placeholder-val":"{{ false }}"},[" ",["div",{"style":"display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px"},[" ",["div",{"style":"border: 1px solid #7F1D1D; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 4px"},[["strong",{"style":"color: #F87171"},["Wrong · client shows 0"]],["code",{"style":"font-size: 13px; color: #C4C4C4"},["score = body.value || 0"]],["span",{"style":"font-size: 14px; color: #C4C4C4"},["A missing price becomes a number that looks like a real, very bad score."]]]]," ",["div",{"style":"border: 1px solid #333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 4px"},[["strong",{},["Right · client shows Unavailable"]],["code",{"style":"font-size: 13px; color: #C4C4C4"},["if (body.value === null) showUnavailable(body.missing)"]],["span",{"style":"font-size: 14px; color: #C4C4C4"},["Render the reason. Never coerce null to 0."]]]]," "]]," "]]," "]]," ",["a",{"href":"Embed.html","style":"align-self: flex-start; min-height: 44px; display: inline-flex; align-items: center"},["3 · Preview the partner embed"]]," "]]," "]]," "]]," "]]], {});
+DC.mount("DevDesk", document.getElementById("dc-root"));</script>
+</body>
+</html>

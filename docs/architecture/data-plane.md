@@ -19,7 +19,7 @@ This record fixes which Cloudflare component carries which responsibility in eac
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `pages` | Static frontend. Today the same Worker serves the Jekyll build as static assets (the `assets` binding). #79-#81 move it to Pages. The data plane adds no second publisher or router. | static site build | `assets` | Worker static assets (`assets.directory` ./_site, `run_worker_first`). | Unchanged; the data plane publishes nothing here. | Cloudflare Pages per #79/#80/#81, with the Worker keeping /api/*. | Unchanged. |
 | `workers_api` | The only public API and router. It reads indexed snapshots from D1, hot reads from KV, and raw evidence from R2 only for audit endpoints. | hot reads (via KV); indexed snapshots (via D1) | `main` `routes` `ai` `observability` | worker/index.js serves every route; Workers AI (`ai`) backs the risk profile and audit text. | Unchanged router; reads gain freshness and as-of metadata (#146, #198). | Unchanged router behind the Pages frontend (#80). | Unchanged. |
-| `scheduled_triggers` | Clocks only. Each cron tick enqueues or claims bounded work; it does not own crawl loops. Each run is recorded in job_runs (#142). | job logs (via D1) | `triggers` | Three crons: daily retention, 5-minute alert scan, 15-minute re-score; each run is bounded by a subrequest budget. | Ingestion gets its own trigger (#144); ticks enqueue to the first queue instead of fetching inline. | Backfill is started by an operator and paced by the queue, not by a cron loop (#145). | Unchanged. |
+| `scheduled_triggers` | Clocks only. Each cron tick enqueues or claims bounded work; it does not own crawl loops. Each run is recorded in job_runs (#142). | job logs (via D1) | `triggers` | Four crons (`triggers.crons`): daily 03:17 retention prune and sanctions refresh, 5-minute alert scan, 15-minute re-score, 30-minute asset ingestion (#144, off unless INGEST_ENABLED=1); each run is bounded by a subrequest budget. | Ingestion keeps its own trigger (#144; already the `*/30` cron in M0); ticks enqueue to the first queue instead of fetching inline. | Backfill is started by an operator and paced by the queue, not by a cron loop (#145). | Unchanged. |
 | `queues` | Fetching, retry and backfill fan-out with at-least-once delivery. Consumers must be idempotent (#197). | work messages (transient) | `queues` | Absent. The D1 work_items table (#142/#143) carries fair claims, backoff and parking. | One ingestion queue, if the plan provides it. Interim path: keep the D1 work_items queue. | A backfill queue separate from live ingestion, so backfill cannot starve freshness. | Unchanged. |
 | `d1` | System of record for registry and configuration, indexed snapshots, job state and the evidence manifest (pointers to R2 objects). | registry and configuration; indexed snapshots; job logs; evidence manifest | `d1_databases` | One database (HEALTH_DB) holds everything, with one retention variable. | Adds the evidence manifest and observation tables. Raw bodies never go in D1. | Retention per data class (see retention); still one database unless the size limit is approached. | Unchanged. |
 | `r2` | Immutable raw evidence, model artifacts and large frozen replay datasets, written create-only and addressed by content hash. | raw evidence; model artifacts; replay datasets | `r2_buckets` | Absent. | One bucket with prefixes raw/, artifacts/ and replay/ (#196), if the plan provides it. Interim path: keep the raw body hash and locator in D1, and do not store bodies. | Unchanged; lifecycle rules per prefix (see retention). | Unchanged. |
@@ -27,8 +27,8 @@ This record fixes which Cloudflare component carries which responsibility in eac
 
 ### Components new in M1
 
-- `queues`: availability on the current plan is **unconfirmed**. Interim M1 path on existing bindings: worker/lib/jobs.js claimDue/completeItem on D1 work_items (#273) driven by the existing */15 cron. No new binding is needed.
-- `r2`: availability on the current plan is **unconfirmed**. Interim M1 path on existing bindings: No evidence is stored and nothing that needs it is published: until the R2 bucket is approved, publishWithEvidence (#369) returns unavailable for any value whose raw response cannot be stored. Owner decision 2026-12-10 (open_decisions r2-interim-path). Ingestion still runs and records request identity in D1.
+- `queues`: availability on the current plan is **available** (limit `queues.plan`, confirmed 2026-12-14: offered on Workers Paid). Interim M1 path on existing bindings: worker/lib/jobs.js claimDue/completeItem on D1 work_items (#273) driven by the existing */15 cron. No new binding is needed.
+- `r2`: availability on the current plan is **owner action needed**: the R2 bucket needs owner approval (`gated-bindings`), and until then no `r2_buckets` binding may appear in wrangler.jsonc. Interim M1 path on existing bindings: No evidence is stored and nothing that needs it is published: until the R2 bucket is approved, publishWithEvidence (#369) returns unavailable for any value whose raw response cannot be stored. Owner decision 2026-12-10 (open_decisions r2-interim-path). Ingestion still runs and records request identity in D1.
 
 M1 never waits on a purchase. Each component above has an interim path that uses only bindings already present.
 
@@ -78,7 +78,7 @@ Every cell must record a value, the plan it applies to, the documentation page a
 
 ## Cost ceiling
 
-Inputs: assets, sources, observations per day, evidence bytes per observation, reads per day. The monthly ceiling is **to be set after baseline measurement** (#203), and the designated owner approves it. When a budget alarm fires: Reduce crawl frequency (lengthen freshness budgets per #146) before dropping or shortening evidence retention.
+Inputs: assets, sources, observations per day, evidence bytes per observation, reads per day. The monthly ceiling is **$50 per month**, approved by project owner (#193) on 2026-12-13 and recorded in docs/architecture/load-prices.json (`ceiling.approved_monthly_usd`); the facts test fails if the two disagree. The comparison of the measured projection with the ceiling stays **not_computed** until the #203 baseline runs live in the isolated environment. When a budget alarm fires: Reduce crawl frequency (lengthen freshness budgets per #146) before dropping or shortening evidence retention.
 
 ## Retention
 
@@ -135,18 +135,23 @@ Until the R2 evidence bucket is approved, may a source publish observations with
 
 Runtime adapters (#377) use the binding name EVIDENCE_BUCKET and migration slot 0032; evidenceStoreFromEnv returns null without the binding, so every value routed through publishWithEvidence reads unavailable until R2 is approved.
 
-### `limits-confirmation` (open, owner: repository owner; blocks #193, #203)
+### `limits-confirmation` (decided 2026-12-14, owner: repository owner; blocks #193, #203)
 
 Confirm each service limit against the current Cloudflare documentation for the account's plan.
+
+**Decision:** Confirmed per limit with a dated source: every cell in the limits table is confirmed (read 2026-12-14, Workers Paid).
 
 1. Confirm per limit with a dated source
 2. Leave unconfirmed and keep the load test in modelled_offline mode
 
-The documentation host was unreachable from the build environment; all limits stay unconfirmed and readLimits in #356 ignores unconfirmed cells.
+Every limit cell was read on 2026-12-14 from its linked Cloudflare page for the Workers Paid plan; readLimits in #356 still ignores any cell that is not confirmed.
+The cells were read by S06 from the linked official pages (commit 40fb2666), not measured; the owner accepts them together with this record, whose status stays proposed.
 
-### `cost-ceiling` (open, owner: repository owner; blocks #203, #80)
+### `cost-ceiling` (decided 2026-12-13, owner: repository owner; blocks #203, #80)
 
 Set the monthly cost ceiling once the baseline load test has run in an isolated environment.
+
+**Decision:** Monthly ceiling $50 (docs/architecture/load-prices.json); the #203 comparison stays not_computed until the baseline runs live.
 
 1. Approve a ceiling from the #203 baseline
 2. Keep the ceiling unset and block paid-platform features

@@ -296,7 +296,7 @@ const H = 3600000, DAY = 86400000;
     owners.length >= 6 && owners.every((o) => o.n === 1 && /Session 05 lane/.test(o.line) && o.issue), owners.filter((o) => !(o.n === 1 && /Session 05 lane/.test(o.line) && o.issue)));
   const byIssue = {};
   for (const o of owners) (byIssue[o.issue] ||= new Set()).add(o.f.replace(/-(fiat|crypto|algorithmic)\.md$/, "").replace(/\.md$/, ""));
-  check("S05-094: each class issue is owned by one class's cards (stablecoin peer-group cards share #189)", Object.values(byIssue).every((s) => s.size === 1) && Object.keys(byIssue).sort().join() === "187,188,189,190,191,192", byIssue);
+  check("S05-094: each class issue is owned by one class's cards (stablecoin peer-group cards share #189; the network-subject card is #514)", Object.values(byIssue).every((s) => s.size === 1) && Object.keys(byIssue).sort().join() === "187,188,189,190,191,192,514", byIssue);
 }
 
 // ── 10. owner sign-off checklist, generated from the drafts (checked, never hand-edited) ──

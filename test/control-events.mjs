@@ -2,6 +2,7 @@
 // through the #205 adapter operations (getHead, getBlock, getLogs), with
 // reorganisation and fault injection. No live call.
 import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import {
   collectControlEvents, createMemoryControlEventStore, protocolEventsForAlerts, protocolCoverage,
@@ -89,6 +90,9 @@ check("topics: each family's signatures hash to their keccak topic (Upgraded = 0
   check("coverage: monitored, at the head; per-run delay recorded",
     (await store.getCoverage("dep:aave-pool")).state === "monitored" && run.coverage["dep:aave-pool"] === "monitored" &&
     run.delay_ms.count === 4 && run.delay_ms.max === now - (T0 + 12) * 1000 && store.runs.length === 1 && store.runs[0].version === CONTROL_EVENTS_VERSION, { run, cov: await store.getCoverage("dep:aave-pool") });
+  const storedRun = (await store.listRuns())[0];
+  check("the stored run's delay_ms deep-equals the run summary's delay_ms",
+    isDeepStrictEqual(storedRun?.delay_ms, run.delay_ms), { stored: storedRun?.delay_ms, summary: run.delay_ms });
 
   // The existing evaluator fires once on the implementation change.
   const rule = { id: 1, kind: "protocol_event", wallet_address: "0x" + "ab".repeat(20), params: { protocol: "aave-v3", severity: "high" }, last_value: null };
@@ -196,8 +200,11 @@ check("topics: each family's signatures hash to their keccak topic (Upgraded = 0
 {
   const realtime = /real[- ]?time|instant|live (?:feed|monitoring)|as soon as|immediate/i;
   const texts = { doc: readFileSync(new URL("../docs/data-contracts/control-events.md", import.meta.url), "utf8"), mod: readFileSync(new URL("../worker/lib/control-events.js", import.meta.url), "utf8") };
-  const claims = Object.entries(texts).flatMap(([k, t]) => t.split(/\n/).filter((l) => realtime.test(l) && !/not (?:be )?(?:called|described|claimed)|no .*claim|never/i.test(l)).map((l) => `${k}: ${l.trim()}`));
+  const flags = (l) => realtime.test(l) && !/not (?:be )?(?:called|described|claimed)|no .*claim|never/i.test(l);
+  const claims = Object.entries(texts).flatMap(([k, t]) => t.split(/\n/).filter(flags).map((l) => `${k}: ${l.trim()}`));
   check("no copy describes this feed as real-time (a line that does fails this check)", claims.length === 0, claims);
+  check("self-test: the same filter flags a synthetic line \"real-time protocol upgrade alerts\"",
+    "real-time protocol upgrade alerts".split(/\n/).filter(flags).length === 1);
 }
 
 const failed = results.filter((r) => !r.ok);

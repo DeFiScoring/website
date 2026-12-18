@@ -1,0 +1,278 @@
+// assets/js/pro/export.js
+// ----------------------------------------------------------------------------
+// Local PDF (print), CSV and JSON from one preview model (#778). Everything
+// is rendered in the browser from the exact preview that was shown; nothing
+// is uploaded and nothing remote is referenced (no fonts, logos, trackers or
+// renderers). Contract: docs/data-contracts/report-revision.md ("Exports").
+//
+//   filenameFor(model, ext)      "defiscoring-report-<cutoff day>-<digest 12>.<ext>" — no personal ids
+//   toJSON(model)                schema "report-export/1", pretty, UTF-8
+//   toCSV(model)                 typed rows, RFC 4180 quoting, formula-safe text cells
+//   parseCSV(text)               independent re-import used by tests and the UI check
+//   toPrintHTML(model)           self-contained document; @page A4/Letter; repeating headers
+//   deliver(env, { name, mime, text })  → { outcome: downloaded|cancelled|blocked|unsupported }
+//   verifyExport(text)           portable check (#870): JSON and CSV carry a seal over their own
+//                                content, so an edit or a cut-off file is detected offline
+// ----------------------------------------------------------------------------
+
+import { isDecimal, canonicalJson, sha256Hex } from "./canon.js";
+
+export const INTEGRITY_SCHEMA = "export-integrity/1";
+
+export const EXPORT_SCHEMA = "report-export/1";
+export const CSV_COLUMNS = Object.freeze([
+  "record_type", "section", "id", "kind", "chain", "asset", "status", "reason",
+  "value", "currency", "unit", "quantity", "unit_scale", "as_of", "coverage", "detail", "revision_digest",
+]);
+
+export function filenameFor(model, ext) {
+  const day = (model.cutoff || "").slice(0, 10).replace(/[^0-9-]/g, "") || "undated";
+  const dig = (model.revision_digest || "").replace(/^sha256:/, "").slice(0, 12).replace(/[^0-9a-f]/g, "");
+  const kind = model.output_mode === "standard" ? "report" : model.output_mode.replace(/_/g, "-");
+  return `defiscoring-${kind}-${day}-${dig}.${ext}`;
+}
+
+function assertExportable(model) {
+  if (!model || model.schema !== "report-preview/1") throw new TypeError("export needs a report-preview/1 model");
+  if (model.status !== "ready" && model.status !== "withheld") throw new TypeError(`preview status ${model.status} cannot be exported`);
+}
+
+export function toJSON(model) {
+  assertExportable(model);
+  const out = {
+    schema: EXPORT_SCHEMA,
+    revision_id: model.revision_id, revision_digest: model.revision_digest, parent_revision: model.parent_revision,
+    output_mode: model.output_mode, output_label: model.output_label,
+    audience: model.audience, currency: model.currency, fx: model.fx, unit: model.unit,
+    cutoff: model.cutoff, observed_at: model.observed_at, mode: model.mode,
+    title: model.title, period: model.period,
+    model: model.model, methods: model.methods, policy_versions: model.policy_versions,
+    coverage: model.coverage, qualifications: model.qualifications,
+    sections: model.sections.map((s) => s.id),
+    omitted_sections: (model.omitted_sections || []).map((s) => ({ id: s.id, reason: s.reason })),
+    positions: model.positions, subtotals: model.subtotals, scenarios: model.scenarios,
+    exclusions: model.exclusions, notes: model.notes, redactions: model.redactions,
+    disclosures: model.disclosures.map((d) => d.text),
+  };
+  if (model.account_subtotals?.length) out.account_subtotals = model.account_subtotals;
+  if (model.sources) out.sources = model.sources;
+  if (model.flows) out.flows = model.flows;
+  if (model.commentary) out.commentary = model.commentary;
+  if (model.attachments?.length) out.attachments = model.attachments;
+  // Seal over the whole export (#870), written last so a truncated file loses it.
+  out.integrity = { schema: INTEGRITY_SCHEMA, content_digest: "sha256:" + sha256Hex(canonicalJson(out)) };
+  return JSON.stringify(out, null, 2) + "\n";
+}
+
+/* ---------------- CSV ---------------- */
+
+/** Text that a spreadsheet would treat as a formula is prefixed with '. Decimals are left as numbers. */
+export function csvCell(v) {
+  if (v == null) return "";
+  let s = String(v);
+  if (!isDecimal(s) && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  if (/[",\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+
+export function toCSV(model) {
+  assertExportable(model);
+  const rows = [CSV_COLUMNS];
+  const R = (o) => rows.push(CSV_COLUMNS.map((c) => o[c] ?? null));
+  const base = { currency: model.currency, unit: model.unit, revision_digest: model.revision_digest };
+  R({ ...base, record_type: "meta", id: "output_mode", detail: model.output_label, status: model.output_mode, as_of: model.cutoff });
+  R({ ...base, record_type: "meta", id: "model", detail: `${model.model.id}@${model.model.version}`, as_of: model.observed_at });
+  for (const m of model.methods || []) R({ ...base, record_type: "meta", id: `method:${m.id}`, detail: m.version });
+  R({ ...base, record_type: "meta", id: "coverage", coverage: model.coverage.label });
+  if (model.omitted_sections?.length) R({ ...base, record_type: "meta", id: "omitted_sections", detail: model.omitted_sections.map((s) => `${s.id} (${s.reason})`).join("; ") });
+  if (model.fx) R({ ...base, record_type: "meta", id: "fx", detail: model.fx.rate, as_of: model.fx.as_of });
+  for (const p of model.positions) {
+    R({ ...base, record_type: "position", section: p.section, id: p.id, kind: p.kind, chain: p.chain, asset: p.asset,
+      status: p.status, reason: p.reason, value: p.value ? p.value.value : null, quantity: p.quantity, unit_scale: p.unit_scale, as_of: p.observed_at,
+      detail: p.evidence_ids.join(" ") });
+  }
+  for (const s of model.subtotals) {
+    R({ ...base, record_type: "subtotal", section: s.section, kind: s.kind, value: s.value ? s.value.value : null, coverage: s.coverage.label });
+  }
+  for (const a of model.account_subtotals || []) {
+    R({ ...base, record_type: "account_subtotal", id: a.account, kind: "holdings", value: a.holdings ? a.holdings.value : null, coverage: a.coverage });
+    R({ ...base, record_type: "account_subtotal", id: a.account, kind: "debt", value: a.debt ? a.debt.value : null, coverage: a.coverage });
+  }
+  if (model.sources) {
+    for (const f of ["membership_version", "snapshot_hash", "view_hash", "job_id", "policy_revision", "view_status"]) R({ ...base, record_type: "source", id: f, detail: model.sources[f], as_of: model.sources.cutoff });
+    for (const m of model.sources.missing_partitions || []) R({ ...base, record_type: "source", id: m.ref, kind: m.kind, status: "unread", reason: m.reason, as_of: model.sources.cutoff });
+  }
+  if (model.flows) {
+    for (const e of model.flows.economic) {
+      R({ ...base, record_type: "flow", id: e.id, kind: e.kind, asset: e.gave.asset, quantity: e.gave.amount, status: "economic",
+        detail: `received=${e.received.amount} ${e.received.asset};hops=${e.hops ?? ""}${e.venue_detail ? `;venue_pool_leg_inputs=${e.venue_detail.pool_leg_inputs_total} (${e.venue_detail.note})` : ""}${e.evidence?.length ? `;evidence=${e.evidence.join(" ")}` : ""}` });
+    }
+    for (const c of model.flows.costs || []) R({ ...base, record_type: "flow", id: c.ref, kind: c.kind, asset: c.asset, quantity: c.amount, status: "cost" });
+    for (const u of model.flows.unresolved) R({ ...base, record_type: "flow", id: u.ref, status: "unresolved", reason: u.reason });
+    for (const q of model.flows.quarantine) R({ ...base, record_type: "flow", id: q.ref, status: "quarantined", reason: q.reason });
+  }
+  for (const sc of model.scenarios) {
+    for (const m of sc.markets) {
+      R({ ...base, record_type: "scenario", section: sc.id, id: m.account ? `${m.account} · ${m.market}` : m.market, status: m.status, reason: m.reason,
+        value: m.buffer ? m.buffer.value : null, coverage: m.coverage,
+        detail: `shock=${sc.shock};ltv=${m.ltv ?? ""};health_factor=${m.health_factor ?? ""};breach=${m.breach}` });
+    }
+  }
+  for (const x of model.exclusions) R({ ...base, record_type: "exclusion", id: x.position_id, status: x.status, reason: x.reason });
+  for (const a of model.attachments || []) {
+    R({ ...base, record_type: "attachment", section: a.section, id: a.id, kind: a.kind, as_of: a.as_of, detail: a.title, reason: a.source_route });
+    a.rows.forEach((r, i) => R({ ...base, record_type: "attachment_row", section: a.section, id: `${a.id}#${i + 1}`, kind: a.kind,
+      status: r.state, reason: r.reason, value: isDecimal(r.value || "") ? r.value : null, as_of: r.at || a.as_of,
+      detail: `${r.label}${r.value != null && !isDecimal(r.value) ? `: ${r.value}` : ""}${r.evidence_id ? `;evidence=${r.evidence_id}` : ""}` }));
+    for (const n of a.notes) R({ ...base, record_type: "attachment_note", section: a.section, id: a.id, detail: n });
+  }
+  for (const n of model.notes) R({ ...base, record_type: "note", id: n.id, detail: n.text });
+  if (model.commentary) R({ ...base, record_type: "commentary", id: model.commentary.id, kind: model.commentary.method, detail: model.commentary.text, reason: `evidence=${model.commentary.evidence_ids.join(" ")};accepted=${model.commentary.accepted_receipt}` });
+  for (const d of model.disclosures) R({ ...base, record_type: "disclosure", id: d.id, detail: d.text });
+  const body = rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+  // Closing seal row (#870): row count and digest of every line above it. A cut-off file has no seal.
+  const seal = CSV_COLUMNS.map((c) => (c === "record_type" ? "integrity" : c === "id" ? "end" : c === "detail" ? `rows=${rows.length - 1};sha256=${sha256Hex(body)}` : c === "revision_digest" ? model.revision_digest : c === "currency" ? model.currency : c === "unit" ? model.unit : null));
+  return "\ufeff" + body + seal.map(csvCell).join(",") + "\r\n";
+}
+
+/** RFC 4180 parser, written independently of toCSV. Strips a BOM; undoes the formula guard. */
+export function parseCSV(text) {
+  const src = text.replace(/^﻿/, "");
+  const rows = [];
+  let row = [], cell = "", q = false, quoted = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (q) {
+      if (ch === '"') { if (src[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+      else cell += ch;
+    } else if (ch === '"') { q = true; quoted = true; }
+    else if (ch === ",") { row.push(cell); cell = ""; quoted = false; }
+    else if (ch === "\r" && src[i + 1] === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; i++; quoted = false; }
+    else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; quoted = false; }
+    else cell += ch;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  const [head, ...body] = rows;
+  return body.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] === "" ? null : (r[i] ?? null)])));
+}
+
+/**
+ * Verify a JSON or CSV export offline (#870). Returns { ok, kind, reason? }:
+ * reason is "truncated" when the seal or the file end is missing, and
+ * "modified" when the content no longer matches its seal.
+ */
+export function verifyExport(text) {
+  if (typeof text !== "string" || !text.length) return { ok: false, kind: null, reason: "empty" };
+  const src = text.replace(/^\ufeff/, "");
+  if (src.trimStart().startsWith("{")) {
+    let doc;
+    try { doc = JSON.parse(src); } catch { return { ok: false, kind: "json", reason: "truncated" }; }
+    const { integrity, ...content } = doc || {};
+    if (!integrity || integrity.schema !== INTEGRITY_SCHEMA) return { ok: false, kind: "json", reason: "truncated" };
+    let digest;
+    try { digest = "sha256:" + sha256Hex(canonicalJson(content)); } catch { return { ok: false, kind: "json", reason: "modified" }; }
+    return digest === integrity.content_digest ? { ok: true, kind: "json", revision_digest: content.revision_digest } : { ok: false, kind: "json", reason: "modified" };
+  }
+  if (!src.endsWith("\r\n")) return { ok: false, kind: "csv", reason: "truncated" };
+  const cut = src.lastIndexOf("\r\n", src.length - 3);
+  if (cut < 0) return { ok: false, kind: "csv", reason: "truncated" };
+  const body = src.slice(0, cut + 2), last = src.slice(cut + 2);
+  const sealRow = parseCSV(CSV_COLUMNS.join(",") + "\r\n" + last)[0] || {};
+  const m = /^rows=(\d+);sha256=([0-9a-f]{64})$/.exec(sealRow.detail || "");
+  if (sealRow.record_type !== "integrity" || !m) return { ok: false, kind: "csv", reason: "truncated" };
+  const dataRows = parseCSV(body).length;
+  if (sha256Hex(body) !== m[2] || dataRows !== Number(m[1])) return { ok: false, kind: "csv", reason: "modified" };
+  return { ok: true, kind: "csv", rows: dataRows, revision_digest: sealRow.revision_digest };
+}
+
+/* ---------------- print ---------------- */
+
+export function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+export function toPrintHTML(model) {
+  assertExportable(model);
+  const size = model.paper === "Letter" ? "Letter" : "A4";
+  const v = (x) => (x ? esc(x.display) : '<span class="na">not valued</span>');
+  const sec = {};
+  sec.summary = `<p><strong>${esc(model.output_label)}</strong>. Coverage: ${esc(model.coverage.label)}.</p>`;
+  const posRows = model.positions.map((p) => `<tr><td class="id">${esc(p.id)}</td><td>${esc(p.kind)}</td><td>${esc(p.chain || "")}</td><td>${esc(p.asset || "")}</td><td>${esc(p.status)}${p.reason ? ` — ${esc(p.reason)}` : ""}</td><td class="num">${v(p.value)}</td><td>${esc(p.observed_at)}</td></tr>`).join("");
+  sec.exposure = `<table><caption>Positions (${esc(model.coverage.label)})</caption><thead><tr><th>ID</th><th>Kind</th><th>Chain</th><th>Asset</th><th>Status</th><th>Value</th><th>Observed</th></tr></thead><tbody>${posRows}</tbody></table>
+<table><caption>Subtotals with coverage</caption><thead><tr><th>Section</th><th>Kind</th><th>Assessed value</th><th>Coverage</th></tr></thead><tbody>${model.subtotals.map((s) => `<tr><td>${esc(s.section)}</td><td>${esc(s.kind)}</td><td class="num">${v(s.value)}</td><td>${esc(s.coverage.label)}</td></tr>`).join("")}</tbody></table>`;
+  const acctRows = model.account_subtotals || [];
+  if (acctRows.length) sec.exposure += `<table><caption>By account (accounts are never netted)</caption><thead><tr><th>Account</th><th>Holdings assessed</th><th>Debt assessed</th><th>Coverage</th></tr></thead><tbody>${acctRows.map((a) => `<tr><td>${esc(a.account)}</td><td class="num">${v(a.holdings)}</td><td class="num">${v(a.debt)}</td><td>${esc(a.coverage)}</td></tr>`).join("")}</tbody></table>`;
+  if (model.flows) {
+    const f = model.flows;
+    sec.exposure += `<table><caption>Flows: what you gave and received (venue legs are detail, not volume)</caption><thead><tr><th>Transaction</th><th>Gave</th><th>Received</th><th>Venue detail</th></tr></thead><tbody>${f.economic.map((e) => `<tr><td class="id">${esc(e.id)}</td><td class="num">${esc(e.gave.amount)} ${esc(e.gave.asset)}</td><td class="num">${esc(e.received.amount)} ${esc(e.received.asset)}</td><td>${e.venue_detail ? `${e.hops ?? ""} hops; pool-leg inputs ${esc(e.venue_detail.pool_leg_inputs_total)} — ${esc(e.venue_detail.note)}` : "—"}</td></tr>`).join("") || '<tr><td colspan="4">None</td></tr>'}</tbody></table>
+<p>Internal transfers ${f.counts.internal} · contributions ${f.counts.contributions} · withdrawals ${f.counts.withdrawals} · unresolved ${f.counts.unresolved} · quarantined ${f.counts.quarantined}</p>${[...f.unresolved.map((u) => ["Unresolved", u]), ...f.quarantine.map((q) => ["Quarantined", q])].length ? `<ul>${[...f.unresolved.map((u) => ["Unresolved", u]), ...f.quarantine.map((q) => ["Quarantined", q])].map(([t, x]) => `<li>${t} <span class="id">${esc(x.ref)}</span>: ${esc(x.reason)}</li>`).join("")}</ul>` : ""}`;
+  }
+  const hasAcct = model.scenarios.some((sc) => sc.markets.some((m) => m.account));
+  const scenRows = (list) => list.map((sc) => sc.markets.map((m) => `<tr><td>${esc(sc.label)}</td><td>${esc(sc.shock)}</td>${hasAcct ? `<td>${esc(m.account || "")}</td>` : ""}<td>${esc(m.market)}</td><td>${esc(m.ltv ?? "—")}</td><td>${esc(m.health_factor_display)}</td><td class="num">${v(m.buffer)}</td><td>${m.breach ? "Breach" : m.at_threshold ? "At threshold" : esc(m.status)}</td><td>${esc(m.coverage)}</td></tr>`).join("")).join("");
+  const scenTable = (caption, list) => `<table><caption>${caption}</caption><thead><tr><th>Scenario</th><th>Shock</th>${hasAcct ? "<th>Account</th>" : ""}<th>Market</th><th>LTV</th><th>Health factor</th><th>Buffer</th><th>State</th><th>Coverage</th></tr></thead><tbody>${scenRows(list) || `<tr><td colspan="${hasAcct ? 9 : 8}">No lending positions</td></tr>`}</tbody></table>`;
+  sec.loans = scenTable("Loans at the cutoff", model.scenarios.filter((s) => s.id === "baseline"));
+  sec.scenarios = scenTable("Scenarios (assumption: every collateral value × (1 + shock); liquidation thresholds unchanged)", model.scenarios.filter((s) => s.id !== "baseline"));
+  sec.coverage = `<table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Status</th><th>Reason</th></tr></thead><tbody>${model.exclusions.map((x) => `<tr><td class="id">${esc(x.position_id)}</td><td>${esc(x.status)}</td><td>${esc(x.reason)}</td></tr>`).join("") || '<tr><td colspan="3">None</td></tr>'}</tbody></table>
+${model.qualifications.length ? `<ul>${model.qualifications.map((q) => `<li>${esc(q.code)}${q.ids ? ": " + esc(q.ids.join(", ")) : ""}</li>`).join("")}</ul>` : ""}`;
+  const attached = (section) => (model.attachments || []).filter((a) => a.section === section).map((a) => `<div class="attached"><h3>${esc(a.title)}</h3>
+<p class="tag">Attached section, as of ${esc(a.as_of)}${a.source_route ? ` · from ${esc(a.source_route)}` : ""} · frozen in this revision</p>
+<table><caption>${esc(a.title)}</caption><thead><tr><th>Item</th><th>Value</th><th>State</th><th>Time</th><th>Evidence</th><th>Reason</th></tr></thead><tbody>${a.rows.map((r) => `<tr><td>${esc(r.label)}</td><td>${esc(r.value ?? "—")}</td><td>${esc(r.state ?? "")}</td><td>${esc(r.at ?? "")}</td><td class="id">${esc(r.evidence_id ?? "")}</td><td>${esc(r.reason ?? "")}</td></tr>`).join("")}</tbody></table>
+${a.notes.length ? `<ul>${a.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>`).join("");
+  sec.incidents = attached("incidents") || `<p>Incidents recorded in this revision: ${model.qualifications.filter((q) => q.code === "evidence_retracted").length ? "evidence retracted (see coverage)" : "none"}.</p>`;
+  const explain = model.commentary ? `<div class="commentary"><p class="tag">Explanation — not a computed figure. Method ${esc(model.commentary.method)}; evidence ${esc(model.commentary.evidence_ids.join(", "))}; accepted ${esc(model.commentary.accepted_receipt)}</p><p class="note">${esc(model.commentary.text)}</p></div>` : "";
+  sec.notes = explain + (model.notes.length ? `<div class="commentary"><p class="tag">Commentary — not a computed figure</p>${model.notes.map((n) => `<p class="note">${esc(n.text)}</p>`).join("")}</div>` : explain ? "" : "<p>No notes.</p>");
+  sec.methodology = `<p>Model ${esc(model.model.id)} ${esc(model.model.version)}; methods ${model.methods.map((m) => esc(m.id + " " + m.version)).join(", ") || "none listed"}. Health factor = Σ(collateral × liquidation threshold) ÷ debt; buffer = Σ(collateral × liquidation threshold) − debt.</p>`;
+  const src = model.sources;
+  sec.appendix = attached("appendix") + `<p class="id">Revision ${esc(model.revision_id)}<br>Digest ${esc(model.revision_digest)}${model.parent_revision ? `<br>Parent ${esc(model.parent_revision)}` : ""}</p>${src ? `<table><caption>Source basis (one membership revision, one cutoff)</caption><tbody><tr><th>Membership version</th><td>${esc(src.membership_version)}</td></tr><tr><th>Snapshot</th><td class="id">${esc(src.snapshot_hash)}</td></tr><tr><th>View</th><td class="id">${esc(src.view_hash)} (${esc(src.view_status)})</td></tr><tr><th>Cutoff</th><td>${esc(src.cutoff)}</td></tr><tr><th>Policy</th><td>${esc(src.policy_revision)}</td></tr>${(src.missing_partitions || []).map((m) => `<tr><th>Unread ${esc(m.kind)}</th><td><span class="id">${esc(m.ref)}</span> — ${esc(m.reason)}</td></tr>`).join("")}</tbody></table>` : ""}`;
+  const body = model.status === "withheld"
+    ? `<p class="withheld">This revision is withheld: ${esc(model.qualifications.map((q) => q.code).join(", "))}. No figures are printed.</p>`
+    : model.sections.map((s) => `<section><h2>${esc(s.label)}</h2>${sec[s.id] || ""}</section>`).join("");
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(model.title)} — ${esc(model.period)}</title>
+<style>
+@page{size:${size};margin:16mm 14mm 18mm}
+body{font:10.5pt/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#111;margin:0}
+header.run{border-bottom:1px solid #999;padding-bottom:6px;margin-bottom:10px}
+h1{font-size:16pt;margin:0 0 4px}h2{font-size:12pt;margin:16px 0 6px;break-after:avoid}
+table{width:100%;border-collapse:collapse;margin:6px 0 10px;table-layout:auto}
+thead{display:table-header-group}tr{break-inside:avoid}
+th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9pt;overflow-wrap:anywhere}
+caption{text-align:left;font-weight:600;padding:2px 0}
+.mode{display:inline-block;border:2px solid #111;padding:2px 6px;font-weight:700}
+.na{font-style:italic}.commentary{border-left:3px solid #777;padding-left:8px}.tag{font-size:9pt;font-weight:600}
+.note{white-space:pre-wrap;overflow-wrap:anywhere}
+footer.disc{border-top:1px solid #999;margin-top:14px;padding-top:6px;font-size:9pt;break-inside:avoid}
+</style></head><body>
+<header class="run"><h1>${esc(model.title)}</h1>
+<p><span class="mode">${esc(model.output_label)}</span></p>
+${model.omitted_sections?.length ? `<p class="omitted">Sections omitted from this report: ${model.omitted_sections.map((s) => `${esc(s.label)} (${s.reason === "notes_turned_off" ? "notes turned off" : "not included"})`).join(", ")}.</p>` : ""}
+<p>Period ${esc(model.period)} · Cutoff ${esc(model.cutoff)} · Observed ${esc(model.observed_at)} · Currency ${esc(model.currency)}${model.unit !== "1" ? ` (unit ${esc(model.unit)})` : ""}${model.fx ? ` · FX ${esc(model.fx.rate)} as of ${esc(model.fx.as_of)}` : ""} · Mode ${esc(model.mode)}</p>
+<p class="id">Revision ${esc(model.revision_id)} · ${esc(model.revision_digest)}</p></header>
+<main>${body}</main>
+<footer class="disc"><h2>Disclosures</h2><ul>${model.disclosures.map((d) => `<li>${esc(d.text)}</li>`).join("")}</ul></footer>
+</body></html>`;
+}
+
+/* ---------------- delivery ---------------- */
+
+/**
+ * env = { download(name, mime, text) → Promise<"saved"|"cancelled"|"blocked">, print?() }
+ * Only "saved" counts as delivered. Anything else leaves the draft untouched
+ * and offers the on-screen copy as the readable alternative.
+ */
+export async function deliver(env, { name, mime, text }) {
+  if (!env || typeof env.download !== "function") return { outcome: "unsupported", delivered: false, alternative: "on_screen" };
+  let r;
+  try { r = await env.download(name, mime, text); } catch { r = "blocked"; }
+  if (r === "saved") return { outcome: "downloaded", delivered: true };
+  return { outcome: r === "cancelled" ? "cancelled" : "blocked", delivered: false, alternative: "on_screen" };
+}
+
+export async function printReport(env, html) {
+  if (!env || typeof env.print !== "function") return { outcome: "unsupported", delivered: false, alternative: "download_html" };
+  try {
+    const r = await env.print(html);
+    return r === "printed" ? { outcome: "printed", delivered: true } : { outcome: "cancelled", delivered: false, alternative: "download_html" };
+  } catch { return { outcome: "blocked", delivered: false, alternative: "download_html" }; }
+}

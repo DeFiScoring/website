@@ -1,0 +1,728 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-15T19:40:00Z"
+ },
+ "title": "DeFi Scoring prompts 12\u201326 \u00b7 #713 pass 3",
+ "launch": {
+  "view": "canvas",
+  "page": "hub"
+ },
+ "pages": [
+  {
+   "id": "hub",
+   "name": "Start \u00b7 journey hub"
+  },
+  {
+   "id": "p13",
+   "name": "13 \u00b7 Research index"
+  },
+  {
+   "id": "p14",
+   "name": "14 \u00b7 Wallet history"
+  },
+  {
+   "id": "p15",
+   "name": "15 \u00b7 Protocol research"
+  },
+  {
+   "id": "p16",
+   "name": "16 \u00b7 Collateral and bridges"
+  },
+  {
+   "id": "p17",
+   "name": "17 \u00b7 RWA and NFT"
+  },
+  {
+   "id": "p18",
+   "name": "18 \u00b7 Portfolio and limits"
+  },
+  {
+   "id": "p19",
+   "name": "19 \u00b7 Review room"
+  },
+  {
+   "id": "p20",
+   "name": "20 \u00b7 Identity and privacy"
+  },
+  {
+   "id": "p21",
+   "name": "21 \u00b7 Subscription operations"
+  },
+  {
+   "id": "p22",
+   "name": "22 \u00b7 Integration lifecycle"
+  },
+  {
+   "id": "p23",
+   "name": "23 \u00b7 AI research assistant"
+  },
+  {
+   "id": "p24",
+   "name": "24 \u00b7 Source operations"
+  },
+  {
+   "id": "p25",
+   "name": "25 \u00b7 Governance and admin"
+  },
+  {
+   "id": "p26",
+   "name": "26 \u00b7 Trust center"
+  },
+  {
+   "id": "p12",
+   "name": "12 \u00b7 Review and handoff"
+  },
+  {
+   "id": "cov",
+   "name": "Traceability"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Hub \u00b7 every pass 3 surface from one phone screen",
+   "page": "hub",
+   "is_interactive": true
+  },
+  "R13Phone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "13 phone \u00b7 search, filter, pairwise compare",
+   "page": "p13",
+   "is_interactive": true
+  },
+  "R13Desk.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 3300,
+   "title": "13 desktop \u00b7 cohort index and synchronized comparison",
+   "page": "p13",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "W14Phone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "14 phone \u00b7 timeline, pillars, allowances",
+   "page": "p14",
+   "is_interactive": true
+  },
+  "W14Desk.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 4200,
+   "title": "14 desktop \u00b7 timeline, scanner, allowance review",
+   "page": "p14",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "P15Phone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "15 phone \u00b7 protocol tabs and contract triage",
+   "page": "p15",
+   "is_interactive": true
+  },
+  "P15Desk.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 3200,
+   "title": "15 desktop \u00b7 lending, DEX, liquid staking",
+   "page": "p15",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "P15Contract.dc.html": {
+   "x": 1990,
+   "y": 0,
+   "w": 1440,
+   "h": 1750,
+   "title": "15 desktop \u00b7 contract detail and parameter impact",
+   "page": "p15",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "C16Phone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "16 phone \u00b7 asset risk and combined shocks",
+   "page": "p16",
+   "is_interactive": true
+  },
+  "C16Desk.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 2700,
+   "title": "16 desktop \u00b7 asset page and shock tester",
+   "page": "p16",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "C16Depeg.dc.html": {
+   "x": 1990,
+   "y": 0,
+   "w": 1440,
+   "h": 2300,
+   "title": "16 desktop \u00b7 depeg incident and look-through",
+   "page": "p16",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "S17Phone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "17 phone \u00b7 dossier and deep links",
+   "page": "p17",
+   "is_interactive": true
+  },
+  "S17Dossier.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 2800,
+   "title": "17 desktop \u00b7 shared RWA dossier, ten destinations",
+   "page": "p17",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "S17Nft.dc.html": {
+   "x": 1990,
+   "y": 0,
+   "w": 1440,
+   "h": 1750,
+   "title": "17 desktop \u00b7 NFT collection and item",
+   "page": "p17",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F18Phone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "18 phone \u00b7 exposure list and limits",
+   "page": "p18",
+   "is_interactive": true
+  },
+  "F18Import.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 1800,
+   "title": "18 desktop \u00b7 manual entry and local CSV import",
+   "page": "p18",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F18Desk.dc.html": {
+   "x": 1990,
+   "y": 0,
+   "w": 1440,
+   "h": 3200,
+   "title": "18 desktop \u00b7 look-through, limits, scenario book",
+   "page": "p18",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "V19Phone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "19 phone \u00b7 secure recipient view",
+   "page": "p19",
+   "is_interactive": true
+  },
+  "V19Desk.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 2050,
+   "title": "19 desktop \u00b7 review queue and disposition",
+   "page": "p19",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "V19Library.dc.html": {
+   "x": 1990,
+   "y": 0,
+   "w": 1440,
+   "h": 2100,
+   "title": "19 desktop \u00b7 export library and reconstruction",
+   "page": "p19",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "I20Phone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "20 phone \u00b7 sign-in, recovery, session return",
+   "page": "p20",
+   "is_interactive": true
+  },
+  "I20Desk.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 1800,
+   "title": "20 desktop \u00b7 account, team, consent, deletion",
+   "page": "p20",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "B21Phone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "21 phone \u00b7 plan status and invoice",
+   "page": "p21",
+   "is_interactive": true
+  },
+  "B21Desk.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 4100,
+   "title": "21 desktop \u00b7 entitlement lifecycle, quote, restrictions",
+   "page": "p21",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "G22Phone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "22 phone \u00b7 keys, usage, failed deliveries",
+   "page": "p22",
+   "is_interactive": true
+  },
+  "G22Desk.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 3850,
+   "title": "22 desktop \u00b7 catalog, keys, events, batch jobs",
+   "page": "p22",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "G22Embed.dc.html": {
+   "x": 1990,
+   "y": 0,
+   "w": 1100,
+   "h": 900,
+   "title": "22 \u00b7 embeds, light and dark, retracted after success",
+   "page": "p22",
+   "is_interactive": true
+  },
+  "A23Phone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "23 phone \u00b7 questionnaire and evidence answer",
+   "page": "p23",
+   "is_interactive": true
+  },
+  "A23Desk.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 3550,
+   "title": "23 desktop \u00b7 assistant, evidence, challenge, handoff",
+   "page": "p23",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "O24Phone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "24 phone \u00b7 triage and acknowledge",
+   "page": "p24",
+   "is_interactive": true
+  },
+  "O24Desk.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 4700,
+   "title": "24 desktop \u00b7 25 network candidates and source health",
+   "page": "p24",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "O24Incident.dc.html": {
+   "x": 1990,
+   "y": 0,
+   "w": 1440,
+   "h": 1950,
+   "title": "24 desktop \u00b7 reviewed incident and recovery flow",
+   "page": "p24",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "M25Phone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "25 phone \u00b7 restricted admin, denial states",
+   "page": "p25",
+   "is_interactive": true
+  },
+  "M25Admin.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 2250,
+   "title": "25 desktop \u00b7 users, cases, leads, retention, audit log",
+   "page": "p25",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "M25Registry.dc.html": {
+   "x": 1990,
+   "y": 0,
+   "w": 1440,
+   "h": 1800,
+   "title": "25 desktop \u00b7 model registry and two-person promotion",
+   "page": "p25",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "M25Usage.dc.html": {
+   "x": 3510,
+   "y": 0,
+   "w": 1440,
+   "h": 2250,
+   "title": "25 desktop \u00b7 usage and cost console",
+   "page": "p25",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "T26Phone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "26 phone \u00b7 404, offline, 403, quota, degraded",
+   "page": "p26",
+   "is_interactive": true
+  },
+  "T26Status.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 2150,
+   "title": "26 desktop \u00b7 public status and corrections",
+   "page": "p26",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "T26Help.dc.html": {
+   "x": 1990,
+   "y": 0,
+   "w": 1440,
+   "h": 3300,
+   "title": "26 desktop \u00b7 help, policies, report an issue",
+   "page": "p26",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Q12Pricing320.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 320,
+   "h": 568,
+   "title": "12 at 320\u00d7568 \u00b7 pricing, after fix",
+   "page": "p12",
+   "is_interactive": true
+  },
+  "Q12Report390.dc.html": {
+   "x": 400,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "12 at 390\u00d7844 \u00b7 export in first view, after fix",
+   "page": "p12",
+   "is_interactive": true
+  },
+  "Q12Oracle430.dc.html": {
+   "x": 870,
+   "y": 0,
+   "w": 430,
+   "h": 932,
+   "title": "12 at 430\u00d7932 \u00b7 oracle fails while a report is open",
+   "page": "p12",
+   "is_interactive": true
+  },
+  "Q12Defects.dc.html": {
+   "x": 1380,
+   "y": 0,
+   "w": 1440,
+   "h": 3200,
+   "title": "12 \u00b7 ranked defects with before and after",
+   "page": "p12",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Q12Handoff.dc.html": {
+   "x": 2900,
+   "y": 0,
+   "w": 1440,
+   "h": 4200,
+   "title": "12 \u00b7 engineering handoff",
+   "page": "p12",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Coverage3.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 7000,
+   "title": "Traceability \u00b7 203 entries across three canvases",
+   "page": "cov",
+   "expand": "fill"
+  },
+  "I20Settings.dc.html": {
+   "x": 1990,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "20 phone \u00b7 settings, team, consent, data requests",
+   "page": "p20",
+   "is_interactive": true
+  },
+  "M25Review.dc.html": {
+   "x": 5030,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "25 phone \u00b7 model review, backtests, exceptions, rollback",
+   "page": "p25",
+   "is_interactive": true
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "R13Phone.dc.html",
+  "R13Desk.dc.html",
+  "W14Phone.dc.html",
+  "W14Desk.dc.html",
+  "P15Phone.dc.html",
+  "P15Desk.dc.html",
+  "P15Contract.dc.html",
+  "C16Phone.dc.html",
+  "C16Desk.dc.html",
+  "C16Depeg.dc.html",
+  "S17Phone.dc.html",
+  "S17Dossier.dc.html",
+  "S17Nft.dc.html",
+  "F18Phone.dc.html",
+  "F18Import.dc.html",
+  "F18Desk.dc.html",
+  "V19Phone.dc.html",
+  "V19Desk.dc.html",
+  "V19Library.dc.html",
+  "I20Phone.dc.html",
+  "I20Desk.dc.html",
+  "I20Settings.dc.html",
+  "B21Phone.dc.html",
+  "B21Desk.dc.html",
+  "G22Phone.dc.html",
+  "G22Desk.dc.html",
+  "G22Embed.dc.html",
+  "A23Phone.dc.html",
+  "A23Desk.dc.html",
+  "O24Phone.dc.html",
+  "O24Desk.dc.html",
+  "O24Incident.dc.html",
+  "M25Phone.dc.html",
+  "M25Admin.dc.html",
+  "M25Registry.dc.html",
+  "M25Usage.dc.html",
+  "M25Review.dc.html",
+  "T26Phone.dc.html",
+  "T26Status.dc.html",
+  "T26Help.dc.html",
+  "Q12Pricing320.dc.html",
+  "Q12Report390.dc.html",
+  "Q12Oracle430.dc.html",
+  "Q12Defects.dc.html",
+  "Q12Handoff.dc.html",
+  "Coverage3.dc.html"
+ ],
+ "notes": {
+  "hubTitle": {
+   "x": 0,
+   "y": -300,
+   "text": "Pass 3 \u00b7 prompts 12\u201326",
+   "kind": "title1",
+   "maxW": 390,
+   "page": "hub"
+  },
+  "p13Title": {
+   "x": 0,
+   "y": -300,
+   "text": "13 \u00b7 Research index, discovery and comparison",
+   "kind": "title1",
+   "maxW": 1910,
+   "page": "p13"
+  },
+  "p14Title": {
+   "x": 0,
+   "y": -300,
+   "text": "14 \u00b7 Wallet history, scanners and permissions",
+   "kind": "title1",
+   "maxW": 1910,
+   "page": "p14"
+  },
+  "p15Title": {
+   "x": 0,
+   "y": -300,
+   "text": "15 \u00b7 Protocol and contract risk research",
+   "kind": "title1",
+   "maxW": 3430,
+   "page": "p15"
+  },
+  "p16Title": {
+   "x": 0,
+   "y": -300,
+   "text": "16 \u00b7 Stablecoins, collateral, liquidity and bridges",
+   "kind": "title1",
+   "maxW": 3430,
+   "page": "p16"
+  },
+  "p17Title": {
+   "x": 0,
+   "y": -300,
+   "text": "17 \u00b7 RWA, NFT and specialty research",
+   "kind": "title1",
+   "maxW": 3430,
+   "page": "p17"
+  },
+  "p18Title": {
+   "x": 0,
+   "y": -300,
+   "text": "18 \u00b7 Portfolio ingestion and risk limits",
+   "kind": "title1",
+   "maxW": 3430,
+   "page": "p18"
+  },
+  "p19Title": {
+   "x": 0,
+   "y": -300,
+   "text": "19 \u00b7 Review room, history and reconstruction",
+   "kind": "title1",
+   "maxW": 3430,
+   "page": "p19"
+  },
+  "p20Title": {
+   "x": 0,
+   "y": -300,
+   "text": "20 \u00b7 Identity, settings, team and privacy",
+   "kind": "title1",
+   "maxW": 1910,
+   "page": "p20"
+  },
+  "p21Title": {
+   "x": 0,
+   "y": -300,
+   "text": "21 \u00b7 Subscription operations and institutional onboarding",
+   "kind": "title1",
+   "maxW": 1910,
+   "page": "p21"
+  },
+  "p22Title": {
+   "x": 0,
+   "y": -300,
+   "text": "22 \u00b7 Integration lifecycle and partner embeds",
+   "kind": "title1",
+   "maxW": 3090,
+   "page": "p22"
+  },
+  "p23Title": {
+   "x": 0,
+   "y": -300,
+   "text": "23 \u00b7 AI research assistant and human escalation",
+   "kind": "title1",
+   "maxW": 1910,
+   "page": "p23"
+  },
+  "p24Title": {
+   "x": 0,
+   "y": -300,
+   "text": "24 \u00b7 Source operations, network admission and recovery",
+   "kind": "title1",
+   "maxW": 3430,
+   "page": "p24"
+  },
+  "p25Title": {
+   "x": 0,
+   "y": -300,
+   "text": "25 \u00b7 Model governance, billing controls and administration",
+   "kind": "title1",
+   "maxW": 4950,
+   "page": "p25"
+  },
+  "p26Title": {
+   "x": 0,
+   "y": -300,
+   "text": "26 \u00b7 Trust center, help and recovery states",
+   "kind": "title1",
+   "maxW": 3430,
+   "page": "p26"
+  },
+  "p12Title": {
+   "x": 0,
+   "y": -300,
+   "text": "12 \u00b7 Adversarial review and engineering handoff",
+   "kind": "title1",
+   "maxW": 4340,
+   "page": "p12"
+  },
+  "covTitle": {
+   "x": 0,
+   "y": -300,
+   "text": "Traceability \u00b7 all 203 entries",
+   "kind": "title1",
+   "maxW": 1440,
+   "page": "cov"
+  },
+  "hubNote": {
+   "x": 470,
+   "y": 0,
+   "w": 420,
+   "page": "hub",
+   "fill": "gray",
+   "text": "Pass 3 of issue #713: prompts 12\u201326. Pass 1 (prompts 00\u201306, 08) and pass 2 (07, 09\u201311, tablet) are separate canvases. Same fixture: Book North C-017; P-01 assessed, HF 1.25; P-02 missing oracle price; P-03 on Base, excluded. Research prototype \u00b7 simulated data. Nothing here is implemented or tested."
+  }
+ },
+ "designSystems": []
+}

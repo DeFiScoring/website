@@ -46,7 +46,7 @@ Set with `wrangler secret put NAME` from the project root. **Every entry below M
 | `INTEL_SALT` | `/api/intel/event` wallet hashing + DSAR | 32+ random hex chars | |
 | `ADMIN_TOKEN` | `/api/intel/{summary,export}`, `/api/account/retention/run` | 32+ random chars | Bearer auth |
 | `GITHUB_TOKEN` | `/api/report-issue` (runtime, not CI) | `ghp_…`, `repo` scope | Distinct from `CLOUDFLARE_API_TOKEN` in GHA |
-| `ALCHEMY_KEY` | `lib/providers.js` token-balance + RPC | 32 chars | |
+| `ALCHEMY_KEY` | `lib/providers.js` token-balance + RPC for the current managed-provider path | 32 chars | Not a credential for an enrolled owner endpoint. Those store a reference id only (#210). |
 | `ETHERSCAN_API_KEY` | `lib/providers.js` v2 multichain | 34 chars | |
 | `MORALIS_KEY` *(optional)* | Tier 2 token-balance fallback | JWT-ish | |
 | `RESERVOIR_KEY` *(optional)* | NFT enrichment | UUID | |
@@ -76,13 +76,27 @@ Visible in the deployed bundle. Not secret. Edit `wrangler.jsonc` and redeploy.
 |---|---|
 | `ADMIN_BOOTSTRAP_ADDRESS` | Public 0x address that auto-grants `admin` on first SIWE login. ⚠️ moved here from secrets — see "Migration steps" below |
 | `ALLOWED_ORIGINS` | CORS allow-list (comma-separated) |
-| `ETH_RPC_URL` | Public RPC fallback |
+| `ETH_RPC_URL` | Public RPC fallback for the compatibility profile (#212). An enrolled endpoint does not put its URL or key in this file. |
 | `PROTOCOL_CATALOG_URL`, `SNAPSHOT_API_URL` | Public data sources |
 | `DSAR_CONTACT_EMAIL` | Email shown on the privacy page |
 | `DATA_RETENTION_DAYS` | Days before retention prune deletes raw event rows |
 | `*_CACHE_TTL_SECONDS` | KV cache TTLs (audit, score, exposure, health, profile, protocol catalog) |
 | `AUDIT_MAX_SOURCE_CHARS` | Audit input cap |
 | `GITHUB_REPO_OWNER`, `GITHUB_REPO_NAME` | Issue target for `/api/report-issue` |
+
+### Enrolled chain endpoints (#210)
+
+Managed-provider keys in §1 (`ALCHEMY_KEY`, `ETHERSCAN_API_KEY`, `MORALIS_KEY`)
+stay account-wide for the providers already in `worker/lib/providers.js`.
+An enrolled owner endpoint does not add another account-wide key. The
+registry stores a credential **reference** (`worker/lib/provider-registry.js`,
+`credential_refs` on the control-plane manifest). The secret value stays in
+the connector's key file on the owner's host (`docs/ops/connector-local.md`)
+and is never written to a response, a page, a log line or a D1 column.
+Rotation and revocation are per endpoint. Revoking one reference does not
+change results for an unrelated chain. Production issuance of those
+references is an owner action (#202 `production-credentials`) and is not done
+here.
 
 ### Customer sign-in rollout
 
@@ -134,7 +148,7 @@ Owner setup (Settings → Environments), done **after** the workflow's guard has
 - Preview deployments keep **no service bindings**: `verify-pages.mjs --api unbound` fails a preview whose dynamic routes answer.
 - `PAGES_API_BOUND` (repository variable) stays unset until the production API binding exists; until then production verification is a static-only milestone.
 
-A missing token fails the job before upload, naming the environment, and never prints a value.
+A missing token never prints a value and uploads nothing. In `pages-production` it fails the job before upload, naming the environment. In `pages-preview` the preview ends as `not-configured` (neutral, not a code failure; see docs/release-guards.md).
 
 ## 5. Local development (`.env.example` → `.env`)
 
@@ -167,3 +181,11 @@ Run `./scripts/setup-worker-secrets.sh` for the full interactive sequence, or ru
 ## Rotation runbook
 
 See `threat_model.md` § "Rotation runbook" — covers `SESSION_HMAC_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `TELEGRAM_BOT_TOKEN`, `GOOGLE_SA_PRIVATE_KEY`, `IP_HASH_PEPPER`, `INTEL_SALT`.
+
+## External attestation heartbeat (#573)
+
+`ATTEST_HEARTBEAT_URL` is an optional repository Actions secret containing the
+external monitor's HTTPS completion-ping URL. Only the scheduled attestation's
+final heartbeat step reads it, after required evidence is uploaded. It grants
+no deployment access. Do not log or commit the URL. Service provisioning and
+the missed-ping/recovery exercise are pending; see `docs/release-evidence.md`.

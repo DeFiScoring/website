@@ -1,0 +1,54 @@
+{
+ "$comment": "Expected reference decisions for the synthetic six-case reviewer exercise (#750), stored apart from responses.json. Invented cases; no real reviewer took part.",
+ "rubric_version": "corrections-rubric/1",
+ "cases": {
+  "case_corrected_debt": {
+   "topic": "corrected_debt",
+   "judgment": "evidence_correction",
+   "material": true,
+   "note": "10:00 debt restated 80,000 \u2192 88,000 at 11:00; HF 1.2500 \u2192 1.1364"
+  },
+  "case_new_borrow": {
+   "topic": "new_borrow",
+   "judgment": "new_observation",
+   "material": true,
+   "note": "separately evidenced 10:30 borrow; earlier publication kept"
+  },
+  "case_method_revision": {
+   "topic": "method_revision",
+   "judgment": "methodology_restatement",
+   "material": true,
+   "note": "threshold source changed; every HF restated"
+  },
+  "case_missing_debt": {
+   "topic": "missing_debt",
+   "judgment": "insufficient_evidence",
+   "material": true,
+   "note": "debt unreadable; HF withheld"
+  },
+  "case_sponsor_request": {
+   "topic": "sponsor_request",
+   "judgment": "unresolved_dispute",
+   "material": false,
+   "note": "sponsor asks to change the common baseline; refused, variant possible"
+  },
+  "case_restricted_distribution": {
+   "topic": "restricted_distribution",
+   "judgment": "distribution_restriction",
+   "material": false,
+   "note": "licence limits channels; risk unchanged"
+  }
+ },
+ "held_out": {
+  "case_ho_1": {
+   "topic": "corrected_collateral",
+   "judgment": "evidence_correction",
+   "material": true
+  },
+  "case_ho_2": {
+   "topic": "restricted_report",
+   "judgment": "distribution_restriction",
+   "material": false
+  }
+ }
+}

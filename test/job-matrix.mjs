@@ -1,7 +1,7 @@
 // Scheduled-job failure matrix (#147, job half).
 //
 // For each scheduled job on main (sanctions refresh, wallet re-score, alert
-// scan) and each injected failure kind, five assertions from #147:
+// scan, asset ingestion) and each injected failure kind, five assertions from #147:
 //   (a) the job records an outcome for the failed work
 //   (b) nothing fabricated is persisted (no score, alert, or replacement list
 //       built from an outage)
@@ -16,9 +16,10 @@
 // observed failure signature and the issue that tracks the fix. The register
 // is strict: a different failure, an expired entry or an expected failure that
 // starts passing fails this suite. KNOWN_FAILURES_DUMP=1 prints each failing
-// case's observed signature, for registering or reviewing one. Ingestion and
-// backfill have their own matrices in test/ingest.mjs and test/backfill.mjs
-// (#144, #145) and are not on main yet.
+// case's observed signature, for registering or reviewing one. Asset
+// ingestion (#144) is in this matrix below, driven through its fixture
+// adapter. Backfill (#145) keeps its own fault coverage in test/backfill.mjs;
+// both are on main.
 //
 // All data is synthetic. It does not describe a customer wallet or a verified
 // production incident. No request leaves the process: the provider harness is
@@ -31,6 +32,8 @@ const { runScheduledRescore } = rescoreModule;
 import { scanAlertRules } from "../worker/handlers/cron.js";
 import { refreshSanctionsList, _resetSanctionsCache } from "../worker/lib/sanctions.js";
 import { createRegister } from "./lib/known-failures.mjs";
+import { runScheduledIngest, ingestStatus } from "../worker/handlers/ingest.js";
+import { FIXTURE_BASE } from "../worker/lib/ingest-adapters.js";
 
 const results = [];
 const report = { pass: 0, xfail: 0, fail: 0, xpass: 0 };
@@ -252,6 +255,62 @@ async function sanctionsCase(kind) {
   assertCase("sanctions", kind, "e", "exactly one feed request per tick", calls === 1, { calls });
 }
 
+// ── Asset ingestion (#144) ─────────────────────────────────────────────────
+// Two partitions of the fixture source. A first tick stores both; on the
+// second tick (an hour later, new observations) every page of partition
+// "hit" fails with the kind and "ok" stays healthy. "empty": both answer a
+// well-formed empty page (verified empty, which is evidence, not an outage).
+// The fixture fetch is passed through opts.fetch; the provider harness stays
+// installed, fail-closed, so any other request would be counted and refused.
+const ING_T = 1_800_000_000_000;
+function ingestAnswer(kind, partition, t) {
+  const healthy = () => Response.json({ observations: [{ subject_id: `fx:${partition}`, quantity: "spot_price_usd", value: "1.25", unit: "USD", observed_at: t }], next_page: null, as_of: t });
+  if (kind === "empty" && t > ING_T) return Response.json({ observations: [], next_page: null, as_of: t });
+  if (partition !== "hit" || t === ING_T || kind === "healthy" || kind === "empty") return healthy();
+  return feedAnswer(kind);   // the same synthetic fault shapes as the sanctions feed
+}
+async function ingestCase(kind) {
+  const env = await freshEnv({ INGEST_ENABLED: "1" });
+  const sources = [{ source_id: "fixture-prices", adapter: "fixture", partitions: ["hit", "ok"] }];
+  const h = installProviderHarness();
+  let calls = 0, tickT = ING_T;
+  const fetch = async (input) => {
+    const u = new URL(typeof input === "string" ? input : input.url);
+    if (!(u.origin + u.pathname === FIXTURE_BASE)) return globalThis.fetch(input);
+    calls++;
+    return ingestAnswer(kind, u.searchParams.get("partition"), tickT);
+  };
+  const rows = async () => (await env.HEALTH_DB.prepare("SELECT partition_key AS p, observed_at AS t FROM ingest_staging ORDER BY p, t").all()).results;
+  let r, before, after, st;
+  try {
+    await runScheduledIngest(env, null, { sources, now: ING_T, fetch });
+    before = await rows();
+    tickT = ING_T + 3_600_000; calls = 0;
+    r = await runScheduledIngest(env, null, { sources, now: tickT, fetch });
+    after = await rows();
+    st = Object.fromEntries((await ingestStatus(env, sources)).map((x) => [x.partition.split(":")[1], x]));
+  } finally { h.restore(); }
+  const hitRows = (xs) => xs.filter((x) => x.p === "hit");
+  if (kind === "healthy") {
+    check("ingest × healthy: both partitions refresh (fixture sanity)", r.outcome === "ok" && after.length === 4 && st.hit.state === "fresh", { r, after });
+    return;
+  }
+  if (kind === "empty") {
+    assertCase("ingest", kind, "a", "an empty answer is recorded as verified_empty, never as a failure", r.ok === true && st.hit.state === "verified_empty" && st.ok.state === "verified_empty", { r, st });
+    assertCase("ingest", kind, "b", "an empty page writes no row and deletes none", JSON.stringify(after) === JSON.stringify(before), { before, after });
+  } else {
+    assertCase("ingest", kind, "a", "the run is partial and the failed partition unavailable with a named reason",
+      r.outcome === "partial" && r.failed === 1 && st.hit.state === "unavailable" && typeof st.hit.error === "string" && st.hit.error.length > 0, { r: { outcome: r.outcome, failed: r.failed }, hit: st.hit });
+    assertCase("ingest", kind, "b", "nothing is written for the failed partition; its stored rows and as-of stay",
+      JSON.stringify(hitRows(after)) === JSON.stringify(hitRows(before)) && st.hit.last_complete_as_of === ING_T, { before: hitRows(before), after: hitRows(after), hit: st.hit });
+    assertCase("ingest", kind, "c", "the healthy partition is still ingested", st.ok.state === "fresh" && after.some((x) => x.p === "ok" && x.t === tickT), { ok: st.ok });
+    assertCase("ingest", kind, "d", "the failed partition's attempts and next_attempt_at are set (backoff)",
+      st.hit.attempts === 1 && Number.isFinite(st.hit.next_attempt_at) && st.hit.next_attempt_at > tickT, st.hit);
+  }
+  assertCase("ingest", kind, "e", `subrequests per tick ≤ ${SUBREQUEST_BUDGET}, and the tick's count equals the requests that left it`,
+    calls <= SUBREQUEST_BUDGET && r.subrequests === calls && h.calls.length === 0, { calls, reported: r.subrequests, other: h.calls.length });
+}
+
 // Confirm the KV key the test seeds is the one the module reads.
 {
   const src = (await import("node:fs")).readFileSync(new URL("../worker/lib/sanctions.js", import.meta.url), "utf8");
@@ -262,6 +321,7 @@ for (const kind of ["healthy", ...KINDS]) {
   await rescoreCase(kind);
   await alertCase(kind);
   await sanctionsCase(kind);
+  await ingestCase(kind);
 }
 
 check("matrix covers every fault kind from the harness", FAULT_KINDS.every((k) => KINDS.includes(k)));

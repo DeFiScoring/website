@@ -26,6 +26,8 @@ The previous score ran without evidence, and four things were wrong with it:
 
 Base 300; the maximum total is 850. Each evidence factor earns `max × rating`, where the rating is `strong` 1.0, `adequate` 0.6, `weak` 0.25 or `fail` 0.
 
+Grades (A+ 800 · A 750 · A- 700 · B 650 · B- 600 · C 550 · C- 500 · D) and tiers (750 / 650 / 550, the registry's `tier_floors` for `rwa-asset-heuristic@browser-2026`) come from `assets/js/rwa-grade-bands.js`. Since #523 that one table serves this file, the report snapshot, the RWA chatbot and the seven dossier modules; none of them keeps a cut-off, and `test/browser-scorers.mjs` pins the table to the registry and to the pre-#523 table for every integer 300–850. Each page must load `rwa-grade-bands.js` before any grading module.
+
 ## Evidence rule
 
 1. **A factor counts only with its own record.** The record must have a `rating`, an `as_of` date (ISO) and a `source` reference. A factor with no record, or with an incomplete one, is `insufficient` and earns **no points**. No factor borrows from another: issuer reputation never awards oracle points, and category never awards redemption points.

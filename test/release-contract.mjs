@@ -103,6 +103,29 @@ console.log("CLI");
   ok(q.status === 1 && rq.contracts.freshness.status === "fail", "--now six months later: the same evidence goes stale and blocks (exit 1)");
 }
 
+console.log("candidate artifact (fail-closed, candidate-specific)");
+{
+  const { candidateArtifact, GATE_POLICY, GATES: G } = await import("../scripts/release-gates.mjs");
+  const SHA = "0000000000000000000000000000000000000000";
+  const dated = (b, at) => ({ ...b, flags_source: "fixture flags", gates: Object.fromEntries(Object.entries(b.gates).map(([k, v]) => [k, { ...v, collected_at: at }])) });
+  ok(G.every((g) => GATE_POLICY[g.key] && GATE_POLICY[g.key].stage && GATE_POLICY[g.key].max_evidence_age_h > 0), "every gate has a stage, calibration and maximum evidence age");
+  ok(Object.values(GATE_POLICY).every((p) => p.cost.median_s === null ? p.cost.runs === 0 : p.cost.runs >= 3), "a cost figure is either unmeasured (null, 0 runs) or measured over at least 3 runs");
+  const good = candidateArtifact(dated(pass, "2026-12-09T11:00:00.000Z"), { commit: SHA });
+  ok(good.result === "pass", "dated, flag-sourced evidence for the named commit passes", good.blocking);
+  const other = candidateArtifact(dated(pass, "2026-12-09T11:00:00.000Z"), { commit: "1234567" });
+  ok(other.result === "fail" && other.blocking.includes("candidate"), "evidence produced for another commit blocks");
+  const none = candidateArtifact(dated(pass, "2026-12-09T11:00:00.000Z"), {});
+  ok(none.result === "fail" && none.blocking.includes("candidate"), "no candidate commit blocks");
+  const undated = candidateArtifact({ ...pass, flags_source: "x" }, { commit: SHA });
+  ok(undated.result === "fail" && undated.gates.provenance.status === "error", "undated evidence turns a pass into an evaluation error");
+  const stale = candidateArtifact(dated(pass, "2026-12-01T00:00:00.000Z"), { commit: SHA, now: "2026-12-09T12:00:00.000Z" });
+  ok(stale.gates.provenance.status === "error" && stale.gates.restore_rehearsal.status === "pass", "evidence past a gate's max age errors; a periodic gate's longer window still holds");
+  const off = candidateArtifact({ ...dated(pass, "2026-12-09T11:00:00.000Z"), flags: {}, flags_source: undefined }, { commit: SHA });
+  ok(off.gates.provenance.status === "error" && off.result === "fail", "not_applicable without a declared flags source is an error");
+  const offOk = candidateArtifact({ ...dated(pass, "2026-12-09T11:00:00.000Z"), flags: {} }, { commit: SHA });
+  ok(offOk.gates.provenance.status === "not_applicable" && offOk.result === "pass", "not_applicable with a declared flags source is accepted and stated");
+}
+
 console.log("cross-checks against owning modules (run once they are on this branch)");
 const ds = path.join(root, "worker", "lib", "data-status.js");
 if (existsSync(ds)) {

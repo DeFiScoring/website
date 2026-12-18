@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>15 phone · protocol tabs and contract triage · #713 prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t th,.t td{border-bottom:1px solid #222;vertical-align:top}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+</style>
+<style>
+.p713-bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 16px;background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;font:14px/1.4 Inter,system-ui,sans-serif}
+.p713-bar a{color:#FDE68A;min-height:32px;display:inline-flex;align-items:center}
+.p713-stage{padding:16px 0}
+.p713-fixed{margin:0 auto;width:max-content}
+</style>
+</head>
+<body>
+<div class="p713-bar" role="note"><strong>Research prototype</strong><span>Simulated data · not the DeFi Scoring product · issue #713</span><a href="../screens.html">All prototype screens</a><a href="Main.html">Pass 3 hub</a></div>
+<main class="p713-stage" aria-label="15 phone · protocol tabs and contract triage"><div id="dc-root" class="p713-fixed" style="width: 390px"></div></main>
+<script src="../dc-lite.js"></script>
+<script>DC.links({"51GYGgS6yphZkZp9eHcY5d":"pass1","Pf2TDCdGSNkda7Y4UmWFnP":"pass2","KjGZjDsSMXfovPv2PaD3bc":"pass3","WwbTwofCwtJLwZpPW23py2":"pass5"}, "pass3");</script>
+
+<script>DC.define("P15Phone", (function () {
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    const k = (p && p.scenario) || (this.props && this.props.scenario) || 'observed';
+    this.state = this.preset(k);
+  }
+  preset(k) {
+    const tab = { conflict: 'dex', notapproved: 'dex', noinc: 'dex', proxy: 'lst' }[k] || 'lend';
+    return { scen: k, tab, failed: k === 'failed', rec: false, stale: k === 'stale', chk: false, full: false };
+  }
+  renderVals() {
+    const s = this.state, set = (x) => this.setState(x), k = s.scen, tab = s.tab;
+    const W = '#FDE68A', F = '#F5F5F5', N = '#A3A3A3';
+    const ICON = { ok: 'M5 12 L10 17 L19 7', warn: 'M12 3 L22 20 H2 Z M12 10 V14 M12 17 V17.5', clock: 'M12 3 A9 9 0 1 0 12.01 3 M12 7 V12 L15 14', snow: 'M12 2 V22 M3 7 L21 17 M21 7 L3 17', minus: 'M12 3 A9 9 0 1 0 12.01 3 M7 12 H17', q: 'M12 3 A9 9 0 1 0 12.01 3 M9.5 9.5 A2.5 2.5 0 1 1 12 12 V14 M12 17 V17.5' };
+    const pill = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
+    const SC = [['observed', 'Observed'], ['frozen', 'Frozen reserve'], ['oracle', 'Oracles differ'], ['conflict', 'Data conflict'], ['notapproved', 'Not approved'], ['proxy', 'Unknown proxy'], ['failed', 'Source failed'], ['stale', 'Stale 12:02'], ['noinc', 'No incidents']];
+    const scens = SC.map(([key, label]) => Object.assign({ label, pick: () => set(this.preset(key)) }, pill(k === key)));
+    const TABS = [['lend', 'Lending'], ['dex', 'DEX'], ['lst', 'Liquid staking']];
+    const tabs = TABS.map(([key, label]) => ({ label, on: tab === key ? 'true' : 'false', fg: tab === key ? '#F5F5F5' : '#A3A3A3', bd: tab === key ? '#00F5FF' : 'transparent', pick: () => set({ tab: key }) }));
+    const P = {
+      lend: { name: 'Aave V3 Core · Ethereum', sub: 'Lending pool · proposed coverage · model ps-demo.2 approved' },
+      dex: { name: 'Synthetic DEX pool DX-1', sub: 'sSTK-A / sUSD-A · Ethereum · outside proposed coverage · model dex-demo.0 not approved' },
+      lst: { name: 'Synthetic liquid-staking protocol LS-1', sub: 'Receipt token sSTK-A · Ethereum · outside proposed coverage · model lst-demo.0 not approved' }
+    }[tab];
+    let scoreWhy = '';
+    if (tab === 'dex') scoreWhy = 'Model dex-demo.0 is not approved for publication.';
+    else if (tab === 'lst') scoreWhy = 'Model lst-demo.0 is not approved for publication.';
+    else if (s.failed) scoreWhy = 'Inputs failed: the protocol read did not complete.';
+    else if (s.stale) scoreWhy = 'Inputs are stale: nothing newer than 12:00:00 UTC at 12:02:00.';
+    else if (k === 'oracle') scoreWhy = 'Inputs failed: two oracles for sSTK-B differ by 3.00%, above the 2.00% tolerance.';
+    const wh = 'nothing newer than 12:00:00 UTC';
+    const v = (txt, meta) => s.stale ? { v: 'Withheld', m: wh, fg: W } : { v: txt, m: meta, fg: F };
+    let facts = [];
+    if (tab === 'lend') facts = [
+      Object.assign({ k: 'Known supply' }, v('$283,481,000', '4 priced reserves · block 24,000,000')),
+      Object.assign({ k: 'Known debt' }, v('$140,320,500', 'same 4 reserves')),
+      Object.assign({ k: 'Utilization' }, v('49.50%', 'debt ÷ supply, priced reserves')),
+      Object.assign({ k: 'Available withdrawal liquidity' }, v('$143,160,500', 'supply − debt, before any reserve caps')),
+      { k: 'Not in totals', v: 'sUSD-E: 30,000,000 supplied, 21,000,000 borrowed', m: 'unpriced since 11:58:00 UTC · shown apart, not as 0', fg: W },
+      k === 'oracle' ? { k: 'Oracle check', v: 'sSTK-B: pool oracle 1,163.03 vs reference 1,199.00', m: '3.00% apart · tolerance 2.00% · both kept', fg: W } : Object.assign({ k: 'Oracle check' }, v('sSTK-B: 1,198.40 vs 1,199.00', '0.05% apart · within 2.00%')),
+      k === 'frozen' ? { k: 'Reserve status', v: 'sGOV-A frozen since block 23,996,400', m: '15 Dec 00:00 UTC · no new supply or borrow; withdraw and repay continue', fg: W } : { k: 'Reserve status', v: 'No frozen or paused reserves', m: 'checked at block 24,000,000', fg: F }
+    ];
+    if (tab === 'dex') facts = [
+      { k: 'TVL definition', v: 'Reserves × reference price at one block', m: 'excludes unclaimed fees', fg: F },
+      Object.assign({ k: 'TVL · onchain reserves' }, v('$48,209,820', 'source A · block 24,000,000')),
+      k === 'conflict' ? { k: 'TVL · aggregator AG-2', v: '$41,700,000', m: '13.50% apart · both shown, no blended figure', fg: W } : Object.assign({ k: 'TVL · aggregator AG-2' }, v('$48,190,000', '0.04% apart · within 1.00%')),
+      Object.assign({ k: 'Reserves' }, v('20,000 sSTK-A · 24,100,000 sUSD-A', 'block 24,000,000')),
+      { k: 'Utilization', v: 'Not applicable', m: 'no borrowing in this pool', fg: N },
+      { k: 'Withdrawal liquidity', v: 'Pro rata from reserves', m: 'no queue; price impact applies to large exits', fg: F }
+    ];
+    if (tab === 'lst') facts = [
+      Object.assign({ k: 'Staked supply' }, v('122,400 sSTK-A', 'measured onchain · block 24,000,000')),
+      Object.assign({ k: 'Redemption rate' }, v('1.0042 underlying per sSTK-A', 'synthetic')),
+      Object.assign({ k: 'Withdrawal queue' }, v('3,100 sSTK-A pending', 'buffer 1,800 underlying · wait [QUEUE TIME]')),
+      { k: 'Operator concentration', v: 'Top 3 operators run 61% of validators', m: 'snapshot 14 Dec 2026', fg: F },
+      { k: 'Used as collateral', v: 'Aave V3 Core reserve: 40,000 sSTK-A supplied', m: 'see the Lending tab and GP-118', fg: F },
+      { k: 'Utilization', v: 'Not applicable', m: 'no lending in this protocol', fg: N }
+    ];
+    const GOV = {
+      lend: [{ k: 'Voting power', v: 'Top 10 delegates hold 58% (snapshot 14 Dec 2026)' }, { k: 'Admin rights', v: 'Governance executor behind a 48 h timelock. An emergency guardian can freeze or pause a reserve with no timelock.' }, { k: 'Pending', v: 'GP-118, executable from 16 Dec 18:00 UTC' }],
+      dex: [{ k: 'Admin rights', v: 'None: the pool contract is immutable' }, { k: 'Fee switch', v: 'Held by DX governance · terms [NOT SET]' }, { k: 'Timelock', v: 'Not applicable: nothing can be upgraded' }],
+      lst: [{ k: 'Admin rights', v: 'LS-1 multisig 4-of-7 can upgrade the sSTK-A proxy' }, { k: 'Timelock', v: '24 h on upgrades' }, { k: 'Voting power', v: 'Not applicable: no token vote' }]
+    }[tab];
+    const ok = (t) => ({ v: t, fg: F, icon: ICON.ok });
+    const IMPL = {
+      lend: [ok('Pool proxy → v3.0.2 since block 23,100,000 · bytecode matches · EX-201'), ok('Oracle adapter v1.1 since block 23,620,000 · EX-202')],
+      dex: [{ v: 'Immutable since deployment at block 22,400,000 · EX-203', fg: F, icon: ICON.minus }],
+      lst: k === 'proxy' ? [{ v: 'sSTK-A proxy changed at block 23,999,880 (11:36:00 UTC) to bytecode 0x…c9e1 that matches no known version · EX-205', fg: W, icon: ICON.q }, { v: 'Previous: v2.1 since block 23,400,000 · EX-204', fg: N, icon: ICON.minus }] : [ok('sSTK-A proxy → v2.1 since block 23,400,000 · bytecode matches · EX-204')]
+    }[tab];
+    const AUD = {
+      lend: [{ id: 'AU-11', scope: 'Pool and configurator v3.0.2', age: 'Report Nov 2025 · 13 months old', gap: 'Oracle adapter not in scope', gFg: W }, { id: 'AU-04', scope: 'Oracle adapter v1.0', age: 'Report Jun 2024 · 30 months old', gap: 'Current adapter v1.1 is not covered', gFg: W }],
+      dex: [{ id: 'AU-31', scope: 'DX-1 pool and router v1', age: 'Report Apr 2025 · 20 months old', gap: 'Covers the deployed bytecode', gFg: '#C4C4C4' }],
+      lst: [{ id: 'AU-22', scope: 'sSTK-A token v2.1 and staking manager', age: 'Report Feb 2026 · 10 months old', gap: k === 'proxy' ? 'Does not cover the current, unknown implementation' : 'Covers the current implementation v2.1', gFg: k === 'proxy' ? W : '#C4C4C4' }]
+    }[tab];
+    const INC = {
+      lend: [{ id: 'IN-12', when: 'Aug 2025', v: 'Oracle feed delayed 14 minutes on one reserve. Source [INCIDENT SOURCE].' }, { id: 'IN-16', when: 'Mar 2026', v: 'Interface outage for 2 h; contracts unaffected per the source.' }],
+      dex: k === 'noinc' ? [] : [{ id: 'IN-07', when: 'Jan 2026', v: 'Price manipulation attempt through thin liquidity, reverted by the pool TWAP check per the source.' }],
+      lst: [{ id: 'IN-15', when: 'Jun 2026', v: 'Withdrawal queue paused 6 h during an operator migration.' }]
+    }[tab];
+    const DIMS = {
+      lend: ['Supply and debt · utilization · withdrawal liquidity · oracle configuration · reserve status · governance and admin · timelocks · implementation · audits · incidents', 'TVL as a headline (supply and debt are used), validator concentration'],
+      dex: ['TVL with its definition · reserves · admin rights · implementation · audits · incidents', 'debt, utilization, withdrawal queue'],
+      lst: ['Staked supply · redemption rate · withdrawal queue · operator concentration · proxy upgrades · timelock · audits · incidents', 'debt, utilization']
+    }[tab];
+    let banner = '', bBg = '#1C1A0C', bBd = '#6B5A0A', bFg = '#FDE68A', bIcon = ICON.warn;
+    if (s.failed) banner = 'Protocol read failed at 12:00:18 UTC (simulated). Live values are not shown.';
+    else if (s.rec) { banner = 'Recovered: read again at 12:00:31 UTC from block 24,000,000.'; bBg = '#141414'; bBd = '#333'; bFg = '#E5E5E5'; bIcon = ICON.ok; }
+    else if (s.stale) { banner = s.chk ? 'Checked again at 12:02:05 UTC: still nothing newer than 12:00:00 UTC.' : '12:02:00 UTC: no observation newer than 12:00:00 UTC. Live values and the score are withheld.'; bIcon = ICON.clock; }
+    else if (k === 'frozen' && tab === 'lend') { banner = 'Reserve sGOV-A is frozen since 00:00 UTC. This is a recorded state, not a breach.'; bIcon = ICON.snow; }
+    else if (k === 'oracle' && tab === 'lend') banner = 'Oracles disagree on sSTK-B by 3.00%. Both values are kept; neither is picked.';
+    else if (k === 'conflict' && tab === 'dex') banner = 'Two sources disagree on TVL by 13.50%. Both are shown with their source.';
+    else if (k === 'notapproved' && tab !== 'lend') banner = 'The model for this protocol type is not approved, so no score is published. Evidence is shown as observed.';
+    else if (k === 'proxy' && tab === 'lst') { banner = 'Unknown implementation behind the sSTK-A proxy since 11:36:00 UTC.'; bIcon = ICON.q; }
+    const gpLines = [s.failed ? { v: 'P-01: impact unavailable while the protocol read has failed. Nothing is shown as 0.', fg: W } : s.stale ? { v: 'P-01: dated 12:00:00 UTC, not live: HF 1.25 → 1.21875 · less room. Live result withheld at 12:02:00.', fg: W } : { v: 'P-01: HF 1.25 → 1.21875 · less room. Room above debt $2,000 → $1,750.', fg: F },
+      { v: 'P-02: impact unavailable, sUSD-E price missing since 11:58:00 UTC.', fg: W }, { v: 'P-03: on Base, unsupported, not computed.', fg: N }];
+    const sh = (a) => s.full ? a : a.slice(0, 6) + '…' + a.slice(-4);
+    const CT = {
+      lend: [['Pool proxy · Aave V3 Core', 'v3.0.2 · bytecode matches · EX-201', F, ICON.ok, '0x0000000000000000000000000000000000a0be01'], ['Pool configurator · Aave V3 Core', 'GP-118 pending · executable 16 Dec 18:00 UTC', W, ICON.clock, '0x0000000000000000000000000000000000a0be02'], ['Price oracle adapter v1.1', k === 'oracle' ? 'sSTK-B oracles differ by 3.00% · both kept' : 'No audit covers v1.1 · fallback [NOT SET]', W, ICON.warn, '0x0000000000000000000000000000000000a0be03']],
+      dex: [['DX-1 pool', 'Immutable · bytecode matches · EX-203', F, ICON.minus, '0x0000000000000000000000000000000000d0e001']],
+      lst: [['sSTK-A token proxy', k === 'proxy' ? 'Unknown version since block 23,999,880 (11:36:00 UTC) · not shown as v2.1' : 'v2.1 · bytecode matches · EX-204', k === 'proxy' ? W : F, k === 'proxy' ? ICON.q : ICON.ok, '0x0000000000000000000000000000000000c0517a']]
+    }[tab];
+    const contracts = CT.map((c) => ({ name: c[0], status: s.failed ? 'Unavailable · contract read failed' : c[1], fg: s.failed ? W : c[2], icon: s.failed ? ICON.warn : c[3], addr: sh(c[4]) }));
+    let act = () => {}, actLabel = tab === 'lend' ? 'Contract detail and GP-118 impact' : 'Contract detail', actIsBtn = false;
+    if (s.failed) { actIsBtn = true; actLabel = 'Retry'; act = () => set({ failed: false, rec: true }); }
+    else if (s.stale && !s.chk) { actIsBtn = true; actLabel = 'Check again for newer data'; act = () => set({ chk: true }); }
+    return {
+      clock: s.stale ? 'clock 12:02:00 UTC' : (s.rec ? 'clock 12:00:31 UTC' : 'clock 12:00:18 UTC'), scens, tabs,
+      banner, bBg, bBd, bFg, bIcon, pName: P.name, pSub: P.sub, scoreOn: !scoreWhy, scoreOff: !!scoreWhy, scoreWhy,
+      failed: s.failed, showFacts: !s.failed, facts, factsCap: s.stale ? 'Dated 12:00:00 UTC values withheld from the live view' : 'Observed provisional · block 24,000,000 · 12:00:18 UTC',
+      isLending: tab === 'lend', dimsOn: DIMS[0], dimsOff: DIMS[1], gov: GOV, impl: IMPL, audits: AUD, incidents: INC, noInc: !INC.length,
+      gpLines, contracts, toggleFull: () => set({ full: !s.full }), fullOn: s.full ? 'true' : 'false', fullLabel: s.full ? 'Show short addresses' : 'Show full addresses',
+      act, actLabel, actIsBtn, actIsLink: !actIsBtn, actHref: 'P15Contract.dc.html'
+    };
+  }
+}
+return Component;
+})(), [["div",{"style":"width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden"},[" ",["header",{"style":"padding: 8px 8px 8px 16px; border-bottom: 1px solid #1F1F1F; display: flex; align-items: center; gap: 4px"},[" ",["div",{"style":"flex: 1; min-width: 0"},[" ",["h1",{"style":"margin: 0; font-size: 19px"},["Protocol research"]]," ",["div",{"style":"font-size: 12px; color: #A3A3A3"},["Research prototype · simulated data · {{ clock }}"]]," "]]," ",["a",{"href":"Main.html","style":"min-height: 44px; min-width: 48px; display: flex; align-items: center; justify-content: center; font-size: 14px"},["Hub"]]," ",["a",{"href":"P15Desk.html","style":"min-height: 44px; min-width: 64px; display: flex; align-items: center; justify-content: center; font-size: 14px"},["Desktop"]]," "]]," ",["nav",{"aria-label":"Prototype state","style":"padding: 8px 12px; border-bottom: 1px solid #1F1F1F; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px"},[" ",["sc-for",{"list":"{{ scens }}","as":"sc","hint-placeholder-count":"9"},[" ",["button",{"type":"button","onClick":"{{ sc.pick }}","aria-pressed":"{{ sc.on }}","style":"min-height: 44px; font: inherit; font-size: 13px; border-radius: 4px; padding: 0 4px; cursor: pointer; color: {{ sc.fg }}; background: {{ sc.bg }}; border: 1px solid {{ sc.bd }}"},["{{ sc.label }}"]]," "]]," "]]," ",["div",{"role":"group","aria-label":"Protocol type","style":"padding: 8px 12px 0 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border-bottom: 1px solid #262626"},[" ",["sc-for",{"list":"{{ tabs }}","as":"tb","hint-placeholder-count":"3"},[" ",["button",{"type":"button","onClick":"{{ tb.pick }}","aria-pressed":"{{ tb.on }}","style":"min-height: 48px; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; color: {{ tb.fg }}; background: transparent; border: 0; border-bottom: 3px solid {{ tb.bd }}"},["{{ tb.label }}"]]," "]]," "]]," ",["div",{"style":"flex: 1; overflow-y: auto; padding: 12px 16px 20px 16px; display: flex; flex-direction: column; gap: 12px"},[" ",["sc-if",{"value":"{{ banner }}","hint-placeholder-val":"{{ false }}"},[" ",["div",{"role":"status","style":"display: flex; gap: 8px; align-items: flex-start; background: {{ bBg }}; border: 1px solid {{ bBd }}; color: {{ bFg }}; border-radius: 6px; padding: 10px 12px"},[" ",["svg",{"width":"18","height":"18","viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"2","aria-hidden":"true","style":"flex: none; margin-top: 3px"},[["path",{"d":"{{ bIcon }}"},[]]]]," ",["span",{},["{{ banner }}"]]," "]]," "]]," ",["div",{},[" ",["h2",{"style":"margin: 0; font-size: 18px"},["{{ pName }}"]]," ",["div",{"style":"font-size: 14px; color: #C4C4C4"},["{{ pSub }}"]]," ",["div",{"style":"font-size: 13px; color: #A3A3A3"},["All protocol facts here are synthetic fixtures, not statements about a real deployment."]]," "]]," ",["section",{"aria-label":"Protocol safety","style":"background: #141414; border: 1px solid #333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 4px"},[" ",["sc-if",{"value":"{{ scoreOn }}","hint-placeholder-val":"{{ true }}"},[" ",["div",{"style":"display: flex; align-items: baseline; gap: 8px"},[["strong",{"style":"font-size: 26px"},["71"]],["span",{"style":"color: #C4C4C4"},["of 100 · legacy protocol safety, higher is better"]]]]," ",["span",{"style":"font-size: 14px; color: #C4C4C4"},["Model ps-demo.2 (approved) · all inputs passed at 12:00:18 UTC · synthetic value. Read it with the evidence below, not instead of it."]]," "]]," ",["sc-if",{"value":"{{ scoreOff }}","hint-placeholder-val":"{{ false }}"},[" ",["strong",{},["No protocol safety score"]]," ",["span",{"style":"color: #FDE68A"},["{{ scoreWhy }}"]]," ",["span",{"style":"font-size: 14px; color: #C4C4C4"},["No badge or stand-in number is shown. The evidence below is unchanged."]]," "]]," "]]," ",["sc-if",{"value":"{{ failed }}","hint-placeholder-val":"{{ false }}"},[" ",["div",{"style":"background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 12px"},["Supply, debt, reserves and oracle readings are unavailable. Nothing is shown as zero. Governance, audit and incident records are dated and still listed below."]]," "]]," ",["sc-if",{"value":"{{ showFacts }}","hint-placeholder-val":"{{ true }}"},[" ",["table",{"class":"t","style":"width: 100%"},[" ",["caption",{"style":"text-align: left; font-size: 13px; color: #A3A3A3; padding-bottom: 4px"},["{{ factsCap }}"]]," ",["tbody",{},[" ",["sc-for",{"list":"{{ facts }}","as":"fa","hint-placeholder-count":"6"},[" ",["tr",{},[["th",{"scope":"row","style":"width: 40%; text-align: left; font-weight: 400; font-size: 14px; color: #A3A3A3; padding: 8px 8px 8px 0"},["{{ fa.k }}"]],["td",{"style":"padding: 8px 0"},[["span",{"style":"color: {{ fa.fg }}"},["{{ fa.v }}"]],["span",{"style":"display: block; font-size: 13px; color: #A3A3A3"},["{{ fa.m }}"]]]]]]," "]]," "]]," "]]," "]]," ",["sc-if",{"value":"{{ isLending }}","hint-placeholder-val":"{{ true }}"},[" ",["section",{"aria-labelledby":"gp15","style":"background: #111; border: 1px solid #333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px"},[" ",["h3",{"id":"gp15","style":"margin: 0; font-size: 16px"},["Parameter change GP-118 · pending"]]," ",["p",{"style":"margin: 0"},["sSTK-A liquidation threshold 80% → 78%. Queued 14 Dec 18:00 UTC, 48 h timelock, executable from 16 Dec 18:00 UTC."]]," ",["ul",{"style":"margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px"},[" ",["sc-for",{"list":"{{ gpLines }}","as":"gl","hint-placeholder-count":"3"},[["li",{"style":"color: {{ gl.fg }}"},["{{ gl.v }}"]]]]," "]]," ",["span",{"style":"font-size: 14px; color: #C4C4C4"},["1 of 3 positions computable · illustrative, no fees or interest."]]," "]]," "]]," ",["section",{"aria-labelledby":"dm15","style":"display: flex; flex-direction: column; gap: 4px"},[" ",["h3",{"id":"dm15","style":"margin: 0; font-size: 16px"},["Dimensions for this type"]]," ",["p",{"style":"margin: 0"},["{{ dimsOn }}"]]," ",["p",{"style":"margin: 0; font-size: 14px; color: #A3A3A3"},["Not applicable: {{ dimsOff }}"]]," "]]," ",["section",{"aria-labelledby":"gv15","style":"display: flex; flex-direction: column; gap: 6px"},[" ",["h3",{"id":"gv15","style":"margin: 0; font-size: 16px"},["Governance, admin and timelocks"]]," ",["sc-for",{"list":"{{ gov }}","as":"gv","hint-placeholder-count":"3"},[" ",["div",{},[["span",{"style":"font-size: 14px; color: #A3A3A3"},["{{ gv.k }}"]],["div",{},["{{ gv.v }}"]]]]," "]]," "]]," ",["section",{"aria-labelledby":"im15","style":"display: flex; flex-direction: column; gap: 6px"},[" ",["h3",{"id":"im15","style":"margin: 0; font-size: 16px"},["Implementation changes"]]," ",["sc-for",{"list":"{{ impl }}","as":"im","hint-placeholder-count":"2"},[" ",["div",{"style":"display: flex; gap: 8px; align-items: flex-start; color: {{ im.fg }}"},[["svg",{"width":"16","height":"16","viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"2","aria-hidden":"true","style":"flex: none; margin-top: 4px"},[["path",{"d":"{{ im.icon }}"},[]]]],["span",{},["{{ im.v }}"]]]]," "]]," "]]," ",["section",{"aria-labelledby":"au15","style":"display: flex; flex-direction: column; gap: 6px"},[" ",["h3",{"id":"au15","style":"margin: 0; font-size: 16px"},["Audits · evidence with scope and age"]]," ",["sc-for",{"list":"{{ audits }}","as":"au","hint-placeholder-count":"2"},[" ",["div",{"style":"background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 8px 10px"},[["strong",{"style":"font-weight: 600"},["{{ au.id }}"]]," · {{ au.scope }}",["div",{"style":"font-size: 14px; color: #C4C4C4"},["{{ au.age }}"]],["div",{"style":"font-size: 14px; color: {{ au.gFg }}"},["{{ au.gap }}"]]]]," "]]," ",["span",{"style":"font-size: 14px; color: #A3A3A3"},["An audit shows that a named scope was reviewed at a date. It is not a safety rating."]]," "]]," ",["section",{"aria-labelledby":"in15","style":"display: flex; flex-direction: column; gap: 6px"},[" ",["h3",{"id":"in15","style":"margin: 0; font-size: 16px"},["Past incidents"]]," ",["sc-for",{"list":"{{ incidents }}","as":"ic","hint-placeholder-count":"2"},[" ",["div",{},[["strong",{"style":"font-weight: 600"},["{{ ic.id }}"]]," · {{ ic.when }}",["div",{"style":"color: #C4C4C4"},["{{ ic.v }}"]]]]," "]]," ",["sc-if",{"value":"{{ noInc }}","hint-placeholder-val":"{{ false }}"},[" ",["p",{"style":"margin: 0; color: #C4C4C4; background: #141414; border: 1px solid #333; border-radius: 6px; padding: 10px 12px"},["No incident records for DX-1 in the sources checked ([INCIDENT SOURCES]) since deployment. This is not evidence that nothing happened."]]," "]]," "]]," ",["section",{"aria-labelledby":"ct15","style":"display: flex; flex-direction: column; gap: 6px"},[" ",["h3",{"id":"ct15","style":"margin: 0; font-size: 16px"},["Contracts · triage"]]," ",["sc-for",{"list":"{{ contracts }}","as":"ct","hint-placeholder-count":"2"},[" ",["div",{"style":"background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px"},[" ",["strong",{"style":"font-weight: 600"},["{{ ct.name }}"]]," ",["span",{"style":"display: flex; gap: 6px; align-items: flex-start; font-size: 14px; color: {{ ct.fg }}"},[["svg",{"width":"14","height":"14","viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"2","aria-hidden":"true","style":"flex: none; margin-top: 3px"},[["path",{"d":"{{ ct.icon }}"},[]]]],["span",{},["{{ ct.status }}"]]]]," ",["code",{"style":"font-size: 13px; color: #C4C4C4; overflow-wrap: anywhere"},["{{ ct.addr }}"]]," "]]," "]]," ",["button",{"type":"button","onClick":"{{ toggleFull }}","aria-pressed":"{{ fullOn }}","style":"align-self: flex-start; min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer"},["{{ fullLabel }}"]]," ",["a",{"href":"P15Contract.html","style":"min-height: 44px; display: flex; align-items: center"},["Full contract detail (desktop): version intervals, dependencies, oracle, audit provenance"]]," "]]," "]]," ",["div",{"style":"padding: 10px 16px 12px 16px; border-top: 1px solid #1F1F1F; display: flex; flex-direction: column"},[" ",["sc-if",{"value":"{{ actIsBtn }}","hint-placeholder-val":"{{ false }}"},[" ",["button",{"type":"button","onClick":"{{ act }}","style":"min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; cursor: pointer; color: #0A0A0A; background: #00F5FF"},["{{ actLabel }}"]]," "]]," ",["sc-if",{"value":"{{ actIsLink }}","hint-placeholder-val":"{{ true }}"},[" ",["a",{"href":"{{ actHref }}","style":"min-height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 6px; text-decoration: none; font-weight: 600; color: #0A0A0A; background: #00F5FF"},["{{ actLabel }}"]]," "]]," "]]," "]]], {"scenario":"observed"});
+DC.mount("P15Phone", document.getElementById("dc-root"));</script>
+</body>
+</html>

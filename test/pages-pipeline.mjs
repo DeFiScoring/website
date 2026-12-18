@@ -19,7 +19,6 @@ import path from "node:path";
 import http from "node:http";
 import crypto from "node:crypto";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import * as yaml from "js-yaml";
 import { build } from "../scripts/build-site.mjs";
 import { MATRIX, STAGES, runMatrix, apexProblem, judge, wwwExpectation } from "../scripts/pages-smoke-matrix.mjs";
@@ -29,7 +28,7 @@ import worker from "../worker/index.js";
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
-  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail).slice(0, 600)));
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 600)));
 }
 
 const wf = yaml.load(fs.readFileSync(".github/workflows/pages.yml", "utf8"));
@@ -39,7 +38,11 @@ const step = (job, name) => {
   return s.run;
 };
 
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "pages-pipeline-"));
+const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pages-pipeline-")));
+const cleanup = () => fs.rmSync(TMP, { recursive: true, force: true });
+process.once("exit", cleanup);
+const servers = new Set();
+try {
 const RUNNER_TEMP = path.join(TMP, "runner"), WS = path.join(TMP, "workspace"), LOG = path.join(TMP, "wrangler-calls.ndjson");
 fs.mkdirSync(RUNNER_TEMP, { recursive: true });
 fs.mkdirSync(path.join(WS, "node_modules/.bin"), { recursive: true });
@@ -113,10 +116,10 @@ const REVISION = rev.outputs.revision;
 // ---- 2. build: the real Node build, stamped with the revision
 // Built into this run's own temporary directory, not a fixed path in the
 // checkout: two runs at once (or another suite's build walking the checkout)
-// must not see each other's half-written tree. build() joins `out` to the
-// repository root, so it is given the relative path from there.
+// must not see each other's half-written tree. build() accepts an absolute
+// output directory outside the checkout.
 const DIST = path.join(TMP, "dist");
-const OUT = path.relative(path.resolve(fileURLToPath(new URL("..", import.meta.url))), DIST);
+const OUT = DIST;
 process.env.RELEASE_SHA = REVISION; process.env.RELEASE_HEAD_SHA = HEAD;
 const built = await build({ out: OUT, time: "2026-12-10T00:00:00Z" });
 delete process.env.RELEASE_SHA; delete process.env.RELEASE_HEAD_SHA;
@@ -177,7 +180,7 @@ const call = ok.calls[0] || {};
 check("preview: artifact check, preflight, upload and record check all pass", ok.failedAt === null, ok.failedAt && ok.ran[ok.failedAt]?.log);
 check("upload subject: Wrangler was handed exactly the build's tree (digest equal)", ok.calls.length === 1 && call.digest === DIGEST, call);
 check("upload subject: commit hash = build revision, branch pr-467, --no-bundle, outside the checkout",
-  call.commit === REVISION && call.branch === "pr-467" && call.noBundle && call.project === "defiscoring-web" && path.resolve(call.cwd) === path.resolve(RUNNER_TEMP), call);
+  call.commit === REVISION && call.branch === "pr-467" && call.noBundle && call.project === "defiscoring-web" && fs.realpathSync(call.cwd) === fs.realpathSync(RUNNER_TEMP), call);
 check("record: immutable URL and alias come from the validated record",
   /^url=https:\/\/[0-9a-f]{8}\.defiscoring-web\.pages\.dev$/m.test(Object.entries(ok.ran.meta?.outputs || {}).map(([k, v]) => `${k}=${v}`).join("\n")) &&
     ok.ran.meta.outputs.alias === "https://pr-467.defiscoring-web.pages.dev", ok.ran.meta?.outputs);
@@ -185,8 +188,9 @@ check("the token never reaches a log or summary", Object.values(ok.ran).every((r
 
 // ---- 5. must stop
 let r = previewJob({ token: "" });
-check("missing credential: stops at the preflight, names pages-preview, Wrangler never runs",
-  r.failedAt === "credential" && /'pages-preview' environment/.test(r.ran.credential.log) && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length });
+check("missing credential: not-configured (#134) — the preflight names pages-preview, the upload is skipped, Wrangler never runs",
+  r.failedAt === null && r.uploaded === false && r.ran.credential.outputs.configured === "false" && /'pages-preview' environment/.test(r.ran.credential.log) &&
+    r.ran.upload.skipped && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length, configured: r.ran.credential?.outputs });
 r = previewJob({ mutate: (d) => fs.appendFileSync(path.join(d, "index.html"), "<!-- changed after the build -->") });
 check("wrong artifact (bytes changed after the build): stops pre-upload, Wrangler never runs",
   r.failedAt === "artifact" && /artifact digest/.test(r.ran.artifact.log) && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length });
@@ -237,7 +241,8 @@ async function serveWith(env) {
     res.writeHead(r.status, Object.fromEntries(r.headers));
     res.end(req.method === "HEAD" ? undefined : Buffer.from(await r.arrayBuffer()));
   });
-  await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
+  servers.add(s);
+  await new Promise((ok, reject) => { s.once("error", reject); s.listen(0, "127.0.0.1", ok); });
   return s;
 }
 // A CLI run beside the fixture server (async: the server shares this process).
@@ -405,6 +410,30 @@ check("smoke matrix www rule: applies to the www host only (apex, pages.dev, a p
   MATRIX.www.status === 301 && /^[a-z0-9=&]+$/.test(MATRIX.www.query) &&
     [APEX, "https://defiscoring-web.pages.dev", "https://pr-467.defiscoring-web.pages.dev", "http://127.0.0.1:8788"].every((b) => wwwExpectation(b, pricing) === null));
 
+// #552: a HEAD refusal requires the same-path GET proof and no-store on both.
+const unboundFetch = viaRouter({});
+for (const fault of ["cacheable-head", "unpaired-get", "cacheable-get"]) {
+  const rows = await runMatrix(APEX, "pages_unbound", { tries: 1, fetchImpl: async (url, init) => {
+    if (new URL(url).pathname === "/badge/0x0000000000000000000000000000000000000000.svg") {
+      if (fault === "cacheable-head" && init.method === "HEAD") return new Response(null, { status: 503, headers: { "content-type": "application/json" } });
+      if (fault === "unpaired-get" && init.method === "GET") return new Response("{}", { status: 200, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      if (fault === "cacheable-get" && init.method === "GET") return new Response('{"error":"api_not_bound"}', { status: 503, headers: { "content-type": "application/json" } });
+    }
+    return unboundFetch(url, init);
+  } });
+  check(`matrix rejects ${fault} on the HEAD isolation row`, rows.find((x) => x.id === "badge-svg-head")?.ok === false, rows.filter((x) => !x.ok));
+}
+let headAttempts = 0;
+const settled = await runMatrix(APEX, "pages_unbound", { tries: 2, fetchImpl: async (url, init) => {
+  if (init.method === "HEAD" && ++headAttempts === 1) return new Response(null, { status: 503, headers: { "content-type": "text/html" } });
+  return unboundFetch(url, init);
+} });
+check("matrix retries an unidentified HEAD edge 503 before requiring paired GET proof", headAttempts === 2 && settled.every((x) => x.ok), settled.filter((x) => !x.ok));
+const methodsExpectation = MATRIX.rows.find((x) => x.id === "auth-methods").pages_bound;
+check("matrix requires wallet:true and no-store on authentication methods",
+  judge(methodsExpectation, 200, "application/json", '{"wallet":false,"email":false,"google":false}', null, new Headers({"cache-control":"no-store"})) !== null &&
+  judge(methodsExpectation, 200, "application/json", '{"wallet":true,"email":false,"google":false}') !== null);
+
 // ---- 7. the matrix itself: read-only, ownership derived from the router
 check("smoke matrix: every row is GET or HEAD (read-only)", MATRIX.rows.every((r) => ["GET", "HEAD"].includes(r.method)));
 check("smoke matrix: ids are unique and every row states all three stages",
@@ -448,6 +477,7 @@ const bodyForm = (e) => typeof e.contains === "string" || typeof e.error === "st
 check("smoke matrix, pages_bound: every Worker-owned GET row states a body form (json, contains or error)",
   WORKER_ROWS.every((r) => r.method !== "GET" || bodyForm(r.pages_bound)), WORKER_ROWS.filter((r) => r.method === "GET" && !bodyForm(r.pages_bound)).map((r) => r.id));
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="DeFi Score — no scan yet"></svg>';
+const NO_STORE_HEADERS = new Headers({ "cache-control": "no-store" });
 const bodyVerdicts = [
   ["bound health: the Worker's answer", judge(ROW.health.pages_bound, 200, "application/json", JSON.stringify({ ok: true, release: REVISION })) === null],
   ["bound health: {}", judge(ROW.health.pages_bound, 200, "application/json", "{}") !== null],
@@ -457,14 +487,14 @@ const bodyVerdicts = [
   ["bound health: ok:\"true\" (a string)", judge(ROW.health.pages_bound, 200, "application/json", JSON.stringify({ ok: "true", release: REVISION })) !== null],
   ["bound health: a JSON array", judge(ROW.health.pages_bound, 200, "application/json", "[]") !== null],
   ["bound health: not JSON", judge(ROW.health.pages_bound, 200, "application/json", "ok") !== null],
-  ["bound auth-methods: the Worker's answer", judge(ROW["auth-methods"].pages_bound, 200, "application/json", '{"wallet":true,"email":false,"google":false}') === null],
+  ["bound auth-methods: the Worker's answer", judge(ROW["auth-methods"].pages_bound, 200, "application/json", '{"wallet":true,"email":false,"google":false}', null, NO_STORE_HEADERS) === null],
   ["bound auth-methods: {\"error\"}", judge(ROW["auth-methods"].pages_bound, 200, "application/json", '{"error":"x"}') !== null],
   ["bound auth-methods: a key that is not a boolean", judge(ROW["auth-methods"].pages_bound, 200, "application/json", '{"wallet":"yes","email":false,"google":false}') !== null],
   ["bound badge-svg: an SVG", judge(ROW["badge-svg"].pages_bound, 200, "image/svg+xml", SVG) === null],
   ["bound badge-svg: an SVG-typed HTML body", judge(ROW["badge-svg"].pages_bound, 200, "image/svg+xml", "<!doctype html><html><title>DeFi Scoring</title></html>") !== null],
   ["bound card: an SVG-typed HTML body", judge(ROW.card.pages_bound, 400, "image/svg+xml", "<html>bad request</html>") !== null],
   ["bound card: an empty SVG-typed body", judge(ROW.card.pages_bound, 400, "image/svg+xml", "") !== null],
-  ["unbound health: the router's 503 JSON refusal", judge(ROW.health.pages_unbound, 503, "application/json", '{"error":"api_not_bound"}') === null],
+  ["unbound health: the router's 503 JSON refusal", judge(ROW.health.pages_unbound, 503, "application/json", '{"error":"api_not_bound"}', null, NO_STORE_HEADERS) === null],
   ["unbound health: a 503 page (text/html) carrying api_not_bound", judge(ROW.health.pages_unbound, 503, "text/html", '{"error":"api_not_bound"}') !== null],
   ...WORKER_ROWS.filter((r) => r.method === "GET").map((r) => [`unbound ${r.id}: a 503 text/html refusal body`, judge(r.pages_unbound, 503, "text/html", '{"error":"api_not_bound"}') !== null]),
   ["an unknown json form fails rather than passing", judge({ status: 200, type: "application/json", json: { ok: { exists: true } } }, 200, "application/json", '{"ok":true}') !== null],
@@ -480,7 +510,7 @@ check("smoke matrix: every Worker-owned row is isolated when unbound (503 applic
   WORKER_ROWS.every(isolated), WORKER_ROWS.filter((r) => !isolated(r)).map((r) => r.id));
 const headRow = WORKER_ROWS.find((r) => r.method === "HEAD");
 check("smoke matrix, pages_unbound: the HEAD row passes on the router's 503 JSON and fails on a 503 page",
-  judge(headRow.pages_unbound, 503, "application/json", "") === null && judge(headRow.pages_unbound, 503, "text/html", "") !== null, headRow.pages_unbound);
+  judge(headRow.pages_unbound, 503, "application/json", "", null, NO_STORE_HEADERS) === null && judge(headRow.pages_unbound, 503, "text/html", "") !== null, headRow.pages_unbound);
 check("smoke matrix: --apex accepts only the apex/www over https",
   apexProblem("https://defiscoring.com") === null && apexProblem("https://www.defiscoring.com") === null &&
     apexProblem("http://defiscoring.com") && apexProblem("https://defiscoring.com.evil.example") && apexProblem("https://defiscoring.com/x"));
@@ -491,4 +521,9 @@ fs.rmSync(DIST, { recursive: true, force: true });
 fs.rmSync(TMP, { recursive: true, force: true });
 const failed = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0;
+} catch (e) { console.error("HARNESS ERROR", e); process.exitCode = 2; }
+finally {
+  for (const s of servers) { s.closeAllConnections(); s.close(); }
+  cleanup();
+}

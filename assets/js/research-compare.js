@@ -232,8 +232,8 @@
     var q = readQuery(), id = b.getAttribute("data-remove");
     go(q.ids.filter(function (x) { return x !== id; }), q.as_of, "#rc-pick");
   });
-  window.addEventListener("popstate", load);
+  window.addEventListener("popstate", function () { load().then(function () { SRC.focusHeading(true); }); });
   if (window.DefiWatch) window.DefiWatch.wire(view);
   if (window.DefiViewsMenu) window.DefiViewsMenu.mount(view, { kind: "compare", slot: document.getElementById("vw-slot") });
-  load();
+  load().then(function () { SRC.focusHeading(); });
 })();

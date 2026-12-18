@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Evidence EX-104 · #713 prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}a:hover{color:#FFFFFF}
+a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+.ev th,.ev td{border-bottom:1px solid #222;vertical-align:top}
+.ev tbody tr:last-child th,.ev tbody tr:last-child td{border-bottom:0}
+</style>
+<style>
+.p713-bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 16px;background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;font:14px/1.4 Inter,system-ui,sans-serif}
+.p713-bar a{color:#FDE68A;min-height:32px;display:inline-flex;align-items:center}
+.p713-stage{padding:16px 0}
+.p713-fixed{margin:0 auto;width:max-content}
+</style>
+</head>
+<body>
+<div class="p713-bar" role="note"><strong>Research prototype</strong><span>Simulated data · not the DeFi Scoring product · issue #713</span><a href="../screens.html">All prototype screens</a><a href="Main.html">Pass 1 hub</a></div>
+<main class="p713-stage" aria-label="06 · Evidence EX-104"><div id="dc-root" class="p713-fixed" style="width: 390px"></div></main>
+<script src="../dc-lite.js"></script>
+<script>DC.links({"51GYGgS6yphZkZp9eHcY5d":"pass1","Pf2TDCdGSNkda7Y4UmWFnP":"pass2","KjGZjDsSMXfovPv2PaD3bc":"pass3","WwbTwofCwtJLwZpPW23py2":"pass5"}, "pass1");</script>
+<script>DC.define("PhoneNav", (function () {
+class Component extends DCLogic {
+  renderVals() {
+    const a = this.props.active ?? 'overview';
+    const defs = [
+      ['overview', 'Overview', 'Overview.dc.html', 'M4 13 H10 V20 H4 Z M14 4 H20 V20 H14 Z M4 4 H10 V9 H4 Z'],
+      ['positions', 'Positions', 'Stress.dc.html', 'M4 18 L9 11 L13 14 L20 6 M4 21 H20'],
+      ['alerts', 'Alerts', 'Alerts.dc.html', 'M6 16 V11 A6 6 0 0 1 18 11 V16 L20 18 H4 Z M10 21 H14'],
+      ['reports', 'Reports', 'Report.dc.html', 'M6 3 H15 L19 7 V21 H6 Z M9 12 H16 M9 16 H16'],
+      ['more', 'More', 'More.dc.html', 'M5 12 H5.5 M12 12 H12.5 M19 12 H19.5']
+    ];
+    return { tabs: defs.map(([id, label, href, icon]) => ({ label, href, icon, current: id === a ? 'page' : 'false', color: id === a ? '#F5F5F5' : '#A3A3A3', weight: id === a ? '600' : '500', bar: id === a ? '#F5F5F5' : 'transparent' })) };
+  }
+}
+return Component;
+})(), [["nav",{"aria-label":"Main","style":"width: 390px; height: 84px; box-sizing: border-box; background: #0F0F0F; border-top: 1px solid #262626; display: flex; padding: 4px 4px 22px 4px; font-family: Inter, system-ui, sans-serif"},[" ",["sc-for",{"list":"{{ tabs }}","as":"t","hint-placeholder-count":"5"},[" ",["a",{"href":"{{ t.href }}","aria-current":"{{ t.current }}","style":"flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-decoration: none; font-size: 12px; font-weight: {{ t.weight }}; color: {{ t.color }}; border-top: 2px solid {{ t.bar }}"},[" ",["svg",{"width":"22","height":"22","viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"1.8","stroke-linecap":"round","aria-hidden":"true"},[["path",{"d":"{{ t.icon }}"},[]]]]," {{ t.label }} "]]," "]]," "]]], {"active":"overview"});</script>
+<script>DC.define("Evidence", (function () {
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { full: false, copied: false }; }
+  renderVals() {
+    const st = this.props.status ?? 'provisional', full = this.state.full;
+    const H = '0x7f3a' + 'e4'.repeat(28) + 'c91e', D = 'sha256:9b1d' + 'a0'.repeat(28) + '44f2', C = '0x' + '0'.repeat(36) + 'a11e';
+    const ab = (x, n) => x.slice(0, n) + '…' + x.slice(-4);
+    const clock = 'M12 3 A9 9 0 1 0 12.01 3 M12 7 V12 L15 14', check = 'M5 12 L10 17 L19 7', warn = 'M12 3 L22 20 H2 Z M12 10 V14 M12 17 V17.5', minus = 'M12 3 A9 9 0 1 0 12.01 3 M7 12 H17', redo = 'M4 12 A8 8 0 1 0 7 6 M4 4 V9 H9';
+    const S = {
+      provisional: ['Observed · provisional', 'Read 18 seconds after the block. The block can still be replaced, so the result may be retracted.', '#E5E5E5', '#141414', '#333', clock],
+      finalized: ['Finalized', 'The block is final. The values above will not change for this record.', '#E5E5E5', '#141414', '#333', check],
+      stale: ['Stale', 'No newer observation by 12:02:00 UTC. Live views hide this result; it stays here with its date.', '#FACC15', '#1C1A0C', '#6B5A0A', clock],
+      unavailable: ['Unavailable', 'A required input could not be read. No value is shown in place of it.', '#FACC15', '#1C1A0C', '#6B5A0A', warn],
+      corrected: ['Corrected', 'This record replaces an earlier provisional one. The earlier result is retracted and linked below.', '#E5E5E5', '#141414', '#525252', redo],
+      unsupported: ['Unsupported', 'The network or market is outside this research mode. Nothing was computed.', '#C4C4C4', '#141414', '#333', minus]
+    }[st];
+    return {
+      stLabel: S[0], stText: S[1], stFg: S[2], stBg: S[3], stBd: S[4], stIcon: S[5],
+      hash: full ? H : ab(H, 10), digest: full ? D : ab(D, 15), contract: full ? C : ab(C, 8),
+      fullLabel: full ? 'Abbreviate values' : 'Show full values', fullPressed: full ? 'true' : 'false',
+      copyLabel: this.state.copied ? 'Copied as text' : 'Copy record as text',
+      corrText: st === 'corrected' ? 'Replaces EX-103 (block 24,000,000, earlier hash 0x51c0…0b7d) at 12:06:40 UTC after the block was replaced. EX-103 is retracted, not deleted.' : 'No corrections to this record.',
+      toggleFull: () => this.setState({ full: !full }),
+      copy: () => {
+        const txt = ['EX-104', 'Block 24,000,000', 'Hash ' + H, 'Block time 12:00:00 UTC', 'Read 12:00:18 UTC', 'Status ' + S[0], 'Contract ' + C, 'Model hf-demo.1', 'Digest ' + D].join('\n');
+        try { navigator.clipboard && navigator.clipboard.writeText(txt); } catch (e) {}
+        this.setState({ copied: true });
+      }
+    };
+  }
+}
+return Component;
+})(), [["div",{"style":"width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden"},[" ",["header",{"style":"padding: 4px 12px 8px 8px; border-bottom: 1px solid #1F1F1F; display: flex; align-items: center; gap: 4px"},[" ",["a",{"href":"Overview.html","aria-label":"Back to Overview","style":"width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"},[" ",["svg",{"width":"22","height":"22","viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"2","aria-hidden":"true"},[["path",{"d":"M15 5 L8 12 L15 19"},[]]]]," "]]," ",["div",{"style":"flex: 1; min-width: 0"},[" ",["h1",{"style":"margin: 0; font-size: 18px; font-weight: 700"},["Evidence EX-104"]]," ",["div",{"style":"font-size: 12px; color: #A3A3A3"},["P-01 · Book North · Research prototype · simulated data"]]," "]]," "]]," ",["div",{"style":"flex: 1; overflow-y: auto; padding: 14px 20px 20px 20px; display: flex; flex-direction: column; gap: 14px"},[" ",["div",{"style":"background: {{ stBg }}; border: 1px solid {{ stBd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 4px"},[" ",["div",{"style":"display: flex; align-items: center; gap: 8px"},[" ",["svg",{"width":"18","height":"18","viewBox":"0 0 24 24","fill":"none","stroke":"{{ stFg }}","stroke-width":"2","aria-hidden":"true"},[["path",{"d":"{{ stIcon }}"},[]]]]," ",["strong",{"style":"color: {{ stFg }}"},["{{ stLabel }}"]]," "]]," ",["div",{"style":"font-size: 14px; color: #C4C4C4"},["{{ stText }}"]]," "]]," ",["table",{"class":"ev","style":"width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px"},[" ",["caption",{"style":"text-align: left; font-size: 15px; font-weight: 600; color: #F5F5F5; padding-bottom: 6px"},["Record"]]," ",["tbody",{},[" ",["tr",{},[["th",{"scope":"row","style":"width: 38%; text-align: left; font-weight: 400; color: #A3A3A3; padding: 8px 8px 8px 0"},["Block"]],["td",{"style":"padding: 8px 0"},["24,000,000"]]]]," ",["tr",{},[["th",{"scope":"row","style":"text-align: left; font-weight: 400; color: #A3A3A3; padding: 8px 8px 8px 0"},["Block hash"]],["td",{"style":"padding: 8px 0; font-family: ui-monospace, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere"},["{{ hash }}"]]]]," ",["tr",{},[["th",{"scope":"row","style":"text-align: left; font-weight: 400; color: #A3A3A3; padding: 8px 8px 8px 0"},["Block time"]],["td",{"style":"padding: 8px 0"},["12:00:00 UTC"]]]]," ",["tr",{},[["th",{"scope":"row","style":"text-align: left; font-weight: 400; color: #A3A3A3; padding: 8px 8px 8px 0"},["Read time"]],["td",{"style":"padding: 8px 0"},["12:00:18 UTC"]]]]," ",["tr",{},[["th",{"scope":"row","style":"text-align: left; font-weight: 400; color: #A3A3A3; padding: 8px 8px 8px 0"},["Contract"]],["td",{"style":"padding: 8px 0; font-family: ui-monospace, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere"},["{{ contract }}",["div",{"style":"font-family: Inter, system-ui, sans-serif; font-size: 12px; color: #A3A3A3"},["Aave V3 Core pool · synthetic address"]]]]]]," ",["tr",{},[["th",{"scope":"row","style":"text-align: left; font-weight: 400; color: #A3A3A3; padding: 8px 8px 8px 0"},["Input source"]],["td",{"style":"padding: 8px 0"},["Pool reserve data and oracle price, read at the block above"]]]]," ",["tr",{},[["th",{"scope":"row","style":"text-align: left; font-weight: 400; color: #A3A3A3; padding: 8px 8px 8px 0"},["Model"]],["td",{"style":"padding: 8px 0"},["hf-demo.1 · specimen"]]]]," ",["tr",{},[["th",{"scope":"row","style":"text-align: left; font-weight: 400; color: #A3A3A3; padding: 8px 8px 8px 0"},["Content digest"]],["td",{"style":"padding: 8px 0; font-family: ui-monospace, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere"},["{{ digest }}"]]]]," ",["tr",{},[["th",{"scope":"row","style":"text-align: left; font-weight: 400; color: #A3A3A3; padding: 8px 8px 8px 0"},["Signature"]],["td",{"style":"padding: 8px 0"},["Issuer attestation by DeFi Scoring. It shows who issued the record, not that the data is correct."]]]]," "]]," "]]," ",["div",{"style":"display: flex; gap: 8px"},[" ",["button",{"type":"button","onClick":"{{ toggleFull }}","aria-pressed":"{{ fullPressed }}","style":"flex: 1; min-height: 44px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer"},["{{ fullLabel }}"]]," ",["button",{"type":"button","onClick":"{{ copy }}","style":"flex: 1; min-height: 44px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer"},["{{ copyLabel }}"]]," "]]," ",["section",{"aria-labelledby":"why","style":"display: flex; flex-direction: column; gap: 8px"},[" ",["h2",{"id":"why","style":"margin: 0; font-size: 15px"},["Why did this change? · since EX-097, 11:30:00 UTC"]]," ",["ul",{"style":"list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px"},[" ",["li",{"style":"background: #141414; border-radius: 6px; padding: 10px"},[["strong",{},["Prices"]],["div",{"style":"color: #C4C4C4"},["P-02 oracle price unavailable from 11:58:00 UTC. P-01 collateral price read again."]]]]," ",["li",{"style":"background: #141414; border-radius: 6px; padding: 10px"},[["strong",{},["Balances"]],["div",{"style":"color: #C4C4C4"},["No change to P-01 collateral or debt."]]]]," ",["li",{"style":"background: #141414; border: 1px solid #6B5A0A; border-radius: 6px; padding: 10px"},[["strong",{},["Governance"]],["div",{"style":"color: #FDE68A"},["Not observed. No governance source is configured, so a parameter change cannot be ruled out."]]]]," ",["li",{"style":"background: #141414; border-radius: 6px; padding: 10px"},[["strong",{},["Model revisions"]],["div",{"style":"color: #C4C4C4"},["hf-demo.1 in both records. No revision."]]]]," "]]," "]]," ",["section",{"aria-labelledby":"corr","style":"display: flex; flex-direction: column; gap: 6px"},[" ",["h2",{"id":"corr","style":"margin: 0; font-size: 15px"},["Correction history"]]," ",["p",{"style":"margin: 0; font-size: 14px; color: #C4C4C4"},["{{ corrText }}"]]," "]]," ",["a",{"href":"Report.html","style":"min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none; font-weight: 500"},["Pin EX-104 in report draft"]]," "]]," ",["dc-import",{"name":"PhoneNav","active":"overview","hint-size":"390px,84px"},[]]," "]]], {"status":"provisional"});
+DC.mount("Evidence", document.getElementById("dc-root"));</script>
+</body>
+</html>
