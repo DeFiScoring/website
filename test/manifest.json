@@ -22,7 +22,6 @@
   {"id":"agent-plan","file":"test/agent-plan.mjs","lane":"runner","prerequisites":[],"owner":"#862","exit":{"code":0,"total":"passed-failed"},"budget_s":60},
   {"id":"ai-narrative","file":"test/ai-narrative.mjs","lane":"runner","prerequisites":[],"owner":"#389","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"alert-delivery","file":"test/alert-delivery.mjs","lane":"runner","prerequisites":[],"owner":"#325","exit":{"code":0,"total":"count"},"budget_s":60},
-  {"id":"alert-metrics","file":"test/alert-metrics.mjs","lane":"deferred","prerequisites":[],"owner":"#227","exit":{"code":0,"total":"count"},"budget_s":30,"deferred":{"reason":"server metric catalogue, rule validation, evaluation, notification content and dry run for subject-typed rules (57 checks, exit 0, offline); runner line requested from session 03","issue":"#200"}},
   {"id":"alert-missing-data","file":"test/alert-missing-data.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#590","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"alert-pipeline","file":"test/alert-pipeline.mjs","lane":"runner","prerequisites":[],"owner":"#406","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"alert-rules-v1","file":"test/alert-rules-v1.mjs","lane":"runner","prerequisites":[],"owner":"#227","exit":{"code":0,"total":"count"},"budget_s":60},
