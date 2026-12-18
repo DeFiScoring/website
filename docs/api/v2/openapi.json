@@ -1,0 +1,901 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "DeFi Scoring ratings, evidence and stress (proposed)",
+    "version": "2.0.0-proposed",
+    "description": "PROPOSED, not deployed (#797). Versioned independently of /api/* and /api/v1. Every response is Cache-Control: no-store. Values are decimal strings; an absent value is null with a reason and is never converted to a number. Examples are generated from synthetic fixtures."
+  },
+  "servers": [
+    {
+      "url": "https://sandbox.invalid",
+      "description": "placeholder; no server is published"
+    }
+  ],
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "paths": {
+    "/v2/ratings/{kind}/{subject}": {
+      "get": {
+        "operationId": "getRating",
+        "summary": "Rating for one subject, current or at as_of",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/kind"
+          },
+          {
+            "$ref": "#/components/parameters/subject"
+          },
+          {
+            "$ref": "#/components/parameters/as_of"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "rating",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rating"
+                },
+                "examples": {
+                  "approved": {
+                    "value": {
+                      "api_version": "2.0.0-proposed",
+                      "kind": "asset",
+                      "subject": "subj_2f530f42eca11375",
+                      "status": "approved",
+                      "rating": {
+                        "value": "68.25",
+                        "value_reason": null,
+                        "scale": "0-100",
+                        "direction": "higher_is_safer"
+                      },
+                      "components": [
+                        {
+                          "name": "liquidity",
+                          "value": "66.5",
+                          "reason": null
+                        },
+                        {
+                          "name": "governance",
+                          "value": null,
+                          "reason": "not-recorded"
+                        }
+                      ],
+                      "assessed_denominator": {
+                        "assessed": "50",
+                        "total": "100",
+                        "unit": "percent"
+                      },
+                      "reason_codes": [
+                        "component_unavailable"
+                      ],
+                      "timing": {
+                        "as_of": "2026-12-15T14:00:00.000Z",
+                        "observed_at": "2026-12-15T11:00:00.000Z",
+                        "published_at": "2026-12-14T12:00:00.000Z",
+                        "block": 24000000,
+                        "deployment": "dep_fixture_lend_eth"
+                      },
+                      "revision": {
+                        "id": "rev-a-2",
+                        "superseded_by": null,
+                        "superseded_at": null
+                      },
+                      "method": {
+                        "id": "fixture-rating",
+                        "version": "2.0"
+                      },
+                      "source": [
+                        {
+                          "id": "src_fixture_chain",
+                          "class": "chain"
+                        }
+                      ],
+                      "source_reason": null,
+                      "evidence": {
+                        "id": "ev_00000000000000a2",
+                        "digest": "sha256:2d71fc48d2412218cdf5f38f943e6f2fb48409c7f9715d769fb7d596ce4bfb1e"
+                      },
+                      "digest": "sha256:9a238e0784f6a2a23ae276e32f4cd51260c23e14158c3ec5ac4ca310bdcaccdc"
+                    }
+                  },
+                  "unavailable": {
+                    "value": {
+                      "api_version": "2.0.0-proposed",
+                      "kind": "protocol",
+                      "subject": "subj_79b95a85fad3ede5",
+                      "status": "unavailable",
+                      "rating": {
+                        "value": null,
+                        "value_reason": "insufficient",
+                        "scale": "0-100",
+                        "direction": "higher_is_safer"
+                      },
+                      "components": [],
+                      "assessed_denominator": {
+                        "assessed": "0",
+                        "total": "4",
+                        "unit": "deployments"
+                      },
+                      "reason_codes": [
+                        "insufficient_coverage"
+                      ],
+                      "timing": {
+                        "as_of": "2026-12-15T14:00:00.000Z",
+                        "observed_at": "2026-12-15T11:00:00.000Z",
+                        "published_at": "2026-12-15T02:00:00.000Z",
+                        "block": 24000000,
+                        "deployment": "dep_fixture_lend_eth"
+                      },
+                      "revision": {
+                        "id": "rev-pr-1",
+                        "superseded_by": null,
+                        "superseded_at": null
+                      },
+                      "method": {
+                        "id": "fixture-rating",
+                        "version": "2.0"
+                      },
+                      "source": [
+                        {
+                          "id": "src_fixture_chain",
+                          "class": "chain"
+                        }
+                      ],
+                      "source_reason": null,
+                      "evidence": {
+                        "id": "ev_00000000000000b1",
+                        "digest": "sha256:fff027dabf831f1e6d35c60d65ffe8ed6deca354e7f443e74af6fe2b15e03a5b"
+                      },
+                      "digest": "sha256:d4ad31e2146f0e8b08a4eeb7d18bc6b73bf992c616ae61c130bd2ec807c3009d"
+                    }
+                  },
+                  "historical_superseded": {
+                    "value": {
+                      "api_version": "2.0.0-proposed",
+                      "kind": "asset",
+                      "subject": "subj_2f530f42eca11375",
+                      "status": "approved",
+                      "rating": {
+                        "value": "71.5",
+                        "value_reason": null,
+                        "scale": "0-100",
+                        "direction": "higher_is_safer"
+                      },
+                      "components": [
+                        {
+                          "name": "liquidity",
+                          "value": "70",
+                          "reason": null
+                        },
+                        {
+                          "name": "governance",
+                          "value": "73",
+                          "reason": null
+                        }
+                      ],
+                      "assessed_denominator": {
+                        "assessed": "100",
+                        "total": "100",
+                        "unit": "percent"
+                      },
+                      "reason_codes": [],
+                      "timing": {
+                        "as_of": "2026-12-14T06:00:00.000Z",
+                        "observed_at": "2026-12-15T11:00:00.000Z",
+                        "published_at": "2026-12-13T12:00:00.000Z",
+                        "block": 24000000,
+                        "deployment": "dep_fixture_lend_eth"
+                      },
+                      "revision": {
+                        "id": "rev-a-1",
+                        "superseded_by": "rev-a-2",
+                        "superseded_at": "2026-12-14T12:00:00.000Z"
+                      },
+                      "method": {
+                        "id": "fixture-rating",
+                        "version": "2.0"
+                      },
+                      "source": [
+                        {
+                          "id": "src_fixture_chain",
+                          "class": "chain"
+                        }
+                      ],
+                      "source_reason": null,
+                      "evidence": {
+                        "id": "ev_00000000000000a1",
+                        "digest": "sha256:ee5cd38105d8db8780b6151ed6e9418063d1f962e4609b25d659e5e7dc049d84"
+                      },
+                      "digest": "sha256:bd66eec36696117691b1d8d024fe03172dd70417ed9c979556b025fc7af48bc1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "unauthenticated",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "missing_scope | wrong_environment | denied_book | cross_book_evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "missing_scope",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found | no_revision_at_as_of",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "not_found",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_subject | unsupported_kind | invalid_as_of",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "invalid_subject",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "quota_exhausted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "quota_exhausted",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "stale | quota_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "stale",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/evidence/{id}": {
+      "get": {
+        "operationId": "getEvidence",
+        "summary": "Evidence record behind a rating revision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^ev_[0-9a-f]{16}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "id": "ev_0000000000000104",
+                  "subject": "subj_943dcfff62398ad9",
+                  "revision": "rev-p01-2",
+                  "block": 24000000,
+                  "deployment": "dep_fixture_lend_eth",
+                  "captured_at": "2026-12-15T12:00:00.000Z",
+                  "final": true,
+                  "method": {
+                    "id": "hf-demo",
+                    "version": "1"
+                  },
+                  "inputs": [
+                    {
+                      "name": "collateral_usd",
+                      "value": "12500",
+                      "reason": null,
+                      "unit": "USD"
+                    },
+                    {
+                      "name": "debt_usd",
+                      "value": "8000",
+                      "reason": null,
+                      "unit": "USD"
+                    },
+                    {
+                      "name": "liquidation_threshold",
+                      "value": "0.8",
+                      "reason": null,
+                      "unit": "ratio"
+                    }
+                  ],
+                  "exclusions": [
+                    "P-02: oracle price missing",
+                    "P-03: Base not supported"
+                  ],
+                  "digest": "sha256:df17a50fa2d7906617ceb8e3fbb70bae7e558c16f21f34810c892f5bd9aaee69"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "unauthenticated",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "missing_scope | wrong_environment | denied_book | cross_book_evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "missing_scope",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "not_found",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "not_final",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "not_final",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_subject",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "invalid_subject",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "quota_exhausted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "quota_exhausted",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "stale | quota_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "stale",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/stress": {
+      "post": {
+        "operationId": "postStress",
+        "summary": "One bounded collateral shock on one position",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StressRequest"
+              },
+              "example": {
+                "position": "subj_943dcfff62398ad9",
+                "shock_pct": "-15"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "stressed health factor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "position": "subj_943dcfff62398ad9",
+                  "shock": {
+                    "asset": "collateral",
+                    "pct": "-15"
+                  },
+                  "health_factor": {
+                    "value": "1.0625",
+                    "value_reason": null,
+                    "scale": "ratio",
+                    "direction": "higher_is_safer",
+                    "dp": 4
+                  },
+                  "baseline": {
+                    "value": "1.25",
+                    "value_reason": null
+                  },
+                  "inputs": {
+                    "collateral_usd": "12500",
+                    "debt_usd": "8000",
+                    "liquidation_threshold": "0.8"
+                  },
+                  "excluded": [
+                    "P-02: oracle price missing",
+                    "P-03: Base not supported"
+                  ],
+                  "assumptions": [
+                    "collateral price falls by shock_pct; every other price is held at the evidence block",
+                    "debt is unchanged and denominated as recorded in the evidence",
+                    "liquidation threshold is the evidence value; no parameter change is modelled",
+                    "no liquidation, interest accrual, slippage or liquidation bonus is applied",
+                    "missing prices are excluded, never filled"
+                  ],
+                  "revision": "rev-p01-2",
+                  "timing": {
+                    "as_of": "2026-12-15T14:00:00.000Z",
+                    "block": 24000000,
+                    "captured_at": "2026-12-15T12:00:00.000Z"
+                  },
+                  "method": {
+                    "id": "hf-demo",
+                    "version": "1"
+                  },
+                  "evidence": {
+                    "id": "ev_0000000000000104",
+                    "digest": "sha256:df17a50fa2d7906617ceb8e3fbb70bae7e558c16f21f34810c892f5bd9aaee69"
+                  },
+                  "parity": {
+                    "report_revision": "rev-p01-2",
+                    "report_value": "1.0625",
+                    "match": true
+                  },
+                  "digest": "sha256:c885ea41001272827516924f166f38abf4621dc3d3050109135eda2637190f34"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "unauthenticated",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "missing_scope | wrong_environment | denied_book | cross_book_evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "missing_scope",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found | no_revision_at_as_of",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "not_found",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "not_final",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "not_final",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_subject | unsupported_kind | invalid_body | shock_out_of_bounds | invalid_as_of",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "invalid_subject",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "quota_exhausted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "quota_exhausted",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "stale | quota_unavailable | parity_failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "api_version": "2.0.0-proposed",
+                  "error": {
+                    "code": "stale",
+                    "message": "…"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Tenant-bound scoped key (#798). Never put a key in a URL or a chat."
+      }
+    },
+    "parameters": {
+      "kind": {
+        "name": "kind",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "asset",
+            "protocol",
+            "wallet",
+            "position"
+          ]
+        }
+      },
+      "subject": {
+        "name": "subject",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^subj_[0-9a-f]{16}$"
+        },
+        "description": "Opaque subject id; never an address."
+      },
+      "as_of": {
+        "name": "as_of",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "description": "UTC; omitted means now. Future times are refused."
+      }
+    },
+    "headers": {
+      "Retry-After": {
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "X-Quota-Remaining": {
+        "schema": {
+          "type": "integer"
+        }
+      }
+    },
+    "schemas": {
+      "Decimal": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+      },
+      "Rating": {
+        "type": "object",
+        "required": [
+          "api_version",
+          "kind",
+          "subject",
+          "status",
+          "rating",
+          "timing",
+          "revision",
+          "method",
+          "digest"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "approved",
+              "unavailable",
+              "withheld"
+            ]
+          },
+          "rating": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+              },
+              "value_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scale": {
+                "type": "string"
+              },
+              "direction": {
+                "enum": [
+                  "higher_is_safer",
+                  "higher_is_riskier"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "StressRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "position",
+          "shock_pct"
+        ],
+        "properties": {
+          "position": {
+            "type": "string",
+            "pattern": "^subj_[0-9a-f]{16}$"
+          },
+          "shock_pct": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Between -95 and 0, at most 4 decimals."
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "api_version",
+          "error"
+        ],
+        "properties": {
+          "api_version": {
+            "type": "string"
+          },
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "enum": [
+                  "unauthenticated",
+                  "missing_scope",
+                  "denied_book",
+                  "cross_book_evidence",
+                  "wrong_environment",
+                  "not_found",
+                  "no_revision_at_as_of",
+                  "not_final",
+                  "unsupported_kind",
+                  "invalid_subject",
+                  "invalid_as_of",
+                  "invalid_body",
+                  "shock_out_of_bounds",
+                  "quota_exhausted",
+                  "stale",
+                  "quota_unavailable",
+                  "parity_failed"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # Browser performance lab baseline (#537)
 
-Status: **report-only baseline**, taken on 15 December. Budgets per route were proposed on 18 December from a fresh measured run: see [perf-budgets.md](perf-budgets.md). They are reported on every run and are not enforced until the owner approves them.
+Status: **report-only baseline**, taken on 15 December. Budgets per route were proposed on 18 December from a fresh measured run: see [perf-budgets.md](perf-budgets.md). The owner approved them on 2026-12-18, and they fail CI on a breach.
 
 - Tool: `test/perf-baseline.cjs`, using the shared browser harness (static server over a site build, `/api/*` stubs, every third-party request aborted).
 - Inventory of third-party hosts per route: `test/fixtures/perf-hosts.json`.
@@ -114,7 +114,7 @@ SITE_DIR=dist CHARTJS_FILE=/path/to/chart.umd.js node test/perf-baseline.cjs --r
 
 - [ ] Runs on the CI and mobile profiles. This baseline is one unthrottled cloud machine.
 - [x] A CI step: the structural checks run in the CI browser job (#917).
-- [~] Budgets per route and their tolerance, plus a heavy-script regression check against them: proposed and evaluated on every run, enforced after owner approval ([perf-budgets.md](perf-budgets.md)).
+- [x] Budgets per route and their tolerance, plus a heavy-script regression check against them: approved and enforced in CI on 2026-12-18 ([perf-budgets.md](perf-budgets.md)).
 - [ ] Third-party bytes. They need a run with those hosts reachable, which this harness forbids by design.
 - [ ] The inventory of scripts loaded on routes that do not use them. Today only the chart library is checked.
 - [ ] Measuring real visitors stays an open question for the owner, and nothing here collects it.
