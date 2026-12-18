@@ -280,6 +280,7 @@ const SUITES = [
   // Validation, policy and repository checks.
   ["validation-baselines", "liquidity, volatility and market cap baselines: versioned, as-of only, abstaining (#251; synthetic)"],
   ["validation-runner-bridge", "the #251 baselines through the walk-forward runner and comparison rule; fixture-only when absent (#248, #251)"],
+  ["s28-validation-oracle", "independent oracle for walk-forward, outcome and baseline-comparison math; spec divergences pinned to docs/verification/s28 (#248, #249, #251; synthetic)"],
   ["validation-stability", "stability and robustness invariants, each checker catching a broken variant (#250; synthetic)"],
   ["validation-class-robustness", "metamorphic robustness relations over the stablecoin, RWA and common-dimension drafts (#250)"],
   ["validation-advanced-entry", "advanced-model entry gates: no gate met without evidence; cards and registry checked (#516)"],
