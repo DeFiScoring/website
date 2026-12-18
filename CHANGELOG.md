@@ -2,6 +2,69 @@
 
 <!-- changelog-notes:start (assembled by scripts/changelog.mjs from _changelog/; edit the note files, not this block) -->
 
+## Unreleased — #803 consumers: withdrawn revisions, decimals, blocks and timestamps (#1042)
+
+Test code only (`test/consumers/`). Nothing in the product changes.
+
+- When every revision of a record is withdrawn, the CSV consumer now reports
+  no current revision instead of `-Infinity` (S18-F03, #803).
+- The JSON consumer flags amounts that are not exact decimals, such as
+  `"1e3"`. Both consumers withhold a non-integer block instead of truncating
+  it. The JSON consumer orders notifications by time, so timestamps with
+  offsets sort correctly (S18-F04, #803).
+
+## Unreleased — API keys follow account suspension (#127)
+
+- An API key whose account is suspended, or whose account no longer exists,
+  is refused with `401 account_unavailable` on `/api/wallet-score` and is not
+  metered. Keys are not revoked: lifting the suspension restores them.
+- `test/api-keys.mjs` drives the suspension through the admin route and adds
+  the orphaned-key case.
+
+## Unreleased — Withdrawn report access stays closed after replay and restore (#1030, #751)
+
+Fixture-only changes to the Pro recipient path:
+
+- A recipient link opens only while the book's owner still consents to
+  sharing that book, and only for a copy of that book. Withdrawing the
+  sharing consent also ends the book's existing links, so consenting again
+  later does not re-open them.
+- Withdrawing archive consent after a report is queued stops the copy from
+  being stored. Replaying the job changes nothing.
+- After a restore from backup, consent withdrawals are re-applied with the
+  other revocations. The restore check refuses to resume when the
+  revocation log is missing, older, edited or contains an unknown record.
+- An offline restore report counts affected objects, denied reads, reads
+  still open and copies already downloaded (which cannot be recalled).
+- An independent oracle checks the observed, available and restated
+  history selectors (#746).
+
+No migration, route, setting or production data changed.
+
+## Unreleased — Seeded ranking journey for release evidence (#759)
+
+- `worker/lib/reliability/ranking-journey.js` reads the real `/api/v1` ranking, snapshot list, coverage, corrections, capitalization detail and history routes for one cohort. It checks them against the release evidence and against each other, and reports every hold, not only the first.
+- New checks catch a financially wrong release that answers 200 on every route: a higher rank worth less than the rank below it, a value that price × supply of its cited observations does not reproduce, and detail or history that disagree with the ranking.
+- Fact age is measured from `observed_at` against an inclusive budget. Republishing a seven-day-old observation does not renew it.
+- `test/reliability-ranking-journey.mjs` (31 checks) runs on the seeded synthetic world. The record is `docs/rehearsals/2026-12-18-ranking-journey.json` (local simulation), and the containment runbook is `docs/ops/semantic-release-hold.md`. The rendered-page pass (E7/6) is not run.
+
+## Unreleased — Network admission lists two test modes (#739, D8)
+
+Research prototype only, on simulated data. Nothing here is product code or
+backend behaviour.
+
+- `pass3/O24Desk` now lists the 25 mainnet decisions plus two test modes:
+  Sepolia (testnet) and fixture mode (no network, recorded fixtures). The
+  test modes are listed apart, are never published and have no live switch.
+  Filters read "All 27" and "Test modes 2". The empty state says "Show all 27".
+- Blocked networks' data path now reads "Not admitted · bridge records only",
+  and the detail says Ethereum-side bridge records are not coverage of that
+  network. "Bridge-only view" no longer appears.
+- `pass3/O24Phone` triage text names both test modes. The Coverage3 U176 row
+  and README decision D8 are updated, and D8 is marked resolved.
+- New browser check `test/prototype-713-o24-test-modes.cjs` (17/17 in
+  emulation), added as a tests.yml step.
+
 ## Unreleased — Universe configuration gate and a fixture identity fix (#241, #237)
 
 No route, table, migration, binding or flag changes. No source is enabled.
@@ -157,8 +220,12 @@ _S20; also #585 and #570._
   `static-deployment-unverified`, `static-rollback-none`, `static-records-*`,
   `static-publisher-invalid` and `static-publisher-inconsistent`. Also a
   "Static release" summary row.
-- Default behaviour is unchanged. Workflow wiring for the cutover is the S03
-  handoff `docs/handoffs/2026-12-18/S20-attest-pages-evidence.patch`.
+- `attest.yml` (`attest` and `settle` jobs): new step "Collect Pages release
+  records" (`collect --workflow pages.yml` into `records/pages`). The ledger
+  and report steps get `--pages-fetch-report` and `RELEASE_STATIC_PUBLISHER`
+  from the repository variable of that name, defaulting to `worker`. Behaviour
+  is unchanged until the owner sets it to `pages` at the Pages cutover.
+  `docs/release-evidence-record-2026-12-14.md` lists the variable.
 
 ## Unreleased — Crosswalk findings are kept, and provider coverage reconciles to the registry (#154)
 
