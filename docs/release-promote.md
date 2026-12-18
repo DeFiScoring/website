@@ -225,10 +225,11 @@ choice. Consequences for this change and the S02 patch:
 - **Requirement for S03 / #698** (the wiring is in `ci.yml` and
   `.github/ci-verdict.json`, outside this branch):
   1. Move the `build` and `parity` jobs of `pages.yml` into a reusable
-     workflow (for example `.github/workflows/pages-checks.yml`, `on:
-     workflow_call`, outputs `revision`, `head_sha`, `merged_onto`, `digest`,
-     `artifact_id`), and call it from `pages.yml` in their place, so the
-     preview and promote jobs keep their `needs.build.outputs.*`.
+     workflow (`on: workflow_call`, outputs `revision`, `head_sha`,
+     `merged_onto`, `digest`, `artifact_id`), and call it from `pages.yml`
+     in their place, so the preview and promote jobs keep their
+     `needs.build.outputs.*`. The file does not exist until that change
+     adds it.
   2. In `ci.yml`, add a `pages` job that calls the same reusable workflow
      with no `secrets:`, and add `pages` to `verdict.needs`.
   3. In `.github/ci-verdict.json`, add a `pages` prerequisite
