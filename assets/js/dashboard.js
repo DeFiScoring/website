@@ -234,25 +234,27 @@
       // /api/health-score used to answer here with a different, gate-less
       // model under the same label; it now runs the same engine as
       // /api/wallet-score, so calling it after that failed would only repeat
-      // the failure. What follows is explicitly labelled preliminary.
-      // Fallback: client-side preliminary from public RPCs only.
-      const snap = await getSnapshot(wallet);
-      const s = window.DefiOnchain.preliminaryScore(snap);
+      // the failure.
+      // S21 (owner decision 2026-12-18): no client-side score either. The
+      // browser used to compute an unregistered composite here and show it on
+      // the wallet scale. When the scoring service does not answer, the score
+      // is unavailable — not zero, not empty, and not a different model.
+      const explanation = "The score could not be computed: the scoring service did not answer. " +
+        "This is not an empty wallet — retry in a few minutes.";
       return {
         wallet,
-        scored: s.scored !== false,
-        unavailable: !!s.unavailable,
-        score: s.score,
-        band: s.band,
-        reason: s.reason,
-        explanation: s.explanation,
-        preliminary: true,
-        updated_at: snap.fetched_at,
-        factors: s.factors,
+        scored: false,
+        unavailable: true,
+        score: null,
+        band: "Unavailable",
+        reason: "sources_unavailable",
+        explanation,
+        preliminary: false,
+        model: null,
+        updated_at: new Date().toISOString(),
+        factors: [],
         history: [],
-        notice: s.scored === false
-          ? (s.explanation || "This wallet has no on-chain history yet — nothing to score.")
-          : "Preliminary score derived from public RPC reads only. The full score backend was unreachable.",
+        notice: explanation,
       };
     },
 
