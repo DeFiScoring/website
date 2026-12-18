@@ -28,7 +28,7 @@ html{scroll-padding-top:64px}
 <div class="p713-bar" role="note"><strong>Research prototype</strong><span>Simulated data · not the DeFi Scoring product · issue #713</span><a href="../screens.html">All prototype screens</a><a href="Main.html">Pass 3 hub</a></div>
 <main class="p713-stage" aria-label="Hub · every pass 3 surface from one phone screen"><div id="dc-root" class="p713-fixed p713-phone" style="width: 390px"></div></main>
 <script src="../dc-lite.js"></script>
-<script>DC.links({"51GYGgS6yphZkZp9eHcY5d":"pass1","Pf2TDCdGSNkda7Y4UmWFnP":"pass2","KjGZjDsSMXfovPv2PaD3bc":"pass3"}, "pass3");</script>
+<script>DC.links({"51GYGgS6yphZkZp9eHcY5d":"pass1","Pf2TDCdGSNkda7Y4UmWFnP":"pass2","KjGZjDsSMXfovPv2PaD3bc":"pass3","WwbTwofCwtJLwZpPW23py2":"pass5"}, "pass3");</script>
 
 <script>DC.define("Main", (function () {
 class Component extends DCLogic {
@@ -43,11 +43,13 @@ class Component extends DCLogic {
       ['Portfolio and limits', 'P18', 'Manager', 'exposure, limits, scenarios', 'F18Phone.dc.html'],
       ['Shared report link', 'P19', 'Recipient', 'expiring, read-only', 'V19Phone.dc.html'],
       ['Sign-in and account', 'P20', 'Member', 'recovery, session return', 'I20Phone.dc.html'],
+      ['Settings, team and consent', 'P20', 'Member', 'currency, invitations, receipts, deletion', 'I20Settings.dc.html'],
       ['Plan and invoices', 'P21', 'Buyer', 'status, renewal, issues', 'B21Phone.dc.html'],
       ['Integrations', 'P22', 'Partner', 'keys, usage, deliveries', 'G22Phone.dc.html'],
       ['Research assistant', 'P23', 'Advisor', 'questionnaire, evidence, handoff', 'A23Phone.dc.html'],
       ['Source operations', 'P24', 'Operator', 'triage and acknowledge', 'O24Phone.dc.html'],
       ['Administration', 'P25', 'Staff', 'restricted views, denials', 'M25Phone.dc.html'],
+      ['Model review', 'P25', 'Staff', 'compare, backtests, two-person rollback', 'M25Review.dc.html'],
       ['Trust and recovery', 'P26', 'Visitor', '404, offline, 403, quota', 'T26Phone.dc.html'],
       ['Review findings at 390', 'P12', 'Designer', 'report export, after fix', 'Q12Report390.dc.html']
     ];

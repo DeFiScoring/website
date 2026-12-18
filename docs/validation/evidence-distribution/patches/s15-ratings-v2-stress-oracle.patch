@@ -1,0 +1,36 @@
+diff --git a/test/ratings-v2.mjs b/test/ratings-v2.mjs
+index 2c4ee86a..cb4a8cc7 100644
+--- a/test/ratings-v2.mjs
++++ b/test/ratings-v2.mjs
+@@ -84,6 +84,11 @@ check("positive shock → 422", V.postStress(ctx(), store, { position: S.positio
+ check("number instead of decimal string → 422", V.postStress(ctx(), store, { position: S.position, shock_pct: -15 }).code === "invalid_body", null);
+ check("a list of positions (bulk) → 422", V.postStress(ctx(), store, { positions: [S.position], shock_pct: "-15" }).code === "invalid_body", null);
+ check("stress on an asset → 422 unsupported_kind", V.postStress(ctx(), store, { position: S.asset, shock_pct: "-15" }).code === "unsupported_kind", null);
++{
++  const cross = V.postStress(ctx(), store, { position: S.otherTenantWallet, shock_pct: "-15" });
++  const absent = V.postStress(ctx(), store, { position: S.otherTenantWallet.replace(/.$/, (c) => (c === "0" ? "1" : "0")), shock_pct: "-15" });
++  check("stress on another tenant's wallet answers like a missing subject (no kind or existence oracle)", cross.code !== "unsupported_kind" && cross.code === absent.code, { cross: cross.code, absent: absent.code });
++}
+
+ console.log("no passthrough, no private caching");
+ const all = JSON.stringify([asset.body, wallet.body, pos.body, e.body, st.body]);
+diff --git a/worker/lib/ratings-v2.js b/worker/lib/ratings-v2.js
+index 6dae2167..8b37ce9e 100644
+--- a/worker/lib/ratings-v2.js
++++ b/worker/lib/ratings-v2.js
+@@ -274,7 +274,14 @@ export function postStress(ctx, store, body) {
+   const asOf = parseAsOf(body.as_of, ctx.now);
+   if (!asOf.ok) return asOf;
+   const subj = store.subjects.get(body.position);
+-  if (subj && subj.kind !== 'position') return fail('unsupported_kind');
++  if (subj && subj.kind !== 'position') {
++    // Name the kind only to a caller who may see the subject's book. Anyone else gets
++    // what gate() would return, so stress is not an existence or kind oracle (S12).
++    const book = subj.book ? store.books.get(subj.book) : null;
++    if (subj.book && !book) return fail('not_found');
++    const az = authorize(ctx, { scope: 'stress:run', book });
++    return az.ok ? fail('unsupported_kind') : az;
++  }
+   const g = gate(ctx, store, { scope: 'stress:run', subjectId: body.position, kind: 'position', op: 'stress' });
+   if (!g.ok) return g;
+   const rev = revisionAt(store.ratings.get(body.position) || [], asOf.at, ctx.now);

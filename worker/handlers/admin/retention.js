@@ -7,7 +7,7 @@
  * `runRetentionPrune` logic, but this one writes an audit log row.
  */
 
-import { requireAdmin, recordAudited, readReason } from "../../lib/admin.js";
+import { requirePermission, recordAudited, readReason } from "../../lib/admin.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 
 function json(data, status = 200) {
@@ -17,7 +17,7 @@ function json(data, status = 200) {
 // Critical (#236): a reason is required, and the prune is preceded by an
 // intent row because it deletes in statements this handler does not own.
 export async function handleAdminRetentionRun(request, env, runRetentionPrune) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "retention.run");
   if (auth instanceof Response) return auth;
   let body; try { body = await request.json(); } catch { body = {}; }
   const reason = readReason(request, body);

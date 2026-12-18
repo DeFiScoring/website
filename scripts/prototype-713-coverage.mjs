@@ -15,8 +15,22 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIR = path.join(ROOT, "docs/design/issue-713");
 const OUT = path.join(DIR, "coverage.json");
 
-const strip = (s) => s.replace(/<br\s*\/?>/g, " | ").replace(/<[^>]+>/g, "")
-  .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&rarr;/g, "→").trim();
+// Board cells are design HTML. <br> is a separator. Tags are removed until none
+// remain, so "<scr<script>ipt>" cannot leave "<script>". Entities are decoded
+// in one pass, so "&amp;quot;" becomes "&quot;" and is not decoded again.
+export function strip(s) {
+  let out = String(s);
+  let prev;
+  do { prev = out; out = out.replace(/<br\s*\/?>/gi, " | "); } while (out !== prev);
+  do { prev = out; out = out.replace(/<[^>]*>/g, ""); } while (out !== prev);
+  out = out.replace(/&(?:amp|quot|#x27|rarr);/g, (entity) => {
+    if (entity === "&amp;") return "&";
+    if (entity === "&quot;") return '"';
+    if (entity === "&#x27;") return "'";
+    return "→";
+  });
+  return out.trim();
+}
 
 export function boards() {
   const out = new Map();

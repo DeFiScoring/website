@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>14–18 · loading, offline, retry (shared) · #713 prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,pre:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+</style>
+<style>
+.p713-bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 16px;background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;font:14px/1.4 Inter,system-ui,sans-serif}
+.p713-bar a{color:#FDE68A;min-height:32px;display:inline-flex;align-items:center}
+.p713-stage{padding:16px 0}
+html{scroll-padding-top:64px}
+@media (max-width:760px){.p713-bar{position:static}html{scroll-padding-top:0}}
+.p713-fixed{margin:0 auto;width:max-content}
+.p713-fixed.p713-phone{max-width:100%}
+.p713-fixed.p713-phone>*{max-width:100%}
+.p713-stage.p713-wide{overflow-x:auto;position:relative}
+</style>
+</head>
+<body>
+<div class="p713-bar" role="note"><strong>Research prototype</strong><span>Simulated data · not the DeFi Scoring product · issue #713</span><a href="../screens.html">All prototype screens</a><a href="Main.html">Pass 4 hub</a></div>
+<main class="p713-stage p713-wide" aria-label="14–18 · loading, offline, retry (shared)" tabindex="0"><div id="dc-root"></div></main>
+<script src="../dc-lite.js"></script>
+<script>DC.links({"51GYGgS6yphZkZp9eHcY5d":"pass1","Pf2TDCdGSNkda7Y4UmWFnP":"pass2","KjGZjDsSMXfovPv2PaD3bc":"pass3","WwbTwofCwtJLwZpPW23py2":"pass5"}, "pass4");</script>
+
+<script>DC.define("R00States", (function () {
+// Shared helpers for the pass-4 boards (Session 06). Copied into each board so every board stays self-contained.
+const PAL = {
+  ok: { bg: '#141414', bd: '#262626', tc: '#F5F5F5', lc: '#D4D4D4' },
+  warn: { bg: '#1C1A0C', bd: '#6B5A0A', tc: '#FDE68A', lc: '#FDE68A' },
+  deny: { bg: '#141414', bd: '#737373', tc: '#F5F5F5', lc: '#D4D4D4' },
+  info: { bg: '#170F21', bd: '#7E3AC4', tc: '#E9D5FF', lc: '#E9D5FF' },
+  breach: { bg: '#2A0E0E', bd: '#DC2626', tc: '#FECACA', lc: '#FECACA' }
+};
+const TAGS = {
+  Observed: ['#E5E5E5', '#737373', 'solid'], Finalized: ['#E5E5E5', '#737373', 'solid'], Provisional: ['#FDE68A', '#6B5A0A', 'solid'],
+  Estimated: ['#FDE68A', '#6B5A0A', 'dashed'], Inferred: ['#FDE68A', '#6B5A0A', 'dashed'], Assertion: ['#FDE68A', '#6B5A0A', 'dashed'],
+  Unavailable: ['#D4D4D4', '#737373', 'dashed'], Unsupported: ['#D4D4D4', '#737373', 'dashed'], Excluded: ['#D4D4D4', '#737373', 'dashed'],
+  Stale: ['#FDE68A', '#FACC15', 'solid'], Expired: ['#FDE68A', '#FACC15', 'solid'], Disputed: ['#FDE68A', '#FACC15', 'solid'],
+  Proposed: ['#E9D5FF', '#A855F7', 'dashed'], Placeholder: ['#E9D5FF', '#A855F7', 'dashed'], Unverified: ['#FDE68A', '#FACC15', 'dashed'],
+  Sandbox: ['#E9D5FF', '#A855F7', 'solid'], Legacy: ['#D4D4D4', '#737373', 'solid'], Production: ['#F5F5F5', '#E5E5E5', 'solid'],
+  Denied: ['#F5F5F5', '#737373', 'solid'], Breach: ['#FECACA', '#DC2626', 'solid'], Private: ['#E5E5E5', '#525252', 'dashed'],
+  Corrected: ['#E9D5FF', '#A855F7', 'solid'], Superseded: ['#D4D4D4', '#737373', 'solid'], Active: ['#E5E5E5', '#00A3AA', 'solid'],
+  Revoked: ['#D4D4D4', '#737373', 'solid'], Blocked: ['#F5F5F5', '#737373', 'solid'], Verified: ['#E5E5E5', '#737373', 'solid'], Public: ['#E5E5E5', '#737373', 'solid'], 'Book data': ['#E5E5E5', '#00A3AA', 'dashed']
+};
+function row(k, v, n, tag, vc) {
+  const t = TAGS[tag] || ['#E5E5E5', '#525252', 'solid'];
+  return { k, v: v == null ? '' : String(v), n: n || '', tag: tag || '', tfg: t[0], tbd: t[1], tbs: t[2], vc: vc || '#F5F5F5' };
+}
+function sec(id, h, o) {
+  o = o || {};
+  const p = PAL[o.tone || 'ok'];
+  const out = Object.assign({ id, h, bg: p.bg, bd: p.bd, tc: p.tc, lc: p.lc, lead: '', rows: [], acts: null, pre: '', prel: '', inps: null, sels: null, links: null, embeds: null }, o);
+  // A single `inp` is shorthand for a one-item `inps` list.
+  if (o.inp) out.inps = [Object.assign({ type: 'text', mode: 'text', bd: '#525252', bad: 'false' }, o.inp)];
+  if (out.inps) out.inps = out.inps.map(q => Object.assign({ type: 'text', mode: 'text', bd: '#525252', bad: 'false' }, q));
+  delete out.inp;
+  return out;
+}
+function btn(label, run, o) {
+  o = o || {};
+  const prim = o.primary && !o.off, on = !!o.pressed;
+  return {
+    label, run, off: !!o.off, aria: o.aria, pr: o.pressed === undefined ? undefined : (on ? 'true' : 'false'),
+    fw: prim ? '600' : '400', fg: prim ? '#0A0A0A' : (o.off ? '#A3A3A3' : '#F5F5F5'),
+    bg: prim ? '#00F5FF' : (on ? '#1F1F1F' : 'transparent'),
+    bd: prim ? '#00F5FF' : (on ? '#00F5FF' : (o.warn ? '#FACC15' : (o.off ? '#333333' : '#525252'))),
+    flex: o.flex || '0 1 auto'
+  };
+}
+function primary(label, run, off) {
+  return { label, run, off: !!off, fg: off ? '#C4C4C4' : '#0A0A0A', bg: off ? '#262626' : '#00F5FF' };
+}
+function status(tone, title, lines) { const p = PAL[tone]; return { bg: p.bg, bd: p.bd, tc: p.tc, lc: p.lc, title, lines }; }
+function band(t, sub, tone, aria) {
+  const c = { book: ['#F5F5F5', '#0F1A1B', '#00A3AA'], warn: ['#FDE68A', '#1C1A0C', '#6B5A0A'], sandbox: ['#E9D5FF', '#170F21', '#7E3AC4'], prod: ['#F5F5F5', '#141414', '#E5E5E5'], deny: ['#F5F5F5', '#141414', '#737373'] }[tone || 'book'];
+  return { t, sub, fg: c[0], bg: c[1], bd: c[2], aria: aria || t };
+}
+function chips(self, list) {
+  const cur = self.state.sc;
+  return list.map(([k, label]) => btn(label, () => self.setState(Object.assign({ sc: k }, self.reset ? self.reset(k) : {})), { pressed: k === cur }));
+}
+function embed(theme, cap, main, lines, href, link) {
+  const L = theme === 'light';
+  return { cap, main, lines, href, link, bg: L ? '#FFFFFF' : '#0A0A0A', fg: L ? '#0A0A0A' : '#F5F5F5', mc: L ? '#404040' : '#C4C4C4', bd: L ? '#A3A3A3' : '#525252', lk: L ? '#0B5FA5' : '#E5E5E5' };
+}
+
+// Shared loading, offline and error → retry states for the risk boards of #729–#733
+// (pass3 W14, P15, C16, S17, F18 declare stale, empty, denied and other data states, but not these).
+const SURF = {
+  wallet: ['Wallet · W-4 timeline and pillars', '#729', '../pass3/W14Phone.html', 'Wallet credit 300–850 (legacy scale, higher is better)', 'Last dated reading: 712 at block 24,000,000 · 12:00:00 UTC'],
+  protocol: ['Protocol · Aave V3 Core (Ethereum)', '#730', '../pass3/P15Phone.html', 'Protocol safety 0–100 (legacy scale, higher is better)', 'Last dated reading: governance and contracts as of block 24,000,000'],
+  collateral: ['Collateral · sUSD-A peg and depth', '#731', '../pass3/C16Phone.html', 'Peg, depth by size, oracle time and conversion cap are separate measures', 'Last dated reading: oracle price missing since 11:58:00 UTC'],
+  rwa: ['RWA dossier · RWA-TB1 · C-017 · 1–15 Dec 2026', '#732', '../pass3/S17Phone.html', 'Evidence register with dated documents; no single score', 'Last dated reading: register as of 15 Dec 2026 12:00 UTC'],
+  portfolio: ['Portfolio · Book North exposure', '#733', '../pass3/F18Phone.html', 'Known values only: 3 of 6 items have a value', 'Last dated reading: gross known USD 16,000 · 12:00:18 UTC']
+};
+const SC = [['loading', 'Loading'], ['offline', 'Offline'], ['error', 'Error'], ['retried', 'Retried']];
+class Component extends DCLogic {
+  constructor(p) { super(p); const sc = SC.some(s => s[0] === p.scenario) ? p.scenario : 'loading'; this.state = { sc, surf: 'wallet', tries: 0, msg: '' }; }
+  renderVals() {
+    const s = this.state, set = (o) => this.setState(o), S = SURF[s.surf];
+    let st;
+    if (s.sc === 'loading') st = status('ok', 'Loading ' + S[0] + '…', ['Shown: the frame, headings and the dated last reading, marked as history. Not shown: any current value, live badge, safety grade or a zero placeholder.']);
+    else if (s.sc === 'offline') st = status('warn', 'Offline · nothing new since 12:01:10 UTC', ['The last dated reading stays visible with its time. The live badge is removed. At 12:02:00 with no newer observation the current result is suppressed.']);
+    else if (s.sc === 'error') st = status('warn', 'Could not load · request failed (simulated 502)', ['No value is guessed and no neutral score is substituted. Try again, or keep working from the dated reading.']);
+    else st = status('ok', 'Loaded after retry · observed 12:02:31 UTC', ['New observation at block 24,000,012 replaces the history label. Retries used: ' + Math.max(1, s.tries) + '.']);
+    const secs = [
+      sec('sf', 'Surface', { acts: Object.keys(SURF).map(k => btn(SURF[k][0].split(' · ')[0] + ' ' + SURF[k][1], () => set({ surf: k }), { pressed: k === s.surf })) }),
+      sec('sh', S[0], {
+        rows: [row('Method', S[3], ''),
+          row('Current value', s.sc === 'retried' ? 'Shown on the board' : 'Not shown', s.sc === 'retried' ? '' : 'Unknown is not zero', s.sc === 'retried' ? 'Observed' : 'Unavailable'),
+          row('History', S[4], 'Dated, kept for reference', s.sc === 'loading' ? 'Stale' : 'Stale'),
+          row('Keyboard', 'Focus stays on the control you used', 'Retry is the next tab stop after this message')]
+      })
+    ];
+    if (s.sc === 'error' || s.sc === 'offline') secs.push(sec('rt', 'Recover', { acts: [btn(s.sc === 'offline' ? 'Check connection and retry' : 'Retry', () => set(s.tries >= 1 ? { sc: 'retried', tries: s.tries + 1, msg: '' } : { tries: s.tries + 1, msg: 'Still failing (attempt ' + (s.tries + 1) + ', simulated). The dated reading is unchanged.' }))] }));
+    secs.push(sec('go', 'Back to the full board', { links: [{ href: S[2], label: 'Open ' + S[0].split(' · ')[0] + ' board (' + S[1] + ')' }] }));
+    return { title: 'Loading, offline, retry', sub: 'shared states for risk boards', back: { href: 'Main.dc.html', label: 'Hub' }, band: null, chips: chips(this, SC), chipsOn: true, st, msg: s.msg, cols: [{ secs }], act: null };
+  }
+}
+return Component;
+})(), [["div",{"style":"box-sizing: border-box; width: 100%; max-width: 430px; min-height: 844px; margin: 0 auto; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column"},[" ",["header",{"style":"padding: 6px 16px 10px 16px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 4px"},[" ",["div",{"style":"display: flex; justify-content: space-between; align-items: center; gap: 8px"},[" ",["h1",{"style":"margin: 0; font-size: 21px; line-height: 1.2"},["{{ title }}"]]," ",["a",{"href":"{{ back.href }}","style":"min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center"},["{{ back.label }}"]]," "]]," ",["div",{"style":"font-size: 16px; color: #A3A3A3"},["Research prototype · simulated data · {{ sub }}"]]," ",["sc-if",{"value":"{{ band }}","hint-placeholder-val":"{{ true }}"},[" ",["div",{"role":"note","aria-label":"{{ band.aria }}","style":"border-radius: 4px; padding: 6px 10px; font-size: 16px; color: {{ band.fg }}; background: {{ band.bg }}; border: 2px solid {{ band.bd }}; overflow-wrap: anywhere"},[["strong",{},["{{ band.t }}"]]," {{ band.sub }}"]]," "]]," "]]," ",["div",{"style":"flex: 1; padding: 12px 16px 16px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0"},[" ",["sc-if",{"value":"{{ chipsOn }}","hint-placeholder-val":"{{ true }}"},[" ",["div",{"role":"group","aria-labelledby":"scn","style":"display: flex; flex-direction: column; gap: 6px"},[" ",["span",{"id":"scn","style":"font-size: 16px; color: #A3A3A3"},["Prototype state (review control, not product UI)"]]," ",["div",{"style":"display: flex; flex-wrap: wrap; gap: 6px"},[" ",["sc-for",{"list":"{{ chips }}","as":"c","hint-placeholder-count":"6"},[" ",["button",{"type":"button","onClick":"{{ c.run }}","aria-pressed":"{{ c.pr }}","style":"min-height: 44px; min-width: 44px; font: inherit; font-size: 16px; border-radius: 4px; padding: 0 10px; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}"},["{{ c.label }}"]]," "]]," "]]," "]]," "]]," ",["div",{"role":"status","style":"background: {{ st.bg }}; border: 1px solid {{ st.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px"},[" ",["h2",{"style":"margin: 0; font-size: 19px; color: {{ st.tc }}"},["{{ st.title }}"]]," ",["sc-for",{"list":"{{ st.lines }}","as":"l","hint-placeholder-count":"2"},[["p",{"style":"margin: 0; color: {{ st.lc }}"},["{{ l }}"]]]]," "]]," ",["sc-if",{"value":"{{ msg }}","hint-placeholder-val":"{{ false }}"},[" ",["p",{"role":"alert","style":"margin: 0; padding: 10px 12px; border-radius: 6px; background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A"},["{{ msg }}"]]," "]]," ",["div",{"style":"display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 100%), 1fr)); gap: 12px; align-items: start"},[" ",["sc-for",{"list":"{{ cols }}","as":"c","hint-placeholder-count":"1"},[" ",["div",{"style":"display: flex; flex-direction: column; gap: 12px; min-width: 0"},[" ",["sc-for",{"list":"{{ c.secs }}","as":"s","hint-placeholder-count":"3"},[" ",["section",{"aria-labelledby":"{{ s.id }}","style":"background: {{ s.bg }}; border: 1px solid {{ s.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0"},[" ",["h2",{"id":"{{ s.id }}","style":"margin: 0; font-size: 17px; color: {{ s.tc }}"},["{{ s.h }}"]]," ",["sc-if",{"value":"{{ s.lead }}","hint-placeholder-val":"{{ true }}"},[["p",{"style":"margin: 0; color: {{ s.lc }}"},["{{ s.lead }}"]]]]," ",["sc-for",{"list":"{{ s.rows }}","as":"r","hint-placeholder-count":"2"},[" ",["div",{"style":"border-top: 1px solid #262626; padding-top: 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0"},[" ",["div",{"style":"display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap"},[["span",{"style":"color: #C4C4C4; font-size: 16px"},["{{ r.k }}"]],["sc-if",{"value":"{{ r.tag }}","hint-placeholder-val":"{{ true }}"},[["span",{"style":"font-size: 14px; color: {{ r.tfg }}; border: 1px {{ r.tbs }} {{ r.tbd }}; border-radius: 4px; padding: 0 6px"},["{{ r.tag }}"]]]]]]," ",["sc-if",{"value":"{{ r.v }}","hint-placeholder-val":"{{ true }}"},[["strong",{"style":"font-size: 16px; font-weight: 600; color: {{ r.vc }}; overflow-wrap: anywhere"},["{{ r.v }}"]]]]," ",["sc-if",{"value":"{{ r.n }}","hint-placeholder-val":"{{ true }}"},[["span",{"style":"font-size: 16px; color: #B5B5B5; overflow-wrap: anywhere"},["{{ r.n }}"]]]]," "]]," "]]," ",["sc-for",{"list":"{{ s.inps }}","as":"q","hint-placeholder-count":"1"},[" ",["label",{"style":"display: flex; flex-direction: column; gap: 4px; font-size: 16px; color: #C4C4C4"},["{{ q.label }} ",["input",{"type":"{{ q.type }}","value":"{{ q.value }}","onInput":"{{ q.on }}","aria-describedby":"{{ q.hid }}","aria-invalid":"{{ q.bad }}","inputmode":"{{ q.mode }}","autocomplete":"off","style":"min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #0A0A0A; border: 1px solid {{ q.bd }}; border-radius: 4px; padding: 0 10px"},[]]," "]]," ",["span",{"id":"{{ q.hid }}","style":"font-size: 16px; color: {{ q.hc }}"},["{{ q.hint }}"]]," "]]," ",["sc-for",{"list":"{{ s.sels }}","as":"q","hint-placeholder-count":"1"},[" ",["label",{"style":"display: flex; flex-direction: column; gap: 4px; font-size: 16px; color: #C4C4C4"},["{{ q.label }} ",["select",{"onChange":"{{ q.on }}","aria-describedby":"{{ q.hid }}","style":"min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #0A0A0A; border: 1px solid {{ q.bd }}; border-radius: 4px; padding: 0 8px"},[" ",["sc-for",{"list":"{{ q.opts }}","as":"o","hint-placeholder-count":"3"},[["option",{"value":"{{ o.v }}","selected":"{{ o.sel }}"},["{{ o.v }}"]]]]," "]]," "]]," ",["sc-if",{"value":"{{ q.hint }}","hint-placeholder-val":"{{ false }}"},[["span",{"id":"{{ q.hid }}","style":"font-size: 16px; color: {{ q.hc }}"},["{{ q.hint }}"]]]]," "]]," ",["sc-if",{"value":"{{ s.pre }}","hint-placeholder-val":"{{ false }}"},[" ",["pre",{"tabindex":"0","aria-label":"{{ s.prel }}","style":"margin: 0; background: #0A0A0A; border: 1px solid #262626; border-radius: 4px; padding: 8px; font-family: ui-monospace, Menlo, monospace; font-size: 16px; color: #D4D4D4; white-space: pre-wrap; overflow-wrap: anywhere"},["{{ s.pre }}"]]," "]]," ",["sc-if",{"value":"{{ s.acts }}","hint-placeholder-val":"{{ false }}"},[" ",["div",{"style":"display: flex; flex-wrap: wrap; gap: 8px"},[" ",["sc-for",{"list":"{{ s.acts }}","as":"a","hint-placeholder-count":"2"},[" ",["button",{"type":"button","onClick":"{{ a.run }}","disabled":"{{ a.off }}","aria-pressed":"{{ a.pr }}","aria-label":"{{ a.aria }}","style":"min-height: 44px; font: inherit; font-size: 16px; font-weight: {{ a.fw }}; border-radius: 4px; padding: 6px 12px; text-align: left; color: {{ a.fg }}; background: {{ a.bg }}; border: 1px solid {{ a.bd }}; flex: {{ a.flex }}"},["{{ a.label }}"]]," "]]," "]]," "]]," ",["sc-if",{"value":"{{ s.embeds }}","hint-placeholder-val":"{{ false }}"},[" ",["div",{"style":"display: flex; flex-wrap: wrap; gap: 8px"},[" ",["sc-for",{"list":"{{ s.embeds }}","as":"e","hint-placeholder-count":"2"},[" ",["figure",{"style":"margin: 0; width: 280px; max-width: 100%; box-sizing: border-box; background: {{ e.bg }}; color: {{ e.fg }}; border: 1px solid {{ e.bd }}; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 4px"},[" ",["figcaption",{"style":"font-size: 14px; color: {{ e.mc }}"},["{{ e.cap }}"]]," ",["strong",{"style":"font-size: 18px"},["{{ e.main }}"]]," ",["sc-for",{"list":"{{ e.lines }}","as":"l","hint-placeholder-count":"3"},[["span",{"style":"font-size: 16px; color: {{ e.mc }}; overflow-wrap: anywhere"},["{{ l }}"]]]]," ",["a",{"href":"{{ e.href }}","style":"color: {{ e.lk }}; font-size: 14px; min-height: 44px; display: flex; align-items: center"},["{{ e.link }}"]]," "]]," "]]," "]]," "]]," ",["sc-if",{"value":"{{ s.links }}","hint-placeholder-val":"{{ false }}"},[" ",["div",{"style":"display: flex; flex-direction: column; gap: 6px"},[" ",["sc-for",{"list":"{{ s.links }}","as":"k","hint-placeholder-count":"2"},[" ",["a",{"href":"{{ k.href }}","style":"min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none"},["{{ k.label }}"]]," "]]," "]]," "]]," "]]," "]]," "]]," "]]," "]]," "]]," ",["sc-if",{"value":"{{ act }}","hint-placeholder-val":"{{ true }}"},[" ",["div",{"style":"position: sticky; bottom: 0; border-top: 1px solid #262626; padding: 10px 16px max(14px, env(safe-area-inset-bottom)) 16px; background: #0A0A0A"},[" ",["button",{"type":"button","onClick":"{{ act.run }}","disabled":"{{ act.off }}","style":"width: 100%; max-width: 560px; display: block; margin: 0 auto; min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; color: {{ act.fg }}; background: {{ act.bg }}"},["{{ act.label }}"]]," "]]," "]]," "]]], {"scenario":"loading"});
+DC.mount("R00States", document.getElementById("dc-root"));</script>
+</body>
+</html>
