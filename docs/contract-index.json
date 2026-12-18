@@ -465,7 +465,7 @@
    "owner_issue": 214,
    "pr": 898,
    "note": "claimed on #200 (comment 7801785679) at the repository owner's request, next free after 0053 (#956); triggers only: canary only from shadow, serving only from canary; the library rule is enrollmentTransition in worker/lib/provider-registry.js",
-   "sha256": "5f2d4b4d8d41d0bb75c526c71d16b0b40362424a03e9bf900e694b33187a7f30"
+   "sha256": "6834086ae52735027f5f61080af041a0fd521a7320333ccf4a4a7bf61fb7f78e"
   },
   {
    "slot": "0055",
