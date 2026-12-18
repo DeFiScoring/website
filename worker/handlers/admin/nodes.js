@@ -12,8 +12,8 @@
  * simulator. Route wiring in worker/index.js is deferred through #200.
  */
 
-import { requirePermission, requirePrincipal, readStepUpGrant } from "../../lib/admin.js";
-import { register, applyNodeOperation, endpointSummary, history, workflowState, EnrollmentError } from "../../lib/chain/enrollment.js";
+import { requirePermission, requirePrincipal, checkActions, readStepUpGrant } from "../../lib/admin.js";
+import { register, applyNodeOperation, isNodeOperation, nodeOperationPermission, endpointSummary, history, workflowState, EnrollmentError } from "../../lib/chain/enrollment.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 
 function json(data, status = 200) {
@@ -62,6 +62,12 @@ export async function handleAdminNodeRegister(request, env) {
 export async function handleAdminNodeTransition(request, env, endpointId, op) {
   const auth = await requirePrincipal(request, env);
   if (auth instanceof Response) return auth;
+  // The operation name comes from the URL: resolve it as an own key only, and
+  // authorize its permission before the body is read or anything dispatches
+  // (S12 criteria 42/48). The library authorizes again.
+  if (!isNodeOperation(op)) return json({ success: false, error: "unknown_operation" }, 404);
+  const denied = checkActions(auth, nodeOperationPermission(op), { endpoint_id: endpointId });
+  if (denied) return denied;
   const b = await readBody(request);
   return guarded(async () => json({ success: true, ...(await applyNodeOperation(env, auth, endpointId, op, {
     reason: b.reason, request, stepUpGrant: readStepUpGrant(request, b), toZero: b.to_zero === true,

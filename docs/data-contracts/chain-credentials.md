@@ -122,3 +122,7 @@ Limit: a Worker cannot see DNS answers, so a public name that resolves to a priv
 - 2026-12-15 (S09): owner decision 2a in product code. `secretSharedByLive` and `secretDeletePlan` moved from the
   test helper into `credentials.js`; revoke and endpoint retire return `secret_delete`; the inventory gains
   `secret_delete_due` / `secret_delete_held`.
+- 2026-12-18 (S24; S12 criteria 40, 43): an ended secret cannot return. `addCredential` refuses a `secret_name` held by
+  a revoked reference, and `verifyCredential` refuses a value whose fingerprint belongs to a revoked or retired
+  reference on any endpoint (`secret_revoked`, 409). A secret that a live reference still names is not ended
+  (decision 2a) and stays shareable.
