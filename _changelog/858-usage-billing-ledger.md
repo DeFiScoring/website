@@ -1,4 +1,4 @@
-## Unreleased — Metered AI ledger: acceptance, ceilings, immutable prices, reconciliation (#856–#861)
+## Unreleased — Metered AI ledger: acceptance, ceilings, immutable prices, reconciliation (#858, #856, #857, #859, #860, #861)
 
 Fixtures only. Nothing here binds a Durable Object, calls a model, charges, collects or changes a price. Every route stays `qualified: false`.
 
