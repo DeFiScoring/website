@@ -264,6 +264,9 @@ jobs:
       - name: Shared accessible table (browser, #535)
         run: node test/data-table-a11y.cjs
 
+      - name: "#713 prototype pass 5 pages: states, reflow, behaviour (browser, #716)"
+        run: node test/prototype-713-pass5.cjs
+
       - name: Performance baseline, structure only (browser, #537)
         run: node test/perf-baseline.cjs
 

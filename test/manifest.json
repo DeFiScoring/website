@@ -230,6 +230,7 @@
   {"id":"protocol-score-status","file":"test/protocol-score-status.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#265","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"protocol-track","file":"test/protocol-track.mjs","lane":"runner","prerequisites":[],"owner":"#505","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"prototype-713","file":"test/prototype-713.mjs","lane":"runner","prerequisites":[],"owner":"#713","exit":{"code":0,"total":"suite-result"},"budget_s":60},
+  {"id":"prototype-713-pass5","file":"test/prototype-713-pass5.cjs","lane":"workflow-step","workflows":[".github/workflows/tests.yml"],"prerequisites":["chromium"],"owner":"#716","exit":{"code":0,"total":"passed-failed"},"budget_s":180},
   {"id":"provider-matrix","file":"test/provider-matrix.mjs","lane":"runner","prerequisites":[],"owner":"#329","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"provider-registry","file":"test/provider-registry.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#204","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"provider-scenarios","file":"test/provider-scenarios.mjs","lane":"runner","prerequisites":[],"owner":"#396","exit":{"code":0,"total":"count"},"budget_s":60},
