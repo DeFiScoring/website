@@ -6,6 +6,7 @@
 // docs/design/issue-713/pass4/README.md. This is emulation in headless Chromium: it is not a test with
 // people, physical devices or assistive technology.
 const { chromium } = require("playwright");
+const { chromiumLaunchOptions } = require("./browser-harness.cjs");
 const fs = require("fs");
 const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
@@ -53,11 +54,41 @@ const INV = [
   ["G22Life", "strict", "strict tenant: no enabled external delivery control", async (t, sc, p) => /cannot be enabled/.test(t) && (await p.$$eval("#dc-root button:not([disabled]):not([aria-pressed])", (bs) => bs.filter((b) => /Replay|Send test/.test(b.textContent)).length)) === 0],
   ["G22Life", "retracted", "light and dark embeds show retraction, method and evidence", (t) => (t.match(/Retracted · no current value/g) || []).length === 2 && (t.match(/hf-demo\.1/g) || []).length >= 2],
   ["G22Life", "*", "sandbox or production named on every view", (t) => /Sandbox|Production/.test(t)],
+  ["F18Csv", "*", "file stays on the device; nothing uploaded", (t, sc) => sc === "loading" ? /0 bytes sent/.test(t) : /on this phone|on this device|never uploaded/.test(t)],
+  ["F18Csv", "*", "every valued book row keeps amount, percent and date", (t, sc) => { if (sc === "loading") return true; const L = t.split("\n"); const v = L.map((l, i) => [l, L[i + 1] || ""]).filter(([l]) => /^USD [\d,]+ · [\d.]+% of known$/.test(l)); return v.length >= 1 && v.every(([, n]) => /\d{1,2} Dec( \d{2}:\d{2}| 2026)/.test(n)); }],
+  ["F18Csv", "done", "wrapper counted once; unknown not 0; shares as F18Phone", (t) => /gross known USD 16,000/.test(t) && /78\.1% of known/.test(t) && /12\.5% of known/.test(t) && /9\.4% of known/.test(t) && /H-3 · 500 ZZZ-9[^\n]*\n(?:[^\n]*\n)?Value unknown/.test(t) && !/STK-1 · /.test(t.replace(/wSTK-1/g, ""))],
+  ["F18Csv", "undone", "undo restores the prior book exactly", (t) => /gross known USD 12,500/.test(t) && !/IMP-1 · r/.test(t) && /back to exactly what it held/.test(t)],
+  ["F18Csv", "review", "invalid units and overlap isolated per row", (t) => (t.match(/Invalid:/g) || []).length === 2 && /count USD 12,500 twice/.test(t) && /Value Unknown, never 0/.test(t)],
+  ["F18Csv", "cols", "units and dates never assumed", async (t, sc, p) => /never assumed/.test(t) && (await p.$$eval("#dc-root button:not([disabled])", (bs) => bs.filter((b) => /^Check /.test(b.textContent)).length)) === 0],
+  ["F18Csv", "offline", "offline: nothing is queued or imported", async (t, sc, p) => /nothing is queued/.test(t) && (await p.$$eval("#dc-root button:not([disabled])", (bs) => bs.filter((b) => /^Import \d/.test(b.textContent)).length)) === 0],
+  ["F18Csv", "manual", "manual entry rejects an ambiguous decimal, then adds and undoes", async (t, sc, p) => {
+    const txt = () => p.evaluate(() => document.getElementById("dc-root").innerText);
+    await p.fill("#dc-root input[aria-describedby=mq-a]", "5,0000");
+    const amb = /could mean 5 or 50,000/.test(await txt()) && (await p.$eval("#dc-root input[aria-describedby=mq-a]", (e) => e.getAttribute("aria-invalid"))) === "true";
+    await p.fill("#dc-root input[aria-describedby=mq-a]", "2000");
+    await p.getByRole("button", { name: "Add to Book North", exact: true }).click({ timeout: 3000 });
+    const added = /H-1 · 2,000 RWA-TB1 · CU-2/.test(await txt());
+    await p.getByRole("button", { name: "Undo H-1", exact: true }).click({ timeout: 3000 });
+    return amb && added && !/H-1 · 2,000/.test(await txt());
+  }],
+  ["F18Csv", "start", "full flow by clicks: file → map → review → confirm → import → undo", async (t, sc, p) => {
+    const txt = () => p.evaluate(() => document.getElementById("dc-root").innerText);
+    await p.getByRole("button", { name: "Read a CSV file on this phone", exact: true }).click({ timeout: 3000 });
+    await p.getByRole("button", { name: "book-north-holdings.csv · 6 rows", exact: true }).click({ timeout: 3000 });
+    await p.getByRole("button", { name: "Check 6 rows", exact: true }).click({ timeout: 3000 });
+    await p.locator("#dc-root section[aria-labelledby=r2]").getByRole("button", { name: "Skip", exact: true }).click({ timeout: 3000 });
+    await p.getByRole("button", { name: "Continue with 2 rows", exact: true }).click({ timeout: 3000 });
+    await p.getByRole("button", { name: "Import 2 rows to Book North", exact: true }).click({ timeout: 3000 });
+    const done = await txt();
+    await p.getByRole("button", { name: "Undo IMP-1", exact: true }).click({ timeout: 3000 });
+    const undone = await txt();
+    return /IMP-1 imported/.test(done) && /gross known USD 14,500/.test(done) && !/IMP-1 · r2/.test(done) && /gross known USD 12,500/.test(undone);
+  }],
   ["R00States", "*", "no current value before data arrives", (t, sc) => sc === "retried" || /Not shown/.test(t)],
 ];
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(chromiumLaunchOptions());
   const results = [], fails = [], warns = [];
   const keyboard = {};
   for (const b of boards) for (const sc of b.scenarios) for (const w of WIDTHS) {
@@ -82,10 +113,14 @@ const INV = [
     if (w === 390) {
       for (const [ib, isc, desc, fn] of INV) {
         if (ib !== b.name || (isc !== "*" && isc !== sc)) continue;
-        const ok = await fn(m.text, sc, page);
+        let ok;
+        try { ok = await fn(m.text, sc, page); } catch (e) { ok = false; errs.push("invariant threw: " + e.message.split("\n")[0]); }
         r.invariants.push({ desc, ok });
         if (!ok) fails.push(`${id}: invariant failed: ${desc}`);
       }
+      // Tab walk from a fresh load: invariants above may have clicked through the flow.
+      await page.reload();
+      await page.waitForTimeout(60);
       // Tab walk: every stop shows a visible focus indicator; record order for the default state.
       const order = [];
       let noRing = 0;

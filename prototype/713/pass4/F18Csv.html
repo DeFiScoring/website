@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>18 phone · manual entry, CSV mapping, review, undo · #713 prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,pre:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+</style>
+<style>
+.p713-bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 16px;background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;font:14px/1.4 Inter,system-ui,sans-serif}
+.p713-bar a{color:#FDE68A;min-height:32px;display:inline-flex;align-items:center}
+.p713-stage{padding:16px 0}
+.p713-fixed{margin:0 auto;width:max-content}
+</style>
+</head>
+<body>
+<div class="p713-bar" role="note"><strong>Research prototype</strong><span>Simulated data · not the DeFi Scoring product · issue #713</span><a href="../screens.html">All prototype screens</a><a href="Main.html">Pass 4 hub</a></div>
+<main class="p713-stage" aria-label="18 phone · manual entry, CSV mapping, review, undo"><div id="dc-root"></div></main>
+<script src="../dc-lite.js"></script>
+<script>DC.links({"51GYGgS6yphZkZp9eHcY5d":"pass1","Pf2TDCdGSNkda7Y4UmWFnP":"pass2","KjGZjDsSMXfovPv2PaD3bc":"pass3"}, "pass4");</script>
+
+<script>DC.define("F18Csv", (function () {
+// Shared helpers for the pass-4 boards (Session 06). Copied into each board so every board stays self-contained.
+const PAL = {
+  ok: { bg: '#141414', bd: '#262626', tc: '#F5F5F5', lc: '#D4D4D4' },
+  warn: { bg: '#1C1A0C', bd: '#6B5A0A', tc: '#FDE68A', lc: '#FDE68A' },
+  deny: { bg: '#141414', bd: '#737373', tc: '#F5F5F5', lc: '#D4D4D4' },
+  info: { bg: '#170F21', bd: '#7E3AC4', tc: '#E9D5FF', lc: '#E9D5FF' },
+  breach: { bg: '#2A0E0E', bd: '#DC2626', tc: '#FECACA', lc: '#FECACA' }
+};
+const TAGS = {
+  Observed: ['#E5E5E5', '#737373', 'solid'], Finalized: ['#E5E5E5', '#737373', 'solid'], Provisional: ['#FDE68A', '#6B5A0A', 'solid'],
+  Estimated: ['#FDE68A', '#6B5A0A', 'dashed'], Inferred: ['#FDE68A', '#6B5A0A', 'dashed'], Assertion: ['#FDE68A', '#6B5A0A', 'dashed'],
+  Unavailable: ['#D4D4D4', '#737373', 'dashed'], Unsupported: ['#D4D4D4', '#737373', 'dashed'], Excluded: ['#D4D4D4', '#737373', 'dashed'],
+  Stale: ['#FDE68A', '#FACC15', 'solid'], Expired: ['#FDE68A', '#FACC15', 'solid'], Disputed: ['#FDE68A', '#FACC15', 'solid'],
+  Proposed: ['#E9D5FF', '#A855F7', 'dashed'], Placeholder: ['#E9D5FF', '#A855F7', 'dashed'], Unverified: ['#FDE68A', '#FACC15', 'dashed'],
+  Sandbox: ['#E9D5FF', '#A855F7', 'solid'], Legacy: ['#D4D4D4', '#737373', 'solid'], Production: ['#F5F5F5', '#E5E5E5', 'solid'],
+  Denied: ['#F5F5F5', '#737373', 'solid'], Breach: ['#FECACA', '#DC2626', 'solid'], Private: ['#E5E5E5', '#525252', 'dashed'],
+  Corrected: ['#E9D5FF', '#A855F7', 'solid'], Superseded: ['#D4D4D4', '#737373', 'solid'], Active: ['#E5E5E5', '#00A3AA', 'solid'],
+  Revoked: ['#D4D4D4', '#737373', 'solid'], Blocked: ['#F5F5F5', '#737373', 'solid'], Verified: ['#E5E5E5', '#737373', 'solid'], Public: ['#E5E5E5', '#737373', 'solid'], 'Book data': ['#E5E5E5', '#00A3AA', 'dashed']
+};
+function row(k, v, n, tag, vc) {
+  const t = TAGS[tag] || ['#E5E5E5', '#525252', 'solid'];
+  return { k, v: v == null ? '' : String(v), n: n || '', tag: tag || '', tfg: t[0], tbd: t[1], tbs: t[2], vc: vc || '#F5F5F5' };
+}
+function sec(id, h, o) {
+  o = o || {};
+  const p = PAL[o.tone || 'ok'];
+  const out = Object.assign({ id, h, bg: p.bg, bd: p.bd, tc: p.tc, lc: p.lc, lead: '', rows: [], acts: null, pre: '', prel: '', inps: null, sels: null, links: null, embeds: null }, o);
+  // A single `inp` is shorthand for a one-item `inps` list.
+  if (o.inp) out.inps = [Object.assign({ type: 'text', mode: 'text', bd: '#525252', bad: 'false' }, o.inp)];
+  if (out.inps) out.inps = out.inps.map(q => Object.assign({ type: 'text', mode: 'text', bd: '#525252', bad: 'false' }, q));
+  delete out.inp;
+  return out;
+}
+function btn(label, run, o) {
+  o = o || {};
+  const prim = o.primary && !o.off, on = !!o.pressed;
+  return {
+    label, run, off: !!o.off, aria: o.aria, pr: o.pressed === undefined ? undefined : (on ? 'true' : 'false'),
+    fw: prim ? '600' : '400', fg: prim ? '#0A0A0A' : (o.off ? '#A3A3A3' : '#F5F5F5'),
+    bg: prim ? '#00F5FF' : (on ? '#1F1F1F' : 'transparent'),
+    bd: prim ? '#00F5FF' : (on ? '#00F5FF' : (o.warn ? '#FACC15' : (o.off ? '#333333' : '#525252'))),
+    flex: o.flex || '0 1 auto'
+  };
+}
+function primary(label, run, off) {
+  return { label, run, off: !!off, fg: off ? '#C4C4C4' : '#0A0A0A', bg: off ? '#262626' : '#00F5FF' };
+}
+function status(tone, title, lines) { const p = PAL[tone]; return { bg: p.bg, bd: p.bd, tc: p.tc, lc: p.lc, title, lines }; }
+function band(t, sub, tone, aria) {
+  const c = { book: ['#F5F5F5', '#0F1A1B', '#00A3AA'], warn: ['#FDE68A', '#1C1A0C', '#6B5A0A'], sandbox: ['#E9D5FF', '#170F21', '#7E3AC4'], prod: ['#F5F5F5', '#141414', '#E5E5E5'], deny: ['#F5F5F5', '#141414', '#737373'] }[tone || 'book'];
+  return { t, sub, fg: c[0], bg: c[1], bd: c[2], aria: aria || t };
+}
+function chips(self, list) {
+  const cur = self.state.sc;
+  return list.map(([k, label]) => btn(label, () => self.setState(Object.assign({ sc: k }, self.reset ? self.reset(k) : {})), { pressed: k === cur }));
+}
+function embed(theme, cap, main, lines, href, link) {
+  const L = theme === 'light';
+  return { cap, main, lines, href, link, bg: L ? '#FFFFFF' : '#0A0A0A', fg: L ? '#0A0A0A' : '#F5F5F5', mc: L ? '#404040' : '#C4C4C4', bd: L ? '#A3A3A3' : '#525252', lk: L ? '#0B5FA5' : '#E5E5E5' };
+}
+
+// #733 · P18 phone: manual entry, local CSV mapping, row review, confirm and undo (U131–U133 were
+// partial on phone). Same fixture and rules as pass3/F18Import (desktop), kept unchanged; one step per
+// screen instead of one long page. The file is read on this device only.
+const SC = [['start', 'Start'], ['map', 'Map columns'], ['review', 'Review rows'], ['confirm', 'Confirm'], ['done', 'Imported'], ['undone', 'Undone'], ['manual', 'Manual entry'], ['empty', 'Empty file'], ['bad', 'Not CSV'], ['cols', 'Missing columns'], ['offline', 'Offline'], ['loading', 'Reading file']];
+const FILES = { fix: ['book-north-holdings.csv · 6 rows', ['Ticker', 'Qty', 'Unit', 'Wallet', 'AsOf', 'Custodian']], empty: ['empty.csv · header only', ['Ticker', 'Qty', 'Unit', 'Wallet', 'AsOf', 'Custodian']], bad: ['holdings.csv · not text', []], cols: ['other-columns.csv', ['Symbol', 'Quantity', 'Notes']] };
+const FIELDS = [['asset', 'Asset', true], ['amount', 'Amount', true], ['unit', 'Unit', true], ['loc', 'Wallet or location', false], ['date', 'As-of date', true], ['cust', 'Custodian', false]];
+const DEFMAP = { asset: 'Ticker', amount: 'Qty', unit: 'Unit', loc: 'Wallet', date: 'AsOf', cust: 'Custodian' };
+const PRICE = { 'RWA-TB1': [1, 'issuer NAV claim 1.0000'], 'sUSD-B': [1, 'OF-3 price 1.0000'] };
+const ROWS = [
+  { n: 1, raw: 'RWA-TB1, 2, k, , 2026-12-15, CU-2', norm: '2,000 RWA-TB1 · USD 2,000 · as of 15 Dec 2026', kind: 'ok', check: 'Ready. Unit "k" converted to 2,000 units. Valued at issuer NAV claim 1.0000.', opts: [['import', 'Import'], ['skip', 'Skip']] },
+  { n: 2, raw: 'sUSD-B, 1500, units, W-4, 2026-12-15,', norm: '1,500 sUSD-B · USD 1,500 · as of 15 Dec 2026', kind: 'ok', check: 'Ready. W-4 is not watched, so this enters as a manual balance.', opts: [['import', 'Import'], ['skip', 'Skip']] },
+  { n: 3, raw: 'STK-1, 6.25, units, W-1, 2026-12-15,', norm: '6.25 STK-1', kind: 'overlap', check: 'Underlying of P-01 collateral (5.0000 wSTK-1 = 6.25 STK-1). Importing would count USD 12,500 twice.', fixed: 'Skipped · look-through' },
+  { n: 4, raw: 'ZZZ-9, 500, units, , 2026-12-15, CU-2', norm: '500 ZZZ-9 · value Unknown', kind: 'unk', check: 'Unmatched: ZZZ-9 is not in the asset registry. Value Unknown, never 0.', opts: [['unassessed', 'Import as unassessed'], ['skip', 'Skip']] },
+  { n: 5, raw: 'RWA-TB1, -50, units, , 2026-12-15, CU-2', norm: 'Invalid', kind: 'bad', check: 'Invalid: negative amount. Fix it in the file and choose the file again.', fixed: 'Not imported' },
+  { n: 6, raw: 'wSTK-1, 5,0000, units, W-1, 15/12/2026,', norm: 'Invalid', kind: 'bad', check: 'Invalid: "5,0000" could mean 5 or 50,000, and 15/12/2026 is not an ISO date (YYYY-MM-DD).', fixed: 'Not imported' }
+];
+const f = n => n.toLocaleString('en-US', { maximumFractionDigits: 4 });
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    const sc = SC.some(s => s[0] === p.scenario) ? p.scenario : 'start';
+    this.state = Object.assign({ sc, map: Object.assign({}, DEFMAP), act: { 1: 'import', 2: 'import', 4: 'unassessed' }, mA: 'RWA-TB1', mN: '2000', mU: 'units', mD: '2026-12-15', mC: 'CU-2' }, this.reset(sc));
+  }
+  reset(k) {
+    const file = ['empty', 'bad', 'cols'].includes(k) ? k : 'fix';
+    const step = { start: 'start', map: 'map', review: 'review', confirm: 'confirm', done: 'done', undone: 'done', manual: 'manual', empty: 'map', bad: 'map', cols: 'map', offline: 'confirm', loading: 'loading' }[k] || 'start';
+    return { file, step, imported: k === 'done' || k === 'undone' ? [1, 2, 4] : null, undone: k === 'undone', manual: false, msg: '' };
+  }
+  manualCheck() {
+    const s = this.state, raw = String(s.mN).trim();
+    const num = /^\d+(\.\d+)?$/.test(raw) ? parseFloat(raw) : NaN;
+    const qty = isNaN(num) ? NaN : num * (s.mU === 'k' ? 1000 : 1);
+    if (raw === '') return ['Enter an amount.', 'err'];
+    if (/,/.test(raw)) return ['Use a full stop for decimals and no thousands separator: "5,0000" could mean 5 or 50,000.', 'err'];
+    if (isNaN(num) || num <= 0) return ['Enter a positive number.', 'err'];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s.mD)) return ['Enter the as-of date as YYYY-MM-DD.', 'err'];
+    if (s.mD > '2026-12-15') return ['The as-of date cannot be after today, 15 Dec 2026.', 'err'];
+    if (s.mA === 'wSTK-1' && s.mC === 'W-1') return ['Duplicate: W-1 already holds 5.0000 wSTK-1 as P-01 collateral, read onchain. Not added twice.', 'dup'];
+    const p = PRICE[s.mA];
+    return [f(qty) + ' units of ' + (s.mA === 'other' ? 'an asset not in the registry' : s.mA) + (p ? ' · USD ' + f(qty * p[0]) + ' at ' + p[1] : ' · value Unknown until the asset is matched') + (s.mU === 'k' ? ' (converted from thousand units)' : ''), 'ok', qty];
+  }
+  renderVals() {
+    const s = this.state, set = (o) => this.setState(o), k = s.sc;
+    const offline = k === 'offline', loading = s.step === 'loading';
+    const cols = FILES[s.file][1];
+    const mapv = Object.assign({}, s.map);
+    if (s.file === 'cols') { mapv.asset = 'Symbol'; mapv.amount = 'Quantity'; }
+    FIELDS.forEach(([fk]) => { if (mapv[fk] !== '(not mapped)' && !cols.includes(mapv[fk])) mapv[fk] = '(not mapped)'; });
+    const missing = FIELDS.filter(([fk, l, req]) => req && mapv[fk] === '(not mapped)').map(t => t[1]);
+    const used = FIELDS.map(([fk]) => mapv[fk]).filter(v => v !== '(not mapped)');
+    const clash = used.length !== new Set(used).size;
+    const willImport = [1, 2, 4].filter(n => s.act[n] !== 'skip');
+    const imported = s.imported && !s.undone ? s.imported : [];
+
+    // Book North, always visible: amount, share of known value and date on every row.
+    const book = [
+      ['P-01', '5.0000 wSTK-1 · Aave V3 Core', 12500, 'Onchain · block 24,000,000 · 15 Dec 12:00:00 UTC', 'Observed'],
+      ['P-02', '4,000 sUSD-A · Aave V3 Core', null, 'Oracle price missing since 11:58:00 UTC · not 0', 'Unavailable'],
+      ['P-03', 'Position on Base', null, 'Base unsupported in research mode · listed, not dropped', 'Excluded']
+    ];
+    if (s.manual) book.push(['H-1', s.manual.label, s.manual.val, 'Manual entry · as of ' + s.manual.date, s.manual.val === null ? 'Unavailable' : 'Estimated']);
+    if (imported.includes(1)) book.push(['IMP-1 · r1', '2,000 RWA-TB1 · CU-2', 2000, 'CSV IMP-1 row 1 · as of 15 Dec 2026', 'Assertion']);
+    if (imported.includes(2)) book.push(['IMP-1 · r2', '1,500 sUSD-B · W-4', 1500, 'CSV IMP-1 row 2 · manual balance · as of 15 Dec 2026', 'Estimated']);
+    if (imported.includes(4)) book.push(['H-3', '500 ZZZ-9 · unmatched', null, 'CSV IMP-1 row 4 · unassessed', 'Unavailable']);
+    const gross = book.reduce((a, b) => a + (b[2] || 0), 0);
+    const known = book.filter(b => b[2] !== null).length;
+    const bookSec = sec('bk', 'Book North · known values only', {
+      lead: known + ' of ' + book.length + ' items have a value · gross known USD ' + f(gross) + '. Unknown and excluded items are listed and never counted as 0.',
+      rows: book.map(b => row(b[0] + ' · ' + b[1], b[2] === null ? (b[4] === 'Excluded' ? 'Excluded' : 'Value unknown') : 'USD ' + f(b[2]) + ' · ' + (b[2] / gross * 100).toFixed(1) + '% of known', b[3], b[4]))
+    });
+
+    let st, secs = [], act = null;
+    const fileName = FILES[s.file][0];
+    if (loading) {
+      st = status('ok', 'Reading book-north-holdings.csv on this device…', ['0 bytes sent. Nothing changes in Book North until you confirm.']);
+      act = primary('Reading…', null, true);
+    } else if (s.step === 'start') {
+      st = status('ok', 'Add holdings to Book North', ['Enter one holding by hand, or read a CSV file on this phone. Nothing is uploaded; you review every row before anything changes.']);
+      secs.push(sec('how', 'How do you want to add holdings?', { acts: [btn('Enter one holding by hand', () => set({ step: 'manual', sc: 'manual' }), { flex: '1 1 100%' }), btn('Read a CSV file on this phone', () => set({ step: 'file' }), { flex: '1 1 100%' })] }));
+      secs.push(sec('nt', 'What happens to the file', { rows: [row('Read', 'On this device only', 'The file is never uploaded or sent.'), row('Stored', 'Only rows you confirm', 'Each import gets an id (IMP-1) and can be undone in one step.')] }));
+    } else if (s.step === 'file') {
+      st = status('ok', 'Step 1 of 4 · Choose a file', ['Simulated file picker. Choose a fixture file.']);
+      secs.push(sec('fl', 'Files on this phone (fixtures)', { acts: Object.keys(FILES).map(fk => btn(FILES[fk][0], () => set({ file: fk, step: 'map', sc: fk === 'fix' ? 'map' : fk, imported: null, undone: false }), { flex: '1 1 100%', pressed: fk === s.file })) }));
+    } else if (s.step === 'map') {
+      if (s.file === 'bad') st = status('warn', 'This file is not readable CSV text', ['It looks like a spreadsheet saved with a .csv name. Book North is unchanged. Export it as CSV (UTF-8) and choose it again.']);
+      else if (s.file === 'empty') st = status('warn', 'The file has a header row and no data rows', ['Nothing to import. Book North is unchanged.']);
+      else if (s.file === 'cols') st = status('warn', 'Step 2 of 4 · This file has no Unit or As-of date column', ['Add them to the file. Units and dates are never assumed.']);
+      else st = status(missing.length || clash ? 'warn' : 'ok', 'Step 2 of 4 · Map columns', [missing.length ? 'Map ' + missing.join(', ') + ' to continue.' : clash ? 'Each source column can map to one field only.' : 'All required fields mapped. Rows are checked next; nothing is imported yet.']);
+      if (s.file === 'fix' || s.file === 'cols') secs.push(sec('mp', fileName, {
+        lead: cols.length + ' source columns: ' + cols.join(', '),
+        sels: FIELDS.map(([fk, label, req]) => ({ label: label + (req ? ' · required' : ' · optional'), hid: 'mp-' + fk, bd: req && mapv[fk] === '(not mapped)' ? '#FACC15' : '#525252', hint: req && mapv[fk] === '(not mapped)' ? 'Required: choose a column.' : '', hc: '#FDE68A', opts: ['(not mapped)'].concat(cols).map(v => ({ v, sel: v === mapv[fk] })), on: e => set({ map: Object.assign({}, mapv, { [fk]: e.target.value }) }) }))
+      }));
+      secs.push(sec('bk1', 'Other choices', { acts: [btn('Choose another file', () => set({ step: 'file' }))] }));
+      const blocked = s.file !== 'fix' || missing.length > 0 || clash;
+      act = primary(blocked ? 'Fix the mapping to continue' : 'Check 6 rows', () => { if (!blocked) set({ step: 'review', sc: 'review' }); }, blocked);
+    } else if (s.step === 'review') {
+      st = status('ok', 'Step 3 of 4 · Review rows', ['6 rows · 2 ready · 1 wrapper overlap · 1 unmatched · 2 invalid. Choose what happens to each row you can import.']);
+      ROWS.forEach(r => secs.push(sec('r' + r.n, 'Row ' + r.n, {
+        tone: r.kind === 'ok' ? 'ok' : 'warn',
+        rows: [row('In the file', r.raw, ''), row('Reads as', r.norm, r.check, r.kind === 'ok' ? '' : r.kind === 'bad' ? 'Blocked' : r.kind === 'unk' ? 'Unavailable' : 'Excluded'), r.fixed ? row('Outcome', r.fixed, '') : null].filter(Boolean),
+        acts: r.opts ? r.opts.map(([v, l]) => btn(l, () => set({ act: Object.assign({}, s.act, { [r.n]: v }) }), { pressed: (s.act[r.n] || 'import') === v })) : null
+      })));
+      secs.push(sec('bk2', 'Other choices', { acts: [btn('Back to column mapping', () => set({ step: 'map', sc: 'map' }))] }));
+      act = primary(willImport.length ? 'Continue with ' + willImport.length + (willImport.length === 1 ? ' row' : ' rows') : 'No rows chosen', () => { if (willImport.length) set({ step: 'confirm', sc: 'confirm' }); }, !willImport.length);
+    } else if (s.step === 'confirm') {
+      st = offline ? status('warn', 'Offline · rows checked on this device', ['Reading and checking work offline. Adding rows to Book North needs a connection, and nothing is queued. Your choices stay on this screen.'])
+        : status('info', 'Step 4 of 4 · Confirm import IMP-1', ['Book North gains ' + willImport.length + ' rows. Undo removes exactly these rows.']);
+      secs.push(sec('cf', 'What will change', {
+        rows: willImport.map(n => row('Add row ' + n, ROWS[n - 1].norm, n === 4 ? 'Counted as an unknown value, not 0' : '')).concat([row('Not added', 'Row 3 (look-through overlap), rows 5 and 6 (invalid)', ''), row('Leaves this phone', 'Only the ' + willImport.length + ' confirmed rows, not the file', 'Proposed endpoint, not deployed', 'Proposed')]),
+        acts: [btn('Back to rows', () => set({ step: 'review', sc: 'review' }))]
+      }));
+      act = primary(offline ? 'Import needs a connection' : 'Import ' + willImport.length + (willImport.length === 1 ? ' row' : ' rows') + ' to Book North', () => { if (!offline) set({ step: 'done', sc: 'done', imported: willImport, undone: false }); }, offline);
+    } else if (s.step === 'done') {
+      const n = (s.imported || []).length;
+      st = s.undone ? status('ok', 'IMP-1 undone at 12:01:30 UTC', ['Book North is back to exactly what it held before IMP-1. The file stayed on this phone.'])
+        : status('ok', 'IMP-1 imported at 12:00:50 UTC · ' + n + (n === 1 ? ' row' : ' rows') + ' added', ['Added: ' + (s.imported || []).map(x => 'row ' + x).join(', ') + '. Not added: row 3 (overlap), rows 5 and 6 (invalid).']);
+      secs.push(sec('ud', s.undone ? 'Start again' : 'Undo', { acts: s.undone ? [btn('Import another file', () => set({ step: 'file', imported: null, undone: false }))] : [btn('Undo IMP-1', () => set({ undone: true, sc: 'undone' }), { warn: true })] }));
+    } else if (s.step === 'manual') {
+      const [m, kind, qty] = this.manualCheck();
+      const bad = kind !== 'ok';
+      st = s.manual ? status('ok', 'Added as H-1', ['Undo removes it; nothing else changes.']) : status('ok', 'Enter one holding', ['Amount, unit and as-of date are required. Nothing is added until you press Add.']);
+      secs.push(sec('ma', 'Asset', { acts: [['RWA-TB1', 'RWA-TB1'], ['sUSD-B', 'sUSD-B'], ['wSTK-1', 'wSTK-1'], ['other', 'Not in the registry']].map(([v, l]) => btn(l, () => set({ mA: v }), { pressed: s.mA === v, off: !!s.manual })) }));
+      secs.push(sec('mq', 'Amount and date', {
+        inps: [{ label: 'Amount', value: s.mN, hid: 'mq-a', mode: 'decimal', on: e => set({ mN: e.target.value }), hint: kind === 'err' && /amount|decimal|positive/i.test(m) ? m : 'Full stop for decimals, no thousands separator.', hc: kind === 'err' && /amount|decimal|positive/i.test(m) ? '#FDE68A' : '#A3A3A3', bad: kind === 'err' && /amount|decimal|positive/i.test(m) ? 'true' : 'false', bd: kind === 'err' && /amount|decimal|positive/i.test(m) ? '#FACC15' : '#525252' },
+          { label: 'As-of date (YYYY-MM-DD)', value: s.mD, hid: 'mq-d', mode: 'numeric', on: e => set({ mD: e.target.value }), hint: kind === 'err' && /date/i.test(m) ? m : 'The date the amount was true.', hc: kind === 'err' && /date/i.test(m) ? '#FDE68A' : '#A3A3A3', bad: kind === 'err' && /date/i.test(m) ? 'true' : 'false', bd: kind === 'err' && /date/i.test(m) ? '#FACC15' : '#525252' }],
+        acts: [['units', 'Units'], ['k', 'Thousand units']].map(([v, l]) => btn(l, () => set({ mU: v }), { pressed: s.mU === v, off: !!s.manual }))
+      }));
+      secs.push(sec('mc', 'Held at', { acts: [['CU-2', 'Custodian CU-2'], ['W-1', 'Wallet W-1']].map(([v, l]) => btn(l, () => set({ mC: v }), { pressed: s.mC === v, off: !!s.manual })) }));
+      secs.push(sec('mr', 'Check', { tone: bad && !s.manual ? 'warn' : 'ok', lead: s.manual ? 'H-1 is in Book North below.' : m, acts: s.manual ? [btn('Undo H-1', () => set({ manual: false }), { warn: true })] : null }));
+      act = s.manual ? null : primary(bad ? (kind === 'dup' ? 'Already in the book' : 'Fix the entry to add it') : 'Add to Book North', () => {
+        if (bad) return;
+        const p = PRICE[s.mA];
+        set({ manual: { label: f(qty) + ' ' + (s.mA === 'other' ? 'unlisted asset' : s.mA) + ' · ' + s.mC, val: p ? qty * p[0] : null, date: s.mD } });
+      }, bad);
+    }
+    if (!loading) secs.push(bookSec);
+    secs.push(sec('mo', 'More', { links: [{ href: '../pass3/F18Import.html', label: 'Desktop import with address watch (pass 3)' }, { href: '../pass3/F18Phone.html', label: 'Exposure, limits and scenarios (pass 3)' }] }));
+    return { title: 'Add holdings', sub: 'files are read on this phone only', back: { href: 'Main.dc.html', label: 'Hub' }, band: band('Book North · client C-017', '· portfolio', 'book'), chips: chips(this, SC), chipsOn: true, st, msg: s.msg, cols: [{ secs }], act };
+  }
+}
+return Component;
+})(), [["div",{"style":"box-sizing: border-box; width: 100%; max-width: 430px; min-height: 844px; margin: 0 auto; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column"},[" ",["header",{"style":"padding: 6px 16px 10px 16px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 4px"},[" ",["div",{"style":"display: flex; justify-content: space-between; align-items: center; gap: 8px"},[" ",["h1",{"style":"margin: 0; font-size: 21px; line-height: 1.2"},["{{ title }}"]]," ",["a",{"href":"{{ back.href }}","style":"min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center"},["{{ back.label }}"]]," "]]," ",["div",{"style":"font-size: 16px; color: #A3A3A3"},["Research prototype · simulated data · {{ sub }}"]]," ",["sc-if",{"value":"{{ band }}","hint-placeholder-val":"{{ true }}"},[" ",["div",{"role":"note","aria-label":"{{ band.aria }}","style":"border-radius: 4px; padding: 6px 10px; font-size: 16px; color: {{ band.fg }}; background: {{ band.bg }}; border: 2px solid {{ band.bd }}; overflow-wrap: anywhere"},[["strong",{},["{{ band.t }}"]]," {{ band.sub }}"]]," "]]," "]]," ",["div",{"style":"flex: 1; padding: 12px 16px 16px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0"},[" ",["sc-if",{"value":"{{ chipsOn }}","hint-placeholder-val":"{{ true }}"},[" ",["div",{"role":"group","aria-labelledby":"scn","style":"display: flex; flex-direction: column; gap: 6px"},[" ",["span",{"id":"scn","style":"font-size: 16px; color: #A3A3A3"},["Prototype state (review control, not product UI)"]]," ",["div",{"style":"display: flex; flex-wrap: wrap; gap: 6px"},[" ",["sc-for",{"list":"{{ chips }}","as":"c","hint-placeholder-count":"6"},[" ",["button",{"type":"button","onClick":"{{ c.run }}","aria-pressed":"{{ c.pr }}","style":"min-height: 44px; min-width: 44px; font: inherit; font-size: 16px; border-radius: 4px; padding: 0 10px; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}"},["{{ c.label }}"]]," "]]," "]]," "]]," "]]," ",["div",{"role":"status","style":"background: {{ st.bg }}; border: 1px solid {{ st.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px"},[" ",["h2",{"style":"margin: 0; font-size: 19px; color: {{ st.tc }}"},["{{ st.title }}"]]," ",["sc-for",{"list":"{{ st.lines }}","as":"l","hint-placeholder-count":"2"},[["p",{"style":"margin: 0; color: {{ st.lc }}"},["{{ l }}"]]]]," "]]," ",["sc-if",{"value":"{{ msg }}","hint-placeholder-val":"{{ false }}"},[" ",["p",{"role":"alert","style":"margin: 0; padding: 10px 12px; border-radius: 6px; background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A"},["{{ msg }}"]]," "]]," ",["div",{"style":"display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 100%), 1fr)); gap: 12px; align-items: start"},[" ",["sc-for",{"list":"{{ cols }}","as":"c","hint-placeholder-count":"1"},[" ",["div",{"style":"display: flex; flex-direction: column; gap: 12px; min-width: 0"},[" ",["sc-for",{"list":"{{ c.secs }}","as":"s","hint-placeholder-count":"3"},[" ",["section",{"aria-labelledby":"{{ s.id }}","style":"background: {{ s.bg }}; border: 1px solid {{ s.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0"},[" ",["h2",{"id":"{{ s.id }}","style":"margin: 0; font-size: 17px; color: {{ s.tc }}"},["{{ s.h }}"]]," ",["sc-if",{"value":"{{ s.lead }}","hint-placeholder-val":"{{ true }}"},[["p",{"style":"margin: 0; color: {{ s.lc }}"},["{{ s.lead }}"]]]]," ",["sc-for",{"list":"{{ s.rows }}","as":"r","hint-placeholder-count":"2"},[" ",["div",{"style":"border-top: 1px solid #262626; padding-top: 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0"},[" ",["div",{"style":"display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap"},[["span",{"style":"color: #C4C4C4; font-size: 16px"},["{{ r.k }}"]],["sc-if",{"value":"{{ r.tag }}","hint-placeholder-val":"{{ true }}"},[["span",{"style":"font-size: 14px; color: {{ r.tfg }}; border: 1px {{ r.tbs }} {{ r.tbd }}; border-radius: 4px; padding: 0 6px"},["{{ r.tag }}"]]]]]]," ",["sc-if",{"value":"{{ r.v }}","hint-placeholder-val":"{{ true }}"},[["strong",{"style":"font-size: 16px; font-weight: 600; color: {{ r.vc }}; overflow-wrap: anywhere"},["{{ r.v }}"]]]]," ",["sc-if",{"value":"{{ r.n }}","hint-placeholder-val":"{{ true }}"},[["span",{"style":"font-size: 16px; color: #B5B5B5; overflow-wrap: anywhere"},["{{ r.n }}"]]]]," "]]," "]]," ",["sc-for",{"list":"{{ s.inps }}","as":"q","hint-placeholder-count":"1"},[" ",["label",{"style":"display: flex; flex-direction: column; gap: 4px; font-size: 16px; color: #C4C4C4"},["{{ q.label }} ",["input",{"type":"{{ q.type }}","value":"{{ q.value }}","onInput":"{{ q.on }}","aria-describedby":"{{ q.hid }}","aria-invalid":"{{ q.bad }}","inputmode":"{{ q.mode }}","autocomplete":"off","style":"min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #0A0A0A; border: 1px solid {{ q.bd }}; border-radius: 4px; padding: 0 10px"},[]]," "]]," ",["span",{"id":"{{ q.hid }}","style":"font-size: 16px; color: {{ q.hc }}"},["{{ q.hint }}"]]," "]]," ",["sc-for",{"list":"{{ s.sels }}","as":"q","hint-placeholder-count":"1"},[" ",["label",{"style":"display: flex; flex-direction: column; gap: 4px; font-size: 16px; color: #C4C4C4"},["{{ q.label }} ",["select",{"onChange":"{{ q.on }}","aria-describedby":"{{ q.hid }}","style":"min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #0A0A0A; border: 1px solid {{ q.bd }}; border-radius: 4px; padding: 0 8px"},[" ",["sc-for",{"list":"{{ q.opts }}","as":"o","hint-placeholder-count":"3"},[["option",{"value":"{{ o.v }}","selected":"{{ o.sel }}"},["{{ o.v }}"]]]]," "]]," "]]," ",["sc-if",{"value":"{{ q.hint }}","hint-placeholder-val":"{{ false }}"},[["span",{"id":"{{ q.hid }}","style":"font-size: 16px; color: {{ q.hc }}"},["{{ q.hint }}"]]]]," "]]," ",["sc-if",{"value":"{{ s.pre }}","hint-placeholder-val":"{{ false }}"},[" ",["pre",{"tabindex":"0","aria-label":"{{ s.prel }}","style":"margin: 0; background: #0A0A0A; border: 1px solid #262626; border-radius: 4px; padding: 8px; font-family: ui-monospace, Menlo, monospace; font-size: 16px; color: #D4D4D4; white-space: pre-wrap; overflow-wrap: anywhere"},["{{ s.pre }}"]]," "]]," ",["sc-if",{"value":"{{ s.acts }}","hint-placeholder-val":"{{ false }}"},[" ",["div",{"style":"display: flex; flex-wrap: wrap; gap: 8px"},[" ",["sc-for",{"list":"{{ s.acts }}","as":"a","hint-placeholder-count":"2"},[" ",["button",{"type":"button","onClick":"{{ a.run }}","disabled":"{{ a.off }}","aria-pressed":"{{ a.pr }}","aria-label":"{{ a.aria }}","style":"min-height: 44px; font: inherit; font-size: 16px; font-weight: {{ a.fw }}; border-radius: 4px; padding: 6px 12px; text-align: left; color: {{ a.fg }}; background: {{ a.bg }}; border: 1px solid {{ a.bd }}; flex: {{ a.flex }}"},["{{ a.label }}"]]," "]]," "]]," "]]," ",["sc-if",{"value":"{{ s.embeds }}","hint-placeholder-val":"{{ false }}"},[" ",["div",{"style":"display: flex; flex-wrap: wrap; gap: 8px"},[" ",["sc-for",{"list":"{{ s.embeds }}","as":"e","hint-placeholder-count":"2"},[" ",["figure",{"style":"margin: 0; width: 280px; max-width: 100%; box-sizing: border-box; background: {{ e.bg }}; color: {{ e.fg }}; border: 1px solid {{ e.bd }}; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 4px"},[" ",["figcaption",{"style":"font-size: 14px; color: {{ e.mc }}"},["{{ e.cap }}"]]," ",["strong",{"style":"font-size: 18px"},["{{ e.main }}"]]," ",["sc-for",{"list":"{{ e.lines }}","as":"l","hint-placeholder-count":"3"},[["span",{"style":"font-size: 16px; color: {{ e.mc }}; overflow-wrap: anywhere"},["{{ l }}"]]]]," ",["a",{"href":"{{ e.href }}","style":"color: {{ e.lk }}; font-size: 14px; min-height: 44px; display: flex; align-items: center"},["{{ e.link }}"]]," "]]," "]]," "]]," "]]," ",["sc-if",{"value":"{{ s.links }}","hint-placeholder-val":"{{ false }}"},[" ",["div",{"style":"display: flex; flex-direction: column; gap: 6px"},[" ",["sc-for",{"list":"{{ s.links }}","as":"k","hint-placeholder-count":"2"},[" ",["a",{"href":"{{ k.href }}","style":"min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none"},["{{ k.label }}"]]," "]]," "]]," "]]," "]]," "]]," "]]," "]]," "]]," "]]," ",["sc-if",{"value":"{{ act }}","hint-placeholder-val":"{{ true }}"},[" ",["div",{"style":"position: sticky; bottom: 0; border-top: 1px solid #262626; padding: 10px 16px max(14px, env(safe-area-inset-bottom)) 16px; background: #0A0A0A"},[" ",["button",{"type":"button","onClick":"{{ act.run }}","disabled":"{{ act.off }}","style":"width: 100%; max-width: 560px; display: block; margin: 0 auto; min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; color: {{ act.fg }}; background: {{ act.bg }}"},["{{ act.label }}"]]," "]]," "]]," "]]], {"scenario":"start"});
+DC.mount("F18Csv", document.getElementById("dc-root"));</script>
+</body>
+</html>

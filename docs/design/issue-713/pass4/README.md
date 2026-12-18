@@ -33,8 +33,8 @@ Values the owner has not decided appear as placeholders: `[NOT SET]`, `[RESET DA
 
 ### Sweep result (emulation)
 
-The sweep covered 9 boards × every declared state × 6 widths (320, 390, 430, 768, 1440, and 720 = 1440
-at 200% zoom), for **486 renders**:
+The sweep covered 10 boards × every declared state × 6 widths (320, 390, 430, 768, 1440, and 720 = 1440
+at 200% zoom), for **558 renders**:
 
 - 0 script errors
 - 0 network requests (fonts stubbed)
@@ -42,8 +42,8 @@ at 200% zoom), for **486 renders**:
 - 0 unnamed controls
 - 0 targets under 44 px
 - 0 Tab stops without a 2 px focus ring
-- **133/133 acceptance invariants** pass (listed in the sweep source)
-- 414 warnings, all the same deliberate exception: 14 px status badges ("Finalized", "Unverified")
+- **164/164 acceptance invariants** pass (listed in the sweep source). Two of them drive the #733 flows by clicking, end to end.
+- 480 warnings, all the same deliberate exception: 14 px status badges ("Finalized", "Unverified")
   and embed captions. Every badge repeats a meaning already stated in 16 px text.
 
 The sweep found one design defect, which is fixed. On the #727 phone, only the selected AI host was
@@ -66,6 +66,7 @@ Frame ID = `pass4/<Board>?scenario=<state>`.
 | `M11Desk` | #727 · U087–U092 | 1440 fluid | same | first desktop frame for U087–U092 |
 | `V19Review` | #734 · U138–U141, U143 (+U142, U145) | 390 reflow | review, sameauthor, approved, intact, nokey, altered, superseded, incomplete, viewer, offline, loading | `pass3/V19Desk`, `V19Library` |
 | `G22Life` | #737 · U162–U169 | 390 reflow | overview, batch, rotating, revoked, hardstop, failed, duplicate, strict, retracted, offline, loading | `pass3/G22Desk`, `G22Embed` |
+| `F18Csv` | #733 · U131–U133 (+U137) | 390 reflow | start, map, review, confirm, done, undone, manual, empty, bad, cols, offline, loading | `pass3/F18Import` (desktop) |
 | `R00States` | #729–#733 shared | 390 reflow | loading, offline, error, retried × 5 surfaces | `pass3/W14*`, `P15*`, `C16*`, `S17*`, `F18*` |
 
 The desktop boards use a fluid three-column grid, so they also reflow down to one column.
@@ -235,24 +236,69 @@ state vocabulary above.
 **Screening is a text check.** It shows the content exists, not that people understand it. No pass 3
 board was changed.
 
-## #732 · RWA dossiers and #733 · Portfolio imports
+## #732 · RWA dossiers
 
-**#732:** `S17*` already declares current, stale, expired, disputed, recovered, denied and empty. That
-covers:
+`S17*` already declares current, stale, expired, disputed, recovered, denied and empty. That covers:
 
 - the ten destinations with client and period kept in deep links;
 - issuer claim vs onchain fact;
 - the weekend cash deadline;
 - NFT thin-market abstention.
 
-**#733:** `F18Import` covers the local-only CSV mapping, duplicates, units, confirm and undo ("Nothing
-is uploaded"). `F18*` covers the reconciliation and non-additive risks.
+Pass 4 adds only `R00States`, for loading, offline and retry.
 
-Pass 4 adds only `R00States`, for loading, offline and retry. Gaps that remain:
+## #733 · Portfolio imports, concentration and policy limits
 
-- The phone flow for CSV mapping and undo (U131–U133 partial on phone).
-- `F18Import` names a proposed `POST /v2/books/{id}/imports` that stores reviewed rows. An owner must
-  confirm that this counts as a reversible write under #733's "no irreversible write".
+`F18Csv` is the phone flow for manual entry, CSV mapping, import errors and undo (U131–U133 were
+partial on phone). It uses the same fixture and rules as the desktop `pass3/F18Import`, which is
+unchanged, with one step per screen:
+
+1. **Start:** choose manual entry or a CSV file. The page says up front that the file is read on this
+   phone only and that only confirmed rows are stored.
+2. **Choose a file:** a simulated picker with four fixtures: the 6-row file, header only, not text,
+   and wrong columns.
+3. **Map columns:** one labelled dropdown per field. Required fields that are unmapped are flagged.
+   One source column cannot map to two fields. A missing Unit or As-of column blocks the next step
+   ("units and dates are never assumed").
+4. **Review rows:** one card per row with the raw line, how it reads, and why.
+   - Row 1: "k" converted to 2,000 units.
+   - Row 3: wrapper overlap with P-01, skipped so USD 12,500 is not counted twice.
+   - Row 4: unmatched asset, imported as an unknown value, never 0.
+   - Rows 5 and 6: invalid (negative amount; ambiguous "5,0000" and a non-ISO date), isolated and
+     not imported.
+5. **Confirm:** lists exactly what will change and what leaves the phone (the confirmed rows only,
+   never the file). Offline, rows can be read and checked, but importing is disabled and nothing is
+   queued.
+6. **Imported → Undo:** "Undo IMP-1" returns Book North to exactly its prior state.
+
+**Manual entry:**
+
+- Amount and as-of date are inputs that mark themselves invalid, with the reason, when they are wrong.
+  Errors covered: an ambiguous decimal, a future date, and a duplicate of the P-01 collateral.
+- After **Add**, an **Undo H-1** removes the entry.
+
+**Book North** stays visible under every step:
+
+- Every valued row keeps its amount, its percent of known value and its date. A sweep invariant checks
+  each row.
+- After rows 1, 2 and 4 are imported, the book matches `pass3/F18Phone`: gross known USD 16,000;
+  P-01 78.1%, RWA-TB1 12.5%, sUSD-B 9.4%; ZZZ-9 "Value unknown".
+
+**Acceptance box 1:** "Map a local CSV, inspect duplicates and invalid units, confirm then undo. No
+upload or irreversible write" is now designed on phone and desktop and emulated. The sweep invariant
+clicks file → map → review → skip row 2 → confirm → import (USD 14,500) → undo (USD 12,500).
+
+**Owner decision S06-3** still stands. Confirmed rows go to a proposed
+`POST /v2/books/{id}/imports`, reversible with `DELETE`. Does that satisfy "no irreversible write"?
+
+**Not on this phone board:** address watch (desktop `F18Import` only) and duplicate checks against a
+watched address. Watch duplicates are shown on desktop.
+
+**Keyboard order (product part):**
+
+- Start: method buttons, then the More links.
+- Map: one dropdown per field, Choose another file, the book, then the sticky primary action.
+- Review: the per-row choice buttons in row order, Back to column mapping, then the primary action.
 
 ## #734 · Client report reconstruction, approval and correction
 

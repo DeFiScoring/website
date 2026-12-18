@@ -1,12 +1,12 @@
 {
  "summary": {
-  "note": "This is emulation in headless Chromium 158.0.8127.88 (Playwright 1.63.0). It is not a test with people, physical devices or assistive technology.",
-  "renders": 486,
+  "note": "This is emulation in headless Chromium 158.0.8127.88 (Playwright 1.65.2). It is not a test with people, physical devices or assistive technology.",
+  "renders": 558,
   "failures": 0,
-  "warnings": 414,
+  "warnings": 480,
   "invariants": {
-   "checked": 133,
-   "passed": 133
+   "checked": 164,
+   "passed": 164
   },
   "widths": [
    320,
@@ -409,6 +409,72 @@
   "pass4/G22Life?scenario=offline@768: 10 text elements under 16px",
   "pass4/G22Life?scenario=offline@1440: 10 text elements under 16px",
   "pass4/G22Life?scenario=offline@720: 10 text elements under 16px",
+  "pass4/F18Csv?scenario=start@320: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=start@390: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=start@430: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=start@768: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=start@1440: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=start@720: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=map@320: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=map@390: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=map@430: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=map@768: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=map@1440: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=map@720: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=review@320: 7 text elements under 16px",
+  "pass4/F18Csv?scenario=review@390: 7 text elements under 16px",
+  "pass4/F18Csv?scenario=review@430: 7 text elements under 16px",
+  "pass4/F18Csv?scenario=review@768: 7 text elements under 16px",
+  "pass4/F18Csv?scenario=review@1440: 7 text elements under 16px",
+  "pass4/F18Csv?scenario=review@720: 7 text elements under 16px",
+  "pass4/F18Csv?scenario=confirm@320: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=confirm@390: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=confirm@430: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=confirm@768: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=confirm@1440: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=confirm@720: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=done@320: 6 text elements under 16px",
+  "pass4/F18Csv?scenario=done@390: 6 text elements under 16px",
+  "pass4/F18Csv?scenario=done@430: 6 text elements under 16px",
+  "pass4/F18Csv?scenario=done@768: 6 text elements under 16px",
+  "pass4/F18Csv?scenario=done@1440: 6 text elements under 16px",
+  "pass4/F18Csv?scenario=done@720: 6 text elements under 16px",
+  "pass4/F18Csv?scenario=undone@320: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=undone@390: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=undone@430: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=undone@768: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=undone@1440: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=undone@720: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=manual@320: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=manual@390: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=manual@430: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=manual@768: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=manual@1440: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=manual@720: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=empty@320: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=empty@390: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=empty@430: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=empty@768: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=empty@1440: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=empty@720: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=bad@320: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=bad@390: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=bad@430: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=bad@768: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=bad@1440: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=bad@720: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=cols@320: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=cols@390: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=cols@430: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=cols@768: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=cols@1440: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=cols@720: 3 text elements under 16px",
+  "pass4/F18Csv?scenario=offline@320: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=offline@390: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=offline@430: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=offline@768: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=offline@1440: 4 text elements under 16px",
+  "pass4/F18Csv?scenario=offline@720: 4 text elements under 16px",
   "pass4/R00States?scenario=loading@320: 2 text elements under 16px",
   "pass4/R00States?scenario=loading@390: 2 text elements under 16px",
   "pass4/R00States?scenario=loading@430: 2 text elements under 16px",
@@ -452,6 +518,8 @@
    "Prior desktop (pass 3)",
    "Phone · versions, batch, rotation, events, embeds",
    "Prior desktop (pass 3)",
+   "Phone · manual entry, CSV mapping, review, undo",
+   "Prior desktop import (pass 3)",
    "Shared loading, offline and retry states",
    "Wallet (pass 3)",
    "Protocol (pass 3)",
@@ -633,6 +701,27 @@
    "Full portal (desktop, pass 3)",
    "Developer sandbox and responses"
   ],
+  "F18Csv": [
+   "All prototype screens",
+   "Pass 4 hub",
+   "Hub",
+   "Start",
+   "Map columns",
+   "Review rows",
+   "Confirm",
+   "Imported",
+   "Undone",
+   "Manual entry",
+   "Empty file",
+   "Not CSV",
+   "Missing columns",
+   "Offline",
+   "Reading file",
+   "Enter one holding by hand",
+   "Read a CSV file on this phone",
+   "Desktop import with address watch (pass 3)",
+   "Exposure, limits and scenarios (pass 3)"
+  ],
   "R00States": [
    "All prototype screens",
    "Pass 4 hub",
@@ -667,7 +756,7 @@
    "smallTargets": 0,
    "smallText": 0,
    "invariants": [],
-   "tabStops": 22,
+   "tabStops": 24,
    "noFocusRing": 0,
    "clicked": 0
   },
@@ -5613,6 +5702,826 @@
   },
   {
    "id": "pass4/G22Life?scenario=loading@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=start@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=start@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    },
+    {
+     "desc": "full flow by clicks: file → map → review → confirm → import → undo",
+     "ok": true
+    }
+   ],
+   "tabStops": 19,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/F18Csv?scenario=start@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=start@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=start@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=start@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=map@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=map@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    }
+   ],
+   "tabStops": 19,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/F18Csv?scenario=map@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=map@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=map@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=map@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=review@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=review@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    },
+    {
+     "desc": "invalid units and overlap isolated per row",
+     "ok": true
+    }
+   ],
+   "tabStops": 25,
+   "noFocusRing": 0,
+   "clicked": 20
+  },
+  {
+   "id": "pass4/F18Csv?scenario=review@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=review@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=review@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=review@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 7,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=confirm@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=confirm@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    }
+   ],
+   "tabStops": 19,
+   "noFocusRing": 0,
+   "clicked": 14
+  },
+  {
+   "id": "pass4/F18Csv?scenario=confirm@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=confirm@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=confirm@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=confirm@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=done@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=done@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    },
+    {
+     "desc": "wrapper counted once; unknown not 0; shares as F18Phone",
+     "ok": true
+    }
+   ],
+   "tabStops": 18,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/F18Csv?scenario=done@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=done@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=done@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=done@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 6,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=undone@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=undone@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    },
+    {
+     "desc": "undo restores the prior book exactly",
+     "ok": true
+    }
+   ],
+   "tabStops": 18,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/F18Csv?scenario=undone@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=undone@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=undone@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=undone@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=manual@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=manual@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    },
+    {
+     "desc": "manual entry rejects an ambiguous decimal, then adds and undoes",
+     "ok": true
+    }
+   ],
+   "tabStops": 28,
+   "noFocusRing": 0,
+   "clicked": 21
+  },
+  {
+   "id": "pass4/F18Csv?scenario=manual@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=manual@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=manual@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=manual@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=empty@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=empty@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    }
+   ],
+   "tabStops": 18,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/F18Csv?scenario=empty@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=empty@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=empty@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=empty@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=bad@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=bad@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    }
+   ],
+   "tabStops": 18,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/F18Csv?scenario=bad@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=bad@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=bad@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=bad@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=cols@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=cols@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    },
+    {
+     "desc": "units and dates never assumed",
+     "ok": true
+    }
+   ],
+   "tabStops": 19,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/F18Csv?scenario=cols@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=cols@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=cols@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=cols@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 3,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=offline@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=offline@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    },
+    {
+     "desc": "offline: nothing is queued or imported",
+     "ok": true
+    }
+   ],
+   "tabStops": 18,
+   "noFocusRing": 0,
+   "clicked": 13
+  },
+  {
+   "id": "pass4/F18Csv?scenario=offline@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=offline@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=offline@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=offline@720",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 4,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=loading@320",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=loading@390",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": [
+    {
+     "desc": "file stays on the device; nothing uploaded",
+     "ok": true
+    },
+    {
+     "desc": "every valued book row keeps amount, percent and date",
+     "ok": true
+    }
+   ],
+   "tabStops": 17,
+   "noFocusRing": 0,
+   "clicked": 12
+  },
+  {
+   "id": "pass4/F18Csv?scenario=loading@430",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=loading@768",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=loading@1440",
+   "errors": 0,
+   "overflow": 0,
+   "unnamed": 0,
+   "smallTargets": 0,
+   "smallText": 0,
+   "invariants": []
+  },
+  {
+   "id": "pass4/F18Csv?scenario=loading@720",
    "errors": 0,
    "overflow": 0,
    "unnamed": 0,

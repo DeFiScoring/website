@@ -31,6 +31,10 @@
    "name": "22 · Integrations (#737)"
   },
   {
+   "id": "portfolio",
+   "name": "18 · Portfolio imports (#733)"
+  },
+  {
    "id": "risk",
    "name": "14–18 · Risk boards (#729–#733)"
   }
@@ -118,8 +122,18 @@
    "reflow": true,
    "is_interactive": true
   },
-  "R00States.dc.html": {
+  "F18Csv.dc.html": {
    "x": 5860,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "18 phone · manual entry, CSV mapping, review, undo",
+   "page": "portfolio",
+   "reflow": true,
+   "is_interactive": true
+  },
+  "R00States.dc.html": {
+   "x": 6330,
    "y": 0,
    "w": 390,
    "h": 844,
@@ -138,6 +152,7 @@
   "M11Desk.dc.html",
   "V19Review.dc.html",
   "G22Life.dc.html",
+  "F18Csv.dc.html",
   "R00States.dc.html"
  ],
  "notes": {},
