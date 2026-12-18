@@ -230,6 +230,17 @@ check("every reason the module can give for exclusion is in the exclusions artif
   check("NAV: an unstated (or non-positive) frequency lowers confidence and is published as null, never assumed",
     unstated.confidence_level === "Medium confidence" && unstated.notes.includes("nav_disclosed_frequency_unstated") && navDim(unstated).nav_disclosure.frequency_days === null
     && ev(withNav("rwa_nav_zero", 1, { frequency_days: 0 })).notes.includes("nav_disclosed_frequency_unstated"));
+  // #190: limits compare the exact age; only the published figure is rounded (DFS-20261218-S13).
+  const fiveMin = 5 / 1440;
+  const justPast = ev(withNav("rwa_nav_conf_5min", 3 + fiveMin, { frequency_days: 7 }));
+  check("#190 NAV: 3 days and 5 minutes is past a 3-day confidence limit, though it displays as 3.00",
+    justPast.notes.includes("nav_age_past_confidence_limit") && justPast.display.nav_age_days === 3, { notes: justPast.notes, age: justPast.display.nav_age_days });
+  const atLimit = ev(withNav("rwa_nav_conf_exact", 3, { frequency_days: 7 }));
+  check("#190 NAV: exactly at the confidence limit is not past it", !atLimit.notes.includes("nav_age_past_confidence_limit"), atLimit.notes);
+  const overdue = ev(withNav("rwa_nav_bound_5min", 2 + fiveMin, { frequency_days: 1, publication_lag_days: 1 }));
+  check("#190 NAV: 5 minutes past the disclosed bound is overdue and withholds NAV", navDim(overdue).nav_stale_reason === "nav_overdue_vs_disclosed_frequency" && overdue.display.size.nav_total === null, navDim(overdue));
+  const abst = ev(withNav("rwa_nav_abstain_5min", 10 + fiveMin, { frequency_days: 30 }));
+  check("#190 NAV: 5 minutes past the abstention limit is stale", navDim(abst).nav_stale_reason === "nav_age_past_abstention_limit", navDim(abst));
   const none = ev(complete("rwa_nav_none", {}, (l) => l.filter((e) => e.factor !== "nav_valuation")));
   check("NAV: no NAV evidence withholds the NAV-derived size (nav_undocumented)", none.display.size.nav_total === null && none.display.nav_total_withheld === "nav_undocumented");
 }

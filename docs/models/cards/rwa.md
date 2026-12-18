@@ -69,3 +69,4 @@ Not yet validated against outcomes. No calibration, coverage or accuracy is clai
 
 ## Change history
 - 0.1.0-draft (2026-12-10): first draft for #190. Limits null, gate not passed, no reviewer sign-off.
+- 2026-12-18 (0.1.0-draft, behaviour fix, DFS-20261218-S13, #190): NAV age is compared with the confidence limit, the abstention limit and the disclosed frequency + lag at full precision. Before, it was rounded to 2 dp first, so a NAV up to about 7 minutes past a limit passed. `nav_age_days` is still published rounded to 2 dp. Limits stay null; no output was published.

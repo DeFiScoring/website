@@ -56,3 +56,4 @@ Not yet validated against outcomes. No calibration, coverage or accuracy is clai
 
 ## Change history
 - 0.1.0-draft (2026-12-10): first draft for #189; thresholds null; gate not passed; no reviewer sign-off.
+- 2026-12-18 (0.1.0-draft, behaviour fix, DFS-20261218-S13, #189): `pegFeatures` puts each coverage gap in the episode that is open once the observation before it is read, so a gap after a depeg's first observation counts toward that episode and a gap after recovery does not. The venue spread is rounded to 10 dp before the limit check, as deviation already is. Observations are grouped by instant, not by timestamp spelling. Thresholds stay null; no output was published.
