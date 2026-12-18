@@ -50,6 +50,7 @@
   .mh-index tr { border: 1px solid var(--ds-border, rgba(255,255,255,0.08)); border-radius: 10px; margin-bottom: 10px; padding: 8px 10px; box-sizing: border-box; }
   .mh-index th, .mh-index td { display: block; border: 0; padding: 4px 0; }
   .mh-index td[data-label]::before { display: block; content: attr(data-label); color: var(--ds-text-dim, #8b8b99); font-size: 11px; text-transform: uppercase; letter-spacing: .3px; font-weight: 600; }
+  .mh-toc ul { gap: 0 14px; }
   .mh-toc a { min-height: 44px; display: inline-flex; align-items: center; }
   .mh-index tbody th a { display: inline-flex; align-items: center; min-height: 44px; }
 }
