@@ -4,7 +4,8 @@
  *   GET  /api/admin/backfill/:id             completion record (partitions, gaps, rows)
  *   POST /api/admin/backfill/:id/start|pause|resume|cancel
  *
- * Admin session only. Every write (plan and each control) commits an
+ * Gated by permission (#239): backfill.read for GET, backfill.run for the
+ * plan and every control. Every write (plan and each control) commits an
  * admin_audit_log row through recordAudited (#236) with the before and
  * after status; if the audit row cannot be written the request fails (503)
  * instead of succeeding unrecorded. The plan/control write itself is a
@@ -13,7 +14,7 @@
  * effect at the next invocation: the tick re-reads the plan before each
  * claim.
  */
-import { requireAdmin, recordAudited, readReason } from "../../lib/admin.js";
+import { requirePermission, recordAudited, readReason } from "../../lib/admin.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 import { planBackfill, controlBackfill, backfillReport, readPlan, dryRun, specProblems } from "../../lib/backfill.js";
 
@@ -26,7 +27,9 @@ export async function handleAdminBackfill(request, env, url) {
 }
 
 async function route(request, env, url) {
-  const auth = await requireAdmin(request, env);
+  const auth = request.method === "GET"
+    ? await requirePermission(request, env, "backfill.read")
+    : await requirePermission(request, env, "backfill.run");
   if (auth instanceof Response) return auth;
   const rest = url.pathname.slice("/api/admin/backfill".length).replace(/^\/|\/$/g, "");
   const [id, action] = rest ? rest.split("/") : [];

@@ -47,7 +47,12 @@
       var k = st.banner.kind;
       h += '<div class="rs-historical" data-banner="' + esc(k) + '"><strong>' + (k === "corrected" ? "A source of this report was corrected" : "A newer snapshot supersedes a source of this report") +
         "</strong> on " + esc(when(st.banner.at)) + ". The report below is unchanged, as issued." +
-        (st.banner.changelog_url ? ' <a href="' + esc(st.banner.changelog_url) + '">What changed</a>' : "") + "</div>";
+        (st.banner.changelog_url ? ' <a href="' + esc(st.banner.changelog_url) + '">What changed</a>' : "") +
+        // The challenged input version and, for a correction, its replacement, case and decision (#234, #752).
+        (st.banner.challenged_snapshot_id ? ' <span data-banner-link="challenged">Changed input: <code>' + esc(st.banner.challenged_snapshot_id) + "</code>" +
+          (st.banner.replacement_snapshot_id ? ", replaced by <code>" + esc(st.banner.replacement_snapshot_id) + "</code>" : "") + ".</span>" : "") +
+        (st.banner.case_id ? ' <span data-banner-link="decision">Case <code>' + esc(st.banner.case_id) + "</code>" +
+          (st.banner.decision_ref ? ", decision <code>" + esc(st.banner.decision_ref) + "</code>" : "") + ".</span>" : "") + "</div>";
     }
     if (!st.can_regenerate) h += '<div class="rs-historical" data-banner="not-retained"><strong>Cannot be regenerated</strong>: ' + esc(st.regenerate_disabled_reason || "inputs not retained") + ".</div>";
     return h;

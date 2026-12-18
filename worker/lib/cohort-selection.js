@@ -100,6 +100,56 @@ export function selectCohort(candidates, { size = 25 } = {}) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Per-leg netting contract (#164, owner decision 15 Dec 2026)
+// ---------------------------------------------------------------------------
+// An entry of `inputs.netted` that names `supply_obs_id` is an amounted leg:
+//   { supply_obs_id, amount_base, decimals, chain, reason, counted? }
+// The cited observation is the leg's own supply (same subject as the row,
+// `chain_ref` = chain). Counted supply = gross (the row's supply_obs_id) minus
+// every amounted leg whose `counted` is not true; the cap is recomputed from
+// that, so the netting replays from stored rows alone.
+// An entry with no supply_obs_id and no amount is informational: the cited
+// supply is then expected to be net already (the pre-contract behaviour).
+// Exceptions, for the first that applies:
+//   netting-incomplete           some uncounted entries carry amounts, others not
+//   netting-leg-not-found        a leg's observation is not stored
+//   netting-foreign-subject      a leg's observation belongs to another subject
+//   netting-amount-mismatch      the entry's amount, decimals or chain differ from its observation
+//   netting-leg-after-snapshot   a leg was observed after snapshot_at
+//   netting-duplicate-leg        a leg is cited twice, or is the gross observation itself
+//   netting-exceeds-supply       the legs leave nothing (counted supply <= 0)
+export const NETTING_CONTRACT_VERSION = '1.0.0';
+const DIGITS = /^(0|[1-9][0-9]*)$/;
+
+function applyNetting(row, gross, netted, supplyMap, atMs) {
+  const plain = { base: gross.amount_base, decimals: gross.decimals, legs: [] };
+  if (!Array.isArray(netted) || netted.length === 0) return plain;
+  const uncounted = netted.filter((e) => e && e.counted !== true);
+  const amounted = uncounted.filter((e) => e.supply_obs_id != null || e.amount_base != null);
+  if (amounted.length === 0) return plain;
+  if (amounted.length !== uncounted.length) return { exception: 'netting-incomplete', detail: { amounted: amounted.length, uncounted: uncounted.length } };
+  const seen = new Set([gross.obs_id]);
+  let scale = gross.decimals;
+  const legs = [];
+  for (const e of amounted) {
+    const o = typeof e.supply_obs_id === 'string' ? supplyMap?.get(e.supply_obs_id) : null;
+    if (!o) return { exception: 'netting-leg-not-found', detail: { supply_obs_id: e.supply_obs_id ?? null } };
+    if (o.subject_type !== row.subject_type || o.subject_id !== row.subject_id) return { exception: 'netting-foreign-subject', detail: { supply_obs_id: o.obs_id, subject_type: o.subject_type, subject_id: o.subject_id } };
+    if (typeof e.amount_base !== 'string' || !DIGITS.test(e.amount_base) || e.amount_base !== o.amount_base || Number(e.decimals) !== o.decimals
+      || (e.chain != null && e.chain !== o.chain_ref)) return { exception: 'netting-amount-mismatch', detail: { supply_obs_id: o.obs_id } };
+    if (Number(o.observed_at) > atMs) return { exception: 'netting-leg-after-snapshot', detail: { supply_obs_id: o.obs_id } };
+    if (seen.has(o.obs_id)) return { exception: 'netting-duplicate-leg', detail: { supply_obs_id: o.obs_id } };
+    seen.add(o.obs_id);
+    scale = Math.max(scale, o.decimals);
+    legs.push({ supply_obs_id: o.obs_id, chain: o.chain_ref ?? null, reason: e.reason ?? null, amount_base: o.amount_base, decimals: o.decimals, source_id: o.source_id, observed_at: new Date(Number(o.observed_at)).toISOString() });
+  }
+  const up = (b, d) => BigInt(b) * 10n ** BigInt(scale - d);
+  const counted = legs.reduce((acc, l) => acc - up(l.amount_base, l.decimals), up(gross.amount_base, gross.decimals));
+  if (counted <= 0n) return { exception: 'netting-exceeds-supply', detail: { gross_base: gross.amount_base, legs: legs.length } };
+  return { base: counted.toString(), decimals: scale, legs };
+}
+
 /**
  * Reconciliation worksheet for a published snapshot: for each row, the
  * observations used, their sources, definitions and ages, the netting
@@ -115,8 +165,10 @@ export function buildWorksheet({ header, rows, observations, selection }) {
     const p = observations.price.get(inputs?.price_obs_id), s = observations.supply.get(inputs?.supply_obs_id);
     const f = inputs?.fx_obs_id ? observations.fx?.get(inputs.fx_obs_id) : null;
     if (!p || !s) return { ...base, exception: 'observation-not-found', reconciled: false };
+    const net = applyNetting(r, s, inputs?.netted, observations.supply, at);
+    if (net.exception) return { ...base, exception: net.exception, reconciled: false, netting: Array.isArray(inputs?.netted) ? inputs.netted : [], netting_detail: net.detail ?? null };
     const cap = circulatingCapUsd(
-      { base: s.amount_base, decimals: s.decimals },
+      { base: net.base, decimals: net.decimals },
       { amount: p.price, currency: p.quote_currency },
       f ? { base: f.base, quote: f.quote, rate: f.rate, date: f.fx_date, kind: 'fiat' } : undefined,
     );
@@ -126,6 +178,7 @@ export function buildWorksheet({ header, rows, observations, selection }) {
       supply: { obs_id: s.obs_id, amount_base: s.amount_base, decimals: s.decimals, definition: s.definition, attribution: s.attribution, source_id: s.source_id, observed_at: new Date(s.observed_at).toISOString(), age_s: Math.floor((at - s.observed_at) / 1000) },
       fx: f ? { obs_id: f.obs_id, rate: f.rate, fx_date: f.fx_date } : null,
       netting: Array.isArray(inputs?.netted) ? inputs.netted : [],
+      netting_applied: net.legs.length ? { gross_base: s.amount_base, gross_decimals: s.decimals, legs: net.legs, counted_base: net.base, counted_decimals: net.decimals } : null,
       cap_published: r.cap_value,
       cap_recomputed: cap.status === CAP_STATUS.computed ? cap.value : null,
       reconciled: cap.status === CAP_STATUS.computed && cap.value === r.cap_value,
@@ -159,11 +212,11 @@ export function buildWorksheet({ header, rows, observations, selection }) {
  *   value-mismatch         the cap recomputed from the cited price, supply and
  *                          FX observations is not the published cap_value.
  *
- * Netting: the cited supply observation is the supply the cap is expected to
- * come from. A `netted` list in the inputs is carried into the report and
- * adjusts nothing, because its entries have no contracted amounts yet (#164).
- * A netted row therefore reconciles only when its cited supply observation
- * already is the supply after netting; otherwise it is a value-mismatch.
+ * Netting (#164 per-leg contract, applyNetting above): amounted legs in
+ * `inputs.netted` are subtracted from the cited gross supply before the cap is
+ * recomputed, and a leg that fails the contract is unreconciled with its
+ * netting-* reason. Entries without amounts adjust nothing: such a row
+ * reconciles only when its cited supply already is the supply after netting.
  *   observations: as for buildWorksheet.
  */
 export function reconcileSnapshot({ header, rows, observations }) {
