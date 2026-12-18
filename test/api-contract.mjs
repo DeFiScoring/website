@@ -28,6 +28,20 @@
 // A "// <status>" json block with no ```http request in front of it is an
 // error, and the per-IP, per-address and daily-budget 429s must all be shown.
 //
+// A request may carry a body: after the header lines, a blank line, then the
+// body, as in an HTTP message.
+//
+// /api/v1 examples (§9, #157, #166) are replayed through the same router
+// against the synthetic world in test/lib/v1-world.mjs, rebuilt for each
+// request with a fresh KV, at that world's fixed clock, so no example depends
+// on another's writes. A "// 503 — storage unavailable" example is replayed
+// with a database whose every read throws. On top of the checks below, the
+// fields an integrator branches on (V1_EXACT: status, error code, resolution,
+// rank status and the like) must equal the real value wherever the example
+// shows them, every V1_ROUTES row needs an example, and the cache headers the
+// page promises (no-store on a 503, a day for a snapshot-addressed read) are
+// checked.
+//
 // For each pair the test asserts the status, that every key the docs show
 // exists in the real response at the same depth with the same JSON type, and
 // that `success`, `error`, `scored` and `reason` match exactly (they are what
@@ -45,6 +59,8 @@ import worker from "../worker/index.js";
 import { formatAlertWebhook } from "../worker/lib/alerts.js";
 import { hashKey, QUOTA_KEY } from "../worker/lib/api-keys.js";
 import { consumeQuota, tierLimit } from "../worker/lib/tiers.js";
+import { V1_ROUTES } from "../worker/handlers/v1/index.js";
+import { buildV1World, NOW as V1_NOW } from "./lib/v1-world.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ORIGIN = "https://defiscoring.com";
@@ -65,7 +81,12 @@ const contracts = [];
 const malformed = [];
 blocks.forEach((b, i) => {
   if (b.lang !== "http") return;
-  const lines = b.body.split("\n").map((l) => l.trim()).filter(Boolean);
+  // Head and optional body are separated by the first blank line.
+  const raw = b.body.replace(/^\s*\n/, "");
+  const split = raw.search(/\n[ \t]*\n/);
+  const head = split < 0 ? raw : raw.slice(0, split);
+  const reqBody = split < 0 ? "" : raw.slice(split).trim();
+  const lines = head.split("\n").map((l) => l.trim()).filter(Boolean);
   const reqLine = /^(GET|POST|PUT|PATCH|DELETE)\s+(\/\S*)$/.exec(lines[0] || "");
   const next = blocks[i + 1];
   const statusLine = next && next.lang === "json" ? /^\s*\/\/\s*(\d{3})\b([^\n]*)/.exec(next.body) : null;
@@ -80,7 +101,7 @@ blocks.forEach((b, i) => {
   }
   let response = null;
   try { response = JSON.parse(stripComments(next.body)); } catch (e) { response = { __parse_error: e.message }; }
-  contracts.push({ method: reqLine[1], target: reqLine[2], headers, status: Number(statusLine[1]), label: statusLine[2].trim(), response });
+  contracts.push({ method: reqLine[1], target: reqLine[2], headers, body: reqBody || undefined, status: Number(statusLine[1]), label: statusLine[2].trim(), response });
 });
 
 // A response example with a status line but no request in front of it is
@@ -267,9 +288,45 @@ async function exhaustLimit(c, kind, runEnv) {
   return false;
 }
 
+// Storage that cannot be read: a v1 read must answer a typed 503, never empty.
+const BROKEN_DB = { prepare() { throw new Error("D1 unavailable (fixture)"); }, batch() { throw new Error("D1 unavailable (fixture)"); } };
+const isV1 = (c) => c.target === "/api/v1" || c.target.startsWith("/api/v1/") || c.target.startsWith("/api/v1?");
+// Fields an integrator branches on: where an /api/v1 example shows one, the
+// real response must carry the same value at the same path. Separately, a
+// documented null must be null in the real response, and a documented value
+// must not be.
+const V1_EXACT = new Set(["status", "code", "resolution", "rank", "rank_status", "measure", "schema_version",
+  "state", "recorded", "marker", "decision", "metric", "reason", "by", "subject_id", "snapshot_id", "cap_status", "value", "unit"]);
+function exactMismatches(doc, real, at = "") {
+  const out = [];
+  if (jsonType(doc) === "array" && jsonType(real) === "array") {
+    doc.forEach((dv, i) => out.push(...exactMismatches(dv, real[i], `${at}[${i}]`)));
+    return out;
+  }
+  if (jsonType(doc) !== "object" || jsonType(real) !== "object") return out;
+  for (const [k, dv] of Object.entries(doc)) {
+    const p = at ? `${at}.${k}` : k;
+    if (!(k in real)) continue; // reported by shapeMismatches
+    // In /api/v1 an unknown value is null with a reason, never a stand-in, so a
+    // documented null is a promise, not a wildcard, and so is a documented value.
+    if ((dv === null) !== (real[k] === null)) { out.push(`${p}: documented ${JSON.stringify(dv)}, real ${JSON.stringify(real[k])}`); continue; }
+    if (V1_EXACT.has(k) && (dv === null || typeof dv !== "object") && dv !== real[k]) out.push(`${p}: documented ${JSON.stringify(dv)}, real ${JSON.stringify(real[k])}`);
+    else out.push(...exactMismatches(dv, real[k], p));
+  }
+  return out;
+}
+
 const executed = [];
+const v1Results = [];
 for (const c of contracts) {
   let runEnv = env;
+  const v1 = isV1(c);
+  const storageDown = /\bstorage unavailable\b/i.test(c.label);
+  if (storageDown) check(`${c.method} ${c.target}: a "storage unavailable" example is an /api/v1 503`, v1 && c.status === 503, c);
+  if (v1) {
+    const world = await buildV1World();
+    runEnv = { ...env, HEALTH_DB: storageDown ? BROKEN_DB : world.db, DEFI_CACHE: new KV() };
+  }
   const anon429 = c.status === 429 && !c.headers.Authorization;
   const keyed429 = c.status === 429 && !!c.headers.Authorization;
   if (keyed429) {
@@ -296,8 +353,15 @@ for (const c of contracts) {
         await exhaustLimit(c, ip ? "ip" : "address", runEnv), null);
     }
   }
-  const res = await worker.fetch(
-    new Request(ORIGIN + c.target, { method: c.method, headers: c.headers }), runEnv, { waitUntil() {} });
+  const realNow = Date.now;
+  if (v1) Date.now = () => V1_NOW;
+  let res;
+  try {
+    res = await worker.fetch(
+      new Request(ORIGIN + c.target, { method: c.method, headers: c.headers, body: c.body }), runEnv, { waitUntil() {} });
+  } finally {
+    Date.now = realNow;
+  }
   const text = await res.text();
   let body = null;
   try { body = JSON.parse(text); } catch { body = { __non_json: text.slice(0, 80) }; }
@@ -314,8 +378,41 @@ for (const c of contracts) {
   }
   const miss = shapeMismatches(c.response, body);
   check(`${label} → every documented field is in the real response`, miss.length === 0, miss);
+  if (v1) {
+    v1Results.push({ c, res, body });
+    check(`${label} → is the v1 envelope (data, meta, status, links)`, ["data", "meta", "status", "links"].every((k) => k in body), Object.keys(body));
+    const exact = exactMismatches(c.response, body);
+    check(`${label} → every documented status, code, value and null an integrator branches on matches exactly`, exact.length === 0, exact);
+    if (c.status >= 400) check(`${label} → the error is typed (data.error.code)`, typeof body.data?.error?.code === "string", body.data);
+  }
 }
 check("no documented request reached an unstubbed third party", unexpected.length === 0, unexpected);
+
+// --- /api/v1 (§9, #157, #166) -------------------------------------------------
+{
+  const segs = (p) => p.split("/");
+  const fits = (tpl, p) => segs(tpl).length === segs(p).length && segs(tpl).every((s, i) => /^\{.*\}$/.test(s) || s === segs(p)[i]);
+  const documented = v1Results.map(({ c }) => ({ method: c.method, path: c.target.split("?")[0] }));
+  const undocumented = V1_ROUTES.filter((r) => !documented.some((d) => d.method === r.method && fits(r.path, d.path) &&
+    // a literal route (…/snapshots, …/history) is not documented by a broader template's example
+    !V1_ROUTES.some((o) => o !== r && o.method === r.method && segs(o.path).length === segs(r.path).length && fits(o.path, d.path) &&
+      segs(o.path).filter((s) => !/^\{/.test(s)).length > segs(r.path).filter((s) => !/^\{/.test(s)).length)));
+  check("api.md §9 has a replayed example for every V1_ROUTES row", undocumented.length === 0, undocumented.map((r) => `${r.method} ${r.path}`));
+  check("api.md §9 documents a 503 with storage unavailable", v1Results.some(({ c }) => c.status === 503 && /storage unavailable/i.test(c.label)), null);
+  for (const { c, res } of v1Results.filter(({ c }) => c.status === 503)) {
+    check(`${c.method} ${c.target} (503) → cache-control: no-store, as §9 says`, res.headers.get("cache-control") === "no-store", res.headers.get("cache-control"));
+  }
+  const pinnedReads = v1Results.filter(({ c }) => c.method === "GET" && /[?&]snapshot=/.test(c.target) && c.status === 200);
+  check("api.md §9 documents a snapshot-addressed read", pinnedReads.length > 0, null);
+  for (const { c, res } of pinnedReads) {
+    check(`${c.method} ${c.target} → cached for a day, as §9 says`, /\bmax-age=86400\b/.test(res.headers.get("cache-control") || ""), res.headers.get("cache-control"));
+  }
+  for (const { c, res } of v1Results.filter(({ c }) => c.method === "GET" && c.status === 200)) {
+    check(`${c.method} ${c.target} → carries an ETag, as §9 says`, !!res.headers.get("etag"), null);
+  }
+  // No key, cookie or wallet: none of the v1 examples sends one.
+  check("no /api/v1 example sends a key or a cookie", v1Results.every(({ c }) => !c.headers.Authorization && !c.headers.Cookie), null);
+}
 
 // --- every route the page mentions was executed ------------------------------
 // Placeholders ({slug}, <address>, 0x71C7...) match any one path segment.

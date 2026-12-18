@@ -32,6 +32,12 @@ const MIG = path.join(root, "migrations");
 /* ---------- a tiny validator for the schema subset the contract uses ---------- */
 function validate(schema, v, at = "$", errs = []) {
   if (schema.$ref) return validate(SCHEMA.$defs[schema.$ref.split("/").pop()], v, at, errs);
+  if (schema.allOf) for (const s of schema.allOf) validate(s, v, at, errs);
+  if (schema.oneOf) {
+    const matched = schema.oneOf.filter((s) => validate(s, v, at, []).length === 0).length;
+    if (matched !== 1) errs.push(`${at}: ${matched} of ${schema.oneOf.length} oneOf schemas matched`);
+  }
+  if (schema.not && validate(schema.not, v, at, []).length === 0) errs.push(`${at}: matched not`);
   if (schema.type) {
     const types = [].concat(schema.type);
     const t = v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v;

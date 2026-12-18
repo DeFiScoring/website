@@ -190,7 +190,9 @@ function dataStatus(last, nowMs, freshness) {
  *               degradedLatencyMs, divergenceTolBp, freshness? }
  * Returns rows { source_id, state, reasons[], last_success, last_failure,
  *   consecutive_failures, latest_latency_ms, latest_attempts, schema_drift,
- *   diverging, divergence_bp, data_status, data_age_ms, licence }.
+ *   diverging, divergence_bp, divergence, data_status, data_age_ms, licence }.
+ * `divergence` (when corroborated_by is set) names the compared sources, each
+ * value with its observation time, and the gap between the two observations.
  * The monitor's own staleness wins: if it has not run within 2 intervals,
  * every configured source is `unknown`, never a stale `ok`.
  */
@@ -204,10 +206,12 @@ export function aggregate(sources, results, cfg) {
     bySource.get(r.source_id).push(r);
   }
   for (const list of bySource.values()) list.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-  const latestValue = (id) => {
+  // The latest ok value of a source together with when it was observed, so a
+  // divergence row can say which two observations it compared (#201).
+  const latestObservation = (id) => {
     const list = bySource.get(id) || [];
-    for (let i = list.length - 1; i >= 0; i--) if (list[i].ok && list[i].value != null) return list[i].value;
-    return null;
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].ok && list[i].value != null) return { value: list[i].value, observed_at: list[i].at };
+    return { value: null, observed_at: null };
   };
 
   return sources.map((s) => {
@@ -216,7 +220,7 @@ export function aggregate(sources, results, cfg) {
     const row = {
       source_id: s.source_id, state: SOURCE_STATE.OK, reasons: [],
       last_success: null, last_failure: null, consecutive_failures: 0,
-      latest_latency_ms: null, latest_attempts: null, schema_drift: false, diverging: false, divergence_bp: null,
+      latest_latency_ms: null, latest_attempts: null, schema_drift: false, diverging: false, divergence_bp: null, divergence: null,
       data_status: DATA_STATUS.NONE, data_age_ms: null, licence,
     };
     // Licence is reported on every row and never changes the state.
@@ -251,7 +255,21 @@ export function aggregate(sources, results, cfg) {
     if (last.ok && row.latest_attempts > 1) row.reasons.push(`recovered_after_retry:${row.latest_attempts}`);
     if (row.data_status === DATA_STATUS.STALE) row.reasons.push(`data_stale:${Math.round(row.data_age_ms / 1000)}s`);
     if (s.corroborated_by) {
-      const bp = divergenceBp(latestValue(s.source_id), latestValue(s.corroborated_by));
+      const primary = latestObservation(s.source_id), corroborating = latestObservation(s.corroborated_by);
+      const bp = divergenceBp(primary.value, corroborating.value);
+      // Record what was compared: both source ids, both values and when each
+      // was observed, and the gap between the two observations. A large gap
+      // is reported, never silently treated as a like-for-like comparison.
+      const skew = primary.observed_at && corroborating.observed_at
+        ? Math.abs(Date.parse(primary.observed_at) - Date.parse(corroborating.observed_at)) : null;
+      row.divergence = {
+        compared_sources: [s.source_id, s.corroborated_by],
+        primary: { source_id: s.source_id, ...primary },
+        corroborating: { source_id: s.corroborated_by, ...corroborating },
+        observation_skew_ms: skew,
+        evaluated_at: now,
+      };
+      if (skew != null && skew > intervalMs) row.reasons.push(`divergence_observation_skew:${Math.round(skew / 1000)}s`);
       row.divergence_bp = bp == null ? null : Math.round(bp);
       if (bp != null && bp > divergenceTolBp) { row.diverging = true; states.push(SOURCE_STATE.DIVERGING); row.reasons.push(`divergence_bp:${Math.round(bp)}>${divergenceTolBp}`); }
     }
@@ -260,6 +278,19 @@ export function aggregate(sources, results, cfg) {
   });
 }
 
+// Owner and recovery action for every state that opens an operator
+// incident (#201). The owner is the source-monitoring issue; each action is
+// what the owner does first. An incident notice always carries both.
+export const SOURCE_MONITOR_OWNER = "#201";
+export const SOURCE_RECOVERY = Object.freeze({
+  [SOURCE_STATE.FAILING]: "Check the upstream's status page and the probe's last error; if it is down, keep the last published value marked stale and leave publication to the freshness budget.",
+  [SOURCE_STATE.RATE_LIMITED]: "Our request budget is exhausted: lower the probe rate or interval for this source (probeRequestsPerDay); do not report it as an upstream outage.",
+  [SOURCE_STATE.MISCONFIGURED]: "The probe got a wrong answer: check the configured URL, key and value path for this source against its contract.",
+  [SOURCE_STATE.SCHEMA_DRIFT]: "The response shape changed: compare the drifted fields with the adapter, update the adapter through review, and hold values from this source until then.",
+  [SOURCE_STATE.DIVERGING]: "Compare the two recorded observations (row.divergence); check which source is wrong before choosing one; never average them to hide the gap.",
+  [SOURCE_STATE.UNKNOWN]: "The monitor has not run or has no results: check the monitor's cron and its result store before reading any source as healthy.",
+});
+
 const ALERTING = new Set([
   SOURCE_STATE.FAILING, SOURCE_STATE.RATE_LIMITED, SOURCE_STATE.MISCONFIGURED,
   SOURCE_STATE.SCHEMA_DRIFT, SOURCE_STATE.DIVERGING, SOURCE_STATE.UNKNOWN,
@@ -267,7 +298,8 @@ const ALERTING = new Set([
 
 /**
  * Operator notification, once per incident. incidents: { [source_id]: { opened_at, state } }
- * (persisted by the caller). Returns { incidents, notify: [{ source_id, kind: "opened"|"resolved", state }] }.
+ * (persisted by the caller). Returns { incidents, notify: [{ source_id, kind: "opened"|"resolved", state,
+ * owner_issue, recovery_action }] } (recovery_action is null on "resolved").
  * A source staying in an alerting state does not notify again; a change
  * between alerting states (failing -> schema-drift) updates the incident
  * without a new notification. A sustained rate limit opens an incident
@@ -282,12 +314,12 @@ export function incidentUpdates(prevIncidents, rows, { now }) {
     const alerting = ALERTING.has(r.state);
     if (alerting && !open) {
       incidents[r.source_id] = { opened_at: now, state: r.state };
-      notify.push({ source_id: r.source_id, kind: "opened", state: r.state });
+      notify.push({ source_id: r.source_id, kind: "opened", state: r.state, owner_issue: SOURCE_MONITOR_OWNER, recovery_action: SOURCE_RECOVERY[r.state] });
     } else if (alerting && open) {
       incidents[r.source_id] = { ...open, state: r.state };
     } else if (!alerting && open) {
       delete incidents[r.source_id];
-      notify.push({ source_id: r.source_id, kind: "resolved", state: r.state });
+      notify.push({ source_id: r.source_id, kind: "resolved", state: r.state, owner_issue: SOURCE_MONITOR_OWNER, recovery_action: null });
     }
   }
   return { incidents, notify };

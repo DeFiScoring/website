@@ -1,0 +1,73 @@
+diff --git a/scripts/validation/mobile-study.mjs b/scripts/validation/mobile-study.mjs
+index 58f51b9a..3de83312 100644
+--- a/scripts/validation/mobile-study.mjs
++++ b/scripts/validation/mobile-study.mjs
+@@ -61,15 +61,36 @@ export function comprehensionGate(obs, { planned = 8, min_orgs = 4, min_correct
+   return { result, missing, ...record };
+ }
+ 
++/**
++ * Handoff outcomes (#805 residual): each pair is a distinct analyst and
++ * reviewer, a repeated pair id counts once, records stay de-identified, and
++ * every item keeps its outcome (correct / incorrect / not_attempted), so a
++ * wrong reconstruction is never confused with a skipped one.
++ */
++export const ITEM_OUTCOMES = Object.freeze(['correct', 'incorrect', 'not_attempted']);
+ export function handoffGate(pairs, { planned = 4 } = {}) {
+-  const rows = pairs.map((p) => ({
+-    pair: p.pair,
+-    reconstructed: HANDOFF_ITEMS.filter((i) => p.items?.[i] === 'correct'),
+-    blockers: (p.blockers ?? []).filter((b) => HANDOFF_BLOCKERS.includes(b)),
+-  }));
+-  if (rows.some((r) => r.blockers.length)) return { result: 'block_distribution', rows };
+-  if (rows.length < planned || rows.some((r) => r.reconstructed.length < HANDOFF_ITEMS.length)) return { result: 'incomplete', rows };
+-  return { result: 'pass', rows };
++  if (!deidentified(pairs)) return { result: 'rejected', reason: 'identifying_data', rows: [] };
++  const seen = new Set(), duplicates = [], invalid = [];
++  const rows = [];
++  for (const p of pairs) {
++    if (seen.has(p.pair)) { duplicates.push(p.pair); continue; }
++    seen.add(p.pair);
++    if (!p.analyst || !p.reviewer || p.analyst === p.reviewer) invalid.push({ pair: p.pair, reason: 'analyst_and_reviewer_must_be_two_people' });
++    const outcomes = Object.fromEntries(HANDOFF_ITEMS.map((i) => [i, ITEM_OUTCOMES.includes(p.items?.[i]) ? p.items[i] : 'not_attempted']));
++    rows.push({
++      pair: p.pair, analyst: p.analyst ?? null, reviewer: p.reviewer ?? null,
++      outcomes,
++      reconstructed: HANDOFF_ITEMS.filter((i) => outcomes[i] === 'correct'),
++      incorrect: HANDOFF_ITEMS.filter((i) => outcomes[i] === 'incorrect'),
++      not_attempted: HANDOFF_ITEMS.filter((i) => outcomes[i] === 'not_attempted'),
++      blockers: (p.blockers ?? []).filter((b) => HANDOFF_BLOCKERS.includes(b)),
++    });
++  }
++  const meta = { duplicates, invalid, counted: rows.length - invalid.length };
++  if (rows.some((r) => r.blockers.length)) return { result: 'block_distribution', rows, ...meta };
++  if (invalid.length || meta.counted < planned || rows.some((r) => r.not_attempted.length)) return { result: 'incomplete', rows, ...meta };
++  if (rows.some((r) => r.incorrect.length)) return { result: 'iterate', rows, ...meta };
++  return { result: 'pass', rows, ...meta };
+ }
+ 
+ export function privacyGate(obs, { planned = 6, min_orgs = 3 } = {}) {
+diff --git a/test/risk-mobile-study.mjs b/test/risk-mobile-study.mjs
+index 6f7b5321..5a10fc76 100644
+--- a/test/risk-mobile-study.mjs
++++ b/test/risk-mobile-study.mjs
+@@ -22,10 +22,18 @@ check('color cues invalidate the run', M.comprehensionGate(six.map((o, i) => (i
+ check('identifying data is rejected', M.comprehensionGate([...six.slice(0, 7), mk(8, { note: 'email: a@b.c' })]).result === 'rejected');
+ 
+ const items = Object.fromEntries(M.HANDOFF_ITEMS.map((i) => [i, 'correct']));
+-const pairs = [1, 2, 3, 4].map((i) => ({ pair: 'H' + i, items }));
++const pairs = [1, 2, 3, 4].map((i) => ({ pair: 'H' + i, analyst: 'P' + i + 'a', reviewer: 'P' + i + 'r', items }));
+ check('four pairs reconstructing all six items pass', M.handoffGate(pairs).result === 'pass');
+ for (const b of M.HANDOFF_BLOCKERS) check(`handoff ${b} blocks distribution`, M.handoffGate(pairs.map((p, i) => (i === 1 ? { ...p, blockers: [b] } : p))).result === 'block_distribution');
+ check('three pairs is incomplete', M.handoffGate(pairs.slice(0, 3)).result === 'incomplete');
++check('the same person as analyst and reviewer does not count (#805 residual)', M.handoffGate(pairs.map((p, i) => (i === 0 ? { ...p, reviewer: p.analyst } : p))).result === 'incomplete');
++check('a repeated pair id counts once (#805 residual)', (() => { const g2 = M.handoffGate([...pairs.slice(0, 3), pairs[0]]); return g2.result === 'incomplete' && g2.duplicates[0] === 'H1' && g2.counted === 3; })());
++check('identifying handoff records are rejected (#805 residual)', M.handoffGate([...pairs.slice(0, 3), { ...pairs[3], note: 'email: x@y.z' }]).result === 'rejected');
++{
++  const h = M.handoffGate(pairs.map((p, i) => (i === 0 ? { ...p, items: { ...items, change: 'incorrect', evidence: undefined } } : p)));
++  check('item outcomes keep incorrect apart from not attempted (#805 residual)', h.rows[0].incorrect[0] === 'change' && h.rows[0].not_attempted[0] === 'evidence' && h.result === 'incomplete');
++  check('an incorrect reconstruction with nothing skipped is iterate, not pass (#805 residual)', M.handoffGate(pairs.map((p, i) => (i === 0 ? { ...p, items: { ...items, change: 'incorrect' } } : p))).result === 'iterate');
++}
+ 
+ const priv = [1, 2, 3, 4, 5, 6].map((i) => ({ participant: 'Q' + i, org: 'O' + (i % 3), sample_vs_private: 'correct', redaction_preview: 'correct' }));
+ check('privacy explanation: 6 participants from 3 orgs', M.privacyGate(priv).result === 'pass' && M.privacyGate(priv.slice(0, 5)).result === 'incomplete');

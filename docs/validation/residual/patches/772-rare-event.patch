@@ -1,0 +1,180 @@
+diff --git a/docs/data-contracts/risk-validation-harness.md b/docs/data-contracts/risk-validation-harness.md
+index da98f228..5388cc3d 100644
+--- a/docs/data-contracts/risk-validation-harness.md
++++ b/docs/data-contracts/risk-validation-harness.md
+@@ -3,14 +3,14 @@
+ ## `scripts/validation/rare-event.mjs`
+ - `cumulativeIncidence(hazards)` computes exact competing-risk incidence. An invalid hazard throws.
+ - `labelObservation` labels `censored`, `immature` and `post_cutoff_revision`; none of these counts as a non-event.
+-- `leakageChecks` detects event groups crossing folds, post-cutoff revisions in training, disappearing assets and tuning on the holdout.
++- `leakageChecks` detects event groups crossing folds, post-cutoff revisions in training, disappearing assets and tuning on the holdout. Without a decision-time universe it reports `survivorship_unchecked`, and a feature whose `known_at` is after the observation's `predicted_at` is `feature_after_prediction`.
+ - Metrics:
+   - `pairedScores` gives Brier and log scores with an event-group cluster bootstrap;
+   - `calibration` gives calibration bins;
+-  - `budgetMetrics` gives alerts at a fixed review budget, with lead time, false alarms, misses, abstentions and coverage.
++  - `budgetMetrics` gives alerts at a fixed review budget, with lead time, false alarms, misses, abstentions and coverage. The miss rate is over every event (an abstained event is a miss); the false-alarm rate is over alerts. A score made at or after its event is not a warning: it is a miss and has no lead time.
+ - `zeroEventStatement` gives the rule-of-three bound and never a zero-risk claim. `gate` withholds on too few independent episodes or immature labels.
+ - `robustRanking(a, b)` gives a robust ranking only when the order holds in every matched scenario.
+-- `preRegister` freezes the plan. `decisionRecord` records retain, reject or collect more evidence; its signature is blocked for the owner, and forward-looking language is refused. `promotionAllowed` needs calibration.
++- `preRegister` freezes the plan and the validation cohort (`cohort_ids` → `cohort_digest`); `decisionRecord` refuses results computed on any other cohort. `decisionRecord` records retain, reject or collect more evidence; its signature is blocked for the owner, and forward-looking language is refused. `promotionAllowed` needs calibration.
+ 
+ ## `scripts/validation/alert-bias.mjs`
+ - `researchRecord` validates allow-listed fields and refuses addresses and raw content.
+diff --git a/scripts/validation/rare-event.mjs b/scripts/validation/rare-event.mjs
+index e5c31726..75c0cb44 100644
+--- a/scripts/validation/rare-event.mjs
++++ b/scripts/validation/rare-event.mjs
+@@ -51,8 +51,17 @@ export function labelObservation(o, { cutoff }) {
+  * folds: [{ id, train: [obs], test: [obs], cutoff }]; tuning_log: [{ fold, used: [fold ids] }]
+  * universe: { [decision_time]: [subject ids] }; evaluated: Set of subject ids per fold.
+  */
+-export function leakageChecks({ folds, tuning_log = [], holdout, universe_by_fold = {}, evaluated_by_fold = {} }) {
++export function leakageChecks({ folds, tuning_log = [], holdout, universe_by_fold = null, evaluated_by_fold = {} }) {
+   const problems = [];
++  // Survivorship (#772 residual): without the decision-time universe the
++  // check cannot run, so its absence is a problem, not a silent pass.
++  if (!universe_by_fold) problems.push({ kind: 'survivorship_unchecked' });
++  // Prediction-time features (#772 residual): every feature must have been
++  // known at or before the observation's prediction time.
++  for (const f of folds) for (const o of [...f.train, ...f.test]) for (const ft of o.features ?? []) {
++    if (!ft.known_at || !o.predicted_at) problems.push({ kind: 'feature_time_unknown', id: o.id, feature: ft.name });
++    else if (ms(ft.known_at) > ms(o.predicted_at)) problems.push({ kind: 'feature_after_prediction', id: o.id, feature: ft.name, fold: f.id });
++  }
+   const groupFold = new Map();
+   for (const f of folds) for (const o of [...f.train, ...f.test]) {
+     const prev = groupFold.get(o.group);
+@@ -60,7 +69,7 @@ export function leakageChecks({ folds, tuning_log = [], holdout, universe_by_fol
+     groupFold.set(o.group, f.id);
+   }
+   for (const f of folds) for (const o of f.train) if (o.label_revised_at && ms(o.label_revised_at) > ms(f.cutoff)) problems.push({ kind: 'post_cutoff_revision', id: o.id, fold: f.id });
+-  for (const [fold, subs] of Object.entries(universe_by_fold)) {
++  for (const [fold, subs] of Object.entries(universe_by_fold ?? {})) {
+     const ev = new Set(evaluated_by_fold[fold] ?? []);
+     for (const s of subs) if (!ev.has(s)) problems.push({ kind: 'disappearing_asset', subject: s, fold });
+   }
+@@ -112,17 +121,29 @@ export function calibration(rows, bins = 5) {
+ 
+ /**
+  * Alerting at a fixed review budget: the top `budget` scored rows are
+- * reviewed. Lead time is days between alert and event for caught events.
++ * reviewed. Denominators (#772 residual) are fixed: the miss rate is over
++ * every event in the cohort (an abstained event is a miss, never dropped),
++ * the false-alarm rate is over alerts. A score made at or after its event is
++ * not a warning: it counts as a miss and never contributes a lead time.
+  * rows: [{ id, p, y, abstain?, event_at?, scored_at }]
+  */
+ export function budgetMetrics(rows, { budget }) {
+   const scored = rows.filter((r) => !r.abstain);
+   const alerted = new Set([...scored].sort((a, b) => b.p - a.p || (a.id < b.id ? -1 : 1)).slice(0, budget).map((r) => r.id));
+-  const caught = scored.filter((r) => r.y && alerted.has(r.id));
++  const inTime = (r) => r.scored_at && r.event_at && ms(r.scored_at) < ms(r.event_at);
++  const events = rows.filter((r) => r.y);
++  const caught = scored.filter((r) => r.y && alerted.has(r.id) && inTime(r));
++  const false_alarms = scored.filter((r) => !r.y && alerted.has(r.id)).length;
++  const misses = events.length - caught.length;
+   return {
+-    budget, alerts: alerted.size, false_alarms: scored.filter((r) => !r.y && alerted.has(r.id)).length,
+-    misses: scored.filter((r) => r.y && !alerted.has(r.id)).length, abstentions: rows.length - scored.length,
++    budget, alerts: alerted.size, false_alarms,
++    misses, abstentions: rows.length - scored.length,
++    abstained_events: events.filter((r) => r.abstain).length,
++    post_event_scores: events.filter((r) => !r.abstain && !inTime(r)).length,
+     coverage: scored.length / rows.length,
++    denominators: { events: events.length, non_events: rows.length - events.length, alerts: alerted.size },
++    miss_rate: events.length ? misses / events.length : null,
++    false_alarm_rate: alerted.size ? false_alarms / alerted.size : null,
+     lead_time_days: caught.map((r) => (ms(r.event_at) - ms(r.scored_at)) / 864e5),
+   };
+ }
+@@ -154,8 +175,16 @@ export function robustRanking(a, b) {
+ 
+ /* ---------- pre-registration and decision record ---------- */
+ 
+-export function preRegister({ endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at }) {
+-  const body = { endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at, version: RARE_EVENT_VERSION };
++/** Digest of the frozen validation cohort: the sorted observation ids. */
++export function cohortDigest(ids) {
++  return sha256([...new Set(ids)].sort());
++}
++
++export function preRegister({ endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at, cohort_ids }) {
++  // The cohort is frozen with the registration (#772 residual): challengers
++  // are compared only on exactly this set of observations.
++  if (!Array.isArray(cohort_ids) || !cohort_ids.length) throw new RangeError('cohort_ids must freeze the validation cohort before any comparison');
++  const body = { endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at, cohort_digest: cohortDigest(cohort_ids), cohort_size: new Set(cohort_ids).size, version: RARE_EVENT_VERSION };
+   return Object.freeze({ ...body, registration_hash: sha256(body) });
+ }
+ 
+@@ -163,11 +192,12 @@ export function preRegister({ endpoint, baseline, challengers, eligibility_versi
+  * Decision record: retain, reject or collect_more_evidence. The signature
+  * is the owner's act and is left blank (blocked_for_owner) by this code.
+  */
+-export function decisionRecord({ registration, results, replay_hash, decision, rationale }) {
++export function decisionRecord({ registration, results, replay_hash, decision, rationale, cohort_ids }) {
++  if (!registration?.cohort_digest || cohortDigest(cohort_ids ?? []) !== registration.cohort_digest) throw new Error('results were computed on a cohort other than the frozen registration (cohort_changed_after_registration)');
+   if (!['retain', 'reject', 'collect_more_evidence'].includes(decision)) throw new RangeError('decision must be retain, reject or collect_more_evidence');
+   const lint = lintReportText([rationale]);
+   if (lint.length) throw new Error('rationale uses forward-looking or guarantee language');
+-  const body = { registration_hash: registration.registration_hash, results_hash: sha256(results), replay_hash, decision, rationale };
++  const body = { registration_hash: registration.registration_hash, cohort_digest: registration.cohort_digest, results_hash: sha256(results), replay_hash, decision, rationale };
+   return { ...body, record_hash: sha256(body), signature: { state: 'blocked_for_owner', signer: null } };
+ }
+ 
+diff --git a/test/risk-rare-event.mjs b/test/risk-rare-event.mjs
+index 7e030c5d..eba99c06 100644
+--- a/test/risk-rare-event.mjs
++++ b/test/risk-rare-event.mjs
+@@ -1,5 +1,5 @@
+ // Risk R13 (#772): rare-event validation harness. Synthetic frozen cohort.
+-import { cumulativeIncidence, labelObservation, leakageChecks, pairedScores, calibration, budgetMetrics, zeroEventStatement, gate, robustRanking, preRegister, decisionRecord, promotionAllowed } from "../scripts/validation/rare-event.mjs";
++import { cumulativeIncidence, labelObservation, leakageChecks, pairedScores, calibration, budgetMetrics, zeroEventStatement, gate, robustRanking, preRegister, decisionRecord, promotionAllowed, cohortDigest } from "../scripts/validation/rare-event.mjs";
+ 
+ const results = [];
+ function check(name, cond, detail) {
+@@ -40,7 +40,10 @@ function check(name, cond, detail) {
+   check("detects a post-cutoff revision in training", kinds.has("post_cutoff_revision"));
+   check("detects a disappearing asset", lk.problems.some((p) => p.kind === "disappearing_asset" && p.subject === "s3"));
+   check("detects tuning on the holdout", kinds.has("tuning_on_holdout"));
+-  check("a clean split passes", leakageChecks({ holdout: "h", folds: [{ id: "f1", cutoff: "2026-03-01T00:00:00Z", train: [o("a", "G1")], test: [o("b", "G2")] }] }).ok);
++  check("a clean split passes", leakageChecks({ holdout: "h", folds: [{ id: "f1", cutoff: "2026-03-01T00:00:00Z", train: [o("a", "G1")], test: [o("b", "G2")] }], universe_by_fold: { f1: ["s1"] }, evaluated_by_fold: { f1: ["s1"] } }).ok);
++  check("without a decision-time universe survivorship is reported unchecked (#772 residual)", leakageChecks({ holdout: "h", folds: [] }).problems.some((p) => p.kind === "survivorship_unchecked"));
++  const post = leakageChecks({ holdout: "h", universe_by_fold: {}, folds: [{ id: "f1", cutoff: "2026-06-01T00:00:00Z", train: [o("a", "G1", { predicted_at: "2026-05-01T00:00:00Z", features: [{ name: "post_mortem_flag", known_at: "2026-05-20T00:00:00Z" }, { name: "health", known_at: "2026-05-01T00:00:00Z" }] })], test: [] }] });
++  check("a feature known after the prediction time is flagged (#772 residual)", post.problems.some((p) => p.kind === "feature_after_prediction" && p.feature === "post_mortem_flag") && !post.problems.some((p) => p.feature === "health"));
+ }
+ {
+   const rows = [];
+@@ -58,6 +61,14 @@ function check(name, cond, detail) {
+     { id: "d", p: 0.5, y: 0, abstain: true, scored_at: "2026-01-01T00:00:00Z" },
+   ], { budget: 2 });
+   check("fixed review budget: lead time, false alarms, misses, abstention and coverage", bm.lead_time_days[0] === 3 && bm.false_alarms === 1 && bm.misses === 1 && bm.abstentions === 1 && bm.coverage === 0.75, bm);
++  const bm2 = budgetMetrics([
++    { id: "e1", p: 0.9, y: 1, scored_at: "2026-05-01T00:00:00Z", event_at: "2026-05-10T00:00:00Z" },
++    { id: "e2", p: 0.8, y: 1, scored_at: "2026-05-12T00:00:00Z", event_at: "2026-05-10T00:00:00Z" },
++    { id: "e3", p: null, y: 1, abstain: true, scored_at: "2026-05-01T00:00:00Z", event_at: "2026-05-10T00:00:00Z" },
++    { id: "n1", p: 0.7, y: 0, scored_at: "2026-05-01T00:00:00Z" }, { id: "n2", p: 0.1, y: 0, scored_at: "2026-05-01T00:00:00Z" },
++  ], { budget: 3 });
++  check("an abstained event is a miss and rates use fixed denominators (#772 residual)", bm2.misses === 2 && bm2.abstained_events === 1 && bm2.denominators.events === 3 && bm2.miss_rate === 2 / 3 && bm2.false_alarm_rate === 1 / 3, bm2);
++  check("a score made after its event is not a warning and has no lead time (#772 residual)", bm2.post_event_scores === 1 && bm2.lead_time_days.length === 1 && bm2.lead_time_days[0] === 9, bm2);
+   const z = zeroEventStatement(150);
+   check("zero events never entails a zero-risk claim (upper bound 3/n)", z.zero_risk_claim === false && z.upper_bound_95 === 0.02);
+   check("too few independent episodes withholds", gate({ labelled: [{ label: "loss", group: "G1" }, { label: "loss", group: "G1" }], min_independent: 10 }).reasons.includes("insufficient_independent_episodes"));
+@@ -66,12 +77,16 @@ function check(name, cond, detail) {
+ {
+   check("A=[10,20], B=[15,25]: order preserved despite overlapping ranges", robustRanking([10, 20], [15, 25]).robust && robustRanking([10, 20], [15, 25]).higher === "B");
+   check("A=[10,30], B=[15,20]: order flips, no robust ranking", robustRanking([10, 30], [15, 20]).robust === false);
+-  const reg = preRegister({ endpoint: "liquidation_within_30d", baseline: "health_factor_rule", challengers: ["survival_cox_test"], eligibility_version: "elig_test_1", horizon_days: 30, decision_costs: { miss: 10, false_alarm: 1 }, registered_at: "2026-12-01T00:00:00Z" });
++  const reg = preRegister({ endpoint: "liquidation_within_30d", baseline: "health_factor_rule", challengers: ["survival_cox_test"], eligibility_version: "elig_test_1", horizon_days: 30, decision_costs: { miss: 10, false_alarm: 1 }, registered_at: "2026-12-01T00:00:00Z", cohort_ids: ["o1", "o2", "o3"] });
+   check("pre-registration is frozen and hashed", Object.isFrozen(reg) && /^sha256:/.test(reg.registration_hash));
+-  const dr = decisionRecord({ registration: reg, results: { brier_diff: -0.01 }, replay_hash: "sha256:replay", decision: "collect_more_evidence", rationale: "Too few independent episodes for a comparison." });
++  const dr = decisionRecord({ registration: reg, results: { brier_diff: -0.01 }, replay_hash: "sha256:replay", decision: "collect_more_evidence", rationale: "Too few independent episodes for a comparison.", cohort_ids: ["o3", "o1", "o2"] });
+   check("decision record: collect more evidence, signature blocked for the owner", dr.decision === "collect_more_evidence" && dr.signature.state === "blocked_for_owner" && /^sha256:/.test(dr.record_hash));
+-  let threw = false; try { decisionRecord({ registration: reg, results: {}, replay_hash: "x", decision: "retain", rationale: "This model predicts losses." }); } catch { threw = true; }
++  let threw = false; try { decisionRecord({ registration: reg, results: {}, replay_hash: "x", decision: "retain", rationale: "This model predicts losses.", cohort_ids: ["o1", "o2", "o3"] }); } catch { threw = true; }
+   check("forward-looking rationale language is refused", threw);
++  let trimmed = ""; try { decisionRecord({ registration: reg, results: {}, replay_hash: "x", decision: "collect_more_evidence", rationale: "Paired scores on the cohort.", cohort_ids: ["o1", "o2"] }); } catch (e) { trimmed = e.message; }
++  check("results from a trimmed cohort are refused against the frozen registration (#772 residual)", /cohort_changed_after_registration/.test(trimmed) && reg.cohort_size === 3 && reg.cohort_digest === cohortDigest(["o2", "o3", "o1"]));
++  let unfrozen = false; try { preRegister({ endpoint: "x", baseline: "b", challengers: [], eligibility_version: "e", horizon_days: 30, decision_costs: {}, registered_at: "2026-12-01T00:00:00Z" }); } catch { unfrozen = true; }
++  check("a registration without a frozen cohort is refused (#772 residual)", unfrozen);
+   check("an uncalibrated wallet probability is never promoted", !promotionAllowed({ calibrated: false, gate_state: "reportable" }));
+ }
+ const failed = results.filter((r) => !r.ok).length;
