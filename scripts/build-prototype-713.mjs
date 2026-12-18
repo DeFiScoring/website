@@ -4,7 +4,7 @@
 //   node scripts/build-prototype-713.mjs          writes prototype/713/
 //   node scripts/build-prototype-713.mjs --check  exits 1 if prototype/713/ is stale
 //
-// Source: docs/design/issue-713/pass{1,2,3,4}/*.dc.html and each canvas.json.
+// Source: docs/design/issue-713/pass{1,2,3,4,5}/*.dc.html and each canvas.json.
 // Each board becomes prototype/713/<pass>/<Board>.html: its markup as a JSON
 // tree, its Component class as an inline script, rendered in the browser by
 // prototype/713/dc-lite.js. prototype/713/screens.html lists every screen.
@@ -26,6 +26,7 @@ const PASSES = [
   // Session 06 named variants (#723 #726 #727 #732 #733 #734 #737). Editable in the repo only: no
   // Claude Design canvas was published for this pass, so it has no canvas id.
   { id: "pass4", canvas: null, name: "Pass 4 · S06 variants for prompts 07, 10, 11, 17–19, 22" },
+  { id: "pass5", canvas: "WwbTwofCwtJLwZpPW23py2", name: "Pass 5 · gap closure for #716–#722, #724, #725, #728" },
 ];
 
 // ------------------------------------------------------------------ parsing
