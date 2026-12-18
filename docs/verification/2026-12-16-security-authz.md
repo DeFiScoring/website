@@ -18,7 +18,7 @@ node --no-warnings test/security-authz-routes.mjs
 SECAUTHZ_359_ROOT=<#359 checkout> node --no-warnings test/security-authz-control-plane.mjs
 ```
 
-A `GAP` line means the control does not exist in the code under test; it never counts as a pass. The two suites that fail on `main` fail on a confirmed defect (criterion 48, below), not on a probe error. They are not in `test/run.mjs`; registration waits for that fix.
+A `GAP` line means the control does not exist in the code under test; it never counts as a pass. On 2026-12-16 two suites failed on criterion 48 (below). On current main that leak is gone: routes, identity and control-plane pass and are in `test/run.mjs`. `security-authz-sharing` still fails and stays out of the runner.
 
 Existing suites re-run for this record. On `main`: admin-audit 88/88, flow 18/18, account-matrix 165/165, account-export 21/21, admin-session 41/41, audit-links 107/107, routing-revisions 76/76, reliability-restore 20/20, crypto-known-answers 62/62, control-plane-observe 30/30, node-manifest 95/95, preview-consent 46/46, auth-google, auth-email and wallet-factor (node:test) pass. At #359 head `c0bdeeca`: roles 177/177, admin-authz 835/835, step-up 91/91, owner-lifecycle 104/104, authz-identity-fields 36/36, chain-credentials 129/129, roles-restore 18/18, node-restore-credentials 34/34.
 

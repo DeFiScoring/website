@@ -311,6 +311,9 @@ const SUITES = [
   ["action-pins", "every action reference in every workflow pinned to a full SHA with an exact, consistent version (#574)"],
   ["action-compat", "pinned action releases fit their workflow inputs, Node 24 runtime and artifact pairs; one major per change (#574)"],
   ["crypto-known-answers", "published known answers: digests, MACs, secp256k1, SIWE and ERC-2098 recovery, billing signature, report hash, export paths (#578)"],
+  ["security-authz-control-plane", "security criteria for node credentials, enrollment, routing and restore (#240)"],
+  ["security-authz-identity", "security criteria for sessions, OAuth and wallet proofs (#240)"],
+  ["security-authz-routes", "route-level authorization: no session, non-admin, cross-account, refusal bodies (#240)"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
   // Admin stack and node enrollment carried by #359 (S10 carrier; S12 reviews the auth rows).
   ["admin-acceptance-s08", "session 08 acceptance over the composed admin stack: roles, bound step-up grants, credential recovery, audit rows (S08-013..020)"],

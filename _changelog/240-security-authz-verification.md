@@ -11,5 +11,7 @@
   suite prints a `GAP` line.
 - `docs/verification/2026-12-16-security-authz.md` records the status,
   evidence and owner of every criterion, and the defects found.
-- Two suites fail on `main` on a confirmed defect (database error text in
-  500 responses); they are not registered in `test/run.mjs` until it is fixed.
+- `security-authz-routes`, `security-authz-identity` and
+  `security-authz-control-plane` pass on current main and run in `npm test`.
+  `security-authz-sharing` still fails (export section coverage, the usage
+  ledger, and `planStillValid` throws) and stays deferred under #240.
