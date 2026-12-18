@@ -8,6 +8,18 @@
 // An entry may also list `workflows`: the workflow files whose `run:` steps
 // name it (a runner suite can be run again by deploy.yml, for example).
 //
+// Every entry names an owner: the issue that owns the suite (#n), or one of
+// the roles in `owner_roles` when no single issue does. Every entry that runs
+// (not a helper) has an exit contract, a time budget (budget_s, the expected
+// time) and a timeout (timeout_s, at least the budget): test/run.mjs stops a
+// runner suite at its timeout and reports it as timed out. A runner suite
+// that a workflow also runs by name in a job that runs npm test is a
+// duplicate run unless the entry says why (`rerun.reason`).
+//
+// The test/run.mjs runner-line requests in docs/contract-index.json
+// (registrations, #200) must agree with the manifest: a line recorded as on
+// main is a runner entry, and a runner entry is not still "requested".
+//
 // The checks are pure functions over the facts read from a tree, so the test
 // (test/test-manifest.mjs) runs them on the real checkout and on fixtures.
 //
@@ -21,6 +33,9 @@ import { fileURLToPath } from "node:url";
 export const LANES = ["runner", "workflow-step", "helper", "deferred"];
 export const PREREQUISITES = ["node-sqlite", "chromium", "site-build", "workerd", "git-history", "args", "network-guard"];
 export const EXIT_TOTALS = ["suite-result", "count", "passed-failed", "pass-lines", "none"];
+// Totals the runner accepts as a complete result (test/lib/run-summary.mjs, #593).
+export const RUNNER_TOTALS = ["suite-result", "count", "passed-failed"];
+const ISSUE = /^#\d+$/;
 const SCRIPT = /\.(mjs|cjs)$/;
 // Directories under test/ that hold modules, data and fixtures, not entry points.
 export const SUPPORT_DIRS = ["test/lib", "test/fixtures", "test/sim", "test/acceptance/fixtures", "test/acceptance/lib"];
@@ -69,18 +84,38 @@ export function workflowRuns(yaml) {
   return [...found].sort();
 }
 
+// Whether a workflow runs the whole runner (`npm test` or `node test/run.mjs`) in a run: step.
+export function runsNpmTest(yaml) {
+  return yaml.split("\n").some((l) => !/^\s*#/.test(l) && /^\s*(?:-\s+)?run:\s*(?:npm (?:run )?test|node (?:\.\/)?test\/run\.mjs)\b/.test(l));
+}
+
+// test/run.mjs runner-line registrations from docs/contract-index.json: { id: status }.
+export function runnerRegistrations(index) {
+  const out = {};
+  for (const r of index?.registrations || []) if (r.file === "test/run.mjs" && r.entry) out[r.entry] = r.status;
+  return out;
+}
+
 // Everything the checks need, read from a checkout.
 export function readFacts(root) {
   const wfDir = path.join(root, ".github", "workflows");
-  const workflows = {};
+  const workflows = {}, npmTest = [];
   if (existsSync(wfDir)) {
-    for (const f of readdirSync(wfDir).sort()) if (/\.ya?ml$/.test(f)) workflows[`.github/workflows/${f}`] = workflowRuns(readFileSync(path.join(wfDir, f), "utf8"));
+    for (const f of readdirSync(wfDir).sort()) {
+      if (!/\.ya?ml$/.test(f)) continue;
+      const yaml = readFileSync(path.join(wfDir, f), "utf8");
+      workflows[`.github/workflows/${f}`] = workflowRuns(yaml);
+      if (runsNpmTest(yaml)) npmTest.push(`.github/workflows/${f}`);
+    }
   }
   const runPath = path.join(root, "test", "run.mjs");
+  const indexPath = path.join(root, "docs", "contract-index.json");
   return {
     files: listFiles(root),
     suites: existsSync(runPath) ? runnerSuites(readFileSync(runPath, "utf8")) : null,
     workflows,
+    npmTest,
+    registrations: existsSync(indexPath) ? runnerRegistrations(JSON.parse(readFileSync(indexPath, "utf8"))) : null,
   };
 }
 
@@ -99,11 +134,15 @@ export function checkManifest(manifest, facts) {
     if (byFile.has(e.file)) add("duplicate-file", `${e.file} is listed twice (ids "${byFile.get(e.file).id}" and "${e.id}")`, where); else byFile.set(e.file, e);
     if (!files.has(e.file)) add("missing-file", `${e.file} is in test/manifest.json but does not exist: add it, or remove its entry`, where);
     if (!LANES.includes(e.lane)) add("bad-lane", `${e.file}: lane "${e.lane}" is not one of ${LANES.join(", ")}`, where);
+    const roles = manifest.owner_roles || [];
     if (!e.owner) add("no-owner", `${e.file}: no owner`, where);
+    else if (!ISSUE.test(e.owner) && !roles.includes(e.owner)) add("bad-owner", `${e.file}: owner "${e.owner}" is neither an issue (#n) nor one of owner_roles (${roles.join(", ") || "none"})`, where);
     for (const p of e.prerequisites || []) if (!PREREQUISITES.includes(p)) add("bad-prerequisite", `${e.file}: prerequisite "${p}" is not one of ${PREREQUISITES.join(", ")}`, where);
     if (e.lane !== "helper") {
       if (!e.exit || e.exit.code !== 0 || !EXIT_TOTALS.includes(e.exit.total)) add("bad-exit", `${e.file}: exit contract needs {code: 0, total: ${EXIT_TOTALS.join("|")}}`, where);
       if (!(Number.isFinite(e.budget_s) && e.budget_s > 0)) add("bad-budget", `${e.file}: budget_s must be a positive number of seconds`, where);
+      if (!(Number.isFinite(e.timeout_s) && e.timeout_s > 0 && (!Number.isFinite(e.budget_s) || e.timeout_s >= e.budget_s))) add("bad-timeout", `${e.file}: timeout_s must be a positive number of seconds, at least budget_s`, where);
+      if (e.lane === "runner" && e.exit && !RUNNER_TOTALS.includes(e.exit.total)) add("bad-exit", `${e.file}: a runner suite must end with a total the runner reads (${RUNNER_TOTALS.join("|")}), not "${e.exit.total}"`, where);
     }
     if (e.lane === "deferred" && !(e.deferred && e.deferred.reason && /^#\d+$/.test(String(e.deferred.issue || "")))) {
       add("deferred-without-reason", `${e.file}: a deferred entry needs deferred.reason and deferred.issue (#n)`, where);
@@ -140,6 +179,22 @@ export function checkManifest(manifest, facts) {
       else if (!facts.workflows[wf].includes(e.file)) add("workflow-stale", `${e.file}: the manifest places it in ${wf}, but no run: step there names it`, { file: e.file, id: e.id });
     }
     if (e.lane === "workflow-step" && !(e.workflows || []).length) add("workflow-step-without-workflow", `${e.file}: lane workflow-step needs at least one workflow`, { file: e.file, id: e.id });
+    // A runner suite run again by name in a workflow that also runs npm test.
+    if (e.lane === "runner" && !(e.rerun && e.rerun.reason)) {
+      for (const wf of e.workflows || []) {
+        if ((facts.npmTest || []).includes(wf)) add("duplicate-run", `${e.file}: ${wf} runs npm test and runs it again by name; remove the extra step, or give rerun.reason`, { file: e.file, id: e.id });
+      }
+    }
+  }
+
+  // docs/contract-index.json runner-line requests (#200) agree with the manifest.
+  if (facts.registrations) {
+    for (const [id, status] of Object.entries(facts.registrations)) {
+      const e = byId.get(id);
+      if (!e) continue; // requested for a file not on this tree yet
+      if (status === "main" && e.lane !== "runner") add("registration-lane", `docs/contract-index.json records the test/run.mjs line "${id}" as on main, but test/manifest.json places it in lane ${e.lane}`, { id, file: e.file });
+      if (status !== "main" && e.lane === "runner") add("registration-stale", `docs/contract-index.json still lists the test/run.mjs line "${id}" as ${status}; it is in the runner, so mark it main`, { id, file: e.file });
+    }
   }
   return problems;
 }

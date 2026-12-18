@@ -28,10 +28,11 @@ export async function handleV1Corrections(request, env, opts = {}) {
   if (path == null) return null;
   const now = (opts.now || Date.now)();
   const self = url.pathname + url.search;
-  const fail = (code, message, extra = {}) => {
+  // Answers to a write are never cached: every intake answer passes noStore.
+  const fail = (code, message, extra = {}, { noStore = request.method !== 'GET' && request.method !== 'HEAD' } = {}) => {
     const body = errorBody(code, message, { now, self });
     Object.assign(body.data.error, extra);
-    return respond(body, { httpStatus: extra.httpStatus || ERROR_CODES[code] || 400 });
+    return respond(body, { httpStatus: extra.httpStatus || ERROR_CODES[code] || 400, noStore });
   };
   const db = env.HEALTH_DB;
 
@@ -79,7 +80,7 @@ async function intake(request, db, opts, { now, self, fail }) {
     return respond(envelope({
       data: { recorded: true, request_id: r.request_id, state: r.state, duplicate_of: r.duplicate_of, policy_url: POLICY_URL },
       status: 'populated', asOf: now, knownAt: now, now, self, methodologyUrl: POLICY_URL,
-    }), { httpStatus: 202 });
+    }), { httpStatus: 202, noStore: true });
   } catch (e) {
     if (e instanceof CorrectionsUnavailable) return fail('registry_unavailable', 'storage is unavailable; the request was NOT recorded', { recorded: false });
     throw e;

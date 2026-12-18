@@ -1,0 +1,257 @@
+{
+ "$comment": "Synthetic evidence packets for #747 (evidence G4). Deployment, implementation and configuration ids are fixture labels, not real addresses or hashes; nothing here qualifies a real Aave V3 or issuer route.",
+ "matrix_version": "admission-matrix/1",
+ "records": [
+  {
+   "id": "cov_borrow_v1",
+   "chain_id": "eip155:1",
+   "deployment": "dep_aave_v3_core_pool_fixture",
+   "implementation_hash": "impl_a1",
+   "config_hash": "cfg_1",
+   "asset": "ast_usdc_debt",
+   "route": "borrow",
+   "holder_class": "eoa_self_custody",
+   "purpose": "portfolio_exposure",
+   "effective_from": "2026-11-01T00:00:00Z",
+   "effective_until": null,
+   "evidence": {
+    "manifest": "evm_synthetic_2026-11-01",
+    "implementation_verified": true,
+    "fee_behavior": "known",
+    "reconciled": true,
+    "collected_at": "2026-11-01T00:00:00Z",
+    "synthetic": true
+   },
+   "review": {
+    "reviewer": "fixture-reviewer",
+    "reviewed_at": "2026-11-02T00:00:00Z"
+   },
+   "next_review": "2027-02-01T00:00:00Z",
+   "exclusions": [
+    "isolation_mode",
+    "e_mode",
+    "gho"
+   ],
+   "collateral_config": {
+    "collateral_asset": "ast_weth",
+    "ltv": "0.80",
+    "liquidation_threshold": "0.825",
+    "liquidation_bonus": "0.05",
+    "debt_asset": "ast_usdc",
+    "interest": "variable"
+   }
+  },
+  {
+   "id": "cov_redeem_v1",
+   "chain_id": "eip155:1",
+   "deployment": "dep_issuer_redemption_fixture",
+   "implementation_hash": "impl_r1",
+   "config_hash": "cfg_r1",
+   "asset": "ast_tbill_share_a",
+   "route": "redeem",
+   "holder_class": "qualified_purchaser",
+   "purpose": "portfolio_exposure",
+   "effective_from": "2026-11-01T00:00:00Z",
+   "effective_until": null,
+   "evidence": {
+    "manifest": "evm_synthetic_2026-11-01",
+    "implementation_verified": true,
+    "fee_behavior": "known",
+    "reconciled": true,
+    "collected_at": "2026-11-01T00:00:00Z",
+    "synthetic": true
+   },
+   "review": {
+    "reviewer": "fixture-reviewer",
+    "reviewed_at": "2026-11-02T00:00:00Z"
+   },
+   "next_review": "2027-02-01T00:00:00Z",
+   "exclusions": [
+    "in_kind_redemption",
+    "non_usd_settlement"
+   ],
+   "redemption_terms": {
+    "fee": "5",
+    "settlement": "T+1",
+    "minimum": "100",
+    "queue": "fifo"
+   }
+  },
+  {
+   "id": "cov_borrow_v2",
+   "chain_id": "eip155:1",
+   "deployment": "dep_aave_v3_core_pool_fixture",
+   "implementation_hash": "impl_a2",
+   "config_hash": "cfg_1",
+   "asset": "ast_usdc_debt",
+   "route": "borrow",
+   "holder_class": "eoa_self_custody",
+   "purpose": "portfolio_exposure",
+   "effective_from": "2026-12-12T00:00:00Z",
+   "effective_until": null,
+   "evidence": {
+    "manifest": "evm_synthetic_2026-12-12",
+    "implementation_verified": true,
+    "fee_behavior": "known",
+    "reconciled": true,
+    "collected_at": "2026-12-12T06:00:00Z",
+    "synthetic": true
+   },
+   "review": {
+    "reviewer": "fixture-reviewer",
+    "reviewed_at": "2026-12-13T00:00:00Z"
+   },
+   "next_review": "2027-02-01T00:00:00Z",
+   "exclusions": [
+    "isolation_mode",
+    "e_mode",
+    "gho"
+   ],
+   "collateral_config": {
+    "collateral_asset": "ast_weth",
+    "ltv": "0.80",
+    "liquidation_threshold": "0.825",
+    "liquidation_bonus": "0.05",
+    "debt_asset": "ast_usdc",
+    "interest": "variable"
+   },
+   "reinstates": "cov_borrow_v1"
+  }
+ ],
+ "packets": {
+  "borrow": {
+   "collateral": {
+    "unit": "WETH",
+    "decimals": 18,
+    "fee_behavior": "known",
+    "opening": "10",
+    "movements": [
+     {
+      "id": "m1",
+      "kind": "in",
+      "amount": "2",
+      "receipt": "rcpt_dep_1"
+     },
+     {
+      "id": "m2",
+      "kind": "out",
+      "amount": "1",
+      "receipt": "rcpt_wd_1"
+     }
+    ],
+    "fees": [
+     "0"
+    ],
+    "rounding": "0",
+    "closing": "11"
+   },
+   "debt": {
+    "unit": "USDC",
+    "decimals": 6,
+    "fee_behavior": "known",
+    "opening": "5000",
+    "movements": [
+     {
+      "id": "d1",
+      "kind": "in",
+      "amount": "1000",
+      "receipt": "rcpt_borrow_1"
+     },
+     {
+      "id": "d2",
+      "kind": "in",
+      "amount": "12.345678",
+      "receipt": "rcpt_accrual_1"
+     },
+     {
+      "id": "d3",
+      "kind": "out",
+      "amount": "2000",
+      "receipt": "rcpt_repay_1"
+     }
+    ],
+    "fees": [
+     "0"
+    ],
+    "rounding": "0",
+    "closing": "4012.345678"
+   }
+  },
+  "redeem": {
+   "shares": {
+    "unit": "TBILL-A",
+    "decimals": 6,
+    "fee_behavior": "known",
+    "opening": "1000",
+    "movements": [
+     {
+      "id": "s1",
+      "kind": "out",
+      "amount": "1000",
+      "receipt": "rcpt_burn_1"
+     }
+    ],
+    "fees": [
+     "0"
+    ],
+    "rounding": "0",
+    "closing": "0"
+   },
+   "cash": {
+    "unit": "USDC",
+    "decimals": 6,
+    "fee_behavior": "known",
+    "opening": "0",
+    "movements": [
+     {
+      "id": "c1",
+      "kind": "in",
+      "amount": "995",
+      "receipt": "rcpt_settle_1"
+     }
+    ],
+    "fees": [
+     "0"
+    ],
+    "rounding": "0",
+    "closing": "995"
+   },
+   "stages": {
+    "eligibility": {
+     "holder_eligible": true,
+     "basis": "synthetic: qualified purchaser attestation on file"
+    },
+    "claim": {
+     "amount": "1000"
+    },
+    "request": {
+     "amount": "1000",
+     "at": "2026-12-01T10:00:00Z"
+    },
+    "terms": {
+     "fee": "5"
+    },
+    "entitlement": {
+     "amount": "995"
+    },
+    "transfer": {
+     "amount": "995"
+    },
+    "settled_receipt": {
+     "amount": "995",
+     "at": "2026-12-02T15:00:00Z",
+     "ref": "rcpt_settle_1"
+    }
+   }
+  }
+ },
+ "upgrades": [
+  {
+   "chain_id": "eip155:1",
+   "deployment": "dep_aave_v3_core_pool_fixture",
+   "at": "2026-12-10T12:00:00Z",
+   "implementation_hash": "impl_a2",
+   "material": true
+  }
+ ]
+}

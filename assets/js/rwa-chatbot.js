@@ -41,15 +41,8 @@
     if (v >= 1e3) return "$" + (v / 1e3).toFixed(0) + "k";
     return "$" + Math.round(v);
   }
-  function gradeFor(score) {
-    return score >= 800 ? "A+" : score >= 750 ? "A" : score >= 700 ? "A-"
-         : score >= 650 ? "B"  : score >= 600 ? "B-" : score >= 550 ? "C"
-         : score >= 500 ? "C-" : "D";
-  }
-  function tierFor(score) {
-    return score >= 750 ? "Low Risk" : score >= 650 ? "Moderate Risk"
-         : score >= 550 ? "Elevated Risk" : "High Risk";
-  }
+  function gradeFor(score) { return globalThis.DefiRwaGrades.gradeOf(score); }
+  function tierFor(score) { return globalThis.DefiRwaGrades.tierOf(score); }
 
   function setStatus(msg, kind) {
     const el = $("rwa-chat-status");
@@ -439,7 +432,7 @@
         </div>
 
         <div id="rwa-chat-consent" style="padding:24px">
-          <label style="display:block;font-size:12px;color:var(--defi-text-dim);margin-bottom:6px">Your email · gated for institutional insights</label>
+          <label for="rwa-lead-email" style="display:block;font-size:12px;color:var(--defi-text-dim);margin-bottom:6px">Your email · gated for institutional insights</label>
           <input id="rwa-lead-email" type="email" placeholder="you@institution.com" autocomplete="email"
                  style="width:100%;padding:12px 14px;border-radius:10px;background:rgba(15,23,42,.6);
                         border:1px solid rgba(148,163,184,.2);color:var(--defi-text);font-size:14px;margin-bottom:12px" />

@@ -1,0 +1,30 @@
+{
+  "no-scan-yet": {
+    "emptyShown": false,
+    "emptyText": "No watched wallets yet. Add one above — its score will start accruing history automatically.",
+    "table": "WalletLabelLatest scoreLast scored0x1111…1111never scannedno scan yet—Remove",
+    "errorShown": false,
+    "pageErrors": []
+  },
+  "scored": {
+    "emptyShown": false,
+    "emptyText": "No watched wallets yet. Add one above — its score will start accruing history automatically.",
+    "table": "WalletLabelLatest scoreLast scored0x2222…2222scored712 ▲ Good · 80% data12/14/2026Remove",
+    "errorShown": false,
+    "pageErrors": []
+  },
+  "list-500": {
+    "emptyShown": true,
+    "emptyText": "No watched wallets yet. Add one above — its score will start accruing history automatically.",
+    "table": "",
+    "errorShown": false,
+    "pageErrors": []
+  },
+  "list-503-unavailable": {
+    "emptyShown": true,
+    "emptyText": "No watched wallets yet. Add one above — its score will start accruing history automatically.",
+    "table": "",
+    "errorShown": false,
+    "pageErrors": []
+  }
+}

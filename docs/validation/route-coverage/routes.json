@@ -1,0 +1,1213 @@
+{
+ "version": "route-registry/1",
+ "session": "DFS-20261218-S38",
+ "workflows": {
+  "public": "Public application routes",
+  "member": "Authenticated customer routes",
+  "pro": "Personal Pro workflows",
+  "report": "Report journeys",
+  "advisor": "Advisor and institutional workflows",
+  "ai": "AI analysis journeys",
+  "wallet": "Wallet journeys",
+  "billing": "Billing and usage",
+  "developer": "Developer API, embeds and MCP",
+  "admin": "Super Admin and operator",
+  "internal": "Internal"
+ },
+ "routes": [
+  {
+   "route": "/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#717 P01",
+    "U034"
+   ],
+   "note": "Risk landing; U034 is a design-only check (no phone+desktop pair)"
+  },
+  {
+   "route": "/pricing/",
+   "workflow": "public",
+   "audience": "Visitor / Member",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U023",
+     "role": "Member",
+     "surface": "Upgrade Plan",
+     "phone": [],
+     "desktop": [
+      "PlansDesk"
+     ],
+     "design": "Partial"
+    }
+   ],
+   "tickets": [
+    "#725 P09",
+    "#817 UX33"
+   ],
+   "note": null
+  },
+  {
+   "route": "/methodology/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "U197",
+    "#1016 (open PR)"
+   ],
+   "note": null
+  },
+  {
+   "route": "/trust/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "U195–U203",
+    "#820 UX36",
+    "#541"
+   ],
+   "note": "Live component status only: no incident history (U196) and no dated correction list (U203). No built page links here (orphan; #541 owns the footer link)"
+  },
+  {
+   "route": "/terms/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "U199"
+   ],
+   "note": null
+  },
+  {
+   "route": "/privacy/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "U200"
+   ],
+   "note": null
+  },
+  {
+   "route": "/disclaimer/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [],
+   "note": null
+  },
+  {
+   "route": "/404.html",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "U202"
+   ],
+   "note": "Recovery: Back home / Open dashboard"
+  },
+  {
+   "route": "/no-such-page/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "U202"
+   ],
+   "note": "Unknown path → real 404 with recovery links"
+  },
+  {
+   "route": "/audits/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "U021"
+   ],
+   "note": null
+  },
+  {
+   "route": "/research/",
+   "workflow": "public",
+   "audience": "Analyst / Visitor",
+   "flag": "research_entry",
+   "u_ids": [
+    {
+     "id": "U001",
+     "role": "Analyst",
+     "surface": "Asset index",
+     "phone": [
+      "R13Phone"
+     ],
+     "desktop": [
+      "R13Desk"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "U001",
+    "#728 P13"
+   ],
+   "note": "Not in the sidebar while research_entry is off; reachable by URL"
+  },
+  {
+   "route": "/research/asset/",
+   "workflow": "public",
+   "audience": "Analyst",
+   "flag": "research_entry",
+   "u_ids": [],
+   "tickets": [
+    "#728 P13",
+    "#1039"
+   ],
+   "note": null
+  },
+  {
+   "route": "/research/rating/",
+   "workflow": "public",
+   "audience": "Analyst",
+   "flag": "research_entry",
+   "u_ids": [],
+   "tickets": [
+    "#728 P13",
+    "#1039"
+   ],
+   "note": null
+  },
+  {
+   "route": "/research/compare/",
+   "workflow": "public",
+   "audience": "Analyst",
+   "flag": "research_entry",
+   "u_ids": [],
+   "tickets": [
+    "#728 P13",
+    "#814 UX30"
+   ],
+   "note": null
+  },
+  {
+   "route": "/research/changelog/",
+   "workflow": "public",
+   "audience": "Analyst",
+   "flag": "research_entry",
+   "u_ids": [],
+   "tickets": [
+    "#252",
+    "#722 P06"
+   ],
+   "note": null
+  },
+  {
+   "route": "/research/watchlists/",
+   "workflow": "member",
+   "audience": "Analyst",
+   "flag": "research_entry",
+   "u_ids": [],
+   "tickets": [
+    "#226",
+    "#719 P03"
+   ],
+   "note": null
+  },
+  {
+   "route": "/research/views/",
+   "workflow": "member",
+   "audience": "Analyst",
+   "flag": "research_entry",
+   "u_ids": [],
+   "tickets": [
+    "#233"
+   ],
+   "note": null
+  },
+  {
+   "route": "/research/alerts/rule/",
+   "workflow": "member",
+   "audience": "Analyst",
+   "flag": "research_entry",
+   "u_ids": [],
+   "tickets": [
+    "#227",
+    "#721 P05"
+   ],
+   "note": null
+  },
+  {
+   "route": "/research/portfolio/",
+   "workflow": "pro",
+   "audience": "Advisor / Manager",
+   "flag": "research_entry",
+   "u_ids": [],
+   "tickets": [
+    "#733 P18",
+    "#827 UX38"
+   ],
+   "note": null
+  },
+  {
+   "route": "/research/portfolio/import/",
+   "workflow": "pro",
+   "audience": "Advisor / Manager",
+   "flag": "research_entry",
+   "u_ids": [],
+   "tickets": [
+    "#733 P18",
+    "#229"
+   ],
+   "note": null
+  },
+  {
+   "route": "/research/review/incident/",
+   "workflow": "advisor",
+   "audience": "Reviewer",
+   "flag": "research_entry",
+   "u_ids": [],
+   "tickets": [
+    "#232",
+    "#734 P19"
+   ],
+   "note": null
+  },
+  {
+   "route": "/research/review/report/",
+   "workflow": "advisor",
+   "audience": "Reviewer",
+   "flag": "research_entry",
+   "u_ids": [],
+   "tickets": [
+    "#734 P19",
+    "#752 UX02"
+   ],
+   "note": null
+  },
+  {
+   "route": "/research/review/verify/",
+   "workflow": "advisor",
+   "audience": "Reviewer",
+   "flag": "research_entry",
+   "u_ids": [],
+   "tickets": [
+    "#734 P19",
+    "#803"
+   ],
+   "note": null
+  },
+  {
+   "route": "/research/no-such-view/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "U202"
+   ],
+   "note": "Unknown research path → 404"
+  },
+  {
+   "route": "/dashboard/",
+   "workflow": "member",
+   "audience": "Member",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U002",
+     "role": "Member",
+     "surface": "Dashboard",
+     "phone": [
+      "Overview"
+     ],
+     "desktop": [
+      "DeskOverview"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [],
+   "note": null
+  },
+  {
+   "route": "/dashboard/score/",
+   "workflow": "member",
+   "audience": "Member",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U003",
+     "role": "Member",
+     "surface": "My Score",
+     "phone": [
+      "W14Phone"
+     ],
+     "desktop": [
+      "W14Desk"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [],
+   "note": null
+  },
+  {
+   "route": "/dashboard/portfolio/",
+   "workflow": "member",
+   "audience": "Member",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U004",
+     "role": "Member",
+     "surface": "Portfolio Heatmap",
+     "phone": [
+      "F18Phone"
+     ],
+     "desktop": [
+      "F18Desk"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [],
+   "note": null
+  },
+  {
+   "route": "/dashboard/alerts/",
+   "workflow": "member",
+   "audience": "Member (Pro to deliver)",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U005",
+     "role": "Member",
+     "surface": "Alerts",
+     "phone": [
+      "Alerts"
+     ],
+     "desktop": [],
+     "design": "phone only"
+    }
+   ],
+   "tickets": [
+    "#721 P05"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/watchlist/",
+   "workflow": "member",
+   "audience": "Member",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U006",
+     "role": "Member",
+     "surface": "Watched Wallets",
+     "phone": [
+      "Main",
+      "Overview"
+     ],
+     "desktop": [],
+     "design": "Partial"
+    }
+   ],
+   "tickets": [
+    "#719 P03"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/risk-profiler/",
+   "workflow": "ai",
+   "audience": "Member",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U007",
+     "role": "Member",
+     "surface": "Risk Profiler",
+     "phone": [
+      "A23Phone"
+     ],
+     "desktop": [
+      "A23Desk"
+     ],
+     "design": "Partial"
+    }
+   ],
+   "tickets": [
+    "#738 P23 (unclaimed)"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/risk-chatbot/",
+   "workflow": "ai",
+   "audience": "Member",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U008",
+     "role": "Member",
+     "surface": "AI Risk Advisor",
+     "phone": [
+      "A23Phone"
+     ],
+     "desktop": [
+      "A23Desk"
+     ],
+     "design": "Partial"
+    }
+   ],
+   "tickets": [
+    "#738 P23 (unclaimed)",
+    "#806 UX22"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/scanner/",
+   "workflow": "member",
+   "audience": "Member",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U009",
+     "role": "Member",
+     "surface": "Wallet Scanner",
+     "phone": [
+      "W14Phone"
+     ],
+     "desktop": [
+      "W14Desk"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "#729 P14",
+    "#1036"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/approvals/",
+   "workflow": "member",
+   "audience": "Member",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U010",
+     "role": "Member",
+     "surface": "Token Approvals",
+     "phone": [
+      "W14Phone"
+     ],
+     "desktop": [
+      "W14Desk"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "#729 P14"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/rwa-asset-score/",
+   "workflow": "advisor",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U011",
+     "role": "Analyst",
+     "surface": "RWA Asset Risk Score",
+     "phone": [
+      "S17Phone"
+     ],
+     "desktop": [
+      "S17Dossier"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "#732 P17"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/rwa-chatbot/",
+   "workflow": "ai",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U012",
+     "role": "Analyst",
+     "surface": "AI RWA Advisor",
+     "phone": [
+      "S17Phone"
+     ],
+     "desktop": [
+      "S17Dossier"
+     ],
+     "design": "Partial"
+    }
+   ],
+   "tickets": [
+    "#732 P17",
+    "#738 P23"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/portfolio-rwa-exposure/",
+   "workflow": "advisor",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U013",
+     "role": "Analyst",
+     "surface": "Portfolio RWA Exposure",
+     "phone": [
+      "S17Phone",
+      "F18Phone"
+     ],
+     "desktop": [
+      "S17Dossier",
+      "F18Desk"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "#732 P17",
+    "#137 (canvas text alternatives)"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/issuer-due-diligence/",
+   "workflow": "advisor",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U014",
+     "role": "Analyst",
+     "surface": "Issuer Due Diligence",
+     "phone": [
+      "S17Phone"
+     ],
+     "desktop": [
+      "S17Dossier"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "#732 P17"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/custody-por/",
+   "workflow": "advisor",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U015",
+     "role": "Analyst",
+     "surface": "Custody & PoR",
+     "phone": [
+      "S17Phone"
+     ],
+     "desktop": [
+      "S17Dossier"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "#732 P17"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/legal-compliance/",
+   "workflow": "advisor",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U016",
+     "role": "Analyst",
+     "surface": "Legal & Regulatory",
+     "phone": [
+      "S17Phone"
+     ],
+     "desktop": [
+      "S17Dossier"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "#732 P17"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/liquidity-redemption/",
+   "workflow": "advisor",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U017",
+     "role": "Analyst",
+     "surface": "Liquidity & Redemption",
+     "phone": [
+      "S17Phone"
+     ],
+     "desktop": [
+      "S17Dossier"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "#732 P17"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/oracle-integrity/",
+   "workflow": "advisor",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U018",
+     "role": "Analyst",
+     "surface": "Oracle & Data Integrity",
+     "phone": [
+      "S17Phone"
+     ],
+     "desktop": [
+      "S17Dossier"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "#732 P17"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/yield-risk-adjusted/",
+   "workflow": "advisor",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U019",
+     "role": "Analyst",
+     "surface": "Yield & Risk-Adjusted",
+     "phone": [
+      "S17Phone"
+     ],
+     "desktop": [
+      "S17Dossier"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "#732 P17"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/audit-toolkit/",
+   "workflow": "report",
+   "audience": "Member",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U020",
+     "role": "Member",
+     "surface": "Audit & Export Toolkit",
+     "phone": [
+      "Report"
+     ],
+     "desktop": [],
+     "design": "phone only"
+    }
+   ],
+   "tickets": [
+    "#724 P08"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/audits/",
+   "workflow": "public",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U021",
+     "role": "Analyst",
+     "surface": "Audit Directory",
+     "phone": [
+      "P15Phone"
+     ],
+     "desktop": [
+      "P15Desk",
+      "P15Contract"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "#730 P15"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/settings/",
+   "workflow": "billing",
+   "audience": "Member",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U022",
+     "role": "Member",
+     "surface": "Wallets, Billing & API",
+     "phone": [
+      "I20Settings"
+     ],
+     "desktop": [
+      "I20Desk"
+     ],
+     "design": "Partial"
+    }
+   ],
+   "tickets": [
+    "#735 P20",
+    "#736 P21",
+    "#798 UX18"
+   ],
+   "note": "Wallets, billing and API keys share one page"
+  },
+  {
+   "route": "/dashboard/report-issue/",
+   "workflow": "member",
+   "audience": "Member",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U026",
+     "role": "Member",
+     "surface": "Report an Issue",
+     "phone": [
+      "T26Phone"
+     ],
+     "desktop": [
+      "T26Help"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "#741 P26"
+   ],
+   "note": null
+  },
+  {
+   "route": "/dashboard/reports/",
+   "workflow": "report",
+   "audience": "Pro owner",
+   "flag": "pro_reports",
+   "u_ids": [],
+   "tickets": [
+    "#724 P08",
+    "#774–#778 UX08–UX11",
+    "#871 MW14"
+   ],
+   "note": "Not in the sidebar while pro_reports is off; signed-out and Free states render"
+  },
+  {
+   "route": "/dashboard/inbox/",
+   "workflow": "pro",
+   "audience": "Pro owner",
+   "flag": "pro_shell",
+   "u_ids": [],
+   "tickets": [
+    "#810 UX26",
+    "#719 P03"
+   ],
+   "note": "SAMPLE data while pro_shell is off"
+  },
+  {
+   "route": "/dashboard/workspace/",
+   "workflow": "pro",
+   "audience": "Advisor",
+   "flag": "pro_shell",
+   "u_ids": [],
+   "tickets": [
+    "#779 UX12",
+    "#723 P07"
+   ],
+   "note": "SAMPLE data while pro_shell is off"
+  },
+  {
+   "route": "/dashboard/dossiers/",
+   "workflow": "pro",
+   "audience": "Advisor",
+   "flag": "pro_shell",
+   "u_ids": [],
+   "tickets": [
+    "#813 UX29",
+    "#730 P15"
+   ],
+   "note": "SAMPLE data while pro_shell is off"
+  },
+  {
+   "route": "/dashboard/flows/",
+   "workflow": "wallet",
+   "audience": "Pro owner",
+   "flag": "pro_shell",
+   "u_ids": [],
+   "tickets": [
+    "#852 MW05"
+   ],
+   "note": "SAMPLE data while pro_shell is off"
+  },
+  {
+   "route": "/dashboard/usage/",
+   "workflow": "billing",
+   "audience": "Pro owner",
+   "flag": "pro_shell",
+   "u_ids": [],
+   "tickets": [
+    "#860 MW08",
+    "#856 MW07"
+   ],
+   "note": "SAMPLE data while pro_shell is off"
+  },
+  {
+   "route": "/dashboard/market-intel/",
+   "workflow": "admin",
+   "audience": "Operator",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#135"
+   ],
+   "note": "Operator page under /dashboard/; needs ADMIN_TOKEN"
+  },
+  {
+   "route": "/dashboard/states-gallery/",
+   "workflow": "internal",
+   "audience": "Designer",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#138"
+   ],
+   "note": "Internal state gallery; loading placeholders are intentional"
+  },
+  {
+   "route": "/dashboard/no-such-view/",
+   "workflow": "member",
+   "audience": "Member",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "U202"
+   ],
+   "note": "Unknown dashboard path → 404 with recovery"
+  },
+  {
+   "route": "/account/",
+   "workflow": "member",
+   "audience": "Member",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U024",
+     "role": "Member",
+     "surface": "Account",
+     "phone": [
+      "I20Phone"
+     ],
+     "desktop": [
+      "I20Desk"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "#735 P20",
+    "#816 UX32"
+   ],
+   "note": null
+  },
+  {
+   "route": "/account/privacy/",
+   "workflow": "member",
+   "audience": "Member",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U025",
+     "role": "Member",
+     "surface": "Privacy Preferences",
+     "phone": [
+      "I20Settings"
+     ],
+     "desktop": [
+      "I20Desk"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "#735 P20"
+   ],
+   "note": null
+  },
+  {
+   "route": "/admin/",
+   "workflow": "admin",
+   "audience": "Super Admin",
+   "flag": null,
+   "u_ids": [
+    {
+     "id": "U027",
+     "role": "Scoped staff",
+     "surface": "Users",
+     "phone": [
+      "M25Phone"
+     ],
+     "desktop": [
+      "M25Admin"
+     ],
+     "design": "phone and desktop"
+    },
+    {
+     "id": "U028",
+     "role": "Scoped staff",
+     "surface": "Subscriptions",
+     "phone": [
+      "M25Phone"
+     ],
+     "desktop": [
+      "M25Admin"
+     ],
+     "design": "phone and desktop"
+    },
+    {
+     "id": "U029",
+     "role": "Scoped staff",
+     "surface": "Alerts",
+     "phone": [
+      "M25Phone"
+     ],
+     "desktop": [
+      "M25Admin"
+     ],
+     "design": "phone and desktop"
+    },
+    {
+     "id": "U030",
+     "role": "Scoped staff",
+     "surface": "Chatbot leads",
+     "phone": [
+      "M25Phone"
+     ],
+     "desktop": [
+      "M25Admin"
+     ],
+     "design": "phone and desktop"
+    },
+    {
+     "id": "U031",
+     "role": "Scoped staff",
+     "surface": "Retention",
+     "phone": [
+      "M25Phone"
+     ],
+     "desktop": [
+      "M25Admin"
+     ],
+     "design": "phone and desktop"
+    },
+    {
+     "id": "U032",
+     "role": "Scoped staff",
+     "surface": "Health",
+     "phone": [
+      "O24Phone"
+     ],
+     "desktop": [
+      "O24Desk"
+     ],
+     "design": "Partial"
+    },
+    {
+     "id": "U033",
+     "role": "Scoped staff",
+     "surface": "Audit log",
+     "phone": [
+      "M25Phone"
+     ],
+     "desktop": [
+      "M25Admin"
+     ],
+     "design": "phone and desktop"
+    }
+   ],
+   "tickets": [
+    "#740 P25",
+    "#1032"
+   ],
+   "note": null
+  },
+  {
+   "route": "/admin/nodes/",
+   "workflow": "admin",
+   "audience": "Super Admin",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#244",
+    "#739 P24 (unclaimed)"
+   ],
+   "note": "Denied: answers 'Not found' without revealing content"
+  },
+  {
+   "route": "/api/",
+   "workflow": "developer",
+   "audience": "Integrator",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#726 P10",
+    "#1006"
+   ],
+   "note": null
+  },
+  {
+   "route": "/api/migration/",
+   "workflow": "developer",
+   "audience": "Integrator",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#180",
+    "#1035"
+   ],
+   "note": "Was a JSON 404 in production (router)"
+  },
+  {
+   "route": "/badge/",
+   "workflow": "developer",
+   "audience": "Publisher",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#726 P10",
+    "#1038"
+   ],
+   "note": null
+  },
+  {
+   "route": "/audits/aave-v3-openzeppelin/",
+   "workflow": "public",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "U021"
+   ],
+   "note": null
+  },
+  {
+   "route": "/audits/aave-v3-trail-of-bits/",
+   "workflow": "public",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "U021"
+   ],
+   "note": null
+  },
+  {
+   "route": "/audits/compound-v3-chainsecurity/",
+   "workflow": "public",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "U021"
+   ],
+   "note": null
+  },
+  {
+   "route": "/audits/compound-v3-openzeppelin/",
+   "workflow": "public",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "U021"
+   ],
+   "note": null
+  },
+  {
+   "route": "/audits/uniswap-v3-abdk/",
+   "workflow": "public",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "U021"
+   ],
+   "note": null
+  },
+  {
+   "route": "/audits/uniswap-v3-trail-of-bits/",
+   "workflow": "public",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "U021"
+   ],
+   "note": null
+  }
+ ]
+}

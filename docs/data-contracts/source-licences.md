@@ -1,0 +1,80 @@
+# Source licences: requirements, candidates, current use and register (#195)
+
+Status: **decision pending (designated owner)**. Prepared by S15 on 2026-12-14 at `df2de95`.
+Nothing is purchased, signed or switched on by this file. No row says what a provider's terms allow unless those terms were read and dated here.
+
+Machine-readable register: [`source-licences.json`](source-licences.json). Check: `worker/lib/licence-register.js`. Tests: `test/licence-register.mjs`.
+
+## 1. Requirements sheet
+
+Rights needed for the M1 first-25 slice (#111), and later for the top 100.
+
+| # | Requirement | Needed for | Notes |
+|---|---|---|---|
+| R1 | Spot price, USD, for the first 25 fungibles (then 100) | rank, capitalization (#111, #169) | Exact decimal strings, with an as-of time per observation (#160) |
+| R2 | Circulating supply that can be attributed independently, per asset | capitalization = price × supply | **No supply source is fetched today.** The only capitalization read is the aggregator's own `mcap` on a protocol record |
+| R3 | History depth | replay, walk-forward, restatement (#165, #245) | To be set after the baseline measurement (#203). Not assumed here |
+| R4 | Update cadence | freshness budgets (#146) | Must cover `price_observation` in `worker/lib/freshness.js` |
+| R5 | Public display on web pages | research pages, landing | Channel `page` |
+| R6 | Cache, and store raw responses | evidence store (#196), PIT archive (#245) | Raw vendor bytes are never committed to the public repository (`licence-classes.md`) |
+| R7 | Derive scores and ranks, and publish them | rank snapshots, ratings | Derived data rights must be stated separately from raw-data rights |
+| R8 | Export (CSV/JSON/PDF) | signed-out evidence export (#222) | Channel `export` |
+| R9 | Serve through the public API and paid API keys | `/api/v1`, `worker/lib/api-keys.js` | Channel `api`: redistribution to customers' products |
+| R10 | Attribution wording | every channel above | Text stored per licence; shown wherever the field is shown |
+| R11 | Effect of termination on stored history | archive, replay | Delete, keep for audit, or keep with no publication |
+
+## 2. Candidate comparison (primary and independent corroborating)
+
+**Terms read: none.** On 2026-12-14 S15 tried the official terms pages listed below. This session's network policy blocks every one of those hosts (`ENOTFOUND` at the proxy), so no page was read. Under the #195 acceptance rule ("no row asserts terms that were not read"), every cell below is **not read**. The candidates are named only so the reading can be done. None is pre-selected.
+
+| Candidate | Role considered | Terms page to read | Date read | Permits R5–R11? | Open questions for the vendor |
+|---|---|---|---|---|---|
+| CoinGecko (keyless + paid API) | primary price; current | coingecko.com/en/api_terms; coingecko.com/en/methodology | not read (host blocked 2026-12-14) | not read | Does the keyless tier allow commercial use? Which plan allows API redistribution (R9) and stored history (R6, R11)? |
+| CoinMarketCap API | primary price + supply | coinmarketcap.com/api/terms/ | not read | not read | Supply methodology; redistribution plan; attribution |
+| Kaiko | primary (institutional) | kaiko.com legal pages | not read | not read | Derived-data rights; export rights |
+| Coin Metrics | corroborating supply/price | coinmetrics.io/terms-of-use/ | not read | not read | Whether Community data carries a licence that excludes commercial use |
+| Chainlink data feeds (on-chain) | corroborating price, separate lineage | docs.chain.link/data-feeds; chain.link/terms | not read | not read | Terms for reading feeds off-chain and republishing them |
+| Pyth (on-chain) | corroborating price, separate lineage | pyth.network terms / data licence | not read | not read | Whether redistribution of published prices is permitted |
+| DefiLlama (TVL, coins) | current TVL; current price fallback | defillama.com/terms; docs.llama.fi | not read | not read | Licence of the API data. Does the coins endpoint carry upstream vendor terms? |
+
+Independence (#194): the current price fallback (`coins.llama.fi`) is requested **by the primary's own identifiers** (`coingecko:<id>`, `worker/lib/prices.js`). The register records `coingecko` among its upstreams, so `independence()` reports the pair as **not independent**. A corroborating source must have a lineage with no shared upstream. Of the candidates above, only an on-chain oracle could meet that, and only once its own upstream exchanges are documented.
+
+To complete this section: an operator on a network that can reach these hosts reads each page and fills in the "Date read" and "Permits" cells, quoting each page. Any cell without a quote stays "not read".
+
+## 3. Current-use review (every upstream the code calls today)
+
+Sourced from the code at `df2de95` (`grep` over `worker/` for upstream hosts). "Applicable terms" stays **not read** for the reason given in §2. The outcome column is the handling proposed while terms are unknown. It follows the S10 prerequisites row `market-data-licence`: "Only sources whose current terms permit the use are published; anything else is withheld as not licensed".
+
+| Licence id | Upstream / endpoint | Used for | Published today on | Applicable terms | Proposed handling until decided |
+|---|---|---|---|---|---|
+| `lic-coingecko-public-api` | api.coingecko.com (keyless), pro-api (optional key) | price, FX, token price | pages, exports, legacy API, wallet score inputs | not read | **Owner decision.** Either confirm the tier permits current display and API use, or withhold price fields from export and API |
+| `lic-defillama-coins` | coins.llama.fi (keyless) | price fallback | same as above when primary fails | not read | Same as primary. Never presented as corroboration (shares an upstream) |
+| `lic-defillama-api` | api.llama.fi (keyless) | protocol TVL, `mcap` | dashboard, protocol score, `/api` | not read | Attribute ("TVL from DefiLlama" is already shown); confirm API redistribution |
+| `lic-alchemy-nft` | Alchemy NFT API (key) | NFT holdings, floor | wallet NFT view | not read | Confirm display rights; floor values withheld from export until confirmed |
+| `lic-moralis` | deep-index.moralis.io (key) | NFT/token balances | wallet views | not read | As above |
+| `lic-reservoir` | api*.reservoir.tools (keyless) | NFT holdings, floor | wallet NFT view | not read; current availability of the service also unverified | Confirm the service is still offered; if not, remove the tier (owner: S04/S06 domain) |
+| `lic-etherscan-family` | Etherscan and chain explorers (key) | wallet history, contract metadata | wallet score inputs, approvals | not read | Inputs only. Raw responses are not republished |
+| `lic-public-rpc` | publicnode and chain RPC | chain state | inputs | public chain data; endpoint terms not read | Inputs only |
+| `lic-snapshot-hub` | hub.snapshot.org (keyless) | governance votes | wallet score inputs | not read | Inputs only |
+| `lic-sanctions-feed` | operator-configured list | screening | never published as a field | not read | Screening only |
+
+## 4. Register and enforcement
+
+- Register: `source-licences.json`, schema `source-licences/1`. It has licence id, source, endpoints, scope of use, redistribution class (`none`, `display_only`, `display_and_export`, `api`), attribution, effective and expiry dates, upstream lineage, `decision_ref` and reviewer. The document references are stored privately and never appear here.
+- States: proposed, under_review, active, expiring (30 days before expiry), expired, terminated. **A row can be `active` only with an owner `decision_ref` and an effective date.** `registerProblems()` refuses anything else, so a grant cannot be invented in code.
+- Publish-time check (`worker/lib/licence-register.js`): `fieldDecision` / `derivedDecision` / `applyLicences` return `permitted`, `permitted_with_attribution` or `withheld` with a reason. The same function serves `page`, `export` and `api`, so a field is withheld the same way on every channel. `withheldFieldsFor()` produces the `withheldFields` set that `/api/v1` already accepts (`worker/handlers/v1/assets.js`).
+- Fixtures (`test/licence-register.mjs`): the four #195 cases (display-only vs API, expired licence withheld everywhere, shared upstream not independent), plus fail-closed edges. **45/45 pass.** The suite line in `test/run.mjs` is handed to S03, which owns the suite list.
+- M1 field map (`m1_fields`): `circulating_supply` maps to **no licence**, because no attributable supply source is fetched, so it and anything derived from it are withheld.
+
+**Not wired into live handlers.** Every current row is `under_review`, so wiring the check today would withhold all market data. Wiring is the owner's #195 decision: either "select primary and corroborating sources", or "defer; M1 publishes only fields permitted today". The second still needs §3 terms read before it can say what *is* permitted today.
+
+## 5. Owner decision card
+
+| Field | Value |
+|---|---|
+| Decision needed | Select primary + corroborating sources, **or** "defer; M1 publishes only fields permitted today" |
+| Evidence attached | §1 requirements, §3 current-use rows, register + check + fixtures |
+| Evidence missing | Every terms page in §2/§3 read and dated (blocked here by network policy); supply source |
+| Who | Designated owner (decision); data engineer (wiring after decision) |
+| Next executable step | From a network that allows the listed hosts, read each terms page and fill in §2/§3 with quotes and dates. Then the owner records the decision with a date in `decision_ref` |
+| Not to do | Mark any row `active` without that record; publish prices or supply under assumed terms |

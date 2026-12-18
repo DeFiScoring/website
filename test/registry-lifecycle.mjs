@@ -114,6 +114,28 @@ function projection(db) {
       (await resolveAsset(r.db, S)).status === "resolved" && (await resolveAsset(r.db, S, { asOf: at(fx, 1) })).status === "not-found");
   }
 
+  // ---- 3b. collision vs redenomination (#149) -------------------------------
+  // Two assets sharing a ticker are two identities: neither is tombstoned and
+  // no succession edge is inferred. Only an explicit redenominate event links
+  // an old id to a successor.
+  {
+    const SUCC = "('redenominated_to','migrated_to','merged_into','split_into')";
+    const fc = fixtures["01-ticker-collision"]; const c = await replay(fc);
+    const ca = await resolveAsset(c.db, fc.ids.A), cb = await resolveAsset(c.db, fc.ids.B);
+    const cEdges = c.db.db.prepare(`SELECT COUNT(*) AS n FROM registry_relationships WHERE kind IN ${SUCC}`).get().n;
+    check("03b collision: both ids stay resolved, none tombstoned, no succession edge inferred from the shared ticker",
+      ca.status === "resolved" && cb.status === "resolved" && !ca.tombstone && !cb.tombstone && cEdges === 0, { ca, cb, cEdges });
+    const overlap = await resolveTicker(c.db, "ABC", { asOf: at(fc, 2) });
+    check("03b collision: the shared ticker is ambiguous, never resolved to a successor", overlap.status === "ambiguous" && !overlap.successor, overlap);
+    const fr = fixtures["03-redenomination"]; const r = await replay(fr);
+    const ra = await resolveAsset(r.db, fr.ids.A);
+    const rEdges = r.db.db.prepare(`SELECT from_id, to_id FROM registry_relationships WHERE kind IN ${SUCC}`).all();
+    check("03b redenomination: the old id is tombstoned with the successor, through exactly one explicit edge",
+      ra.status === "tombstoned" && ra.tombstone.successor === fr.ids.S && rEdges.length === 1 && rEdges[0].from_id === fr.ids.A && rEdges[0].to_id === fr.ids.S, { ra, rEdges });
+    check("03b the two cases never share an outcome: collision ids keep their own identity, the redenominated id does not",
+      [ca.status, cb.status].every((x) => x !== ra.status));
+  }
+
   // ---- 4. delisting ---------------------------------------------------------
   {
     const fx = fixtures["04-delisting"]; const { A } = fx.ids;
@@ -140,6 +162,12 @@ function projection(db) {
     check("05 three deployments before the effective time, four after",
       b.deployments.length === 3 && a.deployments.length === 4 && a.deployments.some((x) => x.id === D[3]), { b: b.deployments.length, a: a.deployments.length });
     check("05 asset ID unchanged", (await resolveAsset(r.db, A)).id === A);
+    // Current resolution (no as_of) and as published before the fourth was recorded.
+    const cur = await listDeployments(r.db, A);
+    check("05 current list: all four deployments", cur.deployments.length === 4 && D.every((d) => cur.deployments.some((x) => x.id === d)), cur.deployments.map((x) => x.id));
+    const pub = await listDeployments(r.db, A, { knownAt: fx.events[4].prov.recordedAt - 1 });
+    check("05 as published before the fourth was recorded: three, even for the current time",
+      pub.deployments.length === 3 && !pub.deployments.some((x) => x.id === D[3]), pub.deployments.map((x) => x.id));
   }
 
   // ---- 6. reorganization ----------------------------------------------------
@@ -170,6 +198,19 @@ function projection(db) {
     for (const [label, r] of [["in order", inOrder], ["arrival order", arrival]]) {
       check(`07 (${label}) ticker NEW now, OLD as of T0+0.5d`,
         (await nameAt(r.db, fx.ids.A, "ticker")) === "NEW" && (await nameAt(r.db, fx.ids.A, "ticker", { asOf: at(fx, 0.5) })) === "OLD");
+      // As published (#152): what a reader saw at a recorded date, whichever order the events arrived in.
+      const renameRec = fx.events[3].prov.recordedAt, migrateRec = fx.events[4].prov.recordedAt;
+      check(`07 (${label}) as published before the rename was recorded: OLD, even for the current time`,
+        (await nameAt(r.db, fx.ids.A, "ticker", { knownAt: renameRec - 1 })) === "OLD" && (await nameAt(r.db, fx.ids.A, "ticker", { knownAt: renameRec })) === "NEW");
+      const parts2 = (d) => ({ chainNamespace: d.chainNamespace, chainReference: d.chainReference, assetNamespace: d.assetNamespace, assetReference: d.assetReference });
+      const from = fx.events[2].args.deployment, to = fx.events[4].args.to;
+      const late = at(fx, 3);
+      const beforeMig = [await resolveContract(r.db, parts2(from), { asOf: late, knownAt: migrateRec - 1 }), await resolveContract(r.db, parts2(to), { asOf: late, knownAt: migrateRec - 1 })];
+      const afterMig = [await resolveContract(r.db, parts2(from), { asOf: late }), await resolveContract(r.db, parts2(to), { asOf: late })];
+      check(`07 (${label}) as published before the migration was recorded: old contract resolves, new one unknown`,
+        beforeMig[0].status === "resolved" && beforeMig[1].status === "not-found", beforeMig.map((x) => x.status));
+      check(`07 (${label}) now: old contract is a tombstone pointing at the new deployment, new one resolves`,
+        afterMig[0].status === "tombstoned" && afterMig[0].tombstone.successor === to.id && afterMig[1].status === "resolved", afterMig.map((x) => [x.status, x.tombstone]));
     }
   }
 

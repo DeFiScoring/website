@@ -1,0 +1,132 @@
+// Risk R3 (#762): single-market liquidation journal on the issue's synthetic
+// fixture, checked against an independent reference written here with plain
+// [numerator, denominator] BigInt pairs (no shared code with the module).
+import {
+  Q, openJournal, applyLiquidation, seizure, eligibility, healthFactor, swapExactIn, evaluateSale, report, inputHash,
+} from "../worker/lib/risk/liquidation-journal.js";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const is = (x, s) => String(x) === s;
+
+/* ---------- independent reference (plain fractions) ---------- */
+const R = {
+  g: (a, b) => { a = a < 0n ? -a : a; while (b) [a, b] = [b, a % b]; return a; },
+  n: ([a, b]) => { const g = R.g(a, b); return [a / g, b / g]; },
+  add: (x, y) => R.n([x[0] * y[1] + y[0] * x[1], x[1] * y[1]]),
+  sub: (x, y) => R.n([x[0] * y[1] - y[0] * x[1], x[1] * y[1]]),
+  mul: (x, y) => R.n([x[0] * y[0], x[1] * y[1]]),
+  div: (x, y) => R.n([x[0] * y[1], x[1] * y[0]]),
+  s: ([a, b]) => (b === 1n ? `${a}` : `${a}/${b}`),
+};
+const F = (a, b = 1n) => R.n([BigInt(a), BigInt(b)]);
+function reference() {
+  // collateral 10 @ 90, debt 800, LT 0.8, bonus 0.1, treasury 0.2 of bonus, repay 400
+  const C = F(10), P = F(90), Dt = F(800), LT = F(8, 10), B = F(1, 10), T = F(2, 10), rep = F(400);
+  const hf0 = R.div(R.mul(R.mul(C, P), LT), Dt);
+  const bonusUnits = R.div(R.mul(rep, B), P);
+  const treasury = R.mul(bonusUnits, T);
+  const seized = R.div(R.mul(rep, R.add(F(1), B)), P);
+  const liq = R.sub(seized, treasury);
+  const C1 = R.sub(C, seized), D1 = R.sub(Dt, rep);
+  const hf1 = R.div(R.mul(R.mul(C1, P), LT), D1);
+  // pool 100 collateral by 9000 debt units, no fee: out = y·a/(x+a)
+  const sell = (x, y, a) => { const out = R.div(R.mul(y, a), R.add(x, a)); return { out, x: R.add(x, a), y: R.sub(y, out) }; };
+  const s1 = sell(F(100), F(9000), liq);
+  const s2 = sell(s1.x, s1.y, liq);
+  return { hf0, treasury, liq, C1, D1, hf1, out1: s1.out, out2: s2.out, total: R.add(s1.out, s2.out) };
+}
+const REF = reference();
+
+/* ---------- the fixture ---------- */
+const RULE = { version: "toy-lending@1 (synthetic)", close_factor: "0.5", liquidation_threshold: "0.8", bonus: "0.1", treasury_share_of_bonus: "0.2" };
+const POS = { collateral: "10", debt: "800", price: "90" };
+const POOL = { x: "100", y: "9000", fee: "0" };
+
+{
+  const j0 = openJournal(POS, RULE);
+  check("HF starts at 0.90", is(healthFactor(j0.position, RULE), "9/10") && is(healthFactor(j0.position, RULE), R.s(REF.hf0)));
+  const e = eligibility(j0.position, RULE, "400");
+  check("repayment 400 is eligible under the 50% cap (cap 400)", e.eligible && is(e.cap, "400"));
+  check("repayment 401 exceeds the close factor", eligibility(j0.position, RULE, "401").reason === "repay_exceeds_close_factor");
+  const s = seizure(j0.position, RULE, "400");
+  check("4.8 collateral to the liquidator", is(s.liquidator, "24/5") && is(s.liquidator, R.s(REF.liq)));
+  check("4/45 collateral to treasury", is(s.treasury, "4/45") && is(s.treasury, R.s(REF.treasury)));
+  const r = applyLiquidation(j0, { id: "evt_liq_1", repay: "400" });
+  check("leaves 46/9 collateral and 400 live debt", r.outcome === "executed" && is(r.journal.position.collateral, "46/9") && is(r.journal.position.debt, "400") &&
+    is(r.journal.position.collateral, R.s(REF.C1)) && is(r.journal.position.debt, R.s(REF.D1)));
+  check("post-event HF is 0.92", is(r.hf_after, "23/25") && is(r.hf_after, R.s(REF.hf1)));
+  check("journal entries conserve collateral (liquidator + treasury = borrower's loss)",
+    r.journal.entries.filter((x) => x.unit === "collateral").reduce((a, x) => a.add(x.amount), Q.of(0)).isZero());
+  check("the input journal is not mutated", is(j0.position.debt, "800") && j0.applied.length === 0);
+  const again = applyLiquidation(r.journal, { id: "evt_liq_1", repay: "400" });
+  check("replaying the same event cannot debit twice", again.outcome === "duplicate" && again.journal === r.journal && is(again.journal.position.debt, "400"));
+  const healthy = applyLiquidation(r.journal, { id: "evt_liq_2", repay: "100" });
+  check("HF 0.92 is still below 1: a second, different event of 100 (new cap 200) executes; 201 exceeds the cap",
+    healthy.outcome === "executed" && eligibility(r.journal.position, RULE, "201").reason === "repay_exceeds_close_factor", healthy);
+}
+
+/* ---------- sale feasibility on the toy pool ---------- */
+{
+  const sell = swapExactIn(POOL, "24/5");
+  check("selling 4.8 into the fee-free 100 × 9,000 pool returns 54,000/131", is(sell.out, "54000/131") && is(sell.out, R.s(REF.out1)));
+  const g10 = evaluateSale({ pool: POOL, amount: "24/5", repay: "400", gas: "10" });
+  check("gas 10: positive profit, the sale is admitted; reserve repayment remains 400", g10.executed && g10.profit.cmp(0) > 0 && is(g10.profit, "290/131"), g10);
+  const g15 = evaluateSale({ pool: POOL, amount: "24/5", repay: "400", gas: "15" });
+  check("gas 15: rejected without mutating balances", !g15.executed && g15.reason === "unprofitable" && g15.pool === POOL && POOL.x === "100" && POOL.y === "9000");
+  const j = openJournal(POS, RULE);
+  const blocked = applyLiquidation(j, { id: "evt_liq_g15", repay: "400" }, { sale: g15 });
+  check("an infeasible sale leaves the journal unchanged and the repayment unsettled", blocked.outcome === "not_executed" && blocked.journal === j);
+  const rep = report(j, { requested: [{ id: "evt_liq_g15", repay: "400" }] });
+  check("report: eligible 400, executed 0, unsettled 400 — reported separately", is(rep.eligible_repay.value, "400") && is(rep.executed_repay.value, "0") && is(rep.unsettled_repay.value, "400"));
+  const nodepth = evaluateSale({ pool: { y: "9000" }, amount: "24/5", repay: "400", gas: "10" });
+  check("missing depth withholds feasibility", nodepth.feasible === null && nodepth.reason === "depth_missing");
+}
+
+/* ---------- a second forced sale into depleted reserves ---------- */
+{
+  const first = swapExactIn(POOL, "24/5");
+  const second = swapExactIn(first.pool, "24/5");
+  const total = first.out.add(second.out);
+  check("second sale uses depleted reserves: proceeds smaller than the first", second.out.cmp(first.out) < 0);
+  check("total forced-sale proceeds ≈ 788.321168 and equal the reference exactly", total.toFixed(6) === "788.321168" && is(total, R.s(REF.total)), total.toFixed(6));
+  check("the forced case is separate from the voluntary sale (voluntary = 54,000/131 alone)", !is(total, "54000/131"));
+}
+
+/* ---------- report: independent figures and withholding ---------- */
+{
+  const r = applyLiquidation(openJournal(POS, RULE), { id: "evt_liq_1", repay: "400" });
+  const rep = report(r.journal, { requested: [{ id: "evt_liq_1", repay: "400" }] });
+  check("report after execution: executed 400, unsettled 0, live debt 400", is(rep.executed_repay.value, "400") && is(rep.unsettled_repay.value, "0") && is(rep.live_debt.value, "400"));
+  check("recognized deficit 0 (collateral 460 covers debt 400); verified coverage 23/20", is(rep.recognized_deficit.value, "0") && is(rep.verified_coverage.value, "23/20"));
+  const noVer = report({ ...r.journal, rule: { ...RULE, version: undefined } });
+  check("missing rule version withholds eligible, unsettled and HF — not executed or live debt",
+    noVer.eligible_repay.withheld === "rule_version_missing" && noVer.unsettled_repay.withheld === "rule_version_missing" && noVer.health_factor.withheld === "rule_version_missing" &&
+    noVer.live_debt.value != null);
+  check("missing depth withholds feasibility in the report", report(r.journal, { depth_available: false }).feasible.withheld === "depth_missing");
+  check("missing rule version also makes an event ineligible-unknown, not eligible", eligibility(POS, { ...RULE, version: "" }, "400").eligible === null);
+  check("input hash is stable and changes with the inputs", inputHash(r.journal) === rep.input_hash && inputHash(openJournal(POS, RULE)) !== rep.input_hash && /^sha256:[0-9a-f]{64}$/.test(rep.input_hash));
+  const deficit = report(openJournal({ collateral: "1", debt: "800", price: "90" }, RULE));
+  check("a proven shortfall is a recognized deficit (800 − 90 = 710)", is(deficit.recognized_deficit.value, "710"));
+}
+
+/* ---------- smallest-unit boundaries: exact vs implementation rounding ---------- */
+{
+  // Raw units with 18 decimals: rounding the seized amount down to a whole raw
+  // unit must never round in the liquidator's favour beyond one unit.
+  const RAW = 10n ** 18n;
+  const s = seizure({ collateral: "10", debt: "800", price: "90" }, RULE, "400");
+  const exactRaw = s.liquidator.mul(String(RAW));
+  const floorRaw = exactRaw.n / exactRaw.d;
+  check("4.8 is exact in raw units (no rounding needed)", exactRaw.d === 1n && floorRaw === 48n * 10n ** 17n);
+  const t = s.treasury.mul(String(RAW));
+  const tFloor = t.n / t.d;
+  check("4/45 in raw units rounds down by less than one unit, and the remainder is visible", t.d !== 1n && Q.of(String(tFloor)).cmp(t) < 0 && t.sub(String(tFloor)).cmp(1) < 0);
+}
+
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

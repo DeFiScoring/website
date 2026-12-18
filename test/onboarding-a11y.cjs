@@ -2,6 +2,10 @@
 // Keyboard and focus behaviour of the first-run onboarding dialog (#defi-ob,
 // assets/js/onboarding.js) and the mobile sidebar drawer, in a real Chromium.
 //
+// These are the #94 focus assertions. #139's matrix extends them and must not
+// weaken them: do not remove, relax or skip a check here to make another
+// suite pass; fix the page instead.
+//
 // Not part of `npm test`: that suite runs on a CI job with no Ruby and no
 // browser, and this one needs both — a Jekyll build in _site/ and Playwright's
 // Chromium. CI runs it in the "Jekyll site build" job of
@@ -161,7 +165,9 @@ async function cycle(page, key, label, vp) {
 
 async function caseAutoOpen(browser, base, vp) {
   const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "new", step: 1 } });
-  await page.goto(base + "/dashboard/");
+  // #809: the permitted route keeps its query and fragment through dismissal.
+  const route = "/dashboard/?chain=base#defi-home-grid";
+  await page.goto(base + route);
   await waitOpen(page);
   // Focus is moved synchronously on open in the fixed code; poll briefly so a
   // rAF-deferred implementation would also pass, but BODY never does.
@@ -189,6 +195,8 @@ async function caseAutoOpen(browser, base, vp) {
 
   await page.keyboard.press("Escape");
   check(`${vp.name}: Escape closes the dialog`, !(await isOpen(page)));
+  const here = await page.evaluate(() => location.pathname + location.search + location.hash);
+  check(`${vp.name}: dismissing onboarding keeps the route, its filters and fragment`, here === route, here);
 
   // A closed dialog must leave the tab order. It is faded out with opacity,
   // so without visibility:hidden its buttons stay tabbable while invisible.
@@ -205,6 +213,8 @@ async function caseAutoOpen(browser, base, vp) {
   await page.reload();
   await page.waitForTimeout(500);
   check(`${vp.name}: dismissed dialog stays closed on reload`, !(await isOpen(page)));
+  const after = await page.evaluate(() => location.pathname + location.search + location.hash);
+  check(`${vp.name}: the reloaded page is still the original route`, after === route, after);
   await ctx.close();
 }
 
