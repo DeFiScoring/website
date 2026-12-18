@@ -40,6 +40,10 @@ export const QUARANTINE_REASON = Object.freeze({
  * @property {number} attempt       transport attempt id (a fresh attempt does not re-apply)
  */
 
+// Attempt ids are scoped to their logical event: attempt 1 of event A says
+// nothing about attempt 1 of event B.
+const attemptKey = (msg) => `${msg.id}#${msg.attempt}`;
+
 /** The set of producer→consumer version pairs this build supports. */
 export function supportedPair(producer, consumer) {
   // Current and previous major versions inter-operate; anything older is not.
@@ -71,7 +75,7 @@ export function classify(msg, known) {
   if (prior !== undefined && prior !== msg.bytes) {
     return { disposition: DISPOSITION.QUARANTINED, reason: QUARANTINE_REASON.CONFLICT_REUSED_IDENTITY, id: msg.id };
   }
-  if (known.seenAttempts.has(msg.attempt) || (prior !== undefined && prior === msg.bytes)) {
+  if (known.seenAttempts.has(attemptKey(msg)) || (prior !== undefined && prior === msg.bytes)) {
     return { disposition: DISPOSITION.APPLIED, already: true }; // exactly once: a duplicate is a no-op
   }
   if (!known.withinRedriveWindow) {
@@ -95,7 +99,7 @@ export function applyMessage(known, msg, cls) {
   let effect = false;
   if (cls.disposition === DISPOSITION.APPLIED && !cls.already) {
     seenBytes.set(msg.id, msg.bytes);
-    seenAttempts.add(msg.attempt);
+    seenAttempts.add(attemptKey(msg));
     if (msg.seq != null) lastSeq = msg.seq;
     appliedCount++;
     effect = true;

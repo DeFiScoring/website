@@ -22,6 +22,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import worker from "../worker/index.js";
+import { cacheProtocolAbstention, readProtocolAbstention } from "../worker/lib/protocol-abstention.js";
 import { SCORE_MODEL_VERSION } from "../worker/lib/score.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -192,7 +193,7 @@ const raw = (k) => env.DEFI_CACHE.m.get(k)?.v ?? null;
 // Every unexpired cache entry a score route owns, parsed.
 const scoreEntries = () => [...env.DEFI_CACHE.m.entries()]
   .filter(([k, e]) => (k.startsWith("health:") || k.startsWith("score:")) && !(e.exp != null && clock >= e.exp))
-  .map(([k, e]) => ({ k, v: JSON.parse(e.v) }));
+  .map(([k, e]) => { const v = JSON.parse(e.v); return { k, v: k.startsWith("score:abstain:v2:") ? v.body : v }; });
 const numeric = (v) => typeof v === "number";
 const noWalletNumber = (r) => r.status === 200 && r.body && r.body.scored === false && r.body.score === null && r.body.score_band === "unscored";
 const noProtocolNumber = (r) => r.status !== 500 && r.body && r.body.score === null && (r.body.band ?? null) === null &&
@@ -229,11 +230,11 @@ fault = null;
 {
   const bad = scoreEntries().filter(({ v }) => numeric(v.score) || numeric(v.raw_h_s) || (typeof v.band === "string" && v.band));
   check("after every failure kind, no cache entry under health:* or score:* holds a number or a band", bad.length === 0, bad.map((e) => e.k));
-  const labelled = scoreEntries().every(({ v }) => v.scored === false && typeof v.reason === "string");
+  const labelled = scoreEntries().every(({ v }) => v.score === null && typeof v.reason === "string" && (v.scored === false || ["insufficient", "unavailable"].includes(v.status)));
   check("what the legacy wallet route did cache is a labelled abstention (scored:false, reason)", labelled, scoreEntries().map((e) => e.k));
-  check("the protocol route wrote nothing to the cache for any failure kind", env.DEFI_CACHE.puts.every((p) => !p.k.startsWith("score:")),
-    env.DEFI_CACHE.puts.filter((p) => p.k.startsWith("score:")));
-  check("GET /api/wallet-score wrote no score entry of its own", scoreEntries().every(({ k }) => k.startsWith("health:v2:")), scoreEntries().map((e) => e.k));
+  check("protocol abstentions have a separate five-minute cache, never a score or last-good copy",
+    env.DEFI_CACHE.puts.filter((p) => p.k.startsWith("score:")).every((p) => p.k.startsWith("score:abstain:v2:") && p.ttl === 300), env.DEFI_CACHE.puts);
+  check("GET /api/wallet-score wrote no score entry of its own", scoreEntries().every(({ k }) => k.startsWith("health:v2:") || k.startsWith("score:abstain:v2:")), scoreEntries().map((e) => e.k));
 }
 
 // --- 2. partial inputs and an observed zero (protocol route) --------------------------
@@ -300,18 +301,20 @@ fault = null;
     check(`explorer ${kind}: the number holds no points for the unread half (below the fully observed ${ok.body.score})`,
       numeric(S.body.score) && S.body.score < ok.body.score && S.body.score === Math.round(0.4 * P.trust.value + 0.3 * P.liveness.value), S.body.score);
   }
-  // Open decision 8 (docs/data-status.md): that partial score is cached like a
-  // fully observed one and replays after the explorer is back. Pinned so the
-  // cache rule cannot change without this check and the document changing.
+  // Decision 8 (docs/data-status.md), settled by the owner on 2026-12-16 (#551):
+  // that partial score is cached for 120 s, not the six hours an observed one
+  // gets. Within those 120 s it still replays, labelled, after the explorer is
+  // back. Pinned so the cache rule cannot change without this check and the
+  // document changing.
   explorerFault = "timeout";
   const S0 = await protocol(slug);
   const put = env.DEFI_CACHE.puts.filter((p) => p.k === "score:v2:" + slug).pop();
   const fullPut = env.DEFI_CACHE.puts.filter((p) => p.k === "score:v2:fixture-explorer-up").pop();
   explorerFault = null;
   const S1 = await protocol(slug);
-  check("open decision 8: a score computed while the explorer was down is cached for the same lifetime as an observed one",
-    put && fullPut && put.ttl === fullPut.ttl && put.ttl > 0, { put, fullPut });
-  check("open decision 8: it replays after the explorer recovers, and the replay still says partial, why, and cached",
+  check("decision 8 (#551): a score computed while the explorer was down is cached for 120 s, an observed one for 6 h",
+    put && fullPut && put.ttl === 120 && fullPut.ttl === 21600, { put, fullPut });
+  check("decision 8: within those 120 s it replays after the explorer recovers, and the replay still says partial, why, and cached",
     S1.body.cached === true && S1.body.score === S0.body.score && S1.body.status === "partial" && S1.body.reason === "inputs_missing" &&
     S1.body.coverage === S0.body.coverage && S1.body.pillars.security.components.source_verified.reason === "source_unavailable", S1.body);
   clock += (put ? put.ttl : 0) * 1000 + 1000;
@@ -415,12 +418,12 @@ fault = null;
   const P0 = await walletPost(w), G0 = await walletGet(w2), S0 = await protocol(slug);
   check("recovery: starts from three answers without a number", noWalletNumber(P0) && noWalletNumber(G0) && noProtocolNumber(S0), [P0.body, G0.body, S0.body]);
   const held = env.DEFI_CACHE.puts.filter((p) => p.k === "health:v2:" + w).pop();
-  check("recovery: the only abstention held back is the legacy wallet route's, and briefly (at most 5 minutes)",
-    held && held.ttl > 0 && held.ttl <= 300 && raw("score:v2:" + slug) === null, held);
+  check("recovery: wallet and protocol hold brief numeric-free abstentions, without a scored copy",
+    held?.ttl === 120 && env.DEFI_CACHE.puts.some((p) => p.k === "score:abstain:v2:" + slug && p.ttl === 300) && raw("score:v2:" + slug) === null, held);
 
   fault = null; // upstreams answer again
   const S1 = await protocol(slug);
-  check("recovery: the protocol route returns a number on the next valid reading", numeric(S1.body.score) && S1.body.cached === false, S1.body);
+  check("recovery: inside five minutes the protocol replays its unavailable result with HTTP 502 and no number", S1.status === 502 && noProtocolNumber(S1) && S1.body.cached === true, S1.body);
   const G1 = await walletGet(w2);
   check("recovery: GET /api/wallet-score returns a number on the next valid reading", numeric(G1.body.score) && G1.body.scored !== false, G1.body);
   const P1 = await walletPost(w);
@@ -430,6 +433,25 @@ fault = null;
   const P2 = await walletPost(w);
   check("recovery: once the abstention TTL has passed, POST /api/health-score returns a number",
     numeric(P2.body.score) && P2.body.cached === false && P2.body.persisted === true, P2.body);
+  clock += 181 * 1000;
+  const S2 = await protocol(slug);
+  check("recovery: after the protocol abstention expires, a valid reading scores immediately", numeric(S2.body.score) && S2.body.cached === false, S2.body);
+}
+
+// Negative-cache envelopes are bounded and cannot replay a fabricated score.
+{
+  const body = { score: null, status: "unavailable", reason: "fixture" };
+  const key = "score:abstain:v2:cache-guard";
+  for (const patch of [{ body: { ...body, score: 15 } }, { body: { ...body, band: "red" } },
+    { http_status: 200 }, { stored_at: Date.now() - 300000 }, { stored_at: Date.now() + 60000 }]) {
+    await env.DEFI_CACHE.put(key, JSON.stringify({ body, http_status: 502, stored_at: Date.now(), ...patch }));
+    check(`negative cache ignores invalid envelope ${JSON.stringify(patch)}`, await readProtocolAbstention(env, "cache-guard") === null);
+  }
+  let writes = 0;
+  await cacheProtocolAbstention({ DEFI_CACHE: { put: () => { writes++; throw new Error("fixture cache failure"); } } }, "x", body, 502);
+  check("negative cache write failure is best effort and does not throw", writes === 1);
+  check("negative cache read failure is a miss", await readProtocolAbstention({ DEFI_CACHE: { get: () => { throw new Error("fixture cache failure"); } } }, "x") === null);
+  await env.DEFI_CACHE.delete(key);
 }
 
 // --- 6. every stored row names its model ---------------------------------------------------
@@ -439,10 +461,13 @@ fault = null;
     all.length >= 4 && all.every((r) => { try { return JSON.parse(r.source_json).model === SCORE_MODEL_VERSION; } catch { return false; } }),
     all.map((r) => r.source_json.slice(0, 80)));
   // The writer the legacy route used stored rows with no model. It must have
-  // no caller left: every INSERT goes through the wallet-score handler.
+  // no caller left: every INSERT goes through the wallet-score handler. Since
+  // #532 (2026-12-17) it is not defined either, and no INSERT into
+  // health_scores remains in the entry file.
   const index = fs.readFileSync(path.join(root, "worker/index.js"), "utf8");
-  const callers = [...index.matchAll(/^.*\bpersistScore\(.*$/gm)].map((m) => m[0].trim()).filter((l) => !/^async function persistScore\(/.test(l));
-  check("the unversioned legacy writer has no caller", callers.length === 0, callers);
+  const callers = [...index.matchAll(/^.*\bpersistScore\(.*$/gm)].map((m) => m[0].trim());
+  check("the unversioned legacy writer is gone from the entry file (no definition, no caller)", callers.length === 0, callers);
+  check("the entry file has no INSERT INTO health_scores of its own", !/INSERT INTO health_scores/.test(index));
 }
 
 const failed = results.filter((r) => !r.ok).length;

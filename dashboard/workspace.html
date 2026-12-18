@@ -1,0 +1,34 @@
+---
+layout: dashboard
+title: Workspace – DeFi Scoring
+permalink: /dashboard/workspace/
+dashboard_section: workspace
+dashboard_title: Workspace
+dashboard_subtitle: Who can see what, what your plan includes, and how access is checked.
+description: "Scope, consent, plan entitlements and the admin access boundary (Pro preview)."
+sitemap: false
+noindex: true
+---
+<!-- Scope and consent (#816), entitlements (#817), admin boundary (#818/#819)
+     and recovery states (#820). Behind the `pro_shell` flag; synthetic
+     sample data, labelled. Production controls stay off (CONTROLS_LIVE). -->
+{% include dashboard/pro-styles.html %}
+<div id="pro-live" class="sr-only" aria-live="polite"></div>
+<div class="pw" id="pw-root">
+  <section class="pr-card" aria-labelledby="pw-h">
+    <h2 class="pr-h" id="pw-h">Workspace <span class="pr-sample">Sample</span></h2>
+    <p class="pr-muted" id="pw-notice"></p>
+    <div class="pr-tabs" role="tablist" aria-label="Workspace views">
+      <button class="pr-btn pr-tab" role="tab" id="tab-scope" aria-controls="panel-scope" aria-selected="true">Scope and consent</button>
+      <button class="pr-btn pr-tab" role="tab" id="tab-plan" aria-controls="panel-plan" aria-selected="false" tabindex="-1">Plan</button>
+      <button class="pr-btn pr-tab" role="tab" id="tab-admin" aria-controls="panel-admin" aria-selected="false" tabindex="-1">Admin access</button>
+      <button class="pr-btn pr-tab" role="tab" id="tab-recovery" aria-controls="panel-recovery" aria-selected="false" tabindex="-1">Recovery</button>
+    </div>
+  </section>
+  <section class="pr-card" role="tabpanel" id="panel-scope" aria-labelledby="tab-scope" tabindex="0"></section>
+  <section class="pr-card" role="tabpanel" id="panel-plan" aria-labelledby="tab-plan" tabindex="0" hidden></section>
+  <section class="pr-card" role="tabpanel" id="panel-admin" aria-labelledby="tab-admin" tabindex="0" hidden></section>
+  <section class="pr-card" role="tabpanel" id="panel-recovery" aria-labelledby="tab-recovery" tabindex="0" hidden></section>
+</div>
+<noscript><p>This page is built in your browser and needs JavaScript.</p></noscript>
+<script type="module" src="{{ '/assets/js/pro/workspace-app.js' | relative_url }}"></script>
