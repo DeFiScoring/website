@@ -24,17 +24,18 @@ view and click through them. `canvas.json` is each canvas's layout index.
 | `pass1/` | [DeFi Scoring risk workflows prototype](https://claude.ai/artifact/51GYGgS6yphZkZp9eHcY5d) | 00–06, 08 (some in part) | Complete for this pass |
 | `pass2/` | [Claude Design and UI · #713](https://claude.ai/artifact/Pf2TDCdGSNkda7Y4UmWFnP) | 07, 09, 10, 11, overview at 768 | Complete for this pass |
 | `pass3/` | [DeFi Scoring prompts 12–26 · #713 pass 3](https://claude.ai/artifact/KjGZjDsSMXfovPv2PaD3bc) | 12–26, traceability | Complete for this pass |
+| `pass5/` | [DeFi Scoring #713 pass 5 · DFS-20261218-S05](https://claude.ai/artifact/WwbTwofCwtJLwZpPW23py2) | Gap closure for #716–#722, #724, #725, #728 (see `pass5/README.md`; `pass4/` is session S06, PR #991) | Complete for this pass; untested with people |
 
 ## Pass 3 boards
 
-46 boards: the hub (`Main`) and, for each prompt, a phone screen at 390 plus one to three desktop
-pages. Prompt 12 (`Q12*`) is the audit and engineering handoff: a pricing page at 320, the report
+48 boards: the hub (`Main`) and, for each prompt, a phone screen at 390 plus one to three desktop
+pages. Prompts 20 and 25 have a second phone board (`I20Settings`, `M25Review`, added 17 Dec 2026). Prompt 12 (`Q12*`) is the audit and engineering handoff: a pricing page at 320, the report
 export at 390, an oracle failure at 430, a ranked defect list with before and after frames, and the
 handoff (components, tokens, breakpoints, states, copy rules, report ↔ API ↔ MCP field mapping,
 acceptance tests).
 
-`Coverage3` maps all 203 checklist entries across the three canvases: 122 are designed on phone and
-desktop, 42 on one of the two, 38 in part, and 1 is a gap (U068, template gallery). A link walk shows
+`Coverage3` maps all 203 checklist entries across the three canvases: 132 are designed on phone and
+desktop, 36 on one of the two, 34 in part, and 1 is a gap (U068, template gallery). A link walk shows
 every phone screen can be reached from its own pass's hub and back.
 
 Every board went through a designer and an adversarial reviewer, then a visual check in its
@@ -49,7 +50,8 @@ desktop boards, and lists every board with the checks it serves and the states i
 - **All 203 checks are untested.** No participant, physical device or assistive technology has
   been used.
 - No screen at all: U068 template gallery.
-- No phone frame: 32 checks (Coverage3 says 31). No desktop frame: 32 checks. Designed in part: 38.
+- No phone frame: 21 checks (Coverage3 lists 22 blockers: these plus U068). No desktop frame: 32
+  checks. Designed in part: 34.
 - Screens with no check: `pass2/Tablet` (overview at 768 px). The other unlinked boards are hubs
   and coverage tables.
 
@@ -83,7 +85,7 @@ Known limits:
 | D5 | Should first-run recovery keep the chosen book and scope? No board shows it; the "Start with" sheet carries no scope. | `pass1/More` | #718 |
 | D6 | Deep links to a detail: opening a record does not change the URL, and focus and filters are not restored after "Back to index". | `R13*` | #718, #728 |
 | D7 | Add a reassign action to alerts, or drop it from #721. | `pass1/Alerts`, `O24*` | #721 |
-| D8 | Network admission shows one test mode (Sepolia); #739 asks for two. "Bridge-only view" in the table could read as coverage. | `O24Desk` | #739 |
+| D8 | Resolved 18 Dec 2026: network admission lists two test modes (Sepolia and fixture mode) apart from the 25 mainnet decisions, never published and with no live switch. Blocked rows say "Not admitted · bridge records only", so they don't read as coverage. | `O24Desk`, `O24Phone` | #739 |
 | D9 | Link the passes so journeys can be run without a facilitator, or accept facilitator navigation in the study. | all hubs | #713, #741 |
 | D10 | Template gallery (U068): design it or remove the check. | — | #724 |
 | D11 | Overview at 768 px (`pass2/Tablet`): add a check for it or fold it into U042–U047. It says "Data gap" with no sentence saying it is not zero. | `pass2/Tablet` | #719 |

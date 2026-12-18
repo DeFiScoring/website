@@ -1,0 +1,268 @@
+{
+  "schema": "report-export/1",
+  "revision_id": "rev_5ad10ce544e2532e78280ed8",
+  "revision_digest": "sha256:5ad10ce544e2532e78280ed8bf7d5ef5305461bfd971cee3497107b2e336fd9a",
+  "parent_revision": null,
+  "output_mode": "exceptions_only",
+  "output_label": "Exceptions-only report — not a complete book",
+  "audience": "owner",
+  "currency": "USD",
+  "fx": null,
+  "unit": "1",
+  "cutoff": "2026-12-01T00:00:00Z",
+  "observed_at": "2026-12-01T00:00:00Z",
+  "mode": "current",
+  "title": "Personal risk review (synthetic)",
+  "period": "2026-11",
+  "model": {
+    "id": "lending-hf",
+    "version": "1.0.0"
+  },
+  "methods": [
+    {
+      "id": "hf-exact",
+      "version": "1.0.0"
+    }
+  ],
+  "policy_versions": {
+    "field_permissions": "fixture-1",
+    "source_policy": "fixture-1"
+  },
+  "coverage": {
+    "assessed": 3,
+    "complete": false,
+    "excluded": 1,
+    "label": "3 of 5 assessed",
+    "missing": 1,
+    "total": 5,
+    "unsupported": 0
+  },
+  "qualifications": [
+    {
+      "code": "positions_not_assessed",
+      "ids": [
+        "h2",
+        "h3"
+      ]
+    }
+  ],
+  "sections": [
+    "summary",
+    "exposure",
+    "loans",
+    "incidents",
+    "coverage",
+    "notes",
+    "methodology",
+    "appendix"
+  ],
+  "omitted_sections": [],
+  "positions": [
+    {
+      "id": "c1",
+      "kind": "collateral",
+      "section": "lending",
+      "chain": "ethereum",
+      "asset": "WETH",
+      "status": "assessed",
+      "reason": null,
+      "value": {
+        "value": "12500",
+        "display": "12500.00 USD"
+      },
+      "quantity": "5",
+      "unit_scale": 18,
+      "observed_at": "2026-12-01T00:00:00Z",
+      "evidence_ids": [
+        "ev_pos_c1"
+      ]
+    },
+    {
+      "id": "d1",
+      "kind": "debt",
+      "section": "lending",
+      "chain": "ethereum",
+      "asset": "USDC",
+      "status": "assessed",
+      "reason": null,
+      "value": {
+        "value": "8000",
+        "display": "8000.00 USD"
+      },
+      "quantity": "8000",
+      "unit_scale": 6,
+      "observed_at": "2026-12-01T00:00:00Z",
+      "evidence_ids": [
+        "ev_pos_d1"
+      ]
+    },
+    {
+      "id": "h1",
+      "kind": "holding",
+      "section": "wallet",
+      "chain": "ethereum",
+      "asset": "SYN-A",
+      "status": "assessed",
+      "reason": null,
+      "value": {
+        "value": "1250",
+        "display": "1250.00 USD"
+      },
+      "quantity": "100",
+      "unit_scale": 18,
+      "observed_at": "2026-12-01T00:00:00Z",
+      "evidence_ids": [
+        "ev_hold_a"
+      ]
+    },
+    {
+      "id": "h2",
+      "kind": "holding",
+      "section": "wallet",
+      "chain": "ethereum",
+      "asset": "SYN-B",
+      "status": "missing",
+      "reason": "no_price",
+      "value": null,
+      "quantity": "40",
+      "unit_scale": 18,
+      "observed_at": "2026-12-01T00:00:00Z",
+      "evidence_ids": []
+    },
+    {
+      "id": "h3",
+      "kind": "holding",
+      "section": "wallet",
+      "chain": "base",
+      "asset": "SYN-C",
+      "status": "excluded",
+      "reason": "deployment_not_admitted",
+      "value": null,
+      "quantity": "7",
+      "unit_scale": 18,
+      "observed_at": "2026-12-01T00:00:00Z",
+      "evidence_ids": []
+    }
+  ],
+  "subtotals": [
+    {
+      "section": "lending",
+      "kind": "collateral",
+      "value": {
+        "value": "12500",
+        "display": "12500.00 USD"
+      },
+      "coverage": {
+        "assessed": 1,
+        "complete": true,
+        "excluded": 0,
+        "label": "1 of 1 assessed",
+        "missing": 0,
+        "total": 1,
+        "unsupported": 0
+      },
+      "label": "lending collateral: 1 of 1 assessed"
+    },
+    {
+      "section": "lending",
+      "kind": "debt",
+      "value": {
+        "value": "8000",
+        "display": "8000.00 USD"
+      },
+      "coverage": {
+        "assessed": 1,
+        "complete": true,
+        "excluded": 0,
+        "label": "1 of 1 assessed",
+        "missing": 0,
+        "total": 1,
+        "unsupported": 0
+      },
+      "label": "lending debt: 1 of 1 assessed"
+    },
+    {
+      "section": "wallet",
+      "kind": "holding",
+      "value": {
+        "value": "1250",
+        "display": "1250.00 USD"
+      },
+      "coverage": {
+        "assessed": 1,
+        "complete": false,
+        "excluded": 1,
+        "label": "1 of 3 assessed",
+        "missing": 1,
+        "total": 3,
+        "unsupported": 0
+      },
+      "label": "wallet holding: 1 of 3 assessed"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "baseline",
+      "shock": "0",
+      "label": "Baseline",
+      "markets": [
+        {
+          "market": "aave-v3:ethereum",
+          "status": "computed",
+          "reason": null,
+          "coverage": "2 of 2 assessed",
+          "ltv": "0.64",
+          "health_factor": "1.25",
+          "health_factor_display": "1.2500",
+          "buffer": {
+            "value": "2000",
+            "display": "2000.00 USD"
+          },
+          "breach": false,
+          "at_threshold": false
+        }
+      ]
+    }
+  ],
+  "exclusions": [
+    {
+      "position_id": "h2",
+      "reason": "no_price",
+      "status": "missing"
+    },
+    {
+      "position_id": "h3",
+      "reason": "deployment_not_admitted",
+      "status": "excluded"
+    }
+  ],
+  "notes": [
+    {
+      "id": "n1",
+      "text": "Owner-only note: consider repaying 1,000 USDC.",
+      "visibility": "owner"
+    },
+    {
+      "id": "n2",
+      "text": "Recipient note: figures as of the cutoff.",
+      "visibility": "recipient"
+    }
+  ],
+  "redactions": [],
+  "disclosures": [
+    "Informational risk review. Not investment, legal or tax advice, and not a recommendation to transact.",
+    "Figures are as of the stated cutoff and evidence times; they are not live values.",
+    "Only assessed positions are counted in totals. Missing, excluded and unsupported positions are listed, never valued at zero.",
+    "Personal report generated by the account owner. It carries no reviewer approval or issuer signature."
+  ],
+  "left_out_by_layout": [
+    {
+      "data": "stress_scenarios",
+      "section": "scenarios"
+    }
+  ],
+  "integrity": {
+    "schema": "export-integrity/1",
+    "content_digest": "sha256:ff23569d2e7de4a7dc826ce83376ff07fec3939d02b132fba2f5941ac9b957df"
+  }
+}

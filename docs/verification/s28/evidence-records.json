@@ -1,0 +1,251 @@
+{
+  "format": "s28-validation-oracle-records/1",
+  "session": "DFS-20261218-S28",
+  "base_revision": "2e6340fa9b8c190610c297b01d6e43c9c2a98054",
+  "suite": "test/s28-validation-oracle.mjs",
+  "regenerate": "node test/s28-validation-oracle.mjs --write",
+  "not_a_review": "AI verification from a separate workstream. Not the independent or owner review that model promotion requires.",
+  "records": [
+    {
+      "id": "S28-F01",
+      "title": "events before coverage start counted as missed",
+      "status": "divergence",
+      "severity": "medium",
+      "issue": "#249",
+      "owner": "session 05 (scripts/validation/outcomes.mjs)",
+      "spec": "docs/models/outcomes.md §Warning metrics: 'Events that begin before coverage starts are censored at the start.'",
+      "expected": "An event whose start precedes data_range.start is censored: excluded from events and missed, reported as censored.",
+      "limitation": "warningMetrics never reads data_range.start. Through runWalkForward, events are only attached after a decision, so this path is reached by direct callers and by a coverage start later than the first decision.",
+      "observed": {
+        "production": {
+          "events": 2,
+          "missed": 1
+        },
+        "oracle": {
+          "events": 1,
+          "missed": 0,
+          "censored_events": 1
+        }
+      }
+    },
+    {
+      "id": "S28-F02",
+      "title": "null price labels a peg-loss event",
+      "status": "divergence",
+      "severity": "high",
+      "issue": "#249",
+      "owner": "session 05 (scripts/validation/outcomes.mjs)",
+      "spec": "docs/models/outcomes.md §Outcomes, peg_loss: 'A gap in the series ends the breach.' Repository rule: an unknown is never read as zero.",
+      "expected": "A missing or non-numeric price is a gap: it ends a breach and cannot start one. Two at-par readings around a 30-hour hole give no event.",
+      "limitation": "Reachable through a real export: an 'unavailable' archive entry is admitted with value null (checked), and the fixture labeller in test/fixtures/walk-forward-data.mjs passes value through as price unchanged. See also S28-F10.",
+      "observed": {
+        "production": 1,
+        "oracle": 0
+      }
+    },
+    {
+      "id": "S28-F03",
+      "title": "null price labels a 100% drawdown",
+      "status": "divergence",
+      "severity": "high",
+      "issue": "#249",
+      "owner": "session 05 (scripts/validation/outcomes.mjs)",
+      "spec": "docs/models/outcomes.md §Outcomes, severe_drawdown, with the repository rule that an unknown is never read as zero (#119).",
+      "expected": "A missing price is skipped (neither peak nor trough). 100 then 101 with a hole between gives no event.",
+      "limitation": "Same entry path as S28-F02.",
+      "observed": {
+        "production": {
+          "events": 1,
+          "max_decline": 1
+        },
+        "oracle": {
+          "events": 0
+        }
+      }
+    },
+    {
+      "id": "S28-F04",
+      "title": "NaN depth hides a real liquidity shock",
+      "status": "divergence",
+      "severity": "low",
+      "issue": "#249",
+      "owner": "session 05 (scripts/validation/outcomes.mjs)",
+      "spec": "docs/models/outcomes.md §Outcomes, liquidity_shock: 'An unavailable reading is skipped, never read as zero.'",
+      "expected": "A non-finite depth not flagged unavailable is skipped like an unavailable one; a later 90% fall in the window is still an event.",
+      "limitation": "Not reachable through an admitted archive: pit-archive admission refuses NaN ('non-finite number in canonical JSON', checked in S28-F10). Reachable only by callers that pass series built outside the archive.",
+      "observed": {
+        "production": 0,
+        "oracle": 1
+      }
+    },
+    {
+      "id": "S28-F05",
+      "title": "walk-forward drops events preceded only by abstentions",
+      "status": "divergence",
+      "severity": "high",
+      "issue": "#248",
+      "owner": "session 05 (scripts/validation/walk-forward.mjs)",
+      "spec": "docs/models/walk-forward.md §Attribution: 'An event counts in every class × regime cell in which the subject had a decision within the horizon before the event's start. Abstentions are counted per cell and never as correct silence.'",
+      "expected": "Event counts per cell do not depend on whether the model abstained. A model that abstains on exactly the subjects that later fail reports the same events, all missed.",
+      "limitation": "Reading an abstention as a decision is the oracle's interpretation of 'had a decision'; the owner may instead rule that such events are reported in a separate 'abstained before event' count. Either ruling must stop them disappearing.",
+      "observed": {
+        "production": {
+          "events_fixture_model": 8,
+          "events_selective_abstainer": 0,
+          "abstentions_selective_abstainer": 120
+        },
+        "oracle": {
+          "events_selective_abstainer": 8
+        }
+      }
+    },
+    {
+      "id": "S28-F06",
+      "title": "null severity without the abstained flag is silent",
+      "status": "divergence",
+      "severity": "low",
+      "issue": "#248",
+      "owner": "session 05 (scripts/validation/walk-forward.mjs)",
+      "spec": "docs/models/walk-forward.md §Attribution and docs/models/outcomes.md §Warning metrics: abstentions are counted separately, never as correct silence.",
+      "expected": "A score with severity null (or non-finite) and abstained:false is refused, or counted as an abstention with a reason. It is not a non-warning decision.",
+      "limitation": "Events are still counted and missed in this case, so misses are not hidden; the defect is an understated abstention count and an inflated decision count.",
+      "observed": {
+        "production": {
+          "decisions": 480,
+          "abstentions": 0,
+          "warnings": 0
+        }
+      }
+    },
+    {
+      "id": "S28-F07",
+      "title": "comparison scores unresolved horizons as non-events",
+      "status": "divergence",
+      "severity": "medium",
+      "issue": "#251",
+      "owner": "session 05 (scripts/validation/baseline-comparison.mjs)",
+      "spec": "docs/models/outcomes.md §Event states and §Warning metrics: a horizon that runs past the archive is censored, not a negative. The walk-forward runner applies this to warnings.",
+      "expected": "A subject-decision whose horizon ends after data_range.end is excluded from concordance (or the spec refuses test windows ending later than data end minus horizon).",
+      "limitation": "The fixture fold (test to day 115, horizon 14 days, data end day 119) was chosen to reach the path; the default fixture folds stop before it.",
+      "observed": {
+        "production": {
+          "rows": 824,
+          "unresolved_rows": 200,
+          "unresolved_scored_as_non_event": 120
+        },
+        "oracle": {
+          "unresolved_scored_as_non_event": 0
+        }
+      }
+    },
+    {
+      "id": "S28-F08",
+      "title": "comparison minimum counts event rows, before pairing",
+      "status": "divergence",
+      "severity": "medium",
+      "issue": "#251",
+      "owner": "session 05 (scripts/validation/baseline-comparison.mjs)",
+      "spec": "docs/models/baseline-comparison.md §Rule: 'If min_events or min_subjects is unset or not met, the cell is insufficient.' docs/models/walk-forward.md counts distinct events per cell.",
+      "expected": "min_events counts distinct events (as the walk-forward runner does), and applies to the paired set each comparison uses.",
+      "limitation": "Distinct events are inferred from distinct subjects because each fixture subject has one event.",
+      "observed": {
+        "production": {
+          "min_events": 2,
+          "with_min_events_10_complete_cells": [
+            "stablecoin|calm",
+            "stablecoin|stress"
+          ],
+          "complete_cells_with_fewer_distinct_events_than_min": 0,
+          "complete_cells_with_fewer_paired_distinct_events_than_min": 2,
+          "cells": {
+            "stablecoin|calm": {
+              "counted_as_events": 44,
+              "distinct_events": 4,
+              "paired_distinct_events": 1
+            },
+            "stablecoin|stress": {
+              "counted_as_events": 12,
+              "distinct_events": 4,
+              "paired_distinct_events": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "S28-F09",
+      "title": "overlapping test windows across folds accepted",
+      "status": "divergence",
+      "severity": "low",
+      "issue": "#248",
+      "owner": "session 05 (scripts/validation/walk-forward.mjs)",
+      "spec": "Session 28 mission, Workstream B: 'Prevent overlapping event groups from contaminating evaluation.' docs/models/walk-forward.md §Guards: 'Folds move forward in time.'",
+      "expected": "Test windows of successive folds are disjoint, or the overlap is refused unless declared, so one event cannot be scored in two folds.",
+      "limitation": "Folds are reported separately and never summed today, so no double count is published yet. It becomes a defect when fold results are aggregated.",
+      "observed": {
+        "production": {
+          "refused": false,
+          "overlap_days": 16
+        }
+      }
+    },
+    {
+      "id": "S28-F10",
+      "title": "archive admits an 'observed' entry with no value",
+      "status": "divergence",
+      "severity": "medium",
+      "issue": "#245",
+      "owner": "pit-archive owner (validation/lib/pit-archive.js; #909 open on the same file)",
+      "spec": "docs/data-contracts/pit-archive.md: gaps are explicit records with status 'unavailable' plus a reason; #119: an unknown is never presented as an observed value.",
+      "expected": "status 'observed' (and 'observed_zero') require a value; a null or absent value is refused, so a gap must be recorded as 'unavailable' with a reason.",
+      "limitation": "Combined with S28-F02/F03, an 'observed' null price becomes a fabricated peg-loss or 100% drawdown event. Not changed here because #909 has open edits to pit-archive.js.",
+      "observed": {
+        "production": {
+          "observed_null": "admitted:observed:null",
+          "observed_missing": "admitted:observed:null",
+          "observed_nan": "refused:error",
+          "unavailable_null": "admitted:unavailable:null"
+        },
+        "oracle": {
+          "observed_null": "refused"
+        }
+      }
+    },
+    {
+      "id": "S28-A01",
+      "title": "late warning is not a false alarm",
+      "status": "ambiguity",
+      "severity": "none",
+      "issue": "#249",
+      "owner": "#249 definition owner",
+      "spec": "docs/models/outcomes.md: 'False alarm: a warning with no event within its horizon' and 'A warning at or after the start is late and the event counts as missed.'",
+      "expected": "Owner ruling needed. Production and the oracle default attach a late warning to its missed event. A literal reading of the false-alarm sentence counts it as a false alarm too.",
+      "limitation": "Changes false_alarm_share, not missed_share.",
+      "observed": {
+        "production": {
+          "false_alarms": 0,
+          "missed": 1
+        },
+        "oracle_literal_reading": {
+          "false_alarms": 1
+        }
+      }
+    },
+    {
+      "id": "S28-A02",
+      "title": "default gap limit never ends a peg breach",
+      "status": "ambiguity",
+      "severity": "none",
+      "issue": "#249",
+      "owner": "#249 definition owner",
+      "spec": "docs/models/outcomes.md, peg_loss: 'A gap in the series ends the breach.' labelPegLoss defaults max_gap_seconds to Infinity.",
+      "expected": "Owner ruling needed on what time gap ends a breach. Until then the gap limit should be a required parameter, pending baseline, like the other thresholds.",
+      "limitation": "The oracle's 1-day limit is illustrative only, not a proposed value.",
+      "observed": {
+        "production": 1,
+        "oracle_with_1d_gap_limit": 0
+      }
+    }
+  ],
+  "measured_at_revision": "2e6340fa9b8c190610c297b01d6e43c9c2a98054"
+}

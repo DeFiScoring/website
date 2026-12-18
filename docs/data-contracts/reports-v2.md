@@ -25,7 +25,7 @@ Denial reasons are typed:
 
 ## Routes
 
-Handler: `worker/handlers/reports-v2.js`. **Not routed yet**; the `worker/index.js` line is requested from S03 on #200. Every response is `no-store`.
+Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the CSRF guard (`test/reports-v2-route.mjs`). Every response is `no-store`. While a route's flag is off it answers `404 feature_disabled` before any `pro_*` query, so the routes are safe to serve before the storage migration below has a slot.
 
 | Route | Flag | Auth | Notes |
 |---|---|---|---|

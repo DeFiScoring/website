@@ -12,9 +12,9 @@ product area that has no route yet, so only the prototype board exists.
 
 | Coverage3 status | Checks |
 |---|---|
-| Designed · phone and desktop | 122 |
-| Partial | 38 |
-| Designed · desktop only | 25 |
+| Designed · phone and desktop | 132 |
+| Partial | 34 |
+| Designed · desktop only | 19 |
 | Designed · phone only | 17 |
 | Gap | 1 |
 
@@ -44,17 +44,17 @@ No screen at all:
 
 - **U068** Template gallery (Advisor, Reports): Gap
 
-No phone frame (32 checks; these have no screen at 320–430 px, so the mobile half of the check cannot be run):
+No phone frame (21 checks; these have no screen at 320–430 px, so the mobile half of the check cannot be run):
 
-U022 Wallets, Billing & API · U023 Upgrade Plan · U025 Privacy Preferences · U037 Supported network catalog · U065 Assignment queue · U079 Downgrade impact · U080 Limits and overages · U081 API explorer · U082 Sandbox key · U083 Scope editor · U084 Response and status codes · U085 Methodology links · U138 Disposition · U139 Request changes · U140 Approval · U141 Historical replay · U143 Export history · U148 Fiat preference · U149 Organization invitations · U151 Consent receipt · U152 Account data export · U153 Correction or deletion · U162 Batch jobs · U163 API revision history · U166 Subscription history · U168 Stale embed · U177 Source policy · U183 Recovery rehearsal · U187 Backtests · U188 Validation cohorts · U189 Model exceptions · U191 Rollback
+U023 Upgrade Plan · U037 Supported network catalog · U065 Assignment queue · U079 Downgrade impact · U080 Limits and overages · U081 API explorer · U082 Sandbox key · U083 Scope editor · U084 Response and status codes · U085 Methodology links · U138 Disposition · U139 Request changes · U140 Approval · U141 Historical replay · U143 Export history · U162 Batch jobs · U163 API revision history · U166 Subscription history · U168 Stale embed · U177 Source policy · U183 Recovery rehearsal
 
 No desktop frame (32 checks):
 
 U005 Alerts · U006 Watched Wallets · U020 Audit & Export Toolkit · U034 Risk landing · U036 Address lookup · U038 Onboarding · U044 Watchlist sorting · U045 Change attribution · U050 Zero-debt result · U051 Rules and thresholds · U052 Delivery preferences · U053 Inbox · U054 Incident history · U055 Retraction · U056 Acknowledgment and escalation · U057 Scale definitions · U058 Version and factor comparison · U060 Corrections timeline · U069 Section editor · U070 Privacy redaction · U071 Frozen as-of preview · U072 PDF print · U073 CSV and JSON · U074 Exceptions-only packet · U075 Archive consent · U076 Failed job and retry · U087 ChatGPT setup · U088 Claude setup · U089 Generic client setup · U090 Grant preview · U091 Revoke and history · U092 Internal only toggle
 
-Designed in part (38 checks): the frame exists but Coverage3's note names a missing state.
+Designed in part (34 checks): the frame exists but Coverage3's note names a missing state.
 
-U006 Watched Wallets · U007 Risk Profiler · U008 AI Risk Advisor · U012 AI RWA Advisor · U022 Wallets, Billing & API · U023 Upgrade Plan · U032 Health · U038 Onboarding · U044 Watchlist sorting · U045 Change attribution · U049 Before and after comparison · U052 Delivery preferences · U056 Acknowledgment and escalation · U057 Scale definitions · U058 Version and factor comparison · U063 Mandate and consent · U070 Privacy redaction · U072 PDF print · U075 Archive consent · U076 Failed job and retry · U078 Feature entitlement · U083 Scope editor · U087 ChatGPT setup · U088 Claude setup · U089 Generic client setup · U093 Keyboard and zoom run · U094 Physical-device test · U095 Accessibility audit · U101 Saved research · U126 Issuer review · U131 Manual entry · U132 CSV mapping · U133 Import errors and undo · U187 Backtests · U188 Validation cohorts · U189 Model exceptions · U191 Rollback · U197 Methodology
+U006 Watched Wallets · U007 Risk Profiler · U008 AI Risk Advisor · U012 AI RWA Advisor · U022 Wallets, Billing & API · U023 Upgrade Plan · U032 Health · U038 Onboarding · U044 Watchlist sorting · U045 Change attribution · U049 Before and after comparison · U052 Delivery preferences · U056 Acknowledgment and escalation · U057 Scale definitions · U058 Version and factor comparison · U063 Mandate and consent · U070 Privacy redaction · U072 PDF print · U075 Archive consent · U076 Failed job and retry · U078 Feature entitlement · U083 Scope editor · U087 ChatGPT setup · U088 Claude setup · U089 Generic client setup · U093 Keyboard and zoom run · U094 Physical-device test · U095 Accessibility audit · U101 Saved research · U126 Issuer review · U131 Manual entry · U132 CSV mapping · U133 Import errors and undo · U197 Methodology
 
 ## Screens with no linked acceptance check
 
@@ -110,10 +110,12 @@ Only `pass2/Tablet` is a product screen; the others are hubs and traceability ta
 | pass3/G22Embed | U168 U169 | default only |
 | pass3/G22Phone | U164 U165 U167 U169 | scenario=rotating, scenario=revoked, scenario=hard, scenario=failed, scenario=nokeys, scenario=error, scenario=stale, scenario=noaccess |
 | pass3/I20Desk | U022 U024 U025 U039 U146 U147 U148 U149 U150 U151 U152 U153 | role=member, role=viewer |
+| pass3/I20Settings | U022 U025 U148 U149 U151 U152 U153 | scenario=loading, scenario=error, scenario=offline, scenario=fx, scenario=seats, scenario=invite-expired, scenario=invite-seats, scenario=consent, scenario=export, scenario=delete, scenario=viewer |
 | pass3/I20Phone | U024 U039 U146 U147 U150 | default only |
 | pass3/M25Admin | U027 U028 U029 U030 U031 U033 U193 U194 U202 | default only |
 | pass3/M25Phone | U027 U028 U029 U030 U031 U033 U186 U190 U192 U193 U194 U202 | default only |
 | pass3/M25Registry | U186 U187 U188 U189 U190 U191 | default only |
+| pass3/M25Review | U186 U187 U188 U189 U190 U191 | scenario=self, scenario=blocked, scenario=backtests, scenario=cohorts, scenario=exceptions, scenario=rollback, scenario=rollback-self, scenario=empty, scenario=loading, scenario=stale, scenario=offline, scenario=error, scenario=denied |
 | pass3/M25Usage | U192 | default only |
 | pass3/Main | — | default only |
 | pass3/O24Desk | U032 U176 U177 U178 U179 U180 U181 U182 U183 U184 U185 | clock=normal, clock=stalled, clock=restored, role=auditor, role=none |
@@ -166,10 +168,10 @@ Only `pass2/Tablet` is a product screen; the others are hubs and traceability ta
 | U019 | Analyst | `/dashboard/yield-risk-adjusted/` | Yield & Risk-Adjusted | [S17Phone](../../../prototype/713/pass3/S17Phone.html) | [S17Dossier](../../../prototype/713/pass3/S17Dossier.html) | phone and desktop |
 | U020 | Member | `/dashboard/audit-toolkit/` | Audit & Export Toolkit | [Report](../../../prototype/713/pass1/Report.html) | — | phone only |
 | U021 | Analyst | `/dashboard/audits/` | Audit Directory | [P15Phone](../../../prototype/713/pass3/P15Phone.html) | [P15Desk](../../../prototype/713/pass3/P15Desk.html), [P15Contract](../../../prototype/713/pass3/P15Contract.html) | phone and desktop |
-| U022 | Member | `/dashboard/settings/` | Wallets, Billing & API | — | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | Partial |
+| U022 | Member | `/dashboard/settings/` | Wallets, Billing & API | [I20Settings](../../../prototype/713/pass3/I20Settings.html) | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | Partial |
 | U023 | Member | `/pricing/` | Upgrade Plan | — | [PlansDesk](../../../prototype/713/pass2/PlansDesk.html) | Partial |
 | U024 | Member | `/account/` | Account | [I20Phone](../../../prototype/713/pass3/I20Phone.html) | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | phone and desktop |
-| U025 | Member | `/account/privacy/` | Privacy Preferences | — | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | desktop only |
+| U025 | Member | `/account/privacy/` | Privacy Preferences | [I20Settings](../../../prototype/713/pass3/I20Settings.html) | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | phone and desktop |
 | U026 | Member | `/dashboard/report-issue/` | Report an Issue | [T26Phone](../../../prototype/713/pass3/T26Phone.html) | [T26Help](../../../prototype/713/pass3/T26Help.html) | phone and desktop |
 | U027 | Scoped staff | `/admin/` | Users | [M25Phone](../../../prototype/713/pass3/M25Phone.html) | [M25Admin](../../../prototype/713/pass3/M25Admin.html) | phone and desktop |
 | U028 | Scoped staff | `/admin/` | Subscriptions | [M25Phone](../../../prototype/713/pass3/M25Phone.html) | [M25Admin](../../../prototype/713/pass3/M25Admin.html) | phone and desktop |
@@ -292,12 +294,12 @@ Only `pass2/Tablet` is a product screen; the others are hubs and traceability ta
 | U145 | Reviewer | *area:* Review | Supersession | [V19Phone](../../../prototype/713/pass3/V19Phone.html) | [V19Library](../../../prototype/713/pass3/V19Library.html), [V19Desk](../../../prototype/713/pass3/V19Desk.html) | phone and desktop |
 | U146 | Member | *area:* Settings | Enrollment and recovery | [I20Phone](../../../prototype/713/pass3/I20Phone.html) | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | phone and desktop |
 | U147 | Member | *area:* Settings | Session return | [I20Phone](../../../prototype/713/pass3/I20Phone.html) | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | phone and desktop |
-| U148 | Member | *area:* Settings | Fiat preference | — | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | desktop only |
-| U149 | Member | *area:* Settings | Organization invitations | — | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | desktop only |
+| U148 | Member | *area:* Settings | Fiat preference | [I20Settings](../../../prototype/713/pass3/I20Settings.html) | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | phone and desktop |
+| U149 | Member | *area:* Settings | Organization invitations | [I20Settings](../../../prototype/713/pass3/I20Settings.html) | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | phone and desktop |
 | U150 | Member | *area:* Settings | Roles and access | [I20Phone](../../../prototype/713/pass3/I20Phone.html) | [I20Desk](../../../prototype/713/pass3/I20Desk.html), [V19Desk](../../../prototype/713/pass3/V19Desk.html) | phone and desktop |
-| U151 | Member | *area:* Settings | Consent receipt | — | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | desktop only |
-| U152 | Member | *area:* Settings | Account data export | — | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | desktop only |
-| U153 | Member | *area:* Settings | Correction or deletion | — | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | desktop only |
+| U151 | Member | *area:* Settings | Consent receipt | [I20Settings](../../../prototype/713/pass3/I20Settings.html) | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | phone and desktop |
+| U152 | Member | *area:* Settings | Account data export | [I20Settings](../../../prototype/713/pass3/I20Settings.html) | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | phone and desktop |
+| U153 | Member | *area:* Settings | Correction or deletion | [I20Settings](../../../prototype/713/pass3/I20Settings.html) | [I20Desk](../../../prototype/713/pass3/I20Desk.html) | phone and desktop |
 | U154 | Buyer | *area:* Subscription | Trial request | [B21Phone](../../../prototype/713/pass3/B21Phone.html) | [B21Desk](../../../prototype/713/pass3/B21Desk.html) | phone and desktop |
 | U155 | Buyer | *area:* Subscription | Organization onboarding | [B21Phone](../../../prototype/713/pass3/B21Phone.html) | [B21Desk](../../../prototype/713/pass3/B21Desk.html) | phone and desktop |
 | U156 | Buyer | *area:* Subscription | Quote and SLA | [B21Phone](../../../prototype/713/pass3/B21Phone.html) | [B21Desk](../../../prototype/713/pass3/B21Desk.html) | phone and desktop |
@@ -331,11 +333,11 @@ Only `pass2/Tablet` is a product screen; the others are hubs and traceability ta
 | U184 | Operator | *area:* Source health | Storage health | [O24Phone](../../../prototype/713/pass3/O24Phone.html) | [O24Desk](../../../prototype/713/pass3/O24Desk.html) | phone and desktop |
 | U185 | Operator | *area:* Source health | Source incident | [O24Phone](../../../prototype/713/pass3/O24Phone.html) | [O24Incident](../../../prototype/713/pass3/O24Incident.html), [O24Desk](../../../prototype/713/pass3/O24Desk.html) | phone and desktop |
 | U186 | Publisher | *area:* Governance | Model registry | [M25Phone](../../../prototype/713/pass3/M25Phone.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
-| U187 | Publisher | *area:* Governance | Backtests | — | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | Partial |
-| U188 | Publisher | *area:* Governance | Validation cohorts | — | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | Partial |
-| U189 | Publisher | *area:* Governance | Model exceptions | — | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | Partial |
+| U187 | Publisher | *area:* Governance | Backtests | [M25Review](../../../prototype/713/pass3/M25Review.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
+| U188 | Publisher | *area:* Governance | Validation cohorts | [M25Review](../../../prototype/713/pass3/M25Review.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
+| U189 | Publisher | *area:* Governance | Model exceptions | [M25Review](../../../prototype/713/pass3/M25Review.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
 | U190 | Publisher | *area:* Governance | Release approval | [M25Phone](../../../prototype/713/pass3/M25Phone.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
-| U191 | Publisher | *area:* Governance | Rollback | — | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | Partial |
+| U191 | Publisher | *area:* Governance | Rollback | [M25Review](../../../prototype/713/pass3/M25Review.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
 | U192 | Publisher | *area:* Governance | Credit usage and cost controls | [M25Phone](../../../prototype/713/pass3/M25Phone.html) | [M25Usage](../../../prototype/713/pass3/M25Usage.html) | phone and desktop |
 | U193 | Publisher | *area:* Governance | Admin roles | [M25Phone](../../../prototype/713/pass3/M25Phone.html) | [M25Admin](../../../prototype/713/pass3/M25Admin.html) | phone and desktop |
 | U194 | Publisher | *area:* Governance | Access audit | [M25Phone](../../../prototype/713/pass3/M25Phone.html) | [M25Admin](../../../prototype/713/pass3/M25Admin.html) | phone and desktop |

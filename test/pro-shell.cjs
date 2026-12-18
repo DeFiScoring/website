@@ -84,6 +84,30 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
         ok("pricing table equals the capability contract cell for cell", rows.length === plans.rows.length && plans.rows.every((pr, i) => rows[i][0] === pr.label && plans.plans.every((p, j) => rows[i][j + 1] === label(pr.cells[p.id]))));
         ok("pricing: personal PDF/CSV/JSON explicit Pro benefits", /Personal reports: create, save, PDF, CSV and JSON export/.test(await r.page.locator(".pr-compare__table").first().innerText()));
       }
+      // Two-plan comparison (#817, S04): fits the phone width without its own horizontal scroll.
+      await r.page.waitForSelector("#pr-two-table table");
+      const fit = await r.page.evaluate(() => { const t = document.querySelector("#pr-two-table table"); const box = document.getElementById("pr-two"); return { t: t.getBoundingClientRect().right, box: box.getBoundingClientRect().right, vw: document.documentElement.clientWidth, heads: [...t.querySelectorAll("thead th")].map((h) => h.textContent.trim()),
+        // A word split across lines (e.g. "Enterpri|se") shows as a cell whose content is wider than the cell.
+        split: [...t.querySelectorAll("thead th, tbody th, tbody td")].flatMap((c) => {
+          const out = [];
+          for (const n of [...c.childNodes].filter((x) => x.nodeType === 3)) {
+            for (const m of n.data.matchAll(/\S+/g)) {
+              const rg = document.createRange(); rg.setStart(n, m.index); rg.setEnd(n, m.index + m[0].length);
+              const lines = new Set([...rg.getClientRects()].map((q) => Math.round(q.top)));
+              if (lines.size > 1 || c.scrollWidth > c.clientWidth + 1) out.push(m[0]);
+            }
+          }
+          return out;
+        }) }; });
+      ok(`${w}px pricing: two-plan comparison fits (no scroll), full Enterprise label`, fit.t <= fit.box + 0.5 && fit.box <= fit.vw && fit.heads[1] === "Pro" && fit.heads[2] === "Enterprise" && fit.split.length === 0, fit);
+      if (w === 320) {
+        await r.page.selectOption("#pr-two-a", "free"); await r.page.selectOption("#pr-two-b", "plus");
+        const two = await r.page.locator("#pr-two-table tbody tr").evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent.trim())));
+        const t2 = (await import("../assets/js/pro/plans.js")).comparisonRows(["free", "plus"]);
+        const label2 = (v) => (v === "included" ? "✓ Included" : v === "separate" ? "Separate permission" : "—");
+        ok("pricing: changing the pair re-renders Free vs Plus from the contract", two.length === t2.rows.length && t2.rows.every((pr, i) => two[i][1] === label2(pr.cells.free) && two[i][2] === label2(pr.cells.plus)));
+        ok("pricing: reports-use-no-AI statement shown beside the comparison", /Reports are built without AI/.test(await r.page.locator("#pr-reports-ai").innerText()));
+      }
       await r.ctx.close();
     }
     // #820 trust center
@@ -192,6 +216,23 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await P.locator('[data-withdraw="ai"]').click();
       const sc2 = await P.locator("#panel-scope").innerText();
       ok("workspace: withdrawing the assistant leaves sharing on and shows a receipt with retention", /wd_ai/.test(sc2) && /Send book data to the assistant: Off/.test(sc2) && /Share reports with recipients: On/.test(sc2) && /No further book data is sent/.test(sc2));
+      // #816 account center (S04)
+      ok("account: EUR return path shows values with the dated rate", /0\.95 per USD, rate dated 2026-12-10T08:00:00Z/.test(await P.locator("#pc-cur-out").innerText()));
+      await P.selectOption("#pc-cur", "CHF");
+      ok("account: missing CHF rate → values withheld, label kept, no USD fallback; focus stays on the picker", /Withheld/.test(await P.locator("#pc-cur-out").innerText()) && /not shown in USD under a CHF label/.test(await P.locator("#pc-cur-out").innerText()) && await P.evaluate(() => document.activeElement?.id === "pc-cur"));
+      await P.selectOption("#pc-cur", "GBP");
+      ok("account: stale GBP rate → withheld", /older than 24 hours/.test(await P.locator("#pc-cur-out").innerText()));
+      await P.selectOption("#pd-scn", { label: "Deletion with records under retention" });
+      await P.locator("#pd-go").focus(); await P.keyboard.press("Enter");
+      const delRec = await P.locator("#pd-receipt").innerText();
+      ok("account: restricted deletion receipt by keyboard — id, removed, kept until a date with reason, challenge link; focus on the receipt", /Receipt del_20261210120000/.test(delRec) && /users: 1 removed/.test(delRec) && /Issued report copies — kept until 2027-06-30/.test(delRec) && /cannot reach or delete them/.test(delRec) && (await P.locator('#pd-receipt a[href="/dashboard/report-issue/"]').count()) === 1 && await P.evaluate(() => document.activeElement?.id === "pd-receipt-h"));
+      await P.selectOption("#pd-scn", { label: "Deletion did not finish" }); await P.locator("#pd-go").click();
+      ok("account: partial deletion names what failed and keeps sign-in for retry", /alert rules/.test(await P.locator("#pd-receipt").innerText()) && /retry/.test(await P.locator("#pd-receipt").innerText()));
+      await P.selectOption("#pd-scn", { label: "Deletion service unavailable" }); await P.locator("#pd-go").click();
+      ok("account: unavailable deletion says nothing was deleted", /Nothing was deleted/.test(await P.locator("#pd-receipt").innerText()));
+      const teamTxt = await P.locator("#pt-team").innerText();
+      ok("account: analyst sees masked emails except their own, removed and invited states", /o•••@example\.test/.test(teamTxt) && /analyst@example\.test/.test(teamTxt) && !/owner@example\.test/.test(teamTxt) && /removed/.test(teamTxt) && /invited/.test(teamTxt));
+      ok("account: AI digest off because the assistant permission was withdrawn; company sign-in not ready, never enabled", /Assistant-written weekly digest: Off — Off because the assistant permission is withdrawn/.test(await P.locator("#pn-list").innerText()) && /Not ready/.test(await P.locator("#pe-sso").innerText()));
       await P.locator("#tab-plan").click();
       await P.selectOption("#pp-fixture", { label: "Free" });
       ok("plan: Free account sees a disabled New report with the reason", await P.locator("#pp-new").isDisabled() && (await P.locator("#pp-why").innerText()).length > 0 && /they agree/.test(await P.locator("#panel-plan").innerText()));
@@ -200,6 +241,21 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok("plan: a double click starts one request", /Requests started: 1 /.test(await P.locator("#pp-ran").innerText()));
       await P.selectOption("#pp-fixture", { label: "Pro, invoice status unknown" });
       ok("plan: unknown invoice is shown as unknown, local exports kept", /Unknown — we could not read/.test(await P.locator("#panel-plan").innerText()) && /Still available/.test(await P.locator("#panel-plan").innerText()));
+      // #817 entitlement-aware account states (S04)
+      const planText = async (label) => { await P.selectOption("#pp-fixture", { label }); return P.locator("#panel-plan").innerText(); };
+      ok("plan: restoration says active again and drafts kept", /Active \(restored\)/.test(await planText("Pro, restored after a lapse")) && !(await P.locator("#pp-new").isDisabled()));
+      const tr = await planText("Pro, trial ending");
+      ok("plan: expiring trial shows days left", /Trial access ends in 2 days/.test(tr));
+      ok("plan: cancelled renewal shows the end date", /Ends on 2026-12-31 \(renewal cancelled\)/.test(await planText("Pro, renewal cancelled")));
+      const team = await planText("Plus team, all seats in use, assistant over allowance");
+      ok("plan: full seats pause invites but New report stays enabled", /5 of 5 in use/.test(team) && /New invitations wait/.test(team) && !(await P.locator("#pp-new").isDisabled()));
+      ok("plan: assistant usage beyond allowance shows unknown cost, never zero, and reports use no AI", /230 of 200 requests used/.test(team) && /30 beyond the allowance, extra charge not yet priced \(shown as unknown, not as zero\)/.test(team) && /Reports are built without AI/.test(team));
+      ok("plan: Pro shows assistant as not included", /Assistant \(AI\) usage\s+Not included in this plan/.test(await planText("Solo Pro")));
+      const unr = await planText("Plan record unreadable");
+      ok("plan: unreadable record is Unknown, New report disabled with reason, local exports kept", /Plan state\s+Unknown/.test(unr) && await P.locator("#pp-new").isDisabled() && /could not be confirmed/.test(await P.locator("#pp-why").innerText()) && /Still available/.test(unr) && /they agree/.test(unr));
+      await P.selectOption("#pp-a", "free"); await P.selectOption("#pp-b", "enterprise");
+      const heads = await P.locator("#pp-two thead th").allInnerTexts();
+      ok("plan: two-plan picker renders the chosen pair with the full Enterprise label; focus stays on the picker", heads[1] === "Free" && heads[2] === "Enterprise" && await P.evaluate(() => document.activeElement?.id === "pp-b"));
       await P.locator("#tab-admin").click();
       const adm = await P.locator("#panel-admin").innerText();
       ok("admin: controls are off and the operator is denied model approval", /Production controls are off/.test(adm) && /U189 Approval and rollback\s+No access/.test(adm) && /U029 Queues and dead letters\s+Can open/.test(adm));
@@ -420,7 +476,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok(`dossiers at ${w}px, 200% text: no document overflow`, (await H.horizontalOverflow(r.page)) <= 0);
       await r.ctx.close();
     }
-    for (const u of ["/dashboard/inbox/#coverage", "/dashboard/workspace/#admin", "/dashboard/dossiers/#protocol", "/dashboard/dossiers/#class"]) for (const w of [320, 390, 1440]) {
+    for (const u of ["/dashboard/inbox/#coverage", "/dashboard/workspace/#admin", "/dashboard/workspace/#plan", "/dashboard/workspace/#scope", "/dashboard/dossiers/#protocol", "/dashboard/dossiers/#class"]) for (const w of [320, 390, 1440]) {
       const r = await open(u, w, 900);
       await r.page.waitForTimeout(150);
       const ov = await H.horizontalOverflow(r.page);

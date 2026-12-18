@@ -8,7 +8,7 @@
  * chain over every chained row and reports edited or missing rows (#236).
  */
 
-import { requireAdmin } from "../../lib/admin.js";
+import { requirePermission } from "../../lib/admin.js";
 import { verifyAuditStore } from "../../lib/audit.js";
 
 function json(data, status = 200) {
@@ -16,7 +16,7 @@ function json(data, status = 200) {
 }
 
 export async function handleAdminAuditList(request, env, url) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "audit.read");
   if (auth instanceof Response) return auth;
 
   const action = url.searchParams.get("action");
@@ -34,7 +34,7 @@ export async function handleAdminAuditList(request, env, url) {
   binds.push(limit, offset);
   const rows = await env.HEALTH_DB.prepare(
     `SELECT id, actor_id, actor_wallet, actor_role, action, criticality, target_type, target_id,
-            scope_env, before_json, after_json, reason, request_id, outcome, completes_id,
+            scope_env, before_json, after_json, reason, request_id, outcome, completes_id, step_up_json,
             chain_seq, ip_hash, created_at
      FROM admin_audit_log ${whereSql}
      ORDER BY created_at DESC LIMIT ? OFFSET ?`

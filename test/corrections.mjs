@@ -13,6 +13,7 @@ import {
   requestTrace, metrics, stewardQueue, CorrectionsUnavailable,
 } from "../worker/lib/corrections.js";
 import { handleV1Corrections } from "../worker/handlers/v1/corrections.js";
+import { respond, errorBody } from "../worker/lib/read-envelope.js";
 import { handleV1Directory } from "../worker/handlers/v1/assets.js";
 import { applyEvent, nameAt } from "../worker/lib/registry-lifecycle.js";
 import { createEntity, addRelationship } from "../worker/lib/registry.js";
@@ -108,7 +109,22 @@ check("responses are JSON with nosniff (never rendered as HTML)", xs.headers.get
   check("invalid JSON → 400, not recorded", bad.status === 400 && bad.body.data.error.recorded === false);
   const big = await call("POST", "/api/v1/corrections", { body: JSON.stringify({ subject_id: A1, field: "other", note: "x".repeat(20000) }) });
   check("oversized payload → 413", big.status === 413);
+  check("invalid and oversized intake answers are cache-control: no-store", [bad, big].every((x) => x.headers.get("cache-control") === "no-store"), [bad, big].map((x) => x.headers.get("cache-control")));
   check("no failed intake wrote a row", db.db.prepare("SELECT COUNT(*) n FROM correction_requests").get().n === before);
+  // No intake answer may be stored by a shared cache: a receipt names one
+  // reporter's request_id, and a refusal says nothing about the resource.
+  // On its own database, so this receipt leaves the suite's subjects untouched.
+  const own = new D1(path.join(root, "migrations"));
+  for (const e of FX["01-ticker-collision"].events) await applyEvent(own, e);
+  const ok = await call("POST", "/api/v1/corrections", { env: { HEALTH_DB: own }, body: { subject_id: A1, field: "ticker", claimed_value: "NOSTORE", evidence_links: ["https://x.example.invalid/ns"] } });
+  check("intake receipt (202) is cache-control: no-store", ok.status === 202 && ok.headers.get("cache-control") === "no-store", [ok.status, ok.headers.get("cache-control")]);
+  check("every refused intake (429, 503, 400, 413) is cache-control: no-store",
+    [r, rl, nolim].every((x) => x.headers.get("cache-control") === "no-store"), [r, rl, nolim].map((x) => x.headers.get("cache-control")));
+  // A 429 from any v1 route, including a GET under a read limiter (#881), is never cached.
+  const r429 = await respond(errorBody("rate_limited", "slow down", { now: NOW, self: "/api/v1/assets" }), { httpStatus: 429 });
+  check("respond(): a 429 on a GET route is cache-control: no-store", r429.headers.get("cache-control") === "no-store", r429.headers.get("cache-control"));
+  const getLog = await call("GET", "/api/v1/corrections");
+  check("the public log (GET) stays a cacheable hot read", getLog.status === 200 && /^public, max-age=60/.test(getLog.headers.get("cache-control")), getLog.headers.get("cache-control"));
   check("intake needs no cookie or account", !/cookie|session|authorization/i.test(fs.readFileSync(path.join(root, "worker/handlers/v1/corrections.js"), "utf8").replace(/\/\/.*$/gm, "")));
 }
 

@@ -236,6 +236,19 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 }
 .defi-wallet-status--connected { color: var(--defi-good); border-color: rgba(43, 212, 164, 0.4); }
 .defi-wallet-status--disconnected { color: var(--defi-text-dim); }
+/* Skip link (#1034): first Tab stop, moves past the sidebar into <main>. */
+.defi-skip { position: absolute; left: 12px; top: -60px; z-index: 1000; padding: 10px 14px; border-radius: 8px; background: var(--defi-accent); color: #05060a; font: 700 14px/1.2 var(--defi-font-sans); text-decoration: none; }
+.defi-skip:focus { top: 12px; outline: 2px solid #facc15; outline-offset: 2px; }
+.defi-main:focus { outline: none; }
+
+/* Prose links in page content (#1033). Without this, a link with no class
+   fell back to the browser's #0000EE: 2:1 on the dark surfaces. :where()
+   keeps specificity at zero, so any component that already colours its
+   links still wins; only otherwise-unstyled links change. */
+:where(.defi-main) :where(a:not([class])) { color: var(--defi-accent); text-decoration: underline; text-underline-offset: 2px; }
+:where(.defi-main) :where(a:not([class])):hover { color: var(--defi-text); }
+:where(.defi-main) :where(a:not([class])):focus-visible { outline: 2px solid var(--defi-accent); outline-offset: 2px; border-radius: 2px; }
+
 .defi-btn {
   border: 1px solid transparent; padding: 9px 18px; border-radius: 999px;
   font: 600 13px/1 var(--defi-font-sans); letter-spacing: 0.01em;

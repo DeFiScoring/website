@@ -1,0 +1,1375 @@
+{
+ "schema": 1,
+ "generated_by": "test/release-evidence-components.mjs --write",
+ "now": "2026-12-10T12:00:00Z",
+ "cases": [
+  {
+   "name": "worker topology: a failed Pages release does not change a report about the Worker's assets (pre-cutover control)",
+   "static_publisher": "worker",
+   "worker_records": [
+    {
+     "schema": 1,
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "end_state": "published-verified",
+     "generated_at": "2026-12-10T10:00:00Z",
+     "run": {
+      "id": "1",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "candidate": {
+      "artifact_id": "701",
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "upload": {
+      "outcome": "success",
+      "attempt": 1,
+      "version_id": "aaaaaaaa-0000-0000-0000-000000000000",
+      "finished_at": "2026-12-10T10:00:00Z"
+     },
+     "verify": {
+      "attempt": 1,
+      "base": "https://example.test",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "checked_at": "2026-12-10T10:00:00Z",
+      "failing_checks": []
+     }
+    }
+   ],
+   "pages_records": [
+    {
+     "schema": 1,
+     "component": "pages",
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "run": {
+      "id": "77",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "end_state": "published-unverified",
+     "jobs": {
+      "build": "success",
+      "upload": "success",
+      "verify": "failure"
+     },
+     "candidate": {
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "superseded_by": null
+     },
+     "upload": {
+      "outcome": "success",
+      "receipt": true,
+      "component": "pages",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "attempt": 1,
+      "finished_at": "2026-12-10T10:10:00Z",
+      "node": "22.23.5",
+      "run_id": "77",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "validation_evidence": null,
+      "deployment_id": "aaaaaaaa-0077-4000-8000-000000000000",
+      "url": "https://aaaaaaaa.defiscoring.pages.dev",
+      "alias": null,
+      "environment": "production",
+      "deployed_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "verify": {
+      "outcome": "failure",
+      "attempt": 1,
+      "not_counted": null,
+      "base": "https://aaaaaaaa.defiscoring.pages.dev",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "deployment_id": "aaaaaaaa-0077-4000-8000-000000000000",
+      "checked_at": "2026-12-10T10:12:00Z",
+      "unreachable": false,
+      "failing_checks": [
+       "production-alias"
+      ],
+      "checks": [
+       {
+        "name": "immutable-url",
+        "ok": true,
+        "kind": null,
+        "detail": "step success"
+       },
+       {
+        "name": "production-alias",
+        "ok": false,
+        "kind": "assertion",
+        "detail": "step failure"
+       }
+      ]
+     },
+     "state_check": {
+      "dashboard": "Cloudflare → Workers & Pages → the Pages project → Deployments"
+     },
+     "generated_at": "2026-12-10T10:13:00Z"
+    }
+   ],
+   "attestation": {
+    "state": "match",
+    "checked_at": "2026-12-10T11:50:00Z",
+    "base": "https://example.test",
+    "worker": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "site": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   },
+   "expect": {
+    "verdict": "verified",
+    "not": [
+     "static-run-unverified"
+    ],
+    "static_verified": null
+   },
+   "fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "1",
+      "state": "present",
+      "created_at": "2026-12-10T10:00:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    ]
+   },
+   "pages_fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "77",
+      "state": "present",
+      "created_at": "2026-12-10T10:13:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    ]
+   }
+  },
+  {
+   "name": "pages topology: Worker and Pages releases both verified (control)",
+   "static_publisher": "pages",
+   "worker_records": [
+    {
+     "schema": 1,
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "end_state": "published-verified",
+     "generated_at": "2026-12-10T10:00:00Z",
+     "run": {
+      "id": "1",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "candidate": {
+      "artifact_id": "701",
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "upload": {
+      "outcome": "success",
+      "attempt": 1,
+      "version_id": "aaaaaaaa-0000-0000-0000-000000000000",
+      "finished_at": "2026-12-10T10:00:00Z"
+     },
+     "verify": {
+      "attempt": 1,
+      "base": "https://example.test",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "checked_at": "2026-12-10T10:00:00Z",
+      "failing_checks": []
+     }
+    }
+   ],
+   "pages_records": [
+    {
+     "schema": 1,
+     "component": "pages",
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "run": {
+      "id": "77",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "end_state": "published-verified",
+     "jobs": {
+      "build": "success",
+      "upload": "success",
+      "verify": "success"
+     },
+     "candidate": {
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "superseded_by": null
+     },
+     "upload": {
+      "outcome": "success",
+      "receipt": true,
+      "component": "pages",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "attempt": 1,
+      "finished_at": "2026-12-10T10:10:00Z",
+      "node": "22.23.5",
+      "run_id": "77",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "validation_evidence": null,
+      "deployment_id": "aaaaaaaa-0077-4000-8000-000000000000",
+      "url": "https://aaaaaaaa.defiscoring.pages.dev",
+      "alias": null,
+      "environment": "production",
+      "deployed_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "verify": {
+      "outcome": "success",
+      "attempt": 1,
+      "not_counted": null,
+      "base": "https://aaaaaaaa.defiscoring.pages.dev",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "deployment_id": "aaaaaaaa-0077-4000-8000-000000000000",
+      "checked_at": "2026-12-10T10:12:00Z",
+      "unreachable": false,
+      "failing_checks": [],
+      "checks": [
+       {
+        "name": "immutable-url",
+        "ok": true,
+        "kind": null,
+        "detail": "step success"
+       },
+       {
+        "name": "production-alias",
+        "ok": true,
+        "kind": null,
+        "detail": "step success"
+       }
+      ]
+     },
+     "state_check": null,
+     "generated_at": "2026-12-10T10:13:00Z"
+    }
+   ],
+   "attestation": {
+    "state": "match",
+    "checked_at": "2026-12-10T11:50:00Z",
+    "base": "https://example.test",
+    "worker": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "site": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   },
+   "expect": {
+    "verdict": "verified",
+    "has": [
+     "static-deployment-identity-unverified"
+    ],
+    "not": [
+     "static-run-unverified"
+    ],
+    "static_verified": true
+   },
+   "fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "1",
+      "state": "present",
+      "created_at": "2026-12-10T10:00:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    ]
+   },
+   "pages_fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "77",
+      "state": "present",
+      "created_at": "2026-12-10T10:13:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    ]
+   }
+  },
+  {
+   "name": "pages topology: a failed Pages release behind a verified Worker release of the same commit is not verified (#584 per component)",
+   "static_publisher": "pages",
+   "worker_records": [
+    {
+     "schema": 1,
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "end_state": "published-verified",
+     "generated_at": "2026-12-10T10:00:00Z",
+     "run": {
+      "id": "1",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "candidate": {
+      "artifact_id": "701",
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "upload": {
+      "outcome": "success",
+      "attempt": 1,
+      "version_id": "aaaaaaaa-0000-0000-0000-000000000000",
+      "finished_at": "2026-12-10T10:00:00Z"
+     },
+     "verify": {
+      "attempt": 1,
+      "base": "https://example.test",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "checked_at": "2026-12-10T10:00:00Z",
+      "failing_checks": []
+     }
+    }
+   ],
+   "pages_records": [
+    {
+     "schema": 1,
+     "component": "pages",
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "run": {
+      "id": "77",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "end_state": "published-unverified",
+     "jobs": {
+      "build": "success",
+      "upload": "success",
+      "verify": "failure"
+     },
+     "candidate": {
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "superseded_by": null
+     },
+     "upload": {
+      "outcome": "success",
+      "receipt": true,
+      "component": "pages",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "attempt": 1,
+      "finished_at": "2026-12-10T10:10:00Z",
+      "node": "22.23.5",
+      "run_id": "77",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "validation_evidence": null,
+      "deployment_id": "aaaaaaaa-0077-4000-8000-000000000000",
+      "url": "https://aaaaaaaa.defiscoring.pages.dev",
+      "alias": null,
+      "environment": "production",
+      "deployed_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "verify": {
+      "outcome": "failure",
+      "attempt": 1,
+      "not_counted": null,
+      "base": "https://aaaaaaaa.defiscoring.pages.dev",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "deployment_id": "aaaaaaaa-0077-4000-8000-000000000000",
+      "checked_at": "2026-12-10T10:12:00Z",
+      "unreachable": false,
+      "failing_checks": [
+       "production-alias"
+      ],
+      "checks": [
+       {
+        "name": "immutable-url",
+        "ok": true,
+        "kind": null,
+        "detail": "step success"
+       },
+       {
+        "name": "production-alias",
+        "ok": false,
+        "kind": "assertion",
+        "detail": "step failure"
+       }
+      ]
+     },
+     "state_check": {
+      "dashboard": "Cloudflare → Workers & Pages → the Pages project → Deployments"
+     },
+     "generated_at": "2026-12-10T10:13:00Z"
+    }
+   ],
+   "attestation": {
+    "state": "match",
+    "checked_at": "2026-12-10T11:50:00Z",
+    "base": "https://example.test",
+    "worker": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "site": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   },
+   "expect": {
+    "verdict": "attention",
+    "has": [
+     "static-run-unverified",
+     "static-rollback-none"
+    ],
+    "static_verified": false
+   },
+   "fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "1",
+      "state": "present",
+      "created_at": "2026-12-10T10:00:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    ]
+   },
+   "pages_fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "77",
+      "state": "present",
+      "created_at": "2026-12-10T10:13:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    ]
+   }
+  },
+  {
+   "name": "pages topology: a failed Pages redeploy of a verified commit does not inherit the earlier deployment's verification",
+   "static_publisher": "pages",
+   "worker_records": [
+    {
+     "schema": 1,
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "end_state": "published-verified",
+     "generated_at": "2026-12-10T10:00:00Z",
+     "run": {
+      "id": "1",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "candidate": {
+      "artifact_id": "701",
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "upload": {
+      "outcome": "success",
+      "attempt": 1,
+      "version_id": "aaaaaaaa-0000-0000-0000-000000000000",
+      "finished_at": "2026-12-10T10:00:00Z"
+     },
+     "verify": {
+      "attempt": 1,
+      "base": "https://example.test",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "checked_at": "2026-12-10T10:00:00Z",
+      "failing_checks": []
+     }
+    }
+   ],
+   "pages_records": [
+    {
+     "schema": 1,
+     "component": "pages",
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "run": {
+      "id": "77",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "end_state": "published-verified",
+     "jobs": {
+      "build": "success",
+      "upload": "success",
+      "verify": "success"
+     },
+     "candidate": {
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "superseded_by": null
+     },
+     "upload": {
+      "outcome": "success",
+      "receipt": true,
+      "component": "pages",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "attempt": 1,
+      "finished_at": "2026-12-10T10:10:00Z",
+      "node": "22.23.5",
+      "run_id": "77",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "validation_evidence": null,
+      "deployment_id": "aaaaaaaa-0077-4000-8000-000000000000",
+      "url": "https://aaaaaaaa.defiscoring.pages.dev",
+      "alias": null,
+      "environment": "production",
+      "deployed_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "verify": {
+      "outcome": "success",
+      "attempt": 1,
+      "not_counted": null,
+      "base": "https://aaaaaaaa.defiscoring.pages.dev",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "deployment_id": "aaaaaaaa-0077-4000-8000-000000000000",
+      "checked_at": "2026-12-10T10:12:00Z",
+      "unreachable": false,
+      "failing_checks": [],
+      "checks": [
+       {
+        "name": "immutable-url",
+        "ok": true,
+        "kind": null,
+        "detail": "step success"
+       },
+       {
+        "name": "production-alias",
+        "ok": true,
+        "kind": null,
+        "detail": "step success"
+       }
+      ]
+     },
+     "state_check": null,
+     "generated_at": "2026-12-10T10:13:00Z"
+    },
+    {
+     "schema": 1,
+     "component": "pages",
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "run": {
+      "id": "78",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "end_state": "published-unverified",
+     "jobs": {
+      "build": "success",
+      "upload": "success",
+      "verify": "failure"
+     },
+     "candidate": {
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "superseded_by": null
+     },
+     "upload": {
+      "outcome": "success",
+      "receipt": true,
+      "component": "pages",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "attempt": 1,
+      "finished_at": "2026-12-10T10:20:00Z",
+      "node": "22.23.5",
+      "run_id": "78",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "validation_evidence": null,
+      "deployment_id": "aaaaaaaa-0078-4000-8000-000000000000",
+      "url": "https://aaaaaaaa.defiscoring.pages.dev",
+      "alias": null,
+      "environment": "production",
+      "deployed_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "verify": {
+      "outcome": "failure",
+      "attempt": 1,
+      "not_counted": null,
+      "base": "https://aaaaaaaa.defiscoring.pages.dev",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "deployment_id": "aaaaaaaa-0078-4000-8000-000000000000",
+      "checked_at": "2026-12-10T10:22:00Z",
+      "unreachable": false,
+      "failing_checks": [
+       "production-alias"
+      ],
+      "checks": [
+       {
+        "name": "immutable-url",
+        "ok": true,
+        "kind": null,
+        "detail": "step success"
+       },
+       {
+        "name": "production-alias",
+        "ok": false,
+        "kind": "assertion",
+        "detail": "step failure"
+       }
+      ]
+     },
+     "state_check": {
+      "dashboard": "Cloudflare → Workers & Pages → the Pages project → Deployments"
+     },
+     "generated_at": "2026-12-10T10:23:00Z"
+    }
+   ],
+   "attestation": {
+    "state": "match",
+    "checked_at": "2026-12-10T11:50:00Z",
+    "base": "https://example.test",
+    "worker": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "site": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   },
+   "expect": {
+    "verdict": "attention",
+    "has": [
+     "static-run-unverified",
+     "static-deployment-unverified"
+    ],
+    "not": [
+     "static-rollback-none"
+    ],
+    "static_verified": false
+   },
+   "fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "1",
+      "state": "present",
+      "created_at": "2026-12-10T10:00:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    ]
+   },
+   "pages_fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "77",
+      "state": "present",
+      "created_at": "2026-12-10T10:13:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     {
+      "run_id": "78",
+      "state": "present",
+      "created_at": "2026-12-10T10:23:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    ]
+   }
+  },
+  {
+   "name": "pages topology: a Pages upload whose outcome is unknown is not verified",
+   "static_publisher": "pages",
+   "worker_records": [
+    {
+     "schema": 1,
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "end_state": "published-verified",
+     "generated_at": "2026-12-10T10:00:00Z",
+     "run": {
+      "id": "1",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "candidate": {
+      "artifact_id": "701",
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "upload": {
+      "outcome": "success",
+      "attempt": 1,
+      "version_id": "aaaaaaaa-0000-0000-0000-000000000000",
+      "finished_at": "2026-12-10T10:00:00Z"
+     },
+     "verify": {
+      "attempt": 1,
+      "base": "https://example.test",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "checked_at": "2026-12-10T10:00:00Z",
+      "failing_checks": []
+     }
+    }
+   ],
+   "pages_records": [
+    {
+     "schema": 1,
+     "component": "pages",
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "run": {
+      "id": "77",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "end_state": "outcome-uncertain",
+     "jobs": {
+      "build": "success",
+      "upload": "success",
+      "verify": "skipped"
+     },
+     "candidate": {
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "superseded_by": null
+     },
+     "upload": {
+      "outcome": "success",
+      "receipt": false
+     },
+     "verify": {
+      "outcome": "skipped",
+      "attempt": 1,
+      "not_counted": null,
+      "base": null,
+      "expected_release": null,
+      "deployment_id": null,
+      "checked_at": null,
+      "unreachable": null,
+      "failing_checks": [],
+      "checks": []
+     },
+     "state_check": {
+      "dashboard": "Cloudflare → Workers & Pages → the Pages project → Deployments"
+     },
+     "generated_at": "2026-12-10T10:13:00Z"
+    }
+   ],
+   "attestation": {
+    "state": "match",
+    "checked_at": "2026-12-10T11:50:00Z",
+    "base": "https://example.test",
+    "worker": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "site": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   },
+   "expect": {
+    "verdict": "attention",
+    "has": [
+     "static-run-unverified"
+    ],
+    "static_verified": false
+   },
+   "fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "1",
+      "state": "present",
+      "created_at": "2026-12-10T10:00:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    ]
+   },
+   "pages_fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "77",
+      "state": "present",
+      "created_at": "2026-12-10T10:13:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    ]
+   }
+  },
+  {
+   "name": "pages topology, partial deployment: Worker B verified, Pages B not published, the site still serves verified A",
+   "static_publisher": "pages",
+   "worker_records": [
+    {
+     "schema": 1,
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "end_state": "published-verified",
+     "generated_at": "2026-12-10T10:00:00Z",
+     "run": {
+      "id": "1",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "candidate": {
+      "artifact_id": "701",
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "upload": {
+      "outcome": "success",
+      "attempt": 1,
+      "version_id": "aaaaaaaa-0000-0000-0000-000000000000",
+      "finished_at": "2026-12-10T10:00:00Z"
+     },
+     "verify": {
+      "attempt": 1,
+      "base": "https://example.test",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "checked_at": "2026-12-10T10:00:00Z",
+      "failing_checks": []
+     }
+    },
+    {
+     "schema": 1,
+     "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "end_state": "published-verified",
+     "generated_at": "2026-12-10T10:40:00Z",
+     "run": {
+      "id": "2",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "candidate": {
+      "artifact_id": "702",
+      "artifact_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     },
+     "upload": {
+      "outcome": "success",
+      "attempt": 1,
+      "version_id": "bbbbbbbb-0000-0000-0000-000000000000",
+      "finished_at": "2026-12-10T10:40:00Z"
+     },
+     "verify": {
+      "attempt": 1,
+      "base": "https://example.test",
+      "expected_release": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "checked_at": "2026-12-10T10:40:00Z",
+      "failing_checks": []
+     }
+    }
+   ],
+   "pages_records": [
+    {
+     "schema": 1,
+     "component": "pages",
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "run": {
+      "id": "77",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "end_state": "published-verified",
+     "jobs": {
+      "build": "success",
+      "upload": "success",
+      "verify": "success"
+     },
+     "candidate": {
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "superseded_by": null
+     },
+     "upload": {
+      "outcome": "success",
+      "receipt": true,
+      "component": "pages",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "attempt": 1,
+      "finished_at": "2026-12-10T10:10:00Z",
+      "node": "22.23.5",
+      "run_id": "77",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "validation_evidence": null,
+      "deployment_id": "aaaaaaaa-0077-4000-8000-000000000000",
+      "url": "https://aaaaaaaa.defiscoring.pages.dev",
+      "alias": null,
+      "environment": "production",
+      "deployed_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "verify": {
+      "outcome": "success",
+      "attempt": 1,
+      "not_counted": null,
+      "base": "https://aaaaaaaa.defiscoring.pages.dev",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "deployment_id": "aaaaaaaa-0077-4000-8000-000000000000",
+      "checked_at": "2026-12-10T10:12:00Z",
+      "unreachable": false,
+      "failing_checks": [],
+      "checks": [
+       {
+        "name": "immutable-url",
+        "ok": true,
+        "kind": null,
+        "detail": "step success"
+       },
+       {
+        "name": "production-alias",
+        "ok": true,
+        "kind": null,
+        "detail": "step success"
+       }
+      ]
+     },
+     "state_check": null,
+     "generated_at": "2026-12-10T10:13:00Z"
+    },
+    {
+     "schema": 1,
+     "component": "pages",
+     "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "run": {
+      "id": "79",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "end_state": "not-published",
+     "jobs": {
+      "build": "success",
+      "upload": "failure",
+      "verify": "skipped"
+     },
+     "candidate": {
+      "artifact_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "superseded_by": null
+     },
+     "upload": {
+      "outcome": "skipped",
+      "receipt": true,
+      "component": "pages",
+      "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "attempt": 1,
+      "finished_at": "2026-12-10T10:41:00Z",
+      "node": "22.23.5",
+      "run_id": "79",
+      "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "validation_evidence": null,
+      "deployment_id": null,
+      "url": null,
+      "alias": null,
+      "environment": "production",
+      "deployed_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     },
+     "verify": {
+      "outcome": "skipped",
+      "attempt": 1,
+      "not_counted": null,
+      "base": null,
+      "expected_release": null,
+      "deployment_id": null,
+      "checked_at": null,
+      "unreachable": null,
+      "failing_checks": [],
+      "checks": []
+     },
+     "state_check": {
+      "dashboard": "Cloudflare → Workers & Pages → the Pages project → Deployments"
+     },
+     "generated_at": "2026-12-10T10:44:00Z"
+    }
+   ],
+   "attestation": {
+    "state": "mixed",
+    "checked_at": "2026-12-10T11:50:00Z",
+    "base": "https://example.test",
+    "worker": {
+     "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "site": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   },
+   "expect": {
+    "verdict": "attention",
+    "has": [
+     "production-mixed"
+    ],
+    "not": [
+     "static-run-unverified"
+    ],
+    "static_verified": true
+   },
+   "fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "1",
+      "state": "present",
+      "created_at": "2026-12-10T10:00:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     {
+      "run_id": "2",
+      "state": "present",
+      "created_at": "2026-12-10T10:40:00Z",
+      "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    ]
+   },
+   "pages_fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "77",
+      "state": "present",
+      "created_at": "2026-12-10T10:13:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     {
+      "run_id": "79",
+      "state": "present",
+      "created_at": "2026-12-10T10:44:00Z",
+      "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    ]
+   }
+  },
+  {
+   "name": "pages topology: a served static commit with no Pages release on record is unidentified, never filled in from the Worker",
+   "static_publisher": "pages",
+   "worker_records": [
+    {
+     "schema": 1,
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "end_state": "published-verified",
+     "generated_at": "2026-12-10T10:00:00Z",
+     "run": {
+      "id": "1",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "candidate": {
+      "artifact_id": "701",
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "upload": {
+      "outcome": "success",
+      "attempt": 1,
+      "version_id": "aaaaaaaa-0000-0000-0000-000000000000",
+      "finished_at": "2026-12-10T10:00:00Z"
+     },
+     "verify": {
+      "attempt": 1,
+      "base": "https://example.test",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "checked_at": "2026-12-10T10:00:00Z",
+      "failing_checks": []
+     }
+    }
+   ],
+   "pages_records": [],
+   "attestation": {
+    "state": "match",
+    "checked_at": "2026-12-10T11:50:00Z",
+    "base": "https://example.test",
+    "worker": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "site": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   },
+   "expect": {
+    "verdict": "attention",
+    "has": [
+     "publisher-unidentified"
+    ],
+    "static_verified": false,
+    "reason": "pages\\.yml"
+   },
+   "fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "1",
+      "state": "present",
+      "created_at": "2026-12-10T10:00:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    ]
+   },
+   "pages_fetch_report": {
+    "listing": "ok",
+    "runs": []
+   }
+  },
+  {
+   "name": "pages topology: no Pages fetch report means the Pages ledger is unread, not empty",
+   "static_publisher": "pages",
+   "worker_records": [
+    {
+     "schema": 1,
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "end_state": "published-verified",
+     "generated_at": "2026-12-10T10:00:00Z",
+     "run": {
+      "id": "1",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "candidate": {
+      "artifact_id": "701",
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "upload": {
+      "outcome": "success",
+      "attempt": 1,
+      "version_id": "aaaaaaaa-0000-0000-0000-000000000000",
+      "finished_at": "2026-12-10T10:00:00Z"
+     },
+     "verify": {
+      "attempt": 1,
+      "base": "https://example.test",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "checked_at": "2026-12-10T10:00:00Z",
+      "failing_checks": []
+     }
+    }
+   ],
+   "pages_records": [
+    {
+     "schema": 1,
+     "component": "pages",
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "run": {
+      "id": "77",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "end_state": "published-verified",
+     "jobs": {
+      "build": "success",
+      "upload": "success",
+      "verify": "success"
+     },
+     "candidate": {
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "superseded_by": null
+     },
+     "upload": {
+      "outcome": "success",
+      "receipt": true,
+      "component": "pages",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "attempt": 1,
+      "finished_at": "2026-12-10T10:10:00Z",
+      "node": "22.23.5",
+      "run_id": "77",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "validation_evidence": null,
+      "deployment_id": "aaaaaaaa-0077-4000-8000-000000000000",
+      "url": "https://aaaaaaaa.defiscoring.pages.dev",
+      "alias": null,
+      "environment": "production",
+      "deployed_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "verify": {
+      "outcome": "success",
+      "attempt": 1,
+      "not_counted": null,
+      "base": "https://aaaaaaaa.defiscoring.pages.dev",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "deployment_id": "aaaaaaaa-0077-4000-8000-000000000000",
+      "checked_at": "2026-12-10T10:12:00Z",
+      "unreachable": false,
+      "failing_checks": [],
+      "checks": [
+       {
+        "name": "immutable-url",
+        "ok": true,
+        "kind": null,
+        "detail": "step success"
+       },
+       {
+        "name": "production-alias",
+        "ok": true,
+        "kind": null,
+        "detail": "step success"
+       }
+      ]
+     },
+     "state_check": null,
+     "generated_at": "2026-12-10T10:13:00Z"
+    }
+   ],
+   "attestation": {
+    "state": "match",
+    "checked_at": "2026-12-10T11:50:00Z",
+    "base": "https://example.test",
+    "worker": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "site": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   },
+   "pages_fetch_report": null,
+   "expect": {
+    "verdict": "unknown",
+    "has": [
+     "static-records-not-collected"
+    ],
+    "static_verified": true
+   },
+   "fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "1",
+      "state": "present",
+      "created_at": "2026-12-10T10:00:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    ]
+   }
+  },
+  {
+   "name": "pages topology: a Pages run whose record could not be read keeps the report from verified",
+   "static_publisher": "pages",
+   "worker_records": [
+    {
+     "schema": 1,
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "end_state": "published-verified",
+     "generated_at": "2026-12-10T10:00:00Z",
+     "run": {
+      "id": "1",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "candidate": {
+      "artifact_id": "701",
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "upload": {
+      "outcome": "success",
+      "attempt": 1,
+      "version_id": "aaaaaaaa-0000-0000-0000-000000000000",
+      "finished_at": "2026-12-10T10:00:00Z"
+     },
+     "verify": {
+      "attempt": 1,
+      "base": "https://example.test",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "checked_at": "2026-12-10T10:00:00Z",
+      "failing_checks": []
+     }
+    }
+   ],
+   "pages_records": [
+    {
+     "schema": 1,
+     "component": "pages",
+     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "run": {
+      "id": "77",
+      "attempt": 1,
+      "event": "push",
+      "verify_only": false
+     },
+     "end_state": "published-verified",
+     "jobs": {
+      "build": "success",
+      "upload": "success",
+      "verify": "success"
+     },
+     "candidate": {
+      "artifact_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "superseded_by": null
+     },
+     "upload": {
+      "outcome": "success",
+      "receipt": true,
+      "component": "pages",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "attempt": 1,
+      "finished_at": "2026-12-10T10:10:00Z",
+      "node": "22.23.5",
+      "run_id": "77",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "validation_evidence": null,
+      "deployment_id": "aaaaaaaa-0077-4000-8000-000000000000",
+      "url": "https://aaaaaaaa.defiscoring.pages.dev",
+      "alias": null,
+      "environment": "production",
+      "deployed_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "verify": {
+      "outcome": "success",
+      "attempt": 1,
+      "not_counted": null,
+      "base": "https://aaaaaaaa.defiscoring.pages.dev",
+      "expected_release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "deployment_id": "aaaaaaaa-0077-4000-8000-000000000000",
+      "checked_at": "2026-12-10T10:12:00Z",
+      "unreachable": false,
+      "failing_checks": [],
+      "checks": [
+       {
+        "name": "immutable-url",
+        "ok": true,
+        "kind": null,
+        "detail": "step success"
+       },
+       {
+        "name": "production-alias",
+        "ok": true,
+        "kind": null,
+        "detail": "step success"
+       }
+      ]
+     },
+     "state_check": null,
+     "generated_at": "2026-12-10T10:13:00Z"
+    }
+   ],
+   "attestation": {
+    "state": "match",
+    "checked_at": "2026-12-10T11:50:00Z",
+    "base": "https://example.test",
+    "worker": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "site": {
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   },
+   "pages_fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "77",
+      "state": "present",
+      "created_at": "2026-12-10T10:13:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     {
+      "run_id": "80",
+      "state": "mismatched",
+      "created_at": "2026-12-10T10:50:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "detail": "component: listed pages, record says worker"
+     }
+    ]
+   },
+   "expect": {
+    "verdict": "unknown",
+    "has": [
+     "static-records-mismatched"
+    ],
+    "static_verified": true
+   },
+   "fetch_report": {
+    "listing": "ok",
+    "runs": [
+     {
+      "run_id": "1",
+      "state": "present",
+      "created_at": "2026-12-10T10:00:00Z",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    ]
+   }
+  }
+ ]
+}

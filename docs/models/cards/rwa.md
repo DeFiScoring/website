@@ -67,5 +67,10 @@ Synthetic dossiers in `test/fixtures/class-rwa/dossiers.mjs`; none describes a r
 ## Validation status
 Not yet validated against outcomes. No calibration, coverage or accuracy is claimed until #118 reports measured results, including the redemption-suspension outcome.
 
+Implementation check, not validation: NAV valuation age (the current NAV document, its age, the disclosed-frequency bound, the confidence and abstention limits, and when `nav_total` is withheld) is recomputed by an independent oracle written from its definition in `docs/models/oracles.md` (`scripts/oracle/class_oracle.py`, `test/class-oracle.mjs`). The #190 divergence, age rounded to 2 dp before the limit check, is fixed in this change: the exact age is compared and `nav_age_days` stays rounded for display. The other factors are documentary-evidence rules, not arithmetic, and are covered by `test/class-rwa.mjs`.
+
 ## Change history
 - 0.1.0-draft (2026-12-10): first draft for #190. Limits null, gate not passed, no reviewer sign-off.
+- 2026-12-18 (documentation only, version unchanged): validation status states that the calculation oracle does not cover this card (DFS-20261218-S13).
+- 2026-12-18 (documentation only, version unchanged): NAV valuation age added to the calculation oracle, with one registered divergence on #190 (DFS-20261218-S13).
+- 2026-12-18 (0.1.0-draft, behaviour fix, DFS-20261218-S13, #190): NAV age is compared with the confidence limit, the abstention limit and the disclosed frequency + lag at full precision. Before, it was rounded to 2 dp first, so a NAV up to about 7 minutes past a limit passed. `nav_age_days` is still published rounded to 2 dp. Limits stay null; no output was published.
