@@ -1,6 +1,7 @@
 // Relational robustness checks for class-model features (#250 extension to
 // the stablecoin #189/#379, RWA #190/#383 and common-dimension #177/#395
-// drafts). Contract: docs/models/stability.md §6.
+// drafts, and the native #187, protocol-token #188, NFT #192 and derivative
+// #191 libraries). Contract: docs/models/stability.md §6.
 //
 // The #250 checkers in invariants.js test a whole model through its #119
 // inputs. Class drafts expose feature functions with their own input shapes

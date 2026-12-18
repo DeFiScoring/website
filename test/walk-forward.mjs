@@ -4,7 +4,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runWalkForward, reportVersion, lintReportText, LIMITATIONS, canonical } from "../scripts/validation/walk-forward.mjs";
+import { runWalkForward, reportVersion, lintReportText, LIMITATIONS, TAIL_LIMITATIONS, TAIL_FORMAT, canonical } from "../scripts/validation/walk-forward.mjs";
+import { simulate, toEntries, REFERENCE_PARAMS } from "../scripts/validation/tail-risk.mjs";
 import { createView } from "../scripts/validation/as-of-view.mjs";
 import { buildEntries, baseSpec, day, DAY, BAD, peggedModel, REGIMES, UNIVERSE } from "./fixtures/walk-forward-data.mjs";
 
@@ -88,6 +89,81 @@ check("the lint catches forward-looking and accuracy claims",
   new Set(lintReportText(["This model will predict depegs.", "Guaranteed early warning.", "Ensures safety."]).map((h) => h.text)).size === 3);
 const src = ["scripts/validation/walk-forward.mjs", "scripts/validation/as-of-view.mjs"].map((p) => fs.readFileSync(path.join(root, p), "utf8")).join("\n");
 check("the harness makes no network calls", !/\bfetch\(|https?:\/\//.test(src));
+
+// ── tail-risk / exceedance block (#511), all data SYNTHETIC ─────────────────
+// Pinned before the tail block existed: with the option off the report bytes are unchanged.
+check("option off: the baseline report is byte-identical to the pre-tail-block report (pinned hashes)",
+  r1.content_hash === "sha256:eae7d6dbdc25bb8fe0d6368faa64a381f2cdd20078837b1182bb2ba283deae03" &&
+  r1.report_version === "sha256:01ab9190c61a4bf010e42209faa3ead64c9508389a15cb7e816a4d1eca957620" && !Object.keys(r1).includes("tail_risk") && r1.folds.every((f) => !Object.keys(f).includes("tail_risk")),
+  { content_hash: r1.content_hash, report_version: r1.report_version });
+// Synthetic GARCH series (seeded) ending on the last fixture day, long enough for the historical method's 250-return minimum.
+// Observed at 12:00 so each decision (00:00) has a distinct realized next-day loss to score.
+const TAIL_DAYS = 1300;
+const synthTail = () => toEntries("syn_tail_1", simulate({ kind: "garch", omega: 2e-6, alpha: 0.08, beta: 0.9 }, TAIL_DAYS, 17),
+  { start: new Date(Date.parse(day(118, 12)) - TAIL_DAYS * DAY * 1000).toISOString(), dataset: "price_usd", source: "synthetic" });
+// Fixture-only backtest minimum so a 30-day fold can be assessed; the reference value (250) is pending baseline measurement.
+const FIXTURE_TAIL_PARAMS = { ...REFERENCE_PARAMS, backtest_min_obs: 25 };
+const tailSpec = (over = {}) => baseSpec({ tail_risk: { subjects: ["syn_tail_1", "ast_t01", "ast_s01"], method: "historical", level: 0.99, dataset: "price_usd", params: FIXTURE_TAIL_PARAMS, ...over } });
+const tailEntries = [...entries, ...synthTail()];
+const rt = runWalkForward(tailEntries, tailSpec());
+const sub = (r, f, s) => r.folds[f].tail_risk.subjects.find((x) => x.subject_id === s);
+check("option on: each fold carries a walk-forward-tail/1 block; the report format stays walk-forward-report/1 (additive)",
+  rt.format === "walk-forward-report/1" && rt.folds.every((f) => f.tail_risk?.format === TAIL_FORMAT && f.tail_risk.as_of === f.test.end) && rt.tail_risk?.format === TAIL_FORMAT);
+check("option on: the class/regime cells are unchanged; the report version and content hash change",
+  canonical(rt.folds.map((f) => f.cells)) === canonical(runWalkForward(tailEntries, baseSpec()).folds.map((f) => f.cells)) &&
+  rt.report_version !== r1.report_version && rt.content_hash !== r1.content_hash);
+const a = sub(rt, 0, "syn_tail_1");
+check("assessed subject: horizon, level, method, sample size and Kupiec/Christoffersen results are carried",
+  a.status === "assessed" && a.horizon_days === 1 && a.level === 0.99 && a.method === "historical" && a.sample_size === 29 &&
+  Number.isFinite(a.kupiec.lr) && Number.isFinite(a.kupiec.p_value) && Number.isFinite(a.christoffersen.p_ind) && Number.isFinite(a.christoffersen.p_cc) &&
+  Number.isInteger(a.exceedances) && a.rate_ci95.length === 2, a);
+const shortSub = sub(rt, 0, "ast_t01");
+check("short history: the subject abstains with the tail-risk short-history reason, its count and minimum, and no test statistic",
+  shortSub.status === "abstained" && shortSub.abstention.state === "insufficient_history" && shortSub.abstention.n_obs === 44 && shortSub.abstention.min_obs === REFERENCE_PARAMS.min_obs.historical &&
+  shortSub.kupiec === null && shortSub.christoffersen === null, shortSub);
+check("pegged subject: withheld and routed to #189, no test statistic", sub(rt, 0, "ast_s01").abstention?.reason === "pegged_asset_routed_to_189" && sub(rt, 0, "ast_s01").kupiec === null);
+const refParams = runWalkForward(tailEntries, tailSpec({ params: undefined, subjects: ["syn_tail_1"] }));
+check("below the reference backtest minimum: abstained with reason below_backtest_min_obs and counts only",
+  sub(refParams, 0, "syn_tail_1").status === "abstained" && sub(refParams, 0, "syn_tail_1").abstention.reason === "below_backtest_min_obs" &&
+  sub(refParams, 0, "syn_tail_1").sample_size === 29 && sub(refParams, 0, "syn_tail_1").kupiec === null);
+check("option on: a rerun, and a reversed delivery order, reproduce the report byte for byte",
+  runWalkForward([...entries, ...synthTail()], tailSpec()).content_hash === rt.content_hash && runWalkForward([...tailEntries].reverse(), tailSpec()).content_hash === rt.content_hash);
+{
+  const last = synthTail().find((e) => e.observed_at === day(60, 12));
+  const late = [...tailEntries, { ...last, value: last.value * 0.2, ingested_at: day(80) }];                       // restated after fold 1's as-of
+  const after = [...tailEntries, { ...last, observed_at: day(76, 12), ingested_at: day(76, 13), value: last.value * 0.2 }]; // observed after fold 1's as-of
+  const f1 = (r) => canonical(r.folds[0].tail_risk);
+  check("point in time: data ingested or observed after a fold's as-of (its test end) does not change that fold's tail block",
+    f1(runWalkForward(late, tailSpec())) === f1(rt) && f1(runWalkForward(after, tailSpec())) === f1(rt));
+  const d90 = synthTail().find((e) => e.observed_at === day(90, 12));
+  const shock = [...tailEntries.filter((e) => e !== d90 && !(e.subject_id === "syn_tail_1" && e.observed_at === day(90, 12))), { ...d90, value: d90.value * 0.5 }];
+  const rs = runWalkForward(shock, tailSpec());
+  check("point in time: a loss known inside fold 2's window changes fold 2's exceedances and leaves fold 1 unchanged",
+    sub(rs, 1, "syn_tail_1").exceedances === sub(rt, 1, "syn_tail_1").exceedances + 1 && f1(rs) === f1(rt), [sub(rs, 1, "syn_tail_1"), sub(rt, 1, "syn_tail_1")]);
+}
+threw = null;
+try { runWalkForward(entries, baseSpec({ tail_risk: { subjects: [], method: "nope", level: 2 } })); } catch (e) { threw = e; }
+check("an invalid tail_risk spec is refused", threw?.code === "invalid_spec" && /tail_risk/.test(threw.message), threw?.message);
+check("tail block text and limitations pass the banned-phrase lint",
+  lintReportText([...TAIL_LIMITATIONS, rt.folds[0].tail_risk.basis]).length === 0);
+
+// ── warning_rule.min_severity: finite or null, never Infinity (#248 finding) ──
+for (const bad of [Infinity, -Infinity, NaN]) {
+  threw = null;
+  try { reportVersion(baseSpec({ warning_rule: { min_severity: bad, dedupe_seconds: 7 * DAY } })); } catch (e) { threw = e; }
+  const t1 = threw;
+  threw = null;
+  try { runWalkForward(entries, baseSpec({ warning_rule: { min_severity: bad, dedupe_seconds: 7 * DAY } })); } catch (e) { threw = e; }
+  check(`min_severity ${bad} is refused with a clear invalid_spec error (reportVersion and run)`,
+    t1?.code === "invalid_spec" && /finite number, or null/.test(t1.message) && threw?.code === "invalid_spec", [t1?.message, threw?.message]);
+}
+{
+  const spec = baseSpec({ warning_rule: { min_severity: null, dedupe_seconds: 7 * DAY } });
+  const rn = runWalkForward(entries, spec);
+  const cellsN = rn.folds.flatMap((f) => f.cells);
+  check("min_severity null: the run issues no warnings and is reproducible",
+    cellsN.every((c) => c.counts.warnings === 0) && runWalkForward(entries, spec).content_hash === rn.content_hash && rn.report_version !== r1.report_version);
+}
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

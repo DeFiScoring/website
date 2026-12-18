@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>#807 surface parity QA · research prototype</title>
+<style>
+:root{--bg:#0A0A0A;--fg:#F5F5F5;--mut:#A3A3A3;--line:#2A2A2A;--ok:#4ADE80;--warn:#FBBF24;--bad:#F87171;--acc:#00F5FF}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 Inter,system-ui,sans-serif}
+.bar{background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;padding:8px 16px;font-size:14px}
+main{max-width:1400px;margin:0 auto;padding:16px}
+h1{font-size:24px;margin:8px 0}h2{font-size:18px;margin:24px 0 8px}
+.k{color:var(--mut);font-size:14px}
+button,select{min-height:44px;min-width:44px;padding:8px 14px;border-radius:8px;border:1px solid #3A3A3A;background:#171717;color:var(--fg);font:inherit;cursor:pointer}
+button:focus-visible,summary:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+a{color:var(--acc)}
+.grid{display:grid;gap:16px}
+.grid>*{min-width:0}
+@media(min-width:1024px){.grid{grid-template-columns:1fr 1fr}}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:#111}
+details{border:1px solid var(--line);border-radius:12px;margin:8px 0;background:#111}
+summary{min-height:44px;padding:12px 16px;cursor:pointer;list-style-position:inside}
+details>div{padding:0 16px 12px}
+.s-ok::before{content:"✓ ";color:var(--ok)}.s-bad::before{content:"✕ ";color:var(--bad)}.s-warn::before{content:"! ";color:var(--warn)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.tablewrap{overflow-x:auto}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+[role=status]{min-height:24px}
+@media print{.toolbar,.bar button{display:none}body{background:#fff;color:#000}.card,details{border-color:#999;background:#fff}}
+</style>
+</head>
+<body>
+<div class="bar" role="note"><strong>Research prototype</strong> · Simulated data · not the DeFi Scoring product. Nothing here moves money or places a trade. Add <code>?role=free</code>, <code>?role=denied</code> or <code>?state=…</code> to see other states.</div>
+<main id="main">
+
+<h1>Surface parity QA</h1>
+<p class="k">Pro file, ratings API v2 and connected assistant (MCP) from one store · wallet w1</p>
+<div role="status" aria-live="polite" id="live"></div>
+<div class="toolbar" role="group" aria-label="State"><button type="button" data-s="fresh" aria-pressed="false">Fresh</button><button type="button" data-s="shocked" aria-pressed="false">−15% scenario</button><button type="button" data-s="delayed" aria-pressed="false">Delayed</button><button type="button" data-s="historical" aria-pressed="false">Historical</button><button type="button" data-s="corrected" aria-pressed="false">Corrected</button><button type="button" data-s="revoked" aria-pressed="false">Revoked</button></div>
+<p id="summary" class="card"></p>
+<div class="tablewrap"><table id="cmp"><caption class="k">Value / missing reason per surface</caption><thead><tr><th scope="col">Field</th><th scope="col">Pro file</th><th scope="col">API v2</th><th scope="col">MCP</th></tr></thead><tbody></tbody></table></div>
+<section aria-labelledby="h-chain"><h2 id="h-chain">Correction chain</h2><ul id="chain"></ul></section>
+</main>
+<script type="application/json" id="data">{"states":{"fresh":{"rows":[{"surface":"pro_file","version":"w1:baseline:1","as_of":"2026-12-01T00:00Z","label":null,"fields":{"health":{"value":"1.42","missing":null},"exposure_usd":{"value":"120000","missing":null},"debt_usd":{"value":null,"missing":"debt_unread"}}},{"surface":"api_v2","version":"w1:baseline:1","as_of":"2026-12-01T00:00Z","label":null,"fields":{"health":{"value":"1.42","missing":null},"exposure_usd":{"value":"120000","missing":null},"debt_usd":{"value":null,"missing":"debt_unread"}}},{"surface":"mcp","version":"w1:baseline:1","as_of":"2026-12-01T00:00Z","label":null,"fields":{"health":{"value":"1.42","missing":null},"exposure_usd":{"value":"120000","missing":null},"debt_usd":{"value":null,"missing":"debt_unread"}}}],"discrepancies":0},"shocked":{"rows":[{"surface":"pro_file","version":"w1:minus15:2","as_of":"2026-12-01T00:00Z","label":null,"fields":{"health":{"value":"1.21","missing":null},"exposure_usd":{"value":"102000","missing":null},"debt_usd":{"value":null,"missing":"debt_unread"}}},{"surface":"api_v2","version":"w1:minus15:2","as_of":"2026-12-01T00:00Z","label":null,"fields":{"health":{"value":"1.21","missing":null},"exposure_usd":{"value":"102000","missing":null},"debt_usd":{"value":null,"missing":"debt_unread"}}},{"surface":"mcp","version":"w1:minus15:2","as_of":"2026-12-01T00:00Z","label":null,"fields":{"health":{"value":"1.21","missing":null},"exposure_usd":{"value":"102000","missing":null},"debt_usd":{"value":null,"missing":"debt_unread"}}}],"discrepancies":0},"delayed":{"rows":[{"surface":"pro_file","version":"w1:baseline:1","as_of":"2026-12-01T00:00Z","label":null,"fields":{"health":{"value":null,"missing":"source_stalled"},"exposure_usd":{"value":null,"missing":"source_stalled"},"debt_usd":{"value":null,"missing":"source_stalled"}}},{"surface":"api_v2","version":"w1:baseline:1","as_of":"2026-12-01T00:00Z","label":null,"fields":{"health":{"value":null,"missing":"source_stalled"},"exposure_usd":{"value":null,"missing":"source_stalled"},"debt_usd":{"value":null,"missing":"source_stalled"}}},{"surface":"mcp","version":"w1:baseline:1","as_of":"2026-12-01T00:00Z","label":null,"fields":{"health":{"value":null,"missing":"source_stalled"},"exposure_usd":{"value":null,"missing":"source_stalled"},"debt_usd":{"value":null,"missing":"source_stalled"}}}],"discrepancies":0},"historical":{"rows":[{"surface":"pro_file","version":"w1:baseline:1","as_of":"2026-12-01T00:00Z","label":"historical as of 2026-12-01T00:00Z","fields":{"health":{"value":"1.42","missing":null},"exposure_usd":{"value":"120000","missing":null},"debt_usd":{"value":null,"missing":"debt_unread"}}},{"surface":"api_v2","version":"w1:baseline:1","as_of":"2026-12-01T00:00Z","label":"historical as of 2026-12-01T00:00Z","fields":{"health":{"value":"1.42","missing":null},"exposure_usd":{"value":"120000","missing":null},"debt_usd":{"value":null,"missing":"debt_unread"}}},{"surface":"mcp","version":"w1:baseline:1","as_of":"2026-12-01T00:00Z","label":"historical as of 2026-12-01T00:00Z","fields":{"health":{"value":"1.42","missing":null},"exposure_usd":{"value":"120000","missing":null},"debt_usd":{"value":null,"missing":"debt_unread"}}}],"discrepancies":0},"corrected":{"rows":[{"surface":"pro_file","version":"w1:baseline:3","as_of":"2026-12-03T00:00Z","label":null,"fields":{"health":{"value":"1.40","missing":null},"exposure_usd":{"value":"120000","missing":null},"debt_usd":{"value":null,"missing":"debt_unread"}}},{"surface":"api_v2","version":"w1:baseline:3","as_of":"2026-12-03T00:00Z","label":null,"fields":{"health":{"value":"1.40","missing":null},"exposure_usd":{"value":"120000","missing":null},"debt_usd":{"value":null,"missing":"debt_unread"}}},{"surface":"mcp","version":"w1:baseline:3","as_of":"2026-12-03T00:00Z","label":null,"fields":{"health":{"value":"1.40","missing":null},"exposure_usd":{"value":"120000","missing":null},"debt_usd":{"value":null,"missing":"debt_unread"}}}],"discrepancies":0,"chain":[{"retired":"w1:baseline:1","successor":"w1:baseline:3","at":"2026-12-03T00:00Z","reason":"branch_replaced"},{"retired":"w1:minus15:2","successor":"w1:minus15:4","at":"2026-12-03T00:00Z","reason":"branch_replaced"}]},"revoked":{"rows":[{"surface":"pro_file","denied":true},{"surface":"api_v2","denied":true},{"surface":"mcp","denied":true}],"discrepancies":0}}}</script>
+<script>
+
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const P = new URLSearchParams(location.search);
+const role = P.get("role") || "pro";
+const fmt = (s) => s == null ? "—" : (/^-?\d+$/.test(s) ? Number(s).toLocaleString("en-US") : esc(s));
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+function say(msg){ document.getElementById("live").textContent = msg; }
+function reportControls(kind){
+  const box = document.getElementById("report");
+  if (role === "denied") { box.innerHTML = '<p class="s-bad">You do not have access to this portfolio’s reports. <a href="#main">Return to the calendar</a>.</p>'; return; }
+  if (role === "free") { box.innerHTML = '<p class="s-warn">Pro feature. ' + esc(DATA.preview.value) + '</p><button type="button" disabled aria-disabled="true">Export locked</button> <a href="/pricing/">See plans</a>'; return; }
+  box.innerHTML = '<div class="toolbar"><button type="button" id="add">Add to Pro report</button><button type="button" id="pdf">Export PDF</button><button type="button" id="rows">Export rows (CSV)</button></div>';
+  let tries = 0;
+  document.getElementById("add").onclick = () => say("Section added to report RPT-0042 as a frozen copy. Section hash " + currentSection().section_hash.slice(0, 19) + "…");
+  document.getElementById("pdf").onclick = () => { tries++; say(tries === 1 ? "Export failed: renderer unavailable. Nothing was charged or sent. Press Export PDF to retry." : "PDF ready (simulated). Retrying returns the same file."); };
+  document.getElementById("rows").onclick = () => say("CSV with " + currentSection().rows.length + " rows ready (simulated). Columns include UTC and local cutoffs, policy version and scenario.");
+}
+
+if (role === "denied") { document.getElementById("main").innerHTML = '<h1>No access</h1><p class="s-bad">You do not have access to this workspace. No private content is shown.</p><p><a href="?">Return</a></p><div role="status" aria-live="polite" id="live"></div>'; }
+if (role !== "denied") {
+function show(s) {
+  const v = DATA.states[s];
+  document.querySelectorAll("[data-s]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.s === s)));
+  const tb = document.querySelector("#cmp tbody");
+  if (v.rows[0].denied) { tb.innerHTML = '<tr><td colspan="4" class="s-bad">Access revoked on every surface. No content is shown.</td></tr>'; document.getElementById("summary").textContent = "Revoked client: denied on Pro file, API v2 and MCP, including after restore."; say("Showing revoked state."); return; }
+  const keys = Object.keys(v.rows[0].fields);
+  tb.innerHTML = keys.map((k) => '<tr><th scope="row">' + esc(k) + '</th>' + v.rows.map((r) => { const f = r.fields[k]; return '<td>' + (f.value == null ? '<span class="s-warn">missing: ' + esc(f.missing) + '</span>' : esc(f.value)) + '</td>'; }).join("") + '</tr>').join("");
+  document.getElementById("summary").textContent = "Version " + v.rows[0].version + " · as of " + v.rows[0].as_of + (v.rows[0].label ? " · " + v.rows[0].label : "") + " · discrepancies: " + v.discrepancies;
+  document.getElementById("chain").innerHTML = (v.chain || DATA.states.corrected.chain).map((c) => '<li>' + esc(c.retired) + ' → <a href="#cmp">' + esc(c.successor) + '</a> (' + esc(c.reason.replace(/_/g, " ")) + ', ' + esc(c.at) + ')</li>').join("");
+  say("Showing " + s + " state. " + v.discrepancies + " discrepancies.");
+}
+document.querySelectorAll("[data-s]").forEach((b) => b.onclick = () => show(b.dataset.s));
+show(P.get("state") || "fresh");
+}
+
+</script>
+</body>
+</html>

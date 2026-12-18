@@ -217,6 +217,25 @@ check("card claims no probability, price view or safety", !/probability of (loss
   check("incident: no loss amount is published from incident items", !JSON.stringify([confirmed, unlabelled]).includes("loss_usd"));
 }
 
+// ── #621 robustness regressions (point in time, redelivery) ─────────────────
+// Synthetic variants of fixture dossiers; the relational versions run in test/validation-class-robustness.mjs.
+{
+  const ev = (d) => evaluateProtocolToken(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const unl = FIXTURES.find((f) => f.id === "large_unlock").dossier;
+  const rev = ev({ ...unl, supply: { ...unl.supply, observations: [...unl.supply.observations].reverse() } });
+  check("#621: circulating readings tied on the latest date resolve to the smallest, not by input order",
+    rev.factors.supply_unlocks.unlock_share_in_horizon === 0.3 && ev(unl).factors.supply_unlocks.unlock_share_in_horizon === 0.3, rev.factors.supply_unlocks);
+  const h = healthy("late");
+  const late = ev({ ...h, controls: { ...h.controls, as_of: daysFrom(1) }, treasury: { ...h.treasury, as_of: daysFrom(1) }, liquidity: { ...h.liquidity, as_of: daysFrom(1) },
+    incidents: { ...h.incidents, reviewed_as_of: daysFrom(1) } });
+  check("#621: controls, treasury, liquidity and incident review dated after the cutoff are absent",
+    ["governance_controls", "treasury", "realizable_liquidity", "exploit_history"].every((k) => late.factors[k].state === "insufficient"), late.factors);
+  const item = { date: daysFrom(-30), loss_usd: 1, remediated: true, confirmed: true, source: "synthetic_report" };
+  const twice = ev({ ...h, incidents: { ...h.incidents, items: [item, item, { ...item, date: daysFrom(2), remediated: false }] } });
+  check("#621: an identical incident counts once and one dated after the cutoff is not read",
+    twice.factors.exploit_history.incidents_in_lookback === 1 && twice.dimensions.find((d) => d.key === "exploit_history").severity === 40, twice.factors.exploit_history);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);

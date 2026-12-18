@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>#805 mobile review and handoff · research prototype</title>
+<style>
+:root{--bg:#0A0A0A;--fg:#F5F5F5;--mut:#A3A3A3;--line:#2A2A2A;--ok:#4ADE80;--warn:#FBBF24;--bad:#F87171;--acc:#00F5FF}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 Inter,system-ui,sans-serif}
+.bar{background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;padding:8px 16px;font-size:14px}
+main{max-width:1400px;margin:0 auto;padding:16px}
+h1{font-size:24px;margin:8px 0}h2{font-size:18px;margin:24px 0 8px}
+.k{color:var(--mut);font-size:14px}
+button,select{min-height:44px;min-width:44px;padding:8px 14px;border-radius:8px;border:1px solid #3A3A3A;background:#171717;color:var(--fg);font:inherit;cursor:pointer}
+button:focus-visible,summary:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+a{color:var(--acc)}
+.grid{display:grid;gap:16px}
+.grid>*{min-width:0}
+@media(min-width:1024px){.grid{grid-template-columns:1fr 1fr}}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:#111}
+details{border:1px solid var(--line);border-radius:12px;margin:8px 0;background:#111}
+summary{min-height:44px;padding:12px 16px;cursor:pointer;list-style-position:inside}
+details>div{padding:0 16px 12px}
+.s-ok::before{content:"✓ ";color:var(--ok)}.s-bad::before{content:"✕ ";color:var(--bad)}.s-warn::before{content:"! ";color:var(--warn)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.tablewrap{overflow-x:auto}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+[role=status]{min-height:24px}
+@media print{.toolbar,.bar button{display:none}body{background:#fff;color:#000}.card,details{border-color:#999;background:#fff}}
+</style>
+</head>
+<body>
+<div class="bar" role="note"><strong>Research prototype</strong> · Simulated data · not the DeFi Scoring product. Nothing here moves money or places a trade. Add <code>?role=free</code>, <code>?role=denied</code> or <code>?state=…</code> to see other states.</div>
+<main id="main">
+
+<h1>Watchlist review · Book A (synthetic)</h1>
+<p class="k">As of <time datetime="2026-12-10T12:00:00Z">10 Dec 2026 12:00 UTC</time> · method 2026.11</p>
+<p class="card"><strong>9 of 10 positions priced</strong> · <strong>Monetary coverage unknown</strong></p>
+<div role="status" aria-live="polite" id="live"></div>
+<p id="statebox" class="card s-warn" hidden></p>
+<section aria-labelledby="h-pos"><h2 id="h-pos">Positions (5 of 10 shown)</h2><ul id="pos"></ul></section>
+<section aria-labelledby="h-dup"><h2 id="h-dup">Duplicate receipt</h2><p>rNAT receipt and NAT underlying may be the same claim.</p><button type="button" id="merge">Reconcile duplicate</button></section>
+<section aria-labelledby="h-disp"><h2 id="h-disp">Disposition</h2><label for="disp">Disposition</label> <select id="disp"><option value="">Choose…</option><option>No change, evidence attached</option><option>Escalate to reviewer</option><option>Reduce limit at next review</option></select></section>
+<section aria-labelledby="h-red"><h2 id="h-red">What leaves the workspace</h2><p>Leaves: Book label “Book A”; Position labels P1–P5; Short address 0xA1…9F (wallet 1).</p><p>Stays private: Client name; Full addresses; Notes.</p></section>
+<div class="toolbar"><button type="button" id="save">Save exceptions-only report</button><a href="?view=handoff">Open reviewer handoff</a></div>
+</main>
+<script type="application/json" id="data">{"book":"Book A (synthetic)","coverage":{"priced":9,"total":10,"monetary":"unknown"},"positions":[{"id":"P1","label":"Lending receipt rNAT","kind":"wallet","value":"41,200 USD","state":"current","observed":"2026-12-10 11:40 UTC"},{"id":"P2","label":"Stablecoin USDX","kind":"asset","value":"18,000 USD","state":"stale","observed":"2026-12-10 05:40 UTC (6 h old)"},{"id":"P3","label":"Protocol L2 debt","kind":"protocol","value":null,"state":"debt_unread","observed":"read failed"},{"id":"P4","label":"Tokenized bill TBILL","kind":"rwa","value":"25,000 USD","state":"current","observed":"2026-12-10 11:00 UTC","method":"method changed 2026.09 → 2026.11"},{"id":"P5","label":"Governance token GOV","kind":"asset","value":null,"state":"unpriced","observed":"no price source"}],"duplicate":{"a":"rNAT receipt","b":"NAT underlying","merged":"Counted once as claim C1"},"leaves":["Book label “Book A”","Position labels P1–P5","Short address 0xA1…9F (wallet 1)"],"stays":["Client name","Full addresses","Notes"],"handoff":{"snapshot":"RPT-0042 r1, 10 Dec 2026 12:00 UTC","correction":"r2, 11 Dec 2026: P2 price corrected 1.02 → 1.00","restriction":"Do not distribute outside the client team"},"states":{"changed_book":"The book changed after you started. Reload the latest snapshot; your disposition draft is kept.","missing_evidence":"Evidence EV-31 is missing. The report cannot be saved until it is attached or marked unknown.","blocked_sharing":"Sharing is blocked by the workspace policy. The report stays private."}}</script>
+<script>
+
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const P = new URLSearchParams(location.search);
+const role = P.get("role") || "pro";
+const fmt = (s) => s == null ? "—" : (/^-?\d+$/.test(s) ? Number(s).toLocaleString("en-US") : esc(s));
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+function say(msg){ document.getElementById("live").textContent = msg; }
+function reportControls(kind){
+  const box = document.getElementById("report");
+  if (role === "denied") { box.innerHTML = '<p class="s-bad">You do not have access to this portfolio’s reports. <a href="#main">Return to the calendar</a>.</p>'; return; }
+  if (role === "free") { box.innerHTML = '<p class="s-warn">Pro feature. ' + esc(DATA.preview.value) + '</p><button type="button" disabled aria-disabled="true">Export locked</button> <a href="/pricing/">See plans</a>'; return; }
+  box.innerHTML = '<div class="toolbar"><button type="button" id="add">Add to Pro report</button><button type="button" id="pdf">Export PDF</button><button type="button" id="rows">Export rows (CSV)</button></div>';
+  let tries = 0;
+  document.getElementById("add").onclick = () => say("Section added to report RPT-0042 as a frozen copy. Section hash " + currentSection().section_hash.slice(0, 19) + "…");
+  document.getElementById("pdf").onclick = () => { tries++; say(tries === 1 ? "Export failed: renderer unavailable. Nothing was charged or sent. Press Export PDF to retry." : "PDF ready (simulated). Retrying returns the same file."); };
+  document.getElementById("rows").onclick = () => say("CSV with " + currentSection().rows.length + " rows ready (simulated). Columns include UTC and local cutoffs, policy version and scenario.");
+}
+
+if (role === "denied") { document.getElementById("main").innerHTML = '<h1>No access</h1><p class="s-bad">You do not have access to this workspace. No private content is shown.</p><p><a href="?">Return</a></p><div role="status" aria-live="polite" id="live"></div>'; }
+if (role !== "denied") {
+const st = P.get("state"), view = P.get("view");
+const label = { current: "Current", stale: "Stale price", debt_unread: "Debt not read (not zero)", unpriced: "No price (value unknown)" };
+document.getElementById("pos").innerHTML = DATA.positions.map((p) => '<li><strong>' + esc(p.label) + '</strong> (' + esc(p.kind) + '): ' + (p.value ? esc(p.value) : "value unknown") + ' · <span class="' + (p.state === "current" ? "s-ok" : "s-warn") + '">' + esc(label[p.state]) + '</span> · observed ' + esc(p.observed) + (p.method ? ' · ' + esc(p.method) : '') + '</li>').join("");
+if (st && DATA.states[st]) { const b = document.getElementById("statebox"); b.hidden = false; b.innerHTML = esc(DATA.states[st]) + ' <a href="?">Retry from the latest snapshot</a>'; }
+document.getElementById("merge").onclick = () => say("Duplicate reconciled. " + DATA.duplicate.merged + ".");
+document.getElementById("disp").onchange = (e) => say("Disposition set: " + e.target.value + ".");
+document.getElementById("save").onclick = () => {
+  if (st === "missing_evidence" || st === "blocked_sharing" || st === "changed_book") { say("Not saved. " + DATA.states[st]); return; }
+  if (!document.getElementById("disp").value) { say("Not saved. Choose a disposition first."); document.getElementById("disp").focus(); return; }
+  say("Saved exceptions-only report RPT-0042 r1 (simulated). 9 of 10 priced; monetary coverage unknown.");
+};
+if (view === "handoff") {
+  document.getElementById("main").innerHTML = '<h1>Reviewer handoff (read-only)</h1><div role="status" aria-live="polite" id="live"></div><p>Original snapshot: ' + esc(DATA.handoff.snapshot) + '</p><p>Later correction: ' + esc(DATA.handoff.correction) + '</p><p class="s-warn">Restriction: ' + esc(DATA.handoff.restriction) + '</p><p><a href="?">Return to the watchlist</a></p>';
+}
+}
+
+</script>
+</body>
+</html>

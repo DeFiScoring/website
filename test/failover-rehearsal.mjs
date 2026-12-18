@@ -96,7 +96,8 @@ const A = {
   OWN: spy("OWN", createSimulator205Adapter(iface, E.OWN, { expected: expected.evm })),
   SB: spy("SB", createSimulator205Adapter(iface, E.SB, { expected: expected.evm })),
 };
-const env = { HEALTH_DB: new TxD1("./migrations"), AUDIT_ENV: "test", AUTHZ_MODE: "roles" };
+// Step-up freshness is an owner decision (#242) with no default; a fixture value here.
+const env = { HEALTH_DB: new TxD1("./migrations"), AUDIT_ENV: "test", AUTHZ_MODE: "roles", STEP_UP_FRESHNESS_MS: "300000" };
 const db = env.HEALTH_DB;
 const run = (sql, ...b) => db.prepare(sql).bind(...b).run();
 await run(`INSERT INTO chains (id, family, expected_network_id, expected_genesis_hash, native_unit, created_at, updated_at) VALUES ('jx-evm','evm',?,?,'FIX',0,0)`, evm.networkId, evm.genesisHash);
@@ -207,8 +208,13 @@ const keyFor = (n) => new Uint8Array(32).fill(n);
 const addrFor = (n) => "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(keyFor(n), false).slice(1))).toString("hex").slice(-40);
 const sign = (msg, n) => { const s = secp256k1.sign(authLib.eip191Digest(msg), keyFor(n)); return "0x" + Buffer.from(s.toCompactRawBytes()).toString("hex") + (27 + s.recovery).toString(16).padStart(2, "0"); };
 const who = (n, id, ...roles) => ({ n, user: { id, primary_wallet: addrFor(n) }, principal: { id, is_admin: 0, assignments: roles.map((r) => ({ role_id: r, status: "active", expires_at: null, scope_json: null })) }, mode: "roles" });
-const O = who(0xf1, "u_rehearsal_operator", "infra_operator");
-const P = who(0xf2, "u_rehearsal_approver", "infra_operator");
+// Owner decision on #214 (2026-12-10): canary approval is Super Admin (`owner`) only. The failback
+// is re-verified by one owner (O) and approved by a second, distinct owner (P), so R6e still proves
+// the separation of duties (approver_started_verification) and not a role denial. I is an
+// infrastructure operator, who may re-verify but is refused the approval by role (R6e2).
+const O = who(0xf1, "u_rehearsal_operator", "owner");
+const P = who(0xf2, "u_rehearsal_approver", "owner");
+const I = who(0xf5, "u_rehearsal_infra", "infra_operator");
 const N = who(0xf3, "u_rehearsal_analyst", "analyst");
 const U = who(0xf4, "u_rehearsal_auditor", "auditor");
 async function stepUp(p, action, endpointId, payload) {
@@ -257,7 +263,11 @@ if (enrollment) {
   const samples = Array.from({ length: 22 }, (_, i) => ({ block: 1 + i, address: i % 2 ? HOLDER : PAYEE }));
   const sh = await enrollment.runShadow(env, O, "OWN", { candidate: A.OWN, reference: A.INC, referenceEndpointId: "INC", samples });
   check("R6d re-verification and a shadow comparison against INC pass after reconnect", v.state === "shadow" && sh.passed && sh.mismatches === 0, { v, sh });
-  check("R6e the operator who re-verified cannot approve the failback", (await code(async () => {
+  check("R6e2 an infrastructure operator cannot approve the failback (owner only)", (await code(async () => {
+    const g = await stepUp(I, "traffic.allocate", "OWN", { kind: "approve_canary", to_bps: 100, report: sh.id });
+    return enrollment.approveCanary(env, I, "OWN", { reason: why("operator approval"), stepUpGrant: g });
+  })) === "forbidden" && (await enrollment.workflowState(await db.prepare("SELECT * FROM provider_endpoints WHERE id = 'OWN'").first())) === "shadow");
+  check("R6e the owner who re-verified cannot approve the failback, though the role allows it", (await code(async () => {
     const g = await stepUp(O, "traffic.allocate", "OWN", { kind: "approve_canary", to_bps: 100, report: sh.id });
     return enrollment.approveCanary(env, O, "OWN", { reason: why("self-approval"), stepUpGrant: g });
   })) === "approver_started_verification" && (await enrollment.workflowState(await db.prepare("SELECT * FROM provider_endpoints WHERE id = 'OWN'").first())) === "shadow");

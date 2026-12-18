@@ -156,7 +156,7 @@
       "id": "retire",
       "label": "Retire endpoint",
       "to": "retired",
-      "permission": "registry.endpoint.update",
+      "permission": "registry.endpoint.retire",
       "step_up": true,
       "reason": true,
       "screen": "maintenance_and_recovery",

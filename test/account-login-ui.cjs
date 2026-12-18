@@ -11,6 +11,7 @@ module.exports = async function accountLoginCases(browser, base) {
   let enabled = true;
   let method = "email";
   let googleOpened = false;
+  let googleFails = false;
   const address = "0x1111111111111111111111111111111111111111";
   await context.addInitScript(address => {
     const detail = {
@@ -66,6 +67,7 @@ module.exports = async function accountLoginCases(browser, base) {
         return reply(200, { success: true });
       case "/api/auth/google/start":
         googleOpened = true;
+        if (googleFails) return route.fulfill({ status: 303, headers: { location: "/account/?auth_error=google" } });
         method = "google";
         signedIn = true;
         return route.fulfill({ status: 303, headers: {
@@ -113,6 +115,20 @@ module.exports = async function accountLoginCases(browser, base) {
       await page.getByRole("button", { name: "Continue with Google" }).click();
       await page.waitForURL(base + landing);
     }
+    // #809: a failed sign-in keeps the original permitted route, its filters
+    // and the focused row, so a retry by another method lands where it began.
+    signedIn = false;
+    googleFails = true;
+    const origin809 = "/dashboard/portfolio/?chain=base#row-3";
+    await page.goto(base + "/account/?next=" + encodeURIComponent(origin809));
+    await page.getByRole("button", { name: "Continue with Google" }).click();
+    await page.waitForURL(base + "/account/");
+    googleFails = false;
+    await page.getByLabel("Email address").fill("analyst@example.test");
+    await page.getByRole("button", { name: "Send sign-in code" }).click();
+    await page.getByLabel("Eight-digit code from your email").fill("00001234");
+    await page.getByRole("button", { name: "Verify and sign in" }).click();
+    await page.waitForURL(base + origin809);
     method = "wallet";
     await page.goto(base + "/account/");
     await page.getByRole("button", { name: "Link a Google account" }).click();

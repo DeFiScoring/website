@@ -1,0 +1,49 @@
+{
+  "format": "restore-export/1",
+  "schema_version": "restore-fixture-2",
+  "ledger_head": "0002_identity_links",
+  "restore_point": "2026-12-01T00:00:00Z",
+  "dump_sha256": "9e3eabb6982b98b309447943639b72d2f75f7217078c280a14d7c4dc806132ae",
+  "tables": {
+    "account_identities": {
+      "rows": 3,
+      "sha256": "a3e884d44b678c1b918b9b63b099f4190d05cc42534fc3823edc7815b477bfa8"
+    },
+    "accounts": {
+      "rows": 3,
+      "sha256": "adf4419162e1d3fae0eaa141c95763c3cbe7eb368072a3c88e0ba3042212031e"
+    },
+    "api_keys": {
+      "rows": 2,
+      "sha256": "2e01c5934208f6c934559fe3713b4e39cf358fcf37317d0ae1c48fa94692ac34"
+    },
+    "audit_log": {
+      "rows": 3,
+      "sha256": "f68dee52e1f08e00ad2422966fd4644460cbfb8bfef830a40e1adbe9824bd7c5"
+    },
+    "billing_events": {
+      "rows": 2,
+      "sha256": "87938ccb88aed99a061646287049f1a0ef3cbece15d454b1059396161bdc7689"
+    },
+    "d1_migrations": {
+      "rows": 2,
+      "sha256": "10185bd62f9e9d153c71f8ca0398210f177e9f4dea4cb1873b6eb297dcc618a8"
+    },
+    "evidence_manifest": {
+      "rows": 3,
+      "sha256": "8166bb153449ba6f1ad27a265838a6965a2ab644a5bb83e741f4f255305cf02f"
+    },
+    "sessions": {
+      "rows": 2,
+      "sha256": "c2331c43b4a592da420d44a1dcfd38810ae9a2c1ac2f6c8fdf69cde7cf3fa5ad"
+    },
+    "snapshots": {
+      "rows": 2,
+      "sha256": "c0152c2ed9b4637e47945b3b4b88f5068377e6edcd27d502fe0e859ac6542f2b"
+    },
+    "wallet_links": {
+      "rows": 4,
+      "sha256": "a4759822447b68b696ef7a8b0e0a83ca6600215bb86ae8a4f8fc6f356cf29a1f"
+    }
+  }
+}

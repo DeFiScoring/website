@@ -83,7 +83,11 @@
         "banner": {
           "kind": "corrected",
           "at": "2026-12-05T00:00:00Z",
-          "changelog_url": "/changelog#c1"
+          "changelog_url": "/changelog#c1",
+          "challenged_snapshot_id": "snap_a",
+          "replacement_snapshot_id": null,
+          "case_id": null,
+          "decision_ref": null
         },
         "can_regenerate": true,
         "regenerate_disabled_reason": null
