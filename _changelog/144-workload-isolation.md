@@ -8,14 +8,4 @@
   - Two-phase reserve/commit/release with idempotent op ids, per-window booking for out-of-order charges, and lapsing holds for interrupted jobs.
 - `docs/data-contracts/workload-isolation.md`: the contract, the observability fields and the proposed alerts.
 - `test/workload-isolation.mjs` with `test/fixtures/workload-isolation/scenarios.json`: 12 failure fixtures, 200 seeded interleavings, and a `clean-cohort-25` replay that leaves provider windows and the published store byte-identical.
-- Unrouted and off by default. The shared ledger follow-up below needs no new binding.
-
-Follow-up: shared ledger on D1 compare-and-set.
-
-- `worker/lib/workload-isolation.js`: the ledger is now one atomic read-modify-write per decision (`update(key, fn)`).
-  - Op ids are de-duplicated inside the window record that books the spend.
-  - `commit`/`release` take the decision that `reserve` returned.
-- `d1LedgerStore()` shares the ledger across isolates through compare-and-set on the existing `job_checkpoints` table (0016), with bounded retries. No new table, binding or migration slot. It follows the data-plane record (#193), which rejects Durable Objects as a second state store.
-- `ledger_unavailable` (proposed default for the owner to confirm): customer calls are admitted and flagged degraded; background and replay are refused; a corrupt record is never overwritten.
-- `pruneLedger()` removes old `lane-ledger` rows only.
-- `test/workload-isolation.mjs` 61/61, adding D1 shim cases: a two-isolate CAS race, contention, unavailability, a corrupt record and pruning.
+- Unrouted and off by default. A durable shared ledger needs an owner-approved binding.

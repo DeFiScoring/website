@@ -53,39 +53,10 @@ Background lanes (`ingest` and `backfill`) shed for the rest of a window in two 
 1. `reserve(store, policy, {op_id, lane, provider, cost, now, at?}, ctx)`
    - returns a decision;
    - when admitted, records a hold under `op_id`.
-   - `at` is the operation's own time (for a queue message, its enqueue time) and defaults to `now`. A redelivery must carry the same `at`: op ids are de-duplicated inside the window record for `at`, in the same atomic update that books the spend.
-2. `commit(store, policy, decision, {now, used?})` books the calls actually used. These are capped at the hold, and the booking is made even after the hold has lapsed, because the calls did happen.
-3. `release(store, policy, decision, {now})` drops the hold without spending it.
+2. `commit(store, policy, op_id, {now, used?})` books the calls actually used. These are capped at the hold, and the booking is made even after the hold has lapsed, because the calls did happen.
+3. `release(store, policy, op_id, {now})` drops the hold without spending it.
 
-Both settle calls take the decision object that `reserve` returned.
-
-Refusals that depend only on the request are recomputed on a redelivery, not stored. These are origin, kill switch, environment, replay conditions and unknown provider.
-
-## Ledger store
-
-The store interface is `update(key, fn)`. It applies `fn(record | null) → {doc, result}` atomically and returns `result`. `fn` is synchronous and pure, so a store may run it again after a conflict.
-
-| Store | Scope | Use |
-|---|---|---|
-| `memoryStore()` | one isolate | tests, single invocations |
-| `d1LedgerStore(env, {readCheckpoint, advanceCheckpoint})` | shared across isolates | production, once routed |
-
-`d1LedgerStore` keeps one row per key in the existing `job_checkpoints` table (migration 0016), under job `lane-ledger`, with the record as JSON in `cursor`.
-- It uses compare-and-set on `version` through `worker/lib/jobs.js`.
-- A conflict re-reads and re-applies, up to `maxAttempts` (5).
-- It needs **no new table, binding or migration slot**. This follows the data-plane record (#193): ordering is met by D1 compare-and-set, and Durable Objects were rejected there as a second state store.
-
-`pruneLedger(env, {before})` deletes `lane-ledger` rows last written before a cutoff and touches no other job's checkpoints. The proposed retention is one day, since a window lasts a minute; scheduling the prune belongs to S03.
-
-**Ledger unavailable.** The store can be unavailable: a read or write fails, a record is corrupt, or contention persists. The proposed default, for the owner to confirm, is:
-
-| Lane | Behaviour |
-|---|---|
-| `customer` | admitted with reason `ledger_unavailable` and `degraded: true`; the provider's own limit still applies |
-| `ingest`, `backfill` | refused |
-| `replay` | refused |
-
-A settle that cannot reach the store reports `ledger_unavailable`, and the hold lapses on its own. A corrupt record is never overwritten.
+The ledger store interface is `{ get(key), put(key, value) }`. `memoryStore()` holds state per isolate and is meant for tests and single invocations only.
 
 ## Rules, each with its fixture
 
@@ -107,11 +78,6 @@ A settle that cannot reach the store reports `ledger_unavailable`, and the hold 
 The test also covers:
 
 - 200 seeded interleavings: a customer request inside the reserve is never refused. Spend plus live holds never exceed the limit, the background cap or the backfill share.
-- The shared D1 ledger on the SQLite D1 shim with all migrations applied:
-  - the same decisions as the in-memory store;
-  - two isolates racing for the background budget: one CAS conflict, exactly one admitted;
-  - bounded retries under contention, the unavailable defaults, a corrupt record left untouched;
-  - pruning that touches only `lane-ledger` rows.
 - A replay of `clean-cohort-25` through `applyBatch`:
   - it is applied to the replay sink only, at zero provider cost;
   - the provider windows, customer spend included, are byte-identical afterwards;
@@ -139,7 +105,6 @@ The test also covers:
 | `dataset_not_cleared_for_replay` | The dataset's class is not `synthetic`, `redistributable` or `owner-cleared`. `restricted` data stays local (see `test/lib/replay.mjs` `PERMITTED_USE`). |
 | `non_production_live_ingest` | `ENVIRONMENT` is not `production` and `INGEST_ALLOW_NON_PRODUCTION` is not `1` (the same rule as `worker/handlers/ingest.js`). |
 | `lane_switched_off` | The lane is listed in `switched_off`. |
-| `ledger_unavailable` | The ledger store could not complete the update. A customer call is admitted, flagged `degraded`; every other lane is refused. |
 
 ## Observability
 
@@ -167,11 +132,10 @@ Proposed alerts (operational, owner-configured):
 - `shed_for_customer_pressure` on more than half the windows in an hour, which means the reserve is too small or customer demand has grown.
 - A backfill held at `backfill_share_exhausted` for more than a day, which means the backfill window needs re-planning.
 - Any replay decision that is not `ok`, `duplicate_op` or `replay_disabled`.
-- Any `ledger_unavailable`. A customer call admitted while degraded is not counted against the window.
 
 ## Dependencies (not in this change)
 
-- **Ledger behaviour when unavailable.** The owner confirms the fail-open (customer) and fail-closed (background, replay) default above.
+- **Durable shared ledger.** It needs a Durable Object (one per provider; this is the natural fit) or a D1 table plus a migration slot. Either is an owner decision. Slot 0056 is taken, so none is requested here.
 - **Provider limits.** These are the real per-plan limits, held by the owner.
 - **Routing (S03).** S03 calls `reserve`/`commit` around provider calls in `worker/index.js`, the cron dispatcher and the queue consumer.
 - **Queues (M1, `docs/architecture/data-plane.md`).** A replay runs from a queue or admin origin only once a queue binding exists.
