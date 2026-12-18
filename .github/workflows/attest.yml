@@ -136,9 +136,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-evidence.mjs collect --repo "$GITHUB_REPOSITORY" --dir records --report fetch-report.json
+      # Pages release records (pages.yml, S20). Collected into records/pages so
+      # the ledger (which walks sub-directories) builds the Pages ledger, while
+      # the report's --dir (top level only) keeps counting Worker records alone.
+      # Harmless before the cutover: with RELEASE_STATIC_PUBLISHER unset or
+      # `worker` the Pages fetch report is not used.
+      - name: Collect Pages release records
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-evidence.mjs collect --repo "$GITHUB_REPOSITORY" --workflow pages.yml --dir records/pages --report pages-fetch-report.json
       - name: Release ledger
         if: always()
-        run: node scripts/release-ledger.mjs --dir records --attestation attestation.json --fetch-report fetch-report.json --out ledger.json
+        env:
+          RELEASE_STATIC_PUBLISHER: ${{ vars.RELEASE_STATIC_PUBLISHER || 'worker' }}
+        run: >
+          node scripts/release-ledger.mjs --dir records --attestation attestation.json --fetch-report fetch-report.json
+          --pages-fetch-report pages-fetch-report.json --out ledger.json
       # Evidence: freshness, rollback-target basis (confirmed only if every
       # newer run was read), served static identity, scheduled-run
       # observation and legacy GitHub Pages activity. Report-only.
@@ -153,9 +167,10 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_STATIC_PUBLISHER: ${{ vars.RELEASE_STATIC_PUBLISHER || 'worker' }}
         run: >
           node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
-          --fetch-report fetch-report.json --dir records --base https://defiscoring.com
+          --fetch-report fetch-report.json --pages-fetch-report pages-fetch-report.json --dir records --base https://defiscoring.com
           --repo "$GITHUB_REPOSITORY" --second-publisher --out evidence.json
           --fail-on schedule-unknown,schedule-not-observed,schedule-overdue,schedule-gap,attestation-unreachable-repeated,evidence-missing,evidence-unread
       - name: CI baseline
@@ -264,16 +279,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-evidence.mjs collect --repo "$GITHUB_REPOSITORY" --dir records --report fetch-report.json
+      # Pages release records (pages.yml, S20). Collected into records/pages so
+      # the ledger (which walks sub-directories) builds the Pages ledger, while
+      # the report's --dir (top level only) keeps counting Worker records alone.
+      # Harmless before the cutover: with RELEASE_STATIC_PUBLISHER unset or
+      # `worker` the Pages fetch report is not used.
+      - name: Collect Pages release records
+        if: always() && steps.published.outputs.upload == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-evidence.mjs collect --repo "$GITHUB_REPOSITORY" --workflow pages.yml --dir records/pages --report pages-fetch-report.json
       - name: Release ledger
         if: always() && steps.published.outputs.upload == 'success'
-        run: node scripts/release-ledger.mjs --dir records --attestation attestation.json --fetch-report fetch-report.json --out ledger.json
+        env:
+          RELEASE_STATIC_PUBLISHER: ${{ vars.RELEASE_STATIC_PUBLISHER || 'worker' }}
+        run: >
+          node scripts/release-ledger.mjs --dir records --attestation attestation.json --fetch-report fetch-report.json
+          --pages-fetch-report pages-fetch-report.json --out ledger.json
       - name: Settle evidence
         if: always() && steps.published.outputs.upload == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_STATIC_PUBLISHER: ${{ vars.RELEASE_STATIC_PUBLISHER || 'worker' }}
         run: >
           node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
-          --fetch-report fetch-report.json --dir records --base https://defiscoring.com
+          --fetch-report fetch-report.json --pages-fetch-report pages-fetch-report.json --dir records --base https://defiscoring.com
           --repo "$GITHUB_REPOSITORY" --second-publisher --out evidence.json
       - name: Settle verdict (against the commit this run released)
         if: always()

@@ -96,7 +96,29 @@ function common(o, valueName, value) {
 
 function newId(prefix) { return prefix + crypto.randomUUID().replace(/-/g, ''); }
 
+// A restatement replaces a row of the same series only (#162). Superseding a
+// row of another subject, definition, currency or pair would hide that row
+// from every as-of read, so it is refused. The prior row is never changed.
+const SAME_SERIES = {
+  price_observations: ['subject_type', 'subject_id', 'quote_currency'],
+  supply_observations: ['subject_type', 'subject_id', 'definition'],
+  fx_observations: ['base', 'quote'],
+  tvl_observations: ['subject_type', 'subject_id'],
+  cap_observations: ['subject_type', 'subject_id', 'measure'],
+  fdv_observations: ['subject_type', 'subject_id', 'measure'],
+};
+
+async function checkSupersedes(db, table, idCol, row) {
+  if (row.supersedes === null || row.supersedes === undefined) return;
+  const prior = await db.prepare(`SELECT * FROM ${table} WHERE ${idCol} = ?`).bind(row.supersedes).first();
+  if (!prior) fail(`${table}: supersedes ${row.supersedes}, which is not a row of this table`);
+  const differs = SAME_SERIES[table].filter((c) => prior[c] !== row[c]);
+  if (differs.length) fail(`${table}: ${row.supersedes} is another series (${differs.join(', ')} differ); a restatement replaces a row of the same series only`);
+}
+
 async function insert(db, table, row) {
+  const idCol = table.startsWith('cap_') ? 'cap_id' : table.startsWith('fdv_') ? 'fdv_id' : 'obs_id';
+  await checkSupersedes(db, table, idCol, row);
   const cols = Object.keys(row);
   await db.prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
     .bind(...cols.map((c) => row[c])).run();
