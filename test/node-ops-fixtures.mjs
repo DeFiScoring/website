@@ -117,9 +117,15 @@ const permLib = fs.existsSync(path.join(root, "worker/lib/permissions.js")) ? aw
 if (permLib) {
   check("every action's permission exists in #292 and is a mutating permission", ops.actions.every((a) => permLib.PERMISSIONS[a.permission]?.mutates === true), ops.actions.filter((a) => !permLib.PERMISSIONS[a.permission]).map((a) => a.permission));
   const can = (role, a) => permLib.MATRIX[role].includes(A[a].permission);
-  check("#292 matrix: the infrastructure operator may perform every node action", ops.actions.every((a) => can("infra_operator", a.id)), ops.actions.filter((a) => !can("infra_operator", a.id)).map((a) => a.id));
+  // Owner decisions on #214 (2026-12-10, answer 1a; 2026-12-13): Super Admin (#292 `owner`) performs every
+  // node action; the infrastructure operator registers, verifies and starts shadow only; retire has its own
+  // permission (RETIRE_PERMISSION).
+  check("#292 matrix: Super Admin (owner) may perform every node action", ops.actions.every((a) => can("owner", a.id)), ops.actions.filter((a) => !can("owner", a.id)).map((a) => a.id));
+  const infra = ops.actions.filter((a) => can("infra_operator", a.id)).map((a) => a.id).sort();
+  check("#292 matrix: the infrastructure operator may register, verify and start shadow only", infra.join() === "register,start_shadow,start_verification", infra);
+  check("#292 matrix: retire checks its own permission, which the infrastructure operator does not hold",
+    A.retire.permission === permLib.RETIRE_PERMISSION && !can("infra_operator", "retire"), A.retire.permission);
   check("#292 matrix: auditor, analyst, model publisher and support may perform none", ["auditor", "analyst", "model_publisher", "support"].every((r) => ops.actions.every((a) => !can(r, a.id))), null);
-  check("#292 matrix: the owner role does not operate node traffic day to day", ops.actions.filter((a) => ["traffic.allocate", "routing.publish"].includes(a.permission)).every((a) => !can("owner", a.id)), null);
   check("#292 matrix: the auditor can read the registry (inspect without modifying routing)", permLib.MATRIX.auditor.includes("registry.read"), null);
 } else na("action permissions against the #239/#240 matrix", "worker/lib/permissions.js is on PR #292");
 

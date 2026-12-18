@@ -137,14 +137,15 @@ for each):
 - Both: `/pricing/` must be the pricing page (`200` HTML, its title) before its
   security headers count.
 
-**Owner decision before `PAGES_API_BOUND=true`:** the workflow passes no
-`--worker-sha`, so `bound` requires the Worker to report the same commit as
-the site. Pages and the Worker are separate releases today (above), and a
-Worker published by Workers Builds reports no `release` at all (#468), so that
-requirement fails until one publisher deploys both from the same commit within
-the verifier's deadline. If the two are to be released apart, the verify job
-needs the expected Worker revision from somewhere and must pass it as
-`--worker-sha`; which source that is has not been decided.
+**Worker revision policy (#552, owner confirmed 15 December 2026):** bound
+verification defaults the expected Worker revision to the site build SHA.
+Use `--worker-sha` only when intentionally verifying different releases;
+the operator must obtain that expected revision from the intended Worker
+release record. A revision learned from the response being verified is not
+an independent expectation. The workflow retains its shared-SHA default.
+This policy does not enable the production API binding or change deployment
+settings. The verifier still requires the exact expected revision on
+`/health`, and checks the immutable URL and alias separately.
 
 ## Real-preview evidence — not yet produced
 

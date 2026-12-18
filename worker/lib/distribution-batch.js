@@ -1,0 +1,162 @@
+// worker/lib/distribution-batch.js — bounded batch ratings (#799).
+// ----------------------------------------------------------------------------
+// A batch is a list of up to MAX_ROWS subjects read at one pinned as_of
+// (the creation time). Each row is resolved by the same getRating as the
+// single-subject API, so the response policy is identical.
+//
+//   createBatch   idempotent by (tenant, idempotency_key); same key with a
+//                 different body is a conflict
+//   runBatch      resumes from the cursor; a row's outcome and its billing
+//                 are committed together, so an interruption or a repeat
+//                 never bills a row twice
+//   cancelBatch   stops further rows; unprocessed rows are "cancelled",
+//                 never billed
+//   readResults   paged by cursor; re-checks the reader's current grants so
+//                 a row the reader may no longer see comes back "denied"
+//   expiry        after expires_at results are gone, not stale-served
+// ----------------------------------------------------------------------------
+
+import { getRating } from './ratings-v2.js';
+import { hashOf } from './pi-hash.js';
+
+export const MAX_ROWS = 100;
+export const DEFAULT_TTL_MS = 24 * 3600_000;
+export const OUTCOMES = Object.freeze(['good', 'partial', 'denied', 'unsupported', 'not_found', 'cancelled', 'error']);
+const DENIED = new Set(['denied_book', 'missing_scope', 'cross_book_evidence', 'wrong_environment']);
+const BILLABLE = new Set(['good', 'partial']);
+
+const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
+
+export function emptyBatchStore() {
+  return { jobs: new Map(), byKey: new Map(), billing: new Map() };
+}
+
+export function createBatch(bs, { tenant, key_id, idempotency_key, rows, now, ttl_ms = DEFAULT_TTL_MS }) {
+  if (!tenant || !idempotency_key) return fail('invalid_batch');
+  if (!Array.isArray(rows) || rows.length === 0 || rows.length > MAX_ROWS) return fail('batch_size', { max: MAX_ROWS });
+  for (const r of rows) if (!r || typeof r.kind !== 'string' || typeof r.subject !== 'string' || Object.keys(r).length !== 2) return fail('invalid_row');
+  const request_hash = hashOf(rows);
+  const k = `${tenant}:${idempotency_key}`;
+  const existing = bs.byKey.get(k);
+  if (existing) {
+    const job = bs.jobs.get(existing);
+    if (job.request_hash !== request_hash) return fail('idempotency_conflict');
+    return { ok: true, job: summary(job), replayed: true };
+  }
+  const job_id = 'bat_' + hashOf({ k, now }).slice(7, 23);
+  const job = {
+    job_id, tenant, key_id, request_hash, state: 'queued', as_of: now, created_at: now,
+    expires_at: now + Math.min(ttl_ms, DEFAULT_TTL_MS), cursor: 0,
+    rows: rows.map((r, i) => ({ i, kind: r.kind, subject: r.subject, outcome: null })),
+  };
+  bs.jobs.set(job_id, job);
+  bs.byKey.set(k, job_id);
+  return { ok: true, job: summary(job), replayed: false };
+}
+
+function summary(j) {
+  const counts = Object.fromEntries(OUTCOMES.map((o) => [o, j.rows.filter((r) => r.outcome === o).length]));
+  return { job_id: j.job_id, state: j.state, cursor: j.cursor, total: j.rows.length, as_of: new Date(j.as_of).toISOString(), expires_at: new Date(j.expires_at).toISOString(), counts };
+}
+
+function classify(res) {
+  if (res.ok) {
+    const b = res.body;
+    const gaps = b.rating.value === null || b.components.some((c) => c.value === null);
+    return { outcome: gaps ? 'partial' : 'good', result: b };
+  }
+  if (res.code === 'unsupported_kind' || res.code === 'invalid_subject') return { outcome: 'unsupported', code: res.code };
+  if (DENIED.has(res.code)) return { outcome: 'denied', code: res.code };
+  if (res.code === 'not_found' || res.code === 'no_revision_at_as_of') return { outcome: 'not_found', code: res.code };
+  return null;   // stale, quota, counter lost: retryable; the row stays unprocessed
+}
+
+/**
+ * Process rows from the cursor. `interrupt(i)` (tests) may throw to simulate a
+ * crash between rows. Returns the summary plus `paused` when a retryable
+ * refusal stopped the run.
+ */
+export function runBatch(bs, job_id, { ctx, store, maxRows = MAX_ROWS, interrupt = () => {} }) {
+  const job = bs.jobs.get(job_id);
+  if (!job || job.tenant !== ctx.auth?.tenant) return fail('not_found');
+  if (ctx.now >= job.expires_at) { expire(job); return fail('expired'); }
+  if (job.state === 'cancelled' || job.state === 'complete') return { ok: true, job: summary(job) };
+  job.state = 'running';
+  let done = 0;
+  while (job.cursor < job.rows.length && done < maxRows) {
+    const row = job.rows[job.cursor];
+    interrupt(row.i);
+    const res = getRating({ ...ctx, quota: billOnce(bs, job, row, ctx.quota) }, store,
+      { kind: row.kind, subject: row.subject, as_of: new Date(job.as_of).toISOString() });
+    const c = classify(res);
+    if (!c) return { ok: true, job: summary(job), paused: res.code, retry_after_s: res.retry_after_s };
+    // Commit outcome and billing together.
+    row.outcome = c.outcome;
+    row.code = c.code ?? null;
+    row.result = c.result ?? null;
+    row.evidence = c.result?.evidence ?? null;
+    row.revision = c.result?.revision?.id ?? null;
+    if (!BILLABLE.has(c.outcome)) bs.billing.delete(`${job.job_id}:${row.i}`);
+    else if (bs.billing.get(`${job.job_id}:${row.i}`) === 'pending') bs.billing.set(`${job.job_id}:${row.i}`, 'billed');
+    job.cursor++;
+    done++;
+  }
+  if (job.cursor >= job.rows.length) job.state = 'complete';
+  return { ok: true, job: summary(job) };
+}
+
+/**
+ * Quota wrapper: a row already billed (even if the crash came after billing
+ * and before the outcome commit) is not billed again.
+ */
+function billOnce(bs, job, row, quota) {
+  const key = `${job.job_id}:${row.i}`;
+  return {
+    consume(args) {
+      const st = bs.billing.get(key);
+      if (st === 'billed' || st === 'pending') return { ok: true, remaining: null };
+      const r = quota.consume(args);
+      if (r && r.ok) bs.billing.set(key, 'pending');
+      return r;
+    },
+  };
+}
+
+export function cancelBatch(bs, job_id, { tenant }) {
+  const job = bs.jobs.get(job_id);
+  if (!job || job.tenant !== tenant) return fail('not_found');
+  if (job.state !== 'complete') {
+    job.state = 'cancelled';
+    for (const r of job.rows) if (r.outcome === null) { r.outcome = 'cancelled'; bs.billing.delete(`${job.job_id}:${r.i}`); }
+  }
+  return { ok: true, job: summary(job) };
+}
+
+function expire(job) {
+  job.state = 'expired';
+  for (const r of job.rows) { r.result = null; }
+}
+
+/** Page of results. Rows the reader may not see now are returned as denied, without content. */
+export function readResults(bs, job_id, { auth, store, now, cursor = 0, limit = 25 }) {
+  const job = bs.jobs.get(job_id);
+  if (!job || job.tenant !== auth?.tenant) return fail('not_found');
+  if (now >= job.expires_at) { expire(job); return fail('expired'); }
+  const lim = Math.min(Math.max(1, limit), 100);
+  const page = job.rows.slice(cursor, cursor + lim).map((r) => {
+    const base = { i: r.i, kind: r.kind, subject: r.subject, outcome: r.outcome };
+    if (r.outcome === null) return { ...base, outcome: 'pending' };
+    if (r.outcome === 'good' || r.outcome === 'partial') {
+      const subj = store.subjects.get(r.subject);
+      if (subj?.book && !(auth.books || []).includes(subj.book)) return { ...base, outcome: 'denied', code: 'denied_book' };
+      return { ...base, revision: r.revision, evidence: r.evidence, result: r.result };
+    }
+    return { ...base, code: r.code ?? null };
+  });
+  const next = cursor + lim < job.rows.length ? cursor + lim : null;
+  return { ok: true, job: summary(job), rows: page, next_cursor: next };
+}
+
+export function billedRows(bs, job_id) {
+  return [...bs.billing.entries()].filter(([k, v]) => k.startsWith(job_id + ':') && v !== undefined).length;
+}
