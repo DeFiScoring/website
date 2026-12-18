@@ -10,7 +10,8 @@
 // Requires Node >= 22.5 for node:sqlite.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runSuite, report } from "./lib/run-summary.mjs";
+import fs from "node:fs";
+import { runSuite, report, summaryRecord } from "./lib/run-summary.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
@@ -62,6 +63,7 @@ const SUITES = [
   ["alert-state", "alert rule state: hysteresis, dwell, gap-safe memory, coverage loss, replay order"],
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
   ["scenarios", "stress-lab scenarios: exact decimals, stated ranges, insufficient inputs, not a forecast"],
+  ["liquidation-cascade", "liquidation cascade research prototype: shared depth, impact, replenishment, attribution identity and Python oracle (#509; synthetic)"],
   ["reserve-ladder", "reserve liquidity ladder states and redemption-run what-if with sourced haircuts, withheld on stale or undisclosed ladders (#515; synthetic)"],
   ["lookthrough", "portfolio look-through: typed positions, duplicates, conservation, cycles, concentration, privacy"],
   ["rescore", "scheduled re-scoring: stalest-first selection, freshness gate, score_change loop"],
@@ -280,6 +282,7 @@ const SUITES = [
   // Validation, policy and repository checks.
   ["validation-baselines", "liquidity, volatility and market cap baselines: versioned, as-of only, abstaining (#251; synthetic)"],
   ["validation-runner-bridge", "the #251 baselines through the walk-forward runner and comparison rule; fixture-only when absent (#248, #251)"],
+  ["s28-validation-oracle", "independent oracle for walk-forward, outcome and baseline-comparison math; spec divergences pinned to docs/verification/s28 (#248, #249, #251; synthetic)"],
   ["validation-stability", "stability and robustness invariants, each checker catching a broken variant (#250; synthetic)"],
   ["validation-class-robustness", "metamorphic robustness relations over the stablecoin, RWA and common-dimension drafts (#250)"],
   ["validation-advanced-entry", "advanced-model entry gates: no gate met without evidence; cards and registry checked (#516)"],
@@ -296,9 +299,14 @@ const SUITES = [
   ["action-compat", "pinned action releases fit their workflow inputs, Node 24 runtime and artifact pairs; one major per change (#574)"],
   ["crypto-known-answers", "published known answers: digests, MACs, secp256k1, SIWE and ERC-2098 recovery, billing signature, report hash, export paths (#578)"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
+  ["validation-evidence", "validation evidence: full SHA, lockfile digest, runtime, totals; stale or mismatched evidence refused by the Worker and Pages builds (#571)"],
+  ["branch-policy", "proposed main protection as data: required check names against the workflows, offline API comparison (#549)"],
+  ["pr-readiness", "revision-aware merge readiness: conflicts vs stale results, no run vs failure, pair conflicts without writing objects (#596)"],
   ["changelog", "per-PR changelog notes (trial): duplicate, malformed, conflicting and lost notes; deterministic assembly; not published (#598)"],
   ["browser-scorers", "#523 browser scorer inventory: unlisted scorers, severity labels and wallet band classes fail; RWA copies equal the registered table"],
   ["model-monitoring", "tiers, review-by, activation rule after cutover, exact-fraction indicators, one review item per breach, unset limits stay unknown (#526)"],
+  ["model-inventory", "one-registry reconciliation: cards, browser inventory and scale remaps resolve to LEGACY_MODELS or a class parameter document; no unauthorised scale transform; exact remap oracle (S21, #176 #523 #524)"],
+  ["model-validation", "independent validation record and gate: fails closed until #527, bound to the parameter hash, validator is not the author, append-only (S21, #185 #526)"],
   ["risk-cohort-evidence", "risk features derived from stored observations, coverage context, collection blocks; no public path fetches (#182)"],
   ["risk-cohort-public-reads", "first-25 public reads serve stored snapshots only (#182/#183)"],
   ["risk-cohort-packet", "first-25 reviewer packet regenerates byte for byte; independent review stays not_performed (#183)"],
@@ -331,6 +339,7 @@ const SUITES = [
   ["s18-independent-reconstruction", "Independent verification (#803, S18): consumer C from the contract alone; differential cases against A and B with strict known-defect list."],
   ["risk-research-assistant", "Distribution I5 (#806): cited research assistant scenarios with synthetic providers."],
   ["risk-review-telemetry", "Validation S2 (#802): completed-review measurement without client holdings. Synthetic events."],
+  ["workload-isolation", "lane admission over shared provider budgets: customer reserve, backfill share, shedding, replay to an isolated sink at zero provider cost; duplicate, out-of-order and interrupted cases (#144, #145, #197)"],
   ["risk-scan-scope", "Risk R1 (#760): a filtered or interrupted wallet scan must not replace the"],
   ["risk-scenario-inputs", "Risk R2 (#761): typed scenario-input validation, exact breach tests and"],
   ["risk-staking-ledger", "Risk R10 (#769): staking and restaking losses while a withdrawal is pending. Synthetic strategies."],
@@ -377,6 +386,8 @@ const SUITES = [
   ["reliability-release-gate", "gate release evidence on a seeded ranking journey; each semantic anomaly yields its own hold reason (#759)"],
   ["pro-reports", "personal Pro reports: capabilities, frozen revision, local library, composer/preview, local PDF/CSV/JSON export (#743, #774-#778)"],
   ["pro-review", "client books, approval, issuance, recipient access, corrections and recurring drafts on the D1 shim (#779-#782)"],
+  ["reports-v2-route", "/api/v2/reports through worker/index.js: session, server capability decision, flagged routes off without a pro_* query, CSRF first (#774)"],
+  ["challenge-journey", "challenge a figure, blind review and corrected report on fixtures (#752)"],
   ["pro-product", "Pro product contracts: shell, risk inbox, alerts, coverage ledger, dossiers, look-through, scope, plans, admin, trust center (#809-#820)"],
   ["pro-attachments", "Attached report sections: incident, protocol evidence, class section and look-through frozen into the revision and exported (#811, #813-#815)"],
   ["pro-flows", "Flow explorer (#852): the frozen sample equals the reconcile and trace contracts; swap once, boundary re-read without changing membership, filters, superseded revision and the report section"],
@@ -412,5 +423,7 @@ for (const [name, desc] of SUITES) {
 }
 
 const failed = report(results);
+// Totals for the validation evidence record (#571); written only when asked.
+if (process.env.RUN_SUMMARY_JSON) fs.writeFileSync(process.env.RUN_SUMMARY_JSON, JSON.stringify(summaryRecord(results), null, 2) + "\n");
 console.log(failed ? `\n\x1b[31m${failed} suite(s) failed\x1b[0m` : "\n\x1b[32mall suites passed\x1b[0m");
 process.exit(failed ? 1 : 0);

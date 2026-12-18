@@ -2,6 +2,17 @@ name: Tests
 
 # Runs the worker integration suite on every PR and on every push to main.
 #
+# Pull requests and merge-queue commits reach this workflow through ci.yml
+# (`workflow_call`), whose job "CI verdict" reads its result (#572). It has no
+# pull_request trigger of its own, so it never runs twice for one change.
+# Pushes to main still start it directly. The check names on a pull request
+# are "Tests / Worker integration suite" and "Tests / Site build, deploy
+# dry-run and browser checks".
+#
+# Both jobs write validation evidence (#571, scripts/validation-evidence.mjs):
+# the tested commit, the lockfile digest, the runtime and the totals, as an
+# artifact. Both also name the revision they tested in the job summary (#596).
+#
 # The suite boots the real worker/index.js against a node:sqlite-backed D1
 # shim running the real migrations/, so it exercises actual routing, actual
 # SQL, and actual signature verification — only third-party HTTP is stubbed.
@@ -13,7 +24,9 @@ name: Tests
 # workflow declares its own Node version.
 
 on:
-  pull_request:
+  # Pull requests (any base branch) and merge_group, through ci.yml. No
+  # secrets are passed in: fork and Dependabot pull requests run as is (#131).
+  workflow_call:
   push:
     branches: [main]
 
@@ -31,6 +44,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The revision this job tested, beside the base and head it came from
+      # (#596). On a pull request the checkout is GitHub's merge commit.
+      - name: Revision under test
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        run: |
+          tested=$(git rev-parse HEAD)
+          echo "### Tested revision \`$tested\` ($GITHUB_EVENT_NAME; base \`${BASE_SHA:-none}\`, head \`$HEAD_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -80,9 +103,11 @@ jobs:
       # its check count and first failing check, and writes the per-suite
       # table to the job summary (test/lib/run-summary.mjs).
       - name: Run test suites
+        id: suite
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           CONTRACT_INDEX_BASE: ${{ github.event.pull_request.base.sha }}
+          RUN_SUMMARY_JSON: ${{ runner.temp }}/run-summary.json
         run: npm test
 
       # The #215 node readiness report as an artifact and in the job summary
@@ -109,20 +134,51 @@ jobs:
       # is never hidden behind a suite failure (or the reverse). The job still
       # fails if either step fails.
       - name: Deploy toolchain (Node + lockfile Wrangler, workflows agree)
+        id: toolchain
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node test/toolchain.mjs
 
       # Deploy end states and the upload/verify job split (#132).
       - name: Release record (upload vs verify)
+        id: release-record
         run: node test/release-record.mjs
 
       # Build once, upload exactly that: release config and asset digests (deploy audit).
       - name: Release assets (build-free upload config, digests)
+        id: release-assets
         run: node test/release-assets.mjs
 
       # Release contract fixtures: stale/cancelled candidate, wrong artifact, partial upload, smoke mismatch, missing stamp, rollback record.
       - name: Release contract (exact revision)
+        id: release-contract
         run: node test/worker-release-contract.mjs
+
+      # Evidence of what this job validated (#571): written once, whatever
+      # the outcome, so a failed, cancelled or skipped step is on record and a
+      # verifier refuses it. A skipped step is recorded as `skipped`.
+      - name: Validation evidence
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          INSTALL: ${{ steps.install.outcome }}
+          SUITE: ${{ steps.suite.outcome }}
+          TOOLCHAIN: ${{ steps.toolchain.outcome }}
+          RELEASE_RECORD: ${{ steps.release-record.outcome }}
+          RELEASE_ASSETS: ${{ steps.release-assets.outcome }}
+          RELEASE_CONTRACT: ${{ steps.release-contract.outcome }}
+        run: >
+          node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/validation-evidence.json"
+          --summary-json "$RUNNER_TEMP/run-summary.json"
+          --prereq "install=$INSTALL" --prereq "suite=$SUITE" --prereq "toolchain=$TOOLCHAIN"
+          --prereq "release-record=$RELEASE_RECORD" --prereq "release-assets=$RELEASE_ASSETS" --prereq "release-contract=$RELEASE_CONTRACT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        with:
+          name: validation-evidence-suite-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation-evidence.json
+          if-no-files-found: error
+          retention-days: 30
 
   # Builds the static site exactly once, the way production does: through
   # `wrangler deploy --dry-run`, whose build.command (wrangler.jsonc) runs the
@@ -144,6 +200,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The revision this job tested, beside the base and head it came from
+      # (#596). On a pull request the checkout is GitHub's merge commit.
+      - name: Revision under test
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        run: |
+          tested=$(git rev-parse HEAD)
+          echo "### Tested revision \`$tested\` ($GITHUB_EVENT_NAME; base \`${BASE_SHA:-none}\`, head \`$HEAD_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
+
       # runner.temp is not available in a job-level env. Later steps, including
       # the failure upload, read this directory (#579).
       - name: Browser failure directory
@@ -160,6 +226,7 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
+        id: install
         run: npm ci
 
       # Same preflight as the deploy job: a Node outside engines.node or a CLI
@@ -264,6 +331,9 @@ jobs:
       - name: Shared accessible table (browser, #535)
         run: node test/data-table-a11y.cjs
 
+      - name: "#713 prototype pass 5 pages: states, reflow, behaviour (browser, #716)"
+        run: node test/prototype-713-pass5.cjs
+
       - name: Design P20 and P25 phone boards (browser, #735, #740)
         run: node test/prototype-713-p20-p25.cjs
 
@@ -319,6 +389,28 @@ jobs:
           path: ${{ runner.temp }}/browser-failures
           if-no-files-found: ignore
           retention-days: 14
+
+      # Evidence of this job (#571): every browser script above with the job's
+      # status. No step in this job has continue-on-error, so `success` means
+      # each one ran and passed; a script under continue-on-error would be
+      # recorded as `unknown` and refused by the verifier.
+      - name: Validation evidence (site and browser checks)
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          JOB_STATUS: ${{ job.status }}
+        run: >
+          node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/validation-evidence.json"
+          --prereq "job=$JOB_STATUS"
+          --browser-workflow .github/workflows/tests.yml --browser-job jekyll-build --job-status "$JOB_STATUS"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        with:
+          name: validation-evidence-site-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation-evidence.json
+          if-no-files-found: error
+          retention-days: 30
 
   # The one stable check to require on main (#78): green only when every job
   # above succeeded. Skipped or cancelled jobs count as failures here.

@@ -24,6 +24,8 @@ export function readCsv(file) {
     if (o.block != null) o.block = parseInt(o.block, 10);
     if (o.revision != null) o.revision = parseInt(o.revision, 10);
     if (o.amount != null && !/^-?\d+(\.\d+)?$/.test(o.amount)) o.amount_error = "not_decimal";
+    // Never pass on a restricted or withheld amount: a delivered "0" must not read as zero (S18-F02).
+    if ((o.rights === "restricted" || o.state === "withheld") && o.amount != null) { o.amount = null; o.amount_error = "restricted_amount_withheld"; }
     return o;
   });
 }
@@ -34,11 +36,13 @@ export function replayNotifications(records, file) {
   const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   const cur = {}, hist = {}, dead = {};
   for (const r of records) { cur[r.record] = r.revision; hist[r.record] = new Set([r.revision]); dead[r.record] = new Set(); }
-  const done = new Set(), acked = new Set(), acks = [];
+  const done = new Set(), acked = new Set(), acks = [], ignored = [];
   lines.sort((p, q) => Date.parse(p.at) - Date.parse(q.at) || (p.event > q.event) - (p.event < q.event));
   for (const ev of lines) {
     if (done.has(ev.event) || !(ev.record in cur)) continue;
     done.add(ev.event);
+    // A kind outside correction/withdrawal is reported and never applied (S18-F01).
+    if (ev.kind !== "correction" && ev.kind !== "withdrawal") { ignored.push({ event: ev.event, kind: ev.kind }); continue; }
     hist[ev.record].add(ev.revision);
     if (ev.kind === "withdrawal") {
       dead[ev.record].add(ev.revision);
@@ -47,7 +51,7 @@ export function replayNotifications(records, file) {
       acked.add(ev.record + "#" + ev.revision); acks.push([ev.record, ev.revision]); cur[ev.record] = ev.revision;
     }
   }
-  return { acks, current: cur, history: Object.fromEntries(Object.entries(hist).map(([k, v]) => [k, [...v].sort((a, b) => a - b)])) };
+  return { acks, ignored, current: cur, history: Object.fromEntries(Object.entries(hist).map(([k, v]) => [k, [...v].sort((a, b) => a - b)])) };
 }
 
 export function snapshotClass(c) {
