@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"977b9312ca08747b577a4b5ca7944df5\""
+    "etag": "\"28f08c78b781aaf94e85de8e5f4090ee\""
   },
   "body": {
     "data": [
