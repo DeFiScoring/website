@@ -32,6 +32,12 @@ const MIG = path.join(root, "migrations");
 /* ---------- a tiny validator for the schema subset the contract uses ---------- */
 function validate(schema, v, at = "$", errs = []) {
   if (schema.$ref) return validate(SCHEMA.$defs[schema.$ref.split("/").pop()], v, at, errs);
+  if (schema.allOf) for (const s of schema.allOf) validate(s, v, at, errs);
+  if (schema.oneOf) {
+    const matched = schema.oneOf.filter((s) => validate(s, v, at, []).length === 0).length;
+    if (matched !== 1) errs.push(`${at}: ${matched} of ${schema.oneOf.length} oneOf schemas matched`);
+  }
+  if (schema.not && validate(schema.not, v, at, []).length === 0) errs.push(`${at}: matched not`);
   if (schema.type) {
     const types = [].concat(schema.type);
     const t = v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v;
@@ -204,6 +210,11 @@ const list = await get(db, "/api/v1/assets");
   check("excluded queue lists excluded and unranked with reasons", ids.includes(A2) && ids.includes(B1) && x.body.data.every((r) => r.reasons.length >= 1), x.body.data);
   const c = x.body.meta.coverage;
   check("queue counts reconcile to the catalogue", c.included + c.unranked + c.excluded + c.pending === c.catalogued, c);
+  check("excluded queue states how many matched its filters, with the catalogue wording (#157)",
+    c.matched === x.body.data.length && c.scope === "catalogue" && /not of every asset/.test(c.wording), c);
+  const xf = await get(db, "/api/v1/excluded?reason=no-such-reason");
+  check("…and a filter matching nothing says matched 0 while the queue totals stay stated",
+    xf.body.meta.coverage.matched === 0 && xf.body.data.length === 0 && xf.body.meta.coverage.catalogued === c.catalogued, xf.body.meta.coverage);
   const en = await get(db, `/api/v1/entities/${E}`);
   check("entity read lists its linked assets", en.status === 200 && en.body.data.kind === "issuer" && en.body.data.assets.some((a) => a.id === A1 && a.relationship === "issued_by") && en.body.data.legal_name === "Fixture Issuer Ltd", en.body.data);
   const notEnt = await get(db, `/api/v1/entities/${A1}`);

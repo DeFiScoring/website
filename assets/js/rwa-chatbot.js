@@ -432,7 +432,7 @@
         </div>
 
         <div id="rwa-chat-consent" style="padding:24px">
-          <label style="display:block;font-size:12px;color:var(--defi-text-dim);margin-bottom:6px">Your email · gated for institutional insights</label>
+          <label for="rwa-lead-email" style="display:block;font-size:12px;color:var(--defi-text-dim);margin-bottom:6px">Your email · gated for institutional insights</label>
           <input id="rwa-lead-email" type="email" placeholder="you@institution.com" autocomplete="email"
                  style="width:100%;padding:12px 14px;border-radius:10px;background:rgba(15,23,42,.6);
                         border:1px solid rgba(148,163,184,.2);color:var(--defi-text);font-size:14px;margin-bottom:12px" />

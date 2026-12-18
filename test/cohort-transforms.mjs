@@ -22,121 +22,126 @@ const A = (l) => fid("ast", `rwa:${l}`), Cl = (l) => fid("col", `nft:${l}`);
 const ev = (l) => `fixture://doc/${l}`;
 const tok = (whole, d) => whole + "0".repeat(d);
 
-// ---- RWA universe -------------------------------------------------------------------
+// ---- RWA universe (rules 2.0.0: type cohorts, supply × NAV per token) --------------
 const rwa = {
-  fund: A("FUND"),     // tokenized fund: small distributed supply, large NAV and represented value
-  credit: A("CREDIT"), // private credit: represented only
-  tbill: A("TBILL"),   // NAV + distributed, NAV goes stale
-  stable: A("STBRWA"), // RWA-labelled stablecoin, already in the fungible total
-  eurf: A("EURF"),     // EUR NAV
-  eurx: A("EURX"),     // EUR NAV with FX for the wrong date
-  empty: A("EMPTY"),   // issuer feed answered successfully with nothing
-  cur: A("CURATED"),   // steward-entered NAV with a document reference
-  bad: A("NODOC"),     // curated NAV without a document reference
+  fund: A("FUND"),       // distributed fund token: supply × NAV/token; market price and fund NAV as comparisons
+  tbill: A("TBILL"),     // distributed, NAV goes stale
+  credit: A("CREDIT"),   // represented: platform-reported supply (curated) × NAV/token
+  stable: A("STBRWA"),   // RWA-labelled stablecoin: excluded, counted in the fungible total
+  eurf: A("EURF"),       // represented, EUR NAV/token with FX for the valuation date
+  eurx: A("EURX"),       // represented, EUR NAV/token with FX for another date
+  empty: A("EMPTY"),     // NAV feed answered successfully with nothing
+  cur: A("CURATED"),     // steward-entered NAV/token with a document reference
+  bad: A("NODOC"),       // curated NAV/token without a document reference
+  curdist: A("CURDIST"), // distributed asset with a curated (platform) supply: refused
+  untyped: A("UNTYPED"), // no tokenization type declared
+  noev: A("NOEVTYPE"),   // type declared without steward evidence
 };
+const typeEv = { steward_role: "rwa-steward", document_ref: "fixture://doc/transfer-restrictions", review_date: AS_OF - 7 * DAY };
+const T = (id, type, extra = {}) => ({ id, tokenizationType: type, typeEvidence: typeEv, ...extra });
 const rwaAssets = [
-  { id: rwa.fund, measures: ["distributed", "represented", "nav"] },
-  { id: rwa.credit, measures: ["represented"] },
-  { id: rwa.tbill, measures: ["distributed", "nav"] },
-  { id: rwa.stable, measures: ["distributed"], inFungibleTotal: true },
-  { id: rwa.eurf, measures: ["nav"] },
-  { id: rwa.eurx, measures: ["nav"] },
-  { id: rwa.empty, measures: ["nav"] },
-  { id: rwa.cur, measures: ["nav"] },
-  { id: rwa.bad, measures: ["nav"] },
+  T(rwa.fund, "distributed"), T(rwa.tbill, "distributed"), T(rwa.credit, "represented"),
+  T(rwa.stable, "distributed", { assetClass: "stablecoin" }), T(rwa.eurf, "represented"), T(rwa.eurx, "represented"),
+  T(rwa.empty, "distributed"), T(rwa.cur, "distributed"), T(rwa.bad, "distributed"), T(rwa.curdist, "distributed"),
+  { id: rwa.untyped }, { id: rwa.noev, tokenizationType: "distributed" },
 ];
 const o = (subject_id, kind, at, extra) => ({ subject_id, kind, observed_at: at, source: "fixture-feed", evidence: ev(`${kind}`), ...extra });
 const usd = (amount) => ({ amount, currency: "USD" });
 const fxEUR = (date, rate = "1.08") => ({ base: "EUR", quote: "USD", rate, kind: "fiat", date });
+const steward = { steward_role: "rwa-steward", document_ref: "fixture://doc/administrator-statement-2026-11", review_date: AS_OF - 3 * DAY };
+const sup = (id, base, decimals, at = AS_OF - DAY, extra = {}) => o(id, "supply", at, { supply: { base, decimals }, ...extra });
+const nv = (id, amount, currency, vd, extra = {}) => o(id, "nav", AS_OF - DAY, { navPerToken: { amount, currency }, valuation_date: vd, ...extra });
 const rwaObs = [
-  o(rwa.fund, "distributed", AS_OF - DAY, { supply: { base: tok("1000", 18), decimals: 18 }, price: usd("100") }),          // 100,000
-  o(rwa.fund, "represented", AS_OF - DAY, { amount: { value: "5000000", currency: "USD" } }),                               // 5,000,000
-  o(rwa.fund, "nav", AS_OF - DAY, { amount: { value: "5200000", currency: "USD" }, valuation_date: AS_OF - 2 * DAY }),     // 5,200,000
-  o(rwa.credit, "represented", AS_OF - DAY, { amount: { value: "750000.5", currency: "USD" } }),
-  o(rwa.tbill, "distributed", AS_OF - DAY, { supply: { base: tok("2000000", 6), decimals: 6 }, price: usd("1.001") }),     // 2,002,000
-  o(rwa.tbill, "nav", AS_OF - 60 * DAY, { amount: { value: "2000000", currency: "USD" }, valuation_date: AS_OF - 60 * DAY }),
-  o(rwa.stable, "distributed", AS_OF - DAY, { supply: { base: tok("9000000", 6), decimals: 6 }, price: usd("0.9995") }),
-  o(rwa.eurf, "nav", AS_OF - DAY, { amount: { value: "1000000", currency: "EUR" }, valuation_date: Date.UTC(2026, 10, 29), fx: fxEUR("2026-11-29") }),
-  o(rwa.eurx, "nav", AS_OF - DAY, { amount: { value: "1000000", currency: "EUR" }, valuation_date: Date.UTC(2026, 10, 29), fx: fxEUR("2026-11-20", "1.20") }),
-  o(rwa.empty, "nav", AS_OF - DAY, { status: "empty" }),
-  { subject_id: rwa.cur, kind: "nav", observed_at: AS_OF - DAY, amount: { value: "300000", currency: "USD" }, valuation_date: AS_OF - 5 * DAY,
-    curated: { steward_role: "rwa-steward", document_ref: "fixture://doc/administrator-statement-2026-11", review_date: AS_OF - 3 * DAY } },
-  { subject_id: rwa.bad, kind: "nav", observed_at: AS_OF - DAY, amount: { value: "999999999", currency: "USD" }, valuation_date: AS_OF - 5 * DAY,
-    curated: { steward_role: "rwa-steward", document_ref: "", review_date: AS_OF - 3 * DAY } },
+  sup(rwa.fund, tok("1000", 18), 18), nv(rwa.fund, "100", "USD", AS_OF - 2 * DAY),                       // 1,000 × 100 = 100,000
+  o(rwa.fund, "price", AS_OF - DAY, { price: usd("101") }),                                                 // market 101,000
+  o(rwa.fund, "fund_nav", AS_OF - DAY, { amount: { value: "5200000", currency: "USD" }, valuation_date: AS_OF - 2 * DAY }),
+  sup(rwa.tbill, tok("2000000", 6), 6, AS_OF - 61 * DAY),
+  o(rwa.tbill, "nav", AS_OF - 60 * DAY, { navPerToken: usd("1.001"), valuation_date: AS_OF - 60 * DAY }), // 2,002,000, stale at AS_OF
+  { ...sup(rwa.credit, "750000", 0), source: undefined, evidence: undefined, curated: steward },          // platform-reported supply
+  nv(rwa.credit, "1", "USD", AS_OF - 2 * DAY),                                                              // 750,000
+  sup(rwa.stable, tok("9000000", 6), 6), nv(rwa.stable, "1", "USD", AS_OF - DAY),
+  sup(rwa.eurf, "1000000", 0), nv(rwa.eurf, "1", "EUR", Date.UTC(2026, 10, 29), { fx: fxEUR("2026-11-29") }),         // 1,080,000
+  sup(rwa.eurx, "1000000", 0), nv(rwa.eurx, "1", "EUR", Date.UTC(2026, 10, 29), { fx: fxEUR("2026-11-20", "1.20") }),
+  sup(rwa.empty, "10", 0), o(rwa.empty, "nav", AS_OF - DAY, { status: "empty" }),
+  sup(rwa.cur, "3000", 0),
+  { subject_id: rwa.cur, kind: "nav", observed_at: AS_OF - DAY, navPerToken: usd("100"), valuation_date: AS_OF - 5 * DAY, curated: steward }, // 300,000
+  sup(rwa.bad, "3000", 0),
+  { subject_id: rwa.bad, kind: "nav", observed_at: AS_OF - DAY, navPerToken: usd("999999"), valuation_date: AS_OF - 5 * DAY, curated: { ...steward, document_ref: "" } },
+  { ...sup(rwa.curdist, "5", 0), curated: steward }, nv(rwa.curdist, "1", "USD", AS_OF - DAY),
+  sup(rwa.untyped, "1", 0), nv(rwa.untyped, "1", "USD", AS_OF - DAY),
 ];
-const R = rwaCohorts(rwaAssets, rwaObs, { asOf: AS_OF, navBudgetMs: NAV_BUDGET, divergenceThreshold: "0.5",
-  references: { "rwa-nav": { measure: MEASURE.rwaNav, total: "100000000", source: "fixture-reference", asOf: AS_OF } } });
-const [dist, rep, nav] = ["rwa-distributed", "rwa-represented", "rwa-nav"].map((k) => R.cohorts[k]);
+const REFS = { "rwa-represented": { measure: MEASURE.rwaNavValue, total: "3660000", source: "fixture-reference", asOf: AS_OF } };
+const R = rwaCohorts(rwaAssets, rwaObs, { asOf: AS_OF, navBudgetMs: NAV_BUDGET, divergenceThreshold: "0.005", references: REFS });
+const [dist, rep] = ["rwa-distributed", "rwa-represented"].map((k) => R.cohorts[k]);
 const find = (c, id) => [...c.ranked, ...c.withheld, ...c.notApplicable, ...c.excluded].find((r) => r.id === id);
 
-check("three separate RWA cohorts, each with exactly one measure",
-  dist.measure === MEASURE.rwaDistributed && rep.measure === MEASURE.rwaRepresented && nav.measure === MEASURE.rwaNav
-  && [dist, rep, nav].every((c) => [...c.ranked, ...c.withheld, ...c.notApplicable].every((r) => r.measure === c.measure)));
-check("no cross-measure total exists: each total is labelled with its single measure, and there is no combined key",
-  [dist, rep, nav].every((c) => !c.total || c.total.measure === c.measure) && !("total" in R) && !("combined" in R));
-check("ranking a row of another measure in a cohort throws (no cross-basis comparison)",
-  throwsType(() => rankCohort("rwa-nav", [...nav.ranked, { ...dist.ranked[0] }])));
-check("unknown cohort throws", throwsType(() => rankCohort("rwa-blended", [])));
+check("two RWA cohorts, split by tokenization type (RWA.xyz), both ranked by supply × NAV per token",
+  Object.keys(R.cohorts).join() === "rwa-distributed,rwa-represented" && [dist, rep].every((c) => c.measure === MEASURE.rwaNavValue)
+  && dist.ranked.every((r) => r.tokenizationType === "distributed") && rep.ranked.every((r) => r.tokenizationType === "represented"));
+check("value = supply × NAV per token, exact: fund 1,000 × 100 = 100,000; curated 3,000 × 100 = 300,000 (ranks 2 and 1)",
+  find(dist, rwa.fund).value.value === "100000.000000" && find(dist, rwa.fund).rank === 2 && find(dist, rwa.cur).rank === 1, dist.ranked.map((r) => [r.id, r.value.value]));
+check("cohort totals: distributed 400,000; represented 1,080,000 + 750,000 = 1,830,000",
+  dist.total.value === "400000.000000" && rep.total.value === "1830000.000000", [dist.total, rep.total]);
+check("each row states its type evidence, NAV per token, valuation date, NAV age and supply time",
+  dist.ranked.every((r) => r.typeEvidence.documentRef && r.nav.perToken && Number.isInteger(r.nav.valuationDate) && Number.isInteger(r.navAgeMs) && Number.isInteger(r.supply.observedAt)));
+check("no cross-cohort total and no market-price or fund-NAV ranking", !("total" in R) && !Object.values(R.cohorts).some((c) => c.measure !== MEASURE.rwaNavValue));
+check("ranking a row of another measure throws (market value cannot be ranked as NAV value)",
+  throwsType(() => rankCohort("rwa-distributed", [{ ...dist.ranked[0], measure: MEASURE.rwaMarketValue }])));
+check("unknown cohort throws, including the retired rwa-nav", throwsType(() => rankCohort("rwa-nav", [])) && throwsType(() => rankCohort("rwa-blended", [])));
 {
-  const fd = find(dist, rwa.fund), fn = find(nav, rwa.fund), fr = find(rep, rwa.fund);
-  check("distributed supply much smaller than represented value: the fund appears in all its cohorts with different values",
-    fd.value.value === "100000.000000" && fr.value.value === "5000000.000000" && fn.value.value === "5200000.000000");
-  check("…and different ranks (3rd of 3 by distributed, 1st of 2 by represented)", fd.rank === 3 && fr.rank === 1, [fd.rank, fr.rank]);
+  const c = R.comparisons.find((x) => x.id === rwa.fund);
+  check("comparisons: market value 1,000 × 101 = 101,000 beside the NAV value, ratio 1.010000, flagged beyond 0.005",
+    c.marketValue.value === "101000.000000" && c.marketValue.measure === MEASURE.rwaMarketValue && c.marketToNavValue === "1.010000" && c.flagged === true, c);
+  check("comparisons: reported fund NAV 5,200,000; token value is 0.019231 of it (comparison only)",
+    c.fundNav.value === "5200000.000000" && c.tokenShareOfFundNav === "0.019231", c);
 }
 {
-  const t = find(nav, rwa.tbill);
-  check("NAV older than budget → stale-nav, rank withheld", t.status === ROW_STATUS.staleNav && !nav.ranked.some((r) => r.id === rwa.tbill), t);
-  check("…last value shown only as dated history, with NAV age", t.history.value === "2000000.000000" && t.history.valuationDate === AS_OF - 60 * DAY && t.navAgeMs === 60 * DAY);
-  check("ranked NAV rows state valuation date and NAV age", nav.ranked.every((r) => Number.isInteger(r.valuationDate) && Number.isInteger(r.navAgeMs)));
+  const t = find(dist, rwa.tbill);
+  check("NAV older than budget → stale-nav withheld (stricter than RWA.xyz's carry-forward)", t.status === ROW_STATUS.staleNav && !dist.ranked.some((r) => r.id === rwa.tbill), t);
+  check("…last value shown only as dated history, with NAV age", t.history.value === "2002000.000000" && t.history.valuationDate === AS_OF - 60 * DAY && t.navAgeMs === 60 * DAY);
 }
 {
   const s = find(dist, rwa.stable);
-  check("stablecoin-labelled RWA is ranked but flagged and left out of the RWA total (counted once, in the fungible total)",
-    s.rank > 0 && s.inTotal === false && s.alsoInFungibleTotal === true && dist.coverage.notInTotal === 1);
-  check("distributed cohort total = fund + tbill only (100,000 + 2,002,000)", dist.total.value === "2102000.000000", dist.total);
+  check("stablecoin is excluded from RWA cohorts (RWA.xyz), counted in the fungible total; inside catalogued, outside eligible",
+    s.status === ROW_STATUS.excludedStablecoin && s.reason === "stablecoin-counted-in-fungible-total" && dist.excluded.some((r) => r.id === rwa.stable)
+    && dist.coverage.remainder["excluded:stablecoin-counted-in-fungible-total"] === 1);
 }
-check("non-USD NAV with fiat FX for the valuation date converts exactly (1,000,000 EUR × 1.08)", find(nav, rwa.eurf).value.value === "1080000.000000");
-check("non-USD NAV with FX for another date → withheld, not converted at the wrong rate",
-  find(nav, rwa.eurx).status === ROW_STATUS.withheld && find(nav, rwa.eurx).reason === "fx-not-for-valuation-date");
+check("non-USD NAV per token with FX for the valuation date converts exactly (1,000,000 × 1 EUR × 1.08)", find(rep, rwa.eurf).value.value === "1080000.000000");
+check("non-USD NAV with FX for another date → withheld, not converted at the wrong rate", find(rep, rwa.eurx).reason === "nav:fx-not-for-valuation-date");
 {
-  const noFx = rwaRow({ id: rwa.eurf, measures: ["nav"] }, "nav", [{ ...rwaObs.find((x) => x.subject_id === rwa.eurf), fx: undefined }], { asOf: AS_OF });
-  check("non-USD NAV without FX → withheld missing-fx (no 1:1 fallback)", noFx.status === ROW_STATUS.withheld && noFx.reason === "missing-fx", noFx);
+  const noFx = rwaRow(T(rwa.eurf, "represented"), rwaObs.filter((x) => x.subject_id === rwa.eurf).map((x) => (x.kind === "nav" ? { ...x, fx: undefined } : x)), { asOf: AS_OF });
+  check("non-USD NAV without FX → withheld (no 1:1 fallback)", noFx.status === ROW_STATUS.withheld && noFx.reason === "value:missing-fx", noFx);
 }
+check("empty successful NAV feed → unavailable, never $0", find(dist, rwa.empty).status === ROW_STATUS.unavailable && find(dist, rwa.empty).reason === "nav:empty-feed" && !find(dist, rwa.empty).value);
 {
-  const e = find(nav, rwa.empty);
-  check("empty successful feed → unavailable, never $0 and never a default issuer", e.status === ROW_STATUS.unavailable && e.reason === "empty-feed" && !e.value && !("issuer" in e));
+  const c = find(dist, rwa.cur);
+  check("curated NAV per token with steward role, document and review date → ranked as curated, with those shown",
+    c.status === ROW_STATUS.curated && c.nav.curated.stewardRole === "rwa-steward" && c.nav.curated.documentRef.startsWith("fixture://"));
+  check("curated NAV without a document → withheld, its value never shown", find(dist, rwa.bad).reason === "nav:curated-without-document" && !find(dist, rwa.bad).value);
+  const person = rwaRow(T(rwa.cur, "distributed"), rwaObs.filter((x) => x.subject_id === rwa.cur).map((x) => (x.kind === "nav" ? { ...x, curated: { ...steward, steward_role: "Jane Doe" } } : x)), { asOf: AS_OF });
+  check("a personal name in place of a steward role is rejected", person.reason === "nav:curated-without-steward-role");
 }
-{
-  const c = find(nav, rwa.cur);
-  check("curated NAV with steward role, document and review date → ranked as curated, with those shown", c.status === ROW_STATUS.curated && c.rank > 0
-    && c.curated.stewardRole === "rwa-steward" && c.curated.documentRef.startsWith("fixture://") && Number.isInteger(c.curated.reviewDate));
-  check("curated NAV without a document reference → rejected (withheld), its value never shown", find(nav, rwa.bad).reason === "curated-without-document" && !find(nav, rwa.bad).value);
-  const person = rwaRow({ id: rwa.cur, measures: ["nav"] }, "nav", [{ ...rwaObs.find((x) => x.subject_id === rwa.cur), curated: { steward_role: "Jane Doe", document_ref: "x", review_date: 1 } }], { asOf: AS_OF });
-  check("a personal name in place of a steward role is rejected", person.reason === "curated-without-steward-role");
-  const curDist = rwaRow({ id: rwa.fund, measures: ["distributed"] }, "distributed", [{ ...rwaObs[0], curated: { steward_role: "rwa-steward", document_ref: "x", review_date: 1 } }], { asOf: AS_OF });
-  check("distributed must be chain-observed: a curated distributed figure is withheld", curDist.reason === "distributed-must-be-chain-observed");
-}
-check("a measure that does not apply → not-applicable, outside the denominator",
-  find(rep, rwa.tbill).status === ROW_STATUS.notApplicable && rep.notApplicable.length === rwaAssets.length - 2);
-check("missing evidence → withheld no-evidence",
-  rwaRow({ id: rwa.credit, measures: ["represented"] }, "represented", [{ ...rwaObs[3], evidence: undefined }], { asOf: AS_OF }).reason === "no-evidence");
-{
-  const d = R.divergence.find((x) => x.id === rwa.fund);
-  check("divergence block: distributed vs NAV exact ratio (100,000 / 5,200,000 = 0.019231), flagged beyond threshold",
-    d && d.distributedToNav === "0.019231" && d.flagged === true, d);
-  check("no divergence block when NAV is stale (not both computed)", !R.divergence.some((x) => x.id === rwa.tbill));
-}
-check("coverage: counts reconcile and the NAV reference ratio is exact",
-  [dist, rep, nav].every((c) => c.coverage.ranked + c.coverage.withheld === c.coverage.denominator && c.coverage.denominator + c.coverage.excluded === c.coverage.catalogued)
-  && nav.coverage.reference.status === "computed" && nav.coverage.reference.ratio === "0.065800", nav.coverage);
+check("a distributed asset's supply must be chain-observed; a platform-reported (curated) supply is refused",
+  find(dist, rwa.curdist).reason === "supply:distributed-must-be-chain-observed");
+check("a represented asset may carry platform-reported supply with steward evidence (ranked as curated)",
+  find(rep, rwa.credit).status === ROW_STATUS.curated && find(rep, rwa.credit).supply.curated.documentRef.startsWith("fixture://") && find(rep, rwa.credit).value.value === "750000.000000");
+check("no declared type → unclassified, in neither cohort or denominator",
+  R.unclassified.some((u) => u.id === rwa.untyped && u.reason === "type-not-declared") && ![dist, rep].some((c) => find(c, rwa.untyped)));
+check("a type without steward evidence → unclassified type-without-evidence", R.unclassified.some((u) => u.id === rwa.noev && u.reason === "type-without-evidence"));
+check("a type outside distributed/represented → type-unknown", rwaRow({ id: rwa.noev, tokenizationType: "native", typeEvidence: typeEv }, [], {}).reason === "type-unknown");
+check("missing evidence on a supply observation → withheld supply:no-evidence",
+  rwaRow(T(rwa.fund, "distributed"), [{ ...rwaObs[0], evidence: undefined }, rwaObs[1]], { asOf: AS_OF }).reason === "supply:no-evidence");
+check("coverage: distributed 2 ranked of 6 eligible (0.333333), catalogued 7 with the stablecoin; represented reference 1,830,000 / 3,660,000 = 0.500000",
+  dist.coverage.denominator === 6 && dist.coverage.catalogued === 7 && dist.coverage.ratio === "0.333333"
+  && rep.coverage.reference.status === "computed" && rep.coverage.reference.ratio === "0.500000", [dist.coverage, rep.coverage.reference]);
 check("coverage without a named reference → not-available with a reason", dist.coverage.reference.status === "not-available" && dist.coverage.reference.reason);
-check("cohort status: partial when anything is withheld, published otherwise", nav.status === COHORT_STATUS.partial && rep.status === COHORT_STATUS.published);
+check("cohort status: partial when anything is withheld", dist.status === COHORT_STATUS.partial && rep.status === COHORT_STATUS.partial);
 {
   const early = rwaCohorts(rwaAssets, rwaObs, { asOf: AS_OF - 90 * DAY, navBudgetMs: NAV_BUDGET });
-  check("as-of before any observation: every applicable row withheld with no-observation, cohorts unavailable, nothing zero",
-    Object.values(early.cohorts).every((c) => c.ranked.length === 0 && c.status === COHORT_STATUS.unavailable && c.withheld.every((r) => r.reason === "no-observation" && !r.value)));
+  check("as-of before any observation: every typed row withheld with supply:no-observation, nothing zero",
+    Object.values(early.cohorts).every((c) => c.ranked.length === 0 && c.withheld.every((r) => r.reason === "supply:no-observation" && !r.value)));
   const mid = rwaCohorts(rwaAssets, rwaObs, { asOf: AS_OF - 59 * DAY, navBudgetMs: NAV_BUDGET });
-  check("as-of replay: at the time the TBILL NAV was fresh it is ranked, with its as-of age", mid.cohorts["rwa-nav"].ranked.some((r) => r.id === rwa.tbill && r.navAgeMs === DAY));
+  check("as-of replay: when the TBILL NAV was fresh it is ranked, with its as-of age", mid.cohorts["rwa-distributed"].ranked.some((r) => r.id === rwa.tbill && r.navAgeMs === DAY));
   check("cohort with no members → none-yet", rankCohort("rwa-represented", []).status === COHORT_STATUS.noneYet);
 }
 
@@ -280,7 +285,7 @@ check("NFT cohort is partial (some withheld) with ranks 1..n by exact value",
   // Market cap vs FDV: no cohort here measures either; an FDV row is refused everywhere.
   const fdvRow = { id: A("FDV"), measure: "fully_diluted_valuation", status: ROW_STATUS.computed, value: nf(nft.blue).value };
   check("an FDV (or circulating market cap) row cannot be ranked in any RWA or NFT cohort",
-    ["rwa-distributed", "rwa-represented", "rwa-nav", "nft-indicative"].every((k) => throwsType(() => rankCohort(k, [fdvRow]))
+    ["rwa-distributed", "rwa-represented", "nft-indicative"].every((k) => throwsType(() => rankCohort(k, [fdvRow]))
       && throwsType(() => rankCohort(k, [{ ...fdvRow, measure: "circulating_market_cap" }]))));
   check("no cohort here is measured as FDV or circulating market cap (those stay with the fungible snapshot, #165)",
     !Object.values(MEASURE).some((m) => m === "fully_diluted_valuation" || m === "circulating_market_cap"));
@@ -294,13 +299,13 @@ check("NFT cohort is partial (some withheld) with ranks 1..n by exact value",
   const ref = JSON.stringify([R, N]);
   let same = true;
   for (let k = 0; k < 20; k++) {
-    const r2 = rwaCohorts(shuffle(rwaAssets), shuffle(rwaObs), { asOf: AS_OF, navBudgetMs: NAV_BUDGET, divergenceThreshold: "0.5",
-      references: { "rwa-nav": { measure: MEASURE.rwaNav, total: "100000000", source: "fixture-reference", asOf: AS_OF } } });
+    const r2 = rwaCohorts(shuffle(rwaAssets), shuffle(rwaObs), { asOf: AS_OF, navBudgetMs: NAV_BUDGET, divergenceThreshold: "0.005",
+      references: REFS });
     const n2 = nftIndicativeCohort(shuffle(collections), shuffle(nftObs), { asOf: AS_OF, floorBudgetMs: FLOOR_BUDGET });
     if (JSON.stringify([r2, n2]) !== ref) { same = false; break; }
   }
   check("output byte-identical across 20 input shuffles", same);
-  check("every cohort carries the transform version", [dist, rep, nav, N].every((c) => c.version === COHORT_TRANSFORMS_VERSION));
+  check("every cohort carries the transform version", [dist, rep, N].every((c) => c.version === COHORT_TRANSFORMS_VERSION));
   const src = readFileSync(new URL("../worker/lib/cohort-transforms.js", import.meta.url), "utf8").replace(/\/\/.*$/gm, "");
   const offenders = ["Number(", "parseFloat", "parseInt", "toFixed", "Math.round", "Math.floor"].filter((t) => src.includes(t));
   check("no floating-point conversion on money or quantity in the transforms", offenders.length === 0, offenders);
