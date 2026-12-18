@@ -364,7 +364,11 @@ try {
   // ---- item 22: nothing that ships with a deploy repairs the schema ----
   await attempt("no repair at runtime: no Worker module executes DDL or writes d1_migrations (DDL text only in a listed, unexecuted constant)", async () => {
     // file → why its DDL text is not executed at runtime.
-    const LISTED = { "worker/lib/control-events-d1.js": "CONTROL_EVENTS_SCHEMA: exported for tests; the store is not constructed by the Worker until its migration slot lands (#200)" };
+    const LISTED = {
+      "worker/lib/control-events-d1.js": "CONTROL_EVENTS_SCHEMA: exported for tests; the store is not constructed by the Worker until its migration slot lands (#200)",
+      // Durable Object storage, not the D1 database. wrangler.jsonc does not bind it, so a deploy does not run it (#858).
+      "worker/do/payer-ledger-do.js": "ctx.storage.sql creates the object's own ledger table; it never writes d1_migrations",
+    };
     const DDL = /\b(CREATE\s+(UNIQUE\s+)?(TABLE|INDEX|TRIGGER|VIEW)|DROP\s+(TABLE|INDEX|TRIGGER|VIEW)|ALTER\s+TABLE)\b|\b(INSERT|UPDATE|DELETE|REPLACE)\b[^;`'"]*\bd1_migrations\b/i;
     const bad = [];
     const walk = (d) => { for (const e of fs.readdirSync(path.join(root, d), { withFileTypes: true })) {
