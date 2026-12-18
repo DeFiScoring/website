@@ -334,6 +334,9 @@ const ALLOWED_WRITERS = new Map([
   [path.join("worker", "lib", "owner.js"), DYNAMIC_WRITE_RE],
   // endpoint_health_daily (HEALTH_TABLE, #209)
   [path.join("worker", "lib", "chain", "health-store-d1.js"), DYNAMIC_WRITE_RE],
+  // session, API key, wallet and identity tables named by a validated table
+  // map (#531 revocation ledger; observations tables are refused there)
+  [path.join("worker", "lib", "revocation-ledger.js"), DYNAMIC_WRITE_RE],
 ]);
 const isWriter = (src) => WRITE_RE.test(src) || DYNAMIC_WRITE_RE.test(src);
 const offenders = walk("worker").filter((f) => !ALLOWED_WRITERS.has(f) && isWriter(fs.readFileSync(path.join(root, f), "utf8")));

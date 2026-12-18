@@ -12,5 +12,9 @@ test/fixtures/changelog/empty-body/notes/46-x.md -whitespace
 docs/handoffs/2026-12-15/browser-evidence/**/*.csv -whitespace
 docs/handoffs/2026-12-15/browser-evidence/**/*.tsv -whitespace
 docs/handoffs/2026-12-15/browser-evidence/**/*.pdf binary
+# R15/R16 export fixtures (#783, #784) are the exact bytes the export writes: CSV
+# lines end in CRLF (RFC 4180) and the integrity seal hashes them. Only CR at end
+# of line is allowed; other trailing whitespace is still caught.
+test/fixtures/pro-reports/risk-sections/*.csv whitespace=cr-at-eol
 # S35 synthetic Pro report examples: CRLF CSVs and exact bytes are checked against manifest.json.
 docs/validation/pro-reports-s35/examples/* -text -whitespace
