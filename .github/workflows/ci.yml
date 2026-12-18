@@ -1,0 +1,73 @@
+name: CI
+
+# One verdict for a pull request and for a merge-queue commit (#572).
+#
+# The workflows that gate a change (tests.yml, security-quality.yml) are
+# called from here as reusable workflows, so the job `verdict` can read every
+# result through `needs`. "CI verdict" runs always(): it reports success or
+# failure, never `skipped`, also when a prerequisite failed or was cancelled.
+# The rules (which prerequisite is required on which event, and which skips
+# are allowed with a reason) are in .github/ci-verdict.json; the logic and the
+# merge_group evidence check are in scripts/ci-verdict.mjs, with fixtures in
+# test/ci-verdict.mjs. `node scripts/ci-verdict.mjs --shape` checks this file
+# against the rule table.
+#
+# Check names on a pull request become "<caller job name> / <job name>", for
+# example "Tests / Worker integration suite". The one name meant to be
+# required is "CI verdict" (docs/branch-policy.json). Requiring it, and any
+# merge-queue setting, is the designated owner's step (#549); this file
+# changes no repository setting.
+#
+# Credential-free (#131): no `secrets:` are passed to a called workflow, so
+# fork and Dependabot pull requests run the same jobs with the same read-only
+# token. The pull_request trigger has no branch or path filter: stacked pull
+# requests are gated too, as tests.yml was before it was called from here.
+#
+# merge_group is inert until the owner enables a merge queue on main.
+
+on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/tests.yml
+
+  security:
+    name: Security and quality
+    uses: ./.github/workflows/security-quality.yml
+
+  verdict:
+    name: CI verdict
+    needs: [tests, security]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Read-only. checks/pull-requests: the merge_group evidence reads each
+    # constituent pull request and the check runs on its head commit.
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      # No npm ci: the verdict uses Node built-ins only.
+      - name: CI verdict
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci-verdict.mjs

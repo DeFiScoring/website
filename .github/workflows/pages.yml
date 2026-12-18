@@ -84,6 +84,8 @@ jobs:
       merged_onto: ${{ steps.rev.outputs.merged_onto }}
       digest: ${{ steps.digest.outputs.digest }}
       artifact_id: ${{ steps.dist-artifact.outputs.artifact-id }}
+      # The validation evidence this build was checked against (#571).
+      validation_evidence: ${{ steps.evidence.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,10 +94,15 @@ jobs:
         with:
           node-version-file: .node-version
           cache: 'npm'
-      - run: npm ci
+      - id: install
+        run: npm ci
       - name: Toolchain preflight (Node from .node-version, lockfile Wrangler)
+        id: toolchain
         run: node scripts/toolchain-check.mjs --summary
       - name: Worker + site test suites
+        id: suite
+        env:
+          RUN_SUMMARY_JSON: ${{ runner.temp }}/run-summary.json
         run: npm test
       - name: Build revision (the exact checkout)
         id: rev
@@ -119,6 +126,36 @@ jobs:
           echo "head_sha=$PR_HEAD_SHA" >> "$GITHUB_OUTPUT"
           echo "merged_onto=$merged_onto" >> "$GITHUB_OUTPUT"
           echo "### Build revision \`$revision\` (PR head \`$PR_HEAD_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
+      # Evidence of the suite run above (#571), written once, then checked
+      # before dist/ is built: the build revision, this lockfile, this run and
+      # attempt, every runner suite present and every check passed. Stale or
+      # mismatched evidence stops the build with a named reason.
+      - name: Validation evidence
+        id: evidence
+        env:
+          PR_HEAD_SHA: ${{ steps.rev.outputs.head_sha }}
+          INSTALL: ${{ steps.install.outcome }}
+          TOOLCHAIN: ${{ steps.toolchain.outcome }}
+          SUITE: ${{ steps.suite.outcome }}
+        run: >
+          node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/validation-evidence.json"
+          --summary-json "$RUNNER_TEMP/run-summary.json"
+          --prereq "install=$INSTALL" --prereq "toolchain=$TOOLCHAIN" --prereq "suite=$SUITE"
+      - name: Validation evidence matches the build revision
+        env:
+          REVISION: ${{ steps.rev.outputs.revision }}
+          EVIDENCE_DIGEST: ${{ steps.evidence.outputs.digest }}
+        run: >
+          node scripts/validation-evidence.mjs verify --evidence "$RUNNER_TEMP/validation-evidence.json"
+          --sha "$REVISION" --lockfile package-lock.json --digest "$EVIDENCE_DIGEST"
+          --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --suites-from runner
+          --require-prereq install,toolchain,suite
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validation-evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation-evidence.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Build dist/
         env:
           RELEASE_SHA: ${{ steps.rev.outputs.revision }}
