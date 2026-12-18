@@ -47,6 +47,7 @@
  *                                   the Pro API (higher rate limit).
  */
 
+import { cacheProtocolAbstention, readProtocolAbstention } from "./lib/protocol-abstention.js";
 import { handlePortfolio }       from "./handlers/portfolio.js";
 import { handleDeFi }            from "./handlers/defi.js";
 import { handleNfts }            from "./handlers/nfts.js";
@@ -100,6 +101,7 @@ import {
 import { scanAlertRules } from "./handlers/cron.js";
 import { runScheduledIngest } from "./handlers/ingest.js";
 import { runScheduledJob } from "./lib/scheduled-run.js";
+import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
 import { pruneJobRuns } from "./lib/jobs.js";
 import { optionalSession, requireSession, buildLogoutCookie, isCrossSiteRequest } from "./lib/auth.js";
 import { getSubscription, tierLimit } from "./lib/tiers.js";
@@ -659,7 +661,9 @@ async function protocolUnavailableOrStale(env, slug, reason, error) {
       });
     }
   }
-  return protocolUnavailable(reason, error);
+  const response = protocolUnavailable(reason, error);
+  await cacheProtocolAbstention(env, slug, await response.clone().json(), response.status);
+  return response;
 }
 
 // Does the stored labelled entry describe a later observation than `t` (ms)?
@@ -680,6 +684,8 @@ async function handleProtocolScore(slug, env) {
     // value (#124): it is ignored and the score is recomputed.
     if (hit && isLabelledEntry(hit)) return json({ ...hit, cached: true });
   }
+  const abstention = await readProtocolAbstention(env, slug);
+  if (abstention) return json({ ...abstention.body, cached: true }, abstention.http_status);
 
   let llama;
   try {
@@ -769,10 +775,8 @@ async function handleProtocolScore(slug, env) {
   };
   payload.as_of = new Date(observedAt).toISOString(); // Date.now so a test clock governs age
 
-  // Only a score is cached (SCORE_CACHE_TTL_SECONDS, 6h). A withheld score is
-  // not written at all, like every other answer without a number on this
-  // route, so the next request reads the upstream again. Whether abstentions
-  // may be cached briefly is an open decision: docs/data-status.md.
+  // Scored and last-good copies remain separate from brief numeric-free abstentions.
+  if (result.score === null) await cacheProtocolAbstention(env, slug, payload, 200);
   if (env.DEFI_CACHE && result.score != null) {
     const ttl = Number(env.SCORE_CACHE_TTL_SECONDS || "21600");
     // An older observation never replaces a newer stored one: two refreshes
@@ -2337,7 +2341,7 @@ export default {
     }
   },
   // Cron Trigger handler. Configured in wrangler.jsonc `triggers.crons`:
-  //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4)
+  //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4), sanctions refresh, review-queue producers (#235)
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
   //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
   //   "*/30 * * * *"  — every 30 min: runScheduledIngest (asset ingestion, #144; off by default)
@@ -2366,9 +2370,8 @@ export default {
 
     if (event.cron === "17 3 * * *") {
       track("retention-prune", () => runRetentionPrune(env));
-      // Same daily tick refreshes the sanctions overlay. Independent of the
-      // prune: a failure in either must not skip the other, and the refresh
-      // reports rather than throws.
+      // Same tick: sanctions overlay and review-queue producers, each independent (a failure skips no other).
+      track("review-queue", () => runReviewQueueProducers(env));
       track("sanctions-refresh", () =>
         refreshSanctionsList(env).then((r) => {
           if (!r.ok && !r.skipped) console.warn("[sanctions] refresh failed:", JSON.stringify(r));

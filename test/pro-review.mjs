@@ -10,10 +10,11 @@ import { buildRevision } from "../assets/js/pro/revision.js";
 import { defaultLayout, previewModel } from "../assets/js/pro/composer.js";
 import { toCSV, toJSON } from "../assets/js/pro/export.js";
 import { can } from "../assets/js/pro/capabilities.js";
-import { comparePeriods } from "../assets/js/pro/compare.js";
+import { cutoffComparability, comparePeriods } from "../assets/js/pro/compare.js";
 import { createLibrary, memoryStorage } from "../assets/js/pro/library.js";
 import * as B from "../worker/lib/pro/books.js";
-import { createIssueJob, processIssueJob, ed25519Signer, verifyIssued } from "../worker/lib/pro/issuance.js";
+import { sha256Hex } from "../assets/js/pro/canon.js";
+import { createIssueJob, processIssueJob, ed25519Signer, verifyIssued, approvalRecheck } from "../worker/lib/pro/issuance.js";
 import { createGrant, revokeGrant, retrieve, correct, history, reconcileAfterRestore } from "../worker/lib/pro/distribution.js";
 import { createSchedule, tick, setState, status, periodOf } from "../worker/lib/pro/schedules.js";
 import { handleReportsV2 } from "../worker/handlers/reports-v2.js";
@@ -178,6 +179,28 @@ await db3.prepare("UPDATE pro_access_grants SET revoked_at = NULL WHERE grant_id
 await db3.prepare("UPDATE pro_issued SET status = 'superseded' WHERE artifact_id = ?").bind(art.artifact_id).run();
 const rec = await reconcileAfterRestore(db3, log);
 check("#781 restore from backup: revocations re-applied, access stays removed", rec.applied >= 2 && (await retrieve(db3, r2, { token: g3.token, format: "json", now: LATER })).status === 404 && (await retrieve(db3, r2, { token: g2.token, format: "csv", now: LATER })).status === 404);
+// Residual check 48: a correction made after the backup is still in force after a restore.
+{
+  const j48 = await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-key-0048", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["csv", "json"], archive: true, now: NOW });
+  await processIssueJob(db3, j48.job.id, deps);
+  const i48 = (await db3.prepare("SELECT * FROM pro_issued WHERE job_id = ?").bind(j48.job.id).all()).results;
+  const orig = i48.find((x) => x.format === "csv"), rep = i48.find((x) => x.format === "json");
+  const gp = await createGrant(db3, { artifact_id: orig.artifact_id, book_id: "bk_i", recipient_ref: "rcp_48", expires_at: "2026-12-20T00:00:00Z", now: NOW, random: rnd });
+  await correct(db3, { correction_id: "corr48", artifact_id: orig.artifact_id, replacement_id: rep.artifact_id, kind: "correction", reason: "fx basis fixed", now: LATER });
+  const log48 = (await db3.prepare("SELECT kind, ref_id, at, detail FROM pro_revocation_log ORDER BY seq").all()).results;
+  check("check 48: a correction is written to the revocation log with its replacement", log48.some((r) => r.kind === "correction" && r.ref_id === orig.artifact_id && JSON.parse(r.detail).replacement_id === rep.artifact_id), log48);
+  // Simulate restoring a backup taken before the correction.
+  await db3.prepare("DELETE FROM pro_notices WHERE correction_id = 'corr48'").run();
+  await db3.prepare("DELETE FROM pro_corrections WHERE correction_id = 'corr48'").run();
+  await db3.prepare("UPDATE pro_issued SET status = 'issued', replaced_by = NULL WHERE artifact_id = ?").bind(orig.artifact_id).run();
+  const before = await history(db3, { token: gp.token, now: LATER });
+  check("check 48: (fixture) the restored copy looks current before reconciliation", before.body.status === "issued" && before.body.replaced_by === null, before.body);
+  const rec48 = await reconcileAfterRestore(db3, log48);
+  const after = await history(db3, { token: gp.token, now: LATER });
+  check("check 48: after reconciliation the copy is superseded again, linked to its replacement and correction", rec48.applied >= 1 && after.body.status === "superseded" && after.body.replaced_by === rep.artifact_id && after.body.corrections.some((c) => c.reason === "fx basis fixed"), after.body);
+  const again = await reconcileAfterRestore(db3, log48);
+  check("check 48: replaying the log again changes nothing (idempotent) and never revives a withdrawn copy", again.applied === 0 && (await db3.prepare("SELECT status FROM pro_issued WHERE artifact_id = ?").bind(art.artifact_id).first()).status === "withdrawn", again);
+}
 check("#781 no direct public R2 exposure: object keys are never returned", !JSON.stringify(h.body).includes("issued/") && !JSON.stringify(sup.headers).includes("issued/"));
 
 /* ============ #782 recurring drafts and comparison ============ */
@@ -208,6 +231,34 @@ check("#782 resume, skip and cancel", (await setState(db4, { schedule_id: "sc1",
 const st2 = await status(db4, { schedule_id: "sc1", owner_user_id: "solo", now: "2027-02-01T06:00:00Z" });
 check("#782 status shows last successful cutoff and a missed run, no continuity claim", st2.last_success_cutoff === "2026-12-01T05:00:00.000Z" && st2.missed.length === 1 && /Nothing is monitored between runs/.test(st2.note));
 check("#782 another user cannot control the schedule", (await setState(db4, { schedule_id: "sc1", owner_user_id: "intruder", action: "pause", now: LATER })).status === 404);
+// Residual check 14: a recurring draft never sends, and each run needs current authorization.
+{
+  const S = await import("../worker/lib/pro/schedules.js");
+  check("check 14: the schedules module has no send, deliver, notify, share or approve operation",
+    !Object.keys(S).some((k) => /send|deliver|notify|share|email|approve|issue/i.test(k)), Object.keys(S));
+  await createSchedule(db4, { schedule_id: "sc3", book_id: "bk_p", owner_user_id: "solo", cadence: "monthly", tz: "UTC", template_id: "personal_risk_review", now: NOW });
+  await setState(db4, { schedule_id: "sc1", owner_user_id: "solo", action: "pause", now: LATER });
+  const grant = { current: true };
+  const asked = [], created = [], sent = [];
+  const d = (now) => ({ now,
+    permitted: async (sch) => { asked.push(sch.schedule_id); return grant.current ? { ok: true } : { ok: false, reason: "authorization_revoked" }; },
+    createDraft: async (sch, per) => { created.push(`${sch.schedule_id}:${per.key}`); return `dr_c14_${created.length}`; },
+    send: async () => { sent.push("send"); }, deliver: async () => { sent.push("deliver"); }, notify: async () => { sent.push("notify"); } });
+  const r1 = await tick(db4, d("2027-03-01T00:30:00Z"));
+  check("check 14: with current authorization a run prepares one draft and sends nothing", r1.created === 1 && created.length === 1 && sent.length === 0 && asked.includes("sc3"), { r1, created, sent });
+  const row = await db4.prepare("SELECT state, draft_id FROM pro_schedule_periods WHERE schedule_id = 'sc3'").first();
+  check("check 14: the period records a prepared draft, never a sent or approved state", row.state === "draft_created" && row.draft_id === "dr_c14_1", row);
+  grant.current = false;
+  const before = created.length;
+  const r2 = await tick(db4, d("2027-04-01T00:30:00Z"));
+  const st3 = await status(db4, { schedule_id: "sc3", owner_user_id: "solo", now: "2027-04-01T00:30:00Z" });
+  check("check 14: once authorization is withdrawn the next run asks again, prepares nothing and pauses (an earlier ok is not reused)",
+    r2.paused === 1 && created.length === before && sent.length === 0 && st3.state === "paused" && st3.paused_reason === "authorization_revoked", { r2, st3 });
+  grant.current = true;
+  const r3 = await tick(db4, d("2027-05-01T00:30:00Z"));
+  check("check 14: restoring authorization alone does not restart a paused schedule; the owner must resume it", r3.created === 0 && created.length === before && (await status(db4, { schedule_id: "sc3", owner_user_id: "solo", now: "2027-05-01T00:30:00Z" })).state === "paused");
+}
+
 // Comparison.
 const A = buildRevision({ ...clone(EX), positions: EX.positions.filter((p) => p.status === "assessed") }).revision;
 const bIn = clone(EX); bIn.cutoff = bIn.observed_at = "2027-01-01T00:00:00Z";
@@ -226,6 +277,23 @@ check("#782 changed model, new unsupported holding and different denominators su
 const bIn3 = clone(bIn); bIn3.positions = bIn3.positions.filter((p) => p.id !== "h1");
 check("#782 different denominators alone suppress the trend", comparePeriods(A, buildRevision(bIn3).revision).trend.reasons.includes("different_denominators"));
 check("#782 comparison pins both digests and keeps exclusions of each period", cmp2.pinned.from.digest === A.digest && Array.isArray(cmp2.exclusions.to) && cmp2.exclusions.to.some((x) => x.position_id === "h9"));
+// Residual check 13: a period comparison uses comparable cutoffs.
+{
+  check("check 13: two month-end cutoffs observed at their cutoffs are comparable, and the trend is shown", cmp1.cutoffs_comparable === true && cmp1.trend.shown && cmp1.pinned.from.cutoff === A.cutoff && cmp1.pinned.to.cutoff === Bsame.cutoff);
+  const same = comparePeriods(A, { ...Bsame, cutoff: A.cutoff, observed_at: A.observed_at, positions: Bsame.positions.map((p) => ({ ...p, observed_at: A.observed_at })) });
+  check("check 13: the same cutoff twice is not a period comparison (same_cutoff, no trend)", !same.cutoffs_comparable && !same.trend.shown && same.trend.reasons.includes("same_cutoff"), same.trend);
+  const lagged = comparePeriods(A, { ...Bsame, observed_at: "2026-12-10T00:00:00Z", positions: Bsame.positions.map((p) => ({ ...p, observed_at: "2026-12-10T00:00:00Z" })) });
+  check("check 13: a period whose data was read weeks before its cutoff is not compared (stale_at_cutoff)", !lagged.trend.shown && lagged.trend.reasons.includes("stale_at_cutoff"), lagged.trend);
+  const late = comparePeriods(A, { ...Bsame, positions: Bsame.positions.map((p, i) => (i === 0 ? { ...p, observed_at: "2027-01-02T00:00:00Z" } : p)) });
+  check("check 13: a row observed after its period's cutoff blocks the trend (observed_after_cutoff)", !late.trend.shown && late.trend.reasons.includes("observed_after_cutoff"));
+  const srcMismatch = cutoffComparability(A, { ...Bsame, sources: { cutoff: "2026-12-31T00:00:00Z" } });
+  check("check 13: sources sealed at a different time than the report cutoff are refused (source_cutoff_mismatch)", srcMismatch.includes("source_cutoff_mismatch"), srcMismatch);
+  // Ordering is by instant: a cutoff written with an offset is placed correctly.
+  const offset = { ...Bsame, cutoff: "2027-01-01T01:00:00+01:00" };
+  const o = comparePeriods(offset, A);
+  check("check 13: cutoffs are ordered as instants, not text (an offset cutoff is the later period)", o.pinned.from.digest === A.digest && o.pinned.to.digest === Bsame.digest && o.cutoffs_comparable, o.pinned);
+  check("check 13: an unreadable cutoff is never compared", cutoffComparability(A, { ...Bsame, cutoff: "end of month" }).includes("cutoff_unreadable"));
+}
 const L = createLibrary({ storage: memoryStorage(), accountId: "solo" });
 const t = L.save({ name: "Monthly review template", status: "draft", template_id: "personal_risk_review", scope: { subjects: [], excluded: [], cutoff: null } });
 check("#782 declining sync: a local template can be duplicated manually", L.duplicate(t.draft.id).ok);
@@ -316,6 +384,87 @@ const noArchQuota = await callG("POST", "", { body: issueBody("k5", true), flags
 check("handler: archive quota exhausted refuses an archived job", noArchQuota.status === 403 && noArchQuota.body.error === "quota_exhausted" && noArchQuota.body.action === "archive", noArchQuota);
 const archived = await callG("POST", "", { body: issueBody("k4", true), flags: fl, extra: withGrant });
 check("handler: with a consent receipt the archived job is accepted", archived.status >= 200 && archived.status < 300, archived);
+
+// Residual check 11: recipient access ends exactly at the configured boundary.
+{
+  const bound = "2026-12-20T00:00:00Z";
+  const gb = await createGrant(db3, { artifact_id: replacement.artifact_id, book_id: "bk_i", recipient_ref: "rcp_b", expires_at: bound, now: NOW, random: rnd });
+  const at = async (now) => (await retrieve(db3, r2, { token: gb.token, format: "json", now })).status;
+  const res = { before: await at("2026-12-19T23:59:59.999Z"), exact: await at("2026-12-20T00:00:00.000Z"), exactNoMs: await at(bound), inSecond: await at("2026-12-20T00:00:00.500Z"), after: await at("2026-12-20T00:00:01.000Z") };
+  check("check 11: access is served 1 ms before the boundary and refused from the boundary on, at any precision",
+    res.before === 200 && res.exact === 404 && res.exactNoMs === 404 && res.inSecond === 404 && res.after === 404, res);
+  check("check 11: the boundary is stored as one canonical instant", gb.expires_at === "2026-12-20T00:00:00.000Z" && (await db3.prepare("SELECT expires_at FROM pro_access_grants WHERE grant_id = ?").bind(gb.grant_id).first()).expires_at === gb.expires_at);
+  const offset = await createGrant(db3, { artifact_id: replacement.artifact_id, book_id: "bk_i", recipient_ref: "rcp_o", expires_at: "2026-12-20T01:00:00+01:00", now: NOW, random: rnd });
+  check("check 11: a boundary given with a UTC offset expires at the same instant", offset.expires_at === "2026-12-20T00:00:00.000Z" && (await retrieve(db3, r2, { token: offset.token, format: "json", now: "2026-12-20T00:00:00.001Z" })).status === 404);
+  const bad = await createGrant(db3, { artifact_id: replacement.artifact_id, book_id: "bk_i", recipient_ref: "rcp_x", expires_at: "next tuesday", now: NOW, random: rnd });
+  const past = await createGrant(db3, { artifact_id: replacement.artifact_id, book_id: "bk_i", recipient_ref: "rcp_p", expires_at: NOW, now: NOW, random: rnd });
+  check("check 11: an unreadable or already-passed boundary creates no grant", bad.ok === false && bad.reason === "invalid_expiry" && past.ok === false && past.reason === "expiry_not_in_future");
+  await B.grantMandate(db3, { mandate_id: "md_edge", book_id: "bk_i", user_id: "edge", role: "reviewer", purpose: "client_review", expires_at: bound, now: NOW });
+  const mAt = async (now) => (await B.authorizeBook(db3, { user_id: "edge", book_id: "bk_i", action: "read", now })).ok;
+  check("check 11: a reviewer mandate ends at its boundary too (not a second later)", (await mAt("2026-12-19T23:59:59.999Z")) && !(await mAt("2026-12-20T00:00:00.500Z")));
+}
+
+// Residual check 12: a corrected copy links to the version it superseded.
+{
+  const nj = await job("idem-corr-next");
+  const np = await processIssueJob(db3, nj, deps);
+  const next = np.artifacts[0];
+  const c = await correct(db3, { correction_id: "corr_next", artifact_id: replacement.artifact_id, replacement_id: next.artifact_id, kind: "correction", reason: "restated price", now: LATER });
+  const gNew = await createGrant(db3, { artifact_id: next.artifact_id, book_id: "bk_i", recipient_ref: "rcp_new", expires_at: "2026-12-30T00:00:00Z", now: NOW, random: rnd });
+  const hNew = await history(db3, { token: gNew.token, now: LATER });
+  const gOld = await createGrant(db3, { artifact_id: replacement.artifact_id, book_id: "bk_i", recipient_ref: "rcp_old", expires_at: "2026-12-30T00:00:00Z", now: NOW, random: rnd });
+  const hOld = await history(db3, { token: gOld.token, now: LATER });
+  check("check 12: the corrected copy names the superseded version (id, revision, original issue time, reason)",
+    c.ok && hNew.body.supersedes.length === 1 && hNew.body.supersedes[0].artifact_id === replacement.artifact_id && hNew.body.supersedes[0].revision_digest === replacement.revision_digest && hNew.body.supersedes[0].issued_at === replacement.issued_at && hNew.body.supersedes[0].reason === "restated price", hNew.body);
+  check("check 12: the superseded copy points forward to the correction, keeping its own issue time", hOld.body.status === "superseded" && hOld.body.replaced_by === next.artifact_id && hOld.body.issued_at === replacement.issued_at);
+  await B.createBook(db3, { book_id: "bk_foreign", org_id: "org2", owner_user_id: "other", kind: "client", purpose: "client_review", now: NOW });
+  const fj = await createIssueJob(db3, { org_id: "org2", idempotency_key: "idem-foreign-1", book_id: "bk_foreign", review_id: rvi, revision_digest: revI.digest, formats: ["json"], archive: false, now: NOW });
+  await db3.prepare(`INSERT INTO pro_issued (artifact_id, job_id, book_id, revision_digest, format, object_key, sha256, manifest_json, signature, key_id, status, issued_at) VALUES ('art_foreign',?,'bk_foreign','sha256:00','json',NULL,'00','{}','00','k','issued',?)`).bind(fj.job.id, NOW).run();
+  const cross = await correct(db3, { correction_id: "corr_x", artifact_id: next.artifact_id, replacement_id: "art_foreign", kind: "correction", reason: "x", now: LATER });
+  const self = await correct(db3, { correction_id: "corr_s", artifact_id: next.artifact_id, replacement_id: next.artifact_id, kind: "correction", reason: "x", now: LATER });
+  const ghost = await correct(db3, { correction_id: "corr_g", artifact_id: next.artifact_id, replacement_id: "art_missing", kind: "correction", reason: "x", now: LATER });
+  check("check 12: a correction cannot link to another book's copy, to itself or to a copy that does not exist",
+    cross.reason === "replacement_other_book" && self.reason === "replacement_not_found" && ghost.reason === "replacement_not_found" &&
+    (await db3.prepare("SELECT status FROM pro_issued WHERE artifact_id = ?").bind(next.artifact_id).first()).status === "issued");
+}
+
+// Residual check 9: an issued copy exists only after the required approval.
+{
+  const { review_id: rvSub } = await B.openReview(dbG, { book_id: "bk_g", revision_digest: "sha256:" + "11".repeat(32), manifest_digest: "sha256:" + "11".repeat(32), author: "solo", now: NOW });
+  await B.transition(dbG, { review_id: rvSub, to: "submitted", actor: "solo", now: NOW });
+  const jobsBefore = (await dbG.prepare("SELECT COUNT(*) AS n FROM pro_issue_jobs").first()).n;
+  const notYet = await callG("POST", "", { body: { ...issueBody("k9", false), review_id: rvSub }, flags: fl, extra: withGrant });
+  check("check 9: a review that is only submitted cannot be issued (409 approval_required) and no job is created",
+    notYet.status === 409 && notYet.body.error === "approval_required" && (await dbG.prepare("SELECT COUNT(*) AS n FROM pro_issue_jobs").first()).n === jobsBefore, notYet);
+  const spoof = await callG("POST", "", { body: { ...issueBody("k10", false), revision_digest: "sha256:" + "ee".repeat(32) }, flags: fl, extra: withGrant });
+  const spoofJob = await dbG.prepare("SELECT revision_digest FROM pro_issue_jobs WHERE job_id = ?").bind(spoof.body.id).first();
+  check("check 9: the job is bound to the approved revision, whatever digest the request names", spoof.status < 300 && spoofJob.revision_digest === revG.digest, spoofJob);
+
+  const consumer = { ...deps, recheck: approvalRecheck(dbG) };
+  const ok1 = await processIssueJob(dbG, plain.body.id, consumer);
+  check("check 9: the consumer's approval recheck lets an approved review's job finalize", ok1.ok && ok1.state === "finalized", ok1);
+  const pending = await callG("POST", "", { body: issueBody("k11", false), flags: fl, extra: withGrant });
+  await B.transition(dbG, { review_id: rvg, to: "withdrawn", actor: "rvg", now: NOW });
+  const late = await processIssueJob(dbG, pending.body.id, consumer);
+  check("check 9: approval withdrawn after the job was queued → the job ends withdrawn and nothing is issued",
+    late.state === "withdrawn" && !(await dbG.prepare("SELECT 1 FROM pro_issued WHERE job_id = ?").bind(pending.body.id).first()), late);
+  const fake = { job_id: "job_x", review_id: rvSub, book_id: "bk_g", revision_digest: "sha256:" + "11".repeat(32) };
+  const wrongRev = { ...fake, review_id: rvg, revision_digest: "sha256:" + "22".repeat(32) };
+  check("check 9: the recheck refuses an unapproved review, a different revision and a review of another book",
+    (await approvalRecheck(dbG)(fake)).reason === "approval_required" && (await approvalRecheck(dbG)(wrongRev)).ok === false &&
+    (await approvalRecheck(dbG)({ ...fake, book_id: "bk_other" })).reason === "approval_missing");
+}
+
+// Residual check 10: the signing manifest identifies the exact issued bytes.
+{
+  const rows = (await db3.prepare("SELECT * FROM pro_issued WHERE job_id = ?").bind(j1.job.id).all()).results;
+  check("check 10: every signed manifest names the sha256 of exactly the stored bytes, the revision and the review",
+    rows.length === 2 && rows.every((r) => { const m = JSON.parse(r.manifest_json); return m.artifact_sha256 === sha256Hex(bucket.get(r.object_key).bytes) && m.artifact_sha256 === r.sha256 && m.revision_digest === revI.digest && m.review_id === rvi && m.format === r.format; }));
+  const unarch = pn.artifacts[0];
+  check("check 10: an unarchived copy's manifest hashes the returned bytes, and one changed byte fails verification",
+    unarch.manifest.artifact_sha256 === sha256Hex(unarch.bytes) && verifyIssued(unarch, keyring).ok &&
+    verifyIssued({ ...unarch, bytes: Uint8Array.from(unarch.bytes, (b, i) => (i === 0 ? b ^ 1 : b)) }, keyring).result === "bytes_mismatch");
+}
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\npro-review: ${results.length - failed}/${results.length} passed`);

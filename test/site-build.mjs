@@ -27,7 +27,7 @@ const read = (p) => fs.readFileSync(path.join(DIST, p), "utf8");
 const DASHBOARD = ["", "alerts", "approvals", "audit-toolkit", "audits", "custody-por", "issuer-due-diligence",
   "legal-compliance", "liquidity-redemption", "market-intel", "oracle-integrity", "portfolio",
   "portfolio-rwa-exposure", "report-issue", "reports", "risk-chatbot", "risk-profiler", "rwa-asset-score", "rwa-chatbot",
-  "scanner", "score", "settings", "states-gallery", "watchlist", "workspace", "yield-risk-adjusted", "inbox"];
+  "scanner", "score", "settings", "states-gallery", "watchlist", "workspace", "yield-risk-adjusted", "inbox", "dossiers", "flows", "usage"];
 const PUBLIC = ["", "account", "account/privacy", "admin", "admin/nodes", "api", "api/migration", "audits", "badge", "disclaimer",
   "methodology", "pricing", "privacy", "terms", "trust",
   "research", "research/alerts/rule", "research/asset", "research/changelog", "research/compare",
@@ -45,7 +45,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   await build({ out: OUT, time: "2026-12-08T00:00:00Z" });
 
   // ---- route manifest
-  check("27 dashboard pages are built", DASHBOARD.length === 27 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
+  check("30 dashboard pages are built", DASHBOARD.length === 30 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
     DASHBOARD.filter((d) => !exists(`dashboard/${d ? d + "/" : ""}index.html`)));
   check("every public page is built", PUBLIC.every((p) => exists(`${p ? p + "/" : ""}index.html`)),
     PUBLIC.filter((p) => !exists(`${p ? p + "/" : ""}index.html`)));
@@ -160,10 +160,9 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     linkCount++;
     if (!pathResolves(h, f) && !deadAll.has(h)) deadAll.set(h, f);
   }
-  // Known broken on main before this change, recorded rather than hidden:
-  // fixing it empties the list and the exact-equality check then fails
-  // until it is emptied here too.
-  const KNOWN_DEAD = ["/dashboard/watchlist.html"];
+  // Empty since /research/watchlists/ links /dashboard/watchlist/ (was the
+  // unbuilt /dashboard/watchlist.html). A new dead link fails this check.
+  const KNOWN_DEAD = [];
   check("every internal href/src on every page resolves to a built file, apart from the recorded dead links",
     JSON.stringify([...deadAll.keys()].sort()) === JSON.stringify([...KNOWN_DEAD].sort()) && linkCount > 100,
     { linkCount, dead: [...deadAll] });
