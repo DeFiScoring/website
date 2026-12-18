@@ -17,7 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   loadDataset, verifyDataset, listDatasets, createReplay, requestIdentity, bodyDigest,
-  R2Bucket, Queue, DatasetError, ReplayUnmatchedError, SYNTHETIC_DISCLAIMER, COMMITTABLE_RECORDED, DATASETS_DIR,
+  R2Bucket, Queue, DatasetError, ReplayUnmatchedError, SYNTHETIC_DISCLAIMER, COMMITTABLE_RECORDED, DATASETS_DIR, PERMITTED_USE,
 } from "./lib/replay.mjs";
 import { SCENARIOS, buildDataset, staleDatasets } from "../scripts/gen-dataset.mjs";
 import { makeRecorder, scrubCapture, recordedManifest, outputDir } from "../scripts/record-dataset.mjs";
@@ -81,6 +81,31 @@ check("no dataset request identity carries a credential",
   const m = JSON.parse(files["manifest.json"]);
   writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ ...m, provenance: "synthetic", licence_class: "synthetic", disclaimer: "x" }));
   check("a synthetic dataset without the disclaimer fails verification", verifyDataset(dir).includes("synthetic_without_disclaimer"));
+  check("a synthetic dataset without its generator seed fails verification", verifyDataset(dir).includes("synthetic_without_generator_seed"));
+}
+// #199: a recorded capture names its source, capture date and permitted use.
+{
+  const entries = [
+    { request: requestIdentity("GET", "https://api.example.test/v1/balance?apikey=FAKEKEY-000000&a=1"), responses: [{ status: 200, json: {} }] },
+    { request: requestIdentity("POST", "https://rpc.example.test:8545/", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber" })), responses: [{ status: 200, json: {} }] },
+  ];
+  const { files } = recordedManifest("rec-prov", entries, { licenceClass: "owner-cleared", capturedAt: "2026-12-16T09:00:00.000Z" });
+  const m = JSON.parse(files["manifest.json"]);
+  check("a recorded manifest names its source hosts, capture time and permitted use",
+    JSON.stringify(m.source) === '["api.example.test","rpc.example.test"]' && m.captured_at === "2026-12-16T09:00:00.000Z" && m.permitted_use === PERMITTED_USE["owner-cleared"], m);
+  check("the recorded source carries no credential", !files["manifest.json"].includes("FAKEKEY"));
+  const dir = path.join(tmp, "rec-prov");
+  mkdirSync(dir);
+  for (const [n, b] of Object.entries(files)) writeFileSync(path.join(dir, n), b);
+  check("a complete owner-cleared recording verifies", verifyDataset(dir).length === 0, verifyDataset(dir));
+  for (const [field, code, bad] of [
+    ["source", "recorded_without_source", undefined], ["source", "recorded_without_source", []],
+    ["captured_at", "recorded_without_capture_date", undefined], ["captured_at", "recorded_without_capture_date", "16/12/2026"],
+    ["permitted_use", "recorded_without_permitted_use", undefined], ["permitted_use", "recorded_without_permitted_use", PERMITTED_USE.redistributable],
+  ]) {
+    writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ ...m, [field]: bad }));
+    check(`a recording with ${field} = ${JSON.stringify(bad)} fails with ${code}`, verifyDataset(dir).includes(code), verifyDataset(dir));
+  }
 }
 
 // -------------------------------------------------------------- replay

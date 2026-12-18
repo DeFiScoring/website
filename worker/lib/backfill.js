@@ -305,6 +305,37 @@ async function runPartition(env, plan, adapter, item, { now, budgetLeft, fetch, 
   return { subrequests: used, pages, done, budgetStop, state: st.state, next_page: st.page };
 }
 
+/**
+ * A plan's findings, each with a kind, so missing data and restated data are
+ * never read as one another:
+ *   missing   a page recorded as a gap (nothing was written for it), with its reason
+ *   restated  a stored observation (subject, quantity, observed_at) of the plan's
+ *             source holding more than one value, every revision listed in
+ *             ingestion order; nothing is overwritten
+ */
+export async function backfillFindings(env, id) {
+  const rep = await backfillReport(env, id);
+  if (!rep.available) return rep;
+  const cur = await readPlan(env, id);
+  const { results } = await env.HEALTH_DB.prepare(
+    `SELECT subject_id, quantity, observed_at, value, ingested_at FROM ingest_staging
+      WHERE source_id = ? AND (subject_id, quantity, observed_at) IN (
+        SELECT subject_id, quantity, observed_at FROM ingest_staging WHERE source_id = ?
+         GROUP BY subject_id, quantity, observed_at HAVING COUNT(DISTINCT value) > 1)
+      ORDER BY subject_id, quantity, observed_at, ingested_at, value`,
+  ).bind(cur.plan.source_id, cur.plan.source_id).all();
+  const restated = new Map();
+  for (const r of results) {
+    const k = `${r.subject_id}\u0000${r.quantity}\u0000${r.observed_at}`;
+    if (!restated.has(k)) restated.set(k, { kind: "restated", subject_id: r.subject_id, quantity: r.quantity, observed_at: r.observed_at, revisions: [] });
+    restated.get(k).revisions.push({ value: r.value, ingested_at: r.ingested_at });
+  }
+  return {
+    available: true, id, status: rep.status,
+    findings: [...rep.gaps.map((g) => ({ kind: "missing", ...g })), ...restated.values()],
+  };
+}
+
 /** Deterministic export of a source's stored rows, for byte-equal comparison of two runs. */
 export async function exportRows(env, sourceId) {
   const { results } = await env.HEALTH_DB.prepare(

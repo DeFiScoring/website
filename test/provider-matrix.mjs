@@ -218,6 +218,17 @@ try { await fetch("https://unknown-upstream.invalid/v1/thing?apikey=SECRET-123")
 check("an unstubbed request fails with its identity and without its query string",
   msg.includes("GET unknown-upstream.invalid/v1/thing") && !msg.includes("SECRET-123"), msg);
 check("no matrix case reached an unknown host", h.unmatched.length === 1, h.unmatched);
+// #119: the CoinGecko 200 error body is no longer returned or cached as a
+// price map. A recording KV sees every write the read attempts.
+{
+  const puts = [];
+  const rec = { get: async () => null, put: async (k, v) => { puts.push(k); }, delete: async () => {} };
+  h.reset(); h.mode = "healthy"; h.fault = (r) => (r.provider === "coingecko" ? "error-envelope" : null);
+  const env = { ...envFor(CHAINS[0]), CACHE: rec };
+  const v = await prices.priceTokens(CHAINS[0], env, [T], "USD").catch(() => "threw");
+  check("priceTokens: a CoinGecko error body is an empty price map and is not cached (#119)",
+    v && typeof v === "object" && Object.keys(v).length === 0 && !puts.some((k) => k.startsWith("px:tok:")), { v, puts });
+}
 h.restore();
 
 const failed = results.filter((r) => !r.ok);
