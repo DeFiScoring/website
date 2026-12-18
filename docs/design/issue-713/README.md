@@ -29,7 +29,7 @@ view and click through them. `canvas.json` is each canvas's layout index.
 ## Pass 3 boards
 
 48 boards: the hub (`Main`) and, for each prompt, a phone screen at 390 plus one to three desktop
-pages. Prompts 20 and 25 have a second phone board (`I20Settings`, `M25Review`, added 17 Dec 2026). Prompt 12 (`Q12*`) is the audit and engineering handoff: a pricing page at 320, the report
+pages. Prompts 20 and 25 have a second phone board (`I20Settings`, `M25Review`, added 17 Dec 2026). Prompt 26 has a responsive methodology board (`T26Methods`, added 18 Dec 2026) that is a phone screen below 900 px and a list-and-detail page at 1440. Prompt 12 (`Q12*`) is the audit and engineering handoff: a pricing page at 320, the report
 export at 390, an oracle failure at 430, a ranked defect list with before and after frames, and the
 handoff (components, tokens, breakpoints, states, copy rules, report ↔ API ↔ MCP field mapping,
 acceptance tests).
