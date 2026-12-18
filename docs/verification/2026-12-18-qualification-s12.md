@@ -1,7 +1,7 @@
 # Cloudflare qualification: S12 verification and gap-fill (2026-12-18)
 
 Session DFS-20261218-S12. Claim: DeFiScoring/website#200, comment 7824490154.
-Issues: #785, #786, #787, #788, #789, #790, #791, #792, #795, #796 (pilot #712).
+Issues: #785, #786, #787, #788, #789, #790, #791, #792, #795, #796 (pilot #712). #793 was added for its cost-category findings only: claim extension 7826247857.
 
 **Fixture-only.** No node, RPC, Gateway call, paid service, binding, route, migration or secret was used or changed. Nothing here admits a source to production, grants usage rights, or approves spending or a release.
 
@@ -24,6 +24,8 @@ Every result below was run on this branch merged with `main` and #955, which nee
 | #788: a gap is not reported as a range (S14, task 8) | A gap showed only as a held watermark | `missingRanges()` / `gaps()` list missing `{from, to, blocks}`, for windows fetched and windows with a manifest, with the held watermarks and an `alert` flag | 11 checks. A crash after the object write shows in `manifest` only. |
 | #788: a conflicting duplicate is silent (S14, task 8) | Same range with another hash: written to R2, then dropped with no error | Refused as `conflicting_duplicate`, or `overlapping_window` for a partial overlap, before any R2, D1 or queue write. Recorded in `d1.fork_signals` with both hashes and routed to `classifyFork`. An exact redelivery is still idempotent. | 10 checks + 4 for the fork-classification hand-off (shallow reorg vs finalized conflict) |
 | #789: affected projections are not identified (S14) | `rebuild()` named only the replaced block numbers | `affected_projections`: changed balances (before and after), retracted alerts and newly raised alerts | 9 checks |
+| #793: no category roll-up (S14, task 16) | `projection()` gave per-meter lines and totals only | `COST_CATEGORIES` maps all 21 meters to storage, replay, api, report or ingest_shared (the same as #955's packet proposal). `platform` holds the base fee. Categories appear per month, per year and in total, and `reconcile()` checks that they sum to gross. An unpriced meter marks only its own category as a lower bound. | `qualification-gaps`: 18 checks, including the comparison with the packet |
+| #793: replay has no cost line (S14, task 16) | Replay was mixed into forward `batch_compute_s` and `rpc_calls` | `replay_usage` per profile. A shared meter is costed once on the combined usage, so its allowance counts once, and the replay share goes to `replay`. New `replay_1000_blocks` unit vector, proposed and not measured until D09. Existing profiles are unchanged. | same suite |
 | test-manifest (#884 CI) | #884's 7 suites were unclassified | 8 runner entries (the 7 plus `qualification-gaps`) with the `network-guard` prerequisite | `test-manifest` 25/25 on the merge |
 
 **Mutation controls.** Each of these mutations made `qualification-gaps` fail:
@@ -32,9 +34,14 @@ Every result below was run on this branch merged with `main` and #955, which nee
 - gap emission disabled;
 - balance diff forced;
 - alert diff disabled;
-- backslash escape removed.
+- backslash escape removed;
+- replay share zeroed;
+- allowance applied to forward usage only;
+- replay cost counted twice;
+- unknown meters over-marked;
+- base fee dropped from `platform`.
 
-**S14's independent probes** (`scripts/verification/qualification-probes.mjs`) on the merge: 24 pass and 2 findings, down from 21 pass and 5 findings. The 2 left are both #793 (C9 cost categories), which is outside this claim.
+**S14's independent probes** (`scripts/verification/qualification-probes.mjs`) on the merge with `main` `6e55342e` and #955: 26 pass and 0 findings, down from 21 pass and 5 findings.
 
 ## Acceptance criteria → evidence
 
@@ -69,6 +76,7 @@ Key: **met (fixture)** means a test demonstrates the criterion on synthetic or r
 | #791 | 12,500 / 8,000 / 80% table, shocks, below/at/above at 1.00 | met (fixture) | `position-math` 33/33 |
 | #791 | Explicit outcomes for degenerate inputs | met (fixture) | `position-math` |
 | #791 | Independent reference; persisted revision | met (fixture) | `position-math`. Wiring into the personal report is not done; it needs an admitted source. |
+| #793 | Storage, replay, API and report costs separated; replay has its own line (task 16) | met (fixture) | `qualification-gaps` (#793 block), `cost-model` 35/35. Prices for DO, Queues, R2 operations and RPC stay undated, so those category totals remain lower bounds. Real prices need the **owner's price sheet**. |
 | #792 | Coverage, misses, false alerts, lead times, frozen denominators | met (fixture) | `lending-pilot` |
 | #792 | Five timestamps; stale feed opens an interruption | met (fixture) | `lending-pilot` |
 | #792 | Cost per affected position at equal scope; no duplicate incident | met (fixture) | `lending-pilot` |
