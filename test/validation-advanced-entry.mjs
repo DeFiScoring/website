@@ -2,7 +2,8 @@
 // three fixtures from the issue, model cards / class parameters / registry
 // entries against the table, the proposed outside-compute row against the
 // #202 register rules, and site copy. Documentation facts only; no model is
-// built or fitted here.
+// built or fitted here. Also the #509 lending_liquidation row and its synthetic
+// reference case (validation/lib/liquidation-reference.js), hand-computed.
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -10,6 +11,8 @@ import { fileURLToPath } from "node:url";
 import { checkTable, checkReferences, checkSiteCopy, familiesNamed } from "../validation/lib/advanced-entry.js";
 import { validate as validateRegister } from "../scripts/prerequisites.mjs";
 import { LEGACY_MODELS } from "../worker/lib/model-registry.js";
+import { simulate, referenceMarket, REFERENCE_SCENARIOS, missingInputs, q, str } from "../validation/lib/liquidation-reference.js";
+import { lintReportText } from "../scripts/validation/walk-forward.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -116,6 +119,53 @@ function check(name, cond, detail) {
   check(`site copy (${site.length} rendered files) claims no machine-learning or predictive capability`, p.length === 0, p);
   check("fixture: site copy claiming machine learning fails", checkSiteCopy([{ path: "x.html", text: "Our machine-learning engine" }]).length === 1);
   check("fixture: plain risk wording passes", checkSiteCopy([{ path: "x.html", text: "Historical drawdown and liquidity at stated trade sizes" }]).length === 0);
+}
+
+// --- lending liquidation (#509): row, entry conditions and the SYNTHETIC reference case ----
+{
+  const f = TABLE.families.find((x) => x.id === "lending_liquidation");
+  check("lending_liquidation has a row: gate_unmet, venue unknown, spec linked", f && f.state === "gate_unmet" && f.execution_venue === "unknown" && f.spec === "docs/models/lending-liquidation.md" && fs.existsSync(path.join(root, f.spec)));
+  check("lending_liquidation: all four gates not measurable yet, each naming its blocking issue",
+    TABLE.gates.filter((g) => g.family === "lending_liquidation").length === 4 && TABLE.gates.filter((g) => g.family === "lending_liquidation").every((g) => g.state === "not_measurable_yet" && Number.isInteger(g.blocking_issue)));
+  const want = { lending_track_gate: 505, collateral_depth_observations: 177, position_source_admissible: 195, compute_row_approved: 202, replay_episodes_archived: 507, baseline_margin_set: 509 };
+  check("#509 entry conditions listed as pass/fail checks with their owning issue, all not met and without evidence",
+    f && Object.entries(want).every(([id, iss]) => f.additional_entry_conditions.some((c) => c.id === id && c.owner_issue === iss && c.state === "not_met" && c.evidence === null)));
+  const row = TABLE.proposed_register_rows.find((r) => r.id === "position-level-lending-data");
+  check("position-level lending data is a proposed, undecided #202 row; batch compute is a consumer of the existing compute row, not a second row",
+    row && row.status === "undecided" && row.submitted_to === "#202" && f.proposed_register_row === row.id &&
+    TABLE.proposed_register_rows.find((r) => r.id === "outside-compute-model-research").consumers.some((c) => c.issue === "#509"));
+}
+{
+  const R = Object.fromEntries(Object.entries(REFERENCE_SCENARIOS).map(([k, fn]) => [k, simulate(fn())]));
+  const pick = (r) => r.results && [r.results.shortfall, r.results.reserve_drawdown, r.results.bad_debt, r.results.liquidations, r.results.refused_attempts,
+    `${r.results.positions_not_profitably_liquidatable}/${r.results.positions_eligible}`, r.results.liquidation_delay_steps.map((d) => `${d.position}${d.steps}`).join(","), r.baseline_single_step.positions_breaching];
+  // Hand-computed in docs/models/lending-liquidation.md.
+  const HAND = {
+    R1_all_clear: ["0", "0", "0", 2, 0, "0/2", "B0,C0", 2],
+    R2_depth_exhausted: ["228.75", "50", "178.75", 1, 5, "3/3", "B0", 3],
+    R3_oracle_delay: ["0", "0", "0", 2, 0, "0/2", "B1,C1", 2],
+    R4_unprofitable: ["0", "0", "0", 1, 2, "1/2", "B0", 2],
+  };
+  for (const [k, want] of Object.entries(HAND)) check(`reference case ${k}: reproduces the hand-computed results exactly`, JSON.stringify(pick(R[k])) === JSON.stringify(want), pick(R[k]));
+  check("reference case R1: positions and depth after the run match the hand computation (B 5.625/375, C 2.25/150; depth 0, 1.875)",
+    JSON.stringify(R.R1_all_clear.results.positions_after) === JSON.stringify([{ id: "A", collateral: "10", debt: "600" }, { id: "B", collateral: "5.625", debt: "375" }, { id: "C", collateral: "2.25", debt: "150" }]) &&
+    JSON.stringify(R.R1_all_clear.results.depth_remaining) === JSON.stringify(["0", "1.875"]));
+  check("reference case R2: C and A refused for depth at step 1 with the hand-computed unsold amounts (1.1875, 3.8125)",
+    R.R2_depth_exhausted.refusals.filter((x) => x.step === 1).map((x) => `${x.position}:${x.reason}:${x.unsold}`).join(",") === "C:depth_exhausted:1.1875,A:depth_exhausted:3.8125");
+  check("reference case R4: C refused as unprofitable with proceeds 153.3375 (< 150 + gas 10)",
+    R.R4_unprofitable.refusals.every((x) => x.position === "C" && x.reason === "unprofitable" && x.proceeds === "153.3375"));
+  check("reference case R5: missing depth gives insufficient and no number", R.R5_missing_depth.state === "insufficient" && R.R5_missing_depth.missing.includes("depth") && !("results" in R.R5_missing_depth));
+  check("missing parameter evidence gives insufficient with the parameter named",
+    simulate(referenceMarket({ params: { ...referenceMarket().params, liquidation_bonus: null } })).missing?.includes("params.liquidation_bonus") &&
+    missingInputs(referenceMarket({ positions: [] })).includes("positions"));
+  check("deterministic: a rerun and a reordered position list give identical output",
+    Object.entries(REFERENCE_SCENARIOS).every(([k, fn]) => JSON.stringify(simulate(fn())) === JSON.stringify(R[k])) &&
+    JSON.stringify(simulate({ ...referenceMarket({ price_path: ["100", "60", "60"] }), positions: [...referenceMarket().positions].reverse() })) === JSON.stringify(R.R2_depth_exhausted));
+  check("exact arithmetic: 1/3 stays a fraction; decimals print exactly", str(q("1/3")) === "1/3" && str(q("88.2")) === "88.2" && str(q("3/10")) === "0.3");
+  const doc = read("docs/models/lending-liquidation.md");
+  check("the doc states the hand-computed R2 values and labels the case synthetic", ["228.75", "178.75", "3.4375", "384.9375"].every((v) => doc.includes(v)) && /\*\*synthetic\*\*/.test(doc));
+  check("the doc and the reference code make no probability, forecast or accuracy claim (banned-phrase lint)",
+    lintReportText(doc.split("\n")).length === 0 && !/\bfetch\(|https?:\/\//.test(read("validation/lib/liquidation-reference.js")), lintReportText(doc.split("\n")));
 }
 
 // --- term matching sanity -----------------------------------------------------------

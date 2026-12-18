@@ -1,0 +1,85 @@
+diff --git a/test/risk-review-telemetry.mjs b/test/risk-review-telemetry.mjs
+index 7d7fada3..88107035 100644
+--- a/test/risk-review-telemetry.mjs
++++ b/test/risk-review-telemetry.mjs
+@@ -8,7 +8,7 @@ function check(name, cond, detail) {
+ }
+ const T = (d, h = 0) => new Date(Date.UTC(2026, 11, d, h)).toISOString();
+ const base = { tenant: "ten_AAAA", workspace: "ws_AAAA1", review: "rv_0001" };
+-const disp = (id, decision, at, extra = {}) => ({ ...base, event_id: id, type: "disposition", decision, at, scope_hash: "sh1", manifest: "mf_0001", manifest_permitted: true, manifest_items: 3, disposition: "action_taken", ...extra });
++const disp = (id, decision, at, extra = {}) => ({ ...base, event_id: id, type: "disposition", decision, at, scope_hash: "sh_0001", manifest: "mf_0001", manifest_permitted: true, manifest_items: 3, disposition: "action_taken", ...extra });
+ const events = [
+   { ...base, event_id: "e1", type: "scope_selected", at: T(7, 9) },
+   { ...base, event_id: "e2", type: "change_observed", at: T(7, 10) },
+@@ -24,7 +24,7 @@ const events = [
+   { ...base, event_id: "e10", type: "correction", decision: "dc_0003", revises: "dc_0001", at: T(9, 9) },
+   disp("e11", "dc_0004", T(9, 12), { manifest: "mf_0004" }),
+   { ...base, event_id: "e12", type: "withdrawn", decision: "dc_0004", at: T(10, 9) },
+-  { tenant: "ten_BBBB", workspace: "ws_BBBB1", review: "rv_0009", event_id: "b1", type: "disposition", decision: "dc_0009", at: T(7, 12), scope_hash: "sh9", manifest: "mf_0009", manifest_permitted: true, manifest_items: 2, disposition: "no_change" },
++  { tenant: "ten_BBBB", workspace: "ws_BBBB1", review: "rv_0009", event_id: "b1", type: "disposition", decision: "dc_0009", at: T(7, 12), scope_hash: "sh_0009", manifest: "mf_0009", manifest_permitted: true, manifest_items: 2, disposition: "no_change" },
+ ];
+ {
+   check("every synthetic event passes the privacy-minimised contract", events.every((e) => validateEvent(e).ok), events.map(validateEvent).filter((x) => !x.ok));
+@@ -32,6 +32,13 @@ const events = [
+     validateEvent({ ...base, event_id: "x", type: "export", at: T(1), wallet: "0x" + "a".repeat(40) }).error === "field_not_allowed"
+     && validateEvent({ ...base, event_id: "x", type: "export", at: T(1), review: "0x" + "a".repeat(40) }).ok === false
+     && validateEvent({ ...base, event_id: "x", type: "disposition", at: T(1), disposition: "Client Alice holds 40 ETH" }).error === "free_text_disposition");
++  const bad = (o) => validateEvent({ ...base, event_id: "x1", type: "disposition", decision: "dc_0001", at: T(1), manifest: "mf_0001", manifest_permitted: true, manifest_items: 3, disposition: "no_change", scope_hash: "sh_0001", ...o });
++  check("holdings cannot ride in scope_hash, manifest_items or at (#802 residual)",
++    bad({ scope_hash: "1500000 USDC @ aave" }).ok === false && bad({ manifest_items: 1500000.37 }).ok === false && bad({ at: "holdings: 3 ETH" }).ok === false && bad({}).ok === true);
++  check("ENS, Bitcoin and base58 addresses are refused (#802 residual)",
++    ["vitalik.eth", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin"].every((a) => bad({ scope_hash: a }).ok === false));
++  const leaky = project([...events, { ...events[3], event_id: "e99", decision: "dc_0099", secret_balance: "1500000" }], { tenant: "ten_AAAA" });
++  check("the projection folds only contract-valid events (#802 residual)", leaky.rejected_events === 1 && !leaky.decisions.some((d) => d.decision === "dc_0099") && !JSON.stringify(leaky).includes("1500000"));
+   const p = project(events, { tenant: "ten_AAAA" });
+   check("one valid scoped disposition with a retrievable manifest counts once (duplicates, retries, acks, visits ignored)", p.completed.length === 1 && p.completed[0].decision === "dc_0001");
+   check("a blank export never counts", p.invalid.some((d) => d.decision === "dc_0002"));
+diff --git a/worker/lib/risk/review-telemetry.js b/worker/lib/risk/review-telemetry.js
+index 94e9bde4..8c2423a1 100644
+--- a/worker/lib/risk/review-telemetry.js
++++ b/worker/lib/risk/review-telemetry.js
+@@ -26,6 +26,12 @@ export const EVENT_TYPES = Object.freeze(["scope_selected", "change_observed", "
+ const ALLOWED = new Set(["event_id", "type", "workspace", "review", "decision", "revises", "manifest", "manifest_permitted", "manifest_items", "scope_hash", "at", "disposition", "tenant"]);
+ const OPAQUE = /^[a-z]{2,6}_[A-Za-z0-9]{4,40}$/;
+ const ADDRESS = /0x[0-9a-fA-F]{40}/;
++// Other holding identifiers (#802 residual): ENS names, Bitcoin and
++// base58 (Solana-style) addresses.
++const OTHER_ADDRESS = [/\b[a-z0-9-]+\.eth\b/i, /\b(bc1|tb1)[02-9ac-hj-np-z]{11,71}\b/i, /\b[13][1-9A-HJ-NP-Za-km-z]{25,34}\b/, /\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/];
++const SCOPE_HASH = /^(sha256:[0-9a-f]{64}|[a-z]{2,6}_[A-Za-z0-9]{1,40})$/;
++const EVENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
++const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
+ 
+ /** Validate one telemetry event: allow-listed fields, opaque ids, no address-like or free text. */
+ export function validateEvent(e) {
+@@ -34,6 +40,12 @@ export function validateEvent(e) {
+   if (!EVENT_TYPES.includes(e.type)) return { ok: false, error: "unknown_type" };
+   for (const k of ["workspace", "review", "decision", "manifest", "revises", "tenant"]) if (e[k] != null && !OPAQUE.test(e[k])) return { ok: false, error: "not_opaque", field: k };
+   if (ADDRESS.test(JSON.stringify(e))) return { ok: false, error: "address_like_value" };
++  for (const [k, v] of Object.entries(e)) if (typeof v === "string" && OTHER_ADDRESS.some((re) => re.test(v))) return { ok: false, error: "address_like_value", field: k };
++  if (typeof e.event_id !== "string" || !EVENT_ID.test(e.event_id)) return { ok: false, error: "bad_event_id" };
++  if (typeof e.at !== "string" || !ISO.test(e.at) || Number.isNaN(Date.parse(e.at))) return { ok: false, error: "bad_at" };
++  if (e.scope_hash != null && !SCOPE_HASH.test(e.scope_hash)) return { ok: false, error: "scope_hash_not_opaque" };
++  if (e.manifest_items != null && !(Number.isInteger(e.manifest_items) && e.manifest_items >= 0 && e.manifest_items <= 10000)) return { ok: false, error: "manifest_items_not_a_count" };
++  if (e.manifest_permitted != null && typeof e.manifest_permitted !== "boolean") return { ok: false, error: "manifest_permitted_not_boolean" };
+   if (e.disposition != null && !["no_change", "action_taken", "escalated", "deferred"].includes(e.disposition)) return { ok: false, error: "free_text_disposition" };
+   return { ok: true };
+ }
+@@ -54,7 +66,9 @@ export function weekOf(iso) {
+  */
+ export function project(events, { tenant } = {}) {
+   const seen = new Set();
+-  const evs = events.filter((e) => (!tenant || e.tenant === tenant) && !seen.has(e.event_id) && seen.add(e.event_id))
++  // Only contract-valid events are folded (#802 residual); the rest are counted, never stored.
++  const rejected = events.filter((e) => !validateEvent(e).ok).length;
++  const evs = events.filter((e) => validateEvent(e).ok && (!tenant || e.tenant === tenant) && !seen.has(e.event_id) && seen.add(e.event_id))
+     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || (a.event_id < b.event_id ? -1 : 1));
+   const decisions = new Map(); // decision id → state
+   const retrieved = new Set();
+@@ -78,6 +92,7 @@ export function project(events, { tenant } = {}) {
+     retrievable: all.filter((d) => d.valid && !d.withdrawn && retrieved.has(d.manifest)),
+     withdrawn: all.filter((d) => d.withdrawn),
+     invalid: all.filter((d) => !d.valid),
++    rejected_events: rejected,
+   };
+ }
+ 

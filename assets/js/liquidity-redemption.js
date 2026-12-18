@@ -19,7 +19,7 @@
   // -------- Curated liquidity dossier -----------------------------------
   // secondaryMarketVolume: trailing 30-day USD volume across DEX + OTC desks
   // redemptionTimeline: representative settlement window for primary redemption
-  // fireSaleRisk: stress-test outcome for forced unwind under typical haircut
+  // fireSaleRisk: curated fire-sale risk class (research judgement, not a modelled unwind)
   // onChainLiquidity: % of TVL held in immediately-redeemable instruments (last 7 days)
   // redemptionHistory: avg days to primary-redeem (last 7 monthly observations)
   const LIQUIDITY_DATA = {
@@ -123,21 +123,9 @@
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
 
-  function gradeFor(score) {
-    return score >= 800 ? "A+" : score >= 750 ? "A" : score >= 700 ? "A-"
-         : score >= 650 ? "B"  : score >= 600 ? "B-" : score >= 550 ? "C"
-         : score >= 500 ? "C-" : "D";
-  }
-  function tierFor(score) {
-    return score >= 750 ? "Low Risk" : score >= 650 ? "Moderate Risk"
-         : score >= 550 ? "Elevated Risk" : "High Risk";
-  }
-  function color(score) {
-    if (score >= 750) return "#2bd4a4";
-    if (score >= 650) return "#22d3ee";
-    if (score >= 550) return "#f5b042";
-    return "#fc6464";
-  }
+  function gradeFor(score) { return globalThis.DefiRwaGrades.gradeOf(score); }
+  function tierFor(score) { return globalThis.DefiRwaGrades.tierOf(score); }
+  function color(score) { return globalThis.DefiRwaGrades.colorOf(score, ["#2bd4a4", "#22d3ee", "#f5b042", "#fc6464"]); }
   function riskBadge(level) {
     if (level === "Low")    return { bg: "rgba(43,212,164,.15)", fg: "#2bd4a4" };
     if (level === "Medium") return { bg: "rgba(245,176,66,.15)", fg: "#f5b042" };
@@ -250,7 +238,8 @@
       <div class="defi-card">
         <div style="font-size:11px;color:var(--defi-text-dim);line-height:1.5">
           Liquidity assessment combines primary-redemption settlement window, trailing 30-day secondary-market depth,
-          on-chain redeemable share of TVL, and a fire-sale stress test under a typical-haircut unwind.
+          on-chain redeemable share of TVL, and a curated fire-sale risk class (Low / Medium / High) from the research
+          record; the class is a research judgement, not a modelled stress test.
           T+5 / 7+ day / 30-day-notice timelines apply score deductions. Not investment advice. Full methodology in /methodology/.
         </div>
       </div>`;

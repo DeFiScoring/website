@@ -1,0 +1,93 @@
+// worker/lib/price-acceptance.js — explicit price acceptance before any hold (#860, #861).
+// ----------------------------------------------------------------------------
+// A hosted AI run may reserve budget only against a price the member accepted.
+// Two forms count as acceptance:
+//
+//   quote              one run: the member saw this exact quote (its digest is
+//                      what the screen rendered) and confirmed it before expiry.
+//   recurring_consent  a scheduled review (#861): the member confirmed a consent
+//                      version naming the per-run maximum, the monthly AI
+//                      ceiling and the price-book revision.
+//
+// The record is checked by PayerLedger.reserve(). It binds the member, the
+// maximum, the price-book revision and the tariff revision; a hold above the
+// accepted maximum, on another revision, for another member, or after expiry
+// is refused. Nothing here charges, collects or calls a provider.
+// ----------------------------------------------------------------------------
+
+import { hashOf } from './pi-hash.js';
+
+const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
+
+/** Digest of the fields a person reads before accepting. Lines, models and rates included. */
+export function quoteDigest(q) {
+  return hashOf({
+    payer_id: q.payer_id, book_id: q.book_id, rate_revision: q.rate_revision, tariff_multiplier: String(q.tariff_multiplier),
+    lines: (q.lines || []).map((l) => ({ task: l.task, model: l.model, rates: l.rates_usd_per_m, max: l.maximum?.nano, est: l.estimate?.nano })),
+    estimate: q.estimate?.nano, maximum: q.maximum?.nano, expires_at: q.expires_at,
+  });
+}
+
+/**
+ * acceptQuote(quote, { member_id, tariff_revision, now, confirmed, shown_digest })
+ * `confirmed` must be the literal true (an explicit act, never a default) and
+ * `shown_digest` must equal quoteDigest(quote): the price accepted is the price shown.
+ */
+export function acceptQuote(quote, { member_id, tariff_revision, now, confirmed, shown_digest }) {
+  if (!quote || !quote.maximum) return fail('no_quote');
+  if (confirmed !== true) return fail('not_confirmed');
+  const digest = quoteDigest(quote);
+  if (shown_digest !== digest) return fail('quote_changed_since_shown');
+  const exp = Date.parse(quote.expires_at);
+  if (!(now < exp)) return fail('quote_expired');
+  if (quote.sufficient === false) return fail('insufficient_allowance', { offer: quote.offer ?? null });
+  return {
+    ok: true,
+    acceptance: Object.freeze({
+      kind: 'quote', ref: digest, member_id, payer_id: quote.payer_id, book_id: quote.book_id,
+      max_nano: String(quote.maximum.nano), rate_revision: quote.rate_revision, tariff_revision,
+      accepted_at: now, expires_at: exp,
+    }),
+  };
+}
+
+/** acceptRecurring(consent, { member_id, tariff_revision, now, confirmed }) — one consent version. */
+export function acceptRecurring(c, { member_id, tariff_revision, now, confirmed }) {
+  if (confirmed !== true) return fail('not_confirmed');
+  if (!c || c.max_per_run_nano == null || c.period_ceiling_nano == null || !c.rate_revision) return fail('incomplete_consent');
+  if (BigInt(c.max_per_run_nano) > BigInt(c.period_ceiling_nano)) return fail('run_max_above_ceiling');
+  const end = Date.parse(c.end_date + 'T23:59:59Z');
+  if (!Number.isFinite(end) || !(now < end)) return fail('consent_ended');
+  return {
+    ok: true,
+    acceptance: Object.freeze({
+      kind: 'recurring_consent', ref: `${c.consent_id}:v${c.version}`, member_id, payer_id: c.payer_id, book_id: c.book_id,
+      max_nano: String(c.max_per_run_nano), ceiling_id: ceilingIdFor(c), ceiling_nano: String(c.period_ceiling_nano),
+      rate_revision: c.rate_revision, tariff_revision, accepted_at: now, expires_at: end,
+    }),
+  };
+}
+
+/** The ledger ceiling that holds a recurring consent's monthly AI spend, separate from interactive use. */
+export function ceilingIdFor(c) { return `recurring:${c.consent_id}`; }
+
+/**
+ * Check an acceptance against a reservation scope. Returns null when it covers
+ * the reservation, or the refusal code.
+ */
+export function acceptanceProblem(a, scope, now) {
+  if (!a) return 'price_not_accepted';
+  if (a.kind !== 'quote' && a.kind !== 'recurring_consent') return 'price_not_accepted';
+  if (a.member_id !== scope.member_id) return 'acceptance_other_member';
+  if (a.book_id !== undefined && scope.book_id !== undefined && a.book_id !== scope.book_id) return 'acceptance_other_book';
+  if (a.rate_revision !== scope.rate_revision) return 'acceptance_other_revision';
+  if (a.tariff_revision !== undefined && a.tariff_revision !== scope.tariff_revision) return 'acceptance_other_tariff';
+  let max;
+  try { max = BigInt(scope.max_nano); } catch { return 'invalid_max'; }
+  if (max > BigInt(a.max_nano)) return 'above_accepted_maximum';
+  if (a.kind === 'quote' && max !== BigInt(a.max_nano)) return 'quote_maximum_differs';
+  if (a.kind === 'recurring_consent' && scope.ceiling_id !== a.ceiling_id) return 'recurring_outside_its_ceiling';
+  if (!(a.accepted_at <= now)) return 'acceptance_in_future';
+  if (!(now < a.expires_at)) return 'acceptance_expired';
+  return null;
+}

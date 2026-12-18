@@ -46,6 +46,7 @@ export const REASON = Object.freeze({
   OUTCOME_UNKNOWN: "outcome_unknown",       // sent? bookkeeping failed; never auto-resent
   ALREADY_DELIVERED: "already_delivered",
   DIGEST: "digest",
+  DIGEST_OVERFLOW: "digest_overflow",   // past digest_max_items: counted in the digest's overflow summary
   GROUPED: "grouped",
 });
 
@@ -58,6 +59,11 @@ export const DEFAULT_POLICY = Object.freeze({
   sending_lease_ms: 10 * 60_000,   // a claim older than this has an unknown outcome
   group_window_ms: 10 * 60_000,    // provisional until baseline measurement
   rate_ceiling_per_hour: 20,       // per channel
+  // Largest digest message. A longer backlog is split into several digests,
+  // in occurred_at order, each claimed on its own (#228). Provisional.
+  // null means one digest with every item. digest_overflow: true keeps one
+  // message and summarises the rows past the cap instead of splitting.
+  digest_max_items: 50,
 });
 
 /* ---------- ids ---------- */
@@ -110,13 +116,59 @@ function quietAt(win, zone, at) {
   return (m >= win.start && onDay(day)) || (m < win.end && onDay((day + 6) % 7));
 }
 
+// Did the local wall clock pass `target` (minute of day) between the minute
+// before `t` and `t`? Forward moves (a normal minute, midnight, a skipped
+// hour) count; a backward move (the repeated hour) passes nothing.
+function crossed(zone, t, target) {
+  const p = localParts(zone, t - 60_000).minutes, c = localParts(zone, t).minutes;
+  const delta = (c - p + 1440) % 1440;
+  if (delta === 0 || delta >= 720) return false;
+  return (target - p + 1440) % 1440 > 0 && (target - p + 1440) % 1440 <= delta;
+}
+
+const WALK_BACK_MS = 26 * 3600_000;   // a window is under 24 h plus one DST hour
+
+// UTC offset in minutes (mod one day), enough to tell whether a DST change
+// happened between two instants.
+function offsetOf(zone, at) {
+  const local = localParts(zone, at).minutes;
+  const utc = Math.floor((at % 86_400_000 + 86_400_000) % 86_400_000 / 60_000);
+  return (local - utc + 1440) % 1440;
+}
+
+// Is `at` inside a quiet window? A window starts when the local clock first
+// reaches quiet_start on an allowed day (in a skipped hour: the first minute
+// after it) and ends when the clock first reaches quiet_end after that (in a
+// repeated hour: the first time, so the repeat is not quiet again).
+function inWindow(win, zone, at) {
+  if (win.start === win.end) return false;
+  // No DST change in the last 26 h: the wall clock alone decides.
+  if (offsetOf(zone, at) === offsetOf(zone, at - WALK_BACK_MS)) return quietAt(win, zone, at);
+  for (let t = Math.floor(at / 60_000) * 60_000; t > at - WALK_BACK_MS; t -= 60_000) {
+    if (crossed(zone, t, win.end)) return false;
+    if (crossed(zone, t, win.start) && (!win.days || win.days.includes(localParts(zone, t).day))) return true;
+  }
+  return false;
+}
+
+function windowEnd(win, zone, at) {
+  const limit = at + 8 * 24 * 3600_000;
+  for (let t = Math.floor(at / 60_000) * 60_000 + 60_000; t < limit; t += 60_000) {
+    if (crossed(zone, t, win.end)) return t;
+  }
+  return limit;
+}
+
 /**
  * prefs: { timezone, quiet_start "HH:MM", quiet_end "HH:MM", days?: [0..6],
  *          bypass_severity?: "critical"|"warning"|null,
  *          channels?: { [channel_id]: { quiet: false } | { quiet_start, quiet_end, days } } }
- * The window end is found by walking forward minute by minute in the user's
- * zone, so a daylight-saving change inside the window is handled by the zone
- * data rather than by offset arithmetic.
+ * The window is found from the user's zone data, not offset arithmetic: it
+ * opens when the local clock first reaches quiet_start (a start inside a
+ * skipped hour opens at the first minute after the jump) and closes when the
+ * clock first reaches quiet_end after that (an end inside a repeated hour
+ * closes at the first pass; the repeat is not quiet again, and a window that
+ * opened in the first pass of a repeated hour stays open through the second).
  */
 export function quietState(prefs, channelId, at) {
   const { zone, fallback } = resolveZone(prefs?.timezone);
@@ -125,11 +177,8 @@ export function quietState(prefs, channelId, at) {
   const src = override?.quiet_start ? override : prefs || {};
   const win = { start: hm(src.quiet_start), end: hm(src.quiet_end), days: src.days ?? null };
   if (win.start == null || win.end == null) return { quiet: false, until: null, timezone: zone, tz_fallback: fallback };
-  if (!quietAt(win, zone, at)) return { quiet: false, until: null, timezone: zone, tz_fallback: fallback };
-  let t = Math.floor(at / 60_000) * 60_000 + 60_000;
-  const limit = at + 8 * 24 * 3600_000;
-  while (t < limit && quietAt(win, zone, t)) t += 60_000;
-  return { quiet: true, until: t, timezone: zone, tz_fallback: fallback };
+  if (!inWindow(win, zone, at)) return { quiet: false, until: null, timezone: zone, tz_fallback: fallback };
+  return { quiet: true, until: windowEnd(win, zone, at), timezone: zone, tz_fallback: fallback };
 }
 
 /* ---------- planning ---------- */
@@ -187,13 +236,37 @@ export function plan({ events = [], channels = [], prefs = {}, rows = [], now, p
     }
   }
 
-  // Deferred rows whose window has ended go out as one digest per channel.
+  // Deferred rows whose window has ended go out as digests per channel, at
+  // most digest_max_items each, oldest first.
   const due = [...byId.values()].filter((r) => r.status === STATUS.DEFERRED && r.until <= now);
   const messages = [];
+  // A partial policy override that does not name digest_max_items keeps the
+  // default cap; only an explicit null means one uncapped digest.
+  const rawCap = policy.digest_max_items === undefined ? DEFAULT_POLICY.digest_max_items : policy.digest_max_items;
+  const summary = policy.digest_overflow === true && Number.isInteger(rawCap) && rawCap > 0;
   for (const [chId, list] of groupBy(due, (r) => r.channel_id)) {
     const items = list.sort((a, b) => a.occurred_at - b.occurred_at || cmp(a.id, b.id));
+    if (summary && items.length > rawCap) {
+      items.forEach((r, i) => put({ ...r, status: STATUS.QUEUED, reason: i < rawCap ? REASON.DIGEST : REASON.DIGEST_OVERFLOW }));
+      const m = message(chId, items[0].channel_kind, items, true);
+      const rest = items.slice(rawCap);
+      m.items = m.items.slice(0, rawCap);
+      m.overflow = {
+        count: rest.length, first_at: rest[0].occurred_at, last_at: rest.at(-1).occurred_at,
+        by_subject: Object.fromEntries(groupBy(rest, (r) => r.subject ?? "unknown").map(([k, v]) => [k, v.length])),
+        event_ids: rest.map((r) => r.event_id),
+      };
+      messages.push(m);
+      continue;
+    }
+    const cap = rawCap == null ? items.length : Math.max(1, Math.floor(rawCap));
     for (const r of items) put({ ...r, status: STATUS.QUEUED, reason: REASON.DIGEST });
-    messages.push(message(chId, items[0].channel_kind, items, true));
+    const parts = Math.ceil(items.length / cap);
+    for (let k = 0; k < parts; k++) {
+      const m = message(chId, items[0].channel_kind, items.slice(k * cap, (k + 1) * cap), true);
+      if (parts > 1) m.digest_part = { index: k + 1, of: parts };
+      messages.push(m);
+    }
   }
 
   // Grouping: same subject and channel within the window → one message.
@@ -345,6 +418,7 @@ const REASON_TEXT = {
   outcome_unknown: "delivery could not be confirmed; not resent automatically",
   already_delivered: "already delivered",
   digest: "sent in a digest",
+  digest_overflow: "counted in a digest summary (the digest was capped)",
   grouped: "sent with related alerts",
 };
 

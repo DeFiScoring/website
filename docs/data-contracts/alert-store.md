@@ -95,7 +95,16 @@ A commit that loses the version check therefore writes nothing. The per-statemen
 `changes` count tells new event ids apart from duplicates.
 
 **Claim** is one statement with a count guard, so either every id moves to
-`sending` or none does.
+`sending` or none does. Duplicate ids in a claim are counted once, as in the
+in-memory store.
+
+**Cross-runtime check.** `test/alert-store-d1-limits.mjs` runs claims of 47,
+48 and 150 ids (plus an unclaimable and an unknown id, which leave every row
+untouched), finish of 150, reads of 101 ids, an insert of 101 rows, and a
+120-event quiet-night digest through `runTick` and `sweep`, on the shim and,
+with `--workerd`, on local workerd D1, and requires identical results. Against
+the adapter before the fix below, both runtimes refused `claim(48 ids)` and
+every 101-item read, and the insert wrote 101 rows and then threw.
 
 **Bounded parameters (2026-12-15).** D1 refuses a statement with more than 100
 bound parameters. Every variable-length id list (claim, finish, refresh,
@@ -110,6 +119,15 @@ atomic statements. Before this change:
 `test/alert-store-d1.mjs` covers this with a 150-row batch, checked for parity
 with the memory store. A claim that lists one id twice behaves as the memory
 store does.
+
+`test/alert-store-workerd.mjs` runs the same 150-row calls (insert, claim, a
+refused re-claim, finish, list, `getEvents`, and an all-or-none 120-row claim
+with one row not claimable) on workerd's own D1 (Miniflare, offline, every
+migration applied as wrangler applies them) and checks the shim answers
+identically. With the adapter from before this change, 7 of its checks fail on
+workerd with `too many SQL variables`. It is a standalone suite, so
+`test/workerd-runtime.mjs` is unchanged; its runner line is requested from
+session 03 (#200).
 
 **Delivery rows** keep queryable fields in columns and the whole object in
 `row_json`. Updates merge the patch with `json_patch`. Rows written by the

@@ -32,7 +32,7 @@
     const wallet = window.DefiState.wallet;
     const empty = document.getElementById("port-empty");
     const main = document.getElementById("port-main");
-    if (!wallet) { empty.style.display = ""; main.style.display = "none"; return; }
+    if (!wallet) { empty.style.display = ""; main.style.display = "none"; document.dispatchEvent(new CustomEvent("defi:portfolio-loaded", { detail: null })); return; }
     empty.style.display = "none"; main.style.display = "";
 
     setNotice("port-notice", "Loading on-chain balances…");
@@ -77,6 +77,9 @@
       const fxNote = data.requested_fiat && data.fiat && data.requested_fiat !== data.fiat
         ? "Shown in " + data.fiat + ": the USD→" + data.requested_fiat + " rate is unavailable right now." : "";
       setNotice("port-notice", [fxNote, data.notice || ""].filter(Boolean).join(" "));
+      // #743: the flag-gated "Create a report" link on this page listens for
+      // this. The data stays in the page; nothing is sent anywhere.
+      document.dispatchEvent(new CustomEvent("defi:portfolio-loaded", { detail: data }));
     } catch (e) {
       console.error(e);
       setNotice("port-notice", "Unable to load balances: " + e.message);
