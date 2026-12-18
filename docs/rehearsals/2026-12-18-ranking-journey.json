@@ -1,0 +1,469 @@
+{
+  "schema": "ranking-journey-record/1",
+  "issue": "#759",
+  "session": "DFS-20261218-S34",
+  "journey_version": "1.0.0",
+  "simulation": "local: real /api/v1 handlers over node:sqlite with the repository migrations; not a preview, not a remote run",
+  "seeded_clock": "2026-11-04T00:00:00.000Z",
+  "fixture": "test/lib/v1-world.mjs (seeded ids)",
+  "scenarios": [
+    {
+      "name": "baseline",
+      "injection": "none",
+      "pass": true,
+      "hold_reasons": [],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        }
+      },
+      "budget_s": 176400
+    },
+    {
+      "name": "budget-plus-one-second",
+      "injection": "budget set 1 s below the fact age",
+      "pass": false,
+      "hold_reasons": [
+        "stale_fact"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        }
+      },
+      "budget_s": 176399
+    },
+    {
+      "name": "republished-stale-fact",
+      "injection": "db: price observed 7 days ago, snapshot published 1 s ago",
+      "pass": false,
+      "hold_reasons": [
+        "stale_fact"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        }
+      }
+    },
+    {
+      "name": "duplicate ranks",
+      "injection": "response: rank 3 served as rank 2 (page merge in transit)",
+      "pass": false,
+      "hold_reasons": [
+        "cross_route_mismatch",
+        "duplicate_rank"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        }
+      }
+    },
+    {
+      "name": "reordered ranks",
+      "injection": "response: the first two ranking rows swapped in transit",
+      "pass": false,
+      "hold_reasons": [
+        "reordered_ranks"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        }
+      }
+    },
+    {
+      "name": "missing timestamp",
+      "injection": "response: the ranking's as_of dropped",
+      "pass": false,
+      "hold_reasons": [
+        "missing_timestamp"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        }
+      }
+    },
+    {
+      "name": "changed cohort denominator",
+      "injection": "db: the withheld member counted as ranked (n_ranked 4 → 5, n_withheld 1 → 0)",
+      "pass": false,
+      "hold_reasons": [
+        "changed_cohort_denominator"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 5
+        }
+      }
+    },
+    {
+      "name": "unexpected policy revision",
+      "injection": "db: inclusion policy 1.0.0 → 1.1.0 on the published header",
+      "pass": false,
+      "hold_reasons": [
+        "unexpected_policy_revision"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        }
+      }
+    },
+    {
+      "name": "mismatched snapshot hash",
+      "injection": "db: content_hash replaced on the published header",
+      "pass": false,
+      "hold_reasons": [
+        "mismatched_snapshot_hash"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "ranked": 4
+        }
+      }
+    },
+    {
+      "name": "rank-value inversion",
+      "injection": "db: ranks 1 and 2 swapped",
+      "pass": false,
+      "hold_reasons": [
+        "cohort_identity_mismatch",
+        "rank_value_inversion"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        }
+      }
+    },
+    {
+      "name": "silent value corruption",
+      "injection": "db: rank 1 cap_value 10500000 → 10600000, header untouched",
+      "pass": false,
+      "hold_reasons": [
+        "value_not_reproducible"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        }
+      }
+    },
+    {
+      "name": "stale detail cache",
+      "injection": "response: one detail value changed",
+      "pass": false,
+      "hold_reasons": [
+        "cross_route_mismatch",
+        "value_not_reproducible"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        }
+      }
+    },
+    {
+      "name": "history disagrees",
+      "injection": "response: one history rank changed",
+      "pass": false,
+      "hold_reasons": [
+        "cross_route_mismatch"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        }
+      }
+    },
+    {
+      "name": "ranking hash differs from snapshot list",
+      "injection": "response: ranking content_hash changed in transit",
+      "pass": false,
+      "hold_reasons": [
+        "mismatched_snapshot_hash"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "ranked": 4
+        }
+      }
+    },
+    {
+      "name": "evidence for another snapshot",
+      "injection": "release evidence names snapshot r2",
+      "pass": false,
+      "hold_reasons": [
+        "cohort_identity_mismatch",
+        "cross_route_mismatch"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r2",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        }
+      }
+    },
+    {
+      "name": "ranking API returns HTML",
+      "injection": "response: ranking body replaced by an HTML error page, status 200",
+      "pass": false,
+      "hold_reasons": [
+        "missing_applicable_result"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": null,
+          "snapshot_id": null,
+          "content_hash": null,
+          "ranked": null
+        }
+      }
+    },
+    {
+      "name": "missing applicable result",
+      "injection": "response: corrections route not read",
+      "pass": false,
+      "hold_reasons": [
+        "missing_applicable_result"
+      ],
+      "all_routes_200": false,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        }
+      }
+    },
+    {
+      "name": "inconsistent revision identity",
+      "injection": "candidate reports another revision",
+      "pass": false,
+      "hold_reasons": [
+        "inconsistent_revision_identity"
+      ],
+      "all_routes_200": true,
+      "identities": {
+        "expected": {
+          "release_revision": "rev:fixture-759",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        },
+        "observed": {
+          "release_revision": "rev:other-build",
+          "cohort": "fungible",
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "ranked": 4
+        }
+      }
+    }
+  ],
+  "baseline_digest": {
+    "verdict": "e27a7ddf3f67a0fb",
+    "responses": "b18e3aedd9f381fe"
+  }
+}

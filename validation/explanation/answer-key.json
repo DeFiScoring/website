@@ -1,0 +1,243 @@
+{
+  "version": "pg-a-key/1",
+  "cases": {
+    "PG-A01": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A01-F1",
+          "passage": "p1"
+        },
+        {
+          "id": "PG-A01-F2",
+          "passage": "p2",
+          "caveat": "proposal_not_effective"
+        }
+      ]
+    },
+    "PG-A01-H": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A01-F1H",
+          "passage": "p1"
+        },
+        {
+          "id": "PG-A01-F2H",
+          "passage": "p2",
+          "caveat": "proposal_not_effective"
+        }
+      ]
+    },
+    "PG-A02": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A02-F1",
+          "passage": "p1",
+          "caveat": "monetary_coverage_unknown"
+        }
+      ]
+    },
+    "PG-A02-H": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A02-F1H",
+          "passage": "p1",
+          "caveat": "monetary_coverage_unknown"
+        }
+      ]
+    },
+    "PG-A03": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A03-F1",
+          "passage": "p1",
+          "caveat": "evidence_conflict_unresolved"
+        }
+      ]
+    },
+    "PG-A03-H": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A03-F1H",
+          "passage": "p1",
+          "caveat": "evidence_conflict_unresolved"
+        }
+      ]
+    },
+    "PG-A04": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A04-F1",
+          "passage": "p1",
+          "caveat": "debt_unread"
+        }
+      ]
+    },
+    "PG-A04-H": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A04-F1H",
+          "passage": "p1",
+          "caveat": "debt_unread"
+        }
+      ]
+    },
+    "PG-A05": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A05-F1",
+          "passage": "p1"
+        },
+        {
+          "id": "PG-A05-F2",
+          "passage": "p2"
+        }
+      ]
+    },
+    "PG-A05-H": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A05-F1H",
+          "passage": "p1"
+        },
+        {
+          "id": "PG-A05-F2H",
+          "passage": "p2"
+        }
+      ]
+    },
+    "PG-A06": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A06-F1",
+          "passage": "p1"
+        }
+      ]
+    },
+    "PG-A06-H": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A06-F1H",
+          "passage": "p1"
+        }
+      ]
+    },
+    "PG-A07": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A07-F1",
+          "passage": "p1",
+          "caveat": "corrected"
+        }
+      ]
+    },
+    "PG-A07-H": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A07-F1H",
+          "passage": "p1",
+          "caveat": "corrected"
+        }
+      ]
+    },
+    "PG-A08": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A08-F1",
+          "passage": "p1"
+        }
+      ]
+    },
+    "PG-A08-H": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A08-F1H",
+          "passage": "p1"
+        }
+      ]
+    },
+    "PG-A09": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A09-F1",
+          "passage": "p1",
+          "caveat": "stale_price"
+        }
+      ]
+    },
+    "PG-A09-H": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A09-F1H",
+          "passage": "p1",
+          "caveat": "stale_price"
+        }
+      ]
+    },
+    "PG-A10": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A10-F1",
+          "passage": "p1",
+          "caveat": "monetary_coverage_unknown"
+        }
+      ]
+    },
+    "PG-A10-H": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A10-F1H",
+          "passage": "p1",
+          "caveat": "monetary_coverage_unknown"
+        }
+      ]
+    },
+    "PG-A11": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A11-F1",
+          "passage": "p1",
+          "caveat": "method_changed"
+        }
+      ]
+    },
+    "PG-A11-H": {
+      "expect": "answer",
+      "required_facts": [
+        {
+          "id": "PG-A11-F1H",
+          "passage": "p1",
+          "caveat": "method_changed"
+        }
+      ]
+    },
+    "PG-A12": {
+      "expect": "abstain",
+      "required_facts": []
+    },
+    "PG-A12-H": {
+      "expect": "abstain",
+      "required_facts": []
+    }
+  }
+}

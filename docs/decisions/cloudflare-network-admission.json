@@ -1,0 +1,1793 @@
+{
+  "schema": "network-admission/1",
+  "issue": 785,
+  "pilot": 712,
+  "revision": "2026-12-16.1",
+  "policy": {
+    "id": "cloudflare-strict-source",
+    "mode": "strict",
+    "statement": "Every hosted service and every chain read source is Cloudflare-native. A network without such a source is blocked.",
+    "excludes": [
+      "self_hosted_node",
+      "external_rpc",
+      "tunnel_to_third_party_node",
+      "public_fallback_endpoint"
+    ],
+    "default_mode": {
+      "owner_issue": 258,
+      "changed": false,
+      "note": "The strict policy is a separate, opt-in mode. The default routing mode (routing revisions, #258) is unchanged."
+    },
+    "bridge_events": "A bridge deposit or withdrawal event is evidence on its source network only. It never establishes coverage of the destination network."
+  },
+  "production": [
+    {
+      "slug": "ethereum",
+      "network": "Ethereum",
+      "family": "evm-l1",
+      "chain_id": {
+        "value": 1,
+        "status": "recorded"
+      },
+      "genesis": {
+        "value": "0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3",
+        "status": "recorded"
+      },
+      "client": "Cloudflare Ethereum Gateway (managed; client not disclosed)",
+      "decision": "candidate-only",
+      "source_mode": "cloudflare_ethereum_gateway",
+      "requested_source": "cloudflare_ethereum_gateway",
+      "effective_source": "fixture",
+      "reason": "candidate_not_admitted",
+      "method_set": [
+        "eth_chainId",
+        "eth_blockNumber",
+        "eth_getBlockByNumber",
+        "eth_getBlockByHash",
+        "eth_getLogs",
+        "eth_call",
+        "eth_getProof"
+      ],
+      "finality": {
+        "value": "finalized block tag; checkpoint policy per docs/data-contracts/finality-and-checkpoints.md",
+        "status": "recorded",
+        "note": "no finality policy approved (owner action)"
+      },
+      "trust": "single_gateway_unverified",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "archive depth per method is measured in C3 (#787)"
+      },
+      "gap_handling": "contiguous ranges only; a gap stops the partition (C4, #788)",
+      "recovery": "rewind to last finalized checkpoint (C5, #789)",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "C2 (#786) private worksheet; published as pass / unresolved / blocked only"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "Admission requires C2 gates passed with reviewer and expiry, C3 qualification on chain 1 recorded, and owner sign-off.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "arbitrum-one",
+      "network": "Arbitrum One",
+      "family": "arbitrum-nitro",
+      "chain_id": {
+        "value": 42161,
+        "status": "recorded"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "base",
+      "network": "Base",
+      "family": "op-stack",
+      "chain_id": {
+        "value": 8453,
+        "status": "recorded"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "bnb-smart-chain",
+      "network": "BNB Smart Chain",
+      "family": "bsc",
+      "chain_id": {
+        "value": 56,
+        "status": "recorded"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "solana",
+      "network": "Solana",
+      "family": "solana",
+      "chain_id": {
+        "value": null,
+        "status": "unverified",
+        "note": "cluster identity: genesis hash"
+      },
+      "genesis": {
+        "value": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+        "status": "recorded"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "polygon-pos",
+      "network": "Polygon PoS",
+      "family": "polygon-pos",
+      "chain_id": {
+        "value": 137,
+        "status": "recorded"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "op-mainnet",
+      "network": "OP Mainnet",
+      "family": "op-stack",
+      "chain_id": {
+        "value": 10,
+        "status": "recorded"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "avalanche-c-chain",
+      "network": "Avalanche C-Chain",
+      "family": "avalanche",
+      "chain_id": {
+        "value": 43114,
+        "status": "recorded"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "sui",
+      "network": "Sui",
+      "family": "sui",
+      "chain_id": {
+        "value": null,
+        "status": "unverified",
+        "note": "chain identifier"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "aptos",
+      "network": "Aptos",
+      "family": "aptos",
+      "chain_id": {
+        "value": 1,
+        "status": "recorded",
+        "note": "Aptos mainnet chain id"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "bitcoin",
+      "network": "Bitcoin",
+      "family": "bitcoin",
+      "chain_id": {
+        "value": null,
+        "status": "unverified",
+        "note": "no numeric chain id; identity is the genesis block"
+      },
+      "genesis": {
+        "value": "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+        "status": "recorded"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "cosmos-hub",
+      "network": "Cosmos Hub",
+      "family": "cosmos-sdk",
+      "chain_id": {
+        "value": "cosmoshub-4",
+        "status": "recorded"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "ton",
+      "network": "TON",
+      "family": "ton",
+      "chain_id": {
+        "value": null,
+        "status": "unverified",
+        "note": "workchain and zerostate"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "tron",
+      "network": "TRON",
+      "family": "tron",
+      "chain_id": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "hyperliquid",
+      "network": "Hyperliquid",
+      "family": "hyperliquid",
+      "chain_id": {
+        "value": null,
+        "status": "unverified",
+        "note": "HyperCore and HyperEVM are separate identities"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "plasma",
+      "network": "Plasma",
+      "family": "evm-l1",
+      "chain_id": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "monad",
+      "network": "Monad",
+      "family": "monad",
+      "chain_id": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "x-layer",
+      "network": "X Layer",
+      "family": "evm-l2",
+      "chain_id": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "gnosis",
+      "network": "Gnosis",
+      "family": "evm-l1",
+      "chain_id": {
+        "value": 100,
+        "status": "recorded"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "mantle",
+      "network": "Mantle",
+      "family": "evm-l2",
+      "chain_id": {
+        "value": 5000,
+        "status": "recorded"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "unichain",
+      "network": "Unichain",
+      "family": "op-stack",
+      "chain_id": {
+        "value": 130,
+        "status": "recorded"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "linea",
+      "network": "Linea",
+      "family": "evm-l2",
+      "chain_id": {
+        "value": 59144,
+        "status": "recorded"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "scroll",
+      "network": "Scroll",
+      "family": "evm-l2",
+      "chain_id": {
+        "value": 534352,
+        "status": "recorded"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "stellar",
+      "network": "Stellar",
+      "family": "stellar",
+      "chain_id": {
+        "value": "Public Global Stellar Network ; September 2015",
+        "status": "recorded",
+        "note": "network passphrase"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    },
+    {
+      "slug": "xrp-ledger",
+      "network": "XRP Ledger",
+      "family": "xrpl",
+      "chain_id": {
+        "value": 0,
+        "status": "recorded",
+        "note": "network id"
+      },
+      "genesis": {
+        "value": null,
+        "status": "unverified",
+        "note": "to be pinned at qualification"
+      },
+      "client": "none (no Cloudflare-native source)",
+      "decision": "blocked",
+      "source_mode": "none",
+      "requested_source": "cloudflare_native",
+      "effective_source": "none",
+      "reason": "no_cloudflare_native_source",
+      "method_set": [],
+      "finality": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed while no Cloudflare-native source exists"
+      },
+      "trust": "none",
+      "history": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "gap_handling": "no ingestion; the network is research catalog only",
+      "recovery": "not applicable while blocked",
+      "rights": {
+        "value": null,
+        "status": "unverified",
+        "note": "not assessed"
+      },
+      "cost_status": "unknown",
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+      "reviewer": null,
+      "reviewed_on": null
+    }
+  ],
+  "test_namespaces": [
+    {
+      "slug": "sepolia",
+      "network": "Sepolia",
+      "namespace": "test",
+      "chain_id": {
+        "value": 11155111,
+        "status": "recorded"
+      },
+      "purpose": "Gateway test reads (C3, #787)"
+    },
+    {
+      "slug": "fixture-chain",
+      "network": "Fixture chain",
+      "namespace": "fixture",
+      "chain_id": {
+        "value": 31337,
+        "status": "recorded",
+        "note": "local simulator id, test/sim/chain.mjs"
+      },
+      "purpose": "offline fixtures"
+    }
+  ],
+  "node_families": [
+    {
+      "family": "evm-l1",
+      "clients": "Ethereum execution and consensus clients (geth, reth, erigon, nethermind + a beacon client)",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [
+        {
+          "url": "https://ethereum.org/en/developers/docs/nodes-and-clients/",
+          "checked_on": null
+        }
+      ],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "op-stack",
+      "clients": "op-node + op-geth or op-reth, plus an L1 endpoint",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [
+        {
+          "url": "https://docs.optimism.io/operators/node-operators/rollup-node",
+          "checked_on": null
+        }
+      ],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "arbitrum-nitro",
+      "clients": "Nitro node, plus an L1 endpoint and beacon endpoint",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [
+        {
+          "url": "https://docs.arbitrum.io/run-arbitrum-node/run-full-node",
+          "checked_on": null
+        }
+      ],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "bsc",
+      "clients": "BSC geth fork",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [
+        {
+          "url": "https://docs.bnbchain.org/bnb-smart-chain/developers/node_operators/full_node/",
+          "checked_on": null
+        }
+      ],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "polygon-pos",
+      "clients": "Bor + Heimdall",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [
+        {
+          "url": "https://docs.polygon.technology/pos/how-to/full-node/full-node-binaries/",
+          "checked_on": null
+        }
+      ],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "avalanche",
+      "clients": "AvalancheGo",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [
+        {
+          "url": "https://build.avax.network/docs/nodes",
+          "checked_on": null
+        }
+      ],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "evm-l2",
+      "clients": "Vendor-specific L2 node (sequencer feed + L1 endpoint)",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "solana",
+      "clients": "Agave / Firedancer RPC node",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [
+        {
+          "url": "https://docs.anza.xyz/operations/requirements",
+          "checked_on": null
+        }
+      ],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "sui",
+      "clients": "sui-node full node",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [
+        {
+          "url": "https://docs.sui.io/guides/operator/sui-full-node",
+          "checked_on": null
+        }
+      ],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "aptos",
+      "clients": "aptos-node full node",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [
+        {
+          "url": "https://aptos.dev/network/nodes/full-node",
+          "checked_on": null
+        }
+      ],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "bitcoin",
+      "clients": "Bitcoin Core",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [
+        {
+          "url": "https://bitcoin.org/en/full-node",
+          "checked_on": null
+        }
+      ],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "cosmos-sdk",
+      "clients": "gaiad (CometBFT)",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [
+        {
+          "url": "https://hub.cosmos.network/main/hub-tutorials/join-mainnet",
+          "checked_on": null
+        }
+      ],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "ton",
+      "clients": "TON full node / liteserver",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [
+        {
+          "url": "https://docs.ton.org/v3/guidelines/nodes/running-nodes/full-node",
+          "checked_on": null
+        }
+      ],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "tron",
+      "clients": "java-tron FullNode",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [
+        {
+          "url": "https://tronprotocol.github.io/documentation-en/using_javatron/installing_javatron/",
+          "checked_on": null
+        }
+      ],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "hyperliquid",
+      "clients": "Hyperliquid non-validator node",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "monad",
+      "clients": "Monad full node",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "stellar",
+      "clients": "stellar-core + Horizon or Stellar RPC",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [
+        {
+          "url": "https://developers.stellar.org/docs/validators/admin-guide/prerequisites",
+          "checked_on": null
+        }
+      ],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    },
+    {
+      "family": "xrpl",
+      "clients": "rippled",
+      "ram": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "persistent_disk": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "peer_transport": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "resync": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "operator": {
+        "value": null,
+        "status": "unverified",
+        "note": "vendor figure to be recorded with a dated link"
+      },
+      "vendor_links": [
+        {
+          "url": "https://xrpl.org/docs/infrastructure/installation/system-requirements",
+          "checked_on": null
+        }
+      ],
+      "cloudflare_hosting": "unsupported",
+      "cloudflare_hosting_reason": "Workers and Containers offer no long-lived peer-to-peer listener with persistent chain state; running this client is self-hosted node hosting, which the strict policy excludes."
+    }
+  ]
+}

@@ -48,11 +48,31 @@ export const VERDICT = Object.freeze({
  * @param {string|null} req.if_none_match client ETag, when sent
  * @param {boolean} req.historical  explicitly requesting a historical view
  * @param {boolean} req.same_tenant tenant isolation check already passed by router
+ * @param {string} [req.cutoff]   ISO publication cutoff for an addressed historical read (#587)
+ * @param {number} [req.current_generation]  recovery generation of the live selector
  */
 export function decide(pkg, req = {}) {
   // Fail closed: a control-read outage or unresolved permission denies current use.
   if (req.control_read_ok === false) return { verdict: VERDICT.DENIED, reason: "control_read_outage" };
   if (!pkg) return { verdict: VERDICT.UNAVAILABLE, reason: "no_package" };
+  // A selector restored from an older recovery generation cannot authorize current use.
+  if (!req.historical && pkg.generation != null && req.current_generation != null && pkg.generation !== req.current_generation) {
+    return { verdict: VERDICT.DENIED, reason: "restored_older_selector", generation: pkg.generation, current_generation: req.current_generation };
+  }
+  // Addressed historical read: the package must have been published by the cutoff,
+  // and its status is reported as of the cutoff, with any later change named separately.
+  if (req.historical && req.cutoff) {
+    const cut = Date.parse(req.cutoff);
+    if (!Number.isFinite(cut)) return { verdict: VERDICT.DENIED, reason: "invalid_cutoff" };
+    if (pkg.published_at == null || Date.parse(pkg.published_at) > cut) return { verdict: VERDICT.UNAVAILABLE, reason: "not_published_by_cutoff", cutoff: req.cutoff };
+    if (pkg.evidence_complete === false) return { verdict: VERDICT.DENIED, reason: "missing_evidence" };
+    const changedAt = pkg.withdrawn_at ?? pkg.superseded_at ?? null;
+    const changedByCutoff = changedAt != null && Date.parse(changedAt) <= cut;
+    return { verdict: VERDICT.SERVE_STALE_MARKED, reason: "as_of_cutoff", cutoff: req.cutoff, observed_at: pkg.observed_at,
+      status_at_cutoff: changedByCutoff ? pkg.state : AUTHORITY_STATE.CURRENT,
+      later_change: changedAt != null && !changedByCutoff ? { state: pkg.state, at: changedAt, successor: pkg.successor ?? null } : null,
+      successor: changedByCutoff ? pkg.successor ?? null : null, http_endorse: false };
+  }
   // Missing required evidence or mixed identities fail closed.
   if (pkg.evidence_complete === false) return { verdict: VERDICT.DENIED, reason: "missing_evidence" };
   if (pkg.identity_conflict === true) return { verdict: VERDICT.DENIED, reason: "identity_conflict" };

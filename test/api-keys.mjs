@@ -81,6 +81,7 @@ function makeCall(env, jar) {
     SESSION_HMAC_KEY: "k",
     ALLOWED_ORIGINS: ORIGIN,
     ETHERSCAN_API_KEY: "stub",
+    ADMIN_BOOTSTRAP_ADDRESS: addrFor(73),
   };
   const jarA = {}, jarB = {};
   const callA = makeCall(env, jarA), callB = makeCall(env, jarB);
@@ -223,6 +224,64 @@ function makeCall(env, jar) {
     "SELECT used FROM tier_quotas WHERE user_id = ? AND quota_key = 'bulk_api.requests.day'"
   ).bind(userA).first();
   check("B's traffic never lands on A's budget", (bUsed?.used || 0) === 0, bUsed);
+
+  // --- suspension and deletion (#127, S39) -----------------------------------
+  // Suspension is an operator control: it must stop every credential the
+  // account holds, not only its browser sessions. Driven through the real
+  // admin route so the fixture reproduces the operator action, not a DB edit.
+  const jarC = {};
+  const callC = makeCall(env, jarC);
+  await signIn(callC, 73); // ADMIN_BOOTSTRAP_ADDRESS: the first sign-in is the administrator
+  const bKeyRaw = bKey.json.api_key;
+  const usedBy = async (id) => (await env.HEALTH_DB.prepare(
+    "SELECT used FROM tier_quotas WHERE user_id = ? AND quota_key = 'bulk_api.requests.day'"
+  ).bind(id).first())?.used || 0;
+  const bUsedBeforeSuspend = await usedBy(userB);
+
+  const suspend = await callC("PATCH", "/api/admin/users/" + userB, { suspended: true, reason: "S39 fixture" });
+  check("the administrator suspends account B through the admin route",
+    suspend.status === 200 && suspend.json.after.suspended_at > 0, suspend.json);
+
+  const suspendedKey = await callB("GET", "/api/wallet-score?wallet=" + WALLET, null, withKey(bKeyRaw));
+  check("a suspended account's API key is refused with 401, not served",
+    suspendedKey.status === 401 && suspendedKey.json.error === "account_unavailable", suspendedKey.json);
+  check("a refused key on a suspended account spends no quota",
+    (await usedBy(userB)) === bUsedBeforeSuspend, await usedBy(userB));
+  const suspendedTouch = await env.HEALTH_DB.prepare(
+    "SELECT requests FROM api_key_usage WHERE key_id = ? AND day = ?"
+  ).bind(bKey.json.id, new Date().toISOString().slice(0, 10)).first();
+  check("a refused key on a suspended account records no usage",
+    (suspendedTouch?.requests || 0) === 1, suspendedTouch);
+  const suspendedCookie = await callB("GET", "/api/keys");
+  check("the suspended account's session is gone as well", suspendedCookie.status === 401, suspendedCookie.status);
+  const suspendedAnon = await callB("GET", "/api/wallet-score?wallet=" + WALLET);
+  check("the public endpoint still answers without a key during the suspension (200)",
+    suspendedAnon.status === 200, suspendedAnon.status);
+
+  // Suspension is a reversible soft-ban, so it does not revoke the keys:
+  // lifting it restores them, and nothing has to be re-issued.
+  const lift = await callC("PATCH", "/api/admin/users/" + userB, { suspended: false, reason: "S39 fixture" });
+  check("the administrator lifts the suspension", lift.status === 200 && lift.json.after.suspended_at === null, lift.json);
+  const restored = await callB("GET", "/api/wallet-score?wallet=" + WALLET, null, withKey(bKeyRaw));
+  check("after the suspension is lifted the key works again (200)", restored.status === 200, restored.status);
+  const stillUnrevoked = await env.HEALTH_DB.prepare("SELECT revoked_at FROM api_keys WHERE id = ?").bind(bKey.json.id).first();
+  check("suspension never revoked the key itself", stillUnrevoked.revoked_at == null, stillUnrevoked);
+  await signIn(callB, 72); // the suspension deleted B's sessions; B signs in again
+
+  // A key whose owning user row is gone (deletion where the cascade did not
+  // fire) is refused rather than served on behalf of nobody.
+  const orphan = await (async () => {
+    const id = "orphan-key-s39";
+    const raw = "dfs_live_" + "f".repeat(40);
+    await env.HEALTH_DB.prepare("PRAGMA foreign_keys = OFF").run().catch(() => {});
+    await env.HEALTH_DB.prepare(
+      "INSERT INTO api_keys (id, user_id, name, prefix, key_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+    ).bind(id, "no-such-user", "orphan", raw.slice(0, 13), await hashKey(raw), Date.now()).run();
+    await env.HEALTH_DB.prepare("PRAGMA foreign_keys = ON").run().catch(() => {});
+    return callA("GET", "/api/wallet-score?wallet=" + WALLET, null, withKey(raw));
+  })();
+  check("a key with no owning account is refused with 401",
+    orphan.status === 401 && orphan.json.error === "account_unavailable", orphan.json);
 
   // --- blast radius ---------------------------------------------------------
   for (let i = 0; i < 9; i++) await callB("POST", "/api/keys", { name: "k" + i });

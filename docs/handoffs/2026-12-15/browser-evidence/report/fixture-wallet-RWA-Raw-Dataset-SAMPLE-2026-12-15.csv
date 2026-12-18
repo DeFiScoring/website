@@ -1,0 +1,31 @@
+# SAMPLE DATA — illustrative portfolio, not a wallet and not an observation
+# RWA Research Export · 2026-12-15T23:52:58.081Z · rwa-report/1
+
+section,key,value,status,unit,as_of,source,model_version,coverage,reason
+meta,schema_version,rwa-report/1,,,,,,,
+meta,status_version,1,,,,,,,
+meta,generated_at,2026-12-15T23:52:58.081Z,,,,,,,
+meta,report_status,demo,demo,,,,,,
+meta,subject_kind,demo,,,,,,,
+meta,subject,Sample portfolio (demo),,,,,,,
+meta,currency,USD,,,,,,,
+holdings,total_usd,346000,demo,USD,,,,,no_wallet_connected
+holdings,priced_count,5,,count,,,,,
+holdings,unpriced_count,0,,count,,,,,
+holdings,total_coverage,,demo,share,,,,,
+module,assetRisk,,insufficient,score_300_850,,rwa-evidence:2026.12,rwa-asset-2,0,no_asset_selected
+module,issuerDueDiligence,,insufficient,score_300_850,,,rwa-research-1,,issuer_unassigned
+module,legalCompliance,,insufficient,score_300_850,,,rwa-research-1,,issuer_unassigned
+module,custodyPor,,insufficient,score_300_850,,,rwa-research-1,,issuer_unassigned
+module,oracleIntegrity,,insufficient,score_300_850,,,rwa-research-1,,issuer_unassigned
+module,liquidityRedemption,,insufficient,score_300_850,,,rwa-research-1,,issuer_unassigned
+module,yieldRiskAdjusted,,insufficient,score_300_850,,,rwa-research-1,,issuer_unassigned
+module,portfolioAggregate,,demo,score_300_850,,,portfolio-rwa-2,1,sample_portfolio
+composite,score,,insufficient,score_300_850,,,rwa-composite-1,0/8,no_observed_module
+
+asset,issuer,value_usd,share_pct,status,as_of,source,reason,chain,contract,quantity_raw
+BUIDL,BlackRock / Securitize,124000,35.84,demo,,,sample,,,
+OUSG,Ondo Finance,87000,25.14,demo,,,sample,,,
+USDC,Circle,62000,17.92,demo,,,sample,,,
+sUSDS,MakerDAO / Sky,41000,11.85,demo,,,sample,,,
+Centrifuge Pool,Centrifuge,32000,9.25,demo,,,sample,,,

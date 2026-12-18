@@ -320,10 +320,23 @@ const ALLOWED_WRITERS = new Map([
   [path.join("worker", "lib", "chain", "checkpoint-store-d1.js"), WRITE_RE],
   // alert_observations (alert rule history)
   [path.join("worker", "lib", "alert-store-d1.js"), WRITE_RE],
+  // shared_observations, shared_observation_jobs/_subscriptions/_projections
+  // (#848 shared public read jobs and per-book projections, migration 0059)
+  [path.join("worker", "lib", "shared-observation-store-d1.js"), WRITE_RE],
   // price_, supply_, fx_, tvl_observations through insert(db, table, row) (#160)
   [path.join("worker", "lib", "observations.js"), DYNAMIC_WRITE_RE],
   // registry tables through an interpolated UPDATE (no observations table)
   [path.join("worker", "lib", "registry.js"), DYNAMIC_WRITE_RE],
+  // Carried by #359. Interpolated names, none an observations table:
+  // chains, providers, provider_endpoints (versioned UPDATE, #204)
+  [path.join("worker", "lib", "provider-registry.js"), DYNAMIC_WRITE_RE],
+  // owner_recovery_requests (RECOVERY_TABLE, #243)
+  [path.join("worker", "lib", "owner.js"), DYNAMIC_WRITE_RE],
+  // endpoint_health_daily (HEALTH_TABLE, #209)
+  [path.join("worker", "lib", "chain", "health-store-d1.js"), DYNAMIC_WRITE_RE],
+  // session, API key, wallet and identity tables named by a validated table
+  // map (#531 revocation ledger; observations tables are refused there)
+  [path.join("worker", "lib", "revocation-ledger.js"), DYNAMIC_WRITE_RE],
 ]);
 const isWriter = (src) => WRITE_RE.test(src) || DYNAMIC_WRITE_RE.test(src);
 const offenders = walk("worker").filter((f) => !ALLOWED_WRITERS.has(f) && isWriter(fs.readFileSync(path.join(root, f), "utf8")));

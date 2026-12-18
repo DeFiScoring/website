@@ -1,0 +1,243 @@
+// worker/lib/risk/cash-allocator.js
+// ----------------------------------------------------------------------------
+// Risk R7 (#766): a read-only allocator for restricted cash and shared
+// liquidity across dated treasury obligations in one currency. It allocates
+// each unit once.
+//
+// The allocation is lexicographic by versioned priority. The first bill gets
+// as much coverage as is feasible, then the next bill given that, and so on.
+// The allocator computes this with an incremental max-flow over exact
+// rationals. Flows into the sink never decrease, so earlier coverage is kept,
+// and source capacities prevent double spending.
+//
+// Contract: docs/data-contracts/risk-cash-allocator.md.
+// ----------------------------------------------------------------------------
+
+import { Q } from "./liquidation-journal.js";
+
+export const CASH_ALLOCATOR_VERSION = "cash-allocator/1";
+const t = (s) => Date.parse(s);
+const ZERO = Q.of(0);
+
+/**
+ * The UTC instant of a wall-clock time in an IANA zone, e.g.
+ * localInstant("2026-03-08", "17:00", "America/New_York"). DST-safe.
+ */
+export function localInstant(date, hhmm, timeZone) {
+  const guess = Date.parse(`${date}T${hhmm}:00Z`);
+  const off = (ms) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - ms;
+  };
+  let ms = guess - off(guess);
+  ms = guess - off(ms);
+  return new Date(ms).toISOString();
+}
+
+/**
+ * When a source counts as settled bank cash. A receipt counts from
+ * `bank_credit_at`. A provider's "complete" is not bank credit; with no bank
+ * credit time the receipt is never settled.
+ */
+function settledFrom(s) {
+  if (s.kind === "cash") return s.available_at ?? "1970-01-01T00:00:00Z";
+  if (s.kind === "receipt") return s.bank_credit_at ?? null;
+  return s.available_at ?? null;
+}
+
+/** Settled bank cash at an instant (no allocation): cash plus bank-credited receipts net of fees. */
+export function settledCashAt(sources, at, { scenarios = [] } = {}) {
+  let total = ZERO;
+  for (const s of sources) {
+    if (s.kind !== "cash" && s.kind !== "receipt") continue;
+    if (s.scenario && !scenarios.includes(s.scenario)) continue;
+    const from = settledFrom(s);
+    if (from && t(from) <= t(at)) total = total.add(Q.of(s.amount).sub(s.fee ?? "0"));
+  }
+  return total.toString();
+}
+
+/**
+ * Resolve the sources into capacities for one bound ("low" or "high").
+ * - Conditional sources count only when their scenario is active.
+ * - Claims that secure a facility are not spendable themselves; they set the
+ *   facility's borrowing base (claims due by the bill's cutoff) and repay it.
+ * - Unknown amounts ({ low, high } or null) are taken at the bound.
+ */
+function capacities(input, bound, scenarios, cutoffMax) {
+  const out = [], excluded = [];
+  const pledged = new Set();
+  for (const s of input.sources) if (s.kind === "facility") for (const c of s.secured_by ?? []) pledged.add(c);
+  const amountAt = (a) => (a == null ? (bound === "low" ? ZERO : null) : typeof a === "object" ? Q.of(a[bound]) : Q.of(a));
+  for (const s of input.sources) {
+    if (s.scenario && !scenarios.includes(s.scenario)) { excluded.push({ id: s.id, reason: "scenario_inactive" }); continue; }
+    if (pledged.has(s.id)) { excluded.push({ id: s.id, reason: "pledged_to_facility" }); continue; }
+    if (s.kind === "claim" && !s.reviewed) { excluded.push({ id: s.id, reason: "unreviewed_claim" }); continue; }
+    if (s.kind === "facility") {
+      const base = (s.secured_by ?? []).map((id) => input.sources.find((x) => x.id === id))
+        .filter((c) => c && (!c.scenario || scenarios.includes(c.scenario)) && c.available_at && t(c.available_at) <= cutoffMax)
+        .reduce((a, c) => a.add(c.amount), ZERO);
+      const limit = amountAt(s.limit);
+      const cap = limit == null ? base : limit.min(base);
+      out.push({ id: s.id, kind: s.kind, cap, from: s.available_at ?? "1970-01-01T00:00:00Z", uses: s.uses ?? null, base: base.toString() });
+      continue;
+    }
+    const from = settledFrom(s);
+    if (!from) { excluded.push({ id: s.id, reason: "no_bank_credit" }); continue; }
+    const amt = amountAt(s.amount);
+    out.push({ id: s.id, kind: s.kind, cap: (amt ?? ZERO).sub(s.fee ?? "0").max(ZERO), from, uses: s.uses ?? null, fee: s.fee ?? null });
+  }
+  return { caps: out, excluded };
+}
+
+/** Edmonds–Karp on a dense residual matrix of Q. Small instances only. */
+function augment(cap, flow, s, tt) {
+  const n = cap.length;
+  for (;;) {
+    const prev = new Array(n).fill(-1); prev[s] = s;
+    const queue = [s];
+    while (queue.length && prev[tt] === -1) {
+      const u = queue.shift();
+      for (let v = 0; v < n; v++) if (prev[v] === -1 && cap[u][v].sub(flow[u][v]).cmp(0) > 0) { prev[v] = u; queue.push(v); }
+    }
+    if (prev[tt] === -1) return;
+    let b = null;
+    for (let v = tt; v !== s; v = prev[v]) { const r = cap[prev[v]][v].sub(flow[prev[v]][v]); b = b == null ? r : b.min(r); }
+    for (let v = tt; v !== s; v = prev[v]) { flow[prev[v]][v] = flow[prev[v]][v].add(b); flow[v][prev[v]] = flow[v][prev[v]].sub(b); }
+  }
+}
+
+function eligible(src, bill) {
+  if (t(src.from) > t(bill.cutoff_at ?? bill.due_at)) return false;
+  if (src.uses && !src.uses.includes(bill.category)) return false;
+  return true;
+}
+
+function allocateBound(input, bound, scenarios, priority) {
+  const bills = orderBills(input.bills, priority);
+  const excludedBills = bills.filter((b) => b.beneficiary_eligible === false).map((b) => ({ id: b.id, reason: "recipient_ineligible" }));
+  const live = bills.filter((b) => b.beneficiary_eligible !== false);
+  const cutoffMax = Math.max(0, ...live.map((b) => t(b.cutoff_at ?? b.due_at)));
+  const { caps, excluded } = capacities(input, bound, scenarios, cutoffMax);
+  // facility borrowing base: per bill, only claims due by *that* bill's cutoff count
+  const S = 0, T = 1, so = 2, bo = 2 + caps.length, n = bo + live.length;
+  const cap = Array.from({ length: n }, () => new Array(n).fill(ZERO));
+  const flow = Array.from({ length: n }, () => new Array(n).fill(ZERO));
+  caps.forEach((c, i) => { cap[S][so + i] = c.cap; });
+  live.forEach((b, j) => caps.forEach((c, i) => {
+    if (!eligible(c, b)) return;
+    let edge = c.cap;
+    if (c.kind === "facility") {
+      const f = input.sources.find((x) => x.id === c.id);
+      const base = (f.secured_by ?? []).map((id) => input.sources.find((x) => x.id === id))
+        .filter((x) => x && (!x.scenario || scenarios.includes(x.scenario)) && x.available_at && t(x.available_at) <= t(b.cutoff_at ?? b.due_at))
+        .reduce((a, x) => a.add(x.amount), ZERO);
+      edge = edge.min(base);
+    }
+    cap[so + i][bo + j] = edge;
+  }));
+  live.forEach((b, j) => {
+    cap[bo + j][T] = Q.of(b.amount);
+    augment(cap, flow, S, T); // raise one bill at a time: lexicographic by priority
+  });
+  return {
+    bills: live.map((b, j) => {
+      const covered = flow[bo + j][T];
+      return { id: b.id, amount: Q.of(b.amount), covered, shortfall: Q.of(b.amount).sub(covered),
+        sources: caps.map((c, i) => ({ id: c.id, amount: flow[so + i][bo + j] })).filter((x) => x.amount.cmp(0) > 0) };
+    }),
+    excluded_sources: excluded, excluded_bills: excludedBills,
+    remaining: caps.map((c, i) => ({ id: c.id, amount: c.cap.sub(flow[S][so + i]) })),
+  };
+}
+
+function orderBills(bills, priority) {
+  const rank = new Map((priority?.order ?? []).map((id, i) => [id, i]));
+  return [...bills].sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) || t(a.due_at) - t(b.due_at) || (a.id < b.id ? -1 : 1));
+}
+
+/**
+ * input: { currency, settlement_tz, sources:[...], bills:[{ id, category, amount, due_at, cutoff_at?, beneficiary_eligible? }] }
+ * opts: { scenarios: [], priority: { version, order:[bill ids] } }
+ * Returns a per-bill shortfall range: `low` uses optimistic bounds on unknown amounts, `high` pessimistic ones.
+ */
+export function allocate(input, { scenarios = [], priority = { version: "priority/due-date", order: [] } } = {}) {
+  const lo = allocateBound(input, "high", scenarios, priority); // high capacity → low shortfall
+  const hi = allocateBound(input, "low", scenarios, priority);
+  const bills = hi.bills.map((b, j) => {
+    const o = lo.bills[j];
+    // Settled = cash, or a receipt with recorded bank credit outside any hypothetical scenario.
+    const settledOnly = b.sources.every((s) => { const x = input.sources.find((y) => y.id === s.id); return x?.kind === "cash" || (x?.kind === "receipt" && x.bank_credit_at && !x.scenario); });
+    return {
+      id: b.id, amount: b.amount.toString(), covered: b.covered.toString(),
+      shortfall: b.shortfall.toString(),
+      shortfall_range: { low: o.shortfall.toString(), high: b.shortfall.toString() },
+      status: b.shortfall.isZero() ? (settledOnly ? "covered_settled" : "covered_conditional") : o.shortfall.isZero() ? "unresolved_bound" : "short",
+      sources: b.sources.map((s) => ({ id: s.id, amount: s.amount.toString() })),
+    };
+  });
+  return {
+    version: CASH_ALLOCATOR_VERSION, currency: input.currency, settlement_tz: input.settlement_tz ?? "UTC",
+    priority_version: priority.version, scenarios: [...scenarios].sort(),
+    bills, excluded_sources: hi.excluded_sources, excluded_bills: hi.excluded_bills,
+    remaining: hi.remaining.map((r) => ({ id: r.id, amount: r.amount.toString() })),
+  };
+}
+
+/**
+ * Reference: enumerate every integer allocation of source units to bills
+ * (units of `unit`) and choose the lexicographically best coverage vector in
+ * priority order. Exponential; test-sized instances only.
+ */
+export function exhaustiveCoverage(input, { scenarios = [], priority = { order: [] }, unit = "10000" } = {}) {
+  const bills = orderBills(input.bills, priority).filter((b) => b.beneficiary_eligible !== false);
+  const cutoffMax = Math.max(0, ...bills.map((b) => t(b.cutoff_at ?? b.due_at)));
+  const { caps } = capacities(input, "low", scenarios, cutoffMax);
+  const u = Q.of(unit);
+  const units = caps.map((c) => Number(c.cap.div(u).n / c.cap.div(u).d));
+  const need = bills.map((b) => Number(Q.of(b.amount).div(u).n / Q.of(b.amount).div(u).d));
+  let best = null;
+  const cov = new Array(bills.length).fill(0);
+  const rec = (i) => {
+    if (i === caps.length) {
+      const v = cov.map((c, j) => Math.min(c, need[j]));
+      if (!best || v.some((x, j) => x !== best[j] && v.slice(0, j).every((y, k) => y === best[k]) && x > best[j])) best = v;
+      return;
+    }
+    const el = bills.map((b) => eligible(caps[i], b));
+    const split = (k, left) => {
+      if (k === bills.length) { rec(i + 1); return; }
+      if (!el[k]) { split(k + 1, left); return; }
+      for (let x = 0; x <= left; x++) { cov[k] += x; split(k + 1, left - x); cov[k] -= x; }
+    };
+    split(0, units[i]);
+  };
+  rec(0);
+  return bills.map((b, j) => ({ id: b.id, covered: Q.of(best[j]).mul(u).toString() }));
+}
+
+/** An immutable per-bill decision record of predicted coverage. */
+export function freezeDecision(result, { decided_at }) {
+  const record = { decided_at, version: result.version, priority_version: result.priority_version, scenarios: result.scenarios,
+    predictions: result.bills.map((b) => ({ id: b.id, status: b.status, shortfall: b.shortfall, shortfall_range: b.shortfall_range })) };
+  return deepFreeze(JSON.parse(JSON.stringify(record)));
+}
+function deepFreeze(o) { Object.values(o).forEach((v) => v && typeof v === "object" && deepFreeze(v)); return Object.freeze(o); }
+
+/**
+ * Measure frozen predictions at maturity. actuals: { [bill_id]: { status: "paid"|"short"|"unresolved", paid_at?, due_at } }
+ * Each failure is counted separately.
+ */
+export function measureOutcomes(frozen, actuals) {
+  const m = { false_coverage: [], late_settlement: [], unresolved: [], correct: [] };
+  for (const p of frozen.predictions) {
+    const a = actuals[p.id];
+    if (!a || a.status === "unresolved") { m.unresolved.push(p.id); continue; }
+    const predictedCovered = p.status.startsWith("covered");
+    if (predictedCovered && a.status === "short") m.false_coverage.push(p.id);
+    else if (a.status === "paid" && a.paid_at && a.due_at && t(a.paid_at) > t(a.due_at)) m.late_settlement.push(p.id);
+    else m.correct.push(p.id);
+  }
+  return m;
+}
