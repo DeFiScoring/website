@@ -58,9 +58,9 @@ review flag in its job summary (`scripts/financial-deps.mjs`).
 - **`ubuntu-26.04` is declared to actionlint** (`.github/actionlint.yaml`).
   Its built-in label list is older than this hosted runner. The label was
   added only after a job in this repository ran on it.
-- **Majors still on Node 20 are listed.** The three are `PENDING_MAJORS` in
-  `scripts/action-compat.mjs`: checkout v4, upload-artifact v4 and
-  dependency-review-action v4. Each list entry waits for its own update PR.
+- **Majors still on Node 20 are listed.** They are `PENDING_MAJORS` in
+  `scripts/action-compat.mjs`, one entry per unit. Each list entry waits for
+  its own update PR (`docs/action-updates.md`, "Major updates").
   The check fails if a listed major is no longer in use, and it fails for any
   other Node 20 release.
 - **The Dependency review severity threshold is `high`.** Lower-severity

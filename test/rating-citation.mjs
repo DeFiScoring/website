@@ -234,7 +234,16 @@ check("research-rating.js: the permalink page links the methodology beside the m
   const meta = (meth.match(/<div class="legal-meta">(.*?)<\/div>/) || [])[1] || "";
   check("methodology.md: the header version comes from _config.yml (site.defi.model_version), pinned to SCORE_MODEL_VERSION by test/facts.mjs",
     /\{\{\s*site\.defi\.model_version\s*\}\}/.test(meta), meta);
-  const typed = meta.replace(/\{\{[^}]*\}\}/g, "").replace(/<[^>]*>/g, "");
+  const withoutLiquid = meta.replace(/\{\{[^}]*\}\}/g, "");
+  // Drop markup by scanning for a closing ">", including a "<" that never
+  // closes. A single tag-shaped replace leaves a truncated "<script" in place.
+  let typed = "";
+  for (let i = 0; i < withoutLiquid.length; i++) {
+    if (withoutLiquid[i] !== "<") { typed += withoutLiquid[i]; continue; }
+    const end = withoutLiquid.indexOf(">", i + 1);
+    if (end < 0) break;
+    i = end;
+  }
   check("methodology.md: the header has no hand-typed version number or date", !/\d/.test(typed) && !/last updated/i.test(typed), typed);
   check("methodology.md: the version-history link resolves to the Model versioning section", /href="#model-versioning"/.test(meta) && /^### 1\.9 Model versioning$/m.test(meth));
 }

@@ -6,6 +6,16 @@
  * never scrolls sideways at 390px or 200% zoom.
  */
 .rs-page { color: var(--ds-text, #e8e8f0); font-size: 14px; line-height: 1.5; }
+/* Layout stability (#537): the page reserves at least one screen, so the footer
+ * starts below the fold and is not pushed out of view when data arrives; and
+ * [hidden] wins over the display rules below (the status strip set its own
+ * display, so a hidden, empty strip still drew a bordered box while loading
+ * and in the unavailable state). Measured in docs/validation/perf-baseline.md. */
+.rs-page { min-height: 100vh; }
+.rs-page [hidden] { display: none; }
+/* The asset body reserves a screen while busy: the registry record panel under
+ * it starts below the fold instead of being pushed down when the body fills. */
+#ra-body[aria-busy="true"] { min-height: 100vh; }
 .rs-page a { color: var(--ds-cyan, #00f5ff); }
 .rs-page a:focus-visible, .rs-page button:focus-visible, .rs-page select:focus-visible, .rs-page input:focus-visible, .rs-page summary:focus-visible {
   outline: 2px solid var(--ds-cyan, #00f5ff); outline-offset: 2px;

@@ -98,7 +98,13 @@ check("abstentions are reported separately and never counted as correct silence"
   m.counts.abstentions === 1 && m.missed.some((x) => x.subject === "C"), m.counts);
 check("lead time is a distribution, not only a mean", ["min", "p25", "median", "p75", "max"].every((k) => k in m.lead_time_seconds));
 check("every metric carries its horizon and data range", m.horizon_seconds === 7 * D && m.data_range.start === t(0) && m.data_range.end === t(720));
+check("each rate names its denominator: missed over events, false alarms over all warnings issued",
+  m.denominators.missed_share.denominator === "events" && m.denominators.missed_share.denominator_count === m.counts.events &&
+  m.denominators.false_alarm_share.denominator === "warnings" && m.denominators.false_alarm_share.denominator_count === m.counts.warnings &&
+  m.rates.missed_share === m.counts.missed / m.denominators.missed_share.denominator_count &&
+  m.rates.false_alarm_share === m.counts.false_alarms / m.denominators.false_alarm_share.denominator_count, m.denominators);
 const thin = warningMetrics({ ...base, min_events: 10 });
+check("a counts-only result still names the denominators it would use", thin.denominators?.missed_share.denominator === "events");
 check("below the minimum event count: counts only, no rates, no lead-time statistics",
   thin.status === "insufficient_events" && thin.rates === null && thin.lead_time_seconds === null && thin.counts.events === 3);
 const unset = warningMetrics({ ...base, min_events: null });

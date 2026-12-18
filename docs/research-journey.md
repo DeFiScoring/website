@@ -124,6 +124,7 @@ Every figure carries an as-of date.
 | `test/research-entry.mjs` | `npm test` | every `/research/` link sits behind the flag; methodology anchors; the activation guard (#597) |
 | `test/research-{index,detail,compare}.mjs` | `npm test` | fixture rules, #119 status words, adapter behaviour |
 | `test/research-{index,asset,compare}-a11y.cjs` | CI site job | every state at 1280px, 390px and 200% zoom |
+| `test/research-axe-a11y.cjs` | CI site job | axe-core WCAG 2.x A/AA rules on index, rated and withheld detail, compare, rating, changelog and the methodology hub at 1280px and 390px. Fails on more violations than `test/fixtures/a11y/axe-baseline.json` records, and on fewer (lower the baseline when fixed) (#217) |
 | `test/research-journey-a11y.cjs --expect-off` | control, default build | passes only on the flag-off refusal; a flag-on build or a missing page fails |
 | `SITE_DIR=<flag-on copy> node test/research-journey-a11y.cjs` | rehearsal, flag-on copy | the keyboard-only journey from `/` to compare and back, plus the signed-out dashboard: exactly 20 checks at 1280px, 390px and 200% zoom |
 | `SITE_DIR=<flag-on copy> node test/{onboarding,access-state}-a11y.cjs` | rehearsal, flag-on copy | the neighbouring browser suites on the same candidate |

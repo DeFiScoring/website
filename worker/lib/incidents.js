@@ -8,6 +8,7 @@
 //   attribute(before, after, evaluate, opts)    → attribution (never guesses)
 //   evidenceDiff(before, after)                 → { added, removed, aged_out, changed, disagreeing }
 //   applyAction(incident, action, ctx)          → { ok, incident, audit } | { ok: false, http, error }
+//     action types: acknowledge, disposition, reopen, assign, attach_report
 //
 // The authorization model belongs to #117 / #239. Here the session check fails
 // closed: no session, a revoked or expired session, or a role other than
@@ -180,17 +181,43 @@ export function evidenceDiff(before = [], after = []) {
 
 /* ---------- disposition state machine ---------- */
 
+// `to: null` keeps the status: assignment and report attachment change the
+// incident (and its version) without moving it through the queue.
 const TRANSITIONS = {
   acknowledge: { from: [STATUS.OPEN, STATUS.REOPENED], to: STATUS.ACKNOWLEDGED },
   disposition: { from: [STATUS.OPEN, STATUS.ACKNOWLEDGED, STATUS.REOPENED], to: STATUS.DISPOSITIONED },
   reopen: { from: [STATUS.DISPOSITIONED], to: STATUS.REOPENED },
+  // A dispositioned incident is finished work: reopen it before assigning it.
+  assign: { from: [STATUS.OPEN, STATUS.ACKNOWLEDGED, STATUS.REOPENED], to: null },
+  // A report can be attached at any point, including after the disposition it supports.
+  attach_report: { from: Object.values(STATUS), to: null },
 };
+
+/**
+ * Who may set or clear `assignee` (#232/#225 leave this open; it is an owner
+ * decision). The default is the least-privilege option.
+ *
+ *   self_only     a reviewer may assign an unassigned incident to themselves
+ *                 and clear their own assignment. Nobody assigns anyone else,
+ *                 and nobody takes over or clears another reviewer's incident.
+ *   any_reviewer  a reviewer may assign any eligible reviewer, take over, or
+ *                 clear. Eligibility is injected (ctx.isAssignable); without
+ *                 it every named assignee is refused (fail closed).
+ */
+export const ASSIGN_POLICIES = Object.freeze(["self_only", "any_reviewer"]);
+export const DEFAULT_ASSIGN_POLICY = "self_only";
+const USER_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
+const REPORT_ID = /^rpt_[0-9a-hjkmnp-tv-z]{26}$/;
+const CONTENT_HASH = /^sha256:[0-9a-f]{64}$/;
 
 const fail = (http, error, extra = {}) => ({ ok: false, http, error, ...extra });
 
 /**
  * action: { type: "acknowledge"|"disposition"|"reopen", code?, reason?, follow_up_at?, links? }
- * ctx:    { session { user_id, role, revoked?, expires_at }, now, if_match, writeAudit(record) }
+ *       | { type: "assign", assignee: user_id | null, reason? }
+ *       | { type: "attach_report", report: { id, content_hash, incident_id } }
+ * ctx:    { session { user_id, role, revoked?, expires_at }, now, if_match, writeAudit(record),
+ *           assign_policy?, isAssignable?(user_id, incident) → bool }
  *
  * Order: session (401/403, fail closed) → action (400) → version (409
  * stale_version) → transition (409 invalid_transition) → validation (422) →
@@ -217,17 +244,67 @@ export function applyAction(incident, action, ctx) {
     if (action.follow_up_at != null && !Number.isFinite(action.follow_up_at)) return fail(422, "invalid_follow_up_at");
   }
   if (action.type === "reopen" && !reason) return fail(422, "reason_required");
+  if (action.type === "assign") {
+    const bad = checkAssign(incident, action, s, ctx);
+    if (bad) return bad;
+    return commit(incident, action, s, ctx, incident.status, reason, {
+      before: { assignee: incident.assignee ?? null }, after: { assignee: action.assignee },
+      patch: { assignee: action.assignee },
+    });
+  }
+  if (action.type === "attach_report") {
+    const r = action.report;
+    if (!r || !REPORT_ID.test(String(r.id)) || !CONTENT_HASH.test(String(r.content_hash))) return fail(422, "report_required");
+    // The report must name this incident in its own hashed inputs: that is
+    // the link from the report back to the incident, and it cannot be edited.
+    if (r.incident_id !== incident.id) return fail(422, "report_not_for_incident");
+    const attached = incident.reports || [];
+    if (attached.some((x) => x.report_id === r.id)) return fail(409, "already_attached", { report_id: r.id });
+    const link = Object.freeze({ report_id: r.id, content_hash: r.content_hash, attached_at: ctx.now, attached_by: s.user_id });
+    return commit(incident, action, s, ctx, incident.status, reason, {
+      extra: { report_id: r.id, content_hash: r.content_hash },
+      patch: { reports: Object.freeze([...attached, link]) },
+    });
+  }
+  return commit(incident, action, s, ctx, t.to, reason, {});
+}
 
+function checkAssign(incident, action, s, ctx) {
+  const policy = ctx.assign_policy ?? DEFAULT_ASSIGN_POLICY;
+  if (!ASSIGN_POLICIES.includes(policy)) return fail(500, "assign_policy_invalid");
+  const to = action.assignee;
+  if (to !== null && !(typeof to === "string" && USER_ID.test(to))) return fail(422, "assignee_invalid");
+  const current = incident.assignee ?? null;
+  if (to === current) return fail(422, "no_change", { assignee: current });
+  if (policy === "self_only") {
+    // Only your own name, and only on an incident nobody else holds.
+    if (current !== null && current !== s.user_id) return fail(409, "assigned_to_other", { assignee: current });
+    if (to !== null && to !== s.user_id) return fail(403, "assign_not_permitted", { policy });
+    return null;
+  }
+  if (to !== null && to !== s.user_id && !(typeof ctx.isAssignable === "function" && ctx.isAssignable(to, incident) === true)) {
+    return fail(422, "assignee_not_eligible");
+  }
+  return null;
+}
+
+/**
+ * Write the audit entry first, then return the next incident. Entries for the
+ * original three actions keep their original shape; assign and attach add
+ * their own fields only.
+ */
+function commit(incident, action, s, ctx, to, reason, { before = {}, after = {}, extra = {}, patch = {} }) {
   const entry = Object.freeze({
     incident_id: incident.id,
     action: action.type,
     actor: s.user_id, role: s.role, at: ctx.now,
-    before: Object.freeze({ status: incident.status, version: incident.version }),
-    after: Object.freeze({ status: t.to, version: incident.version + 1 }),
+    before: Object.freeze({ status: incident.status, version: incident.version, ...before }),
+    after: Object.freeze({ status: to, version: incident.version + 1, ...after }),
     reason: reason || null,
     code: action.type === "disposition" ? action.code : null,
     follow_up_at: action.follow_up_at ?? null,
     links: Object.freeze([...(action.links || [])]),
+    ...extra,
   });
   try {
     ctx.writeAudit(entry);
@@ -236,7 +313,8 @@ export function applyAction(incident, action, ctx) {
   }
   const next = Object.freeze({
     ...incident,
-    status: t.to,
+    ...patch,
+    status: to,
     version: incident.version + 1,
     history: Object.freeze([...incident.history, entry]),
     dispositions: action.type === "disposition"

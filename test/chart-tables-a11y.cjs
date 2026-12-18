@@ -33,7 +33,7 @@ const HISTORY = [
   { computed_at: T0 + 4 * DAY, score: 701, model: "2026.11" },
 ];
 
-function api(u, route) {
+function apiFor(history) { return function api(u, route) {
   const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
   const p = u.pathname;
   // Signed in: a signed-out answer makes dashboard.js clear the wallet and
@@ -53,12 +53,21 @@ function api(u, route) {
     });
   }
   if (p === "/api/alerts") return json({ wallet: WALLET, items: [] });
-  if (p === `/api/health-score/${WALLET}/history`) return json({ success: true, history: HISTORY, tier: "pro", days_applied: 365 });
+  if (p === `/api/health-score/${WALLET}/history`) return json({ success: true, history, tier: "pro", days_applied: 365 });
   return json({ success: false, error: "stubbed" }, 404);
-}
+}; }
+const api = apiFor(HISTORY);
+// Daily snapshots with a 10-day hole between Nov 28 and Dec 8 (#534).
+const HISTORY_GAP = [
+  { computed_at: T0, score: 640, model: "2026.11" },
+  { computed_at: T0 + DAY, score: 650, model: "2026.11" },
+  { computed_at: T0 + 2 * DAY, score: 655, model: "2026.11" },
+  { computed_at: T0 + 12 * DAY, score: 690, model: "2026.11" },
+  { computed_at: T0 + 13 * DAY, score: 695, model: "2026.11" },
+];
 
-async function open(browser, base, urlPath, { fakeChart, vp }) {
-  const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api });
+async function open(browser, base, urlPath, { fakeChart, vp, history }) {
+  const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: history ? apiFor(history) : api });
   await ctx.addInitScript(({ wallet, fake }) => {
     localStorage.setItem("defi.wallet", wallet);
     localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped", step: 1 }));
@@ -169,6 +178,28 @@ async function trend(browser, base, vp) {
   await ctx.close();
 }
 
+// A stretch of days with no snapshot is a break in the line and a row of its
+// own, never one ordinary step between two points (#534).
+async function timeGap(browser, base, vp) {
+  const { ctx, page, errors } = await open(browser, base, "/dashboard/", { fakeChart: true, vp, history: HISTORY_GAP });
+  await waitTable(page, "score-trend");
+  await page.waitForFunction(() => window.__charts && window.__charts.some((c) => c.id === "score-trend"), null, { timeout: 10000 });
+  const t = await readTable(page, "score-trend");
+  const chart = await page.evaluate(() => window.__charts.filter((c) => c.id === "score-trend").pop());
+  const plotted = chart.datasets[0].data;
+  ok(`${vp.name} time gap: the chart plots a null between Nov 28 and Dec 8, not a bridged line`,
+    plotted.length === 6 && plotted[3] === null && plotted[2] === 655 && plotted[4] === 690, plotted);
+  ok(`${vp.name} time gap: the x label says no snapshot and how long`, /no snapshot \(10 days\)/.test(chart.labels[3]), chart.labels);
+  ok(`${vp.name} time gap: the table has the gap as its own row, in order, with no score`,
+    t.rows.length === 6 && /No snapshot, 2026-11-28 to 2026-12-08/.test(t.rows[3][0].text) && t.rows[3][1].value == null && !/\b0\b/.test(t.rows[3][1].text), t.rows[3]);
+  const cellValues = t.rows.map((r) => (r[1].value == null ? null : Number(r[1].value)));
+  ok(`${vp.name} time gap: table values equal the plotted dataset`, JSON.stringify(cellValues) === JSON.stringify(plotted), { cellValues, plotted });
+  ok(`${vp.name} time gap: the summary counts 5 snapshots and names the 10-day interval`,
+    /^5 snapshots/.test(t.summary) && /1 interval\(s\) with no snapshot, the longest 10 days/.test(t.summary), t.summary);
+  ok(`${vp.name} time gap: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
 async function risk(browser, base, vp) {
   let { ctx, page, errors } = await open(browser, base, "/dashboard/risk-profiler/", { fakeChart: true, vp });
   const run = page.locator("#risk-run-btn");
@@ -243,6 +274,7 @@ async function allNamed(browser, base, vp) {
     for (const vp of [{ name: "1280px", width: 1280, height: 900 }, { name: "390px", width: 390, height: 844 }]) {
       console.log(`\n${vp.name}`);
       await trend(browser, base, vp);
+      await timeGap(browser, base, vp);
       await risk(browser, base, vp);
       await allNamed(browser, base, vp);
     }
