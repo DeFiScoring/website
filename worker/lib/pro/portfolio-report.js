@@ -19,6 +19,7 @@
 
 import { hashOf, opaqueRef } from "../pi-hash.js";
 import { lookThroughClaims } from "../../../assets/js/pro/exposure.js";
+import { snapshotAt } from "../portfolio-membership.js";
 
 export const BRIDGE_VERSION = "portfolio-report/1";
 
@@ -29,7 +30,7 @@ const norm = (x) => (typeof x === "string" && /^-?\d+(\.\d+)?$/.test(x) ? x : nu
 
 /**
  * args = {
- *   book: { book_id, tenant_id, version },          current membership book (#844)
+ *   book: { book_id, tenant_id, version, events? },  current membership book (#844); with events, the snapshot is recomputed
  *   snapshot,                                       snapshotAt(book, cutoff) (#844)
  *   view,                                           sealView(...) (#847)
  *   aliases?: { [account_id]: "Main wallet" },      owner's labels
@@ -44,11 +45,19 @@ const norm = (x) => (typeof x === "string" && /^-?\d+(\.\d+)?$/.test(x) ? x : nu
 export function reportInputFromPortfolio(args) {
   const { book, snapshot, view } = args || {};
   if (!book || !snapshot || !view) return refuse("missing_basis");
+  if (view.ok === false) return refuse(view.code || "view_refused");
   if (view.status === "rejected") return refuse("mixed_branch_inputs", view.branch_problems);
   if (view.book_id !== snapshot.book_id || book.book_id !== view.book_id) return refuse("book_mismatch");
   if (view.snapshot_hash !== snapshot.snapshot_hash) return refuse("snapshot_mismatch");
   // A membership change after sealing needs a new view: the old one no longer describes the book.
   if (view.membership_version !== book.version) return refuse("membership_changed", { view: view.membership_version, book: book.version });
+  // The snapshot must be the book's own membership at that version (#1018): a
+  // snapshot taken before a member joined cannot stand in for the current book.
+  if (snapshot.membership_version !== book.version) return refuse("snapshot_stale", { snapshot: snapshot.membership_version ?? null, book: book.version });
+  if (Array.isArray(book.events)) {
+    const expected = snapshotAt(book, snapshot.effective_at, snapshot.known_at ?? Infinity);
+    if (expected.snapshot_hash !== snapshot.snapshot_hash) return refuse("snapshot_not_of_book");
+  }
 
   const vh = view.view_hash;
   const sets = [
@@ -170,7 +179,10 @@ export function reportInputFromPortfolio(args) {
     flows = {
       manifest_hash: r.manifest_hash, branch: r.branch ? ref("branch", r.branch) : null,
       economic: r.economic.map((e) => ({ id: ref("tx", e.route_id), kind: e.kind, gave: { asset: e.gave.asset_id, amount: e.gave.amount },
-        received: { asset: e.received.asset_id, amount: e.received.amount }, hops: e.hops, pool_leg_inputs_total: e.pool_leg_inputs_total })),
+        received: { asset: e.received.asset_id, amount: e.received.amount }, hops: e.hops, pool_leg_inputs_total: e.pool_leg_inputs_total,
+        // Same opaque form as the movement refs below, so each link resolves against the manifest (#852).
+        evidence: (e.evidence || []).map((x) => ref("mv", x)) })),
+      costs: (r.costs || []).map((c) => ({ ref: ref("mv", c.ref), kind: c.kind, asset: c.asset_id, amount: c.amount })),
       internal: r.internal, contributions: r.contributions, withdrawals: r.withdrawals, duplicates: r.duplicates,
       unresolved: r.unresolved.map((u) => ({ ref: ref("mv", u.ref), reason: u.reason })),
       quarantine: r.quarantine.map((q) => ({ ref: ref("mv", q.ref), reason: q.reason })),

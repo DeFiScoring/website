@@ -259,6 +259,88 @@ export function freshness({ block, blockTime, now, budgetSeconds, servedBy = nul
   return { block_number: block.number, block_time: new Date(blockTime * 1000).toISOString(), status: age > budgetSeconds ? "stale" : "current", age_seconds: age, fallback_note: note };
 }
 
+export const FRESHNESS_STATES = Object.freeze(["current", "stale", "unavailable"]);
+const BUDGET_KEYS = Object.freeze([
+  ["age", "seconds"], ["head_lag", "head_lag_blocks"], ["finalized_lag", "finalized_lag_blocks"],
+]);
+
+/**
+ * The public stale envelope for one chain-derived value (#209 §5). Pure: no
+ * clock, store or registry reads; the caller passes everything.
+ *
+ *   staleEnvelope({
+ *     block: { number, hash }, blockTime,           // the block the value was read at (unix seconds)
+ *     now,                                          // ms
+ *     budget: { seconds, head_lag_blocks, finalized_lag_blocks },  // the chain's freshness budget (#109)
+ *     lag: { head_lag_blocks, finalized_lag_blocks },               // from the health recorder
+ *     servedBy, preferred,                          // endpoint ids, for the fallback note
+ *   })
+ *   → { block_number, block_time, status, age_seconds, stale_on, fallback_note }
+ *
+ * Budget values are set after baseline measurement; a null entry is not
+ * checked. With no budget entry at all, or no block, the status is
+ * `unavailable` (never assumed current). `stale` when any checked dimension
+ * is over its budget, or cannot be measured: an unknown lag is reported as
+ * `<dimension>_unknown` in `stale_on`, never read as current. The block number
+ * and time are carried whatever the status, so a stale value always says how
+ * old it is. No endpoint id, URL or host appears in the envelope.
+ */
+export function staleEnvelope({ block, blockTime, now, budget = {}, lag = {}, servedBy = null, preferred = null } = {}) {
+  const b = budget || {}, l = lag || {};
+  const checked = BUDGET_KEYS.filter(([, k]) => b[k] != null);
+  const note = servedBy && preferred && servedBy !== preferred
+    ? "Served from a backup data source while the usual source is unavailable."
+    : null;
+  const known = !!block && blockTime != null && Number.isFinite(Number(blockTime));
+  const out = {
+    block_number: block ? block.number : null,
+    block_time: known ? new Date(Number(blockTime) * 1000).toISOString() : null,
+    status: "unavailable",
+    age_seconds: known ? Math.max(0, Math.floor(now / 1000) - Math.floor(Number(blockTime))) : null,
+    stale_on: [],
+    fallback_note: note,
+  };
+  if (!known || !checked.length) return out;
+  const measured = { age: out.age_seconds, head_lag: l.head_lag_blocks, finalized_lag: l.finalized_lag_blocks };
+  for (const [dim, key] of checked) {
+    const v = measured[dim];
+    if (v == null || !Number.isFinite(v)) out.stale_on.push(dim + "_unknown");
+    else if (v > b[key]) out.stale_on.push(dim);
+  }
+  out.status = out.stale_on.length ? "stale" : "current";
+  return out;
+}
+
+/**
+ * Per-field staleness for a response built from several chain-derived values
+ * (for example one per chain): each field gets its own envelope, and the
+ * response status is the worst of them (unavailable > stale > current), so one
+ * stale field is never hidden behind a current one.
+ *   responseFreshness({ [field]: staleEnvelope args }) →
+ *     { status, stale_fields, unavailable_fields, oldest_block_time, fields: { [field]: envelope } }
+ */
+export function responseFreshness(fields = {}) {
+  const rank = { current: 0, stale: 1, unavailable: 2 };
+  const out = { status: "unavailable", stale_fields: [], unavailable_fields: [], oldest_block_time: null, fields: {} };
+  const names = Object.keys(fields).sort();
+  let worst = -1;
+  for (const name of names) {
+    const env = staleEnvelope(fields[name]);
+    out.fields[name] = env;
+    if (env.status === "stale") out.stale_fields.push(name);
+    if (env.status === "unavailable") out.unavailable_fields.push(name);
+    if (env.block_time && (!out.oldest_block_time || env.block_time < out.oldest_block_time)) out.oldest_block_time = env.block_time;
+    worst = Math.max(worst, rank[env.status]);
+  }
+  if (worst >= 0) out.status = FRESHNESS_STATES[worst];
+  return out;
+}
+
+/** Attach a freshness envelope to a response body without changing the body. */
+export function withFreshness(body, envelope) {
+  return Object.freeze({ ...body, freshness: envelope });
+}
+
 /**
  * Drill-down: which endpoint, attempt and checkpoint supplied a published
  * observation (from the #208 checkpoint store). → null when unknown.

@@ -32,7 +32,8 @@ links? }, now)`. Producers call this; the queue computes no findings.
   new one.
 - Automatic producers, run on a schedule with no manual action:
   - `evidenceDueRequests(evidence, now)`: evidence at or past `review_by` (not
-    superseded). The cause is `id@review_by`.
+    superseded). The cause is `id@review_by`. `review_by` may be epoch
+    milliseconds or an ISO 8601 timestamp (added 2026-12-16).
   - `overrideExpiryRequests(overrides, now, notice_ms = 14 days)`: active
     overrides within the notice period. The cause is `id@expires_at`.
 

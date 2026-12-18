@@ -19,6 +19,7 @@ import * as yaml from "js-yaml";
 import {
   NOTES_DIR, START, END, readNotes, parseNote, validate, assemble, release, outside, region, sections,
   checkChangelog, lostEntries, directSections, expectNotes, parseArgs, mergeOrder, landedOrder, isShallow, block,
+  resolveLandedRef,
 } from "../scripts/changelog.mjs";
 import { MANIFEST, checkPublishManifest } from "../scripts/publish-manifest.mjs";
 import { isInternalPath } from "../worker/lib/internal-paths.js";
@@ -32,6 +33,14 @@ const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+// A check that could not run here. It is printed and counted as not run in
+// the total line, never as a pass (#598: in a shallow CI checkout the
+// merge-order check on the real tree used to vanish from a "n/n passed").
+const notRun = [];
+function skip(name, why) {
+  notRun.push(name);
+  console.log(`SKIP  ${name}  (not run: ${why})`);
 }
 const read = (p) => fs.readFileSync(p, "utf8");
 const codes = (list) => list.map((p) => p.code).sort();
@@ -108,32 +117,19 @@ check("release: the old sections follow unchanged", released.endsWith(baseLog.sl
 check("release: released notes are then 'duplicate-in-changelog' if kept, and not lost if deleted",
   checkChangelog(ok.notes, released).every((p) => p.code === "duplicate-in-changelog") && lostEntries(readNotes(path.join(FIX, "ok", "notes")), [], released).length === 0);
 
-// The real CHANGELOG.md: unchanged by assembly outside the region, and the
-// test that reads it still finds its sentence.
-const realLog = read(path.join(root, "CHANGELOG.md"));
+// The repository does not commit CHANGELOG.md. Unreleased notes are files;
+// released history is docs/changelog/released.md. --print is the combined view.
 const realNotes = validate(readNotes(path.join(root, NOTES_DIR)));
 check(`${NOTES_DIR}/ on this checkout validates`, realNotes.problems.length === 0, realNotes.problems);
-const realAssembled = assemble(realNotes.notes, realLog);
-check("real CHANGELOG.md: every existing section is byte for byte the same after assembly", outside(realAssembled) === outside(realLog));
-check("real CHANGELOG.md: sentence read by test/api-legacy-shapes.mjs survives assembly", /legacy score endpoints are frozen/i.test(realAssembled));
-check("real CHANGELOG.md: no conflict markers, markers well formed", checkChangelog(realNotes.notes, realLog).length === 0, checkChangelog(realNotes.notes, realLog));
-// Owner decision on #598 (2026-12-16): merge order, assembled file committed.
-// PRs add note files only and never rewrite the region (that would bring the
-// conflict back); the region is refreshed on main. So on any checkout the
-// committed region may lag behind new notes, but it may not hold a section
-// that is no longer a note, and the sections it holds must be in merge order
-// (checked with the full history; a shallow checkout cannot see landing order).
+check("CHANGELOG.md is not committed (a shared file is what made every pull request conflict)", !fs.existsSync(path.join(root, "CHANGELOG.md")));
+const realReleased = read(path.join(root, "docs/changelog/released.md"));
+check("released history has a title, no assembled region, and the freeze sentence",
+  realReleased.startsWith("# Changelog\n") && region(realReleased) === null && /legacy score endpoints are frozen/i.test(realReleased));
+check("released history and the notes do not contradict each other", checkChangelog(realNotes.notes, realReleased).length === 0, checkChangelog(realNotes.notes, realReleased));
 {
-  const r = region(realLog);
-  check("real CHANGELOG.md carries the assembled marker region (committed, owner decision)", r && !r.error, r);
-  const have = sections(realLog.slice(r.start, r.end)).map((x) => x.heading);
-  const noteHeads = new Set(realNotes.notes.map((n) => n.heading));
-  check("real CHANGELOG.md region holds no section that is not a current note (a released or deleted note was not left behind)",
-    have.every((h) => noteHeads.has(h)), have.filter((h) => !noteHeads.has(h)));
-  if (!isShallow(root)) {
-    const ordered = sections(block(realNotes.notes, landedOrder(root))).map((x) => x.heading).filter((h) => have.includes(h));
-    check("real CHANGELOG.md region lists its sections in merge order (notes newer than the last refresh may be missing)", JSON.stringify(have) === JSON.stringify(ordered), { have, ordered });
-  }
+  const printed = assemble(realNotes.notes, realReleased);
+  check("--print would show the unreleased notes above the released history",
+    printed.includes(START) && printed.includes("legacy score endpoints are frozen") && printed.indexOf(START) < printed.toLowerCase().indexOf("legacy score endpoints are frozen"));
 }
 
 // ---------------------------------------------------------------- CLI args
@@ -145,6 +141,9 @@ check("args: --base needs a value", /needs a value/.test(argErr(["--check", "--b
 check("args: --expect takes a number", /issue or PR number/.test(argErr(["--check", "--expect", "abc"])));
 check("args: --expect #12 and 13 parse", JSON.stringify(parseArgs(["--check", "--expect", "#12", "--expect", "13"]).expect) === "[12,13]");
 check("args: an unknown flag is refused", /unknown argument/.test(argErr(["--check", "--fix"])));
+check("args: --landed-ref takes a ref and applies to merge order only",
+  parseArgs(["--write", "--landed-ref", "origin/main"]).landedRef === "origin/main" && parseArgs(["--write"]).landedRef === null
+  && /needs a value/.test(argErr(["--write", "--landed-ref"])) && /--order merge only/.test(argErr(["--write", "--order", "number", "--landed-ref", "main"])));
 
 // ------------------------------------------------------- Git: the trial merge
 
@@ -286,7 +285,65 @@ for (const out of ["_site", "dist"]) {
   check("CLI --check without --require-current on a shallow clone only warns (exit 0)", p.status === 0 && /WARN\s+shallow-history/.test(p.stdout), p.stdout);
 }
 
+// ------------------------- landing ref: a PR branch that merged main (#598)
+// Reproduction of the drift found on main 6e55342e: a PR branch merges main
+// (one first-parent commit brings every note landed since it branched), then
+// runs --write. On HEAD's history those notes tie and fall back to number
+// order; the PR lands with that order and main's --require-current fails.
+// Taking the order from origin/main makes the branch write exactly what main
+// assembles once the PR lands.
+{
+  const up = path.join(tmpRoot, "upstream");
+  fs.mkdirSync(up);
+  git(up, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(up, "CHANGELOG.md"), baseLog);
+  fs.mkdirSync(path.join(up, NOTES_DIR));
+  fs.writeFileSync(path.join(up, NOTES_DIR, "70-seventy.md"), "## Unreleased — Seventy (#70)\n\n- a\n");
+  git(up, "add", "-A"); git(up, "commit", "-q", "-m", "base");
+  const baseSha = git(up, "rev-parse", "HEAD").trim();
+  for (const [b, f, t] of [["pr-90", "90-ninety.md", "## Unreleased — Ninety (#90)\n\n- landed first\n"],
+    ["pr-80", "80-eighty.md", "## Unreleased — Eighty (#80)\n\n- landed second\n"]]) {
+    git(up, "checkout", "-q", "-b", b, "main");
+    fs.writeFileSync(path.join(up, NOTES_DIR, f), t);
+    git(up, "add", "-A"); git(up, "commit", "-q", "-m", b);
+    git(up, "checkout", "-q", "main"); git(up, "merge", "-q", "--no-ff", "--no-edit", b);
+  }
+  // A contributor's clone: the PR branch starts before 90 and 80 landed.
+  const pr = path.join(tmpRoot, "pr-clone");
+  execFileSync("git", ["clone", "-q", `file://${up}`, pr], { stdio: "ignore" });
+  git(pr, "checkout", "-q", "-b", "pr-60", baseSha);
+  fs.writeFileSync(path.join(pr, NOTES_DIR, "60-sixty.md"), "## Unreleased — Sixty (#60)\n\n- this PR\n");
+  git(pr, "add", "-A"); git(pr, "commit", "-q", "-m", "pr-60 note");
+  git(pr, "merge", "-q", "--no-edit", "origin/main");
+  const cliPr = (...a) => spawnSync(process.execPath, [SCRIPT, "--root", pr, ...a], { encoding: "utf8" });
+  const ids = (out) => sections(out).map((s) => Number(/\(#(\d+)/.exec(s.heading)?.[1])).filter((n) => n >= 60);
+  check("resolveLandedRef: origin/main when the clone has it, HEAD when it does not, an explicit ref as given",
+    resolveLandedRef(pr) === "origin/main" && resolveLandedRef(up) === "HEAD" && resolveLandedRef(pr, "HEAD") === "HEAD");
+  let p = cliPr("--print", "--landed-ref", "HEAD");
+  check("reproduction: on the PR branch's own history, the notes its merge of main brought tie and fall back to number order (90 above 80)",
+    p.status === 0 && JSON.stringify(ids(p.stdout)) === "[90,80,60,70]", p.stdout + p.stderr);
+  p = cliPr("--print");
+  check("default landing ref on a PR branch is origin/main: main's order (80 above 90), this PR's note above every landed note",
+    p.status === 0 && JSON.stringify(ids(p.stdout)) === "[60,80,90,70]", p.stdout + p.stderr);
+  p = cliPr("--check");
+  check("--check names the landing ref it used", p.status === 0 && /merge order on origin\/main/.test(p.stdout), p.stdout);
+  p = cliPr("--check", "--landed-ref", "nosuch");
+  check("an unknown --landed-ref is a usage error (exit 2), never a silent fallback", p.status === 2 && /does not name a commit/.test(p.stderr), p.stdout + p.stderr);
+  p = cliPr("--write");
+  const written = read(path.join(pr, "CHANGELOG.md"));
+  git(pr, "add", "-A"); git(pr, "commit", "-q", "-m", "refresh");
+  git(pr, "push", "-q", "origin", "pr-60");
+  git(up, "merge", "-q", "--no-ff", "--no-edit", "pr-60");
+  const cliUp = (...a) => spawnSync(process.execPath, [SCRIPT, "--root", up, ...a], { encoding: "utf8" });
+  p = cliUp("--check", "--require-current");
+  check("after the PR lands, main's --check --require-current passes on the file the branch wrote",
+    p.status === 0 && read(path.join(up, "CHANGELOG.md")) === written, p.stdout + p.stderr);
+  check("main's own assembly after the merge is byte-identical to the branch's --write",
+    cliUp("--print").stdout === written);
+}
+
 fs.rmSync(tmpRoot, { recursive: true, force: true });
 const nfail = results.filter((x) => !x.ok).length;
-console.log(`\n${results.length - nfail}/${results.length} passed`);
+const nr = notRun.length ? `, ${notRun.length} not run: ${notRun.join("; ")}` : "";
+console.log(`\n${results.length - nfail}/${results.length} passed${nr}`);
 process.exit(nfail ? 1 : 0);

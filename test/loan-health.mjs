@@ -53,5 +53,25 @@ check("mobile cards carry the same HF values", mob.cards.map((c) => c.value).joi
 check("export carries the same HF values", csv.slice(1).map((l) => l.split(",")[2]).join() === api.rows.map((r) => r.hf).join(), csv);
 check("no projection has a portfolio HF field", !/portfolio_h(ealth|f)/i.test(JSON.stringify([api, mob]) + csv.join()), null);
 
+console.log("check 22: isolated breaches before aggregate summaries (#850)");
+{
+  // C is deep in breach, D barely; E (HF 10) and G (HF 2) are healthy. Pooled they look safe.
+  const ps = [
+    pos("c-c", "acct_C", "collateral", "500"), pos("c-d", "acct_C", "debt", "800"),
+    pos("d-c", "acct_D", "collateral", "1180"), pos("d-d", "acct_D", "debt", "1000"),
+    pos("e-c", "acct_E", "collateral", "125000"), pos("e-d", "acct_E", "debt", "10000"),
+    pos("g-c", "acct_G", "collateral", "25000"), pos("g-d", "acct_G", "debt", "10000"),
+  ];
+  const w = L.portfolioLoans(ps);
+  const ids = w.scopes.map((s) => s.account_id);
+  check("both breached scopes come before any healthy one, worst first", ids.slice(0, 2).join() === "acct_C,acct_D" && w.breached.length === 2, w.scopes.map((s) => [s.account_id, s.health_factor]));
+  check("healthy scopes order by health factor numerically (2 before 10)", ids.indexOf("acct_G") < ids.indexOf("acct_E"), ids);
+  const keys = Object.keys(w);
+  check("the view lists scopes and breaches before its debt totals", keys.indexOf("scopes") < keys.indexOf("known_debt_usd") && keys.indexOf("breached") < keys.indexOf("known_debt_usd"), keys);
+  const api = L.project(w, "api"), mob = L.project(w, "mobile"), csv = L.project(w, "export").split("\n");
+  check("API, mobile and export each lead with the breached scopes", api.rows[0].state === "breached" && mob.cards[0].badge === "breached" && csv[1].split(",")[1] === "breached", { api: api.rows[0], mob: mob.cards[0], csv: csv[1] });
+  check("no projection carries a pooled or portfolio-wide health factor", !/cross_scope_health_factor|portfolio_h/i.test(JSON.stringify([api, mob]) + csv.join()) && w.cross_scope_health_factor === "suppressed", null);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

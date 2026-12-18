@@ -101,9 +101,78 @@ export function applyChange(book, change, { tenant_id, expected_version, recover
     },
     effective_at: change.effective_at,
     known_at: change.known_at,
+    // Audit: who made the change (an opaque reference, never the raw id) and,
+    // for a reversal, which event it reverts.
+    actor: change.actor ? opaqueRef('actor', change.actor) : null,
+    ...(Number.isInteger(change.reverts) ? { reverts: change.reverts } : {}),
   };
   const next = { ...book, version: book.version + 1, events: [...book.events, ev] };
-  return { ok: true, book: next, log: { book: ref, account: opaqueRef('acct', account_id), op: ev.op, version: next.version } };
+  return { ok: true, book: next, log: { book: ref, account: opaqueRef('acct', account_id), op: ev.op, version: next.version, actor: ev.actor, ...(ev.reverts ? { reverts: ev.reverts } : {}) } };
+}
+
+/**
+ * Reverse one earlier change by appending its inverse: the account returns to
+ * the state it would have without that event. History is never edited; the
+ * reversal is a new, versioned event that names the event it reverts. Every
+ * rule of applyChange (tenant, version, primary login) still applies.
+ */
+export function revertChange(book, seq, { tenant_id, expected_version, actor, effective_at, known_at, recovery_path = false } = {}) {
+  const ref = opaqueRef('book', book.book_id);
+  if (tenant_id !== book.tenant_id) return { ok: false, code: 'not_found', log: { book: ref, code: 'not_found', version: book.version } };
+  const target = book.events.find((e) => e.seq === seq);
+  if (!target) return { ok: false, code: 'unknown_event', log: { book: ref, code: 'unknown_event', version: book.version } };
+  if (book.events.some((e) => e.reverts === seq)) return { ok: false, code: 'already_reverted', log: { book: ref, code: 'already_reverted', version: book.version } };
+  const without = { ...book, events: book.events.filter((e) => e.seq !== seq) };
+  const prior = stateOf(without, target.account_id);
+  const change = prior
+    ? { op: 'relink', account_id: target.account_id, source: prior.source, purpose: prior.purpose, role: prior.role, flags: { ...prior.flags }, effective_at, known_at, actor, reverts: seq }
+    : { op: 'remove', account_id: target.account_id, effective_at, known_at, actor, reverts: seq };
+  return applyChange(book, change, { tenant_id, expected_version, recovery_path });
+}
+
+/**
+ * Membership generation of one account: the number of events that touched it.
+ * Any join, removal, relink or correction of that account moves it; changes to
+ * other accounts do not. Proof of control (#846) is bound to it.
+ */
+export function generationOf(book, account_id) {
+  return book.events.filter((e) => e.account_id === account_id).length;
+}
+
+/**
+ * Wallet-link removals, for the append-only log kept outside book backups.
+ * Each entry has what reconcileAfterRestore needs to re-apply it.
+ */
+export function removalsOf(book) {
+  return book.events.filter((e) => e.op === 'remove').map((e) => ({ book_id: book.book_id, account_id: e.account_id, effective_at: e.effective_at, known_at: e.known_at }));
+}
+
+/**
+ * After a restore from backup (#844, residual check 48): re-apply every
+ * removal from the outside log that the restored book does not already hold,
+ * so a revoked wallet link never comes back. Removals were authorized when
+ * they were made, so they go through the recovery path; the tenant check and
+ * version rules of applyChange still apply. Re-applying moves the account's
+ * generation, which invalidates any proof bound to the restored state (#846).
+ */
+export function reconcileAfterRestore(book, removals, { tenant_id } = {}) {
+  if (tenant_id !== book.tenant_id) return { ok: false, code: 'not_found' };
+  let cur = book, applied = 0;
+  for (const r of [...removals].sort((a, b) => a.known_at - b.known_at)) {
+    if (r.book_id !== book.book_id) continue;
+    const held = cur.events.some((e) => e.op === 'remove' && e.account_id === r.account_id && e.known_at >= r.known_at);
+    if (held || !currentMember(cur, r.account_id)) continue;
+    const res = applyChange(cur, { op: 'remove', account_id: r.account_id, effective_at: r.effective_at, known_at: r.known_at, actor: 'restore-reconcile' }, { tenant_id, expected_version: cur.version, recovery_path: true });
+    if (!res.ok) return { ok: false, code: res.code, applied };
+    cur = res.book; applied++;
+  }
+  return { ok: true, book: cur, applied };
+}
+
+/** The account's latest state in the log (included or not), or null if it is not a member. */
+function stateOf(book, account_id) {
+  const last = book.events.filter((e) => e.account_id === account_id).sort((x, y) => x.effective_at - y.effective_at || x.seq - y.seq).pop();
+  return last && last.op !== 'remove' ? last : null;
 }
 
 /**
@@ -149,11 +218,33 @@ export function membersAt(book, t, k = Infinity) {
   return [...state.values()].filter((e) => e.flags.include).sort((a, b) => (a.account_id < b.account_id ? -1 : 1));
 }
 
+/** Version of the membership log as known at k: the sequence number of the last event known by then (0 for none). */
+export function versionKnownAt(book, k = Infinity) {
+  let v = 0;
+  for (const e of book.events) if (e.known_at <= k && e.seq > v) v = e.seq;
+  return v;
+}
+
 /** The as-operated book at t (what was in it), frozen as a snapshot with a hash. */
 export function snapshotAt(book, t, k = Infinity) {
   const members = membersAt(book, t, k).map((e) => ({ account_id: e.account_id, source: e.source, purpose: e.purpose, role: e.role, flags: e.flags }));
-  const body = { book_id: book.book_id, effective_at: t, known_at: k === Infinity ? null : k, members };
+  // The membership version the snapshot was taken from (#1018): the last event
+  // known at k. It is inside the hash, so a view sealed from this snapshot can
+  // be checked against the version it claims.
+  const membership_version = versionKnownAt(book, k);
+  const body = { book_id: book.book_id, tenant_ref: opaqueRef('tref', book.tenant_id), membership_version, effective_at: t, known_at: k === Infinity ? null : k, members };
   return Object.freeze({ ...body, snapshot_hash: hashOf(body) });
+}
+
+/**
+ * Scope a request for a book (#847 endpoints). A book of another tenant and a
+ * book that does not exist give the same answer, so an id never confirms
+ * that someone else's portfolio exists.
+ */
+export function bookForTenant(books, tenant_id, book_id) {
+  const b = typeof book_id === 'string' ? books.get(book_id) : undefined;
+  if (!b || typeof tenant_id !== 'string' || b.tenant_id !== tenant_id) return { ok: false, code: 'not_found' };
+  return { ok: true, book: b };
 }
 
 /** Accounts that were members throughout [t0, t1] as known at k: a constant cohort. */

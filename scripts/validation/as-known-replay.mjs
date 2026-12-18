@@ -50,13 +50,22 @@ export function restatedPacket(timeline, decision_time) {
  * dependency id are merged, never added once per path.
  */
 export function overlapOnce(exposures) {
+  // Each (dependency, position) counts once. A position reported again with a
+  // different amount, or an amount that is not a finite non-negative number,
+  // leaves the dependency unresolved instead of keeping whichever came first
+  // (DFS-20261218-S02).
   const byDep = new Map();
   for (const e of exposures) {
-    const cur = byDep.get(e.dependency) ?? { dependency: e.dependency, amount: 0, paths: [] };
-    if (!cur.paths.includes(e.position)) { cur.amount += e.amount; cur.paths.push(e.position); }
+    const cur = byDep.get(e.dependency) ?? { dependency: e.dependency, amount: 0, paths: [], seen: new Map(), problems: [] };
+    const ok = typeof e.amount === 'number' && Number.isFinite(e.amount) && e.amount >= 0;
+    if (!ok) cur.problems.push({ position: e.position, kind: 'amount_invalid' });
+    else if (cur.seen.has(e.position)) { if (cur.seen.get(e.position) !== e.amount) cur.problems.push({ position: e.position, kind: 'conflicting_amounts' }); }
+    else { cur.seen.set(e.position, e.amount); cur.amount += e.amount; cur.paths.push(e.position); }
     byDep.set(e.dependency, cur);
   }
-  return [...byDep.values()];
+  return [...byDep.values()].map(({ seen, problems, ...d }) => (problems.length
+    ? { ...d, amount: null, status: 'unresolved', problems }
+    : { ...d, status: 'quantified' }));
 }
 
 /**

@@ -23,7 +23,18 @@ export const REGISTRY = Object.freeze({
 /** Incompatibilities between two runs; [] means they may be compared. */
 export function incompatibilities(a, b) {
   const p = [];
-  for (const k of ['snapshot_hash', 'membership_version', 'cutoff', 'price_basis']) if (a[k] !== b[k]) p.push(`${k} differs`);
+  const absent = (v) => v === undefined || v === null || v === '';
+  // A missing basis is never "equal" to another missing basis (#851): it is named.
+  for (const k of ['snapshot_hash', 'membership_version', 'cutoff', 'price_basis']) {
+    if (absent(a[k]) || absent(b[k])) p.push(`${k} missing`);
+    else if (a[k] !== b[k]) p.push(`${k} differs`);
+  }
+  // Runs carry the hash of the inputs they actually read; a run without one is compared on its labels only.
+  // Both without one: compared on labels only. One with and one without: refused.
+  if (!absent(a.input_hash) || !absent(b.input_hash)) {
+    if (absent(a.input_hash) || absent(b.input_hash)) p.push('input_hash missing');
+    else if (a.input_hash !== b.input_hash) p.push('input_hash differs');
+  }
   if (a.metric === b.metric) {
     for (const k of REGISTRY[a.metric]?.basis || []) if (k !== 'valuation' && a[k] !== b[k]) p.push(`${k} differs for ${a.metric}`);
   }
@@ -81,14 +92,22 @@ export function tailMeasure(samples, metric = 'conditional_tail', q = 0.05) {
  * positions: [{ id, asset_id, collateral_units: "d", price: "d", debt_usd: "d", threshold: "d" }]
  * depth: { asset_id: "usd available before price impact" }
  */
-export function jointShock(positions, { price_shock = {}, depth = {} }) {
+export function jointShock(positions, { price_shock = {}, debt_shock = {}, depth = {} }) {
   const left = Object.fromEntries(Object.entries(depth).map(([k, v]) => [k, dec(v)]));
   const rows = [];
+  // A position that cannot be valued is excluded with its reason: it never
+  // throws, never counts as safe and never draws on the shared depth.
+  const exclusions = [];
   for (const p of [...positions].sort((a, b) => (a.id < b.id ? -1 : 1))) {
-    const px = (dec(p.price) * (S + (dec(price_shock[p.asset_id] ?? '0')))) / S;
+    const missing = ['price', 'collateral_units', 'debt_usd', 'threshold'].filter((f) => dec(p[f]) === null);
+    const pShock = dec(price_shock[p.asset_id] ?? '0'), dShock = dec(debt_shock[p.debt_asset_id] ?? '0');
+    if (pShock === null || dShock === null) missing.push('shock');
+    if (missing.length) { exclusions.push({ id: p.id, reason: `cannot value: missing ${missing.join(', ')}` }); continue; }
+    const px = (dec(p.price) * (S + pShock)) / S;
     const colUsd = (dec(p.collateral_units) * px) / S;
     const weighted = (colUsd * dec(p.threshold)) / S;
-    const debt = dec(p.debt_usd);
+    // Debt shock: a debt denominated in an asset that moves raises (or lowers) the USD owed.
+    const debt = (dec(p.debt_usd) * (S + dShock)) / S;
     const needs = weighted < debt;
     let sold = 0n, shortfall = 0n;
     if (needs) {
@@ -98,17 +117,28 @@ export function jointShock(positions, { price_shock = {}, depth = {} }) {
       left[p.asset_id] = avail - sold;
       shortfall = debt - sold;
     }
-    rows.push({ id: p.id, driver: needs ? 'collateral below threshold after shock' : 'none', denominator: 'debt_usd', collateral_usd: str(colUsd, 2), debt_usd: str(debt, 2), liquidated_usd: str(sold, 2), shortfall_usd: str(shortfall, 2) });
+    rows.push({ id: p.id, driver: needs ? (dShock > 0n && (colUsd * dec(p.threshold)) / S >= dec(p.debt_usd) ? 'debt shock pushed debt above weighted collateral' : 'collateral below threshold after shock') : 'none', denominator: 'debt_usd', debt_shock: str(dShock, 4), collateral_usd: str(colUsd, 2), debt_usd: str(debt, 2), liquidated_usd: str(sold, 2), shortfall_usd: str(shortfall, 2) });
   }
-  return { rows, depth_remaining: Object.fromEntries(Object.entries(left).map(([k, v]) => [k, str(v, 2)])) };
+  return { rows, exclusions, depth_remaining: Object.fromEntries(Object.entries(left).map(([k, v]) => [k, str(v, 2)])) };
 }
 
 /** Run a registered deterministic model. Hosted AI is never used. */
 export function runModel(metric, compute, ctx) {
   if (!REGISTRY[metric]) return { ok: false, reason: `unknown model ${metric}` };
   const result = compute(ctx);
-  const body = { metric, model_version: REGISTRY[metric].version, snapshot_hash: ctx.snapshot_hash, membership_version: ctx.membership_version ?? null, cutoff: ctx.cutoff, price_basis: ctx.price_basis, baseline: ctx.baseline ?? null, exclusions: ctx.exclusions ?? [], result };
+  const basis = Object.fromEntries((REGISTRY[metric].basis || []).filter((k) => k !== 'valuation').map((k) => [k, ctx[k] ?? null]));
+  const body = { metric, model_version: REGISTRY[metric].version, snapshot_hash: ctx.snapshot_hash, membership_version: ctx.membership_version ?? null, cutoff: ctx.cutoff, price_basis: ctx.price_basis, ...basis, input_hash: ctx.inputs === undefined ? null : hashOf(ctx.inputs), baseline: ctx.baseline ?? null, exclusions: ctx.exclusions ?? [], result };
   return { ok: true, ...body, inference_usage: { calls: 0, input_tokens: 0, output_tokens: 0 }, run_hash: hashOf(body) };
+}
+
+/**
+ * Compare two runs only when they read identical inputs. Refuses with the
+ * named incompatibilities otherwise; never returns a partial comparison.
+ */
+export function compareRuns(a, b) {
+  const problems = incompatibilities(a, b);
+  if (problems.length) return { ok: false, reason: 'inputs_not_identical', problems };
+  return { ok: true, input_hash: a.input_hash, snapshot_hash: a.snapshot_hash, runs: [{ metric: a.metric, model_version: a.model_version, run_hash: a.run_hash, result: a.result }, { metric: b.metric, model_version: b.model_version, run_hash: b.run_hash, result: b.result }] };
 }
 
 /** Save a comparison into a pinned report: a new version; earlier versions untouched. */
