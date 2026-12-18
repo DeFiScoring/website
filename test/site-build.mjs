@@ -27,9 +27,10 @@ const read = (p) => fs.readFileSync(path.join(DIST, p), "utf8");
 const DASHBOARD = ["", "alerts", "approvals", "audit-toolkit", "audits", "custody-por", "issuer-due-diligence",
   "legal-compliance", "liquidity-redemption", "market-intel", "oracle-integrity", "portfolio",
   "portfolio-rwa-exposure", "report-issue", "reports", "risk-chatbot", "risk-profiler", "rwa-asset-score", "rwa-chatbot",
-  "scanner", "score", "settings", "states-gallery", "watchlist", "workspace", "yield-risk-adjusted", "inbox"];
+  "scanner", "score", "settings", "states-gallery", "watchlist", "workspace", "yield-risk-adjusted", "inbox", "dossiers", "flows", "usage"];
 const PUBLIC = ["", "account", "account/privacy", "admin", "admin/nodes", "api", "api/migration", "audits", "badge", "disclaimer",
-  "methodology", "pricing", "privacy", "terms", "trust",
+  "methodology", "methodology/models", "methodology/models/derivative-positions", "methodology/models/native-crypto", "methodology/models/nft-collection", "methodology/models/protocol-safety", "methodology/models/protocol-token", "methodology/models/rwa", "methodology/models/stablecoin-algorithmic", "methodology/models/stablecoin-crypto", "methodology/models/stablecoin-fiat", "methodology/models/wallet-credit", "methodology/models/wallet-health-legacy",
+  "pricing", "privacy", "terms", "trust",
   "research", "research/alerts/rule", "research/asset", "research/changelog", "research/compare",
   "research/portfolio", "research/portfolio/import", "research/rating", "research/review/incident",
   "research/review/report", "research/review/verify", "research/views", "research/watchlists"];
@@ -45,13 +46,18 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   await build({ out: OUT, time: "2026-12-08T00:00:00Z" });
 
   // ---- route manifest
-  check("27 dashboard pages are built", DASHBOARD.length === 27 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
+  check("30 dashboard pages are built", DASHBOARD.length === 30 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
     DASHBOARD.filter((d) => !exists(`dashboard/${d ? d + "/" : ""}index.html`)));
   check("every public page is built", PUBLIC.every((p) => exists(`${p ? p + "/" : ""}index.html`)),
     PUBLIC.filter((p) => !exists(`${p ? p + "/" : ""}index.html`)));
   check("every audit report page is built", AUDITS.every((a) => exists(`audits/${a}/index.html`)),
     AUDITS.filter((a) => !exists(`audits/${a}/index.html`)));
   check("feed, sitemap, robots, 404, manifest, release stamp and router are built", FILES.every(exists), FILES.filter((f) => !exists(f)));
+  // #1036: the dashboard layout appends the brand, so a title that already
+  // ended in it was announced as "Reports – DeFi Scoring — DeFi Scoring".
+  const doubled = fs.readdirSync(DIST, { recursive: true }).filter((f) => f.endsWith(".html"))
+    .filter((f) => /<title>[^<]*DeFi Scoring[^<]*DeFi Scoring[^<]*<\/title>/.test(read(f)));
+  check("no page title names the brand twice", doubled.length === 0, doubled);
   const built = fs.readdirSync(DIST, { recursive: true }).filter((f) => f.endsWith("index.html")).length;
   check("no page exists that the manifest does not list", built === DASHBOARD.length + PUBLIC.length + AUDITS.length,
     { built, listed: DASHBOARD.length + PUBLIC.length + AUDITS.length });
@@ -160,10 +166,9 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     linkCount++;
     if (!pathResolves(h, f) && !deadAll.has(h)) deadAll.set(h, f);
   }
-  // Known broken on main before this change, recorded rather than hidden:
-  // fixing it empties the list and the exact-equality check then fails
-  // until it is emptied here too.
-  const KNOWN_DEAD = ["/dashboard/watchlist.html"];
+  // Empty since /research/watchlists/ links /dashboard/watchlist/ (was the
+  // unbuilt /dashboard/watchlist.html). A new dead link fails this check.
+  const KNOWN_DEAD = [];
   check("every internal href/src on every page resolves to a built file, apart from the recorded dead links",
     JSON.stringify([...deadAll.keys()].sort()) === JSON.stringify([...KNOWN_DEAD].sort()) && linkCount > 100,
     { linkCount, dead: [...deadAll] });

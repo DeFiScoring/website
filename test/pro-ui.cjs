@@ -92,7 +92,9 @@ H.requireBuilt("dashboard/reports/index.html");
     calls.length = 0;
     const [dl] = await Promise.all([page.waitForEvent("download"), page.click("[data-export=csv]")]);
     const csv = fs.readFileSync(await dl.path(), "utf8");
-    ok("CSV download: safe filename and typed rows", /^defiscoring-exceptions-only-2026-12-01-[0-9a-f]{12}\.csv$/.test(dl.suggestedFilename()) && /record_type,section,id/.test(csv) && csv.includes("h2,holding"));
+    ok("CSV download: safe filename and typed rows", /^defiscoring-exceptions-only-2026-12-01-[0-9a-f]{12}\.csv$/.test(dl.suggestedFilename()) && /record_type,section,id/.test(csv) && /\r\nscenario,shock_15,/.test(csv));
+    // Lending stress has no Exposure section: the holdings the preview did not show are not in the file, and the file says so (S35).
+    ok("CSV download: carries only what the preview showed and names what the layout left out", !/\r\nposition,/.test(csv) && /left_out_by_layout,.*positions \(exposure\)/.test(csv));
     const [dl2] = await Promise.all([page.waitForEvent("download"), page.click("[data-export=json]")]);
     const j = JSON.parse(fs.readFileSync(await dl2.path(), "utf8"));
     ok("JSON download matches the preview revision", j.schema === "report-export/1" && j.output_mode === "exceptions_only" && j.coverage.label === "3 of 5 assessed");
@@ -160,6 +162,7 @@ H.requireBuilt("dashboard/reports/index.html");
     await page.getByRole("button", { name: "Lending stress" }).click();
     await page.getByRole("button", { name: "Preview report" }).click();
     await page.waitForSelector("#pr-doc");
+    ok("a new draft's first preview makes no freshness claim (only a resumed draft does)", (await page.locator("#pr-freshness").count()) === 0);
     await page.getByRole("button", { name: "Save draft" }).click();
     await page.getByRole("button", { name: "Blank report" }).click().catch(() => null);
     await ctx.route("**/api/v2/reports/capabilities", (r) => r.fulfill({ status: 200, contentType: "application/json",
@@ -168,6 +171,12 @@ H.requireBuilt("dashboard/reports/index.html");
     await page.locator("[data-open]").first().click();
     await page.waitForSelector("#pr-doc", { timeout: 5000 }).catch(() => null);
     ok("lapsed plan: a previewed draft reopens after reload with its preview", (await page.locator("#pr-doc").count()) === 1 && /1\.0625/.test(await frameText(page)));
+    {
+      const fr = page.locator("#pr-freshness");
+      const age = (Date.now() - Date.parse(fixture.cutoff)) / 3600e3;
+      const want = age > 24 ? "stale" : "current";
+      ok(`resumed draft states whether its sources are stale (${want}), announced as a status`, (await fr.count()) === 1 && (await fr.getAttribute("data-freshness")) === want && (await fr.getAttribute("role")) === "status" && (want === "current" || /stale/.test(await fr.innerText())), await fr.count() ? await fr.innerText() : "absent");
+    }
     ok("lapsed plan: its local exports stay available", (await page.locator("[data-export=csv]").count()) === 1 && await page.locator("[data-export=csv]").isEnabled());
     ok("no page errors (lapse reopen)", errors.length === 0, errors);
     await ctx.close();

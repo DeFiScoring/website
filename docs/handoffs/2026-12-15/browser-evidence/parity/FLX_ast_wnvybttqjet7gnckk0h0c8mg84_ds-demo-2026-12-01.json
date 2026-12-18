@@ -1,0 +1,283 @@
+{
+  "export_version": "1",
+  "demo": true,
+  "notice": "Demo data: invented assets and figures from the research fixture, not market data.",
+  "subject": {
+    "subject_type": "asset",
+    "asset_id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+    "name": "Fluxion",
+    "symbol": "FLX",
+    "classes": [
+      "defi-token"
+    ],
+    "issuer": null
+  },
+  "snapshot": {
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "model_version": "asset-2026.12-demo",
+    "model_card_url": "/methodology/#model-versioning",
+    "aggregation": "weighted_mean",
+    "superseded_by": null
+  },
+  "capitalization": {
+    "value": {
+      "value": "6100000000",
+      "unit": "USD",
+      "status": "observed",
+      "observed_at": "2026-12-01T00:00:00Z",
+      "source": "computed: price x circulating supply"
+    },
+    "formula": "cap_usd = price_usd x circulating_supply",
+    "price": {
+      "value": "6.1",
+      "unit": "USD per unit",
+      "status": "observed",
+      "observed_at": "2026-12-01T00:00:00Z",
+      "source": "Demo price feed"
+    },
+    "circulating_supply": {
+      "value": "1000000000",
+      "unit": "FLX units",
+      "status": "observed",
+      "observed_at": "2026-12-01T00:00:00Z",
+      "source": "Demo supply registry"
+    },
+    "rank": {
+      "value": "9",
+      "unit": "rank in cohort by circulating capitalization",
+      "status": "ranked",
+      "observed_at": "2026-12-01T00:00:00Z",
+      "source": "computed: cohort ranking"
+    }
+  },
+  "rating": {
+    "subject_type": "asset",
+    "status": "withheld",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "as_of": "2026-12-01T00:00:00Z",
+    "band": null,
+    "confidence": "low",
+    "coverage": {
+      "value": "0.40",
+      "unit": "share of rating weight backed by usable inputs",
+      "status": "observed",
+      "observed_at": "2026-12-01T00:00:00Z",
+      "source": "computed by model asset-2026.12-demo"
+    },
+    "reason_codes": [
+      "override_withholding"
+    ],
+    "missing_inputs": [
+      {
+        "dimension": "market_liquidity",
+        "input": "market_liquidity_f1",
+        "label": "Two-percent order-book depth",
+        "status": "insufficient",
+        "reason": "override_withholding"
+      },
+      {
+        "dimension": "custody_control",
+        "input": "custody_control_f1",
+        "label": "Validator or custodian concentration",
+        "status": "insufficient",
+        "reason": "override_withholding"
+      },
+      {
+        "dimension": "holder_concentration",
+        "input": "holder_concentration_f1",
+        "label": "Top-10 holder share",
+        "status": "insufficient",
+        "reason": "override_withholding"
+      },
+      {
+        "dimension": "contract_upgrade",
+        "input": "contract_upgrade_f1",
+        "label": "Upgrade delay",
+        "status": "insufficient",
+        "reason": "override_withholding"
+      }
+    ]
+  },
+  "dimensions": [
+    {
+      "key": "market_liquidity",
+      "label": "Market liquidity",
+      "required": true,
+      "status": "insufficient",
+      "reason": "override_withholding",
+      "severity": {
+        "value": null,
+        "unit": "severity points (0–100, higher = more risk)",
+        "status": "insufficient",
+        "reason": "override_withholding",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "weight": {
+        "value": "0.3",
+        "unit": "share of the overall rating",
+        "status": "observed",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "model card asset-2026.12-demo"
+      },
+      "contribution": {
+        "value": null,
+        "unit": "severity points",
+        "status": "insufficient",
+        "reason": "override_withholding",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "evidence_ids": [],
+      "inputs": [
+        {
+          "key": "market_liquidity_f1",
+          "label": "Two-percent order-book depth",
+          "value": null,
+          "unit": "USD",
+          "status": "insufficient",
+          "reason": "override_withholding",
+          "observed_at": "2026-12-01T00:00:00Z",
+          "source": "Demo market feed A",
+          "window": "P1D"
+        }
+      ]
+    },
+    {
+      "key": "custody_control",
+      "label": "Custody and control",
+      "required": true,
+      "status": "insufficient",
+      "reason": "override_withholding",
+      "severity": {
+        "value": null,
+        "unit": "severity points (0–100, higher = more risk)",
+        "status": "insufficient",
+        "reason": "override_withholding",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "weight": {
+        "value": "0.3",
+        "unit": "share of the overall rating",
+        "status": "observed",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "model card asset-2026.12-demo"
+      },
+      "contribution": {
+        "value": null,
+        "unit": "severity points",
+        "status": "insufficient",
+        "reason": "override_withholding",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "evidence_ids": [],
+      "inputs": [
+        {
+          "key": "custody_control_f1",
+          "label": "Validator or custodian concentration",
+          "value": null,
+          "unit": "%",
+          "status": "insufficient",
+          "reason": "override_withholding",
+          "observed_at": "2026-12-01T00:00:00Z",
+          "source": "Demo chain reader",
+          "window": "P7D"
+        }
+      ]
+    },
+    {
+      "key": "holder_concentration",
+      "label": "Holder concentration",
+      "required": true,
+      "status": "insufficient",
+      "reason": "override_withholding",
+      "severity": {
+        "value": null,
+        "unit": "severity points (0–100, higher = more risk)",
+        "status": "insufficient",
+        "reason": "override_withholding",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "weight": {
+        "value": "0.2",
+        "unit": "share of the overall rating",
+        "status": "observed",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "model card asset-2026.12-demo"
+      },
+      "contribution": {
+        "value": null,
+        "unit": "severity points",
+        "status": "insufficient",
+        "reason": "override_withholding",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "evidence_ids": [],
+      "inputs": [
+        {
+          "key": "holder_concentration_f1",
+          "label": "Top-10 holder share",
+          "value": null,
+          "unit": "%",
+          "status": "insufficient",
+          "reason": "override_withholding",
+          "observed_at": "2026-12-01T00:00:00Z",
+          "source": "Demo chain reader",
+          "window": "P7D"
+        }
+      ]
+    },
+    {
+      "key": "contract_upgrade",
+      "label": "Contract and upgrade risk",
+      "required": true,
+      "status": "insufficient",
+      "reason": "override_withholding",
+      "severity": {
+        "value": null,
+        "unit": "severity points (0–100, higher = more risk)",
+        "status": "insufficient",
+        "reason": "override_withholding",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "weight": {
+        "value": "0.2",
+        "unit": "share of the overall rating",
+        "status": "observed",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "model card asset-2026.12-demo"
+      },
+      "contribution": {
+        "value": null,
+        "unit": "severity points",
+        "status": "insufficient",
+        "reason": "override_withholding",
+        "observed_at": "2026-12-01T00:00:00Z",
+        "source": "computed by model asset-2026.12-demo"
+      },
+      "evidence_ids": [],
+      "inputs": [
+        {
+          "key": "contract_upgrade_f1",
+          "label": "Upgrade delay",
+          "value": null,
+          "unit": "hours",
+          "status": "insufficient",
+          "reason": "override_withholding",
+          "observed_at": "2026-12-01T00:00:00Z",
+          "source": "Demo research desk",
+          "window": "P90D"
+        }
+      ]
+    }
+  ],
+  "evidence": [],
+  "licence_register": "demo-1"
+}
