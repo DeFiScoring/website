@@ -24,7 +24,7 @@ it. No outcome is assumed.
 The inventory is [`docs/publishers.json`](publishers.json); `test/publishers.mjs`
 validates it and fails when a workflow job that deploys or uploads (a
 `--dry-run` excepted), an npm script or a repository script that publishes is
-not listed.
+not listed. The suite is not yet in `test/run.mjs` or any workflow, so CI does not run it; its runner line is pending on #200.
 
 | id | Role | State on 2026-12-14 | Identity it reports | Retirement gate |
 |---|---|---|---|---|
@@ -112,6 +112,7 @@ the owner's read posted on #126 on 2026-12-13T23:06Z.
 | Environment `production` | GitHub environment | `deploy.yml` `upload` | present; branch rule **missing** as of 12-13 | Owner 12-13: no reviewers, no wait timer, "No restriction"; 21 of the last 100 repository deployments used it at the first read; 22 counting the 21:39:51Z deployment of df2de95d |
 | Protection of `main` | branch rule / ruleset | merge gate | **missing** | API 2026-12-14: `protected: false`, no rulesets |
 | `D1_SCHEMA_READY_THROUGH` | repository variable | `deploy.yml` `candidate` | **missing** | candidate job 12-14 21:39:46Z: "repository variable D1_SCHEMA_READY_THROUGH is empty", 34 files unchecked |
+| `ATTEST_HEARTBEAT_URL` | repository secret (owner-provisioned) | `attest.yml` scheduled `attest` job, heartbeat step after the evidence upload | **missing** (not yet set; added after this record's reads) | external completion heartbeat for the scheduled attestation (#573). The step reference arrived with #681; the owner chose the service on 2026-12-15 and provisioning is pending (`docs/release-evidence.md`, "External completion heartbeat"). With the secret unset, `scripts/attest-heartbeat.mjs` prints a setup-pending warning. The URL is a credential: secret only, never in comments or logs |
 | Token scope ("Edit Cloudflare Workers", one account) | token property | upload | UNKNOWN | not readable from a repository; owner confirms in Cloudflare |
 | `HEALTH_DB` → D1 `defi_health` | Worker binding | Worker | present | upload log 12-14 21:40:40Z lists it |
 | `PROFILE_CACHE`, `DEFI_CACHE` | KV bindings | Worker | present | same log (namespace ids withheld) |
@@ -126,7 +127,7 @@ the owner's read posted on #126 on 2026-12-13T23:06Z.
 | TLS, zone and cache settings | Cloudflare zone | routing | UNKNOWN | dashboard only |
 | Workers Builds settings | Cloudflare | second publisher | present as of 12-13 (owner read); UNKNOWN since | check runs show it still building `main` at 21:41:30Z |
 | Node 22 | `.node-version` | build, upload | present | `scripts/toolchain-check.mjs` in every job |
-| Ruby 3.3.5 | `.ruby-version` | Jekyll build | present | build job 12-14 success |
+| Ruby for the Jekyll build | `.ruby-version` vs workflow `ruby-version` | Jekyll build | **disagree**: `.ruby-version` says `3.3.5`; every CI Jekyll build (`deploy.yml` `build`, `pages.yml`, `tests.yml`) installs `3.3.14` through `ruby/setup-ruby` with an inline `ruby-version: '3.3.14'` (ubuntu-latest 26.04 has no 3.3.5 build), so CI uses 3.3.14 and does not read `.ruby-version` | build job 12-14 success was on 3.3.14. `.ruby-version` (3.3.5) is read by local version managers and any builder that honours the file (whether Workers Builds does is not shown from here); the declared and the CI version differ, and `Gemfile.lock` pins no Ruby |
 | Wrangler 4.172.1 | `package-lock.json` | upload | present | upload log: "wrangler 4.172.1" |
 | `checks: read` for the attestation token | workflow permission | #548 second-publisher detection | **missing** | `attest.yml` grants `contents: read`, `actions: read` only (workflow change: S03) |
 
@@ -142,6 +143,7 @@ the owner's read posted on #126 on 2026-12-13T23:06Z.
 | `pages-production` branch rule `main` | environment rule | production | UNKNOWN | environments API refuses this session |
 | `PAGES_PREVIEWS` | repository variable | `pages.yml` `intent` | present (`true`) | owner 12-13 |
 | `PAGES_API_BOUND` | repository variable | production verify | missing (intended until the binding exists) | owner 12-13: only `PAGES_PREVIEWS` exists |
+| `RELEASE_STATIC_PUBLISHER` | repository variable | `attest.yml` `attest` and `settle`: Release ledger and the evidence report | missing (intended: unset reads as `worker`, which is true until the Pages cutover) | added 2026-12-18 (S20, after this record's reads). Who serves `/release.json`: set it to `pages` at cutover steps 2–4 (`docs/pages-migration.md`), never before. With `pages`, the report judges the static release on its own `pages.yml` record (`docs/release-evidence.md`, "Static release per component"). Any other value fails the step (exit 2) |
 | Pages production binding `API` → `defiscoring` | Pages project | router | UNKNOWN | dashboard only |
 | Pages preview bindings: none | Pages project | isolation | UNKNOWN | dashboard only (#134 OWNER-134-2) |
 | Workers Builds preview versions | Cloudflare | branch heads | present, and **wrong**: versions of the production Worker with production D1, KV, AI and secrets | owner 12-13; preview check runs on PR heads 12-14 |

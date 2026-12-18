@@ -14,6 +14,7 @@
 //   verifyStored(record)                      the stored copy still matches its hash
 //   verifyRegeneration(record, regenerated)   → { matches, regenerated_hash, differences[] }
 //   reportStatus(record, { retained, changes }) → current | superseded | corrected | inputs_not_retained
+//   missingStoredInputs(record)               required inputs absent from a stored record ([] when complete)
 //   publicVerify(lookup, id, hash)            → { known, created_at } and nothing else
 // ----------------------------------------------------------------------------
 
@@ -188,24 +189,55 @@ function diff(a, b, path, out) {
 function kind(v) { return v === null || v === undefined ? "null" : Array.isArray(v) ? "array" : typeof v; }
 function canonicalSafe(v) { try { return canonicalJson(v ?? null); } catch { return String(v); } }
 
+/* ---------- stored inputs ---------- */
+
+/**
+ * The required inputs a stored record lacks, by name. A record written by
+ * buildReportRecord is complete; one damaged in storage, or written by an
+ * older or foreign writer, may not be. Regeneration from it must be refused
+ * by name rather than attempted from a partial set.
+ */
+export function missingStoredInputs(record) {
+  const required = REPORT_TYPES[record?.type];
+  if (!required) return ["type"];
+  const inputs = record.inputs && typeof record.inputs === "object" ? record.inputs : {};
+  return required.filter((k) => inputs[k] == null || inputs[k] === "" || (Array.isArray(inputs[k]) && !inputs[k].length));
+}
+
+// Every stored snapshot identifier a regeneration reads, not only snapshot_ids:
+// a lookthrough report reads its price snapshot.
+function inputSnapshotIds(record) {
+  const ids = new Set(record.inputs?.snapshot_ids || []);
+  if (record.inputs?.price_snapshot_id) ids.add(record.inputs.price_snapshot_id);
+  return ids;
+}
+
 /* ---------- status ---------- */
 
 /**
  * retained(snapshot_id) → bool : whether an input snapshot is still stored.
- * changes: [{ snapshot_id, kind: "superseded"|"corrected", at, changelog_url }]
+ * changes: [{ snapshot_id, kind: "superseded"|"corrected", at, changelog_url,
+ *            replacement_snapshot_id?, case_id?, decision_ref? }]
  * Corrections outrank supersessions. A record whose inputs are gone can still
  * be downloaded from its stored copy, but it cannot be regenerated.
  */
 export function reportStatus(record, { retained = () => true, changes = [] } = {}) {
-  const ids = new Set(record.inputs.snapshot_ids || []);
+  const ids = inputSnapshotIds(record);
   const later = changes.filter((c) => ids.has(c.snapshot_id) && Date.parse(c.at) > Date.parse(record.created_at))
     .sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
   const corrected = later.filter((c) => c.kind === "corrected");
   const superseded = later.filter((c) => c.kind === "superseded");
-  const banner = (corrected[0] || superseded[0]) ? {
+  // The banner links the report to what changed it: the challenged input
+  // version and, for a correction, the case and decision that replaced it.
+  const first = corrected[0] || superseded[0];
+  const banner = first ? {
     kind: corrected.length ? "corrected" : "superseded",
-    at: (corrected[0] || superseded[0]).at,
-    changelog_url: (corrected[0] || superseded[0]).changelog_url ?? null,
+    at: first.at,
+    changelog_url: first.changelog_url ?? null,
+    challenged_snapshot_id: first.snapshot_id,
+    replacement_snapshot_id: first.replacement_snapshot_id ?? null,
+    case_id: first.case_id ?? null,
+    decision_ref: first.decision_ref ?? null,
   } : null;
   const notRetained = [...ids].filter((id) => !retained(id)).sort();
   const status = notRetained.length ? "inputs_not_retained"

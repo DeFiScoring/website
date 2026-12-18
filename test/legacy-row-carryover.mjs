@@ -15,12 +15,7 @@
 //     history), and the history endpoint still lists it with model: null;
 //   - a later successful scan adds a versioned row and the badge shows that.
 //
-// What does not hold yet is listed in KNOWN_GAPS: the badge, the share card
-// and the share page read the newest row whatever it is, so until that later
-// scan they still present the 575. Which stored rows to hold back, and what
-// to show in their place, is an owner decision recorded in #590 and in
-// docs/data-status.md. Each gap is a strict expected failure: when a reader
-// stops presenting the number, this suite fails until its entry is removed.
+// Current readers withhold the total-outage row; history remains intact.
 //
 // Boots the real worker/index.js. Only third-party HTTP is stubbed; the
 // wallet is synthetic. The KV shim honours expirationTtl against a clock the
@@ -38,21 +33,6 @@ const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 700)));
-}
-
-// reader → tracking issue. Remove an entry when that reader no longer
-// presents the carried row's number as the wallet's current score.
-const KNOWN_GAPS = {
-  badge: "#590",
-  card: "#590",
-  share: "#590",
-};
-const gaps = { xfail: 0, xpass: 0 };
-function knownGap(id, name, cond, detail) {
-  const issue = KNOWN_GAPS[id];
-  if (!issue) return check(name, cond, detail);
-  if (cond) { gaps.xpass++; check(name + ` — listed as expected failure ${issue} but now passes; remove it from KNOWN_GAPS`, false, detail); }
-  else { gaps.xfail++; console.log(`XFAIL ${name}  [${issue}]  →  ${String(JSON.stringify(detail)).slice(0, 200)}`); }
 }
 
 // --- clock + TTL-aware KV ------------------------------------------------------
@@ -220,10 +200,9 @@ check("seed: one history row, stored with the fixture's exact source_json, and t
     H.body.history[0].computed_at === seededAt, H.body || H.text);
 }
 
-// --- 4. known gap: the public readers still present the carried number -----------------
-// "Does not present it as current" is either outcome #590 leaves open: the
-// number is absent, or it is shown with an explicit unverified label.
-const presentsAsCurrent = (text) => text.includes(OLD_SCORE) && !/unverified|not verified/i.test(text);
+// --- 4. current readers withhold the carried number -----------------
+// The selected policy removes the number from current-score surfaces.
+const presentsAsCurrent = (text) => text.includes(OLD_SCORE);
 {
   const blank = "0x" + "0".repeat(36) + "c044"; // synthetic, never scanned
   const shown = {};
@@ -233,8 +212,10 @@ const presentsAsCurrent = (text) => text.includes(OLD_SCORE) && !/unverified|not
       control.status === 200 && !control.text.includes(OLD_SCORE), control.text.slice(0, 300));
     const r = await read(W);
     shown[id] = r;
+    if (id !== "share") check(`${id}: accessible label and title describe an unscored wallet`,
+      /no scan yet|not scored/i.test(label(r.text)) && /<title>[^<]*(?:no scan yet|not scored)/i.test(r.text), label(r.text));
     check(`${id}: answers HTTP 200 for the carried wallet`, r.status === 200, r.status);
-    knownGap(id, `${id}: does not present the carried outage row's ${OLD_SCORE} as the wallet's current score`,
+    check(`${id}: does not present the carried outage row's ${OLD_SCORE} as the wallet's current score`,
       r.status === 200 && !presentsAsCurrent(r.text), id === "share" ? (/<title>(.*?)<\/title>/.exec(r.text) || [])[1] : label(r.text));
   }
   check("the three readers agree with each other about the carried wallet",
@@ -267,9 +248,6 @@ const presentsAsCurrent = (text) => text.includes(OLD_SCORE) && !/unverified|not
   check("recovery: the health:v1: entry is still untouched", raw(fx.cache.key) === fx.cache.value);
 }
 
-console.log(`\ncarry-over: ${gaps.xfail} expected failures (linked), ${gaps.xpass} unexpected passes`);
-check("every known gap names a reader that exists and an owning issue",
-  Object.entries(KNOWN_GAPS).every(([id, issue]) => id in READERS && /^#\d+$/.test(issue)), KNOWN_GAPS);
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

@@ -30,10 +30,55 @@ const CANDIDATES = ["paid-platform-features", "isolated-environment", "market-da
   "production-credentials", "indexer-capacity", "non-evm-node", "staff-step-up-authenticator", "licensed-historical-data",
   "peer-comparison-access", "device-testing-service", "operations-cover", "hosted-rpc-contract"];
 check("every candidate item named in #202 and #115 has a row", CANDIDATES.every((c) => reg.rows.some((r) => r.id === c)), CANDIDATES.filter((c) => !reg.rows.some((r) => r.id === c)));
+// #115 "Later infrastructure prerequisites", items 1–8, each recorded exactly once: items 1–7
+// as register rows, item 8 (shadow period on real traffic) as the activation path's shadow
+// gate through #214 — a gate, not a separate row, so it is not counted twice.
+{
+  const EPIC_115 = { 1: "owner-operated-nodes", 2: "connector-network-path", 3: "hosted-rpc-contract", 4: "production-credentials",
+    5: "indexer-capacity", 6: "non-evm-node", 7: "operations-cover", 8: { gate: "shadow" } };
+  const placed = Object.entries(EPIC_115).map(([n, where]) => {
+    const rows = typeof where === "string" ? reg.rows.filter((r) => r.id === where).length : 0;
+    const gates = typeof where === "object" ? reg.activation_path.filter((g) => g.gate === where.gate && g.issues.includes("#214")).length : 0;
+    const shadowRows = reg.rows.filter((r) => /shadow/i.test(r.id)).length;
+    return { n, ok: rows + gates === 1 && shadowRows === 0 };
+  });
+  check("#115 items 1–8 each appear exactly once: items 1–7 as rows, item 8 as the #214 shadow gate (no duplicate shadow row)",
+    placed.every((p) => p.ok), placed.filter((p) => !p.ok));
+}
 check("owner-operated items are flagged", ["owner-operated-nodes", "connector-network-path", "non-evm-node"].every((id) => reg.rows.find((r) => r.id === id).owner_operated_node === true));
 check("the activation path names evidence and an approver at every gate, and the owner decides last",
   reg.activation_path.map((g) => g.gate).join(">") === "simulator>shadow>canary>primary" && /designated owner/.test(reg.activation_path.at(-1).approver));
 check("a review is planned at the M1, M2 and M3 gates", ["M1", "M2", "M3"].every((m) => reg.reviews.some((v) => v.gate === m)));
+
+// Each row names its evidence and the gate it is approved at, and whether an outside party is involved.
+check("every row names the evidence needed before approval and the gate it is approved at",
+  reg.rows.every((r) => String(r.evidence).length > 20 && ["shadow", "canary", "primary", "M2 gate", "M3 gate"].includes(r.activation_gate)),
+  reg.rows.filter((r) => !(String(r.evidence).length > 20)).map((r) => r.id));
+check("owner-operated items are approved on the real-node activation path (shadow, canary or primary)",
+  reg.rows.filter((r) => r.owner_operated_node).every((r) => ["shadow", "canary", "primary"].includes(r.activation_gate)));
+check("every row is needed for live activation only, never for fixture work", reg.rows.every((r) => r.needed_for === "live activation"));
+check("every row says whether it depends on an outside party (a role, never a vendor name)",
+  reg.rows.every((r) => "external_party" in r) && reg.rows.some((r) => r.external_party === null) && reg.rows.some((r) => r.external_party));
+check("fixture-work prerequisites are repository deliverables, not register rows",
+  reg.fixture_prerequisites.length > 0 && reg.fixture_prerequisites.every((f) => !reg.rows.some((r) => r.id === f.issue)));
+{
+  const missing = reg.fixture_prerequisites.filter((f) => f.on_main && !fs.existsSync(new URL("../" + f.evidence, import.meta.url)));
+  const stale = reg.fixture_prerequisites.filter((f) => !f.on_main && fs.existsSync(new URL("../" + f.evidence, import.meta.url)));
+  check("each fixture deliverable marked on main has its evidence suite here; one marked elsewhere does not (update on_main when it lands)",
+    missing.length === 0 && stale.length === 0, { missing, stale });
+}
+{
+  const r = clone(); r.rows[0].needed_for = "fixture work";
+  check("fixture: a row needed for fixture work fails", validate(r).includes("paid-platform-features:needed_for_fixture_work"), validate(r));
+}
+{
+  const r = clone(); r.rows.find((x) => x.id === "owner-operated-nodes").activation_gate = "M3 gate";
+  check("fixture: an owner-operated node approved outside the activation path fails", validate(r).includes("owner-operated-nodes:owner_node_outside_activation_path"), validate(r));
+}
+{
+  const r = clone(); delete r.rows[0].evidence;
+  check("fixture: a row without evidence fails", validate(r).includes("paid-platform-features:missing_evidence"), validate(r));
+}
 
 // The issue's fixtures.
 {
@@ -112,6 +157,20 @@ check("a review is planned at the M1, M2 and M3 gates", ["M1", "M2", "M3"].every
     !pf({ ...good, vars: { ENVIRONMENT: "production" } }).ready && pf({ ...good, vars: {} }).reasons.includes("environment_var_missing"));
   check("preflight: a route on the production zone is refused",
     pf({ ...good, routes: [{ pattern: "staging.defiscoring.com/*" }] }).reasons.some((r) => r.startsWith("production_route:")));
+  {
+    // #196: preview and test must not write to the production evidence bucket.
+    // Production declares no R2 bucket today, so the case is built on a
+    // synthetic production config that does.
+    const wr2 = { ...w, r2_buckets: [{ binding: "EVIDENCE", bucket_name: "defi-evidence" }] };
+    const pr2 = (e) => preflight({ ...wr2, env: { loadtest: e } }, "loadtest");
+    check("preflight: reusing the production R2 bucket name is refused (#196)",
+      pr2({ ...good, r2_buckets: [{ binding: "EVIDENCE", bucket_name: "defi-evidence" }] }).reasons.includes("shares_production_binding:r2:EVIDENCE"),
+      pr2({ ...good, r2_buckets: [{ binding: "EVIDENCE", bucket_name: "defi-evidence" }] }));
+    check("preflight: the same production bucket under another binding name is refused too",
+      pr2({ ...good, r2_buckets: [{ binding: "TEST_EVIDENCE", bucket_name: "defi-evidence" }] }).reasons.some((r) => r.startsWith("shares_production_binding:r2")));
+    check("preflight: an isolated R2 bucket is accepted",
+      !pr2({ ...good, r2_buckets: [{ binding: "EVIDENCE", bucket_name: "defi-evidence-loadtest" }] }).reasons.some((r) => r.startsWith("shares_production_binding:r2")));
+  }
   check("preflight: ingestion enabled without INGEST_ALLOW_NON_PRODUCTION is refused",
     pf({ ...good, vars: { ENVIRONMENT: "loadtest", INGEST_ENABLED: "1" } }).reasons.includes("ingest_enabled_without_non_production_allowance") &&
     pf({ ...good, vars: { ENVIRONMENT: "loadtest", INGEST_ENABLED: "1", INGEST_ALLOW_NON_PRODUCTION: "1" } }).ready);

@@ -1,0 +1,380 @@
+{
+  "incident_list": {
+    "status": 200,
+    "body": {
+      "incidents": [
+        {
+          "id": "inc_01",
+          "status": "open",
+          "severity": "critical",
+          "subject": {
+            "type": "asset",
+            "id": "ast_stab1"
+          },
+          "class": "stablecoin",
+          "kind": "rating",
+          "opened_at": 1796900400000,
+          "last_event_at": 1796900400000,
+          "age_ms": 3600000,
+          "event_count": 1,
+          "attribution": "complete",
+          "assignee": null,
+          "version": 1
+        },
+        {
+          "id": "inc_05",
+          "status": "open",
+          "severity": "info",
+          "subject": {
+            "type": "asset",
+            "id": "ast_stab1"
+          },
+          "class": null,
+          "kind": "rating",
+          "opened_at": 1796900400000,
+          "last_event_at": 1796886000000,
+          "age_ms": 3600000,
+          "event_count": 1,
+          "attribution": "none",
+          "assignee": null,
+          "version": 1
+        },
+        {
+          "id": "inc_02",
+          "status": "acknowledged",
+          "severity": "warning",
+          "subject": {
+            "type": "asset",
+            "id": "ast_stab1"
+          },
+          "class": null,
+          "kind": "rating",
+          "opened_at": 1796896800000,
+          "last_event_at": 1796896800000,
+          "age_ms": 7200000,
+          "event_count": 1,
+          "attribution": "none",
+          "assignee": "u_rev",
+          "version": 1
+        },
+        {
+          "id": "inc_03",
+          "status": "open",
+          "severity": "warning",
+          "subject": {
+            "type": "other",
+            "id": "w_fixture"
+          },
+          "class": null,
+          "kind": "rating",
+          "opened_at": 1796893200000,
+          "last_event_at": 1796893200000,
+          "age_ms": 10800000,
+          "event_count": 1,
+          "attribution": "unavailable",
+          "assignee": null,
+          "version": 1
+        },
+        {
+          "id": "inc_06",
+          "status": "dispositioned",
+          "severity": "warning",
+          "subject": {
+            "type": "asset",
+            "id": "ast_stab1"
+          },
+          "class": null,
+          "kind": "rating",
+          "opened_at": 1796882400000,
+          "last_event_at": 1796882400000,
+          "age_ms": 21600000,
+          "event_count": 3,
+          "attribution": "none",
+          "assignee": null,
+          "version": 1
+        }
+      ],
+      "next_cursor": null,
+      "matched": 5
+    }
+  },
+  "bulk_acknowledge": {
+    "status": 207,
+    "body": {
+      "applied": 1,
+      "refused": 4,
+      "results": [
+        {
+          "id": "inc_a",
+          "status": 200,
+          "version": 2,
+          "incident_status": "acknowledged"
+        },
+        {
+          "id": "inc_b",
+          "status": 409,
+          "error": "stale_version"
+        },
+        {
+          "id": "inc_c",
+          "status": 403,
+          "error": "out_of_scope"
+        },
+        {
+          "id": "inc_d",
+          "status": 409,
+          "error": "invalid_transition"
+        },
+        {
+          "id": "inc_zz",
+          "status": 404,
+          "error": "not_found"
+        }
+      ]
+    }
+  },
+  "item_list": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "rqi_6",
+          "type": "withheld_missing_fact",
+          "subject_id": "ast_q6",
+          "reason": "fixture",
+          "source": "fixture",
+          "state": "claimed",
+          "holder": "u_rev2",
+          "created_at": 1796385600000,
+          "due_at": 1796731200000,
+          "age_ms": 518400000,
+          "links": {},
+          "resolution": null,
+          "version": 1,
+          "permissions": {
+            "claim": true,
+            "release": true,
+            "resolve": true,
+            "dismiss": true,
+            "overdue": true,
+            "reason": null,
+            "actionable": false,
+            "actions": {
+              "claim": {
+                "allowed": false,
+                "reason": "claimed_by_other",
+                "holder": "u_rev2"
+              },
+              "release": {
+                "allowed": false,
+                "reason": "claimed_by_other",
+                "holder": "u_rev2"
+              },
+              "resolve": {
+                "allowed": false,
+                "reason": "claimed_by_other",
+                "holder": "u_rev2"
+              },
+              "dismiss": {
+                "allowed": false,
+                "reason": "claimed_by_other",
+                "holder": "u_rev2"
+              }
+            }
+          }
+        },
+        {
+          "id": "rqi_4",
+          "type": "model_card_review_due",
+          "subject_id": "ast_q4",
+          "reason": "fixture",
+          "source": "fixture",
+          "state": "open",
+          "holder": null,
+          "created_at": 1796558400000,
+          "due_at": 1797076800000,
+          "age_ms": 345600000,
+          "links": {},
+          "resolution": null,
+          "version": 1,
+          "permissions": {
+            "claim": false,
+            "release": false,
+            "resolve": false,
+            "dismiss": false,
+            "overdue": false,
+            "reason": "role reviewer cannot act on model_card_review_due items",
+            "actionable": false,
+            "actions": {
+              "claim": {
+                "allowed": false,
+                "reason": "role_not_permitted"
+              },
+              "release": {
+                "allowed": false,
+                "reason": "role_not_permitted"
+              },
+              "resolve": {
+                "allowed": false,
+                "reason": "role_not_permitted"
+              },
+              "dismiss": {
+                "allowed": false,
+                "reason": "role_not_permitted"
+              }
+            }
+          }
+        },
+        {
+          "id": "rqi_3",
+          "type": "correction_request",
+          "subject_id": "ast_q3",
+          "reason": "fixture",
+          "source": "fixture",
+          "state": "claimed",
+          "holder": "u_rev",
+          "created_at": 1796644800000,
+          "due_at": null,
+          "age_ms": 259200000,
+          "links": {},
+          "resolution": null,
+          "version": 1,
+          "permissions": {
+            "claim": true,
+            "release": true,
+            "resolve": true,
+            "dismiss": true,
+            "overdue": false,
+            "reason": null,
+            "actionable": true,
+            "actions": {
+              "claim": {
+                "allowed": false,
+                "reason": "already_holder"
+              },
+              "release": {
+                "allowed": true,
+                "reason": null
+              },
+              "resolve": {
+                "allowed": true,
+                "reason": null
+              },
+              "dismiss": {
+                "allowed": true,
+                "reason": null
+              }
+            }
+          }
+        },
+        {
+          "id": "rqi_2",
+          "type": "override_expiring",
+          "subject_id": "ast_q2",
+          "reason": "fixture",
+          "source": "fixture",
+          "state": "open",
+          "holder": null,
+          "created_at": 1796731200000,
+          "due_at": 1796817600000,
+          "age_ms": 172800000,
+          "links": {},
+          "resolution": null,
+          "version": 1,
+          "permissions": {
+            "claim": true,
+            "release": true,
+            "resolve": true,
+            "dismiss": true,
+            "overdue": true,
+            "reason": null,
+            "actionable": true,
+            "actions": {
+              "claim": {
+                "allowed": true,
+                "reason": null
+              },
+              "release": {
+                "allowed": false,
+                "reason": "not_claimed"
+              },
+              "resolve": {
+                "allowed": true,
+                "reason": null
+              },
+              "dismiss": {
+                "allowed": true,
+                "reason": null
+              }
+            }
+          }
+        },
+        {
+          "id": "rqi_1",
+          "type": "evidence_review_due",
+          "subject_id": "ast_q1",
+          "reason": "fixture",
+          "source": "fixture",
+          "state": "open",
+          "holder": null,
+          "created_at": 1796817600000,
+          "due_at": 1796990400000,
+          "age_ms": 86400000,
+          "links": {},
+          "resolution": null,
+          "version": 1,
+          "permissions": {
+            "claim": true,
+            "release": true,
+            "resolve": true,
+            "dismiss": true,
+            "overdue": false,
+            "reason": null,
+            "actionable": true,
+            "actions": {
+              "claim": {
+                "allowed": true,
+                "reason": null
+              },
+              "release": {
+                "allowed": false,
+                "reason": "not_claimed"
+              },
+              "resolve": {
+                "allowed": true,
+                "reason": null
+              },
+              "dismiss": {
+                "allowed": true,
+                "reason": null
+              }
+            }
+          }
+        }
+      ],
+      "next_cursor": null,
+      "matched": 5
+    }
+  },
+  "item_submitted": {
+    "status": 201,
+    "body": {
+      "item": {
+        "id": "rqi_f8fb92dc5714b5d659efb21e",
+        "type": "evidence_review_due",
+        "subject_id": "ast_p1",
+        "cause_key": "evidence_review_due|ast_p1|evd_1@100",
+        "reason": "evidence reached its review-by date",
+        "source": "evidence",
+        "links": {},
+        "created_at": 1796904000000,
+        "due_at": 1796904000000,
+        "state": "open",
+        "holder": null,
+        "resolution": null,
+        "version": 1
+      },
+      "created": true
+    }
+  }
+}

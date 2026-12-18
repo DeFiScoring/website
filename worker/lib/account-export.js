@@ -1,0 +1,154 @@
+// Account export (#255). The signed-in account's own data, gathered for
+// GET /api/account/export. The owner decided on 2026-12-15 that the export
+// includes personal-feature data (watched wallets, alerts, API key metadata,
+// portfolios) as well as sign-in identities and wallets.
+//
+// Rules:
+// - Every section names its columns. Secrets and internals are never selected:
+//   API key hashes, alert-channel verification tokens and signing secrets,
+//   SIWE signatures, session rows, Stripe identifiers and metadata, delivery
+//   internals (row_json, error_message) and import file hashes.
+// - A section that cannot be read is reported in `unavailable` and `complete`
+//   is false. It is never shown as an empty list (a failed read is not "you
+//   have none").
+// - Wallet-keyed records (health scores, watchlists, votes, intel events) are
+//   in the address export (?address=). Staff notes about an account
+//   (admin_notes) are not included; that is a separate owner decision.
+//
+// Every table with a user_id column must appear in SECTIONS or in
+// NOT_EXPORTED; test/account-export.mjs fails when a new one is in neither.
+
+const parse = (v) => {
+  if (typeof v !== "string") return v;
+  try { return JSON.parse(v); } catch { return v; }
+};
+
+export const NOT_EXPORTED = {
+  users: "the profile is exported from the session's user record",
+  sessions: "session records are credentials, not account data",
+  admin_notes: "staff notes; inclusion is a separate owner decision (#255)",
+  wallet_proof_challenges: "one-use proof-of-control challenges are nonces, like sessions; each verified outcome is exported under wallet_proofs and the membership history (#846)",
+};
+
+// key → { tables it covers, read(db, userId) → value }
+export const SECTIONS = {
+  sign_in_identities: {
+    tables: ["account_identities"],
+    read: async (db, u) => all(db, "SELECT provider, subject FROM account_identities WHERE user_id = ? ORDER BY provider", u),
+  },
+  linked_wallets: {
+    tables: ["wallet_connections"],
+    read: async (db, u) => all(db, "SELECT wallet_address, label, is_primary, connected_at FROM wallet_connections WHERE user_id = ? ORDER BY wallet_address", u),
+  },
+  subscription: {
+    tables: ["subscriptions"],
+    read: async (db, u) => (await db.prepare(
+      "SELECT tier, status, current_period_end, cancel_at_period_end, created_at, updated_at FROM subscriptions WHERE user_id = ?",
+    ).bind(u).first()) || null,
+  },
+  quotas: {
+    tables: ["tier_quotas"],
+    read: async (db, u) => all(db, "SELECT quota_key, used, window_start, window_end FROM tier_quotas WHERE user_id = ? ORDER BY quota_key", u),
+  },
+  watched_wallets: {
+    tables: ["watched_wallets"],
+    read: async (db, u) => all(db, "SELECT wallet, label, created_at FROM watched_wallets WHERE user_id = ? ORDER BY created_at, wallet", u),
+  },
+  alert_rules: {
+    tables: ["alert_rules"],
+    read: async (db, u) => (await all(db,
+      "SELECT id, wallet_address, kind, params_json, channels_json, is_active, cooldown_secs, last_fired_at, last_value, created_at, updated_at FROM alert_rules WHERE user_id = ? ORDER BY created_at, id", u,
+    )).map(({ params_json, channels_json, ...r }) => ({ ...r, params: parse(params_json), channels: parse(channels_json) })),
+  },
+  alert_channels: {
+    tables: ["alert_channels"],
+    read: async (db, u) => all(db, "SELECT id, kind, destination, label, is_verified, created_at, verified_at FROM alert_channels WHERE user_id = ? ORDER BY created_at, id", u),
+  },
+  alert_deliveries: {
+    tables: ["alert_deliveries"],
+    read: async (db, u) => (await all(db,
+      "SELECT id, rule_id, channel_id, fired_at, status, delivered_at, reason, payload_json FROM alert_deliveries WHERE user_id = ? ORDER BY fired_at, id", u,
+    )).map(({ payload_json, ...r }) => ({ ...r, payload: parse(payload_json) })),
+  },
+  api_keys: {
+    tables: ["api_keys", "api_key_usage"],
+    read: async (db, u) => {
+      const keys = await all(db, "SELECT id, name, prefix, created_at, last_used_at, revoked_at FROM api_keys WHERE user_id = ? ORDER BY created_at, id", u);
+      const usage = await all(db,
+        "SELECT g.key_id, g.day, g.requests FROM api_key_usage g JOIN api_keys k ON k.id = g.key_id WHERE k.user_id = ? ORDER BY g.day", u);
+      return keys.map((k) => ({ ...k, usage: usage.filter((g) => g.key_id === k.id).map(({ day, requests }) => ({ day, requests })) }));
+    },
+  },
+  portfolios: {
+    tables: ["portfolios", "portfolio_sources", "portfolio_positions", "portfolio_import_runs", "portfolio_membership_events", "wallet_proofs"],
+    read: async (db, u) => {
+      const pfs = await all(db, "SELECT id, name, base_currency, created_at, updated_at FROM portfolios WHERE user_id = ? ORDER BY created_at, id", u);
+      const owned = "SELECT id FROM portfolios WHERE user_id = ?";
+      const sources = await all(db, `SELECT id, portfolio_id, type, ref, label, created_at FROM portfolio_sources WHERE portfolio_id IN (${owned}) ORDER BY created_at, id`, u);
+      const positions = await all(db, `SELECT position_id, portfolio_id, source_id, run_id, holder_ref, chain, asset_id, raw_ref, quantity, read, label, as_of, provenance_json, created_at FROM portfolio_positions WHERE portfolio_id IN (${owned}) ORDER BY created_at, position_id`, u);
+      const runs = await all(db, `SELECT id, portfolio_id, source_id, status, created_at, confirmed_at FROM portfolio_import_runs WHERE portfolio_id IN (${owned}) ORDER BY created_at, id`, u);
+      // Membership history and verified proofs (#844, #846, migration 0056).
+      const events = await all(db, `SELECT portfolio_id, seq, op, account_id, source, purpose, role, flags_json, proof_json, effective_at, known_at, reverts, recorded_at FROM portfolio_membership_events WHERE portfolio_id IN (${owned}) ORDER BY portfolio_id, seq`, u);
+      const proofs = await all(db, `SELECT proof_id, portfolio_id, account_id, network, purpose, kind, generation, verified_at, expires_at, policy, effective_block, used_at, used_seq FROM wallet_proofs WHERE user_id = ? ORDER BY verified_at, proof_id`, u);
+      const of = (rows, id) => rows.filter((r) => r.portfolio_id === id).map(({ portfolio_id, ...r }) => r);
+      return pfs.map((p) => ({
+        ...p,
+        sources: of(sources, p.id),
+        positions: of(positions, p.id).map(({ provenance_json, ...r }) => ({ ...r, provenance: parse(provenance_json) })),
+        import_runs: of(runs, p.id),
+        membership: of(events, p.id).map(({ flags_json, proof_json, ...r }) => ({ ...r, flags: parse(flags_json), proof: proof_json === null ? null : parse(proof_json) })),
+        wallet_proofs: of(proofs, p.id),
+      }));
+    },
+  },
+  // Kept outside the portfolio rows so a restored book can be reconciled
+  // (#844); it outlives a deleted portfolio, so it is its own section.
+  // Shared observations (#848, migration 0059): what each book subscribes to
+  // and what was projected to it. The shared jobs and observations are public
+  // read results with no owner, so they are not account data.
+  observation_subscriptions: {
+    tables: ["shared_observation_subscriptions"],
+    read: (db, u) => all(db, "SELECT portfolio_id, account_id, membership_version, alerting, created_at FROM shared_observation_subscriptions WHERE user_id = ? ORDER BY portfolio_id, account_id", u),
+  },
+  observation_projections: {
+    tables: ["shared_observation_projections"],
+    read: async (db, u) => (await all(db, "SELECT obs_id, portfolio_id, membership_version, outcome, dropped_reason, alerts_json, ai_run_json, ai_skipped, projected_at FROM shared_observation_projections WHERE user_id = ? ORDER BY projected_at, obs_id, portfolio_id", u))
+      .map(({ alerts_json, ai_run_json, ...r }) => ({ ...r, alerts: parse(alerts_json), ai_run: ai_run_json === null ? null : parse(ai_run_json) })),
+  },
+  membership_removals: {
+    tables: ["portfolio_membership_removals"],
+    read: (db, u) => all(db, "SELECT portfolio_id, account_id, seq, effective_at, known_at, recorded_at FROM portfolio_membership_removals WHERE user_id = ? ORDER BY known_at, portfolio_id, seq", u),
+  },
+};
+
+async function all(db, sql, ...binds) {
+  const r = await db.prepare(sql).bind(...binds).all();
+  return (r && r.results) || [];
+}
+
+/**
+ * Gather the export for one account. Returns
+ * { ...sections, complete, unavailable: [section keys], not_included: [...] }.
+ */
+export async function collectAccountExport(db, userId) {
+  const out = {};
+  const unavailable = [];
+  for (const [key, section] of Object.entries(SECTIONS)) {
+    try {
+      out[key] = await section.read(db, userId);
+    } catch {
+      out[key] = null;
+      unavailable.push(key);
+    }
+  }
+  return {
+    ...out,
+    complete: unavailable.length === 0,
+    unavailable,
+    not_included: [
+      "Wallet-keyed records (health scores, watchlists, community votes, intel events): use the address export, GET /api/account/export?address=0x…",
+      "Staff notes about the account",
+      "Credentials: session records, API key hashes, alert-channel tokens and secrets, wallet signatures",
+    ],
+  };
+}

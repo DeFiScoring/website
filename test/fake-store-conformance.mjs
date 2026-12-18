@@ -126,7 +126,8 @@ for (const [label, make] of Object.entries(FAKES)) {
   const got = await run(new ShimKV(), KV_SCRIPT);
   const diverging = got.map((x) => (x.v === kref[x.id] ? null : { id: x.id, step: x.name, fake: x.v, workerd: kref[x.id] })).filter(Boolean);
   report["KV shim (test/d1.mjs)"] = diverging;
-  // Ignores options: no prefix filter, no TTL check, no metadata API.
+  // No prefix filter, no TTL minimum check, no metadata API. (Expiry itself
+  // is honoured since #82; test/shim-semantics.mjs pins it.)
   const KNOWN_KV = ["list_prefix", "ttl_below_60", "metadata"];
   check(`KV shim (test/d1.mjs): diverges from workerd on exactly ${KNOWN_KV.join(", ")}`,
     JSON.stringify(diverging.map((d) => d.id)) === JSON.stringify(KNOWN_KV), diverging);

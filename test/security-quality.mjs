@@ -2,12 +2,13 @@
 // matrix that runs the workflow's own step scripts against throwaway git
 // repositories. Standalone, no network: node test/security-quality.mjs
 // Set ACTIONLINT=/path/to/actionlint to also lint the scenario workflows.
+import { fileURLToPath } from "node:url";
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, existsSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const WF = readFileSync(join(ROOT, ".github/workflows/security-quality.yml"), "utf8");
 let pass = 0, fail = 0;
 function check(name, ok, detail) {
@@ -17,8 +18,17 @@ function check(name, ok, detail) {
 // ── Static contract ─────────────────────────────────────────────────────────
 const jobNames = [...WF.matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1]);
 check("check names are stable: Dependency review, Source quality", JSON.stringify(jobNames) === JSON.stringify(["Dependency review", "Source quality"]), jobNames);
-check("triggers: pull_request to main and merge_group only", /^on:\n  pull_request:\n    branches: \[main\]\n/m.test(WF) && /^  merge_group:\n    types: \[checks_requested\]$/m.test(WF) &&
-  !/^  (push|pull_request_target|workflow_run|schedule|workflow_dispatch):/m.test(WF), null);
+// Since #572 the workflow is reached through ci.yml, which runs on every
+// pull_request and on merge_group and passes no secrets; its own only trigger
+// is workflow_call, so it never runs twice for one change.
+check("triggers: workflow_call only (pull requests and merge_group come through ci.yml)", /^on:\n(?:  #[^\n]*\n)*  workflow_call:\n\n/m.test(WF) &&
+  !/^  (push|pull_request|pull_request_target|merge_group|workflow_run|schedule|workflow_dispatch):/m.test(WF), null);
+{
+  const CI = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+  check("ci.yml runs on every pull_request and on merge_group (checks_requested), unfiltered",
+    /^on:\n  pull_request:\n  merge_group:\n    types: \[checks_requested\]\n/m.test(CI) && !/^\s+(branches|branches-ignore|paths|paths-ignore):/m.test(CI.split(/^permissions:/m)[0]), null);
+  check("ci.yml calls this workflow and passes it no secrets", /^  security:\n    name: Security and quality\n    uses: \.\/\.github\/workflows\/security-quality\.yml\n/m.test(CI) && !/secrets/.test(CI.replace(/^\s*#.*$/gm, "")), null);
+}
 check("token is read-only: one permissions block, contents: read", (WF.match(/permissions:/g) || []).length === 1 && /^permissions:\n  contents: read\n\n/m.test(WF) && !/: write\b/.test(WF), null);
 check("checkout does not persist credentials", /actions\/checkout@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+fetch-depth: 2\n\s+persist-credentials: false/.test(WF), null);
 const uses = [...WF.matchAll(/^\s+- uses: (\S+)(.*)$/gm)].map((m) => [m[1], m[2].trim()]);
@@ -105,6 +115,29 @@ const pinFail = run({ ".github/workflows/x.yml": wf("actions/checkout@v4") });
 check("pin failure names the line and the fix", /\+\s+- uses: actions\/checkout@v4/.test(pinFail.pinsOut) && /::error::Pin each added action to a full commit SHA/.test(pinFail.pinsOut), pinFail.pinsOut);
 const synFail = run({ "test/browser-a11y.cjs": "const x = require('node:path'\n" });
 check("syntax failure names the file", /test\/browser-a11y\.cjs/.test(synFail.syntaxOut), synFail.syntaxOut);
+
+// Whole-tree checks that need no install: they run on every PR and in a
+// merge queue, whatever the diff touches (#574, #578).
+const TREE = {
+  "Check every action reference is pinned": "node scripts/action-pins.mjs",
+  "Check action releases and major updates": "node scripts/action-compat.mjs --base HEAD^1",
+  "Check the Dependabot config against the repository": "node test/dependabot-config.mjs",
+};
+for (const [name, cmd] of Object.entries(TREE)) {
+  let script = null;
+  try { script = stepScript(name); } catch { /* reported below */ }
+  check(`step "${name}" runs \`${cmd}\``, script === cmd, script);
+  if (script !== cmd) continue;
+  // The npm test checkout may hold one commit: compare with HEAD there.
+  const o = sh(ROOT, script.replace("HEAD^1", "HEAD"));
+  check(`this tree: "${name}" passes`, o.status === 0, (o.stdout + o.stderr).slice(-600));
+}
+const order = ["Check new action references are pinned", ...Object.keys(TREE), "Lint workflow files"].map((n) => WF.indexOf("- name: " + n));
+check("whole-tree steps run after the added-lines pin message and before workflow lint", order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), order);
+for (const f of ["scripts/action-pins.mjs", "scripts/action-compat.mjs", "test/dependabot-config.mjs"]) {
+  const imports = [...readFileSync(join(ROOT, f), "utf8").matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
+  check(`${f} imports only node: built-ins and local files (Source quality runs no npm ci)`, imports.every((i) => i.startsWith("node:") || i.startsWith("./") || i.startsWith("../")), imports);
+}
 
 // ── Repository: the real tree passes its own checks ────────────────────────
 const real = sh(ROOT, S.syntax);

@@ -1,0 +1,174 @@
+# Report revision, preview and local exports (#775, #777, #778)
+
+Modules (dependency-free ES modules, shared by the browser, the Worker and the tests):
+
+| Module | Role |
+|---|---|
+| `assets/js/pro/canon.js` | canonical JSON, synchronous SHA-256, exact decimal strings |
+| `assets/js/pro/revision.js` | `report-revision/1`: build, verify, lending metrics, coverage |
+| `assets/js/pro/composer.js` | layout (order, notes, settings) and `report-preview/1` |
+| `assets/js/pro/export.js` | `report-export/1` JSON, typed CSV, print HTML, delivery outcomes |
+
+Tests: `test/pro-reports.mjs` (node, in-process) and `test/pro-ui.cjs` (Chromium, needs `_site/`).
+Fixture: `test/fixtures/pro-reports/ex-104.json` (synthetic; mirrored by `assets/js/pro/sample.js`, which `test/pro-ui.cjs` checks byte for byte).
+
+## `report-revision/1`
+
+One frozen object drives the preview, print, CSV, JSON, review and issuance. Nothing re-reads page text or makes a new observation.
+
+| Field | Meaning |
+|---|---|
+| `schema` | `"report-revision/1"` |
+| `book_id` | opaque id (`[A-Za-z0-9_.:-]{1,120}`): never an address, name or email |
+| `audience` | `owner` \| `client` \| `reviewer` \| `public` |
+| `currency`, `fx{ccy: {rate, as_of, evidence_id}}` | report currency and dated rates |
+| `cutoff`, `observed_at` | ISO-8601 UTC |
+| `mode` | `current` \| `historical` |
+| `evidence[]` | `{id, digest, status: current\|stale\|retracted, observed_at}`, sorted by id |
+| `positions[]` | `{id, kind: collateral\|debt\|holding, section, chain, asset, market_id, quantity, unit_scale, price, value, liquidation_threshold, status, reason, evidence_ids[], observed_at, extension, optional_absent}`, sorted by id |
+| `scenarios[]` | `{id, shock (decimal string), label}` |
+| `notes[]` | `{id, text, visibility: owner\|recipient}` |
+| `sections[]` | the **selection** in canonical order. Display order lives in the composer layout and never changes the revision. |
+| `methods[]`, `model`, `policy_versions` | method and model versions |
+| `exclusions[]` | every non-assessed position `{position_id, status, reason}` |
+| `parent_revision`, `template_id` | lineage |
+| `state`, `qualifications[]` | see below |
+| `subtotals[]` | `{section, kind, value_assessed, coverage{assessed,total,missing,excluded,unsupported,label}, position_ids}` |
+| `coverage` | book-wide counts, for example `"3 of 5 assessed"` |
+| `lending{baseline, <scenario id>}` | per market `{ltv, health_factor, buffer, collateral_value, debt_value, breach, at_threshold, status, coverage}` |
+| `digest` | `sha256:` over the canonical JSON of every field above |
+| `revision_id` | `rev_` + the first 24 hex characters of the digest |
+
+Values are decimal strings. A JavaScript number is refused, and only division rounds (half-even). Coverage is always a **count** ("1 of 3 assessed"), never a share of value.
+
+### States
+
+| State | When |
+|---|---|
+| `withheld` | retracted evidence, unknown FX for a non-USD currency, or a position observed after the cutoff. No figures are printed. |
+| `historical` | `mode: historical` (dated; stale evidence allowed) |
+| `exceptions_only` | any missing, excluded or unsupported row, stale evidence in current mode, a missing required input, or an empty book |
+| `complete` | none of the above |
+
+### Lending metrics
+
+- HF = Σ(collateral × LT) ÷ debt
+- LTV = debt ÷ collateral
+- buffer = Σ(collateral × LT) − debt
+
+A shock multiplies every collateral value by (1 + shock). Debt of 0 gives `status: no_debt` and `health_factor: null`, never Infinity. Any unassessed leg in a market withholds that market's metrics.
+
+EX-104 (12,500 collateral at LT 0.8, 8,000 debt):
+
+| Scenario | LTV | HF | Buffer |
+|---|---|---|---|
+| Baseline | 0.64 | 1.25 | 2,000 |
+| −15% | — | 1.0625 | 500 |
+| −20% | — | 1 | 0 (at threshold) |
+
+### Extension sections
+
+These sections are `wallet`, `protocol`, `collateral`, `stablecoin`, `lending`, `vault`, `rwa` and `nft`. Each defines `required` fields, checked for assessed rows, and `optional` dimensions, which may be absent with a reason in `optional_absent`. Eligible units (`quantity` with `unit_scale`), grouped exposure (`subtotals`) and net ownership (look-through, `assets/js/pro/exposure.js`) are kept separate.
+
+### Accounts, sources, flows and commentary (#844–#852, #871)
+
+These fields are optional. They are added to the digest only when present, so revisions made without them keep their digest.
+
+- **Accounts.** A position may carry `account_id`, an opaque ref matching `OPAQUE`, and `account_label`, an alias.
+  - `lendingMetrics` groups by `account_id|market`, so two accounts are never netted into one health factor.
+  - A scenario with `accounts: [...]` shocks only those accounts.
+  - `content.account_subtotals` lists, per account: `holdings_value_assessed`, `debt_value_assessed`, `coverage` and `position_ids`.
+- **Sources.** `content.sources` holds `membership_version`, `snapshot_hash`, `view_hash`, `job_id`, `cutoff`, `policy_revision`, `view_status` and `missing_partitions`. It describes one sealed `portfolio-view/1`.
+  - Any field missing gives `source_basis_incomplete`.
+  - `comparePeriods` attributes a change of `membership_version` or `snapshot_hash` to `membership_revision` and suppresses the trend (`membership_changed`).
+- **Flows.** `content.flows.economic` records what the member gave and received, per transaction: `{id, kind, gave, received, hops}`.
+  - `venue_detail.pool_leg_inputs_total` is labelled "venue activity, not member volume" and is never a total of the member's trades.
+  - `counts`, `unresolved`, `quarantine`, `manifest_hash` and `branch` come from `worker/lib/flow-reconcile.js`.
+- **Commentary.** Commentary is not part of the revision. The preview includes it only when all of these hold:
+  - the owner left it on;
+  - it is `authorized`;
+  - it is bound to this `revision_digest`;
+  - it has text, `evidence_ids` and a `method`.
+
+  Otherwise the reason is given in `commentary_omitted`: `turned_off`, `different_revision`, `not_authorized` or `incomplete`. Spend and grant fields are dropped. Removing the commentary leaves `computedFacts` unchanged.
+
+The bridge `worker/lib/pro/portfolio-report.js` (`reportInputFromPortfolio`, `portfolio-report/1`) builds these inputs from a sealed view and refuses mixed bases. Its refusals are listed in `docs/handoffs/2026-12-16/pro-acceptance.md`.
+
+### Attached sections (#811, #813–#815, #852, #855)
+
+`input.attachments[]` is optional. It is added to the digest only when non-empty, so revisions made without it keep their digest. Each attachment is a section frozen from another screen and is built by `assets/js/pro/attachments.js`:
+
+| `kind` | Report section | Built from |
+|---|---|---|
+| `incident` | `incidents` | the alert case (`alert-cases.js`, `reportSection`): original time and evidence, replacements, gaps, recoveries, assignment and blocked delivery |
+| `protocol_evidence` | `appendix` | the protocol dossier (`dossier.js`) |
+| `class_section` | `appendix` | the asset-class section (`asset-sections.js`), with peers ranked or unranked by the shared fields |
+| `lookthrough` | `appendix` | the look-through (`exposure.js`): every path, unresolved claims, shared capacity, availability and the tranche waterfall |
+| `flow_trace` | `appendix` | the flow explorer (`flow-view.js` over the reconcile and trace contracts): flows in view with token units, fees, boundary reasons and left-out receipts (#852) |
+| `news_incident` | `incidents` | the news impact view (`news-impact.js`): effective and proposed impacts kept apart, the side-by-side comparison and dissent (#855) |
+
+An attachment has `{id, kind, title, as_of, book_id, source_route, rows[], notes[]}`. A row may hold only `label`, `value`, `state`, `at`, `evidence_id` and `reason`. `buildRevision` refuses the attachment, and so the revision, when any of these is true:
+
+| Problem | Error |
+|---|---|
+| duplicate id | `attachment_duplicate_id` |
+| unknown kind | `attachment_unknown_kind` |
+| `as_of` missing or not ISO | `attachment_undated` |
+| `as_of` after the cutoff | `attachment_after_cutoff` |
+| another book | `attachment_other_book` |
+| no title | `attachment_untitled` |
+| no rows | `attachment_empty` |
+| a row field outside the list | `attachment_row_unknown_field` |
+| a row time not ISO | `attachment_row_invalid_time` |
+| a row time after the cutoff | `attachment_row_after_cutoff` |
+
+An attachment selects its section. `source_route` must be a same-site path, otherwise it is set to `null`. Attachments are sorted by id. The preview keeps only those whose section the layout shows. Every export carries them: the JSON as `attachments`, the CSV as `attachment`, `attachment_row` and `attachment_note` records, and the print HTML as a "frozen in this revision" table. `computedFacts` includes them, so a changed attachment breaks the seal.
+
+The screens hand an attachment to Reports through `sessionStorage["defiscoring.pro.handoff"]` (`attachmentHandoff`) and open `/dashboard/reports/?from=<inbox|dossiers|flows>&template=personal_risk_review`. Where storage is blocked, the screen says so and nothing is saved. Pinned by `test/pro-attachments.mjs` and the browser checks in `test/pro-shell.cjs`.
+
+### Field-to-evidence map
+
+| Output field | Evidence |
+|---|---|
+| position `value` | `quantity × price`, or the stated `value`. `evidence_ids[]` of that position |
+| `fx` rate | `fx[ccy].evidence_id` |
+| subtotal | the `position_ids[]` it sums (assessed only) |
+| lending metric | the market's collateral and debt positions, plus each collateral's `liquidation_threshold` |
+| `state` and `qualifications[]` | evidence `status`, positions' `observed_at` against `cutoff`, and FX presence |
+
+A personal revision carries no reviewer approval or signature field. The `personal_unsigned` disclosure says so in every output.
+
+### Compatibility
+
+Additive fields are minor changes. A renamed or removed field, or a change to the digest rule, needs `report-revision/2`. `test/pro-reports.mjs` pins the following:
+
+- the digest of the published fixture;
+- the same digest for reordered rows;
+- a new digest for a changed input, section selection, audience or model;
+- the same digest when only the section order changes.
+
+## Preview (`report-preview/1`)
+
+`previewModel(revision, layout, {audience, mode, currency, restricted_fields, now, maxAgeHours})` returns one of these statuses:
+
+- `ready`
+- `withheld`
+- `choose_historical_or_refresh`: stale evidence in current mode
+- `fx_unknown`: the currency switch is refused
+
+Preview as recipient removes owner-only notes and `restricted_fields` **before** rendering, and records `redactions[]`. The four mandatory disclosures are locked. Notes are `commentary`; every other section is `computed`.
+
+## Exports (`report-export/1`)
+
+| Format | Shape |
+|---|---|
+| JSON | the preview's figures, exclusions, coverage, model, methods, digest and disclosures |
+| CSV | UTF-8 with a BOM and CRLF, RFC 4180 quoting. Columns are `record_type, section, id, kind, chain, asset, status, reason, value, currency, unit, quantity, unit_scale, as_of, coverage, detail, revision_digest`. Record types are `meta` (including `left_out_by_layout` when the layout leaves data out), `position`, `subtotal`, `account_subtotal`, `source`, `flow`, `scenario`, `exclusion`, `note`, `commentary`, `disclosure` and a closing `integrity` row. Flow rows include economic transactions (with `evidence=` source receipts in `detail`) and `cost` rows for fees (#852). A text cell starting with `= + - @ \t \r` is prefixed with `'`; decimal values are not. An unvalued row has an empty `value`, never `0`. |
+| Print | a self-contained HTML document with `@page` A4 or Letter, repeating table headers and no remote fonts, images, scripts or styles. Disclosures sit in a footer that is never clipped. |
+| Filename | `defiscoring-<kind>-<cutoff day>-<digest 12 hex>.<ext>`, with no book, address or name |
+| Section scope (S35) | Every format carries only what the layout shows. Holdings, subtotals, account subtotals and flows need `exposure`. Baseline loans need `loans`, and stress rows need `scenarios`. Exclusions need `coverage`, and notes and the accepted explanation need `notes`. Data the layout leaves out is named in JSON `left_out_by_layout`, in a CSV `meta` row `left_out_by_layout` and in a print line under the header (`data-left-out`). Identity (revision id, digest, sources, disclosures) is in every file. `test/pro-export-parity.mjs` checks this across all 80 template × state × audience × currency cases. |
+| Seal (#870) | JSON ends with `integrity: { schema: "export-integrity/1", content_digest }`, a SHA-256 over the canonical JSON of everything else. CSV ends with one `integrity` row whose `detail` is `rows=<n>;sha256=<hex>` over every line above it. `verifyExport(text)` returns `ok`, or `modified` or `truncated`, offline and with no key. |
+
+Delivery is recorded only for a saved download. Cancel, blocked or unsupported leaves the draft unchanged and offers the on-screen document. A print dialog never records delivery.
+
+Local mode makes no report-bearing network request. The Reports page's only requests are `GET /api/v2/reports/capabilities` and `GET /api/auth/me`, and neither carries report content. `test/pro-ui.cjs` asserts this during export.

@@ -154,9 +154,35 @@
     host.style.display = "";
   }
 
+  // A failed load is not an empty list (#1043). Before this, a 401 after the
+  // session ended, a 5xx or a network error all rendered "No rules
+  // configured yet", which reads as the user's rules having been deleted.
+  // Shows the failure in place of the empty state and the table, and says
+  // nothing was changed. Returns true when the load failed.
+  function showLoadFailure(kind, r) {
+    var host = $("#" + kind + "-error");
+    var ok = !!(r && r.success);
+    if (host) host.style.display = ok ? "none" : "";
+    if (ok) return false;
+    $("#" + kind + "-empty").style.display = "none";
+    $("#" + kind + "-table").style.display = "none";
+    $("#" + kind + "-tbody").innerHTML = "";
+    var what = kind === "channels" ? "delivery channels" : "alert rules";
+    var expired = r && r.__status === 401;
+    host.innerHTML = expired
+      ? "Your session has ended, so your " + what + " could not be loaded. Nothing was deleted. " +
+        '<a href="/dashboard/settings/">Sign in again</a> to see them.'
+      : "Your " + what + " could not be loaded just now. Nothing was changed. " +
+        '<button type="button" class="defi-btn defi-btn--ghost" data-alerts-retry>Try again</button>';
+    var retry = host.querySelector("[data-alerts-retry]");
+    if (retry) retry.addEventListener("click", function () { renderChannels().then(renderRules); });
+    return true;
+  }
+
   async function renderChannels() {
     var r = await api("/api/alerts/channels");
-    var rows = (r && r.success) ? r.channels : [];
+    if (showLoadFailure("channels", r)) return [];
+    var rows = r.channels || [];
     var tbody = $("#channels-tbody");
     if (!rows.length) {
       $("#channels-empty").style.display = "";
@@ -377,7 +403,8 @@
 
   async function renderRules() {
     var r = await api("/api/alerts/rules");
-    var rows = (r && r.success) ? r.rules : [];
+    if (showLoadFailure("rules", r)) return;
+    var rows = r.rules || [];
     var tbody = $("#rules-tbody");
     if (!rows.length) {
       $("#rules-empty").style.display = "";

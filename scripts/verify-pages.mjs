@@ -86,7 +86,8 @@ const routerRefusal = (res) => res.status === 503 && mime({ res }) === "applicat
 // Internal paths that must be a real 404 — not a 200 HTML fallback.
 const INTERNAL = ["/SECRETS.md", "/threat_model.md", "/AUDIT.md", "/CHANGELOG.md", "/README.md", "/package.json",
   "/package-lock.json", "/wrangler.jsonc", "/_config.yml", "/docs/DEPLOYMENT.md", "/scripts/build-site.mjs",
-  "/functions-src/pages-router.js", "/worker/index.js", "/migrations/", "/test/run.mjs", "/.github/workflows/pages.yml"];
+  "/functions-src/pages-router.js", "/worker/index.js", "/migrations/", "/test/run.mjs", "/.github/workflows/pages.yml",
+  "/_changelog/598-changelog-notes.md"];
 // Representative dynamic routes, one per API prefix the Pages router forwards.
 // Each is a path worker/index.js routes itself (test/pages-pipeline.mjs runs
 // them through the real Worker and fails if one lands on its static fallback).
@@ -222,6 +223,7 @@ const CHECKS = [
     // not the configured API origin, which a pages.dev host is not.
     const methods = json(m.body), absent = ["wallet", "email", "google"].filter((k) => typeof methods?.[k] !== "boolean");
     expect(!absent.length, `/api/auth/methods has no boolean ${absent.join(", ")}: not the API Worker's answer`);
+    expect(methods.wallet === true, "/api/auth/methods wallet must be true: not the API Worker's answer");
     expect(noStore(m.res), `/api/auth/methods is not no-store (cache-control: ${m.res.headers.get("cache-control") || "none"})`);
     // The other Worker routes, each on the Worker's own answer. Every one is
     // read; a wrong one is named with what answered.

@@ -57,7 +57,8 @@ A scored object adds `coverage` (share of weight backed by usable inputs,
 
 Invalid input (HTTP 400) and "not found upstream" (HTTP 404) keep their codes
 and carry no `status`. An upstream that cannot be read answers 502 with
-`status: "unavailable"` and a `reason`, and is not cached.
+`status: "unavailable"` and a `reason`. Protocol abstentions may be cached for
+five minutes under the rule below; their HTTP 502 status is preserved.
 
 ## Mapping of existing fields
 
@@ -72,6 +73,18 @@ and carry no `status`. An upstream that cannot be read answers 502 with
 
 The wallet score keeps its existing `scored` / `reason` fields;
 `fromWalletReason()` maps them.
+
+**Research rating lifecycle in the export (#119 ruling of 2026-12-10, rule 3; #554).**
+`assets/js/research-export.js` writes `rating.status` as a v1 word and keeps the lifecycle word in its own field, `rating.lifecycle`. The CSV has a `rating/overall/lifecycle` row.
+
+| lifecycle | status | notes |
+|---|---|---|
+| `rated` | `observed` | |
+| `partially_assessed` | `partial` | `rating.coverage` in [0, 1), and no overall number |
+| `withheld` | `unavailable` | the snapshot's own reason code is kept |
+| `pending_review` | `unavailable` | reason code `pending_review` |
+
+**For review.** The ruling's example for `withheld` is a licence reason. None of the fixture ratings is withheld for licence: MIN's reason is `below_onboarding_threshold` and FLX's is `override_withholding`. The export keeps those reasons and does not relabel them, so a reviewer should confirm the mapping on #222. The release gate's `withheld` contract accepts `partial` only together with a coverage figure in [0, 1).
 
 ## Consumers (to adopt this in their own issues)
 
@@ -155,11 +168,11 @@ What the two score routes do today when their inputs cannot be read:
 
 | route | answer | history row | cache write |
 |---|---|---|---|
-| `GET /api/score/{slug}`, upstream unreadable | 502, `score: null`, `status: unavailable`, `reason` | n/a (not stored) | none |
-| `GET /api/score/{slug}`, evidence too thin | 200, `score: null`, `band: null`, `status: insufficient`, `reason`, `coverage` | n/a | none |
-| `GET /api/score/{slug}`, DeFiLlama answered, the explorer did not | 200, a score with no points for contract age or source, `status: partial`, `coverage` 0.5, `reason` | n/a | the score, for the normal six hours (open decision 8) |
+| `GET /api/score/{slug}`, upstream unreadable | 502, `score: null`, `status: unavailable`, `reason` | n/a (not stored) | numeric-free abstention, 300 s |
+| `GET /api/score/{slug}`, evidence too thin | 200, `score: null`, `band: null`, `status: insufficient`, `reason`, `coverage` | n/a | numeric-free abstention, 300 s |
+| `GET /api/score/{slug}`, DeFiLlama answered, the explorer did not | 200, a score with no points for contract age or source, `status: partial`, `coverage` 0.5, `reason` | n/a | the score, for 120 s (`PARTIAL_CACHE_TTL_SECONDS`), not the six hours an observed score gets (decision 8, owner 2026-12-16); the last-good copy is unchanged |
 | `GET /api/wallet-score`, sources down or no footprint | 200, `scored: false`, `score: null`, `reason` | none | none |
-| `POST /api/health-score` (legacy), same engine | same `scored` / `reason` as above | none | labelled abstention under `health:v2:` for `HEALTH_ABSTAIN_TTL_SECONDS` (default 120 s) |
+| `POST /api/health-score` (legacy), same engine | same `scored` / `reason` as above | none | labelled abstention under `health:v2:` for `HEALTH_ABSTAIN_TTL_SECONDS` (default 120 s); a `partial` result is cached for the same 120 s, not 1800 s (#551, owner 2026-12-16) |
 
 Rules that hold on every route, tested together in `test/unavailable-inputs.mjs`:
 
@@ -180,9 +193,9 @@ kept apart (#591, `readLatestScore` in `worker/handlers/badge.js`):
 
 | read | `/badge/{wallet}.svg` | `/card/{wallet}.svg`, `/share/{wallet}` | `cache-control` | `x-defiscoring-data-status` |
 |---|---|---|---|---|
-| a row | the score and its band | the score card | `public`, 300 s | absent |
+| an integer score in 300–850, eligible under #590 | the score and its band | the score card | `public`, 300 s | absent |
 | succeeded, no row | "no scan yet" | "Not scored"; "has not been scored yet" | `public`, 60 s (badge) or 300 s | absent |
-| could not be made: no database binding, or the query failed | "unavailable" | "Unavailable"; "could not be read just now" | `no-store` | `unavailable` |
+| could not be made, or stored score is invalid | "unavailable" | "Unavailable"; "could not be read just now" | `no-store` | `unavailable` |
 
 The header is the machine-readable form of the third row. `scripts/smoke.mjs`
 fails its `badge-svg` check on the header or on the word in the label, so a
@@ -208,25 +221,31 @@ still there. `test/legacy-row-carryover.mjs` starts from one: the row and the
 | the stored row | byte-identical afterwards; nothing edits or deletes history |
 | `GET /api/health-score/{wallet}/history` | lists the row with `model: null` |
 | after a later successful scan | a second, versioned row; the badge shows that one |
-| `/badge/{wallet}.svg`, `/card/{wallet}.svg`, `/share/{wallet}` until then | **still present the 575** as the wallet's score (#590) |
+| `/badge/{wallet}.svg`, `/card/{wallet}.svg`, `/share/{wallet}` until then | unscored state; no 575 as current (#590) |
 
-The last line is a known gap, not a rule. The suite lists the three readers
-as strict expected failures against #590: it passes while they show the
-number and fails, asking for the entry to be removed, once one stops. What
-they should show is open decision 7. How many stored rows have this shape is
-not known; counting them needs read access to the production database.
+The owner chose on 15 December 2026 to withhold only unversioned rows whose
+four legacy source flags are explicitly `real: false`. The same rule applies
+to explanations (before their cache), watched-wallet enrichment and alert
+scans. No older-row fallback is used. The classifier runs on read; history,
+exports and retention keep their existing behavior. Corrupt blobs, missing
+flags and legacy observed rows are not evidence of a total outage and keep
+their existing display behavior. See `docs/legacy-row-options.md` for the
+read-only row-class count query. Production aggregate counts were recorded read-only on #590 on 15 December 2026.
 
 ## Open decisions
 
 Recorded here so that the code does not take them silently.
 
-1. **Abstention cache.** The 13 December 2026 audit asked for no cache write
-   at all when inputs are unavailable; #119 allows a brief, labelled
-   abstention entry, with the duration to be set after baseline measurement.
-   Today the protocol route writes nothing and the legacy wallet route keeps a
-   labelled abstention for 120 seconds. Writing nothing means every request
-   for a thin protocol reads the upstream again. One rule for both routes
-   (none, or brief and labelled with a stated duration) is the owner's call.
+1. **Resolved: abstention cache (#551).** Owner decision, 15 December 2026:
+   brief, labelled, numeric-free entries are allowed. Wallet POST keeps its
+   120-second default; protocol unavailable and insufficient answers use a
+   fixed 300-second budget in `score:abstain:v2:`. The private envelope stores
+   `body`, `http_status` and `stored_at`, so it cannot be mistaken for a scored
+   or last-good observation. Unavailable replays remain HTTP 502; insufficient
+   replays remain HTTP 200. The response adds `cached:true` on replay. Recovery
+   reads upstream again after expiry. No negative entry overwrites a scored
+   or last-good copy. GET wallet-score remains uncached. Existing v1 scored
+   entries remain ignored.
 2. **Protocol abstention threshold.** `MIN_COVERAGE` (0.5) and the choice not
    to rescale a partial score to the observed weight are provisional, pending
    the risk-research review named in #119. Both are named constants in
@@ -236,33 +255,26 @@ Recorded here so that the code does not take them silently.
    step is not done here: the registry still lists `protocol-safety@legacy-2026`
    and `wallet-health-legacy@legacy` as active, and the protocol payload
    carries no model identifier.
-4. **HTTP status of an unreadable badge (#591).** A badge, card or share page
-   whose score could not be read still answers HTTP 200, as those routes did
-   before; only the wording, `no-store` and the status header changed. The
-   alternative is HTTP 503: monitors see an error status without reading the
-   label, and embeds on other sites may show a broken image during an outage.
-5. **A stored score outside the scale (#591).** Both writers clamp to an
-   integer from 300 through 850, and the column does not enforce it. A row
-   holding anything else that is a finite number is still rendered as stored;
-   the smoke check fails on it. Whether the badge should show the unavailable
-   state instead is not decided.
+4. **Resolved: HTTP status of an unreadable badge (#591).** Owner decision,
+   15 December 2026: HTTP 200 with an unavailable label, `no-store` and the
+   status header, for badge, card and share page.
+5. **Resolved: invalid stored scores (#591).** Non-integers and values outside
+   300–850 use the same unavailable response; a successful read without a
+   row retains the unscored state and normal cache lifetime.
 6. **Production canary row (#591).** The smoke check's address may have no row
    in production, in which case the check proves "not unavailable" and cannot
    prove "reads a real score". Seeding a known row is a production data change.
-7. **Rows stored before the fix (#590).** The badge, share card and share page
-   show the newest stored row whatever produced it. Not decided: which rows
-   are held back (only legacy rows whose own signals say nothing was observed;
-   also legacy rows where every source answered "nothing found"; or every row
-   without a model id, which would change what existing tests require of
-   pre-coverage and malformed rows); whether a held-back row shows the
-   unscored state or its number with an explicit unverified label; whether an
-   older versioned row is shown in its place; whether the class is computed
-   on read or stored in a new column; and whether such rows are exempt from
-   the retention prune (180 days by default). The explanation endpoint, the
-   watched-wallet list and the alert scan read the newest row too: each needs
-   the same rule or a stated reason for its exemption. No option edits or
-   deletes a row.
-8. **A score computed while the explorer was down.** When DeFiLlama answers
+7. **Resolved: prior outage rows (#590).** The policy in "A score stored
+   before the fix" applies to all current-score readers. Production row-class
+   counts were recorded read-only on #590; no production rows were changed here.
+8. **Resolved: a score computed while the explorer was down (#551).** Owner
+   decision, 2026-12-16: such a `partial` score is cached for 120 s
+   (`PARTIAL_CACHE_TTL_SECONDS`), not six hours, and a `partial` wallet result
+   on the legacy `POST /api/health-score` for the same 120 s, not 1800 s. The
+   stale-labelled last-good copy keeps its own lifetime. Tested in
+   `test/protocol-score-status.mjs`, `test/legacy-health-score.mjs` and
+   `test/unavailable-inputs.mjs`. The record before the decision follows.
+   When DeFiLlama answers
    and both Etherscan reads fail (timeout, HTTP error, quota, or no API key),
    the protocol route returns a number without contract age or source
    verification: `partial`, coverage 0.5, which is exactly the threshold of
@@ -276,5 +288,5 @@ Recorded here so that the code does not take them silently.
    request during an explorer outage reads DeFiLlama and the explorer again.
    The helpers also return the same "nothing" for a failed read and for an
    explorer that answered with no transactions or no source record, so the
-   two cannot be told apart yet. `test/unavailable-inputs.mjs` pins today's
-   behaviour under this number.
+   two cannot be told apart yet. `test/unavailable-inputs.mjs` pins the
+   decided behaviour under this number.

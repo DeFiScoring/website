@@ -252,16 +252,16 @@ const ev1 = (d) => run(d).ev;
   // applicability
   const A = NP.APPLICABILITY;
   check("#514 applicability: one frame, every factor in one of the five dimensions, each mechanism has at least one applicable factor per dimension",
-    NP.FRAME.length === 5 && NP.FACTORS.every((x) => NP.FRAME.includes(x.dimension)) &&
-    NP.NETWORK_MECHANISMS.every((m) => NP.FRAME.every((d) => NP.FACTORS.some((x) => x.dimension === d && A[m][x.key] === "applies"))));
+    NP.FRAME.length === 5 && NP.DRAFT_FACTORS.every((x) => NP.FRAME.includes(x.dimension)) &&
+    NP.NETWORK_MECHANISMS.every((m) => NP.FRAME.every((d) => NP.DRAFT_FACTORS.some((x) => x.dimension === d && A[m][x.key] === "applies"))));
   check("#514 applicability: sequencer, proof, challenge window, data availability, forced exit apply only to networks that settle elsewhere; finality and client concentration only to base networks",
     ["sequencer_operators", "proof_system", "challenge_window", "data_availability", "forced_exit", "parent_settlement"].every((k) => A.settles_to_parent[k] === "applies" && A.pos[k] === "not_applicable" && A.pow[k] === "not_applicable") &&
     ["finality", "client_concentration", "block_producer_concentration"].every((k) => A.pos[k] === "applies" && A.pow[k] === "applies" && A.settles_to_parent[k] === "not_applicable") &&
     A.pow.hash_attack_cost === "applies" && A.pos.hash_attack_cost === "not_applicable" && A.pos.stake_at_risk === "applies");
   const rowOf = (x) => `| ${x.dimension} | ${x.key} | ${["pow", "pos", "settles_to_parent"].map((m) => (A[m][x.key] === "applies" ? "applies" : "n/a")).join(" | ")} |`;
-  check("#514 the card's applicability matrix equals the code", NP.FACTORS.every((x) => NPCARD.includes(rowOf(x))), NP.FACTORS.filter((x) => !NPCARD.includes(rowOf(x))).map((x) => x.key));
+  check("#514 the card's applicability matrix equals the code", NP.DRAFT_FACTORS.every((x) => NPCARD.includes(rowOf(x))), NP.DRAFT_FACTORS.filter((x) => !NPCARD.includes(rowOf(x))).map((x) => x.key));
   check("#514 every M2-external factor needs no owner-operated node; tags are M2-external or later-first-party",
-    NP.FACTORS.every((x) => ["M2-external", "later-first-party"].includes(x.availability)) && NP.FACTORS.every((x) => NPCARD.includes(`| ${x.key} | `)));
+    NP.DRAFT_FACTORS.every((x) => ["M2-external", "later-first-party"].includes(x.availability)) && NP.DRAFT_FACTORS.every((x) => NPCARD.includes(`| ${x.key} | `)));
   // abstention, version, no score
   check("#514 version network-profile-risk@0.1.0-draft; every threshold null; overall abstains with class_model_not_ready",
     NP.NETWORK_PROFILE_VERSION === "network-profile-risk@0.1.0-draft" && NPCARD.includes("network-profile-risk@0.1.0-draft") &&

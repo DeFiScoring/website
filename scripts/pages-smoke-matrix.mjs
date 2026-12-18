@@ -16,7 +16,7 @@
 // Exit: 0 every row as expected, 1 a row differs, 2 usage or refused target.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { targetProblem } from "./verify-pages-target.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -40,7 +40,7 @@ function jsonValueProblem(key, want, got) {
 // answer is itself a page, `contains` names text only that page holds; where
 // it is JSON, `json` names the keys (and their values or types) only the
 // Worker's answer holds, so `{}` or `{"ok":false}` with the right type fails.
-export function judge(expect, status, type, body, location) {
+export function judge(expect, status, type, body, location, headers = new Headers()) {
   const json = (() => { try { return JSON.parse(body); } catch { return null; } })();
   if ("not_status" in expect) return status === expect.not_status ? `got ${status}` : null;
   if (!Number.isInteger(expect.status)) return "the matrix states no status for this stage";
@@ -56,6 +56,11 @@ export function judge(expect, status, type, body, location) {
       const p = jsonValueProblem(k, want, json[k]);
       if (p) return `${p}: ${body.slice(0, 80)}`;
     }
+  }
+  for (const [name, token] of Object.entries(expect.headers || {})) {
+    const value = headers.get(name) || "";
+    if (!value.split(",").some((part) => part.trim().toLowerCase() === token.toLowerCase()))
+      return `expected ${name}: ${token}, got ${value || "no header"}`;
   }
   if (expect.location && location !== expect.location) return `expected Location ${expect.location}, got ${location || "no Location"}`;
   return null;
@@ -94,8 +99,15 @@ export async function runMatrix(base, stage, { tries = 3, fetchImpl = fetch } = 
         const res = await fetchImpl(base + reqPath, { method: row.method, redirect: "manual", signal: AbortSignal.timeout(10000) });
         const body = row.method === "HEAD" ? "" : await res.text();
         status = res.status;
-        problem = judge(expect, res.status, (res.headers.get("content-type") || "").split(";")[0], body, res.headers.get("location"));
-        const transient = res.status >= 500 && !(res.status === 503 && /api_not_bound/.test(body)) && expect.status !== res.status;
+        problem = judge(expect, res.status, (res.headers.get("content-type") || "").split(";")[0], body, res.headers.get("location"), res.headers);
+        if (!problem && !www && stage === "pages_unbound" && row.owner === "worker" && row.method === "HEAD") {
+          const pair = await fetchImpl(base + reqPath, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(10000) });
+          const pairBody = await pair.text();
+          problem = judge({ ...expect, error: "api_not_bound" }, pair.status,
+            (pair.headers.get("content-type") || "").split(";")[0], pairBody, pair.headers.get("location"), pair.headers);
+          if (problem) problem = "paired GET: " + problem;
+        }
+        const transient = problem && res.status >= 500;
         if (!transient) break;
       } catch (e) { problem = e.message; }
       await new Promise((r) => setTimeout(r, 500 * (i + 1)));
@@ -105,7 +117,7 @@ export async function runMatrix(base, stage, { tries = 3, fetchImpl = fetch } = 
   return rows;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const argv = process.argv.slice(2);
   const arg = (k) => { const i = argv.indexOf(k); return i > -1 ? argv[i + 1] ?? "" : ""; };
   const base = arg("--base").replace(/\/+$/, ""), stage = arg("--stage");

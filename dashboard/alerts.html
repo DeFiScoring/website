@@ -39,6 +39,7 @@ sitemap: false
          dismisses rather than one that times out. -->
     <div id="webhook-secret" class="defi-card" style="display:none;margin:14px 0;border-color:var(--defi-accent)"></div>
 
+    <div id="channels-error" class="defi-empty" role="status" style="display:none"></div>
     <div id="channels-empty" class="defi-empty" style="display:none">
       No delivery channels yet. Add an email address, a Telegram chat ID, or a webhook endpoint.
     </div>
@@ -104,6 +105,7 @@ sitemap: false
       <strong>Now</strong> is what the evaluator read on its last pass — a rule can be active and
       matching yet still silent while it is cooling down.
     </p>
+    <div id="rules-error" class="defi-empty" role="status" style="display:none"></div>
     <div id="rules-empty" class="defi-empty" style="display:none">
       No rules configured yet. Add a rule above to start monitoring.
     </div>
@@ -127,9 +129,8 @@ sitemap: false
           <option value="liquidation_risk">Liquidation risk detected</option>
           <option value="approval_change">New / changed token approval</option>
           <option value="price">Token price &lt; threshold (USD)</option>
-          <!-- protocol_event has had a live evaluator since UNSUPPORTED_KINDS
-               was emptied; it was the one supported kind with no UI option. -->
-          <option value="protocol_event">Protocol event</option>
+          <!-- No protocol_event option: the alert scan has no protocol-event
+               feed yet, and the API refuses the kind (#227). -->
         </select>
       </div>
       <div class="defi-form-group" style="flex:1.4;min-width:200px;display:none" id="rule-token-group">

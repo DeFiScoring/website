@@ -6,7 +6,8 @@
 // Report-only: prints what needs review and why, always exits 0 unless it
 // cannot read the commits (exit 2). Read-only: `git show` on two commits.
 //
-// What counts as "touching financial calculations":
+// What counts as "touching financial calculations" (or, kind "integrity",
+// the hashes and signatures the Worker stores or decides on, INTEGRITY):
 //   - a package in the import closure of the financial modules (FINANCIAL),
 //     whose locked version changed, or which newly entered the closure;
 //   - the runtime those modules execute on: .node-version (tests), and
@@ -29,6 +30,14 @@ export const FINANCIAL_PLANNED = ["asset-bands", "fx", "score-inputs", "supply-n
 export const FINANCIAL = ["cap-math", "univ3-math", "score", "morpho", "prices", "quantity", "rank-snapshot", "bands", "defi", "freshness", "protocol-score"]
   .map(lib).concat(FINANCIAL_PLANNED);
 export const RUNTIME_PACKAGES = ["wrangler", "esbuild"];
+// Modules whose output is a stored hash or a signature decision: sign-in
+// (SIWE, session tokens, email links), the billing webhook signature, report
+// content hashes, the model registry, audit chains and ids (#578). A package
+// they import (today @noble/hashes and @noble/curves) is flagged like a
+// financial one, as kind "integrity": its update needs the known-answer
+// suite (test/crypto-known-answers.mjs) reviewed, not only the score fixtures.
+export const INTEGRITY = ["auth", "stripe", "report-record", "model-registry", "audit", "ids", "reviewer-store", "incidents", "review-queue"]
+  .map(lib).concat(["worker/handlers/auth-email.js"]);
 
 const IMPORT = /^\s*(?:import|export)[^"';]*?from\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/gm;
 
@@ -91,8 +100,14 @@ export function reviewFlags(base, head) {
   if (rb.compatibility_flags.join() !== rh.compatibility_flags.join()) {
     flags.push({ kind: "runtime", subject: "compatibility_flags", reason: `[${rb.compatibility_flags.join(", ")}] → [${rh.compatibility_flags.join(", ")}]` });
   }
+  const ib = closure(base.read, INTEGRITY), ih = closure(head.read, INTEGRITY);
+  for (const p of ih.packages) {
+    if (flags.some((f) => f.subject === p)) continue;
+    if (!ib.packages.includes(p)) flags.push({ kind: "integrity", subject: p, reason: `${p} is now imported by the sign-in, signature or stored-hash modules (${vh[p] ?? "unlocked"})` });
+    else if (vb[p] !== vh[p]) flags.push({ kind: "integrity", subject: p, reason: `${p} ${vb[p] ?? "?"} → ${vh[p] ?? "?"} is imported by the sign-in, signature or stored-hash modules: review test/crypto-known-answers.mjs` });
+  }
   const changedFinancial = ch.files.filter((f) => base.read(f) !== head.read(f));
-  return { review_required: flags.length > 0, flags, closure: ch, changed_financial_modules: changedFinancial };
+  return { review_required: flags.length > 0, flags, closure: ch, integrity_closure: ih, changed_financial_modules: changedFinancial };
 }
 
 export function gitSnapshot(ref, cwd = process.cwd()) {
@@ -109,7 +124,8 @@ export function summaryMarkdown(r) {
   if (!r.review_required) return "Financial dependencies: no change that needs a golden-fixture review.";
   return ["### Golden-fixture review required (#84)", "",
     ...r.flags.map((f) => `- **${f.subject}** (${f.kind}): ${f.reason}`), "",
-    `Financial import closure: ${r.closure.files.length} modules; npm packages: ${r.closure.packages.length ? r.closure.packages.join(", ") : "none"}.`].join("\n");
+    `Financial import closure: ${r.closure.files.length} modules; npm packages: ${r.closure.packages.length ? r.closure.packages.join(", ") : "none"}.`,
+    ...(r.integrity_closure ? [`Integrity import closure (sign-in, signatures, stored hashes): ${r.integrity_closure.files.length} modules; npm packages: ${r.integrity_closure.packages.length ? r.integrity_closure.packages.join(", ") : "none"}.`] : [])].join("\n");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

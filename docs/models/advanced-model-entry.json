@@ -566,6 +566,10 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
+      "needed_for": "live activation",
+      "evidence": "Measured fit time or memory for a named model family exceeds what Cloudflare-hosted jobs and the local runner provide; figures to be set after baseline measurement",
+      "activation_gate": "M3 gate",
+      "external_party": "compute provider",
       "consumers": [
         {
           "issue": "#516",

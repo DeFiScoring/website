@@ -395,6 +395,20 @@ const faultyDb = (db, how, times = Infinity) => {
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: secondHop, ...fast });
   check("www-redirect: a Location that itself redirects (a second hop) fails",
     failedNames(out).join() === "www-redirect" && /answers a second redirect \(HTTP 302 /.test(wwwDetail(out)), out.results);
+  // The right Location, but the apex does not serve it: a 404 or a JSON body
+  // where the page should be is a broken deep route, not a working redirect.
+  const brokenTarget = (status, type) => async (url, init) => {
+    const u = new URL(url);
+    if (u.hostname.startsWith("www.")) return new Response(null, { status: 301, headers: { location: BASE + u.pathname + u.search } });
+    if (u.pathname === "/pricing/") return new Response(type === "text/html" ? "<!doctype html><title>Not found</title>" : "{}", { status, headers: { "content-type": type } });
+    return through(makeEnv())(url, init);
+  };
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: brokenTarget(404, "text/html"), ...fast });
+  check("www-redirect: a Location the apex answers with 404 fails, naming the probe and the status",
+    failedNames(out).join() === "www-redirect" && /^\/pricing\/\?canary=www&x=1: https:\/\/defiscoring\.com\/pricing\/\?canary=www&x=1 answers expected HTTP 200, got 404/.test(wwwDetail(out)), out.results);
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: brokenTarget(200, "application/json"), ...fast });
+  check("www-redirect: a Location the apex answers with a non-HTML body fails",
+    failedNames(out).join() === "www-redirect" && /answers expected text\/html, got application\/json/.test(wwwDetail(out)), out.results);
 
   // ---- after the cutover: apex and www both land on the Pages router, with
   // the API Worker behind its service binding. The canary must still pass,

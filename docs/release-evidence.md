@@ -85,7 +85,8 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
     - The time of an observation is its `checked_at` (`time_basis: checked-at`) only when that is a time and not ahead of the report's clock. Otherwise an earlier run's observation is placed at the run's own `created_at` (`run-created`), or has no time when that is not a time either, and `schedule-unknown` names the run and what it carried. A `checked_at` that is not a time is never shown as `last_good_observation_at`. This report's own attestation has no other time to fall back on; its `checked_at` stays the last attempt's time and has its own findings.
     - `consecutive_unreachable`: how many attestations in a row, this one included, got no answer. `attestation-unreachable-repeated` (`attention`) at three; one or two stay the `unknown` they were. A run whose artifact could not be read neither counts nor ends the row.
     - `previous_run`: what the completed scheduled run before this one left. `evidence-missing` (`attention`) when it uploaded no `attestation` artifact, the artifact has expired or is not a zip, or it lacks a readable `attestation.json` or `evidence.json`. `evidence-unread` (`unknown`) when the artifact could not be fetched, which is not a claim that it is missing.
-    - `--fail-on <code,…>` ends the report step with exit 1 when one of the named findings is present and not `info`. It accepts the seven findings of these two bullets and nothing else; another code, or `--fail-on` with no code at all (no value, or an empty one such as an unset variable), is a usage error (exit 2). `attest.yml` does not pass it: see "Proposed check names".
+    - `--fail-on <code,…>` ends the report step with exit 1 when one of the named findings is present and not `info`. It accepts the seven findings of these two bullets and nothing else; another code, or `--fail-on` with no code at all (no value, or an empty one such as an unset variable), is a usage error (exit 2). `attest.yml` passes all seven codes: schedule gaps, repeated outages and missing or unreadable evidence fail that step. Other findings remain advisory.
+  - **Smoke streak (#84).** `smoke.consecutive_unverified` counts the deploy records read that ended `published-unverified` in a row, newest first (`consecutiveUnverified()` in `scripts/release-record.mjs`): the first `published-verified` or `verify-rerun-passed` ends the row, and `not-published` neither counts nor ends it. `smoke.records_read` says how many records that was taken from. Two or more is `smoke-unverified-repeated` (`attention`; the limit is `maxConsecutiveUnverified`). The summary has a "Smoke streak" row. It is kept apart from `consecutive_unreachable` (attestation answers) and from score-data freshness, which this report does not read (admin health and `job_runs` `last_success_at` carry it). It is not one of the `--fail-on` codes.
   - **A release that did not stay, and a second publisher (#548).** Workers Builds (Cloudflare's Git integration) also deploys each `main` commit, about a minute after the Actions upload, so a release can verify and then be replaced.
     - `release-displaced` (`attention`): each observation on hand with a usable time (this attestation, and the earlier runs' attestations read above) is set against the ledger entry published last before it. When that entry ended verified, the observation is at most 30 minutes after its upload finished, and it found an unidentified release (`unknown-release`) or another commit on either marker, the release was displaced. The finding names the verified run, version and upload time, and the first such observation with its time, offset in minutes and settle-check label. `displacements` in `evidence.json` lists every one. An observation that got no answer displaces nothing, and a release that never verified is `served-run-unverified` instead.
     - Limit: the hourly report reads only the previous scheduled run's attestation when this one got an answer, and the schedule rarely lands within 30 minutes of a release. The finding is reliable when the report is given the settle checks (below), as its own attestation or as history.
@@ -137,22 +138,80 @@ What is implemented is the part that is true under all three until A or B exists
 
 Also left as it is: a mismatched record of the serving run leaves the ledger without that commit, as any unread record of the serving run does. The ledger step is given the fetch report (`--fetch-report`), so it does not call that commit "never published by the deploy workflow": the publisher is `unknown` and names the runs whose record could not be read, the report adds `publisher-unknown` (`unknown`) in place of `publisher-unidentified`, and the ledger step prints no error line for it. This happens while a re-run of the serving run is in progress, and until its record job has written a record. A deploy-run list that could not be read at all, and a run for the served commit that left no record (`absent`, `expired`), still read as `publisher-unidentified`.
 
-## Open decision (#573): an alert that does not depend on this schedule
+## Static release per component (S20; #584, #585, #570)
 
-Not decided here. Every check above runs inside the scheduled workflow, so a schedule that stops firing is reported only by the next run that does start (`schedule-overdue`, `schedule-gap`). Something outside this schedule has to notice that no run started. The owner's choice is between:
+`/health` names the Worker's commit and `/release.json` the static site's. Before the Pages cutover the Worker's assets serve `/release.json`, so the Worker's deploy run is also the static release. After the cutover (#81, #570) Cloudflare Pages serves it, and the static release is a `pages.yml` run with its own record (`component: "pages"`) in its own ledger (`ledger.pages`).
 
-- **(a)** an external dead-man's-switch that the workflow pings at the end of each run and that alerts when pings stop (needs a service, and its URL as a secret in a workflow that holds none today);
-- **(b)** one of the Worker's existing cron triggers reading the public Actions API for the last completed attestation run and using the existing alert channel;
-- **(c)** a second scheduled workflow at another minute, the weakest of the three because it shares GitHub's scheduler.
+Until S20 the report judged only the Worker: the static stamp was looked up in the Worker's entries, and the `verified` condition read only the Worker run's end state. After the cutover, a failed Pages release of commit X served behind a verified Worker release of X would have read `verified`. That is the #584 defect again, for the second component. The collector could not read Pages records either: `pages.yml` uploads `pages-release-record` / `pages-release-record.json`, and the collector only knew `release-record`.
 
-None of these is chosen. What exists is the check any of them would run: `release-evidence.mjs schedule` (above) lists the runs and exits 1 on `--fail-on overdue,gap,unknown`, with nothing but `actions: read`. By hand: `GH_TOKEN=<read token> node scripts/release-evidence.mjs schedule --repo <owner/name> --fail-on overdue,unknown`. From another trigger: a job on `workflow_run` of the deploy workflow, or on push to `main`, that runs the same command (the S03 patch proposes one in `attest.yml`). That is not a dead-man's switch: with no push and no deploy it does not run either, so (a) or (b) is still needed for quiet periods. No alert channel and no secret was added, and the acceptance item "an alert that does not rely on this workflow's schedule is documented and has been exercised once by skipping a run" stays open. Why GitHub did not start most hourly slots (4 scheduled runs between 11 and 13 December 2026) is not known from the API either.
+**Declared topology.** `--static-publisher worker|pages`, or `RELEASE_STATIC_PUBLISHER`, on both `release-ledger.mjs` and `release-evidence.mjs report`. The default is `worker`, today's state. Any other value exits 2. Which value is true is a fact about Cloudflare routing, so it is declared, not guessed: switching to `pages` is part of cutover step 2–4 in `docs/pages-migration.md`, as the `RELEASE_STATIC_PUBLISHER` repository variable.
 
-Also left for review:
+**Collector.** `collect --workflow pages.yml` reads the Pages artifact and file (`RECORD_SOURCES`). A record of the other component under a run is `mismatched` on `component`. A Worker record in a Pages run is not that run's record, and the reverse holds too.
 
-- **Thresholds.** Three intervals for a gap and for an overdue run, half the expected runs for `attention`, three unreachable attestations in a row. They are parameters of `observeSchedule` and `buildEvidence`, not CLI options.
-- **Red or advisory.** The schedule findings do not fail the hourly job; `--fail-on` is the switch (see "Proposed check names").
-- **`behind` from one endpoint.** The issue names `unknown-release` and `mixed`. An older commit or a commit off `main` reported by the one endpoint that answered is kept by the same rule.
-- **Not changed:** `attest.yml`'s upload step still accepts a run that wrote no file (`if-no-files-found: ignore`); the next run reports it as `evidence-missing`. The baseline step is still `continue-on-error`. Scheduled runs still share a concurrency group with `cancel-in-progress: true`; a run cancelled that way leaves no artifact and is reported the same way.
+**With `pages`:**
+- The site's commit is matched against the Pages ledger only, never filled in from the Worker's. A served static commit with no Pages release on record is `publisher-unidentified` ("never published by the Pages workflow (pages.yml)").
+- `static_release` (schema: `docs/schemas/release-evidence-static-release.schema.json`) carries the Pages run, its deployment id, its end state, its records coverage and the Pages rollback target. `verified` comes from that record alone.
+- `verified` needs the Worker release and the static release to be verified, the Pages records to be complete, and a Pages rollback target to exist.
+
+| Finding | Severity | When |
+|---|---|---|
+| `static-run-unverified` | attention (unknown with no end state) | The Pages run that published the served static commit ended `published-unverified` or `outcome-uncertain`, or its check was not about its upload |
+| `static-run-reverify-failed` | attention (unknown if unreachable) | Its latest check failed after it was verified |
+| `static-deployment-unverified` | unknown (info if all verified) | More than one Pages deployment of the served commit; `/release.json` cannot say which serves |
+| `static-deployment-identity-unverified` | info | One deployment on record, known by commit only |
+| `static-rollback-none` | attention | No verified Pages deployment to return to (a Worker rollback never names one) |
+| `static-records-not-collected`, `static-records-listing-*`, `static-records-<read failure>` | unknown | Pages records not collected, not listed, or not read |
+| `static-publisher-invalid` | unknown | `buildEvidence` given a value other than `worker` or `pages` |
+| `static-publisher-inconsistent` | unknown | The ledger was built for one topology and the report declares the other |
+
+**Partial deployment.** Worker B verified and Pages B not published, with the site still on verified A: the attestation is `mixed` (`production-mixed`, attention), and `static_release` shows that A is verified on its own record. One component published and the other did not, and the report says which.
+
+**Workflow.** In `attest.yml`, both the scheduled `attest` job and the `settle` job collect `pages.yml` records into `records/pages`, with a second `collect --workflow pages.yml` step. The ledger walks sub-directories, so it builds the Pages ledger, while the report's `--dir` reads the top level only, so the smoke streak still counts Worker records alone. Both jobs pass `RELEASE_STATIC_PUBLISHER` from the repository variable, defaulting to `worker`. This is harmless before the cutover: with the variable unset, the Pages fetch report is not used. (Applied 2026-12-18 from `docs/handoffs/2026-12-18/S20-attest-pages-evidence.patch`, re-based onto the #548 settle-job guard.)
+
+**What it does not do.** Pages checks run against the deployment's `pages.dev` URLs, so the binding is the deployment id on the record, not the production host. Production names no Pages deployment id.
+
+Tests: `test/release-evidence-components.mjs`, with failure fixtures in `test/fixtures/release-evidence-components/cases.json`.
+
+## External completion heartbeat (#573)
+
+The owner selected an external heartbeat service on 15 December 2026. The
+workflow is prepared for the Actions secret `ATTEST_HEARTBEAT_URL`; service
+setup is pending. Use the service's HTTPS completion-ping URL. The URL is a
+credential: store it only as that secret, never in issue comments or logs.
+The helper sends one bounded GET, refuses redirects and prints no URL or
+remote error text. With no secret, it prints a setup-pending warning.
+
+Configure the monitor to alert after three hours without an hourly ping, with
+a notification recipient outside GitHub. The scheduled job pings after it writes and uploads
+both `attestation.json` and `evidence.json`. A definite production mismatch
+still pings: this monitor tracks completed observations, while the attestation
+and evidence steps report mismatches, repeated outages and gaps separately.
+Manual dispatches and PR fixtures do not ping or conceal a missed schedule.
+Failed uploads or missing evidence suppress the ping. The CI baseline remains
+best effort; it does not substitute for either required evidence file.
+
+Before calling acceptance item 10 complete:
+
+1. Create and enable the external monitor and notification recipient, store its
+   ping URL as `ATTEST_HEARTBEAT_URL`, and confirm a scheduled run is received.
+2. In a coordinated maintenance window, suppress a scheduled ping using the
+   service's test controls, or withhold one run's ping long enough to exceed the
+   monitor's configured deadline. Do not disable production deployment checks.
+3. Confirm the external notification arrives without another Actions run. Record
+   the last received ping, deadline, alert time and delivery channel, without
+   the credential URL. Restore pings and confirm the recovery notification.
+
+No service was provisioned and no missed-ping notification was exercised in
+this change. Offline tests cover the sender and workflow conditions; they do
+not prove delivery by an external service. Acceptance item 10 remains open.
+Why GitHub missed the original hourly slots is still unknown.
+
+Scheduled runs now finish instead of cancelling one another. Missing or empty
+required evidence files fail the current job, and the artifact upload fails if
+it finds no files. The evidence report fails on all seven schedule/observation
+codes above. Thresholds remain three intervals for a long gap or overdue run,
+fewer than half the expected runs for an attention finding, and three
+consecutive unreachable observations.
 
 ## Settle checks after a release (#548)
 
@@ -169,7 +228,23 @@ A release is only shown to stay if production still serves it some minutes later
    `--offset-minutes <n>` (a whole number, 0 or more) and `--after-run <run id>` are written to `attestation.json` as `observation: { offset_minutes, after_run_id, label }` and shown as an "Observation" row in its summary and on the report's "Production" row. They change neither the state nor the exit code: anything but `match` exits 1 (`unreachable` exits 0 with a warning, as always, and proves nothing). A value that is not one is a usage error (exit 2).
 3. Read the result: `match` at +5 and +30 min with the same commit. A `release-displaced` finding, `unknown-release`, or another commit within 30 minutes means a second publisher replaced the release; `--second-publisher` names its build.
 
-Until the S03 patch adds the `workflow_run` settle jobs to `attest.yml`, steps 1 and 2 are run by hand (`workflow_dispatch` of `deploy.yml` with `verify_only`, or the command above).
+The `settle` job in `attest.yml` runs steps 2 and 3 after every completed `Deploy to Cloudflare` run on `main` (`workflow_run`). By hand: `workflow_dispatch` of `deploy.yml` with `verify_only`, or the command above.
+
+**Settle verdict (2026-12-17).** The job's colour comes from `scripts/settle-verdict.mjs`, not from the attestation's own exit code. The attestation compares production with `main`'s head at +5 or +30 min, and that raised false alarms on 16 Dec (runs 49933340008 and 49934699705, +5 min, `behind`):
+- deploy run 49931893124 (`415a3acc`) skipped `upload` because main had moved on, still completed `success`, and triggered a settle check;
+- production then rightly still served the last release, while the next deploy (`1e3b4946`) was still running.
+
+The verdict judges the release the triggering run published, `github.event.workflow_run.head_sha`:
+
+| Verdict | When | Exit |
+|---|---|---|
+| `not-published` | the run's `upload` job did not succeed; the attestation, ledger and report steps are skipped | 0 |
+| `settled` | production serves the released commit (even if `main` has moved on) | 0 |
+| `superseded` | production serves a later commit on `main`: a later release replaced it and settles itself | 0 |
+| `displaced` | production serves an older commit, a build with no release stamp (`unknown-release`), a commit not on `main`, or mixed commits | 1 |
+| `unknown` | production or the GitHub compare API did not answer; never clean, never displaced | 0, with a warning |
+
+A job list that cannot be read fails the job: it is never taken as "published nothing". `settle.json` is uploaded with the other evidence. Tests: `test/settle-verdict.mjs`, which also runs the publish check as the runner does.
 
 ## Open for review (#586)
 
@@ -207,10 +282,10 @@ These are implemented as the issue states them and are not settled:
 | `Release evidence: rollback target confirmed` | step in the hourly job | report-only |
 | `Legacy GitHub Pages: no builds while main moves` | step in the hourly job | report-only; fails after retirement |
 | `Legacy GitHub Pages: not answering production` | step in the hourly job | report-only; fails after retirement |
-| `Scheduled attestation: interval kept` (`schedule-gap`, `schedule-overdue`) | step in the hourly job | report-only; `--fail-on schedule-gap,schedule-overdue` |
-| `Scheduled attestation: answered and left its evidence` (`attestation-unreachable-repeated`, `evidence-missing`) | step in the hourly job | report-only; `--fail-on attestation-unreachable-repeated,evidence-missing` |
+| `Scheduled attestation: interval kept` (`schedule-gap`, `schedule-overdue`) | step in the hourly job | failing step via `--fail-on` |
+| `Scheduled attestation: answered and left its evidence` (`attestation-unreachable-repeated`, `evidence-missing`) | step in the hourly job | failing step via `--fail-on` |
 
-The last six are reported in `evidence.json` and the job summary today. Promoting them to failing steps is an owner decision, taken after the first scheduled runs show the noise level. For the two schedule rows the report already has the switch: adding `--fail-on` with those codes to the "Release evidence" step makes it exit 1 for them (#573). With 2 of 24 hourly slots running, as on 13 December 2026, that step would fail on every run.
+All six are reported in `evidence.json` and the job summary. The last two rows now fail the evidence step; the first four remain advisory. With 2 of 24 hourly slots running, as on 13 December 2026, the schedule finding fails the step (#573).
 
 ## Legacy GitHub Pages retirement evidence
 

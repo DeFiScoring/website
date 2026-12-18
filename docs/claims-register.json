@@ -1,0 +1,842 @@
+{
+  "register": "claims-register/1",
+  "status": "PROPOSED: pending owner approval of docs/claims-policy.md (#540)",
+  "registered_at": "2026-12-15",
+  "note": "Every match of a class pattern in a published file needs an entry with the same class, file and matched text, and the entry's count must equal the matches. lines_at_registration is informational; the lint does not check it.",
+  "classes": {
+    "immediacy": {
+      "pattern": "\\breal[- ]time\\b|\\binstant(?:ly)?\\b|\\blive (?:prices?|monitoring|scores?|risk|feeds?)\\b",
+      "evidence_needed": "a published latency and cadence measurement next to the phrase (#254)"
+    },
+    "probability": {
+      "pattern": "\\bprobability of (?:default|loss)\\b|\\bdefault probabilit\\w*|\\b(?:likelihood|chance) of (?:default|loss)\\b",
+      "evidence_needed": "none can be enough: a score is not a probability (#178, #249); allowed only in a negation"
+    },
+    "credit_rating": {
+      "pattern": "\\bcredit (?:score|rating|rated|bureau)s?\\b|\\bFICO\\b|\\bcreditworth\\w*",
+      "evidence_needed": "the wallet-score naming decision (#545); no new credit, lending or probability wording until then"
+    },
+    "ai_quality": {
+      "pattern": "\\bAI[- ](?:powered|driven|enhanced|based)\\b|\\bpowered by (?:AI|machine learning)\\b|\\bartificial intelligence\\b",
+      "evidence_needed": "a model card stating what the AI component decides and how it is validated (#181)"
+    },
+    "grade_audit": {
+      "pattern": "\\b(?:institutional|bank|enterprise|military)[- ]grade\\b|\\baudited by\\b|\\bindependently audited\\b|\\bfully audited\\b",
+      "evidence_needed": "a dated audit report or external review record (#544)"
+    },
+    "compliance": {
+      "pattern": "\\b(?:MiCA|SEC|FINRA|GDPR|SOC ?2|ISO ?27001)[- ]compliant\\b|\\bregulatory[- ]compliant\\b|\\bcompliance[- ](?:ready|guarantee\\w*|certified)\\b|\\bensures? compliance\\b",
+      "evidence_needed": "a legal review record; the site makes no compliance determination (#543)"
+    },
+    "coverage": {
+      "pattern": "\\b(?:all|every) (?:major )?(?:chains?|protocols?|tokens?|assets?|blockchains?)\\b|\\b\\d[\\d,]*\\+ (?:protocols|chains|tokens|assets|blockchains)\\b",
+      "evidence_needed": "a test that pins the claimed set to the code's list (as test/facts.mjs does for chains)"
+    },
+    "customer_count": {
+      "pattern": "\\b\\d[\\d,]*\\+? (?:customers|clients|institutions|funds)\\b|\\btrusted by\\b",
+      "evidence_needed": "a dated count from the account store and the customers' consent"
+    },
+    "uptime": {
+      "pattern": "\\b\\d{2}(?:\\.\\d+)?% uptime\\b|\\buptime (?:guarantee|SLA)\\b|\\bSLA\\b",
+      "flags": "g",
+      "evidence_needed": "a measured attainment record (#254) or a signed contract term"
+    },
+    "certification": {
+      "pattern": "\\b(?:SOC ?2|ISO ?27001|PCI[- ]DSS) (?:certified|certification|type)",
+      "evidence_needed": "the certificate, its scope and expiry"
+    },
+    "safety_guarantee": {
+      "pattern": "\\brisk[- ]free\\b|\\bguaranteed (?:safe|returns?|security)\\b|\\b100% safe\\b|\\bfully secure\\b",
+      "evidence_needed": "none: the site makes no safety guarantee; allowed only for a defined financial term"
+    }
+  },
+  "entries": [
+    {
+      "id": "CR-001",
+      "class": "immediacy",
+      "file": "_config.yml",
+      "match": "Instant",
+      "count": 2,
+      "lines_at_registration": [
+        14,
+        15
+      ],
+      "disposition": "pending_decision",
+      "decision": "#539",
+      "reason": "'Instant' in the site tagline is an immediacy claim with no published latency measurement; the tagline is part of the positioning decision (#539).",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-002",
+      "class": "credit_rating",
+      "file": "_config.yml",
+      "match": "credit score",
+      "count": 5,
+      "lines_at_registration": [
+        14,
+        15,
+        16,
+        16,
+        16
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-003",
+      "class": "credit_rating",
+      "file": "_config.yml",
+      "match": "FICO",
+      "count": 2,
+      "lines_at_registration": [
+        16,
+        16
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-004",
+      "class": "immediacy",
+      "file": "_data/nav.yml",
+      "match": "live feeds",
+      "count": 2,
+      "lines_at_registration": [
+        8,
+        65
+      ],
+      "disposition": "descriptive",
+      "reason": "Negation: the RWA group is labelled 'not live feeds'.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-005",
+      "class": "immediacy",
+      "file": "_data/scores.yml",
+      "match": "Live scores",
+      "count": 1,
+      "lines_at_registration": [
+        3
+      ],
+      "disposition": "descriptive",
+      "reason": "YAML comment explaining that scores come from the Worker; not rendered.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-006",
+      "class": "grade_audit",
+      "file": "_layouts/audit.html",
+      "match": "Audited by",
+      "count": 1,
+      "lines_at_registration": [
+        12
+      ],
+      "disposition": "descriptive",
+      "reason": "Names the third-party auditor of a protocol's code from the audit record; not a claim that this service is audited.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-007",
+      "class": "credit_rating",
+      "file": "api.md",
+      "match": "credit score",
+      "count": 3,
+      "lines_at_registration": [
+        5,
+        15,
+        239
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-008",
+      "class": "credit_rating",
+      "file": "api.md",
+      "match": "creditworthy",
+      "count": 2,
+      "lines_at_registration": [
+        15,
+        656
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-009",
+      "class": "coverage",
+      "file": "api.md",
+      "match": "Every chain",
+      "count": 1,
+      "lines_at_registration": [
+        450
+      ],
+      "disposition": "descriptive",
+      "reason": "Describes the response schema: each chain row carries a status. Not a coverage claim.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-010",
+      "class": "credit_rating",
+      "file": "api/migration.md",
+      "match": "credit score",
+      "count": 4,
+      "lines_at_registration": [
+        20,
+        24,
+        35,
+        46
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-011",
+      "class": "credit_rating",
+      "file": "api/migration.md",
+      "match": "creditworthy",
+      "count": 1,
+      "lines_at_registration": [
+        24
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-012",
+      "class": "coverage",
+      "file": "assets/data/rwa-evidence.json",
+      "match": "every asset",
+      "count": 1,
+      "lines_at_registration": [
+        4
+      ],
+      "disposition": "descriptive",
+      "reason": "Data-file note describing the scoring rule; not rendered as a coverage claim.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-013",
+      "class": "immediacy",
+      "file": "assets/data/rwa-provenance.json",
+      "match": "live feed",
+      "count": 6,
+      "lines_at_registration": [
+        6,
+        40,
+        58,
+        67,
+        86,
+        139
+      ],
+      "disposition": "descriptive",
+      "reason": "Negation: every dossier says 'not a live feed'.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-014",
+      "class": "grade_audit",
+      "file": "assets/js/issuer-due-diligence.js",
+      "match": "Institutional-grade",
+      "count": 1,
+      "lines_at_registration": [
+        26
+      ],
+      "disposition": "reword_proposed",
+      "decision": "#128",
+      "reason": "'Institutional-grade SEC compliance' is a grade adjective plus a compliance determination about an issuer. RWA wording belongs to #128.",
+      "proposed": "Securitize transfer agent; SEC registration as the issuer states it, with source and date.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-015",
+      "class": "compliance",
+      "file": "assets/js/issuer-due-diligence.js",
+      "match": "MiCA compliant",
+      "count": 1,
+      "lines_at_registration": [
+        40
+      ],
+      "disposition": "reword_proposed",
+      "decision": "#128",
+      "reason": "'MiCA compliant' is a compliance determination about an issuer, made by the site. RWA wording belongs to #128.",
+      "proposed": "MiCA authorisation as the issuer reports it, with source and date.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-016",
+      "class": "compliance",
+      "file": "assets/js/legal-compliance.js",
+      "match": "SEC-compliant",
+      "count": 1,
+      "lines_at_registration": [
+        40
+      ],
+      "disposition": "reword_proposed",
+      "decision": "#128",
+      "reason": "'SEC-compliant' is a compliance determination about an offering. RWA wording belongs to #128.",
+      "proposed": "Offered under Reg D 506(c), per the issuer's filing (source and date) · MiCA review pending",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-017",
+      "class": "immediacy",
+      "file": "assets/js/liquidity-redemption.js",
+      "match": "Instant",
+      "count": 4,
+      "lines_at_registration": [
+        38,
+        47,
+        56,
+        92
+      ],
+      "disposition": "descriptive",
+      "reason": "An issuer's redemption mechanism as the issuer names it (e.g. 'Instant (Circle Mint)'), not a claim about this service. RWA wording belongs to #128.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-018",
+      "class": "credit_rating",
+      "file": "assets/js/onboarding.js",
+      "match": "credit score",
+      "count": 2,
+      "lines_at_registration": [
+        250,
+        322
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-019",
+      "class": "coverage",
+      "file": "assets/js/research-index.js",
+      "match": "every asset",
+      "count": 1,
+      "lines_at_registration": [
+        117
+      ],
+      "disposition": "descriptive",
+      "reason": "Negation: 'Not every asset in this universe has an overall rating.'",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-020",
+      "class": "coverage",
+      "file": "assets/js/research-source.js",
+      "match": "Every asset",
+      "count": 1,
+      "lines_at_registration": [
+        192
+      ],
+      "disposition": "descriptive",
+      "reason": "Code comment describing a lookup.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-021",
+      "class": "immediacy",
+      "file": "assets/js/rwa-provenance.js",
+      "match": "live feed",
+      "count": 2,
+      "lines_at_registration": [
+        4,
+        25
+      ],
+      "disposition": "descriptive",
+      "reason": "Negation and a code comment: the module states that dossiers are not a live feed.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-022",
+      "class": "immediacy",
+      "file": "assets/js/rwa-report-snapshot.js",
+      "match": "live feeds",
+      "count": 1,
+      "lines_at_registration": [
+        67
+      ],
+      "disposition": "descriptive",
+      "reason": "Negation in the report footer: 'dates, not live feeds'.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-023",
+      "class": "coverage",
+      "file": "assets/js/score-breakdown.js",
+      "match": "every protocol",
+      "count": 1,
+      "lines_at_registration": [
+        26
+      ],
+      "disposition": "descriptive",
+      "reason": "Describes the computation: the lowest health factor across every protocol and chain that was read.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-024",
+      "class": "coverage",
+      "file": "assets/js/score-breakdown.js",
+      "match": "every chain",
+      "count": 1,
+      "lines_at_registration": [
+        88
+      ],
+      "disposition": "descriptive",
+      "reason": "Describes a failure state: the lookup failed on every chain.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-025",
+      "class": "credit_rating",
+      "file": "assets/js/score-breakdown.js",
+      "match": "credit score",
+      "count": 1,
+      "lines_at_registration": [
+        101
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-026",
+      "class": "coverage",
+      "file": "assets/js/state.js",
+      "match": "every chain",
+      "count": 1,
+      "lines_at_registration": [
+        65
+      ],
+      "disposition": "descriptive",
+      "reason": "State sentence for a scan that completed on every chain read; tied to the scan's own chain list.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-027",
+      "class": "immediacy",
+      "file": "assets/js/state.js",
+      "match": "instant",
+      "count": 1,
+      "lines_at_registration": [
+        136
+      ],
+      "disposition": "descriptive",
+      "reason": "Code comment: 'the same instant' (a point in time).",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-028",
+      "class": "coverage",
+      "file": "assets/js/states-gallery.js",
+      "match": "All chains",
+      "count": 1,
+      "lines_at_registration": [
+        67
+      ],
+      "disposition": "descriptive",
+      "reason": "Fixture title for the state gallery: 'All chains failed'.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-029",
+      "class": "safety_guarantee",
+      "file": "assets/js/yield-risk-adjusted.js",
+      "match": "risk-free",
+      "count": 1,
+      "lines_at_registration": [
+        21
+      ],
+      "disposition": "descriptive",
+      "reason": "Code comment using the defined financial term 'risk-free rate' (3-month T-bill) for a Sharpe ratio.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-030",
+      "class": "coverage",
+      "file": "audits/index.html",
+      "match": "Every protocol",
+      "count": 1,
+      "lines_at_registration": [
+        7
+      ],
+      "disposition": "reword_proposed",
+      "decision": "#540",
+      "reason": "'Every protocol score linked to its real-world security audits' claims full coverage; not every scored protocol has an audit record.",
+      "proposed": "Protocol scores linked to their published security audits, where one exists.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-031",
+      "class": "credit_rating",
+      "file": "audits/index.html",
+      "match": "credit scores",
+      "count": 1,
+      "lines_at_registration": [
+        17
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-032",
+      "class": "immediacy",
+      "file": "dashboard/audits.html",
+      "match": "real-time",
+      "count": 1,
+      "lines_at_registration": [
+        500
+      ],
+      "disposition": "descriptive",
+      "reason": "Describes a third-party auditor's own product (an attack-blocking platform), not this service.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-033",
+      "class": "ai_quality",
+      "file": "dashboard/index.html",
+      "match": "AI-powered",
+      "count": 1,
+      "lines_at_registration": [
+        13
+      ],
+      "disposition": "reword_proposed",
+      "decision": "#181",
+      "reason": "'AI-powered' as a badge is a quality claim with no model card for the profiler's AI component.",
+      "proposed": "New · Risk profiler (recommendations are explained, not guaranteed)",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-034",
+      "class": "immediacy",
+      "file": "dashboard/index.html",
+      "match": "Real-time",
+      "count": 1,
+      "lines_at_registration": [
+        187
+      ],
+      "disposition": "reword_proposed",
+      "decision": "#540",
+      "reason": "'Real-time TVL' is an immediacy claim; the provider data is cached and no latency or cadence is published.",
+      "proposed": "TVL from DeFiLlama · Spot prices from CoinGecko · Aave V3 chain breakdown, each with its as-of time.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-035",
+      "class": "coverage",
+      "file": "dashboard/scanner.html",
+      "match": "every protocol",
+      "count": 1,
+      "lines_at_registration": [
+        11
+      ],
+      "disposition": "reword_proposed",
+      "decision": "#540",
+      "reason": "'Detect every protocol you've interacted with' claims full coverage; the scanner reads a fixed adapter list.",
+      "proposed": "Connect a wallet to find positions in the protocols we read on Ethereum, …",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-036",
+      "class": "credit_rating",
+      "file": "dashboard/score.html",
+      "match": "credit score",
+      "count": 1,
+      "lines_at_registration": [
+        7
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-037",
+      "class": "ai_quality",
+      "file": "disclaimer.md",
+      "match": "AI-driven",
+      "count": 1,
+      "lines_at_registration": [
+        28
+      ],
+      "disposition": "reword_proposed",
+      "decision": "#543",
+      "reason": "The disclaimer says scores come from 'AI-driven analysis', but the methodology says the wallet score is rule-based with no manual override. Legal text: change only after legal review (#543).",
+      "proposed": "All scores are generated by rule-based algorithms; AI is used only to write explanatory text. These scores are subjective…",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-038",
+      "class": "immediacy",
+      "file": "index.html",
+      "match": "Instant",
+      "count": 2,
+      "lines_at_registration": [
+        4,
+        118
+      ],
+      "disposition": "pending_decision",
+      "decision": "#539",
+      "reason": "'Instant' in the hero and page title is an immediacy claim with no published latency measurement; positioning decision (#539).",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-039",
+      "class": "credit_rating",
+      "file": "index.html",
+      "match": "credit score",
+      "count": 14,
+      "lines_at_registration": [
+        4,
+        5,
+        6,
+        6,
+        6,
+        26,
+        27,
+        32,
+        44,
+        45,
+        117,
+        196,
+        261,
+        344
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-040",
+      "class": "credit_rating",
+      "file": "index.html",
+      "match": "FICO",
+      "count": 4,
+      "lines_at_registration": [
+        6,
+        6,
+        45,
+        345
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-041",
+      "class": "credit_rating",
+      "file": "index.html",
+      "match": "credit scores",
+      "count": 2,
+      "lines_at_registration": [
+        65,
+        490
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-042",
+      "class": "immediacy",
+      "file": "index.html",
+      "match": "Live score",
+      "count": 1,
+      "lines_at_registration": [
+        173
+      ],
+      "disposition": "descriptive",
+      "reason": "HTML comment naming a page element; not rendered.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-043",
+      "class": "credit_rating",
+      "file": "methodology.md",
+      "match": "creditworthy",
+      "count": 1,
+      "lines_at_registration": [
+        19
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-044",
+      "class": "credit_rating",
+      "file": "methodology.md",
+      "match": "FICO",
+      "count": 1,
+      "lines_at_registration": [
+        28
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-045",
+      "class": "coverage",
+      "file": "methodology.md",
+      "match": "all chains",
+      "count": 1,
+      "lines_at_registration": [
+        69
+      ],
+      "disposition": "descriptive",
+      "reason": "Describes the computation: the lowest health factor across all chains read sets the band.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-046",
+      "class": "coverage",
+      "file": "methodology.md",
+      "match": "Every chain",
+      "count": 1,
+      "lines_at_registration": [
+        171
+      ],
+      "disposition": "descriptive",
+      "reason": "Table row for a failure state: every chain's lookup failed.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-047",
+      "class": "credit_rating",
+      "file": "methodology.md",
+      "match": "Credit bureaus",
+      "count": 1,
+      "lines_at_registration": [
+        238
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-048",
+      "class": "credit_rating",
+      "file": "methodology.md",
+      "match": "creditworthiness",
+      "count": 1,
+      "lines_at_registration": [
+        276
+      ],
+      "disposition": "descriptive",
+      "reason": "Negation: 'not a creditworthiness guarantee and not financial advice'.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-049",
+      "class": "coverage",
+      "file": "methodology.md",
+      "match": "every asset",
+      "count": 2,
+      "lines_at_registration": [
+        365,
+        398
+      ],
+      "disposition": "descriptive",
+      "reason": "States the withholding rule ('every asset in it is shown as Not scored') and the demo-data notice; restrictive, not a coverage claim.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-050",
+      "class": "credit_rating",
+      "file": "pricing/index.html",
+      "match": "credit score",
+      "count": 3,
+      "lines_at_registration": [
+        6,
+        15,
+        33
+      ],
+      "disposition": "pending_decision",
+      "decision": "#545",
+      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-051",
+      "class": "uptime",
+      "file": "pricing/index.html",
+      "match": "SLA",
+      "count": 1,
+      "lines_at_registration": [
+        116
+      ],
+      "disposition": "pending_decision",
+      "decision": "#223",
+      "reason": "'SLA by contract' promises a service level with no measured attainment (#254); the plan and quota map awaits owner approval (#223).",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "CR-052",
+      "class": "immediacy",
+      "file": "pricing/index.html",
+      "match": "instantly",
+      "count": 1,
+      "lines_at_registration": [
+        166
+      ],
+      "disposition": "reword_proposed",
+      "decision": "#540",
+      "reason": "'Get a free score instantly' is an immediacy claim with no published latency.",
+      "proposed": "Connect any wallet on the dashboard and you get a free score without an account.",
+      "added": "2026-12-15",
+      "review_by": "2027-03-31"
+    }
+  ]
+}
