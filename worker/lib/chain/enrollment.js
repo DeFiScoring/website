@@ -528,13 +528,29 @@ export async function endpointSummary(db, endpointId) {
   };
 }
 
-/** Operator/approver operations by API name; each authorizes itself. */
-export const NODE_OPERATIONS = Object.freeze({
+/**
+ * Operator/approver operations by API name; each authorizes itself. The table
+ * has no prototype and is read with an own-property check, so an inherited
+ * name (`constructor`, `toString`, `__proto__`) is an unknown operation and
+ * never resolves to a function (S12 criteria 42/48).
+ */
+export const NODE_OPERATIONS = Object.freeze(Object.assign(Object.create(null), {
   "start-verification": startVerification, "approve-canary": approveCanary, increase,
   "roll-back": rollBack, quarantine, retire,
-});
+}));
+/** API name → the transition kind whose permission it needs (TRANSITIONS). */
+const OPERATION_KINDS = Object.freeze(Object.assign(Object.create(null), {
+  "start-verification": "start_verification", "approve-canary": "approve_canary", increase: "increase",
+  "roll-back": "roll_back", quarantine: "quarantine", retire: "retire",
+}));
+export function isNodeOperation(op) {
+  return typeof op === "string" && Object.hasOwn(NODE_OPERATIONS, op);
+}
+/** The permission a handler checks before dispatching `op`; null for an unknown name. */
+export function nodeOperationPermission(op) {
+  return isNodeOperation(op) ? TRANSITIONS[OPERATION_KINDS[op]].permission : null;
+}
 export function applyNodeOperation(env, auth, endpointId, op, opts) {
-  const fn = NODE_OPERATIONS[op];
-  if (!fn) throw new EnrollmentError("unknown_operation", 404);
-  return fn(env, auth, endpointId, opts);
+  if (!isNodeOperation(op)) throw new EnrollmentError("unknown_operation", 404);
+  return NODE_OPERATIONS[op](env, auth, endpointId, opts);
 }

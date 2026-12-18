@@ -90,7 +90,7 @@ export const CHANGE_KINDS = Object.freeze({ add: true, verify: false, activate: 
  * the gate and only fixture/simulator references are accepted.
  */
 export async function changeCredential(env, auth, { kind, ref, endpointId, envClass, before, after, payload = {}, statements, reason, request, stepUpGrant, now }) {
-  if (!(kind in CHANGE_KINDS)) throw new CredentialError("unknown_change", 400);
+  if (typeof kind !== "string" || !Object.hasOwn(CHANGE_KINDS, kind)) throw new CredentialError("unknown_change", 400);
   const d = authorize(auth.principal, PERMISSION, { endpoint_id: endpointId }, { mode: auth.mode });
   if (!d.allow) throw new CredentialError("forbidden", 403, d.reason);
   if (envClass === "production" && !productionAllowed(env)) throw new CredentialError("production_requires_step_up", 409);
@@ -122,6 +122,22 @@ function cas(db, cur, set, now) {
 }
 const snap = (c, now) => c ? { ref: c.ref, endpoint_id: c.endpoint_id, from_state: credentialState(c, now), fingerprint: c.fingerprint, version: c.version } : null;
 
+/**
+ * Does an ended reference (in `ended` states) carry this secret name or
+ * fingerprint while no live reference does? Then the secret was ended, and
+ * bringing it back under a new reference would undo the revocation.
+ */
+async function endedSecret(db, column, value, ended, exceptRef = "") {
+  const col = column === "fingerprint" ? "fingerprint" : "secret_name";
+  const marks = ended.map(() => "?").join(",");
+  const liveMarks = LIVE.map(() => "?").join(",");
+  const row = await db.prepare(
+    `SELECT 1 AS x FROM chain_credentials WHERE ${col} = ? AND state IN (${marks}) AND ref <> ?
+       AND NOT EXISTS (SELECT 1 FROM chain_credentials WHERE ${col} = ? AND state IN (${liveMarks}) AND ref <> ?)`
+  ).bind(value, ...ended, exceptRef, value, ...LIVE, exceptRef).first();
+  return !!row;
+}
+
 // ---- operations ----------------------------------------------------------------------
 
 /** Register a reference to a secret that already exists in the platform store. */
@@ -135,6 +151,13 @@ export async function addCredential(env, auth, { endpointId, ref, secretName, en
   if (!ep) throw new CredentialError("endpoint_not_found", 404);
   if (ep.enrollment_state === "retired") throw new CredentialError("endpoint_retired", 409);
   if (await db.prepare("SELECT 1 AS x FROM chain_credentials WHERE ref = ?").bind(ref).first()) throw new CredentialError("credential_exists", 409);
+  // A revoked reference's secret must not come back under a new reference (S12
+  // criterion 43): the name is refused here, the value at verify (fingerprint).
+  // A secret that a live reference still names was never deleted (decision 2a,
+  // secretDeletePlan), so sharing it stays allowed.
+  if (await endedSecret(db, "secret_name", secretName, ["revoked"])) {
+    throw new CredentialError("secret_revoked", 409);
+  }
   const live = await liveFor(db, ep.id);
   if (live.some((c) => c.state === "pending_verification")) throw new CredentialError("pending_exists", 409);
   const active = live.find((c) => c.state === "active");
@@ -169,6 +192,11 @@ export async function verifyCredential(env, auth, ref, { probe, reason, request,
   if (!out || !out.ok) throw new CredentialError("verification_failed", 409, { code: (out && out.error && out.error.code) || "unavailable" });
   if (!chain || out.networkId !== chain.net) throw new CredentialError("verification_failed", 409, { code: "wrong_network" });
   const fp = fingerprint(value);
+  // The same value stored under a fresh secret name: refuse a value a revoked or
+  // retired reference already carried, on any endpoint (S12 criteria 40/43).
+  if (await endedSecret(db, "fingerprint", fp, ["revoked", "retired"], ref)) {
+    throw new CredentialError("secret_revoked", 409);
+  }
   const res = await changeCredential(env, auth, {
     kind: "verify", ref, endpointId: cur.endpoint_id, envClass: cur.env_class, before: snap(cur, now),
     after: { ref, to_state: "pending_verification", fingerprint: fp, version: cur.version + 1 },

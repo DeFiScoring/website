@@ -24,6 +24,7 @@
 import { verifyAuditChain, buildAuditRow, commitAudited, AuditError } from "./audit.js";
 import { reapplyRevocationsAfterRestore } from "./roles.js";
 import { reapplyCredentialEndsAfterRestore } from "./chain/credentials.js";
+import { endpointUpdateStatements } from "./provider-registry.js";
 import { recoveryAuditRow } from "./owner.js";
 
 // Audited change times only (last_used_at is written on use, without audit).
@@ -59,7 +60,64 @@ export async function runRestoreGuards(env, { now = Date.now(), request = null }
   const roles = await reapplyRevocationsAfterRestore(env, { now, request });
   const credentials = await reapplyCredentialEndsAfterRestore(env, { now, request });
   const recovery = await reapplyRecoveryAfterRestore(env, { now, request });
-  return { ok: !roles.refused && !recovery.needs_owner_decision.length, trust, roles, credentials, recovery };
+  const endpoints = await reapplyEndpointEndsAfterRestore(env, { now, request });
+  return { ok: !roles.refused && !recovery.needs_owner_decision.length, trust, roles, credentials, recovery, endpoints };
+}
+
+// Lowering only: retired outranks quarantined, which outranks every serving state.
+const END_RANK = Object.freeze({ quarantined: 1, retired: 2 });
+
+/**
+ * Endpoints after a restore (call only after checkAuditTrust passed; S12
+ * criterion 47, #257/#259). For each endpoint, the newest succeeded
+ * `node.transition` audit row is its last audited workflow state. When that
+ * state is `retired` or `quarantined` and the restored row is less
+ * restrictive, the end is re-applied: no traffic, and for a retirement no
+ * locator and no live credential reference. It never raises an endpoint: a
+ * restored row that is already as restrictive, or more, is left alone, and a
+ * later audited transition (say a quarantined endpoint sent back to
+ * verification) is respected.
+ */
+export async function reapplyEndpointEndsAfterRestore(env, { now = Date.now(), request = null } = {}) {
+  const db = env.HEALTH_DB;
+  const out = { retired: [], quarantined: [] };
+  const actor = { id: "system:restore-guard", role: "system" };
+  const rows = (await db.prepare(
+    "SELECT chain_seq, target_id, created_at, after_json FROM admin_audit_log WHERE action = 'node.transition' AND outcome = 'succeeded' AND chain_seq IS NOT NULL ORDER BY chain_seq"
+  ).all()).results || [];
+  const last = new Map();
+  for (const r of rows) {
+    let a = null; try { a = JSON.parse(r.after_json); } catch { a = null; }
+    if (a && typeof a.to_state === "string") last.set(String(r.target_id), { ...r, to: a.to_state });
+  }
+  for (const [endpointId, r] of last) {
+    const want = END_RANK[r.to];
+    if (!want) continue;
+    const ep = await db.prepare("SELECT * FROM provider_endpoints WHERE id = ?").bind(endpointId).first();
+    if (!ep || (END_RANK[ep.enrollment_state] || 0) >= want) continue;
+    const patch = { enrollment_state: r.to };
+    if (ep.traffic_bps !== 0) patch.traffic_bps = 0;
+    if (r.to === "retired" && ep.locator_ref != null) patch.locator_ref = null;
+    const live = r.to === "retired"
+      ? ((await db.prepare("SELECT ref, version FROM chain_credentials WHERE endpoint_id = ? AND state IN ('pending_verification','active','retiring')").bind(endpointId).all()).results || [])
+      : [];
+    const why = `restored row was ${ep.enrollment_state}; node.transition to ${r.to} at ${r.created_at} re-applied`;
+    const row = buildAuditRow(env, {
+      actor, action: "node.restore_guard", targetId: endpointId,
+      before: { from_state: ep.enrollment_state, from_bps: ep.traffic_bps, version: ep.version },
+      after: { to_state: r.to, to_bps: 0, version: ep.version + 1, by_audit_seq: r.chain_seq, revoked_refs: live.map((c) => c.ref) },
+      reason: why, request, now,
+    });
+    await commitAudited(env, row, [
+      ...endpointUpdateStatements(db, { cur: ep, patch, actor: { id: actor.id, label: "restore_guard" }, reason: why, now }),
+      ...live.flatMap((c) => [
+        db.prepare("UPDATE chain_credentials SET state = 'revoked', revoked_at = ?, version = version + 1 WHERE ref = ? AND version = ?").bind(now, c.ref, c.version),
+        db.prepare("INSERT INTO batch_guards (ok) SELECT changes() = 1"),
+      ]),
+    ]);
+    (r.to === "retired" ? out.retired : out.quarantined).push({ endpoint_id: endpointId, from: ep.enrollment_state, by_audit_seq: r.chain_seq });
+  }
+  return out;
 }
 
 /**

@@ -175,6 +175,7 @@ const SUITES = [
   ["node-manifest", "node control-plane manifest preflight and drift on sanitized fixtures (#257)"],
   ["control-plane-observe", "effective control-plane configuration observed from a Worker env and fed to the #337 validator (#257)"],
   ["node-restore-credentials", "credential revocation survives a non-production restore (#257, #210)"],
+  ["control-plane-adversarial", "S12 control-plane defects closed: own-key node operations, revoked secret reuse, routing.publish + bound step-up, terminal retirement and restore guard (#258, #242, #257, #259)"],
   ["node-ops-fixtures", "node operations fixtures current and consistent with the registry and permission matrix (#209, #214, #244)"],
   ["node-ops-payloads", "operator acceptance for the node screens on payloads built by the real modules (#209, #214, #244)"],
   ["admin-nodes-view", "read-only blockchain nodes view renders the #427 payloads and #359 read responses (#244)"],

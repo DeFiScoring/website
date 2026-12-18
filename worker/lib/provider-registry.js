@@ -141,6 +141,18 @@ const FREE_TEXT_COLUMNS = Object.freeze({
   provider: ["name", "licence_id"].map((c) => [c, "providers." + c]),
   endpoint: ["client_version", "region"].map((c) => [c, "provider_endpoints." + c]),
 });
+/**
+ * Retirement is terminal (#214): no registry path may move a retired endpoint
+ * to another state, give it traffic or a locator again (S12 criteria 42/47).
+ * A replacement is registered as a new endpoint.
+ */
+function assertNotUnretired(cur, patch) {
+  if (!cur || cur.enrollment_state !== "retired") return;
+  const leaves = ("enrollment_state" in patch && patch.enrollment_state !== "retired")
+    || (Number(patch.traffic_bps) > 0) || (patch.locator_ref != null);
+  if (leaves) throw new RegistryError("endpoint_retired", { from: "retired" });
+}
+
 function guardPatch(entityType, patch, reason, actor) {
   for (const [col, field] of FREE_TEXT_COLUMNS[entityType]) if (col in patch) assertFreeText(field, patch[col]);
   if (reason != null) assertFreeText("reason", reason);
@@ -293,6 +305,7 @@ export async function updateEndpoint(db, { id, baseVersion, patch = {}, actor, r
   const cur = await db.prepare("SELECT * FROM provider_endpoints WHERE id = ?").bind(id).first();
   if (!cur) throw new RegistryError("endpoint_not_found");
   if (baseVersion !== cur.version) throw new RegistryError("version_conflict", { live: cur.version });
+  assertNotUnretired(cur, patch);
   const next = { ...cur, ...patch };
 
   if (TRAFFIC_STATES.includes(next.enrollment_state) || next.traffic_bps > 0) {
@@ -332,6 +345,7 @@ export async function updateEndpoint(db, { id, baseVersion, patch = {}, actor, r
  */
 export function endpointUpdateStatements(db, { cur, patch, actor, reason, now }) {
   guardPatch("endpoint", patch, reason, actor);
+  assertNotUnretired(cur, patch);
   return versionedUpdateStatements(db, ENTITIES.endpoint, { cur, patch, actor, reason, now });
 }
 

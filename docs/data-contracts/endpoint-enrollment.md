@@ -82,3 +82,10 @@ test reproduces that case.
   `docs/ops/enrollment-rehearsal.md`.
 - 2026-12-15 (S09): verification through an adapter that gates identity itself (#212 HTTPS) records `wrong_genesis` or
   `wrong_network` from the adapter's refusal, instead of `identity_unavailable`. Found by the rehearsal.
+- 2026-12-18 (S24; S12 criteria 42, 47, 48): `NODE_OPERATIONS` has no prototype and is read only through
+  `isNodeOperation` (own keys), so `constructor`, `toString`, `__proto__` and similar names are `unknown_operation`
+  (404). `handleAdminNodeTransition` resolves the operation and checks `nodeOperationPermission(op)` before it reads
+  the body; the library authorizes again. Retirement is terminal in the registry (`endpoint_retired` for any patch that
+  leaves `retired`, adds traffic or sets a locator). After a restore, `runRestoreGuards` re-applies `retired` and
+  `quarantined` from the newest `node.transition` audit row per endpoint. It only lowers, and records
+  `node.restore_guard`. Record: `docs/verification/2026-12-18-s24-control-plane-defects.md`.
