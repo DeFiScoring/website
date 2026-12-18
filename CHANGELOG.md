@@ -2,6 +2,168 @@
 
 <!-- changelog-notes:start (assembled by scripts/changelog.mjs from _changelog/; edit the note files, not this block) -->
 
+## Unreleased — Class-model robustness, concentration, network profile and pilot cases (#704)
+
+**Class-model robustness on all six classes (#250, #621)**
+
+- Metamorphic relations for the native, protocol-token, NFT and derivative libraries (61 new relations: order, redelivery, point in time, unit, monotone, clock), beside the existing stablecoin, RWA and common-dimension sets. 24 findings were fixed at root cause and kept as named regressions in `known-findings.json`; the KNOWN register stays empty. Every fixture's `evaluate*()` output is byte-identical before and after.
+- The #250 currency, outage and stale-quarantine families now run against all six class evaluators (`validation/fixtures/class-robustness/class-invariants.mjs`); where a family cannot apply, the test asserts why.
+- Policy choice for review: when two protocol-token supply readings tie on the latest date, the smallest circulating figure is used.
+
+**Decision packages for outside compute, code analysis and validation roles (#528, #510, #527)**
+
+- Three undecided M3 rows in `docs/architecture/prerequisites.json` (`outside-cpu-batch-compute`, `outside-accelerator-compute`, `outside-analytical-store`); none blocks an M0–M2 issue.
+- `docs/architecture/outside-compute.md`, `docs/decisions/deployment-code-analysis.md`, `docs/models/independent-validation.md`: options, evidence present or not obtained, proposals for the owner. Nothing is chosen.
+
+**Shared concentration library and dated attribution (#513)**
+
+- `worker/lib/concentration.js` (pure): top-n share, HHI, effective number, threshold count, Gini and normalized entropy. Each figure names its level (`address`, `operator`, `entity`) and its unattributed share, and is reported under two bounds (unattributed participants independent, or one entity). Attributions are dated, labelled and keyed with `holderKey`. An attribution that is expired, not current, of an excluded method, below the stated confidence floor or conflicting is left unattributed. No parameter is defaulted.
+- `class-native.topShare` and `class-nft.holderConcentration` delegate to the library with identical outputs. `topNShare`, `operatorConcentration` and the look-through HHI are unchanged and shown equivalent on their fixtures. No expected value changed.
+- Contract `docs/data-contracts/attribution.md`. The `registry_attributions` table and three entity kinds are requested from #200; this change adds no migration.
+- Tests: section 8 of `test/common-dimensions.mjs` and a `#513` section in `test/lookthrough.mjs`.
+
+**Network risk profile research draft (#514)**
+
+- Draft card `docs/models/cards/research/network-profile.md` (`network-profile-risk@0.1.0-draft`; under `research/` because the S05-094 check admits only the six class issues at the top level): five-part frame, applicability matrix by mechanism, factor sources and the supported networks classified. Every threshold is null, so it abstains with `class_model_not_ready`, and no network receives a score, band or rank.
+- `worker/lib/network-profile.js` (pure):
+  - inheritance: a child is never better than its parent, and a withheld parent makes the child `insufficient`;
+  - the single-sequencer flag;
+  - `conflicting` for dated facts that disagree;
+  - a deployment's dependency reading, with cycle and depth protection.
+- No `network` subject type is added; that needs #156 via #200.
+- Tests: a `#514` section in `test/class-native.mjs` with synthetic fixtures in `test/fixtures/network-profile/`.
+
+**Lending liquidation specification and reference case (#509, #516)**
+
+- New `docs/models/lending-liquidation.md`, a research specification. It
+  covers scope, actors, inputs (each with its source contract, or "not
+  collected today"), rules, metrics in #231 scenario wording, benchmark and
+  evidence requirements, and entry preconditions.
+- **Reference case (synthetic).** `validation/lib/liquidation-reference.js`
+  runs three positions over two steps against a depth ladder, in exact
+  rational arithmetic. Five scenarios cover: everything clears, depth runs
+  out (bad debt 178.75 after a 50 reserve), oracle delay, unprofitable, and
+  missing depth (`insufficient`, no number). Each is hand-computed in the doc.
+- **Entry gates.** `advanced-model-entry.json` gains a `lending_liquidation`
+  family (`gate_unmet`, venue unknown) with the six #509 entry conditions, all
+  not met. It also gains a proposed, undecided #202 row,
+  `position-level-lending-data`, and #509 becomes a consumer of the existing
+  outside-compute row.
+- `test/validation-advanced-entry.mjs`: 24 → 41 checks.
+
+**Pilot-shaped validation cases with unknown inputs (#580)**
+
+- **Cases.** `validation/fixtures/pilot/cases.mjs` holds 12 synthetic cases
+  built from existing fixtures, because the owner's pilot list is not in the
+  repository. Each states its source, as-of time, applicability (class model,
+  or not applicable with the reason) and required inputs. An input that no
+  fixture provides is `unknown` with a reason, never 0.
+- **Runner.** `validation/lib/pilot.js` runs the stablecoin and RWA
+  evaluators. It checks future-data exclusion, replay after restatement,
+  duplicate on-chain logs, stale price, issuer grouping and the redemption
+  queue. Each report line is labelled `synthetic` or `recorded`. Unknown
+  cases are counted with the inputs named, and they enter no metric.
+- **Finding, not changed.** The stablecoin evaluator counts every freeze
+  event it is given, so logs must be deduplicated before evaluation.
+- New `test/validation-pilot-cases.mjs`, 35 checks; registration is requested
+  on #200. New `docs/validation/pilot-cases.md`.
+
+**Walk-forward tail-risk block; explicit no-warning rule (#248, #511)**
+
+- **Tail-risk block (#511).** `runWalkForward` takes an optional
+  `tail_risk: { subjects, method, level, dataset?, params? }`. Each fold then
+  carries a `walk-forward-tail/1` block per subject: horizon, level, method,
+  sample size, exceedances, and the Kupiec and Christoffersen results from
+  `exceedanceBacktest`. Short history abstains with the tail-risk reason,
+  count and minimum, and carries no statistic. A fold reads nothing after its
+  test end.
+- **Unchanged bytes when off.** The report stays `walk-forward-report/1`, and
+  `test/walk-forward.mjs` pins the fixture report's content hash and version
+  from before the change.
+- **`min_severity: Infinity` (#248 finding).** It is now refused with
+  `invalid_spec` by `runWalkForward` and `reportVersion`, as are `-Infinity`
+  and `NaN`. `null` is the documented form for a run that issues no warnings.
+- `test/walk-forward.mjs`: 26 → 42 checks, all on synthetic data.
+
+The same pilot suite also keeps main's archive-guard cases (`validation/lib/pilot-cases.js`). Both runners report in one `n/m passed` line.
+
+## Unreleased — Session 06 design variants for client books, developer, AI connection, review and integration prototypes (#713)
+
+Design research only, on simulated data. Nothing in the product changes.
+
+- Ten new prototype boards in `docs/design/issue-713/pass4/`, built into
+  `prototype/713/pass4/`. The pages are noindex, bannered, out of the nav and
+  never fetch anything.
+  - Client books (#723): a book switch clears the draft, a viewer sees only their own
+    book, and an approval names the book and revision.
+  - Developer sandbox (#726): shows 200, 422, 429, 503 and superseded responses, and an
+    unavailable value is never shown as 0.
+  - AI connections (#727): a phone and the first desktop frame. They cover the grant
+    preview, what data leaves, revocation and strict mode. They keep the plan quota,
+    hosted AI tokens and provider costs separate. ChatGPT, Claude and local-agent
+    compatibility are all marked unverified.
+  - Report review and reconstruction (#734) and integration lifecycle (#737).
+  - Portfolio imports on phone (#733): manual entry, CSV column mapping, row review
+    with invalid units and overlaps isolated, confirm and undo. The file stays on
+    the phone.
+  - Shared loading, offline and retry states for the risk boards (#729–#733).
+- No pass 1–3 board changed. The generator gains a `pass4` entry with no canvas,
+  and a `reflow` flag so phone boards fit 320 px.
+- `test/prototype-713-pass4.cjs` is a browser sweep outside `npm test`. It found
+  0 failures in 558 renders and passed 164 acceptance invariants. This is
+  emulation, not a test with people, devices or assistive technology.
+
+## Unreleased — Diligence annex: missing fields, legal wording and export parity (#1051)
+
+The annex stays off for external use. It runs on synthetic records only and
+has no production caller (#808).
+
+- A fact with no reviewer, no verification state or no recheck date is now
+  shown as missing. Before, it could appear as verified (S18-F12).
+- A fact whose wording implies a legal or accounting status is now withheld
+  until a reviewer approves it. This covers "investor-protected",
+  "off-balance-sheet", "cash equivalent", "insured" and "guaranteed", and
+  wording inside structured values (S18-F11).
+- The printable annex now names the version it corrects. The check that the
+  printable and machine-readable annexes match now compares every model
+  inventory entry, not just their count (S18-F13).
+
+## Unreleased — A Pro report can no longer silently leave out a wallet (#1018)
+
+Fixtures only. No route, flag, binding, price, model call or charge changes.
+
+- A portfolio snapshot now records the membership version it was taken
+  from, inside its hash. A sealed view that claims another version, or a
+  snapshot without one, is refused.
+- The Pro report bridge rebuilds the snapshot from the book and refuses one
+  that does not match, so a snapshot taken before a wallet was added cannot
+  produce a complete-looking report.
+
+## Unreleased — Route coverage sweep and eight UI fixes (#741, #742, #833; #1032–#1039)
+
+- Admin console: the "Sign in required" lockout card no longer renders beside
+  the console for signed-in administrators (`[hidden]` was outranked by
+  `display: grid`). A signed-in account without admin rights is labelled
+  "Signed in · no admin access" instead of "Not signed in" (#1032).
+- Dashboard and admin prose links use the accent colour instead of the
+  browser's default blue, which measured 2:1 on the dark surfaces (#1033).
+- Dashboard layout and admin pages gain a "Skip to content" link as the
+  first Tab stop. Before it, a keyboard user needed 15 Tab presses to reach
+  page content (#1034).
+- `/api/migration/`, the notes linked from `/api/`, is served by Pages
+  instead of being forwarded to the API Worker, which answered a JSON 404. Any
+  built page under an API prefix must now route to static (#1035).
+- Wallet Scanner button contrast is 6.4:1 (was 3.16:1), and the page has one
+  `h1`. Twelve dashboard pages and the home page stop naming the brand twice
+  in their document title, and the site build now checks for this (#1036).
+- Six placeholder-only form controls get accessible names (#1037). The
+  badge URL wraps at 320 px (#1038). An asset link with no identifier now
+  says so instead of quoting an empty string (#1039).
+- `scripts/validation/route-coverage-sweep.cjs` loads every built route at
+  320×568, 390×844 and 1440×900 under signed-out, member, Pro and admin
+  fixtures. Results are in `docs/validation/route-coverage/`. These runs are
+  emulated Chromium only, with no physical device or screen reader.
+
 ## Unreleased — Shared observation jobs on D1: storage, scheduler and watchdog (#998, #848)
 
 Migration `0059_shared_observations.sql`, additive. Nothing calls it yet:
@@ -345,7 +507,16 @@ _S20; also #585 and #570._
 
 ## Unreleased — `/api/v1` examples in api.md, replayed against the router (#157, #166)
 
-No route, handler, migration or flag changes.
+No route, migration or flag changes.
+
+- The corrections receipt is no longer cacheable. The answer to
+  `POST /api/v1/corrections` (the `202` receipt, which names one reporter's
+  `request_id`, and every refusal) and every `429` are now
+  `cache-control: no-store`. Before, they were `public, max-age=60`.
+- A null `fully_diluted_valuation` in the capitalization detail now names
+  its reason. It is `not-recorded` when no FDV row is on record, and
+  `licence` when the row is withheld. The pinned payloads are re-pinned:
+  three capitalization files and the intake receipt.
 
 - `api.md` gains §9. It documents the public `/api/v1` reads (directory,
   resolve, excluded queue, entities, change feed, corrections, rankings,
@@ -1321,11 +1492,12 @@ open. No production setting, secret, or route changed.
 - The wallet scanner takes each exposure's band and high-risk flag from
   `/api/exposure`.
 - `test/browser-scorers.mjs` also fails on an unlisted band table.
-- The scan also finds linear score-scale remaps and inline weighted
-  composites. It now lists the dashboard's preliminary browser wallet number
-  (`defi-onchain.js`), which maps an unregistered six- or three-factor
-  composite onto 300–850. That number is pinned open pending an owner
-  decision (`docs/models/inventory-reconciliation.md`). Nothing shown changes.
+- When the scoring service does not answer, the dashboard now says the
+  score is unavailable ("not a zero") instead of showing a "Preliminary"
+  300–850 number. That number came from a separate, unregistered browser
+  formula (`defi-onchain.js`) shown under the wallet band names; it is
+  removed. The scan now also finds linear score-scale remaps and inline
+  weighted composites, so such a formula cannot come back unlisted.
 
 ## Unreleased — Alert digests: bounded size, cross-runtime limit checks, subject-rule library (#228, #227)
 
