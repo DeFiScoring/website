@@ -188,13 +188,38 @@ evidence is:
   shell, no checkout of the triggering head, read permissions only, and no
   secret in any job that can run on that event (the heartbeat's `attest` job
   is gated to `schedule` and `workflow_dispatch`).
+- **CI verdict (#572).** For pull requests and merge-queue commits the one
+  aggregate is "CI verdict" in `.github/workflows/ci.yml`, which calls
+  tests.yml and security-quality.yml and reads both through `needs`. Rules:
+  `.github/ci-verdict.json`; fixtures: `test/ci-verdict.mjs`. No secret is
+  passed to the called workflows, so fork and Dependabot pull requests run
+  the same credential-free jobs, including the Worker dry-run (#131).
+- **Validation evidence (#571).** The deploy `test` job, both Tests jobs and
+  the Pages build write `scripts/validation-evidence.mjs` records: full commit
+  SHA, `package-lock.json` sha256, Node, runner image, run id and attempt,
+  suite and check totals, each prerequisite and each browser script with its
+  result, and a digest of all of it. The file is create-only and uploaded
+  without `overwrite`; its digest is a job output. Deploy `build` downloads
+  the record by artifact id and refuses to stamp or build unless it names
+  `$GITHUB_SHA`, this lockfile, this run, the attempt whose test job passed,
+  every runner suite, and only successes. The Pages build checks its own
+  record against the build revision before `dist/` is built. The Worker
+  upload receipt names the digest. Not yet done: the deploy candidate runs one
+  of the pull-request browser scripts, not all of them, and the duplicate
+  `npm test` runs are not removed (phase 2).
 
 ## 4. Owner actions
 
-- **OWNER-78-1** (after the patch merges, so the names exist): Settings →
-  Rules → Rulesets → new branch ruleset on `main`. Require status checks
-  "Tests result" and "Pages result", optionally "Source quality" and
-  "Dependency review". Block force pushes and deletion.
+- **OWNER-78-1** (after `.github/workflows/ci.yml` has merged and shown one
+  green and one red pull request): Settings → Rules → Rulesets → new branch
+  ruleset on `main`. Require the single status check **"CI verdict"**, source
+  GitHub Actions (#572), instead of individual job names: on a pull request
+  those are prefixed by the calling job ("Tests / …", "Security and quality /
+  …") and some are skipped by design. Block force pushes and deletion. The
+  proposed policy, with the owner's open decisions, is
+  `docs/branch-policy.json`; `node scripts/branch-policy.mjs compare` checks
+  the result offline (docs/release-publisher.md step 2). Pages checks are not
+  yet inside the verdict (`.github/ci-verdict.json` `uncovered`).
 - **OWNER-78-2:** environment `production` → deployment branches `main`
   only. Keep the Worker token there, then delete the repository-level secret
   of the same name.

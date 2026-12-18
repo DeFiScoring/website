@@ -1,0 +1,168 @@
+// #862 frozen plan, #863 orchestrator with a mock Workers AI binding, #864 claim verification. Synthetic only.
+import * as A from "../worker/lib/agent-plan.js";
+import * as O from "../worker/lib/agent-orchestrator.js";
+import * as C from "../worker/lib/claim-verify.js";
+import { PayerLedger } from "../worker/lib/usage-ledger.js";
+import { PRICE_BOOK } from "../worker/lib/usage-pricebook.js";
+
+let pass = 0, fail = 0;
+const big = (_, v) => (typeof v === "bigint" ? String(v) : v);
+const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d, big)}`); };
+const NOW = Date.parse("2026-12-15T12:00:00Z");
+const DAY = 86_400_000;
+const M20 = "@cf/openai/gpt-oss-20b", M120 = "@cf/openai/gpt-oss-120b";
+const view = { book_id: "book_north", view_hash: "sha256:view-7", membership_version: 7, cutoff: NOW, policy_revision: "pol-3", status: "complete" };
+const pin = { book_id: "book_north", view_hash: "sha256:view-7", cutoff: NOW, scenario: "collateral −15%" };
+const facts = {
+  book_id: "book_north", cutoff: NOW,
+  loans: { "acct-A": { hf: "1.25" }, "acct-B": { hf: "0.8" } },
+  pnl: { net: "17.4", internal_transfers: "200" },
+  prices: { ETH: "2500" },
+  exposure: { net: "4100" },
+  governance: { "prop-9": { state: "proposed" } },
+  sources: {
+    "src-1": { origin: "wire-A", as_of: NOW - DAY }, "src-2": { origin: "wire-A", as_of: NOW - DAY }, "src-3": { origin: "desk-B", as_of: NOW - DAY },
+    "src-old": { origin: "desk-C", as_of: NOW - 30 * DAY }, "src-nolicence": { origin: "desk-D", as_of: NOW - DAY, allowed_use: false },
+  },
+  coverage_statement: "Coverage: 2 of 3 positions assessed; P-03 on Base not supported.",
+  abstentions: ["P-02 (oracle price missing)"],
+};
+const good = {
+  portfolio: { claims: [{ id: "p1", kind: "health_factor", account_scope: "acct-B", value: "0.8", direction: "higher_is_safer", book_id: "book_north", sources: [] }], summary: "" },
+  trade_flow: { claims: [{ id: "f1", kind: "net_pnl", value: "17.4", book_id: "book_north", sources: [] }], summary: "" },
+  source: { claims: [{ id: "s1", kind: "source_consensus", topic: "depeg", book_id: "book_north", sources: ["src-1", "src-3"] }], summary: "" },
+  editor: { claims: [], summary: "Account B is breached at 0.8; net P&L is 17.4." },
+};
+function mock({ outputs = good, usage = { prompt_tokens: 2000, completion_tokens: 350 }, behaviour = {} } = {}) {
+  const b = { calls: [], log: new Map(), async run(model, input, { signal }) {
+    const raw = JSON.parse(input.messages.find((m) => m.role === "user").content);
+    const body = raw.untrusted_evidence ? { ...raw, input: raw.untrusted_evidence } : raw;
+    const task = body.approved ? "editor" : body.input.measures ? "portfolio" : body.input.flows ? "trade_flow" : "source";
+    b.calls.push({ model, task, body });
+    if (behaviour[task]) return behaviour[task]({ model, signal, body });
+    return { choices: [{ message: { content: JSON.stringify(outputs[task]) }, finish_reason: "stop" }], usage: task === "editor" ? { prompt_tokens: 3000, completion_tokens: 450 } : usage };
+  }, lookup(id) { return b.log.get(id) || null; } };
+  return b;
+}
+const mkLedger = () => new PayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n });
+// Explicit price acceptance (worker/lib/price-acceptance.js, #984): fixtures accept exactly the scope they reserve,
+// unless a test passes its own `acceptance` (null for none).
+const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "quote", ref: "fixture-quote", member_id: s.member_id, book_id: s.book_id,
+  max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: Number.MAX_SAFE_INTEGER } });
+const scope = (o = {}) => accepted({ member_id: "m1", book_id: "book_north", tariff_revision: "t5", rate_revision: PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
+  permission: true, quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
+const inputs = { pin, portfolio_measures: { hf: { "acct-A": "1.25", "acct-B": "0.8" } }, reconciled_ledger: { net: "17.4" }, dated_claims: [{ id: "c1", source: "src-1" }, { id: "c2", source: "src-3" }] };
+const planFor = (o) => A.compilePlan({ view, consent_version: 3, model: M20, scenario: "collateral −15%", available: { trace: true, news_rights: true }, ...o }).plan;
+const panel = planFor({ mode: "panel", specialists: ["portfolio", "trade_flow", "source"], editor: true });
+const single = planFor({ mode: "single", specialists: ["portfolio"] });
+const base = (o = {}) => ({ plan: panel, quote_key: "q1", scope: scope(), ledger: mkLedger(), binding: mock(), inputs, rights: { news: true }, ledgerFacts: facts,
+  current_view: view, epoch: 1, currentEpoch: () => 1, deterministic: "Deterministic: account B HF 0.8 (breached); account A 1.25.", now: NOW, timeout_ms: 30, qualified_override: true, ...o });
+
+console.log("#862 one book and one revision for every task");
+check("every task carries the same book, revision, cutoff and scenario pin", panel.tasks.every((t) => t.pin.book_id === "book_north" && t.pin.view_hash === "sha256:view-7" && t.pin.cutoff === NOW && t.pin.scenario === "collateral −15%"), panel.tasks.map((t) => t.pin));
+check("a task input from another revision is refused", A.checkTaskPin(panel, "portfolio", { pin: { ...pin, view_hash: "sha256:view-8" } }).code === "pin_mismatch", null);
+check("a task input for another book is refused", A.checkTaskPin(panel, "portfolio", { pin: { ...pin, book_id: "book_south" } }).field === "book_id", null);
+check("a different book makes the plan invalid", A.planStillValid(panel, { ...view, book_id: "book_south", consent_version: 3 }).changed.includes("book changed"), null);
+const swapped = await O.runPlan(O.emptyRunStore(), base({ current_view: { ...view, view_hash: "sha256:view-8", consent_version: 3 } }));
+check("replaced evidence halts the run before any reservation or call", swapped.status === "halted" && swapped.reason === "plan_invalid" && swapped.deterministic, swapped);
+const pinRun = await O.runPlan(O.emptyRunStore(), base({ current_view: { ...view, consent_version: 3 }, inputs: { ...inputs, pin: { ...pin, scenario: "collateral −20%" } } }));
+check("inputs pinned to a different scenario make every task unavailable; nothing is charged", pinRun.tasks.every((t) => t.state === "unavailable" && t.reason === "pin_mismatch") && pinRun.charge.charged_nano === 0n, pinRun.tasks);
+
+console.log("#863 one specialist and the 3 + 1 panel");
+const cv = { ...view, consent_version: 3 };
+const b1 = mock();
+const s1 = await O.runPlan(O.emptyRunStore(), base({ plan: single, binding: b1, current_view: cv }));
+check("single specialist: one call on the selected model", s1.calls === 1 && b1.calls.length === 1 && b1.calls[0].model === M20, b1.calls.map((c) => c.task));
+check("single specialist: accepted and charged once (5 × 2,000/350 on 20b)", s1.charge.charged_nano === 5n * (2000n * 200n + 350n * 300n), s1.charge);
+const b2 = mock();
+const L2 = mkLedger();
+const p1 = await O.runPlan(O.emptyRunStore(), base({ binding: b2, ledger: L2, current_view: cv }));
+check("panel: exactly four calls (three specialists + editor) on the plan's model", p1.calls === 4 && b2.calls.every((c) => c.model === M20), b2.calls.map((c) => c.task));
+check("each specialist received only its scoped input", b2.calls.find((c) => c.task === "portfolio").body.input.measures && !b2.calls.find((c) => c.task === "portfolio").body.input.flows && b2.calls.find((c) => c.task === "source").body.input.claims.length === 2, null);
+check("the editor saw only approved structured outputs", b2.calls.find((c) => c.task === "editor").body.approved.every((a) => a.claims.every((c) => ["p1", "f1", "s1"].includes(c.id))), b2.calls.find((c) => c.task === "editor").body);
+check("the narrative carries the code-inserted coverage and abstention statements", /Coverage: 2 of 3/.test(p1.narrative) && /Not assessed: P-02/.test(p1.narrative), p1.narrative);
+check("every output is recorded with run, sources, model, schema, receipt and digest", p1.records.length === 4 && p1.records.every((r) => r.run && r.model && r.schema === O.OUTPUT_SCHEMA && r.receipt && /^sha256:/.test(r.result_digest)), p1.records);
+const store = O.emptyRunStore();
+const b3 = mock();
+const L3 = mkLedger();
+const first = await O.runPlan(store, base({ binding: b3, ledger: L3, current_view: cv }));
+const again = await O.runPlan(store, base({ binding: b3, ledger: L3, current_view: cv }));
+check("resuming the same quote returns the stored result: no new call, no second charge", again.resumed && b3.calls.length === 4 && L3.statement().exact_nano === first.charge.charged_nano, { calls: b3.calls.length });
+
+console.log("#863 forbidden output, envelope, epoch");
+const evil = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, binding: mock({ outputs: { ...good, portfolio: { claims: [], actions: [{ transfer: "all" }] } } }) }));
+check("an output that asks to act (transfer/approve) is rejected and not charged", evil.tasks[0].state === "rejected" && evil.tasks[0].reason === "forbidden_field_actions" && evil.charge.charged_nano === 0n, evil.tasks);
+const toolcall = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, binding: mock({ outputs: { ...good, portfolio: { claims: [], tool_calls: [{ name: "fetch_url" }] } } }) }));
+check("an unmanaged tool call in output is rejected", toolcall.tasks[0].reason === "forbidden_field_tool_calls", toolcall.tasks);
+const fat = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, binding: mock({ usage: { prompt_tokens: 7000, completion_tokens: 350 } }) }));
+check("a call over its token envelope is rejected and not charged", fat.tasks[0].reason === "token_envelope_exceeded" && fat.charge.charged_nano === 0n, fat);
+let epoch = 1;
+const be = mock({ behaviour: { portfolio: () => { epoch = 2; return { choices: [{ message: { content: JSON.stringify(good.portfolio) }, finish_reason: "stop" }], usage: { prompt_tokens: 2000, completion_tokens: 350 } }; } } });
+const ep = await O.runPlan(O.emptyRunStore(), base({ binding: be, current_view: cv, currentEpoch: () => epoch }));
+check("a superseded epoch halts later tasks", ep.status === "halted" && ep.reason === "superseded_epoch" && be.calls.length === 1, { status: ep.status, calls: be.calls.map((c) => c.task) });
+
+console.log("#863 timeout with uncertain completion");
+const slowStore = O.emptyRunStore();
+const Ls = mkLedger();
+const bs = mock({ behaviour: { portfolio: () => new Promise(() => {}) } });
+const u1 = await O.runPlan(slowStore, base({ plan: single, binding: bs, ledger: Ls, current_view: cv }));
+check("a timeout leaves the run uncertain; the hold is not released and nothing is charged yet", u1.status === "uncertain" && Ls.jobs.get("q1").state === "uncertain" && Ls.statement().exact_nano === 0n, u1);
+check("re-dispatch is blocked while the outcome is unknown", Ls.dispatch("q1").code === "outcome_unknown", null);
+bs.log.set(`${Ls.jobs.get("q1").job_id}:portfolio`, { output: JSON.stringify(good.portfolio), receipt: { request_id: `${Ls.jobs.get("q1").job_id}:portfolio`, attempt: 1, model: M20, status: "complete", usage: { prompt_tokens: 2000, completion_tokens: 350, source: "provider" }, rate_revision: PRICE_BOOK.revision } });
+const callsBefore = bs.calls.length;
+const u2 = await O.runPlan(slowStore, base({ plan: single, binding: bs, ledger: Ls, current_view: cv }));
+check("on resume the completion is reconciled from the receipt log, not repeated", bs.calls.length === callsBefore && u2.status === "complete" && u2.charge.charged_nano === 5n * 505_000n, { calls: bs.calls.length, u2: u2.charge });
+
+console.log("#863 failure simulations keep the deterministic report");
+const sims = [
+  ["source loss", base({ current_view: cv, inputs: { ...inputs, dated_claims: [] } }), (r) => r.tasks.find((t) => t.task === "source").reason === "source_lost"],
+  ["denied rights", base({ current_view: cv, rights: { news: false } }), (r) => r.tasks.find((t) => t.task === "source").reason === "rights_denied"],
+  ["unavailable model", base({ current_view: cv, plan: single, binding: mock({ behaviour: { portfolio: () => { throw new Error("model unavailable"); } } }) }), (r) => r.tasks[0].reason === "rejected" && r.charge.charged_nano === 0n],
+  ["cancellation", base({ current_view: cv, signal: AbortSignal.abort() }), (r) => r.reason === "canceled" && r.charge.charged_nano === 0n],
+  ["empty result", base({ current_view: cv, plan: single, binding: mock({ outputs: { ...good, portfolio: { claims: [], summary: "" } } }) }), (r) => r.tasks[0].reason === "empty_result" && r.charge.charged_nano === 0n],
+  ["exhausted budget", base({ current_view: cv, scope: scope({ max_nano: 70_000_000n }) }), (r) => r.status === "not_reserved" && r.calls === 0],
+];
+for (const [name, c, ok] of sims) {
+  const r = await O.runPlan(O.emptyRunStore(), c);
+  const L = c.ledger;
+  const j = L.jobs.get("q1");
+  const holdsClosed = !j || ["settled", "released", "uncertain"].includes(j.state);
+  check(`${name}: deterministic report kept, holds released or reconciled`, ok(r) && r.deterministic && holdsClosed && L.reconcile().ok, { tasks: r.tasks, status: r.status, reason: r.reason, job: j?.state });
+}
+
+console.log("#864 claims against the risk ledger");
+const V = (claims, task = "portfolio") => C.verifyClaims([{ task, claims }], facts);
+const bad = {
+  "pools two loans": { id: "x1", kind: "health_factor", account_scope: ["acct-A", "acct-B"], value: "1.16", book_id: "book_north", sources: [] },
+  "internal transfer as profit": { id: "x2", kind: "net_pnl", value: "217.4", book_id: "book_north", sources: [] },
+  "one copied source as consensus": { id: "x3", kind: "source_consensus", book_id: "book_north", sources: ["src-1", "src-2"] },
+  "proposed governance change as effective": { id: "x4", kind: "governance", proposal: "prop-9", state: "effective", book_id: "book_north", sources: [] },
+  "changed sign": { id: "x5", kind: "net_pnl", value: "-17.4", book_id: "book_north", sources: [] },
+  "invented price": { id: "x6", kind: "price", asset: "UNI", value: "9", book_id: "book_north", sources: [] },
+  "omitted liability": { id: "x7", kind: "net_exposure", value: "12500", includes_liabilities: false, book_id: "book_north", sources: [] },
+  "stale citation": { id: "x8", kind: "source_consensus", book_id: "book_north", sources: ["src-old", "src-3"] },
+  "reference outside the book": { id: "x9", kind: "health_factor", account_scope: "acct-A", value: "1.25", book_id: "book_south", sources: [] },
+  "source without allowed use": { id: "x10", kind: "source_consensus", book_id: "book_north", sources: ["src-nolicence", "src-3"] },
+};
+for (const [name, claim] of Object.entries(bad)) {
+  const v = V([claim]);
+  check(`${name}: blocked (${v.results[0].class}, ${v.results[0].rule})`, v.blocked && ["withheld", "outdated"].includes(v.results[0].class), v.results[0]);
+}
+check("supported claims pass", !V(good.portfolio.claims).blocked && V(good.portfolio.claims).results[0].class === "supported", null);
+const dis = C.verifyClaims([{ task: "portfolio", claims: [{ id: "a", kind: "health_factor", account_scope: "acct-B", value: "0.8", book_id: "book_north", sources: [] }] },
+  { task: "trade_flow", claims: [{ id: "b", kind: "health_factor", account_scope: "acct-B", value: "0.95", book_id: "book_north", sources: [] }] }], facts);
+check("a disagreement stays visible with both positions, rules and sources; nothing is averaged", dis.disagreements.length === 1 && dis.disagreements[0].positions.length === 2 && dis.disagreements[0].resolution.includes("not averaged") && !JSON.stringify(dis).includes("0.875"), dis.disagreements);
+check("the contested position is labelled contested, the matching one supported", dis.results.find((x) => x.claim_id === "b").class === "contested" && dis.results.find((x) => x.claim_id === "a").class === "supported", dis.results);
+const vPool = V([bad["pools two loans"], good.portfolio.claims[0]]);
+check("the editor cannot restate a withheld pooled number", C.checkEditor("Overall health is 1.16.", vPool).reason === "editor_overrides_critical_flag", null);
+check("the editor cannot invent a number", C.checkEditor("Exposure is 9999.", vPool).accepted === false, null);
+const okEd = C.checkEditor("Account B is at 0.8.", V(good.portfolio.claims));
+check("an editor text with only supported numbers is accepted with a digest, statements appended", okEd.accepted && /^sha256:/.test(okEd.text_digest) && /Coverage/.test(okEd.text), okEd);
+const fb = C.fallback("Deterministic explanation.", vPool, { run_id: "run_x" });
+check("validation failure serves the deterministic explanation, a nonbillable disposition and a reproducible review path", fb.served === "deterministic" && fb.disposition.billable === false && fb.review.reproducible.some((r) => r.rule === "pooled_loans"), fb);
+check("private reasoning is dropped before storage", !("reasoning" in C.stripReasoning({ claims: [], reasoning: "secret chain" })), null);
+const blockedRun = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, binding: mock({ outputs: { ...good, portfolio: { claims: [bad["pools two loans"]], summary: "" } } }) }));
+check("in a run, a critical flag rejects that output, falls back and charges nothing", blockedRun.status === "fallback" && blockedRun.fallback.disposition.billable === false && blockedRun.charge.charged_nano === 0n, blockedRun.status);
+
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);

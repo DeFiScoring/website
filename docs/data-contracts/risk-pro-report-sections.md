@@ -14,3 +14,4 @@ Module `worker/lib/risk/pro-report-sections.js` (`pro-report-section/1`); tests 
 - `correctSection(old, rebuild)` makes a new section with `revises.section_hash`; the old one is kept. A revised FX rate is handled this way and never silently replaces the old section.
 - `rowsCsv` writes RFC 4180 rows. `exportSection` checks access, then makes the export idempotent per `(section_hash, format)`: a failed attempt can be retried, and a finished one is replayed without rendering again.
 - No control in the module or the prototypes initiates a payment, withdrawal, transfer or trade.
+- **Shared export.** `assets/js/pro/risk-sections.js` turns a frozen section into a report attachment, so it prints, and exports to CSV and JSON, through the shared local export (#778) with row-by-row reconciliation. See [`risk-pro-report-export.md`](risk-pro-report-export.md).

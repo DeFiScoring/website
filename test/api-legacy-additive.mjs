@@ -1,16 +1,15 @@
 /* #180 additive fields on the frozen legacy payloads: added keys only, values from the #174
  * inventory, golden shapes still pass, no asset-severity value. Standalone: `node test/api-legacy-additive.mjs`.
- * The router is not changed here (worker/index.js is coordinated on #200); this exercises the
- * pure additive functions on real legacy responses produced by the unchanged worker.
+ * The responses come from the real router (worker/index.js) with stubbed providers.
  *
  * `subject` is not one of the added keys. The wallet response already carries it over HTTP as
  * `{ subject_type, subject_id }` (#156); the adapter must leave it exactly as served, and must
  * never produce a `{ type, id }` subject on either payload (#562).
  *
- * `quantity`, `scale` and the protocol `model` are not served yet, so they are checked on the
- * functions' output. Once the router serves them the adapter refuses the live body (the keys
- * are already there) and the "accepts the live legacy response" checks fail: that is the cue to
- * run the same value assertions on the HTTP response instead.
+ * `quantity` and `scale` on the wallet payload, `scale` and `model` on the protocol payload are
+ * served (#180): every value assertion runs on
+ * the HTTP response. The served body minus those keys is the legacy body, and the adapter applied
+ * to it must rebuild the served body exactly, so nothing else can have been added or changed.
  *
  * A throw inside a case is that case's FAIL line; the other cases and the summary still run.
  */
@@ -80,52 +79,82 @@ const walletInv = LEGACY_INVENTORY.find((e) => e.id === "wallet_score");
 const protoInv = LEGACY_INVENTORY.find((e) => e.id === "protocol_safety_score");
 let i = 1;
 for (const c of cases) await attempt(c.id, async () => {
-  const { status, body } = await get(c.target, i++);
+  const { status, body: served } = await get(c.target, i++);
   check(`${c.id}: live legacy response still matches its golden status`, status === golden[c.id].status, { status });
-  const before = structuredClone(body);
-  let after = null;
-  const refusal = thrown(() => { after = c.add(body); });
-  check(`${c.id}: the adapter accepts the live legacy response`, !refusal, `threw: ${refusal?.message}`);
-  if (refusal) return;
-  check(`${c.id}: input body is not mutated`, same(body, before));
-  check(`${c.id}: every legacy key keeps its exact value`, Object.keys(before).every((k) => k in after && same(after[k], before[k])),
-    Object.keys(before).filter((k) => !(k in after && same(after[k], before[k]))));
+  // The served body minus the documented additive keys is the legacy body. Re-applying the adapter
+  // to it must give back exactly the served body: nothing else was added, removed or changed.
+  const extra = ADDITIVE_KEYS[c.kind];
+  const before = Object.fromEntries(Object.entries(served).filter(([k]) => !extra.includes(k)));
+  const after = served;
+  check(`${c.id}: the HTTP response carries every additive key (${extra.join(", ")})`, extra.every((k) => k in served), extra.filter((k) => !(k in served)));
+  let rebuilt = null;
+  const refusal = thrown(() => { rebuilt = c.add(before); });
+  check(`${c.id}: the served body is the legacy body plus the adapter's output, nothing else`, !refusal && same(rebuilt, served),
+    refusal ? `threw: ${refusal.message}` : Object.keys(served).filter((k) => !same(served[k], rebuilt?.[k])));
+  check(`${c.id}: the served body again through the adapter is refused, never overwritten`,
+    thrown(() => c.add(structuredClone(served)))?.message === `refusing to overwrite legacy keys: ${extra.join(", ")}`);
   const nulls = nullPaths(before);
-  check(`${c.id}: every null in the legacy response is still null (${nulls.length})`, nulls.every((p) => valueAt(after, p) === null), nulls.filter((p) => valueAt(after, p) !== null));
+  check(`${c.id}: every null in the legacy body is still null when served (${nulls.length})`, nulls.every((p) => valueAt(after, p) === null), nulls.filter((p) => valueAt(after, p) !== null));
   check(`${c.id}: golden shape passes with the additions (additive only)`, regressions(golden[c.id].shape, shape(after)).length === 0, regressions(golden[c.id].shape, shape(after)));
-  const added = Object.keys(after).filter((k) => !(k in before));
-  check(`${c.id}: exactly the documented additive keys are added (${ADDITIVE_KEYS[c.kind].join(", ")})`, same([...added].sort(), [...ADDITIVE_KEYS[c.kind]].sort()), added);
-  check(`${c.id}: scale carries min, max, direction and bands_ref`, ["min", "max", "direction", "bands_ref"].every((k) => after.scale[k] !== undefined));
+  check(`${c.id}: the additive keys are not golden legacy keys`, extra.every((k) => !(k in golden[c.id].shape)));
+  check(`${c.id}: scale carries min, max, direction and bands_ref`, ["min", "max", "direction", "bands_ref"].every((k) => after.scale?.[k] !== undefined), after.scale);
   check(`${c.id}: no subject in the old { type, id } shape`, !oldShape(after.subject), after.subject);
   if (c.kind === "wallet") {
     check(`${c.id}: wallet scale is 300–850, higher is more creditworthy, from the #174 inventory`,
       after.scale.min === 300 && after.scale.max === 850 && after.scale.direction === walletInv.direction && after.quantity === walletInv.quantity);
     const expected = { subject_type: "wallet", subject_id: c.address };
     check(`${c.id}: the served response carries subject { subject_type: "wallet", subject_id: <lower-case address> } (#156)`,
-      same(before.subject, expected) && /^0x[0-9a-f]{40}$/.test(before.subject.subject_id) && parseSubject(before.subject).status === "valid", before.subject);
-    check(`${c.id}: subject after the adapter is the served subject, unchanged`, same(after.subject, before.subject) && same(after.subject, expected), after.subject);
-    check(`${c.id}: no model descriptor is added to the wallet payload (it already has model)`, "model" in before && same(after.model, before.model));
+      same(after.subject, expected) && /^0x[0-9a-f]{40}$/.test(after.subject.subject_id) && parseSubject(after.subject).status === "valid", after.subject);
+    check(`${c.id}: the wallet payload keeps its own model (a version string); no descriptor replaces it`, typeof after.model === "string", after.model);
   } else {
-    check("protocol: scale is 0–100, higher is safer, from the #174 inventory", after.scale.min === 0 && after.scale.max === 100 && after.scale.direction === protoInv.direction && after.scale.direction === "higher_is_safer");
+    check("protocol: scale is 0–100, higher is safer, from the #174 inventory; no quantity (its inventoried name is risk_severity)", after.scale.min === 0 && after.scale.max === 100 && after.scale.direction === protoInv.direction && after.scale.direction === "higher_is_safer" && !("quantity" in after));
     check("protocol: carries the registered legacy model and no successor", same(after.model, { family_id: "protocol-safety", version: "legacy-2026", superseded_by: null }));
     check("protocol: no subject until a slug maps to a registry id (#159); one that is present validates",
       !("subject" in after) || parseSubject(after.subject).status === "valid", after.subject);
   }
   if (c.id === "wallet_unscored") {
-    check("wallet_unscored: the unscored response has null values to keep (score among them)", before.scored === false && nulls.includes("score") && after.score === null, nulls);
+    check("wallet_unscored: the unscored response has null values to keep (score among them), and still states its scale", before.scored === false && nulls.includes("score") && after.score === null && after.scale?.direction === walletInv.direction, nulls);
   }
   const keys = [];
   (function walk(o) { if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) { keys.push(k); walk(v); } })(after);
   check(`${c.id}: no asset-severity value, band or conversion appears`, !keys.some((k) => /severity|risk_band|converted|asset_risk/i.test(k)) && after.scale.direction !== "higher_is_more_risk");
 });
 
+// Protocol paths other than a fresh score: the cache replay, the stored copies, the non-score answers.
+await attempt("protocol cache replay", async () => {
+  const first = await get("/api/score/aave-v3", 40);
+  const replay = await get("/api/score/aave-v3", 41);
+  check("protocol cache replay: served with the additive keys exactly once, same values as the fresh answer",
+    replay.status === 200 && replay.body.cached === true && same(replay.body.scale, first.body.scale) && same(replay.body.model, first.body.model) && !("quantity" in replay.body),
+    { status: replay.status, cached: replay.body.cached, scale: replay.body.scale });
+  const raw = [...env.DEFI_CACHE.m.entries()];
+  const protoCopies = raw.filter(([k]) => /aave-v3/.test(k));
+  check("protocol stored copies (score cache, last-good) hold the handler's payload, without the additive keys",
+    protoCopies.length > 0 && protoCopies.every(([, v]) => { const o = JSON.parse(v); return !("quantity" in o) && !("scale" in o) && !("model" in o); }),
+    protoCopies.map(([k, v]) => [k, Object.keys(JSON.parse(v))]));
+});
+await attempt("protocol non-score answers", async () => {
+  const bad = await get("/api/score/" + encodeURIComponent("not a slug!"), 42);
+  check("an invalid slug (400 error body) gains no additive keys", bad.status === 400 && !("scale" in bad.body) && !("model" in bad.body), bad);
+});
+await attempt("protocol unavailable", async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u, init) => (String(u).includes("api.llama.fi") ? new Response("upstream down", { status: 503 }) : realFetch(u, init));
+  try {
+    const res = await get("/api/score/compound-v3", 43);
+    check("protocol unavailable (no last-good): status and null score kept, scale and model still stated",
+      res.status === 502 && res.body.status === "unavailable" && res.body.score === null && res.body.scale?.direction === "higher_is_safer" && res.body.model?.version === "legacy-2026",
+      { status: res.status, body: res.body });
+  } finally { globalThis.fetch = realFetch; }
+});
+
 // refusal to overwrite: each key an adapter adds, already present, stops it; the body is left as it was
 const REFUSALS = [
   ...["quantity", "scale"].map((k) => ["wallet", k, (b) => walletAdditive(b)]),
-  ...["quantity", "scale", "model"].map((k) => ["protocol", k, (b) => protocolAdditive(b)]),
+  ...["scale", "model"].map((k) => ["protocol", k, (b) => protocolAdditive(b)]),
 ];
-check("the additive keys are quantity and scale, plus model on the protocol payload; subject is not one of them",
-  same(ADDITIVE_KEYS, { wallet: ["quantity", "scale"], protocol: ["quantity", "scale", "model"] }), ADDITIVE_KEYS);
+check("the additive keys are quantity and scale on the wallet payload, scale and model on the protocol payload; subject is not one of them",
+  same(ADDITIVE_KEYS, { wallet: ["quantity", "scale"], protocol: ["scale", "model"] }), ADDITIVE_KEYS);
 for (const [kind, key, add] of REFUSALS) await attempt(`refusal ${kind}.${key}`, async () => {
   const body = { score: 70, [key]: "already here" };
   const before = structuredClone(body);
@@ -136,7 +165,7 @@ for (const [kind, key, add] of REFUSALS) await attempt(`refusal ${kind}.${key}`,
 });
 await attempt("refusal names every clash", async () => {
   const e = thrown(() => protocolAdditive({ score: 70, quantity: "q", scale: "s", model: "m" }));
-  check("a refusal names every key that is already present", e?.message === "refusing to overwrite legacy keys: quantity, scale, model", e?.message);
+  check("a refusal names every key that is already present", e?.message === "refusing to overwrite legacy keys: scale, model", e?.message);
 });
 await attempt("subject passes through", async () => {
   const served = { subject_type: "wallet", subject_id: WALLET };

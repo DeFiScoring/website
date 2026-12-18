@@ -13,6 +13,16 @@ export function readEnvelope(path) {
     const out = {};
     for (const f of FIELDS) out[f] = r[f] === undefined ? null : r[f];
     if (typeof out.amount === "number") throw new TypeError("amount must be a decimal string");
+    // An amount that is not an exact decimal string (e.g. "1e3") is flagged, never read as a number (S18-F04).
+    if (typeof out.amount === "string" && !/^-?(0|[1-9]\d*)(\.\d+)?$/.test(out.amount)) out.amount_error = "not_decimal";
+    // A block is an integer; anything else is flagged and withheld, never truncated (S18-F04).
+    if (typeof out.block === "string" && /^\d+$/.test(out.block)) out.block = Number(out.block);
+    if (out.block !== null && !Number.isSafeInteger(out.block)) { out.block = null; out.block_error = "not_integer"; }
+    // A restricted or withheld amount is never passed on, so a delivered "0" cannot read as zero (S18-F02).
+    if ((out.rights === "restricted" || out.state === "withheld") && out.amount !== null) {
+      out.amount = null;
+      out.amount_error = "restricted_amount_withheld";
+    }
     const extra = Object.fromEntries(Object.entries(r).filter(([k]) => !FIELDS.includes(k)));
     for (const k of Object.keys(extra)) ignored.add(k);
     out.extra = extra;
@@ -23,13 +33,18 @@ export function readEnvelope(path) {
 
 export function applyNotifications(records, lines) {
   const state = new Map(records.map((r) => [r.record, { current: r.revision, history: [r.revision], withdrawn: new Set() }]));
-  const seen = new Set(), acks = [];
-  const ordered = [...lines].sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : x.event < y.event ? -1 : x.event > y.event ? 1 : 0));
+  const seen = new Set(), acks = [], ignored = [];
+  // Order by the instant `at` denotes, so ISO 8601 offsets sort correctly; an unparseable `at` is reported, not applied (S18-F04).
+  const timed = [];
+  for (const n of lines) { const t = Date.parse(n.at); if (Number.isFinite(t)) timed.push({ n, t }); else ignored.push({ event: n.event, kind: n.kind, reason: "unparseable_at" }); }
+  const ordered = timed.sort((x, y) => x.t - y.t || (x.n.event < y.n.event ? -1 : x.n.event > y.n.event ? 1 : 0)).map((x) => x.n);
   for (const n of ordered) {
     if (seen.has(n.event)) continue;
     seen.add(n.event);
     const s = state.get(n.record);
     if (!s) continue;
+    // Only the two kinds the contract defines change state; any other kind is reported, never applied (S18-F01).
+    if (n.kind !== "correction" && n.kind !== "withdrawal") { ignored.push({ event: n.event, kind: n.kind }); continue; }
     if (!s.history.includes(n.revision)) s.history.push(n.revision);
     s.history.sort((a, b) => a - b);
     if (n.kind === "withdrawal") {
@@ -43,7 +58,7 @@ export function applyNotifications(records, lines) {
       if (n.revision >= s.current) { s.current = n.revision; acks.push([n.record, n.revision]); }
     }
   }
-  return { acks, current: Object.fromEntries([...state].map(([k, v]) => [k, v.current])), history: Object.fromEntries([...state].map(([k, v]) => [k, v.history])) };
+  return { acks, ignored, current: Object.fromEntries([...state].map(([k, v]) => [k, v.current])), history: Object.fromEntries([...state].map(([k, v]) => [k, v.history])) };
 }
 
 export function classifySnapshot(c) {

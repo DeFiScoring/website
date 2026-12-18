@@ -90,18 +90,25 @@ jobs:
       merged_onto: ${{ steps.rev.outputs.merged_onto }}
       digest: ${{ steps.digest.outputs.digest }}
       artifact_id: ${{ steps.dist-artifact.outputs.artifact-id }}
+      # The validation evidence this build was checked against (#571).
+      validation_evidence: ${{ steps.evidence.outputs.digest }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: 'npm'
-      - run: npm ci
+      - id: install
+        run: npm ci
       - name: Toolchain preflight (Node from .node-version, lockfile Wrangler)
+        id: toolchain
         run: node scripts/toolchain-check.mjs --summary
       - name: Worker + site test suites
+        id: suite
+        env:
+          RUN_SUMMARY_JSON: ${{ runner.temp }}/run-summary.json
         run: npm test
       - name: Build revision (the exact checkout)
         id: rev
@@ -125,6 +132,36 @@ jobs:
           echo "head_sha=$PR_HEAD_SHA" >> "$GITHUB_OUTPUT"
           echo "merged_onto=$merged_onto" >> "$GITHUB_OUTPUT"
           echo "### Build revision \`$revision\` (PR head \`$PR_HEAD_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
+      # Evidence of the suite run above (#571), written once, then checked
+      # before dist/ is built: the build revision, this lockfile, this run and
+      # attempt, every runner suite present and every check passed. Stale or
+      # mismatched evidence stops the build with a named reason.
+      - name: Validation evidence
+        id: evidence
+        env:
+          PR_HEAD_SHA: ${{ steps.rev.outputs.head_sha }}
+          INSTALL: ${{ steps.install.outcome }}
+          TOOLCHAIN: ${{ steps.toolchain.outcome }}
+          SUITE: ${{ steps.suite.outcome }}
+        run: >
+          node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/validation-evidence.json"
+          --summary-json "$RUNNER_TEMP/run-summary.json"
+          --prereq "install=$INSTALL" --prereq "toolchain=$TOOLCHAIN" --prereq "suite=$SUITE"
+      - name: Validation evidence matches the build revision
+        env:
+          REVISION: ${{ steps.rev.outputs.revision }}
+          EVIDENCE_DIGEST: ${{ steps.evidence.outputs.digest }}
+        run: >
+          node scripts/validation-evidence.mjs verify --evidence "$RUNNER_TEMP/validation-evidence.json"
+          --sha "$REVISION" --lockfile package-lock.json --digest "$EVIDENCE_DIGEST"
+          --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --suites-from runner
+          --require-prereq install,toolchain,suite
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validation-evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation-evidence.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Build dist/
         env:
           RELEASE_SHA: ${{ steps.rev.outputs.revision }}
@@ -143,13 +180,13 @@ jobs:
       # {path, sha256} list deploy.yml keeps in release-manifest.json for _site.
       - name: Record published files
         run: node scripts/publish-manifest.mjs --dir dist --target pages --out "$RUNNER_TEMP/publish-files.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-files
           path: ${{ runner.temp }}/publish-files.json
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: dist-artifact
         with:
           name: dist
@@ -169,7 +206,7 @@ jobs:
     timeout-minutes: 15
     steps:
       # The same revision the build job built, not whatever the ref points at now.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.build.outputs.revision }}
           persist-credentials: false
@@ -241,7 +278,7 @@ jobs:
       state: ${{ steps.upload.outcome == 'success' && 'uploaded' || (steps.credential.outputs.configured == 'false' && 'not-configured' || '') }}
     steps:
       # Trusted tooling: the base branch's lockfile, without install scripts.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.build.outputs.merged_onto }}
           persist-credentials: false
@@ -343,7 +380,7 @@ jobs:
     steps:
       # The base branch's verifier and record check (#569): a PR cannot
       # change the script that judges its own preview.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.build.outputs.merged_onto }}
           persist-credentials: false
@@ -589,7 +626,7 @@ jobs:
       superseded: ${{ steps.current.outputs.superseded }}
       upload: ${{ steps.upload.outcome }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.build.outputs.revision }}
           persist-credentials: false
@@ -707,7 +744,7 @@ jobs:
           --outcome "$OUTCOME" --attempt "$GITHUB_RUN_ATTEMPT" --run-id "$GITHUB_RUN_ID"
           --wrangler-output "$RUNNER_TEMP/wrangler-output.ndjson"
           --out "pages-upload-$GITHUB_RUN_ATTEMPT.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: pages-release-upload-${{ github.run_attempt }}
@@ -722,7 +759,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.build.outputs.revision }}
           persist-credentials: false
@@ -770,7 +807,7 @@ jobs:
           --deployment-id "$DEPLOYMENT_ID" --url "$DEPLOY_URL"
           --check "deployment-record=$META" --check "immutable-url=$IMMUTABLE" --check "production-alias=$ALIAS"
           --attempt "$GITHUB_RUN_ATTEMPT" --out "pages-verify-$GITHUB_RUN_ATTEMPT.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: pages-release-verify-${{ github.run_attempt }}
@@ -790,7 +827,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -815,7 +852,7 @@ jobs:
           --build "$BUILD" --upload "$UPLOAD" --verify "$VERIFY"
           --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
           --superseded "$SUPERSEDED" --out pages-release-record.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pages-release-record
           path: pages-release-record.json
@@ -835,7 +872,7 @@ jobs:
     timeout-minutes: 5
     steps:
       # The base branch's rule on a PR, like the preview job's tooling.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'pull_request' && needs.build.outputs.merged_onto || github.sha }}
           persist-credentials: false
