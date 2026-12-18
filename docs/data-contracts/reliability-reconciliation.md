@@ -42,6 +42,18 @@ unavailable the evaluator cannot run at all, so no window is evaluated and no
 service level is claimed. That absence is itself the signal; it is never
 rendered as uptime.
 
+Version 1.1.0 (2026-12-16) adds:
+
+- **Monitoring uncertainty** (`monitoringState`). An evaluation is good only if it ran, succeeded, saw rows and its logs were not suppressed. When the newest good evaluation is two configured intervals old the state is `uncertain`, with reasons (`evaluation_failed`, `zero_rows`, `logs_suppressed`, `never_evaluated`), and no service level may be claimed. One good evaluation restores `measured`.
+- **Blind spot** (`BLIND_SPOT`). When the whole Cloudflare path is down, no in-platform evaluation runs, so nothing in-platform can report uncertainty. Only the external heartbeat (#573; owner decision: external service) covers it.
+- **Diagnostics.**
+  - `diagnosticsFor(stream, fraction)` samples rows per request (FNV-1a of the logical id) but counts business totals from every request. The suite shows identical totals at 1, 0.1 and 0.01 over 10,000 requests.
+  - `scrubDiagnostic` keeps only `DIAGNOSTIC_ALLOWLIST` attributes and redacts values that look like a wallet, query, portfolio or private marker. The suite plants body, query, wallet and portfolio markers and finds none in the export.
+  - `retainDiagnostics` drops rows past retention after a clock advance.
+- The 30-day budget suite now checks every transition (index, from, to) against an oracle that computes each window's state from cumulative totals, not with a copy of the state machine. It includes a recovery from `unknown` to `healthy`.
+
+Not covered: the 48-slot disabled-versus-stalled ledger (draft PR #906, `job-lag.js`), wiring into the job-run and metric paths, and the Design frames.
+
 ## E2 · Publication authority (#754)
 
 `worker/lib/reliability/publication-authority.js`; suite
