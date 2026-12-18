@@ -16,7 +16,7 @@ Base: `main` @ `6aa93c70`. Branch: `claude/magical-meitner-foahp9`.
   - Manifest lane: `deferred`. Runner registration is requested from S03 on #200.
 - This record.
 
-Result on main `6aa93c70`: **31 PASS, 12 GAP, 0 FAIL**. Each GAP reproduces a defect and names its issue. If a fix lands and a GAP stops reproducing, the check turns to FAIL so that this record gets updated. That behaviour was mutation-checked: editing the pricing row flips 3.3 to FAIL.
+Result on main `6aa93c70`: **31 PASS, 12 GAP, 0 FAIL**. After the #1018 fix (§10): **39 PASS, 9 GAP, 0 FAIL** of 48. Each GAP reproduces a defect and names its issue. If a fix lands and a GAP stops reproducing, the check turns to FAIL so that this record gets updated. That behaviour was mutation-checked: editing the pricing row flips 3.3 to FAIL.
 
 ## 1. Dependency map
 
@@ -194,4 +194,23 @@ Independently verified on fixtures: #849, #850 and #871 (S18 oracle). #871 still
 
 | Date (UTC) | Session | Main | State |
 |---|---|---|---|
+| 2026-12-18 | S36 | `0696332b` | #1018 fixed in the follow-up PR: 48 seam checks, 39 PASS, 9 GAP, 0 FAIL. |
 | 2026-12-18 | S36 | `6aa93c70` | 43 seam checks: 31 PASS, 12 GAP (7 issues + 1 known), 0 FAIL. 3 of 30 child capabilities are fixture-verified independently (#849, #850, #871*). 17 are implemented but not independently verified. 9 exist only in open PRs (#863–#870, #872). #873 has no decision. *#871 subject to #1018. |
+
+## 10. Fix: #1018 (S36, follow-up PR)
+
+S36 claimed #1018 (comment on the issue) and fixed it in a follow-up PR (PR #1027 merged before the fix commit was pushed). No open PR touches the changed files.
+
+- `worker/lib/portfolio-membership.js`: `snapshotAt` records `membership_version`, the last event sequence known at `k`, inside the snapshot hash. A new helper, `versionKnownAt(book, k)`, computes it. A historical snapshot (`k` in the past) keeps its old version, so a later correction does not rewrite it.
+- `worker/lib/portfolio-cutoff.js`: `sealView` refuses a snapshot without a version (`snapshot_unversioned`) and a claimed `membership_version` that differs from the snapshot's (`snapshot_version_mismatch`). The tenant check still runs first. If no version is given, the view takes the snapshot's.
+- `worker/lib/pro/portfolio-report.js`: `reportInputFromPortfolio` refuses a snapshot whose version is not the book's (`snapshot_stale`). When the book's events are present, it recomputes the snapshot and refuses a mismatch (`snapshot_not_of_book`). This catches a snapshot that was relabelled and re-hashed, which `sealView` cannot detect because it never sees the book.
+
+Checks 1.4–1.7b in `test/integration-pi-s36.mjs` are now PASS. New unit checks:
+- `portfolio-cutoff` 29/29 (+4);
+- `portfolio-membership` 42/42 (+2).
+
+Mutation: removing the seal guard fails 1.5 and 1.5a; removing the recompute fails 1.7a.
+
+Unchanged and passing: `pro-acceptance` 117, `s18-pro-report-oracle` 79, `pro-reports` 133, `membership-store-d1`, `portfolio-usage-residual` 82, `agent-plan` 35, `model-compare` 32, `connector-boundary` 6, `proof-binding` 38.
+
+Snapshot hashes now include the version. Stored snapshot hashes, if any exist outside tests, would differ. No migration stores them today (#973 persists the event log, not snapshots).

@@ -53,33 +53,45 @@ Both are listed in `docs/data-contracts/browser-scorers.json` under `scale_maps`
 |---|---|---|---|
 | `draft_identity_incomplete` | 3 | risk research (#187, #191, #192) | `derivative-position-risk`, `native-crypto-risk` and `nft-collection-risk` leave quantity, direction and horizon null. They abstain (`class_model_not_ready`), so nothing is published on them. |
 | `retired_model_in_browser` | 1 | #121 / #190 | `assets/js/rwa-grade-bands.js` labels the RWA pages from `rwa-asset-heuristic@browser-2026`, which `LEGACY_MODELS` registers as **retired**. Already recorded as `registered_retired` in the #523 inventory; listed here so the reconciliation cannot hide it. |
-| `unregistered_scale_maps` | 1 | owner (decision below) | `assets/js/defi-onchain.js#preliminaryScore` |
-| `unregistered_composites` | 1 | owner (decision below) | the same site |
+| `unregistered_scale_maps` | 0 | — | was 1: `assets/js/defi-onchain.js#preliminaryScore`, removed (decision below) |
+| `unregistered_composites` | 0 | — | was 1: the same site |
 
 ## Decision card: `defi-onchain.js#preliminaryScore`
 
-**What happens today (main `6e55342e`).** When `/api/wallet-score` fails, `dashboard.js` (`getWalletScore`) calls `DefiOnchain.preliminaryScore()`. That function:
+**Decided 2026-12-18: Option B** (owner). The browser no longer computes a wallet score.
 
-- builds a 0–100 composite from public RPC reads, with one of two weight sets:
-  - six factors, 25/15/20/15/15/10, when history is readable;
+**What it was.** When `/api/wallet-score` failed, `dashboard.js` (`getWalletScore`) called `DefiOnchain.preliminaryScore()`. That function:
+
+- built a 0–100 composite from public RPC reads, with one of two weight sets:
+  - six factors, 25/15/20/15/15/10, when history was readable;
   - three factors, 45/25/30, otherwise;
-- maps the composite onto 300–850 with `300 + composite/100 × 550`;
-- labels the result with the wallet bands (`DefiBands.labelFor`) under a "Preliminary" notice.
+- mapped the composite onto 300–850 with `300 + composite/100 × 550`;
+- labelled the result with the wallet bands under a "Preliminary" notice.
 
-None of those factors is a `wallet-credit` pillar, and neither weight set is `pillar_weights`. The result is two unregistered models wearing the registered model's scale and band names. Neither model has a version, a card, fixtures or validation.
+None of those factors was a `wallet-credit` pillar, and neither weight set was `pillar_weights`. That made two unregistered models wearing the registered model's scale and band names, with no version, card, fixtures or validation.
 
-**Option A: register it as its own family.** Steps:
+**Options considered.**
 
-- add a quantity row (it is not `wallet_creditworthiness`);
-- add its own scale or an unscaled 0–100 composite, and its own non-wallet labels;
-- add a card;
-- add a `LEGACY_MODELS` entry with `target_state` chosen by the owner, through change control.
+- **A, register it as its own family.** This needed a quantity row, its own labels, a card, and a `LEGACY_MODELS` entry through change control. The page would have kept showing a number during outages.
+- **B, show no number when the backend is unreachable.** This was chosen.
 
-Cost: one more live model to govern and validate. The page keeps showing a number during outages.
+**What changed.**
 
-**Option B: show no number when the backend is unreachable.** `getWalletScore` returns `unavailable` with reason `sources_unavailable`, a path the module already has, and the page says the score could not be computed. Afterwards, either remove the composite, or keep the factor reads as unscored evidence. Cost: no number during outages. Benefit: one wallet model only, and the pins fall to 0.
+- `getScore` now returns `scored: false`, `unavailable: true`, `score: null`, reason `sources_unavailable`, no factors and no model. Its explanation is: "The score could not be computed: the scoring service did not answer. This is not an empty wallet — retry in a few minutes."
+- The overview already renders that state as "Score unavailable — our sources did not answer. This is not a zero."
+- `preliminaryScore` is deleted. `getWalletSnapshot` stays, because the portfolio views read balances and activity from it.
+- This is consistent with "Not scored" (#178), and with #173, which removed a second server model behind the same label.
 
-**Recommendation (engineering, not a product decision):** Option B. It is consistent with "Not scored" (#178) and with #173, which removed the second server model behind the same label for the same reason. Either option needs owner approval because it changes what users see. This PR changes no UI behaviour.
+**Proven by** `test/browser-scorers.mjs`. It runs the real `score-bands.js`, `defi-onchain.js` and `dashboard.js` with `/api/wallet-score` answering 503, and again with a network error. In both runs:
+
+- no number, factor, band or model comes back;
+- it is not labelled preliminary;
+- only `/api/wallet-score` is requested;
+- `DefiOnchain` exposes no scoring function.
+
+The scan finds no browser composite and no remap in `defi-onchain.js`, and both pins are 0.
+
+**Trade-off accepted.** During a scoring-service outage the dashboard shows no number.
 
 ## Limitations
 

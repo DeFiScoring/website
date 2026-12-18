@@ -44,6 +44,13 @@
       "date": "2026-12-18",
       "reason": "merge of main into S15: protocol abstention cache writes kept beside the 120 s partial-score TTL; allowlisted issue labels and defused mentions on the path-only report",
       "ref": "#994"
+    },
+    {
+      "lines": 3119,
+      "functions": 64,
+      "date": "2026-12-18",
+      "reason": "merge of main: the #180 additive import and serve-time wrapper stay on /api/score/{slug}; one line over the 3118 ceiling, no new top-level function",
+      "ref": "#1015"
     }
   ]
 }
