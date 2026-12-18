@@ -21,9 +21,9 @@ const TICK = 15 * 60_000;
 
 // Per-wallet provider behaviour: "ok", "rate_limited" (every explorer call
 // fails, so the gate withholds the score), "empty" (no on-chain footprint:
-// withheld as no_onchain_history). Note: with only the explorer down, the
-// gate currently reports the outage as no_onchain_history too, because a
-// Snapshot answer of zero votes counts as a real signal; reported on #119.
+// withheld as no_onchain_history). With only the explorer down and Snapshot
+// answering zero votes, the gate reports data_unavailable: a governance-only
+// answer is not evidence that the chain holds no history (#119, #124).
 const behaviour = new Map();
 globalThis.fetch = async (input) => {
   const u = new URL(String(input?.url || input));
@@ -96,6 +96,8 @@ const T0 = Date.now();
   const bad = await item(env, BAD);
   check("each attempt is recorded and a failure moves the next attempt later",
     bad.attempts >= 1 && bad.state === "failed_retryable" && /^withheld:/.test(bad.last_error_class) && bad.due_at > T0, bad);
+  check("explorer down + Snapshot zero votes is withheld as data_unavailable, not no_onchain_history (#119, #124)",
+    bad.last_error_class === "withheld:data_unavailable", bad.last_error_class);
 }
 
 /* ---- legacy selector (rollback) still reproduces the defect ---- */

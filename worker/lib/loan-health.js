@@ -93,7 +93,10 @@ export function scopeHealth(positions, { shock = {} } = {}) {
 export function portfolioLoans(positions, opts) {
   const { scopes, duplicate_claims } = scopeHealth(positions, opts);
   const rank = { breached: 0, unknown: 1, at_threshold: 2, healthy: 3, no_debt: 4 };
-  const ranked = [...scopes].sort((a, b) => rank[a.state] - rank[b.state] || (a.health_factor ?? '9') .localeCompare(b.health_factor ?? '9') || (a.scope < b.scope ? -1 : 1));
+  // Worst first: by state, then by exact health factor (numeric, not string order), then by scope.
+  const hf = (s) => dec(s.health_factor ?? '') ;
+  const byHf = (a, b) => { const x = hf(a), y = hf(b); if (x === null || y === null) return (x === null) - (y === null); return x < y ? -1 : x > y ? 1 : 0; };
+  const ranked = [...scopes].sort((a, b) => rank[a.state] - rank[b.state] || byHf(a, b) || (a.scope < b.scope ? -1 : 1));
   const sum = (f) => str(scopes.reduce((t, s) => t + dec(s[f]), 0n), 2);
   const breached = scopes.filter((s) => s.state === 'breached');
   return {

@@ -65,15 +65,27 @@ export function dedupeEligibility(stream) {
  */
 export function reconcile(eligible, outcomeOf) {
   const counts = { eligible: 0, good: 0, bad: 0, withheld: 0 };
-  if (eligible.size === 0) return { ...counts, empty: true, data: false };
+  if (eligible.size === 0) return { ...counts, empty: true, data: false, unknown: 0 };
+  let unknown = 0;
   for (const rec of eligible.values()) {
     const o = outcomeOf(rec);
     counts.eligible++;
     if (o === OUTCOME.GOOD) counts.good++;
     else if (o === OUTCOME.WITHHELD) counts.withheld++;
-    else counts.bad++;
+    else { counts.bad++; if (o !== OUTCOME.BAD) unknown++; }   // unknown is bad for the level, and also counted on its own
   }
-  return { ...counts, empty: false, data: true };
+  return { ...counts, empty: false, data: true, unknown };
+}
+
+/**
+ * What the report says. With any eligible request of unknown outcome the
+ * state is `unknown`: the level shown is a lower bound, never a success claim.
+ */
+export function reportedLevel(counts) {
+  if (!counts.data) return { state: "no_data", level: null };
+  const level = serviceLevel(counts);
+  if (counts.unknown > 0) return { state: "unknown", lower_bound: level, unknown: counts.unknown, claim: null };
+  return { state: "measured", level, claim: level };
 }
 
 /**

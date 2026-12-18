@@ -38,6 +38,7 @@ Collateral is 125,000 at a liquidation threshold of 0.8.
 - **10:00 debt corrected to 88,000 at 11:00:** HF = 1.1364. `supersede` replaces only the statements at 10:00 that read the debt input. The 09:00 HF and the collateral statement are unaffected, and no new borrow is reported.
 - **Separately evidenced new borrow at 10:30:** this is a `new_observation`. It adds a statement and keeps the earlier publication. Without its own evidence it is refused.
 - **Missing debt:** HF is `withheld`, never 0 or infinity.
+- **Invalid inputs:** negative debt (`invalid_debt`), negative collateral (`invalid_collateral`) and a threshold outside (0, 1], such as `80` written for 80% (`invalid_threshold`), all withhold HF. Before 2026-12-17 (DFS-20261218-S02), each produced an `observed` figure. HF is rounded half to even at 4 places; `test/evidence-oracles.mjs` checks 200 seeded values against an exact rational oracle.
 - **Distribution restriction:** limits channels and changes no value.
 - **Sponsor request:** cannot modify the common baseline. A permitted client variant has its own id, stated assumptions and approval, and `common_baseline: false`.
 
@@ -72,6 +73,8 @@ Only the case's final authority can issue a version-specific status. The notice 
 - restricted channels;
 - the effective time;
 - the case head hash.
+
+Approval is bound to one publication version. When the case's `ReviewPanel` is passed, the notice is issued only if the panel is `approved` or `adjudicated`, belongs to this case, and its artifact digest equals the notice's `version_digest`. Otherwise it is refused: `not_approved` (with the panel state, for example `pending` or `invalidated` after an edit), `approval_for_another_case` or `approval_not_for_this_version`. An issued notice records `approval` (the state, judgment, artifact and evidence digests, and the blind commitments). A notice built without a panel records `approval: null` and never implies a review.
 
 Deliveries are reconciled per channel (`alert`, `report_copy`, `api`, `tool`) and per state (`failed`, `pending`, `delivered`, `read_confirmed`). Delivered is never counted as read. The notice says that copies already downloaded cannot be retracted, and never claims otherwise.
 

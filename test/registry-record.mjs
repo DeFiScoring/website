@@ -82,5 +82,45 @@ const escapedTombstone = G.recordView(y, "");
 ok("tombstone: successor id is escaped and encoded", !escapedTombstone.includes("<script") && escapedTombstone.includes("&lt;script&gt;"));
 ok("unknown null reason is shown in words, not dropped", G.why("some-new-reason") === "some new reason");
 
+
+// Live page path (#538): reads go through DefiApi, never a direct fetch.
+async function livePage(search, serve) {
+  const calls = [];
+  const el = () => ({ innerHTML: "", attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } });
+  const panel = el(), body = el();
+  const w = {
+    DEFI_REGISTRY_LIVE: true, location: { search },
+    document: { getElementById: (i) => (i === "rg-panel" ? panel : i === "rg-body" ? body : null) },
+    fetch: async (url, init) => {
+      calls.push({ url, init });
+      const r = serve(new URL(url, "https://x.invalid"));
+      const t = typeof r.body === "string" ? r.body : JSON.stringify(r.body);
+      return { status: r.status, text: async () => t, headers: { get: () => null } };
+    },
+  };
+  const c = { window: w, URLSearchParams, AbortController, setTimeout, clearTimeout };
+  vm.createContext(c);
+  vm.runInContext(readFileSync(path.join(ROOT, "assets/js/api-client.js"), "utf8"), c);
+  vm.runInContext(readFileSync(path.join(ROOT, "assets/js/registry-record.js"), "utf8"), c);
+  for (let i = 0; i < 20 && (body.attrs["aria-busy"] || !body.innerHTML); i++) await new Promise((r) => setTimeout(r, 5));
+  return { html: body.innerHTML, calls };
+}
+const serveBy = (rec, cap) => (u) => (/\/capitalization$/.test(u.pathname) ? cap : rec);
+{
+  const a = await livePage("?id=ast_x&as_of=2026-11-24", serveBy(R.record_populated, R.cap_populated));
+  ok("live: record and capitalisation rendered through the client", /data-registry="/.test(a.html) && /Ticker XYZ/.test(text(a.html)) && /\$1,000\.00/.test(text(a.html)), a.html.slice(0, 200));
+  ok("live: both reads carry as_of, credentials omitted, JSON accepted",
+    a.calls.length === 2 && a.calls.every((c) => /[?&]as_of=2026-11-24/.test(c.url) && c.init.credentials === "omit" && c.init.headers.Accept === "application/json"), a.calls.map((c) => c.url));
+  const nf = await livePage("?id=ast_none", serveBy(R.record_not_found, R.cap_none_yet));
+  ok("live: v1 not_found envelope says not in the registry", /data-registry="not-found"/.test(nf.html), nf.html);
+  const bare = await livePage("?id=ast_x", () => ({ status: 404, body: "<html>nope</html>" }));
+  ok("live: a bare HTML 404 is 'did not answer (404)', never 'not found'", /data-registry="unavailable"/.test(bare.html) && /\(404\)/.test(bare.html), bare.html);
+  const down = await livePage("?id=ast_x", serveBy(R.record_populated, R.cap_unavailable));
+  ok("live: capitalisation 503 is said, record still shown", /data-cap="unavailable"/.test(down.html) && /\(503\)/.test(down.html) && /Ticker XYZ/.test(text(down.html)), down.html.slice(-300));
+  const bad = await livePage("?id=ast_x", () => ({ status: 200, body: { nope: true } }));
+  ok("live: a 200 that is not a v1 envelope is not rendered as a record", /data-registry="unavailable"/.test(bad.html), bad.html);
+  ok("source: no direct fetch left in the panel", !/root\.fetch\s*\(/.test(readFileSync(path.join(ROOT, "assets/js/registry-record.js"), "utf8")));
+}
+
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);
