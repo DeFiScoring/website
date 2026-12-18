@@ -6,6 +6,9 @@
     "by": "repository owner, instruction in session DFS-20261218-S23",
     "checked_on": "main @ 6aa93c70, 3 runs: every route within budget (40/40); weight at 95.2% of budget in every cell; CI's Jekyll build within budget on PR #1005"
   },
+  "proposed_profiles": {
+    "390px-slow4g-cpu4x": "Lighthouse mobile preset (Slow 4G, 4x CPU) at 390px, added 2026-12-18. Its timing budgets come from one 4-vCPU container; a 4x slowdown of a slower CI runner is slower still, so its breaches are reported, not enforced, until the owner approves them after CI has produced its own numbers. Remove this entry to enforce it."
+  },
   "measured": {
     "at": "2026-12-18T01:06:21.912Z",
     "runs": 5,
@@ -16,7 +19,8 @@
     "requests": "max over runs + 2",
     "bytes": "max over runs x 1.05, rounded up to a whole KiB",
     "cls": "0.1 when the max over runs is at most 0.1; otherwise max over runs x 1.2, rounded up to 0.01",
-    "timings": "Web Vitals 'good' thresholds; not derived from this runner"
+    "timings": "unthrottled profiles: Web Vitals 'good' thresholds, not derived from this runner",
+    "throttled_timings": "fcp, lcp and ready: max over runs x 1.25, rounded up to 100 ms; tbt: max(200, max over runs x 1.5, rounded up to 50 ms)"
   },
   "timings": {
     "fcp_ms": 1800,
@@ -52,6 +56,28 @@
         "style_bytes": 44032,
         "total_bytes": 106496,
         "cls": 0.1
+      },
+      "390px-slow4g-cpu4x/complete": {
+        "requests": 9,
+        "script_bytes": 13312,
+        "style_bytes": 44032,
+        "total_bytes": 106496,
+        "cls": 0.1,
+        "fcp_ms": 2300,
+        "lcp_ms": 2300,
+        "ready_ms": 2300,
+        "tbt_ms": 200
+      },
+      "390px-slow4g-cpu4x/unavailable": {
+        "requests": 9,
+        "script_bytes": 13312,
+        "style_bytes": 44032,
+        "total_bytes": 106496,
+        "cls": 0.1,
+        "fcp_ms": 2400,
+        "lcp_ms": 2400,
+        "ready_ms": 2400,
+        "tbt_ms": 200
       }
     },
     "research-index": {
@@ -82,6 +108,28 @@
         "style_bytes": 79872,
         "total_bytes": 269312,
         "cls": 0.1
+      },
+      "390px-slow4g-cpu4x/complete": {
+        "requests": 26,
+        "script_bytes": 162816,
+        "style_bytes": 79872,
+        "total_bytes": 320512,
+        "cls": 0.1,
+        "fcp_ms": 2200,
+        "lcp_ms": 2300,
+        "ready_ms": 5400,
+        "tbt_ms": 350
+      },
+      "390px-slow4g-cpu4x/unavailable": {
+        "requests": 23,
+        "script_bytes": 162816,
+        "style_bytes": 79872,
+        "total_bytes": 270336,
+        "cls": 0.1,
+        "fcp_ms": 2300,
+        "lcp_ms": 2300,
+        "ready_ms": 3700,
+        "tbt_ms": 200
       }
     },
     "asset-detail": {
@@ -112,6 +160,28 @@
         "style_bytes": 79872,
         "total_bytes": 304128,
         "cls": 0.14
+      },
+      "390px-slow4g-cpu4x/complete": {
+        "requests": 27,
+        "script_bytes": 199680,
+        "style_bytes": 79872,
+        "total_bytes": 363520,
+        "cls": 0.1,
+        "fcp_ms": 2300,
+        "lcp_ms": 8400,
+        "ready_ms": 8300,
+        "tbt_ms": 500
+      },
+      "390px-slow4g-cpu4x/unavailable": {
+        "requests": 23,
+        "script_bytes": 199680,
+        "style_bytes": 79872,
+        "total_bytes": 304128,
+        "cls": 0.14,
+        "fcp_ms": 2300,
+        "lcp_ms": 4100,
+        "ready_ms": 4000,
+        "tbt_ms": 200
       }
     },
     "comparison": {
@@ -142,6 +212,28 @@
         "style_bytes": 79872,
         "total_bytes": 271360,
         "cls": 0.1
+      },
+      "390px-slow4g-cpu4x/complete": {
+        "requests": 27,
+        "script_bytes": 166912,
+        "style_bytes": 79872,
+        "total_bytes": 344064,
+        "cls": 0.1,
+        "fcp_ms": 2200,
+        "lcp_ms": 2300,
+        "ready_ms": 5900,
+        "tbt_ms": 200
+      },
+      "390px-slow4g-cpu4x/unavailable": {
+        "requests": 22,
+        "script_bytes": 166912,
+        "style_bytes": 79872,
+        "total_bytes": 272384,
+        "cls": 0.1,
+        "fcp_ms": 2300,
+        "lcp_ms": 2300,
+        "ready_ms": 3700,
+        "tbt_ms": 200
       }
     },
     "watchlist": {
@@ -172,6 +264,28 @@
         "style_bytes": 79872,
         "total_bytes": 195584,
         "cls": 0.1
+      },
+      "390px-slow4g-cpu4x/complete": {
+        "requests": 17,
+        "script_bytes": 91136,
+        "style_bytes": 79872,
+        "total_bytes": 195584,
+        "cls": 0.1,
+        "fcp_ms": 2400,
+        "lcp_ms": 2400,
+        "ready_ms": 3100,
+        "tbt_ms": 200
+      },
+      "390px-slow4g-cpu4x/unavailable": {
+        "requests": 17,
+        "script_bytes": 91136,
+        "style_bytes": 79872,
+        "total_bytes": 195584,
+        "cls": 0.1,
+        "fcp_ms": 2200,
+        "lcp_ms": 2300,
+        "ready_ms": 2900,
+        "tbt_ms": 200
       }
     },
     "dashboard-home": {
@@ -202,6 +316,28 @@
         "style_bytes": 76800,
         "total_bytes": 401408,
         "cls": 0.18
+      },
+      "390px-slow4g-cpu4x/complete": {
+        "requests": 37,
+        "script_bytes": 275456,
+        "style_bytes": 76800,
+        "total_bytes": 401408,
+        "cls": 0.1,
+        "fcp_ms": 2300,
+        "lcp_ms": 5700,
+        "ready_ms": 5600,
+        "tbt_ms": 200
+      },
+      "390px-slow4g-cpu4x/unavailable": {
+        "requests": 37,
+        "script_bytes": 275456,
+        "style_bytes": 76800,
+        "total_bytes": 401408,
+        "cls": 0.1,
+        "fcp_ms": 2300,
+        "lcp_ms": 5700,
+        "ready_ms": 5600,
+        "tbt_ms": 200
       }
     }
   },
@@ -211,6 +347,12 @@
       "cells": "asset-detail 1280px and 390px, complete and unavailable: requests, script_bytes, total_bytes",
       "reason": "#994 (S15, #538) added the shared browser API client assets/js/api-client.js (14.3 KiB) to the asset page; the registry panel now reads through DefiApi instead of direct fetch. Rule unchanged: measured max x 1.05.",
       "ref": "#538"
+    },
+    {
+      "date": "2026-12-18",
+      "cells": "every route, 390px-slow4g-cpu4x, complete and unavailable (new profile)",
+      "reason": "Throttled mobile profile added (#537). Measured 5 runs on main @ 8eb12c59 with the asset-detail rise; same weight rules, plus per-cell timing budgets for this profile.",
+      "ref": "#537"
     }
   ]
 }
