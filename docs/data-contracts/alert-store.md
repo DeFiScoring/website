@@ -120,6 +120,15 @@ atomic statements. Before this change:
 with the memory store. A claim that lists one id twice behaves as the memory
 store does.
 
+`test/alert-store-workerd.mjs` runs the same 150-row calls (insert, claim, a
+refused re-claim, finish, list, `getEvents`, and an all-or-none 120-row claim
+with one row not claimable) on workerd's own D1 (Miniflare, offline, every
+migration applied as wrangler applies them) and checks the shim answers
+identically. With the adapter from before this change, 7 of its checks fail on
+workerd with `too many SQL variables`. It is a standalone suite, so
+`test/workerd-runtime.mjs` is unchanged; its runner line is requested from
+session 03 (#200).
+
 **Delivery rows** keep queryable fields in columns and the whole object in
 `row_json`. Updates merge the patch with `json_patch`. Rows written by the
 current cron have no `row_json`; they read back with `legacy: true` and are

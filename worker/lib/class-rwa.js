@@ -225,8 +225,8 @@ export function evaluateRwa(d, P, { as_of }) {
   if (nav.latest) {
     const f = nav.latest.finding || {};
     const at = f.valuation_at || nav.latest.document_date;
-    // Limits compare the exact age; only the published figure is rounded. Rounding first let a NAV
-    // up to about 7 minutes past a limit pass as within it (3 d 5 min = 3.0035 → 3.00).
+    // Limits compare the exact age; only the published figure is rounded (#621, #190), as for attestations.
+    // Rounding first let a NAV up to about 7 minutes past a limit pass as within it (3 d 5 min = 3.0035 → 3.00).
     const age = days(at, as_of);
     nav_age_days = Math.round(age * 100) / 100;
     const freq = Number.isFinite(f.frequency_days) && f.frequency_days > 0 ? f.frequency_days : null;

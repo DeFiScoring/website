@@ -194,7 +194,7 @@ function overviewApi(fixture) {
     if (p === "/api/wallets") return json({ success: true, wallets: [{ wallet_address: OV_WALLET, is_primary: 1 }] });
     if (p === "/api/quota") return json({ tier: "pro", quotas: { "watchlist.size": { used: 2, limit: 25 } } });
     if (p === "/api/wallet-score") {
-      if (fixture === "unavailable") return json({ success: false, error: "upstream" }, 503);
+      if (fixture === "unavailable" || fixture === "score_down") return json({ success: false, error: "upstream" }, 503);
       if (fixture === "empty") return json({ success: true, wallet: OV_WALLET, scored: false, score: null, factors: {} });
       return json({ success: true, wallet: OV_WALLET, scored: true, score: 701, factors: {}, coverage: 0.6 });
     }
@@ -208,6 +208,12 @@ function overviewApi(fixture) {
       return json({ wallet: OV_WALLET, fiat: "USD", portfolioFiat: fixture === "empty" || fixture === "unavailable" ? 0 : 1500,
         positions, chains });
     }
+    // score_down: the chain reads succeed, so a browser formula would have had
+    // everything it needed to print a number. It must not (S21).
+    if (p === "/api/onchain/snapshot" && fixture === "score_down") {
+      return json({ success: true, snapshots: [{ chain: "ethereum", chainName: "Ethereum", txCount: 240 }, { chain: "arbitrum", chainName: "Arbitrum", txCount: 35 }],
+        positions: [{ name: "ETH", chain: "Ethereum", chainId: "ethereum", amount: "1.2", symbol: "ETH", price_usd: 1250, value_usd: 1500 }] });
+    }
     if (p === "/api/alerts") {
       if (fixture === "unavailable") return json({ success: false }, 503);
       return json({ wallet: OV_WALLET, items: [] });
@@ -217,7 +223,10 @@ function overviewApi(fixture) {
 }
 
 async function overview(browser, base, vp) {
-  for (const fixture of ["slow", "partial", "unavailable", "empty"]) {
+  // score_down (S21): only /api/wallet-score fails; the portfolio reads succeed.
+  // The browser used to build a "Preliminary" 300–850 number from those reads;
+  // since the owner decision of 2026-12-18 it shows the score as unavailable.
+  for (const fixture of ["slow", "partial", "unavailable", "empty", "score_down"]) {
     const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: overviewApi(fixture) });
     await ctx.addInitScript((wallet) => {
       localStorage.setItem("defi.wallet", wallet);
@@ -263,6 +272,14 @@ async function overview(browser, base, vp) {
       ok(`${vp.name} overview unavailable: the credential says Unavailable, not 'no activity', and shows no score`,
         /Score unavailable/.test(r.head) && /Unavailable/.test(r.band) && !/no on-chain activity/i.test(r.grid) && !/\d/.test(r.gaugeValue),
         { head: r.head, band: r.band, gauge: r.gaugeValue });
+    }
+    if (fixture === "score_down") {
+      ok(`${vp.name} overview score_down: the credential says Score unavailable and shows no number, band or 'preliminary'`,
+        /Score unavailable/.test(r.head) && /Unavailable/.test(r.band) && !/preliminary/i.test(r.band) && !/\d/.test(r.gaugeValue) &&
+        !/Excellent|Good|Fair|Poor/.test(r.band),
+        { head: r.head, band: r.band, gauge: r.gaugeValue });
+      ok(`${vp.name} overview score_down: holdings still show (only the score is unavailable)`,
+        c["stat-value"].state !== "unavailable", c["stat-value"]);
     }
     if (fixture === "empty") {
       ok(`${vp.name} overview verified empty: value reads No holdings`,

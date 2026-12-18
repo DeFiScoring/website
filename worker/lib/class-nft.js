@@ -20,7 +20,11 @@
  *  - Ownership concentration excludes marketplace escrow, staking and bridge holders.
  *  - Unknown inputs are `insufficient`, never a neutral default; any unset
  *    threshold abstains with `class_model_not_ready`.
+ *  - Point in time and redelivery (#621): a sales, holder, bid, metadata or floor
+ *    observation dated after the evaluation time is read as absent; an identical
+ *    holder row delivered twice counts once.
  */
+import { largestShare } from './concentration.js';
 
 export const DIMENSIONS = Object.freeze(['sales_activity', 'ownership_concentration', 'bid_depth', 'metadata_mutability']);
 /** #177 common keys these map to; fungible-token dimensions are not applicable. */
@@ -43,6 +47,9 @@ const clamp = (x) => Math.max(0, Math.min(100, Math.round(x)));
 const dated = (f) => f && f.source && f.as_of && !Number.isNaN(ms(f.as_of));
 const median = (xs) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const LEVELS = ['Low confidence', 'Medium confidence', 'High confidence'];
+// Key-order-free spelling of a record, so an identical redelivery is recognised (#621).
+const stable = (v) => (v && typeof v === 'object' ? (Array.isArray(v) ? `[${v.map(stable).join(',')}]`
+  : `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`) : JSON.stringify(v ?? null));
 
 /** Paths of thresholds left unset. */
 export function unsetThresholds(P) {
@@ -140,19 +147,23 @@ export function bidDepth(levels, quantities) {
   });
 }
 
-/** Holder concentration with escrow, staking and bridge contracts excluded. */
+/** Holder concentration with escrow, staking and bridge contracts excluded. An identical row delivered twice counts once (#621). */
 export function holderConcentration(balances) {
-  const xs = (balances || []).filter((b) => Number.isInteger(b.count) && b.count > 0 && !EXCLUDED_HOLDER_KINDS.includes(b.kind));
-  const excluded = (balances || []).filter((b) => EXCLUDED_HOLDER_KINDS.includes(b.kind)).reduce((s, b) => s + (b.count || 0), 0);
+  const seen = new Set();
+  const rows = (balances || []).filter((b) => { if (!b) return false; const k = stable(b); if (seen.has(k)) return false; seen.add(k); return true; });
+  const xs = rows.filter((b) => Number.isInteger(b.count) && b.count > 0 && !EXCLUDED_HOLDER_KINDS.includes(b.kind));
+  const excluded = rows.filter((b) => EXCLUDED_HOLDER_KINDS.includes(b.kind)).reduce((s, b) => s + (b.count || 0), 0);
   const tot = xs.reduce((s, b) => s + b.count, 0);
   if (!tot) return null;
-  return { top_share: Math.max(...xs.map((b) => b.count)) / tot, unique_holders: xs.length, items_counted: tot, items_excluded: excluded };
+  // Shared library (#513). Counts are positive integers, so the sum is exact in any order.
+  return { top_share: largestShare(xs.map((b) => b.count)), unique_holders: xs.length, items_counted: tot, items_excluded: excluded };
 }
 
 /** Floor provenance: per-source floors, with a 0 beside executed sales marked unavailable. Display only. */
 export function floorView(observations, { has_sales, as_of, max_age_days }) {
   return (observations || []).map((o) => {
     if (!dated(o) || !fin(o.floor)) return { source: o?.source ?? null, state: 'unavailable', floor: null, as_of: o?.as_of ?? null };
+    if (ms(o.as_of) > ms(as_of)) return { source: o.source, state: 'unavailable', floor: null, as_of: o.as_of, reason: 'observed_after_evaluation_time' };
     if (o.floor === 0 && has_sales) return { source: o.source, state: 'unavailable', floor: null, as_of: o.as_of, reason: 'zero_floor_with_executed_sales' };
     if ((ms(as_of) - ms(o.as_of)) / DAY > max_age_days) return { source: o.source, state: 'stale', floor: o.floor, as_of: o.as_of, label: `${INDICATIVE_LABEL} ask floor (stale)` };
     return { source: o.source, state: 'assessed', floor: o.floor, as_of: o.as_of, label: `${INDICATIVE_LABEL} ask floor` };
@@ -190,6 +201,8 @@ export function evaluateNftCollection(d, P, { as_of }) {
 
   const t = ms(as_of);
   const age = (f) => (t - ms(f.as_of)) / DAY;
+  // Point in time (#621): an observation dated after the evaluation time is not known yet and is read as absent.
+  const known = (f) => dated(f) && ms(f.as_of) <= t;
   const notes = [];
   let lower = 0;
   const dims = [];
@@ -201,17 +214,17 @@ export function evaluateNftCollection(d, P, { as_of }) {
   };
 
   // 1. Sales, raw and filtered.
-  const S = d.sales;
+  const S = known(d.sales) ? d.sales : null;
   const deduped = S && Array.isArray(S.trades) ? dedupeSales(S.trades) : null;
   const inWindow = deduped ? deduped.unique.filter((x) => x && fin(x.price) && x.price > 0 && !Number.isNaN(ms(x.t)) && t - ms(x.t) <= P.window.days * DAY && ms(x.t) <= t) : null;
   let filtered = null;
-  if (!dated(S) || !inWindow || !Number.isInteger(d.supply) || d.supply <= 0) push('sales_activity', 'insufficient', null, { reason: 'executed_sales_unavailable' });
+  if (!S || !inWindow || !Number.isInteger(d.supply) || d.supply <= 0) push('sales_activity', 'insufficient', null, { reason: 'executed_sales_unavailable' });
   else if (!Number.isInteger(S.lifetime_trades) || S.lifetime_trades < P.activity.min_trades) {
     // Never meaningfully traded: below the activity minimum. A collection with history but no
     // sale in the window is dormant, not inactive, and is assessed below as observed_none.
     return { ...base, subject_state: 'excluded', reason: 'inactive_below_minimum', reason_code: 'subject_excluded', dimensions: [], factors: {}, notes };
   } else if (age(S) > P.sales.max_age_days) push('sales_activity', 'stale', null, { reason: 'sales_stale', as_of: S.as_of });
-  else if (S.cross_check && dated(S.cross_check) && fin(S.cross_check.trade_count) && inWindow.length > 0 &&
+  else if (S.cross_check && known(S.cross_check) && fin(S.cross_check.trade_count) && inWindow.length > 0 &&
     Math.abs(S.cross_check.trade_count - inWindow.length) / inWindow.length > P.sales.max_source_disagreement) {
     push('sales_activity', 'conflicting', null, { reason: 'sales_sources_disagree', counts: { [S.source]: inWindow.length, [S.cross_check.source]: S.cross_check.trade_count } });
   } else {
@@ -242,9 +255,9 @@ export function evaluateNftCollection(d, P, { as_of }) {
   }
 
   // 2. Ownership concentration (escrow, staking and bridge contracts excluded).
-  const H = d.holders;
+  const H = known(d.holders) ? d.holders : null;
   const conc = H && holderConcentration(H.balances);
-  if (!dated(H) || !conc) push('ownership_concentration', 'insufficient', null, { reason: 'holder_distribution_unavailable' });
+  if (!H || !conc) push('ownership_concentration', 'insufficient', null, { reason: 'holder_distribution_unavailable' });
   else if (age(H) > P.concentration.max_age_days) push('ownership_concentration', 'stale', null, { reason: 'holders_stale', as_of: H.as_of });
   else {
     // S05-059: holder data that does not cover the supply, or is a sample, cannot show the true top holder.
@@ -261,8 +274,8 @@ export function evaluateNftCollection(d, P, { as_of }) {
   }
 
   // 3. Executable bid depth at ≥ 3 quantities. The ask floor is never a bid.
-  const B = d.bids;
-  if (!dated(B) || !Array.isArray(B.levels)) push('bid_depth', 'insufficient', null, { reason: 'bids_unavailable' });
+  const B = known(d.bids) ? d.bids : null;
+  if (!B || !Array.isArray(B.levels)) push('bid_depth', 'insufficient', null, { reason: 'bids_unavailable' });
   else if (age(B) > P.bids.max_age_days) push('bid_depth', 'stale', null, { reason: 'bids_stale', as_of: B.as_of });
   else {
     const depth = bidDepth(B.levels, P.bids.quantities);
@@ -281,9 +294,9 @@ export function evaluateNftCollection(d, P, { as_of }) {
   }
 
   // 4. Metadata mutability and contract control facets.
-  const M = d.metadata;
+  const M = known(d.metadata) ? d.metadata : null;
   const storageSev = M && P.metadata.storage_severity[M.storage];
-  if (!dated(M) || !fin(storageSev) || !['none', 'eoa', 'multisig', 'timelock'].includes(M.controller)) push('metadata_mutability', 'insufficient', null, { reason: 'metadata_control_unknown' });
+  if (!M || !fin(storageSev) || !['none', 'eoa', 'multisig', 'timelock'].includes(M.controller)) push('metadata_mutability', 'insufficient', null, { reason: 'metadata_control_unknown' });
   else if (age(M) > P.metadata.max_age_days) push('metadata_mutability', 'stale', null, { reason: 'metadata_stale', as_of: M.as_of });
   else {
     const controlled = M.storage === 'mutable_host' && M.controller !== 'none' ? P.metadata.controlled_mutable_severity : 0;
