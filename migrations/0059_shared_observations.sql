@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS shared_observation_jobs (
   created_at      INTEGER NOT NULL,
   UNIQUE (source, network, address, filter)
 );
-CREATE INDEX IF NOT EXISTS idx_shared_jobs_due ON shared_observation_jobs (active, lane, next_due_at);
+CREATE INDEX IF NOT EXISTS idx_shared_due ON shared_observation_jobs (active, lane, next_due_at);
 
 CREATE TABLE IF NOT EXISTS shared_observation_subscriptions (
   job_id             TEXT    NOT NULL REFERENCES shared_observation_jobs(job_id),
@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS shared_observations (
   recorded_at   INTEGER NOT NULL,
   UNIQUE (job_id, dedupe_key)
 );
-CREATE INDEX IF NOT EXISTS idx_shared_obs_job ON shared_observations (job_id, observed_at);
+CREATE INDEX IF NOT EXISTS idx_shared_reads_by_job ON shared_observations (job_id, observed_at);
 CREATE TRIGGER IF NOT EXISTS shared_observations_no_update
   BEFORE UPDATE ON shared_observations
 BEGIN
