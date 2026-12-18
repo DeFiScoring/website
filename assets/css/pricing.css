@@ -294,6 +294,25 @@
 .pr-compare__table tbody tr:last-child th,
 .pr-compare__table tbody tr:last-child td { border-bottom: none; }
 
+/* Two-plan comparison (#817): fits 320px without horizontal scrolling. */
+.pr-two {
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius);
+  background: var(--ds-surface);
+}
+.pr-two__pick { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 8px; }
+.pr-two__pick label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ds-text-dim); }
+.pr-two__pick select { min-height: 44px; font: inherit; color: var(--ds-text); background: var(--ds-surface); border: 1px solid var(--ds-border); border-radius: var(--ds-radius); padding: 0 8px; }
+.pr-two__table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.pr-two__table th, .pr-two__table td { padding: 8px 4px; border-bottom: 1px solid var(--ds-border); overflow-wrap: normal; word-break: normal; hyphens: none; vertical-align: top; }
+.pr-two__table thead th { text-align: center; color: var(--ds-text-dim); }
+.pr-two__table thead th:first-child { width: 40%; }
+
+.pr-two__table tbody th { text-align: left; font-weight: 500; color: var(--ds-text); }
+.pr-two__table tbody td { text-align: center; color: var(--ds-text); }
+
 /* ---------- FAQ -----------------------------------------------------------*/
 
 .pr-faq { margin: 0 0 80px; max-width: 920px; margin-left: auto; margin-right: auto; }
