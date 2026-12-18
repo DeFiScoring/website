@@ -167,6 +167,24 @@
       "review_by": "2027-06-14"
     },
     {
+      "id": "not-a-probability-negation",
+      "class": "probability",
+      "phrase": "probability of default",
+      "surfaces": [
+        "assets/js/*.js"
+      ],
+      "contexts": [
+        "script"
+      ],
+      "status": "registered",
+      "evidence": {
+        "kind": "disclosure",
+        "ref": "assets/js/dashboard-score.js and assets/js/risk-badge.js: 'It does not state a probability of default, loss or exploit.'"
+      },
+      "reason": "Negating disclosure on the validation-status line (#524). The sentence says the score does not state a probability. It is not a probability claim.",
+      "review_by": "2027-06-14"
+    },
+    {
       "id": "realtime-tvl-dashboard",
       "class": "immediacy",
       "phrase": "real-time",
@@ -408,6 +426,64 @@
         "ref": "#713 prototype handoff: 'No claims of leadership, complete coverage, audit, compliance...'"
       },
       "reason": "Negating copy rule in a design handoff frame."
+    },
+    {
+      "id": "validation-status-negation",
+      "class": "probability",
+      "phrase": "probability of default",
+      "surfaces": [
+        "assets/js/dashboard-score.js",
+        "assets/js/risk-badge.js"
+      ],
+      "contexts": [
+        "script"
+      ],
+      "status": "registered",
+      "evidence": {
+        "kind": "disclosure",
+        "ref": "docs/models/cards/legacy/ validation-status sentence; test/legacy-model-cards.mjs STATUS_SENTENCES (#524)"
+      },
+      "reason": "Negated disclosure, not a claim: the #524 status sentence 'It does not state a probability of default, loss or exploit.' shown beside legacy wallet and protocol scores.",
+      "owner_issue": "#524",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "model-hub-card-negation-default",
+      "class": "probability",
+      "phrase": "probability of default",
+      "surfaces": [
+        "methodology/models/**/*.html"
+      ],
+      "contexts": [
+        "page"
+      ],
+      "status": "registered",
+      "evidence": {
+        "kind": "disclosure",
+        "ref": "docs/models/cards/*.md 'Uses it must not be put to' and the legacy validation-status sentence, rendered by scripts/methodology-hub.mjs; test/methodology-hub.mjs"
+      },
+      "reason": "Negated disclosure, not a claim: the model card pages (#220) publish each card's prohibited uses ('Not a probability of loss …') and the #524 status sentence 'It does not state a probability of default, loss or exploit.'",
+      "owner_issue": "#220",
+      "review_by": "2027-06-14"
+    },
+    {
+      "id": "model-hub-card-negation-loss",
+      "class": "probability",
+      "phrase": "probability of loss",
+      "surfaces": [
+        "methodology/models/**/*.html"
+      ],
+      "contexts": [
+        "page"
+      ],
+      "status": "registered",
+      "evidence": {
+        "kind": "disclosure",
+        "ref": "docs/models/cards/*.md 'Uses it must not be put to' and the legacy validation-status sentence, rendered by scripts/methodology-hub.mjs; test/methodology-hub.mjs"
+      },
+      "reason": "Negated disclosure, not a claim: the model card pages (#220) publish each card's prohibited uses ('Not a probability of loss …') and the #524 status sentence 'It does not state a probability of default, loss or exploit.'",
+      "owner_issue": "#220",
+      "review_by": "2027-06-14"
     }
   ]
 }

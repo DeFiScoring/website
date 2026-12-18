@@ -186,6 +186,7 @@ export function checkWorkflowShape({ files, rules, load }) {
   const on = triggers(ci);
   for (const e of rules.events) if (!(e in on)) p("verdict-trigger-missing", e);
   for (const e of rules.events) if (on[e] && (on[e].paths || on[e]["paths-ignore"])) p("verdict-path-filtered", e);
+  if ("pull_request_target" in on) p("verdict-on-pull_request_target", null);
   const job = ci.jobs?.[rules.verdict_job];
   if (!job) { p("verdict-job-missing", rules.verdict_job); return problems; }
   if (job.name !== rules.verdict_name) p("verdict-name", job.name);
@@ -204,6 +205,9 @@ export function checkWorkflowShape({ files, rules, load }) {
     const want = "./.github/workflows/" + r.workflow;
     if (j.uses !== want) { p("prerequisite-not-called", { id: r.id, uses: j.uses ?? null, want }); continue; }
     called.add(r.workflow);
+    // Credential-free (#131): fork and Dependabot pull requests run the same
+    // calls, so no secret is handed to a called workflow.
+    if (j.secrets !== undefined) p("secrets-passed", { id: r.id, secrets: j.secrets });
     if (!(r.workflow in files)) { p("called-workflow-missing", r.workflow); continue; }
     const w = parse(r.workflow);
     const ton = triggers(w);

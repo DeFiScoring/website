@@ -12,6 +12,7 @@ import {
   currentSnapshot, replaySnapshot, diffSnapshots, assertInvariants, canonicalJson, loadCitedObservations,
 } from "../worker/lib/rank-snapshot.js";
 import { appendPrice, appendSupply } from "../worker/lib/observations.js";
+import { buildWorksheet } from "../worker/lib/cohort-selection.js";
 // These fixtures publish snapshots built from declared inputs that are not
 // stored as observations, so the publication precondition (#589: ranked rows
 // reconcile with the stored observations they cite) is switched off here,
@@ -531,6 +532,45 @@ let N1;
   const goodRestate = await restateChecked(rdb, ok.snapshot_id, await build([mem(X, "3", "120", { p: rx.p, s: sx2 }), mem(Y, "2", "50", ry), mem(Z, "5", "10", rz)]), { note: "correction crq_fixture: X supply", now: "2026-12-05T02:00:00.000Z" });
   check("restate: a corrected supply citing the stored restated observation is applied", goodRestate.result === "applied" && goodRestate.supersedes === ok.snapshot_id, goodRestate);
 
+  // #164 per-leg contract (owner decision 15 Dec 2026): amounted legs are subtracted from the cited gross.
+  {
+    const N = subj(50), Q = subj(51);
+    const rn = await store(N, "3", "100"), rq = await store(Q, "2", "10");
+    const leg = async (k, amount, o = {}, subject = N) => {
+      const row = { subject, ...ev("leg-" + k, o.ev || {}), definition: "circulating", amount_base: amount, decimals: o.decimals ?? 18, units: "token", attribution: "chain_derived", methodology_ref: "fixture", chain_ref: o.chain ?? "eip155:10", block_ref: "1" };
+      return { ...(await appendSupply(rdb, row)), amount_base: row.amount_base, decimals: row.decimals, chain_ref: row.chain_ref };
+    };
+    const l40 = await leg("a", "40" + E18);
+    const l5 = await leg("b", "5000000", { decimals: 6, chain: "eip155:8453" });
+    const e = (o, x = {}) => ({ supply_obs_id: o.obs_id, amount_base: o.amount_base, decimals: o.decimals, chain: o.chain_ref, reason: "bridged-representation", ...x });
+    const T = (k) => new Date(S + 10000 + k).toISOString();
+    const b1 = await build([mem(N, "3", "60", rn, { netted: [e(l40)] }), mem(Q, "2", "10", rq)], T(1));
+    const ws = buildWorksheet({ header: b1.header, rows: b1.rows, observations: await loadCitedObservations(rdb, b1.rows) });
+    const wn = ws.rows.find((x) => x.subject_id === N.subject_id);
+    check("#164: gross 100 minus an amounted 40 leg reconciles at cap 180, with the leg loaded from its own observation",
+      wn.reconciled === true && wn.netting_applied?.counted_base === "60" + E18 && wn.netting_applied.legs[0].supply_obs_id === l40.obs_id && wn.netting_applied.legs[0].chain === "eip155:10" && !!wn.netting_applied.legs[0].observed_at, wn);
+    const pub = await persistChecked(rdb, b1, { now: NOWP });
+    check("#164: a netted row with amounted legs is published (no longer refused)", pub.result === "applied" && pub.status === "published", pub);
+    const b2 = await build([mem(N, "3", "55", rn, { netted: [e(l40), e(l5)] }), mem(Q, "2", "10", rq)], T(2));
+    check("#164: legs at different decimals are netted exactly at the larger scale (100 − 40 − 5 = 55)", (await persistChecked(rdb, b2, { now: NOWP })).result === "applied");
+    const b3 = await build([mem(N, "3", "60", rn, { netted: [e(l40), e(l5, { counted: true })] }), mem(Q, "2", "10", rq)], T(3));
+    check("#164: a leg marked counted:true is listed but not subtracted", (await persistChecked(rdb, b3, { now: NOWP })).result === "applied");
+    const refuse = async (k, netted, reason, supply = "60") => !!(await refusedWith(persistChecked(rdb, await build([mem(N, "3", supply, rn, { netted }), mem(Q, "2", "10", rq)], T(k)), { now: NOWP }), reason, N.subject_id));
+    check("#164: the right cap over the wrong (gross) leg-free supply is still value-mismatch", await refuse(10, [e(l40)], "value-mismatch", "100"));
+    check("#164: an uncounted entry without an amount beside an amounted one → netting-incomplete", await refuse(11, [e(l40), { chain: "eip155:8453", reason: "wrapped" }], "netting-incomplete"));
+    check("#164: a leg citing an unstored observation → netting-leg-not-found", await refuse(12, [e(l40, { supply_obs_id: "sob_missing" })], "netting-leg-not-found"));
+    const fq = await leg("q", "40" + E18, {}, Q);
+    check("#164: a leg observation of another subject → netting-foreign-subject", await refuse(13, [e(fq)], "netting-foreign-subject"));
+    check("#164: an entry amount that differs from its observation → netting-amount-mismatch", await refuse(14, [e(l40, { amount_base: "30" + E18 })], "netting-amount-mismatch", "70"));
+    check("#164: an entry chain that differs from the observation's chain_ref → netting-amount-mismatch", await refuse(15, [e(l40, { chain: "eip155:137" })], "netting-amount-mismatch"));
+    const late = await leg("late", "40" + E18, { ev: { observed_at: S + 86400000, ingested_at: S + 86400001 } });
+    check("#164: a leg observed after snapshot_at → netting-leg-after-snapshot", await refuse(16, [e(late)], "netting-leg-after-snapshot"));
+    check("#164: the same leg cited twice → netting-duplicate-leg", await refuse(17, [e(l40), e(l40)], "netting-duplicate-leg", "20"));
+    check("#164: the gross observation cited as a leg → netting-duplicate-leg", await refuse(18, [e({ obs_id: rn.s.obs_id, amount_base: "100" + E18, decimals: 18, chain_ref: null }, { chain: null })], "netting-duplicate-leg"));
+    const huge = await leg("huge", "100" + E18);
+    check("#164: legs that leave nothing → netting-exceeds-supply", await refuse(19, [e(huge)], "netting-exceeds-supply"));
+  }
+
   // More cited ids than one statement may bind: loaded in chunks.
   const many = [];
   for (let i = 0; i < 120; i++) { const x = subj(100 + i); many.push(mem(x, "1", String(1 + i), await store(x, "1", String(1 + i)))); }
@@ -548,7 +588,7 @@ let N1;
   check("contract: persist and restate refuse a build that no longer matches its hash", /`rejected-integrity` \(#589\)/.test(doc) && doc.includes('`check: "invariants"`') && doc.includes('`check: "content-hash"`') && /writes no header and no rows/.test(doc));
   check("contract: replay compares the rebuild and the stored rows", ["`rebuild_match`", "`rows_consistent`", "`stored_hash`", "`header_missing`", "as JSON text"].every((w) => doc.includes(w)));
   check("contract: reconciliation reasons, the netting rule and the publication gate are stated",
-    ["`observation-not-found`", "`foreign-subject`", "`value-mismatch`", "`reconcileSnapshot`"].every((w) => doc.includes(w)) && /\*\*Netted rows\.\*\*/.test(doc) &&
+    ["`observation-not-found`", "`foreign-subject`", "`value-mismatch`", "`reconcileSnapshot`", "`netting-incomplete`", "`netting-exceeds-supply`", "`NETTING_CONTRACT_VERSION`"].every((w) => doc.includes(w)) && /\*\*Netted rows\.\*\*/.test(doc) &&
     /\*\*A condition of publication \(#589\)\.\*\*[^\n]*`rejected-unreconciled`[^\n]*`reconcile: false`/.test(doc));
 }
 

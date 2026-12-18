@@ -126,6 +126,30 @@ async function pageStates(browser, base, vp) {
   ok(`${vp.name} item tombstoned: kept, successor linked, no alert-rule entry`, row(F.ids.KELOLD).succ === "/research/asset/?id=" + F.full.lists[0].items[3].lifecycle.successor_id && !row(F.ids.KELOLD).rule);
   ok(`${vp.name} loaded: threshold-rule entry point on live items (#227)`, rows.filter((r) => r.id !== F.ids.KELOLD).every((r) => r.rule));
   ok(`${vp.name} loaded: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
+  // One formatter per quantity (#535): the same asset's cap reads the same on
+  // the watchlist, the public index and the comparison.
+  if (vp.name === VIEWPORTS[0].name) {
+    const money = (t) => ((t || "").match(/\$\d{1,3}(?:,\d{3})*(?:\.\d+)?/) || [null])[0];
+    const onList = money(row(F.ids.AUR).text);
+    const p2 = await ctx.newPage();
+    await p2.goto(base + "/research/");
+    await settled(p2, "rs-results");
+    const onIndex = money(await p2.evaluate((id) => {
+      const a = [...document.querySelectorAll("#rs-results a[href*='" + id + "']")].map((x) => x.closest("tr, li, article")).find(Boolean);
+      const cell = a && a.querySelector('[data-label="Circulating cap"]');
+      return cell ? cell.textContent : (a ? a.textContent : "");
+    }, F.ids.AUR));
+    const other = rows.map((r) => r.id).find((id) => id !== F.ids.AUR);
+    await p2.goto(base + "/research/compare/?ids=" + F.ids.AUR + "," + other);
+    await settled(p2, "rc-body");
+    const onCompare = money(await p2.evaluate(() => {
+      const tr = [...document.querySelectorAll("#rc-body tr")].find((r) => /Circulating cap/.test((r.querySelector("th") || {}).textContent || ""));
+      const td = tr && tr.querySelector("td");
+      return td ? td.textContent : "";
+    }));
+    ok(`${vp.name} cap reads identically on watchlist, index and comparison`, !!onList && onList === onIndex && onList === onCompare, { onList, onIndex, onCompare });
+    await p2.close();
+  }
 
   // Create a list with the keyboard.
   await page.focus("#aw-new");

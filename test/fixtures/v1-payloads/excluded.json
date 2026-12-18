@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"77a7e64813923d36e1a8b8022cc24ef3\""
+    "etag": "\"977b9312ca08747b577a4b5ca7944df5\""
   },
   "body": {
     "data": [
@@ -39,6 +39,8 @@
       "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
       "coverage": {
         "scope": "catalogue",
+        "wording": "counts are of catalogued subjects, not of every asset that exists",
+        "matched": 1,
         "included": 6,
         "unranked": 0,
         "excluded": 1,
@@ -82,10 +84,12 @@
         "catalogued": "number",
         "excluded": "number",
         "included": "number",
+        "matched": "number",
         "pending": "number",
         "scope": "string",
         "undecided": "number",
-        "unranked": "number"
+        "unranked": "number",
+        "wording": "string"
       },
       "generated_at": "string",
       "known_at": "string",
