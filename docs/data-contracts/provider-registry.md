@@ -3,6 +3,7 @@
 Owner: #204 · Parent: #115 · Index: #200 · Migration: `0017_provider_registry.sql`
 Code: `worker/lib/provider-registry.js` · Admin read: `worker/handlers/admin/provider-registry.js`
 Test: `test/provider-registry.mjs`
+Version: 1.2.0 (see History)
 
 The registry records which chains the platform reads, which sources can
 answer for them, and what each source has been **verified** to do. It is
@@ -54,6 +55,32 @@ Six kinds, eight keys: `latest_block`, `finalized_block`, `archive` (with
 support as `index_token_discovery`, `index_transfer_history` and
 `index_first_tx`. An absent row means not declared.
 
+### Family gaps (#211)
+
+`FAMILY_CAPABILITY_PROFILES` lists the capabilities a chain family cannot offer
+by construction, so a non-EVM chain's gaps are stated rather than left as
+absent rows. It is data keyed by family; no module branches on the family.
+
+| Family | Unsupported | Why |
+|---|---|---|
+| `utxo` | `finalized_block` | No native `finalized` head. Finality is a #208 `confirmation_depth` policy over `latest_block`. |
+| `utxo` | `logs` | No contract event logs. |
+
+- `familyCapabilities(family)` lists all eight keys as `unsupported` (with the
+  reason) or `undetermined`. A family with no profile, such as `evm`, has no
+  structural gap: its capabilities are `per_endpoint`.
+- `familyNotOfferedRows(family, endpointId)` gives the explicit `not_offered`
+  rows an endpoint of that family must carry.
+- `routability` refuses a family-unsupported capability with
+  `capability_unsupported_for_family:<key>`, even if a row claims `verified`.
+
+The other six keys stay `undetermined` for `utxo`. Deciding them needs the
+owner's choice of the first non-EVM network (decision record
+`docs/decisions/first-non-evm-adapter.md`, status proposed, via #187) and a
+licence review of its read source (#195). Until then nothing network-specific
+is registered: no chain row, provider, endpoint, genesis hash or capability
+claim for a real non-EVM network.
+
 ## Rules
 
 1. **Routable** means: chain and provider `active`; endpoint `canary` or
@@ -74,16 +101,41 @@ support as `index_token_discovery`, `index_transfer_history` and
 4. **Coverage.** If no endpoint is routable for a capability on a chain, a
    dataset that needs it is `unavailable` (`datasetAvailability`). It is never
    served partially from a source that cannot answer.
-5. **History.** `updateEndpoint` requires an actor and a reason, refuses a stale
-   `baseVersion` (`version_conflict`) and identity columns, and writes a version
-   row. There is exactly one open version per entity, and `versionAt(ts)` names
-   the configuration in force when a read happened. Until durable audit (#236)
-   lands, this table is the audit trail for registry changes.
+5. **History.** Every change goes through a versioned writer: `updateChain`,
+   `updateProvider` or `updateEndpoint`. Each requires an actor and a reason,
+   refuses a stale `baseVersion` (`version_conflict`) and identity columns, and
+   writes the row change and its version row in one batch. A compare-and-swap
+   guard aborts the whole batch on a lost race, so two concurrent edits on one
+   base version produce exactly one new version. There is exactly one open
+   version per entity, and `versionAt(ts)` names the configuration in force when
+   a read happened. Until durable audit (#236) lands, this table is the audit
+   trail for registry changes.
+
+   | Writer | May change | Identity (refused) |
+   |---|---|---|
+   | `updateChain` | `native_unit`, `expected_genesis_hash`, `finality_policy_ref`, `status` | `id`, `family`, `expected_network_id` |
+   | `updateProvider` | `name`, `licence_id`, `credential_ref` (`cred:` only), `status` | `id`, `kind`, `owner_class` |
+   | `updateEndpoint` | the columns in `ENDPOINT_MUTABLE_FIELDS` | `id`, `provider_id`, `chain_id` |
+
+   `updateChain` refuses to change or clear `expected_genesis_hash` while any
+   endpoint of the chain is `canary` or `serving` or has traffic
+   (`endpoints_carry_traffic`, naming them). Drain them first.
 6. **No credentials.** Credentials and locations are references only:
    `cred:NAME` and `bind:NAME`, limited to `[A-Za-z0-9_.:-]`. CHECK constraints
    reject URLs and key values, and the schema test fails if any column is named
    like a secret, URL or header. Values are resolved at runtime from Worker
    secrets and bindings (#210).
+7. **Free text.** `assertFreeText` guards every free-text value before it is
+   written or copied into a snapshot: `chains.family`, `chains.native_unit`,
+   `providers.name`, `providers.licence_id`, `provider_endpoints.client_version`,
+   `provider_endpoints.region`, the change `reason` and the actor label. It
+   refuses control characters, URLs of any scheme, `www.` names, `host:port`,
+   IPv4 and IPv6 literals, `localhost`, bearer tokens, `key=`/`token:`-style
+   assignments, and long opaque tokens (32+ key characters with a digit and a
+   letter, except a `0x` hash or a hyphenated slug of short words). Columns
+   also refuse a bare dotted hostname; a reason may name a file. Each field has
+   a length limit (`FREE_TEXT_LIMITS`). The error is `free_text_rejected` with
+   `{ field, rule }` and never repeats the value.
 
 ## Seed
 
@@ -108,3 +160,15 @@ when #212 registers it.
   non-EVM chain needs no schema change.
 - The read-only route `GET /api/admin/provider-registry` exists as a handler.
   Wiring it in `worker/index.js` waits for #86/#256 to merge (#200).
+
+## History
+
+- 1.2.0 (S09, #211): family gaps. The UTXO profile's `finalized_block` and
+  `logs` are explicitly unsupported and fail closed in routability; the rest
+  stay undetermined until the owner decides the network.
+- 1.1.0 (S09, #204): free-text guard on names, versions, regions, units,
+  licence ids and reasons (rule 7); versioned, attributed writers for chains and
+  providers (`updateChain`, `updateProvider`), so every registry change writes a
+  version row, not only endpoint changes (rule 5).
+- 1.0.0 (#204, PR #270): tables, seed, routability, ordering, coverage,
+  endpoint versions, credential references.

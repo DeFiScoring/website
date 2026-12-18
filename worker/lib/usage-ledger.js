@@ -234,15 +234,17 @@ export class PayerLedger {
       return this.callbacks.get(priced.callback_id) === key ? { ok: true, duplicate: true, job: j } : { ok: false, code: 'callback_conflict' };
     }
     if (!['dispatched', 'uncertain'].includes(j.state)) return { ok: false, code: `cannot_settle_${j.state}` };
+    // Usage must name the price-book revision it was priced on, and it must be the one the job
+    // was reserved under (#857; PR #898's rule, owner decision 2026-12-18). Otherwise the settlement
+    // is refused: nothing is charged or released, the job and its hold stay open, and the callback
+    // id stays free, so a correctly priced settlement can follow.
+    if (priced.rate_revision == null) return { ok: false, code: 'rate_revision_missing' };
+    if (priced.rate_revision !== j.rate_revision) return { ok: false, code: 'rate_revision_mismatch', expected: j.rate_revision, got: priced.rate_revision };
     // Recorded only once the job can settle, so an early callback cannot consume the id of the real one.
     if (priced.callback_id) this.callbacks.set(priced.callback_id, key);
     const charge = priced.nano === null || priced.nano === undefined ? null : BigInt(priced.nano) * j.tariff_multiplier;
     let reason = null;
-    // Usage must name the price-book revision it was priced on (#857). With none, nothing is charged:
-    // an unversioned amount cannot be traced to a published rate.
-    if (priced.rate_revision === undefined || priced.rate_revision === null) reason = 'rate revision missing';
-    else if (priced.rate_revision !== j.rate_revision) reason = 'rate revision mismatch';
-    else if (charge === null) reason = 'missing counters';
+    if (charge === null) reason = 'missing counters';
     else if (charge > j.max_nano) reason = 'calculation above the cap';
     else if (!priced.accepted_digest) reason = 'no accepted output';
     else if (priced.permission_ok === false) reason = 'permission lost';

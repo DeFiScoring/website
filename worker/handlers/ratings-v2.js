@@ -18,7 +18,7 @@
 // routes are not touched: this handler returns null for any other path.
 // ----------------------------------------------------------------------------
 
-import { getRating, getEvidence, postStress, ERRORS, RATINGS_V2_SCHEMA } from "../lib/ratings-v2.js";
+import { getRating, getEvidence, postStress, ERRORS, BRANCH_ERRORS, RATINGS_V2_SCHEMA } from "../lib/ratings-v2.js";
 
 export const V2_RATINGS_ROUTES = Object.freeze([
   { method: "GET", path: "/api/v2/ratings/{kind}/{subject}" },
@@ -31,7 +31,7 @@ const json = (body, status = 200, extra = {}) => new Response(JSON.stringify(bod
 
 function errorResponse(r) {
   const extra = r.retry_after_s ? { "retry-after": String(r.retry_after_s) } : {};
-  return json({ schema: RATINGS_V2_SCHEMA, error: r.error, detail: r.detail ?? null }, r.status || ERRORS[r.error] || 500, extra);
+  return json({ schema: RATINGS_V2_SCHEMA, error: r.error, detail: r.detail ?? null }, r.status || BRANCH_ERRORS[r.error] || ERRORS[r.error] || 500, extra);
 }
 
 const OWNED = /^\/api\/v2\/(ratings|evidence|stress)(\/|$)/;

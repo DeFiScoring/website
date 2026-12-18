@@ -1,17 +1,102 @@
 {
   "$comment": "Expected failures of the default suite (#568). One entry per exact case; a failing case is expected only when its observed signature equals `signature` (a {\"lte\": n} / {\"gte\": n} value bounds a count) and `expires` has not passed. A case that starts passing fails its suite: retire the entry in the same change as a check of the fixed behaviour. `added` is the date the allowance first appeared in its suite. Reviewer role and the 90-day expiry are provisional until the owner confirms them. `epics` lists issues too broad to own a case; entries citing one are reported by test/known-failures.mjs, and fail once `strict_epics` is true. Read by test/job-matrix.mjs, test/provider-scenarios.mjs and test/provider-matrix.mjs; checked by test/known-failures.mjs. KNOWN_FAILURES_DUMP=1 makes the first two print each failing case's observed signature.",
   "schema": 1,
-  "epics": ["#106", "#147"],
-  "strict_epics": false,
+  "suites": [
+    "job-matrix",
+    "provider-scenarios",
+    "provider-matrix"
+  ],
+  "reviewers": [
+    "Risk owner",
+    "designated owner",
+    "Risk (provisional; owner to confirm)"
+  ],
+  "max_expiry_days": 120,
+  "epics": [
+    "#106",
+    "#147"
+  ],
+  "strict_epics": true,
   "entries": [
-    {"suite":"provider-scenarios","case":"erc20-alchemy-pagekey","issue":"#119","signature":{"kind":"value","marked":false,"dated":false,"sourced":true},"cause":"provider-partial-read-as-complete","reviewer":"Risk (provisional; owner to confirm)","added":"2026-12-10","expires":"2027-03-14","note":"only the first page of token balances is read and returned as the full list"},
-    {"suite":"provider-scenarios","case":"nft-alchemy-pagekey","issue":"#119","signature":{"kind":"value","marked":false,"dated":false,"sourced":true},"cause":"provider-partial-read-as-complete","reviewer":"Risk (provisional; owner to confirm)","added":"2026-12-10","expires":"2027-03-14","note":"only the first page of NFT contracts is read and returned as complete"},
-    {"suite":"provider-scenarios","case":"nft-moralis-cursor","issue":"#119","signature":{"kind":"value","marked":false,"dated":false,"sourced":true},"cause":"provider-partial-read-as-complete","reviewer":"Risk (provisional; owner to confirm)","added":"2026-12-10","expires":"2027-03-14","note":"the Moralis NFT cursor is ignored; the first page reads as complete"},
-    {"suite":"provider-scenarios","case":"nft-reservoir-continuation","issue":"#119","signature":{"kind":"value","marked":false,"dated":false,"sourced":true},"cause":"provider-partial-read-as-complete","reviewer":"Risk (provisional; owner to confirm)","added":"2026-12-10","expires":"2027-03-14","note":"the Reservoir continuation is ignored; the first page reads as complete"},
-    {"suite":"provider-scenarios","case":"native-price-coingecko-time-dropped","issue":"#119","signature":{"kind":"value","marked":false,"dated":false,"sourced":false},"cause":"provider-observation-time-dropped","reviewer":"Risk (provisional; owner to confirm)","added":"2026-12-10","expires":"2027-03-14","note":"the native price is returned as a bare number; the provider's observation time is dropped (and never requested)"},
-    {"suite":"provider-scenarios","case":"token-price-defillama-time-dropped","issue":"#119","signature":{"kind":"value","marked":false,"dated":false,"sourced":false},"cause":"provider-observation-time-dropped","reviewer":"Risk (provisional; owner to confirm)","added":"2026-12-10","expires":"2027-03-14","note":"DefiLlama's per-coin timestamp is dropped, so a years-old price looks current"},
-    {"suite":"provider-scenarios","case":"native-prices-defillama-time-dropped","issue":"#119","signature":{"kind":"value","marked":false,"dated":false,"sourced":false},"cause":"provider-observation-time-dropped","reviewer":"Risk (provisional; owner to confirm)","added":"2026-12-10","expires":"2027-03-14","note":"as above, for native prices"},
-    {"suite":"provider-scenarios","case":"tokens-merged-map-names-tier","issue":"#119","signature":{"kind":"value","marked":false,"dated":false,"sourced":false},"cause":"provider-tier-not-recorded","reviewer":"Risk (provisional; owner to confirm)","added":"2026-12-10","expires":"2027-03-14","note":"the merged token price map has no per-entry source, so which tier priced a token is invisible"},
-    {"suite":"provider-scenarios","case":"natives-merged-map-names-tier","issue":"#119","signature":{"kind":"value","marked":false,"dated":false,"sourced":false},"cause":"provider-tier-not-recorded","reviewer":"Risk (provisional; owner to confirm)","added":"2026-12-10","expires":"2027-03-14","note":"the merged native price map has no per-entry source"}
+    {
+      "suite": "provider-scenarios",
+      "case": "native-price-coingecko-time-dropped",
+      "issue": "#119",
+      "signature": {
+        "kind": "value",
+        "marked": false,
+        "dated": false,
+        "sourced": false
+      },
+      "cause": "provider-observation-time-dropped",
+      "reviewer": "Risk (provisional; owner to confirm)",
+      "added": "2026-12-10",
+      "expires": "2027-03-14",
+      "note": "the native price is returned as a bare number; the provider's observation time is dropped (and never requested)"
+    },
+    {
+      "suite": "provider-scenarios",
+      "case": "token-price-defillama-time-dropped",
+      "issue": "#119",
+      "signature": {
+        "kind": "value",
+        "marked": false,
+        "dated": false,
+        "sourced": false
+      },
+      "cause": "provider-observation-time-dropped",
+      "reviewer": "Risk (provisional; owner to confirm)",
+      "added": "2026-12-10",
+      "expires": "2027-03-14",
+      "note": "DefiLlama's per-coin timestamp is dropped, so a years-old price looks current"
+    },
+    {
+      "suite": "provider-scenarios",
+      "case": "native-prices-defillama-time-dropped",
+      "issue": "#119",
+      "signature": {
+        "kind": "value",
+        "marked": false,
+        "dated": false,
+        "sourced": false
+      },
+      "cause": "provider-observation-time-dropped",
+      "reviewer": "Risk (provisional; owner to confirm)",
+      "added": "2026-12-10",
+      "expires": "2027-03-14",
+      "note": "as above, for native prices"
+    },
+    {
+      "suite": "provider-scenarios",
+      "case": "tokens-merged-map-names-tier",
+      "issue": "#119",
+      "signature": {
+        "kind": "value",
+        "marked": false,
+        "dated": false,
+        "sourced": false
+      },
+      "cause": "provider-tier-not-recorded",
+      "reviewer": "Risk (provisional; owner to confirm)",
+      "added": "2026-12-10",
+      "expires": "2027-03-14",
+      "note": "the merged token price map has no per-entry source, so which tier priced a token is invisible"
+    },
+    {
+      "suite": "provider-scenarios",
+      "case": "natives-merged-map-names-tier",
+      "issue": "#119",
+      "signature": {
+        "kind": "value",
+        "marked": false,
+        "dated": false,
+        "sourced": false
+      },
+      "cause": "provider-tier-not-recorded",
+      "reviewer": "Risk (provisional; owner to confirm)",
+      "added": "2026-12-10",
+      "expires": "2027-03-14",
+      "note": "the merged native price map has no per-entry source"
+    }
   ]
 }

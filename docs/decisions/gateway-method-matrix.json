@@ -1,0 +1,134 @@
+{
+  "schema": "gateway-method-matrix/1",
+  "issue": 787,
+  "pilot": 712,
+  "revision": "2026-12-16.1",
+  "columns": {
+    "expected": "what the pilot needs from the Gateway",
+    "fixture": "observed by test/strict-gateway.mjs against test/sim/gateway-fixture.mjs",
+    "test": "observed on Sepolia through an approved test-access endpoint (owner action)",
+    "mainnet": "observed on chain 1 after source approval (owner action)"
+  },
+  "methods": [
+    {
+      "method": "eth_chainId",
+      "use": "identity",
+      "expected": "required",
+      "fixture": "supported",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
+      "method": "eth_blockNumber",
+      "use": "head",
+      "expected": "required",
+      "fixture": "supported",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
+      "method": "eth_getBlockByNumber",
+      "use": "blocks, latest vs finalized",
+      "expected": "required",
+      "fixture": "supported",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
+      "method": "eth_getBlockByHash",
+      "use": "hash pinning",
+      "expected": "required",
+      "fixture": "supported",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
+      "method": "eth_getBalance",
+      "use": "state at block",
+      "expected": "required",
+      "fixture": "supported",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
+      "method": "eth_getTransactionCount",
+      "use": "state at block",
+      "expected": "required",
+      "fixture": "supported",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
+      "method": "eth_call",
+      "use": "state at block",
+      "expected": "required",
+      "fixture": "supported",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
+      "method": "eth_getLogs",
+      "use": "events, bounded range",
+      "expected": "required",
+      "fixture": "supported",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
+      "method": "eth_getTransactionReceipt",
+      "use": "receipt joins",
+      "expected": "excluded_until_allowlisted",
+      "fixture": "refused_by_allowlist",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
+      "method": "eth_getProof",
+      "use": "state proofs",
+      "expected": "excluded_until_allowlisted",
+      "fixture": "refused_by_allowlist",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
+      "method": "debug_traceTransaction",
+      "use": "traces",
+      "expected": "excluded_until_allowlisted",
+      "fixture": "refused_by_allowlist",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
+      "method": "trace_filter",
+      "use": "traces",
+      "expected": "excluded_until_allowlisted",
+      "fixture": "refused_by_allowlist",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    }
+  ]
+}

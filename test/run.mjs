@@ -9,6 +9,7 @@
 //
 // Requires Node >= 22.5 for node:sqlite.
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import { runSuite, report, summaryRecord } from "./lib/run-summary.mjs";
@@ -109,8 +110,16 @@ const SUITES = [
   ["evidence-types", "evidence taxonomy: envelope validation, credential-free locators, lineage independence, call-site classification"],
   ["replay", "replay datasets: manifest hashes, fail-closed fetch, seeded generator, recorder scrubbing, R2 and queue shims"],
   ["morpho", "Morpho Blue: market discovery, derived per-market health factors, pillar parity"],
+  ["cost-model", "Cloudflare pilot cost model: 4 profiles x 36 months, reconciliation, grant expiry, dated FX, unpriced meters (#793)"],
+  ["fork-recovery", "fork rewind: shallow reorg, finalized conflict, unknown ancestor, stall; digest-gated generation switch; range runner (#789)"],
+  ["gateway-eligibility", "Ethereum Gateway gates: silence is never approval, five uses without inheritance, lapse is restrictive, no activation (#786)"],
+  ["ingest-outbox", "ingestion outbox in simulation: fenced lease, crash matrix, one logical effect, watermarks, release pointer, DLQ receipts (#788)"],
   ["lending-pilot", "lending pilot fixtures: Aave replay, alert comparison, cohort study, Morpho look-through, topology (#712, #785-#796)"],
+  ["network-admission", "25 network admission decisions: strict opt-in policy, requested/effective source and reason, #258 default unchanged (#785)"],
+  ["position-math", "exact LTV, health factor and buffer: protocol and display rounding, scenario boundaries, BigInt reference (#791)"],
+  ["qualification-gaps", "qualification gap-fills: escaped view cells, missing ranges, conflicting duplicates as fork signals, affected projections (#785, #788, #789)"],
   ["source-activation", "source activation packet and gate: offline, synthetic; PR #884 cross-checks skipped when absent (#195, #712, #785-#787, #793)"],
+  ["strict-gateway", "strict single-source reads: no fallback provider, bounded backoff, lookback and log-split boundaries, hash pinning (#787)"],
   ["cap-math", "capitalization arithmetic: exact BigInt fixed point, one half-even rounding, no peg or 1:1 FX (#163)"],
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
   ["site-build", "Pages build: route manifest, nothing internal published, dashboard noindex, parity check is strict"],
@@ -185,10 +194,14 @@ const SUITES = [
   ["node-manifest", "node control-plane manifest preflight and drift on sanitized fixtures (#257)"],
   ["control-plane-observe", "effective control-plane configuration observed from a Worker env and fed to the #337 validator (#257)"],
   ["node-restore-credentials", "credential revocation survives a non-production restore (#257, #210)"],
+  ["control-plane-adversarial", "S12 control-plane defects closed: own-key node operations, revoked secret reuse, routing.publish + bound step-up, terminal retirement and restore guard (#258, #242, #257, #259)"],
   ["restore-rehearsal", "offline restore rehearsal: corrective ledger, immutable hashes, triggers, snapshot evidence, refusals; recovery table (#531)"],
   ["node-ops-fixtures", "node operations fixtures current and consistent with the registry and permission matrix (#209, #214, #244)"],
   ["node-ops-payloads", "operator acceptance for the node screens on payloads built by the real modules (#209, #214, #244)"],
   ["admin-nodes-view", "read-only blockchain nodes view renders the #427 payloads and #359 read responses (#244)"],
+  ["admin-incidents-view", "read-only incident and rollback history rendered from stored rows (#244)"],
+  ["admin-models-view", "read-only model validation and promotion view (#244)"],
+  ["admin-universe-view", "read-only universe, coverage, licences and freshness view (#241)"],
   ["connector", "outbound connector: platform session, adapter and reference connector over an in-memory duplex (#213, #207)"],
   ["connector-portability", "connector protocol, session and adapter independent of host platform, transport and chain family (#207, #213)"],
   // Sources, ingestion and observability.
@@ -301,7 +314,23 @@ const SUITES = [
   ["action-pins", "every action reference in every workflow pinned to a full SHA with an exact, consistent version (#574)"],
   ["action-compat", "pinned action releases fit their workflow inputs, Node 24 runtime and artifact pairs; one major per change (#574)"],
   ["crypto-known-answers", "published known answers: digests, MACs, secp256k1, SIWE and ERC-2098 recovery, billing signature, report hash, export paths (#578)"],
+  ["security-authz-control-plane", "security criteria for node credentials, enrollment, routing and restore (#240)"],
+  ["security-authz-identity", "security criteria for sessions, OAuth and wallet proofs (#240)"],
+  ["security-authz-routes", "route-level authorization: no session, non-admin, cross-account, refusal bodies (#240)"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
+  // Admin stack and node enrollment carried by #359 (S10 carrier; S12 reviews the auth rows).
+  ["admin-acceptance-s08", "session 08 acceptance over the composed admin stack: roles, bound step-up grants, credential recovery, audit rows (S08-013..020)"],
+  ["admin-authz", "role x action authorization matrix: every principal fixture against every routed /api/admin/* endpoint (#240)"],
+  ["admin-stack-upgrade", "admin and node stack migrations applied one at a time over seeded data: rows kept, integrity and guards live (S08-005)"],
+  ["authz-identity-fields", "identity-like fields (email, display name, alert channels) are never an authorization source (#238)"],
+  ["chain-credentials", "credential references, rotation, revocation and egress/relay limits with fake credentials (#210)"],
+  ["endpoint-enrollment", "source enrollment workflow on a synthetic chain and simulated endpoints (#214)"],
+  ["enrollment-actions-conformance", "enrollment engine against the operator-action fixtures: invalid transitions, rehearsal walk, vocabularies (#214, #375)"],
+  ["owner-lifecycle", "owner lifecycle: bootstrap ceremony, last-owner guard, revocation (#243)"],
+  ["restore-guards", "one restored database, both guards: role and credential revocations re-applied from a trusted audit log (S08-N50)"],
+  ["roles", "least-privilege role model: permission matrix as data and the decision function (#239)"],
+  ["roles-restore", "a revoked operator scope stays revoked after an offline restore (S08-25)"],
+  ["step-up", "step-up for sensitive admin actions: policy rows per permission and the challenge flow (#242)"],
   ["validation-evidence", "validation evidence: full SHA, lockfile digest, runtime, totals; stale or mismatched evidence refused by the Worker and Pages builds (#571)"],
   ["branch-policy", "proposed main protection as data: required check names against the workflows, offline API comparison (#549)"],
   ["pr-readiness", "revision-aware merge readiness: conflicts vs stale results, no run vs failure, pair conflicts without writing objects (#596)"],
@@ -394,6 +423,7 @@ const SUITES = [
   ["challenge-journey", "challenge a figure, blind review and corrected report on fixtures (#752)"],
   ["pro-product", "Pro product contracts: shell, risk inbox, alerts, coverage ledger, dossiers, look-through, scope, plans, admin, trust center (#809-#820)"],
   ["pro-attachments", "Attached report sections: incident, protocol evidence, class section and look-through frozen into the revision and exported (#811, #813-#815)"],
+  ["pro-risk-exports", "R15/R16 treasury schedule and performance attribution in the shared Pro export: PDF, CSV and JSON reconcile row by row with the frozen section; tampering caught; committed sample exports current (#783, #784)"],
   ["pro-flows", "Flow explorer (#852): the frozen sample equals the reconcile and trace contracts; swap once, boundary re-read without changing membership, filters, superseded revision and the report section"],
   ["pro-news", "News and governance evidence (#853-#855): permitted use, removal never reappears, grouping by origin, no averaging across windows or families, no look-ahead, holdings once, corrections, no-news state"],
   ["portfolio-membership", "membership versioned across linked, watched and imported accounts; actor, revert, generation (#844)"],
@@ -407,6 +437,14 @@ const SUITES = [
   ["proof-binding", "proof of control bound to account, network, purpose and membership generation; one use; withdrawal and relink invalidate (#846)"],
   ["pro-acceptance", "Pro acceptance over one frozen two-wallet fixture: reports, reconciliation, review and issuance end to end (#743-#782)"],
 ];
+
+// Time limits from test/manifest.json (#556): a suite still running after its
+// timeout_s is stopped and reported as timed out, naming its last check, so a
+// hung suite cannot run into the job's own timeout unnamed. budget_s is the
+// expected time; a suite over it is listed in the summary, not failed.
+const manifest = JSON.parse(readFileSync(path.join(here, "manifest.json"), "utf8"));
+const limits = new Map(manifest.entries.filter((e) => e.lane === "runner").map((e) => [e.id, e]));
+const DEFAULT_TIMEOUT_S = manifest.default_timeout_s || 120;
 
 const [maj, min] = process.versions.node.split(".").map(Number);
 if (maj < 22 || (maj === 22 && min < 5)) {
@@ -422,8 +460,9 @@ for (const [name, desc] of SUITES) {
   const r = await runSuite(process.execPath, ["--no-warnings", "--import", "./test/lib/net-guard.mjs", path.join(here, `${name}.mjs`)], {
     cwd: repoRoot,
     env: { ...process.env, DEFI_NET_GUARD: NET_GUARD_WARN.has(name) ? "warn" : "enforce" },
+    timeoutMs: (limits.get(name)?.timeout_s || DEFAULT_TIMEOUT_S) * 1000,
   });
-  results.push({ name, ...r });
+  results.push({ name, budgetMs: limits.get(name)?.budget_s ? limits.get(name).budget_s * 1000 : null, ...r });
 }
 
 const failed = report(results);

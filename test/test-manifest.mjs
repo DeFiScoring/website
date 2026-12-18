@@ -7,7 +7,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkManifest, readFacts, listFiles, runnerSuites, workflowRuns } from "../scripts/test-manifest.mjs";
+import { checkManifest, readFacts, listFiles, runnerSuites, workflowRuns, runsNpmTest, runnerRegistrations } from "../scripts/test-manifest.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let passed = 0, failed = 0;
@@ -26,23 +26,35 @@ check("the runner list was read from test/run.mjs", Array.isArray(facts.suites) 
 check("tests.yml run: steps were read", (facts.workflows[".github/workflows/tests.yml"] || []).length > 10, facts.workflows[".github/workflows/tests.yml"]);
 check("every deferred entry names its reason and a tracking issue",
   manifest.entries.filter((e) => e.lane === "deferred").every((e) => e.deferred?.reason && /^#\d+$/.test(e.deferred.issue)));
+check("every entry has an owner: an issue (#n) or a named role, never \"unassigned\"",
+  manifest.entries.every((e) => /^#\d+$/.test(e.owner) || (manifest.owner_roles || []).includes(e.owner)));
+check("every entry that runs has a time budget and a timeout at least as long",
+  manifest.entries.filter((e) => e.lane !== "helper").every((e) => e.budget_s > 0 && e.timeout_s >= e.budget_s));
+check("runner timeouts stay inside the 10-minute worker-tests job, so a hung suite is named before the job is cancelled",
+  manifest.entries.filter((e) => e.lane === "runner").every((e) => e.timeout_s <= 300));
+check("test/run.mjs reads its timeouts and budgets from this manifest",
+  /readFileSync\(path\.join\(here, "manifest\.json"\)/.test(readFileSync(path.join(root, "test", "run.mjs"), "utf8")) && /timeoutMs:/.test(readFileSync(path.join(root, "test", "run.mjs"), "utf8")));
+check("the validator itself and the known-failures register are runner suites (npm test fails on a problem)",
+  facts.suites.includes("test-manifest") && facts.suites.includes("known-failures"));
+check("docs/contract-index.json runner-line registrations were read", facts.registrations && Object.keys(facts.registrations).length > 100);
 check("test/acceptance/ entry points are classified too",
   manifest.entries.some((e) => e.file === "test/acceptance/account-pages.mjs") && manifest.entries.some((e) => e.file === "test/acceptance/browser-matrix.cjs"));
 
 // --- fixtures: a minimal tree per failure ---------------------------------------------------
 const tmp = mkdtempSync(path.join(tmpdir(), "test-manifest-"));
-function tree(name, { files = [], run = [], workflows = {} } = {}) {
+function tree(name, { files = [], run = [], workflows = {}, index = null } = {}) {
   const dir = path.join(tmp, name);
   mkdirSync(path.join(dir, "test", "acceptance"), { recursive: true });
   mkdirSync(path.join(dir, ".github", "workflows"), { recursive: true });
   for (const f of files) writeFileSync(path.join(dir, f), "// fixture\n");
   writeFileSync(path.join(dir, "test", "run.mjs"), `const SUITES = [\n${run.map((s) => `  ["${s}", "fixture"],`).join("\n")}\n];\n`);
   for (const [wf, body] of Object.entries(workflows)) writeFileSync(path.join(dir, ".github", "workflows", wf), body);
+  if (index) { mkdirSync(path.join(dir, "docs"), { recursive: true }); writeFileSync(path.join(dir, "docs", "contract-index.json"), JSON.stringify(index)); }
   return dir;
 }
 const entry = (id, lane, extra = {}) => ({
   id, file: extra.file ?? (id.startsWith("acceptance/") ? `test/${id}.mjs` : `test/${id}.mjs`), lane, prerequisites: [], owner: "#556",
-  ...(lane === "helper" ? {} : { exit: { code: 0, total: "count" }, budget_s: 60 }), ...extra,
+  ...(lane === "helper" ? {} : { exit: { code: 0, total: "count" }, budget_s: 60, timeout_s: 120 }), ...extra,
 });
 const WF = "name: t\non: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: node test/step.mjs\n";
 const base = () => ({
@@ -117,6 +129,39 @@ const noExit = goodManifest(); delete noExit.entries[1].exit;
 check("fixture: an entry without an exit contract fails", codes(run("no-exit", {}, noExit)).join() === "bad-exit");
 const noOwner = goodManifest(); noOwner.entries[1].owner = "";
 check("fixture: an entry without an owner fails", codes(run("no-owner", {}, noOwner)).join() === "no-owner");
+
+const noTimeout = goodManifest(); delete noTimeout.entries[1].timeout_s;
+check("fixture: an entry without a timeout fails", codes(run("no-timeout", {}, noTimeout)).join() === "bad-timeout");
+const shortTimeout = goodManifest(); shortTimeout.entries[1].timeout_s = 30;
+check("fixture: a timeout shorter than the budget fails", codes(run("short-timeout", {}, shortTimeout)).join() === "bad-timeout");
+const unassigned = goodManifest(); unassigned.entries[1].owner = "unassigned";
+check("fixture: an owner that is neither an issue nor a listed role fails", codes(run("unassigned", {}, unassigned)).join() === "bad-owner");
+const roleOwner = goodManifest(); roleOwner.owner_roles = ["designated owner"]; roleOwner.entries[1].owner = "designated owner";
+check("fixture: an owner from owner_roles is accepted", run("role-owner", {}, roleOwner).length === 0, run("role-owner", {}, roleOwner));
+const noTotal = goodManifest(); noTotal.entries[1].exit.total = "none";
+check("fixture: a runner suite whose exit contract has no total the runner reads fails", codes(run("no-total", {}, noTotal)).join() === "bad-exit");
+
+const NPM = "name: t\non: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: npm test\n      - run: node test/alpha.mjs\n";
+const dupRun = goodManifest(); dupRun.entries[1].workflows = [".github/workflows/n.yml"];
+const dupRunP = run("dup-run", { workflows: { "w.yml": WF, "n.yml": NPM } }, dupRun);
+check("fixture: a runner suite run again by name in a workflow that runs npm test is a duplicate run",
+  codes(dupRunP).join() === "duplicate-run" && /n\.yml runs npm test and runs it again by name/.test(dupRunP[0].message), dupRunP);
+dupRun.entries[1].rerun = { reason: "writes a report artifact" };
+check("fixture: the same rerun with a stated reason is accepted", run("dup-run-ok", { workflows: { "w.yml": WF, "n.yml": NPM } }, dupRun).length === 0);
+
+const idx = (status, entry = "alpha") => ({ registrations: [{ file: "test/run.mjs", entry, status, pr: 1 }, { file: "worker/index.js", entry: "x", status: "main", pr: 2 }] });
+check("fixture: a contract-index runner line recorded as on main for a runner entry agrees", run("reg-ok", { index: idx("main") }).length === 0);
+const regStaleIndex = run("reg-stale", { index: idx("requested") });
+check("fixture: a contract-index runner line still \"requested\" for a suite already in the runner fails (one source)",
+  codes(regStaleIndex).join() === "registration-stale" && /still lists the test\/run\.mjs line "alpha" as requested/.test(regStaleIndex[0].message), regStaleIndex);
+const regLaneIndex = run("reg-lane", { index: idx("main", "step") });
+check("fixture: a contract-index runner line recorded as on main for a non-runner entry fails",
+  codes(regLaneIndex).join() === "registration-lane", regLaneIndex);
+check("fixture: a registration for a file not on the tree is not a manifest problem", run("reg-absent", { index: idx("requested", "future-suite") }).length === 0);
+check("runnerRegistrations keeps test/run.mjs lines only", JSON.stringify(runnerRegistrations(idx("main"))) === '{"alpha":"main"}');
+check("runsNpmTest finds npm test and node test/run.mjs run: lines, not comments or other commands",
+  runsNpmTest(NPM) && runsNpmTest("    steps:\n      - name: x\n        run: node test/run.mjs\n") &&
+  !runsNpmTest("      # run: npm test\n      - run: npm ci\n") && !runsNpmTest(WF));
 
 // --- reading run: steps ----------------------------------------------------------------------
 const yml = [
