@@ -48,8 +48,8 @@ check("only NAT, USX and BRX are in the total; everything else is listed with a 
   check("SUSX is a receipt of WUSX: a representation of a representation stays out of the total",
     row(uni, ids.susx).representation?.kind === "reserve-backed-receipt" && row(uni, ids.susx).representation.of === ids.wusx && !row(uni, ids.susx).inUniverseTotal);
   const strict = run({ tolerance: undefined });
-  check("without tolerance the 0.5 shortfall is unreconciled: flagged, kept in the total (rule 4)",
-    row(strict, ids.usx).status === oracle.usxNoTolerance && row(strict, ids.usx).inUniverseTotal === true
+  check("without tolerance the 0.5 shortfall is unreconciled: withheld from the total (rule 4, rules 1.1.0)",
+    row(strict, ids.usx).status === oracle.usxNoTolerance && row(strict, ids.usx).inUniverseTotal === false && row(strict, ids.usx).counted === null
       && row(strict, ids.usx).reasons.includes(REASONS.residual),
     { status: row(strict, ids.usx).status, reasons: row(strict, ids.usx).reasons, inTotal: row(strict, ids.usx).inUniverseTotal });
 }

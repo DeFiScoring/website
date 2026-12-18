@@ -82,8 +82,8 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
       <section aria-labelledby="adm" style="display: flex; flex-direction: column; gap: 12px">
         <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-end">
           <div style="display: flex; flex-direction: column; gap: 4px">
-            <h2 id="adm" style="margin: 0; font-size: 20px">Network admission · 25 production candidates and 1 test scope</h2>
-            <p style="margin: 0; color: #C4C4C4; max-width: 820px">Research-mode policy allows one network to reach candidate-live: Ethereum, after documented gate GATE-ETH-01. The other 24 are blocked by policy. Blocked is the expected state, not a fault. Values that were never read say so; they are not zero.</p>
+            <h2 id="adm" style="margin: 0; font-size: 20px">Network admission · 25 mainnet decisions and 2 test modes</h2>
+            <p style="margin: 0; color: #C4C4C4; max-width: 820px">Research-mode policy allows one network to reach candidate-live: Ethereum, after documented gate GATE-ETH-01. The other 24 are blocked by policy. Blocked is the expected state, not a fault. Values that were never read say so; they are not zero. Two test modes, Sepolia and fixture mode, are listed apart from the 25. Neither is ever published, and neither can be switched live.</p>
           </div>
           <div style="display: flex; flex-direction: column; gap: 4px">
             <label for="find" style="font-size: 14px; color: #C4C4C4">Find a network</label>
@@ -100,8 +100,8 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
           <div style="flex: 1 1 700px; min-width: 0; overflow-x: auto; background: #111111; border: 1px solid #262626; border-radius: 6px">
             <sc-if value="{{ noRows }}" hint-placeholder-val="{{ false }}">
               <div style="padding: 20px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start">
-                <p style="margin: 0">No network matches “{{ find }}” with this filter. The list always holds 25 production candidates and Sepolia; nothing is hidden by permissions.</p>
-                <button type="button" onClick="{{ clearFind }}" style="min-height: 44px; font: inherit; background: transparent; color: #E5E5E5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px; cursor: pointer">Show all 26</button>
+                <p style="margin: 0">No network matches “{{ find }}” with this filter. The list always holds the 25 mainnet decisions and the 2 test modes; nothing is hidden by permissions.</p>
+                <button type="button" onClick="{{ clearFind }}" style="min-height: 44px; font: inherit; background: transparent; color: #E5E5E5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px; cursor: pointer">Show all 27</button>
               </div>
             </sc-if>
             <sc-if value="{{ hasRows }}" hint-placeholder-val="{{ true }}">
@@ -109,7 +109,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
                 <caption style="text-align: left; padding: 10px 10px 6px 10px; color: #A3A3A3; font-size: 13px">{{ caption }}</caption>
                 <thead><tr><th scope="col" style="width: 22%; color: #A3A3A3">Network</th><th scope="col" style="width: 20%; color: #A3A3A3">Admission</th><th scope="col" style="width: 18%; color: #A3A3A3">Data path</th><th scope="col" style="width: 14%; color: #A3A3A3">Source rights</th><th scope="col" style="width: 12%; color: #A3A3A3">Method tests</th><th scope="col" style="width: 14%; color: #A3A3A3">Heights</th></tr></thead>
                 <tbody>
-                  <sc-for list="{{ rows }}" as="n" hint-placeholder-count="26">
+                  <sc-for list="{{ rows }}" as="n" hint-placeholder-count="27">
                     <tr style="background: {{ n.rowBg }}">
                       <th scope="row" style="padding: 2px 6px"><button type="button" onClick="{{ n.pick }}" aria-pressed="{{ n.on }}" style="min-height: 44px; width: 100%; text-align: left; font: inherit; font-weight: 600; background: transparent; color: #F5F5F5; border: 1px solid {{ n.bd }}; border-radius: 4px; padding: 0 8px; cursor: pointer">{{ n.name }}</button></th>
                       <td style="color: {{ n.admFg }}">{{ n.adm }}</td>
@@ -155,6 +155,12 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
                 <strong>No live switch in this console</strong>
                 <p style="margin: 0; color: #C4C4C4">A blocked network cannot be switched live here. It could only become a candidate through a documented admission gate reviewed outside this console, and research-mode policy now allows Ethereum only.</p>
                 <button type="button" onClick="{{ toEth }}" style="min-height: 44px; align-self: flex-start; font: inherit; background: transparent; color: #E5E5E5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px; cursor: pointer">See Ethereum’s gate record</button>
+              </div>
+            </sc-if>
+            <sc-if value="{{ isTestMode }}" hint-placeholder-val="{{ false }}">
+              <div style="border: 1px solid #3A3A3A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+                <strong>Test mode · no live switch</strong>
+                <p style="margin: 0; color: #C4C4C4">{{ testNote }}</p>
               </div>
             </sc-if>
             <sc-if value="{{ isBase }}" hint-placeholder-val="{{ false }}">
@@ -321,7 +327,8 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
             <tr><th scope="row" style="font-weight: 500">Gap 12:04:00</th><td>Resumed; 24,000,001 to 24,000,016 missing; frozen</td><td>Reviewed replay and checksum</td></tr>
             <tr><th scope="row" style="font-weight: 500">Restored 12:21:40</th><td>No missing ranges; live after stage C</td><td>Close the incident at 12:30</td></tr>
             <tr><th scope="row" style="font-weight: 500">Blocked network</th><td>Not read values, no live switch</td><td>Admission gate outside the console</td></tr>
-            <tr><th scope="row" style="font-weight: 500">No match</th><td>Search empty state</td><td>Show all 26</td></tr>
+            <tr><th scope="row" style="font-weight: 500">Test mode</th><td>Sepolia or fixture mode: never published, no live switch</td><td>Rehearse in the reviewed desktop flow</td></tr>
+            <tr><th scope="row" style="font-weight: 500">No match</th><td>Search empty state</td><td>Show all 27</td></tr>
             <tr><th scope="row" style="font-weight: 500">Auditor</th><td>Same data, review buttons off with reason</td><td>Ask an operator</td></tr>
             <tr><th scope="row" style="font-weight: 500">No operator role</th><td>Not found, no hint</td><td>Existing /admin/ Health tab</td></tr>
           </tbody>
@@ -358,20 +365,20 @@ class Component extends DCLogic {
     const clocks = [['normal', 'Normal 12:00:20'], ['stalled', 'Stalled 12:02:00'], ['gap', 'Gap 12:04:00'], ['restored', 'Restored 12:21:40']].map(([k, label]) => ({ label, ...chip(ck === k), pick: () => set({ ck: k, msg: '' }) }));
     const NAMES = ['Ethereum', 'Arbitrum One', 'Base', 'BNB Smart Chain', 'Solana', 'Polygon PoS', 'OP Mainnet', 'Avalanche C-Chain', 'Sui', 'Aptos', 'Bitcoin', 'Cosmos Hub', 'TON', 'TRON', 'Hyperliquid', 'Plasma', 'Monad', 'X Layer', 'Gnosis', 'Mantle', 'Unichain', 'Linea', 'Scroll', 'Stellar', 'XRP Ledger'];
     const nets = NAMES.map((name, i) => ({ key: i === 0 ? 'eth' : 'n' + i, name, kind: i === 0 ? 'eth' : 'blk' }));
-    nets.push({ key: 'sep', name: 'Sepolia', kind: 'test' });
-    const admOf = { eth: ['Candidate-live · GATE-ETH-01', '#F5F5F5'], blk: ['Blocked · research mode', '#C4C4C4'], test: ['Test scope · never published', '#C4C4C4'] };
+    nets.push({ key: 'sep', name: 'Sepolia', kind: 'test' }); nets.push({ key: 'fix', name: 'Fixture mode', kind: 'fixture' });
+    const admOf = { eth: ['Candidate-live · GATE-ETH-01', '#F5F5F5'], blk: ['Blocked · research mode', '#C4C4C4'], test: ['Test mode 1 · testnet · never published', '#C4C4C4'], fixture: ['Test mode 2 · no network · never published', '#C4C4C4'] };
     const q = st.find.trim().toLowerCase();
     const fk = st.filter;
-    const shown = nets.filter(n => (fk === 'all' || (fk === 'live' && n.kind === 'eth') || (fk === 'blocked' && n.kind === 'blk') || (fk === 'test' && n.kind === 'test')) && (!q || n.name.toLowerCase().indexOf(q) >= 0));
+    const shown = nets.filter(n => (fk === 'all' || (fk === 'live' && n.kind === 'eth') || (fk === 'blocked' && n.kind === 'blk') || (fk === 'test' && (n.kind === 'test' || n.kind === 'fixture'))) && (!q || n.name.toLowerCase().indexOf(q) >= 0));
     const rows = shown.map(n => { const on = n.key === st.sel; return {
       name: n.name, on: on ? 'true' : 'false', bd: on ? '#E5E5E5' : 'transparent', rowBg: on ? '#1F1F1F' : 'transparent',
       adm: admOf[n.kind][0], admFg: admOf[n.kind][1],
-      path: n.kind === 'blk' ? 'Bridge-only view' : (n.kind === 'eth' ? 'Native' : 'Native · test'),
-      rights: n.kind === 'blk' ? 'Not reviewed' : (n.kind === 'eth' ? 'Reviewed' : 'Test only'),
-      tests: n.kind === 'blk' ? 'Not run' : '6 of 6 pass',
-      heights: n.kind === 'blk' ? 'Not read' : (n.kind === 'eth' ? c.head : '7,214,120'),
+      path: n.kind === 'blk' ? 'Not admitted · bridge records only' : (n.kind === 'eth' ? 'Native' : (n.kind === 'fixture' ? 'None · recorded fixtures' : 'Native · test')),
+      rights: n.kind === 'blk' ? 'Not reviewed' : (n.kind === 'eth' ? 'Reviewed' : (n.kind === 'fixture' ? 'Not applicable · synthetic' : 'Test only')),
+      tests: n.kind === 'blk' ? 'Not run' : (n.kind === 'fixture' ? '6 of 6 on fixtures' : '6 of 6 pass'),
+      heights: n.kind === 'blk' ? 'Not read' : (n.kind === 'eth' ? c.head : (n.kind === 'fixture' ? 'Fixed · fixture' : '7,214,120')),
       pick: () => set({ sel: n.key }) }; });
-    const FL = [['all', 'All 26'], ['live', 'Candidate-live 1'], ['blocked', 'Blocked 24'], ['test', 'Test scope 1']];
+    const FL = [['all', 'All 27'], ['live', 'Candidate-live 1'], ['blocked', 'Blocked 24'], ['test', 'Test modes 2']];
     const filters = FL.map(([k, label]) => ({ label, ...chip(fk === k), pick: () => set({ filter: k }) }));
     const sel = nets.filter(n => n.key === st.sel)[0] || nets[0];
     const W = '#FACC15', N = '#F5F5F5';
@@ -387,16 +394,23 @@ class Component extends DCLogic {
         F('Missing ranges', c.miss, c.missW), F('Queue age', c.queue + ' · ' + c.queueSub, c.warn), F('Rejected messages', '6 in the dead-letter queue · see triage below'),
         F('Reorganizations', 'RG-1 · depth 1 at 24,000,000'), F('Historical coverage', 'From block 23,600,000 to the finalized height, apart from missing ranges listed above')];
     } else if (sel.kind === 'test') {
-      dTag = 'Test scope';
-      dLead = 'Sepolia is a test network kept separate from the 25 production candidates. It is used for rehearsals and is never published.';
+      dTag = 'Test mode 1 · testnet';
+      dLead = 'Sepolia is a test network kept separate from the 25 mainnet decisions. It is used for rehearsals against a live test chain and is never published.';
       dFields = [F('Publication', 'Never published'), F('Data path', 'Native · test'), F('Sources', 'node-sep-1 · test-only rights under FX-L-03'), F('Expected chain ID', '11155111'),
         F('Configuration', 'Revision 6 · signed by Operator 2 and Reviewer 1'), F('Peer status', '14 peers connected (fixture)'), F('Current head', '7,214,120'), F('Finalized', '7,214,056'),
         F('Missing ranges', 'None'), F('Queue age', '3 s'), F('Rejected messages', 'None'), F('Reorganizations', 'None in 24 hours'), F('Historical coverage', 'From 7,100,000 · test data only')];
+    } else if (sel.kind === 'fixture') {
+      dTag = 'Test mode 2 · no network';
+      dLead = 'Fixture mode replays recorded synthetic data and reads no network at all. This whole console runs in it. It is kept separate from the 25 mainnet decisions and from Sepolia, and is never published.';
+      dFields = [F('Publication', 'Never published'), F('Data path', 'None · recorded synthetic fixtures; no RPC, peer or bridge is contacted'), F('Source rights', 'Not applicable · synthetic data'),
+        F('Method tests', '6 of 6 pass against fixture responses · not a test of any network'), F('Expected chain ID', 'Not applicable · fixture rows carry chain ID 1, labelled synthetic'),
+        F('Configuration', 'Fixture set FX-24 · read-only'), F('Current head', '24,000,000 · fixed, does not advance'), F('Finalized', '24,000,000 · fixed'),
+        F('Missing ranges', 'Scripted by the fixture: 24,000,001 to 24,000,016'), F('Historical coverage', 'None · fixtures are not history of any chain')];
     } else {
       dTag = 'Blocked · research mode';
       dLead = sel.name + ' is a production candidate blocked by research-mode policy. No native source is admitted, so nothing here has been read.';
       const nr = 'Not read · no source admitted, not zero';
-      dFields = [F('Publication', 'None · blocked by policy'), F('Data path', 'Bridge-only view: Ethereum-side bridge records only. The remote leg is not observed.'),
+      dFields = [F('Publication', 'None · blocked by policy'), F('Data path', 'Not admitted. Ethereum-side bridge records exist, but they are not coverage of this network: the remote leg is not observed.'),
         F('Source rights', 'Not reviewed'), F('Method tests', 'Not run'), F('Expected chain ID', 'Not recorded · set only during an admission review'), F('Configuration', 'None · no signed revision exists'),
         F('Peer status', 'Not applicable · no source'), F('Current head', nr, 1), F('Finalized', nr, 1), F('Missing ranges', nr, 1), F('Queue age', 'No queue · nothing is ingested'),
         F('Rejected messages', 'No queue · nothing is ingested'), F('Reorganizations', 'Not observed · nothing is ingested'), F('Historical coverage', 'None')];
@@ -427,9 +441,9 @@ class Component extends DCLogic {
       hasMsg: !!st.msg, msg: st.msg,
       find: st.find, onFind: (e) => set({ find: e.target.value }), clearFind: () => set({ find: '', filter: 'all' }),
       filters, rows, noRows: !rows.length, hasRows: !!rows.length,
-      caption: rows.length === 26 ? 'All 26 networks · select one for detail' : rows.length + ' of 26 networks shown · select one for detail',
+      caption: rows.length === 27 ? 'All 27 · 25 mainnet decisions and 2 test modes · select one for detail' : rows.length + ' of 27 shown · select one for detail',
       dName: sel.name, dTag, dTagFg: sel.kind === 'eth' ? '#F5F5F5' : '#C4C4C4', dTagBd: sel.kind === 'eth' ? '#E5E5E5' : '#3A3A3A', dLead, dFields,
-      isEth: sel.kind === 'eth', isBlocked: sel.kind === 'blk', isBase: sel.name === 'Base',
+      isEth: sel.kind === 'eth', isBlocked: sel.kind === 'blk', isTestMode: sel.kind === 'test' || sel.kind === 'fixture', testNote: sel.kind === 'fixture' ? 'Fixture mode has no network to switch on. Its results are labelled synthetic everywhere and never leave this console.' : 'Sepolia results are never published. A test network cannot become a mainnet candidate; admission applies only to the 25 mainnet decisions.', isBase: sel.name === 'Base',
       toEth: () => set({ sel: 'eth', find: '', filter: 'all' }),
       tiles, hasCursor: c.cur > 0, curX: c.cur,
       chartNote: c.cur > 0 ? 'The cyan line marks ' + c.t + ' UTC.' : 'The simulated clock, ' + c.t + ' UTC, is after this window. Lag has stayed within the limit since 12:03:30.',

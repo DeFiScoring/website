@@ -244,12 +244,25 @@ const leaks = (json) => !json ? [] : PROTECTED.filter((k) => JSON.stringify(json
   const pRegular = await bootPage({ cookie: regular.cookie });
   check("page: ordinary user gets 'Admin access only'",
     pRegular.dom.gateTitle() === "Admin access only", pRegular.dom.gateTitle());
+  check("page: ordinary user's header says signed in without admin access, not 'Not signed in' (#1032)",
+    pRegular.dom.el("#admin-me").innerHTML.includes("Signed in · no admin access"), pRegular.dom.el("#admin-me").innerHTML);
   check("page: ordinary user triggers no /api/admin/* request",
     !pRegular.requests.some((r) => r.path.startsWith("/api/admin/")), pRegular.requests);
 
   const pOut = await bootPage({});
   check("page: signed out gets 'Sign in required'",
     pOut.dom.gateTitle() === "Sign in required", pOut.dom.gateTitle());
+
+  check("page: signed-out header says 'Not signed in'",
+    pOut.dom.el("#admin-me").innerHTML.includes("Not signed in"), pOut.dom.el("#admin-me").innerHTML);
+
+  // The gate is toggled only through the hidden attribute, so its CSS must
+  // not outrank [hidden] (#1032: display:grid kept it on screen for admins).
+  {
+    const css = (await import("node:fs")).readFileSync(new URL("../assets/css/admin.css", import.meta.url), "utf8");
+    check("css: .ds-admin__gate[hidden] is display:none",
+      /\.ds-admin__gate\[hidden\]\s*\{\s*display:\s*none/.test(css));
+  }
 
   const pExpired = await bootPage({ cookie: expired.cookie });
   check("page: expired session gets 'Sign in required'",

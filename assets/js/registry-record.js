@@ -164,18 +164,25 @@
     body.innerHTML = '<p data-registry="off">The public registry is not connected in this build. The ratings above come from the dated research fixtures; no registry figure is shown in their place.</p>';
     return;
   }
-  async function get(path) {
-    try {
-      var res = await root.fetch((root.DEFI_API_BASE || "").replace(/\/$/, "") + path, { headers: { accept: "application/json" } });
-      var j = null;
-      try { j = await res.json(); } catch (e) { j = null; }
-      return { status: res.status, body: j };
-    } catch (e) { return { status: 0, body: null }; }
+  // Reads go through the shared client (#538, assets/js/api-client.js): one
+  // timeout, one envelope check, one error vocabulary. Its answer is mapped
+  // back to { status, body } so the panel's own rules stay as they were: only
+  // the v1 not_found envelope means "not in the registry".
+  var api = root.DefiApi && root.DefiApi.create({ mode: "live", base: root.DEFI_API_BASE || "" });
+  function asEnvelope(r) {
+    if (r.ok) return { status: r.httpStatus, body: { status: r.status, data: r.data, meta: r.meta, links: r.links } };
+    var e = r.error || {};
+    if (e.kind === "not_found") return { status: 404, body: { data: { error: { code: "not_found", message: e.message } } } };
+    return { status: e.httpStatus || 0, body: null };
+  }
+  async function get(call) {
+    if (!api) return { status: 0, body: null };
+    try { return asEnvelope(await call()); } catch (e) { return { status: 0, body: null }; }
   }
   (async function () {
     body.setAttribute("aria-busy", "true");
-    var qs = asOf ? "?as_of=" + encodeURIComponent(asOf) : "";
-    var parts = await Promise.all([get("/api/v1/assets/" + encodeURIComponent(id) + qs), get("/api/v1/assets/" + encodeURIComponent(id) + "/capitalization" + qs)]);
+    var q2 = asOf ? { as_of: asOf } : {};
+    var parts = await Promise.all([get(function () { return api.asset(id, q2); }), get(function () { return api.capitalization(id, q2); })]);
     var rec = parts[0], cap = parts[1];
     body.removeAttribute("aria-busy");
     // Not found only as the v1 envelope says so (#458: data.error.code). Any

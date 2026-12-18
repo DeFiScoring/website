@@ -48,9 +48,12 @@ A blocked or non-admitted use is `usable: false`. Its exposure is `null`: never 
 `opening + in − out − fees + rounding = closing`
 
 The check is exact. It also requires:
-- a receipt for every movement;
-- known fee behaviour;
-- rounding no finer than the unit's decimals.
+- a receipt for every movement, and no receipt used by two movements;
+- a direction of `in` or `out` for every movement (anything else is refused, not counted as an outflow);
+- known fee behaviour, and every fee a non-negative decimal;
+- rounding no finer than the unit's decimals, and no larger than one native unit. A non-zero rounding needs the stated `decimals`.
+
+Before 2026-12-17 (DFS-20261218-S02), a rounding of `5`, a negative fee, a misspelt direction or a reused receipt could make a broken ledger reconcile. `test/evidence-oracles.mjs` pins each of these cases.
 
 `reconcileRedemption` keeps the six stages apart: eligibility, claim, request, entitlement, transfer and settled receipt.
 - A request with no settlement receipt is `pending`.

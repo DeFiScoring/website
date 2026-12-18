@@ -1,0 +1,43 @@
+{
+  "schema": "pro-report-section/1",
+  "kind": "treasury_schedule",
+  "as_of": "2026-12-10T12:00:00Z",
+  "currency": "USD",
+  "allocator_version": "cash-allocator/1",
+  "policy_version": "prio_sample_1",
+  "scenario_label": "baseline",
+  "is_scenario": false,
+  "evidence_ids": [
+    "ev_sample_facility_1"
+  ],
+  "exclusions": [
+    {
+      "id": "claim_A",
+      "reason": "pledged_to_facility"
+    },
+    {
+      "id": "claim_B",
+      "reason": "pledged_to_facility"
+    }
+  ],
+  "rows": [
+    {
+      "bill_id": "bill_ops",
+      "amount": "100000",
+      "covered": "20000",
+      "shortfall": "80000",
+      "shortfall_low": "0",
+      "shortfall_high": "80000",
+      "status": "unresolved_bound",
+      "cutoff_utc": "2026-12-12T00:00:00.000Z",
+      "cutoff_local": "2026-12-12 00:00 UTC",
+      "settlement_tz": "UTC",
+      "sources": "cash_ops:20000",
+      "policy_version": "prio_sample_1",
+      "scenario": "baseline",
+      "settled_display": false
+    }
+  ],
+  "revises": null,
+  "section_hash": "sha256:1cb34c347b566ef4ac8728ce3c97a87468973361f1e0e42ed85c0c0a377fc3b2"
+}

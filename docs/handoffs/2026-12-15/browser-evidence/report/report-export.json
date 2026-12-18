@@ -1,0 +1,317 @@
+{
+  "browser": "chromium",
+  "results": [
+    {
+      "subject": "sample",
+      "name": "export buttons enabled once modules settle",
+      "ok": true
+    },
+    {
+      "subject": "sample",
+      "name": "PDF downloaded",
+      "ok": true,
+      "detail": "RWA-Audit-Report-SAMPLE-2026-12-15.pdf"
+    },
+    {
+      "subject": "sample",
+      "name": "CSV downloaded",
+      "ok": true,
+      "detail": "RWA-Raw-Dataset-SAMPLE-2026-12-15.csv"
+    },
+    {
+      "subject": "sample",
+      "name": "JSON downloaded",
+      "ok": true,
+      "detail": "RWA-Research-Export-SAMPLE-2026-12-15.json"
+    },
+    {
+      "subject": "sample",
+      "name": "JSON status",
+      "ok": true,
+      "detail": {
+        "status": "demo",
+        "subject": {
+          "kind": "demo",
+          "wallet": null,
+          "label": "Sample portfolio (demo)"
+        },
+        "watermark": "SAMPLE DATA — illustrative portfolio, not a wallet and not an observation",
+        "total_usd": 346000,
+        "total_status": "demo",
+        "priced": 5,
+        "unpriced": 0,
+        "composite": null,
+        "included": "0/8"
+      }
+    },
+    {
+      "subject": "sample",
+      "name": "JSON total = sum of priced holding rows",
+      "ok": true,
+      "detail": {
+        "sum": 346000,
+        "total": 346000
+      }
+    },
+    {
+      "subject": "sample",
+      "name": "JSON composite = floor(mean of observed modules)",
+      "ok": true,
+      "detail": {
+        "composite": null,
+        "recomputed": null,
+        "observed": []
+      }
+    },
+    {
+      "subject": "sample",
+      "name": "CSV carries the JSON total",
+      "ok": true,
+      "detail": 346000
+    },
+    {
+      "subject": "sample",
+      "name": "CSV carries the composite value",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "subject": "sample",
+      "name": "CSV carries every module's status",
+      "ok": true,
+      "detail": [
+        "assetRisk:insufficient",
+        "issuerDueDiligence:insufficient",
+        "legalCompliance:insufficient",
+        "custodyPor:insufficient",
+        "oracleIntegrity:insufficient",
+        "liquidityRedemption:insufficient",
+        "yieldRiskAdjusted:insufficient",
+        "portfolioAggregate:demo"
+      ]
+    },
+    {
+      "subject": "sample",
+      "name": "CSV holding rows match JSON holding rows",
+      "ok": true,
+      "detail": {
+        "rows": 5
+      }
+    },
+    {
+      "subject": "sample",
+      "name": "CSV schema version matches JSON",
+      "ok": true,
+      "detail": "rwa-report/1"
+    },
+    {
+      "subject": "sample",
+      "name": "PDF carries the total",
+      "ok": true,
+      "detail": "$346,000"
+    },
+    {
+      "subject": "sample",
+      "name": "PDF carries the composite",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "subject": "sample",
+      "name": "PDF carries the included-modules count",
+      "ok": true,
+      "detail": "0 of 8"
+    },
+    {
+      "subject": "sample",
+      "name": "PDF and CSV carry the sample watermark",
+      "ok": true,
+      "detail": "SAMPLE DATA — illustrative portfolio, not a wallet and not a"
+    },
+    {
+      "subject": "sample",
+      "name": "same generated_at / schema in all three",
+      "ok": true,
+      "detail": "2026-12-15T23:52:57.137Z"
+    },
+    {
+      "subject": "sample",
+      "name": "no page errors",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "subject": "sample",
+      "name": "nothing sent off-machine (aborted hosts listed)",
+      "ok": true,
+      "detail": [
+        "fonts.googleapis.com",
+        "cdn.jsdelivr.net",
+        "unpkg.com",
+        "api.llama.fi"
+      ]
+    },
+    {
+      "subject": "sample",
+      "name": "on-page summary",
+      "ok": true,
+      "detail": "Downloaded JSON:SAMPLE DATA — illustrative portfolio, not a wallet and not an observationSubject: Sample portfolio (demo) · Currency: USDTotal RWA exposure: $346,000 (sample) · Unpriced holdings: 0Com"
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "export buttons enabled once modules settle",
+      "ok": true
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "PDF downloaded",
+      "ok": true,
+      "detail": "RWA-Audit-Report-SAMPLE-2026-12-15.pdf"
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "CSV downloaded",
+      "ok": true,
+      "detail": "RWA-Raw-Dataset-SAMPLE-2026-12-15.csv"
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "JSON downloaded",
+      "ok": true,
+      "detail": "RWA-Research-Export-SAMPLE-2026-12-15.json"
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "JSON status",
+      "ok": true,
+      "detail": {
+        "status": "demo",
+        "subject": {
+          "kind": "demo",
+          "wallet": null,
+          "label": "Sample portfolio (demo)"
+        },
+        "watermark": "SAMPLE DATA — illustrative portfolio, not a wallet and not an observation",
+        "total_usd": 346000,
+        "total_status": "demo",
+        "priced": 5,
+        "unpriced": 0,
+        "composite": null,
+        "included": "0/8"
+      }
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "JSON total = sum of priced holding rows",
+      "ok": true,
+      "detail": {
+        "sum": 346000,
+        "total": 346000
+      }
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "JSON composite = floor(mean of observed modules)",
+      "ok": true,
+      "detail": {
+        "composite": null,
+        "recomputed": null,
+        "observed": []
+      }
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "CSV carries the JSON total",
+      "ok": true,
+      "detail": 346000
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "CSV carries the composite value",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "CSV carries every module's status",
+      "ok": true,
+      "detail": [
+        "assetRisk:insufficient",
+        "issuerDueDiligence:insufficient",
+        "legalCompliance:insufficient",
+        "custodyPor:insufficient",
+        "oracleIntegrity:insufficient",
+        "liquidityRedemption:insufficient",
+        "yieldRiskAdjusted:insufficient",
+        "portfolioAggregate:demo"
+      ]
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "CSV holding rows match JSON holding rows",
+      "ok": true,
+      "detail": {
+        "rows": 5
+      }
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "CSV schema version matches JSON",
+      "ok": true,
+      "detail": "rwa-report/1"
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "PDF carries the total",
+      "ok": true,
+      "detail": "$346,000"
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "PDF carries the composite",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "PDF carries the included-modules count",
+      "ok": true,
+      "detail": "0 of 8"
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "PDF and CSV carry the sample watermark",
+      "ok": true,
+      "detail": "SAMPLE DATA — illustrative portfolio, not a wallet and not a"
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "same generated_at / schema in all three",
+      "ok": true,
+      "detail": "2026-12-15T23:52:58.204Z"
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "no page errors",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "nothing sent off-machine (aborted hosts listed)",
+      "ok": true,
+      "detail": [
+        "fonts.googleapis.com",
+        "cdn.jsdelivr.net",
+        "unpkg.com",
+        "api.llama.fi"
+      ]
+    },
+    {
+      "subject": "fixture-wallet",
+      "name": "on-page summary",
+      "ok": true,
+      "detail": "Downloaded JSON:SAMPLE DATA — illustrative portfolio, not a wallet and not an observationSubject: Sample portfolio (demo) · Currency: USDTotal RWA exposure: $346,000 (sample) · Unpriced holdings: 0Com"
+    }
+  ]
+}
