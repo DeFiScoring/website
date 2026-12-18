@@ -3219,6 +3219,30 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "security-authz-control-plane",
+   "test": "test/security-authz-control-plane.mjs",
+   "pr": 944,
+   "status": "main",
+   "note": "passes on current main (47 checks, 13 gaps); runner line added with the manifest classification"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "security-authz-identity",
+   "test": "test/security-authz-identity.mjs",
+   "pr": 944,
+   "status": "main",
+   "note": "passes on current main (86 checks, 4 gaps); runner line added with the manifest classification"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "security-authz-routes",
+   "test": "test/security-authz-routes.mjs",
+   "pr": 944,
+   "status": "main",
+   "note": "passes on current main (135 checks); runner line added with the manifest classification"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "action-pins",
    "test": "test/action-pins.mjs",
    "pr": 656,
