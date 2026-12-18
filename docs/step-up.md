@@ -34,7 +34,7 @@ permission has no row. Every read-only action is `required: false`. These action
 
 Every node action the owner (Super Admin) holds requires step-up, manual quarantine and rollback included. The
 owner decision on #214 (2026-12-10) reads: "Super Admin | every node action: canary, allocation, drain, rollback,
-quarantine, rotate, revoke, retire, register and verify | Step-up: each one", and "`owner` gains ... 
+quarantine, rotate, revoke, retire, register and verify | Step-up: each one", and "`owner` gains ...
 `endpoint.quarantine` and `credentials.rotate`, all behind step-up." The automatic guard quarantine
 (`system:guard`) is not a principal's action and needs no step-up, so a bad endpoint still stops receiving traffic
 without waiting for a person.
