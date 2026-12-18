@@ -181,7 +181,7 @@ export function subjectDependencies(view, subjectId, opts = {}) {
   return {
     ...base, state, ...(partialReasons.length ? { partial_reasons: partialReasons } : {}),
     historical: Number.isSafeInteger(opts.now) ? view.as_of < opts.now : null,
-    freshness: freshness(opts),
+    freshness: carryFreshness(opts),
     guards: {
       depth_limit_hit: found.depth_limit_hit, cycles: [...found.cycles.values()].sort((a, b) => cmpStr(a.join(">"), b.join(">"))),
       steps: budget.steps, max_steps: MAX_STEPS, step_limit_hit: budget.hit,
@@ -193,7 +193,7 @@ export function subjectDependencies(view, subjectId, opts = {}) {
 
 /* opts.freshness { recorded_at: unix ms of the newest registry write, stale: boolean } — the caller judges
    staleness with worker/lib/freshness.js (thresholds live only there); this only carries it. */
-function freshness(opts) {
+function carryFreshness(opts) {
   const f = opts.freshness;
   if (!f || !Number.isSafeInteger(f.recorded_at) || typeof f.stale !== "boolean") return null;
   return { recorded_at: iso(f.recorded_at), stale: f.stale };

@@ -60,8 +60,6 @@
     if (e.closes_cycle) f.push('<span class="dx-flag" data-flag="cycle">Cycle, not followed</span>');
     return f.join(" ");
   }
-  function scroll(label, inner) { return '<div class="dx-scroll" role="region" tabindex="0" aria-label="' + esc(label) + '">' + inner + "</div>"; }
-
   /* ---------- subject answer ---------- */
 
   // Nested list: from the subject, each direction, following the returned edges.
@@ -83,26 +81,27 @@
     return inner ? '<div class="dx-tree" data-view="list" data-direction="' + dir + '">' + inner + "</div>" : "";
   }
 
-  function table(body) {
-    var rows = body.edges.map(function (e) {
-      return '<tr data-edge="' + esc(e.key) + '" data-direction="' + esc(e.direction) + '" data-state="' + esc(e.state) + '">' +
-        '<td data-label="Direction">' + (e.direction === "down" ? "Relies on" : "Dependent") + "</td>" +
-        '<td class="num" data-label="Hop">' + esc(e.hop) + "</td>" +
-        '<td data-label="Relies">' + idCell(e.holder) + "</td>" +
-        '<td data-label="Edge">' + esc(kindText(e)) + (e.read_reversed ? '<span class="rs-sub">recorded as ' + esc(e.kind) + ", read in reverse</span>" : "") + "</td>" +
-        '<td data-label="Relies on">' + idCell(e.target) + "</td>" +
-        '<td data-label="State">' + esc(STATE[e.state] || e.state) + (flags(e, true) ? " " + flags(e, true) : "") + "</td>" +
-        '<td data-label="Criticality">' + esc(CRIT[e.criticality] || e.criticality) + (e.criticality_reason ? '<span class="rs-sub">' + esc(e.criticality_reason) + "</span>" : "") + "</td>" +
-        '<td data-label="Exposure">' + (e.exposure ? esc(e.exposure.amount) + " " + esc(e.exposure.unit) : "Not recorded") + "</td>" +
-        '<td data-label="Source"><span class="rs-sub">' + esc(e.source) + "</span></td>" +
-        '<td data-label="As of">' + esc(day(e.as_of)) + "</td></tr>";
-    }).join("");
-    return scroll("Dependency edges table",
-      '<table class="rs-table dx-table dx-nosort" data-view="table"><caption>Every edge returned, with its source and as-of date. ' +
-      "Read each row as: the first party relies on the second.</caption><thead><tr>" +
-      '<th scope="col">Direction</th><th scope="col" class="num">Hop</th><th scope="col">Relies</th><th scope="col">Edge</th>' +
-      '<th scope="col">Relies on</th><th scope="col">State</th><th scope="col">Criticality</th><th scope="col">Exposure</th>' +
-      '<th scope="col">Source</th><th scope="col">As of</th></tr></thead><tbody>' + rows + "</tbody></table>");
+  function edgeTable(body) {
+    return '<div data-view="table">' + root.DefiTable.html({
+      id: "dx-edges",
+      className: "rs-table dx-table",
+      caption: { title: "Every edge returned, with its source and as-of date", note: "Read each row as: the first party relies on the second." },
+      complete: true,
+      rows: body.edges,
+      rowAttrs: function (e) { return { "data-edge": e.key, "data-direction": e.direction, "data-state": e.state }; },
+      columns: [
+        { key: "direction", label: "Direction", cell: function (e) { return e.direction === "down" ? "Relies on" : "Dependent"; } },
+        { key: "hop", label: "Hop", quantity: "count", value: function (e) { return e.hop; } },
+        { key: "holder", label: "Relies", cell: function (e) { return idCell(e.holder); } },
+        { key: "edge", label: "Edge", cell: function (e) { return esc(kindText(e)) + (e.read_reversed ? '<span class="rs-sub">recorded as ' + esc(e.kind) + ", read in reverse</span>" : ""); } },
+        { key: "target", label: "Relies on", cell: function (e) { return idCell(e.target); } },
+        { key: "state", label: "State", cell: function (e) { return esc(STATE[e.state] || e.state) + (flags(e, true) ? " " + flags(e, true) : ""); } },
+        { key: "criticality", label: "Criticality", cell: function (e) { return esc(CRIT[e.criticality] || e.criticality) + (e.criticality_reason ? '<span class="rs-sub">' + esc(e.criticality_reason) + "</span>" : ""); } },
+        { key: "exposure", label: "Exposure", cell: function (e) { return e.exposure ? esc(e.exposure.amount) + " " + esc(e.exposure.unit) : "Not recorded"; } },
+        { key: "source", label: "Source", cell: function (e) { return '<span class="rs-sub">' + esc(e.source) + "</span>"; } },
+        { key: "as_of", label: "As of", cell: function (e) { return esc(day(e.as_of)); } },
+      ],
+    }) + "</div>";
   }
 
   function counts(body) {
@@ -153,7 +152,7 @@
     var dirs = body.direction === "both" ? ["down", "up"] : [body.direction];
     return h + '<section aria-labelledby="dx-list-h"><h2 id="dx-list-h">Nested list</h2>' +
       dirs.map(function (d) { var t = tree(body, d); return t ? "<h3>" + (d === "down" ? "Relies on" : "Relied on by") + "</h3>" + t : ""; }).join("") + "</section>" +
-      '<section aria-labelledby="dx-table-h"><h2 id="dx-table-h">All edges</h2>' + table(body) + "</section>" + counts(body) + "</div>";
+      '<section aria-labelledby="dx-table-h"><h2 id="dx-table-h">All edges</h2>' + edgeTable(body) + "</section>" + counts(body) + "</div>";
   }
 
   /** Shared answer → html. Pure. */
@@ -163,17 +162,29 @@
     var h = '<div data-dx-state="' + esc(body.state) + '" data-dx-kind="shared"><p class="dx-copy" data-copy="recorded">' + esc(body.copy.recorded) + "</p>" +
       '<p>Members: ' + body.subjects.map(idCell).join(", ") + "</p>";
     if (body.state === "none_recorded") return h + '<p data-empty="none-recorded">No recorded dependency is shared by two or more of these subjects. That does not mean they share none.</p></div>';
-    var rows = body.shared.map(function (s) {
-      return '<tr data-shared="' + esc(s.id) + '"><th scope="row" data-label="Dependency">' + idCell(s.id) + '<span class="rs-sub">' + esc(TYPE[s.type] || s.type) + "</span></th>" +
-        '<td class="num" data-label="Members">' + esc(s.member_count) + '</td><td data-label="Paths"><ul class="dx-paths">' + s.members.map(function (m) {
-          return "<li>" + m.paths.map(function (p) {
-            return p.nodes.map(function (id, i) { return (i ? " " + esc(kindText(edgeBy[p.edges[i - 1]] || {})) + " " : "") + idCell(id); }).join("");
-          }).join("<br>") + "</li>";
-        }).join("") + "</ul></td>" +
-        '<td data-label="Sources">' + s.members.map(function (m) { return m.paths.map(function (p) { return p.edges.map(function (k) { var e = edgeBy[k] || {}; return '<span class="rs-sub">' + esc(e.source) + ", " + esc(day(e.as_of)) + "</span>"; }).join(""); }).join(""); }).join("") + "</td></tr>";
-    }).join("");
-    return h + scroll("Shared dependencies table", '<table class="rs-table dx-nosort" data-view="table"><caption>Dependencies recorded for two or more members, with each member\'s path.</caption>' +
-      '<thead><tr><th scope="col">Dependency</th><th scope="col" class="num">Members</th><th scope="col">Paths</th><th scope="col">Sources</th></tr></thead><tbody>' + rows + "</tbody></table>") + "</div>";
+    var table = root.DefiTable.html({
+      id: "dx-shared",
+      className: "rs-table",
+      caption: { title: "Dependencies recorded for two or more members, with each member's path" },
+      complete: true,
+      rows: body.shared,
+      rowAttrs: function (s) { return { "data-shared": s.id }; },
+      columns: [
+        { key: "id", label: "Dependency", rowHeader: true, cell: function (s) { return idCell(s.id) + '<span class="rs-sub">' + esc(TYPE[s.type] || s.type) + "</span>"; } },
+        { key: "member_count", label: "Members", quantity: "count", value: function (s) { return s.member_count; } },
+        { key: "paths", label: "Paths", cell: function (s) {
+          return '<ul class="dx-paths">' + s.members.map(function (m) {
+            return "<li>" + m.paths.map(function (p) {
+              return p.nodes.map(function (id, i) { return (i ? " " + esc(kindText(edgeBy[p.edges[i - 1]] || {})) + " " : "") + idCell(id); }).join("");
+            }).join("<br>") + "</li>";
+          }).join("") + "</ul>";
+        } },
+        { key: "sources", label: "Sources", cell: function (s) {
+          return s.members.map(function (m) { return m.paths.map(function (p) { return p.edges.map(function (k) { var e = edgeBy[k] || {}; return '<span class="rs-sub">' + esc(e.source) + ", " + esc(day(e.as_of)) + "</span>"; }).join(""); }).join(""); }).join("");
+        } },
+      ],
+    });
+    return h + '<div data-view="table">' + table + "</div></div>";
   }
 
   root.DefiDependencies = { render: render, renderShared: renderShared, kindText: kindText, KIND: KIND, REASON: REASON };

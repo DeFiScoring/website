@@ -44,6 +44,7 @@ ok("answer statuses: 404 unknown, 400 bad depth, the rest 200",
 /* ---------- renderer ---------- */
 const sandbox = { window: {} };
 vm.createContext(sandbox);
+vm.runInContext(readFileSync(path.join(ROOT, "assets/js/data-table.js"), "utf8"), sandbox);
 vm.runInContext(readFileSync(path.join(ROOT, "assets/js/dependency-explorer.js"), "utf8"), sandbox);
 const X = sandbox.window.DefiDependencies;
 ok("DefiDependencies is exposed without a document", !!X && typeof X.render === "function" && typeof X.renderShared === "function");
@@ -63,7 +64,7 @@ ok("every table row shows its source and as-of date",
 const cells = (h) => h.match(/<t[dh](?= )[^>]*>|<td>|<th>/g).filter((t) => !/scope="col"/.test(t));
 ok("every body cell carries a data-label for the stacked layout at narrow widths",
   [c, X.renderShared(answers.shared.body.data)].every((h) => cells(h).every((t) => /data-label="[^"]+"/.test(t))), cells(c).filter((t) => !/data-label/.test(t)));
-ok("table is in a keyboard-reachable scroll region", /class="dx-scroll" role="region" tabindex="0"/.test(c));
+ok("table is in a keyboard-reachable scroll region", /class="dt-scroll" role="region" tabindex="0"/.test(c));
 ok("depth limit note names the next depth", /More edges lie beyond depth 1\. Raise the depth \(up to 4\)/.test(strip(R("depth_limit"))));
 const p = R("partial");
 ok("partial: disputed edge listed and flagged, with the reason", /data-flag="disputed"/.test(p) && /data-reason="disputed_edges"/.test(p) && /data-dx-state="partial"/.test(p));
