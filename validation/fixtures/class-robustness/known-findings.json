@@ -1,5 +1,5 @@
 {
-  "note": "KNOWN register for relations that fail on the class modules. It is empty: every case runs as an enforcing check. Add an entry only with an issue reference; the suite fails when a listed finding passes but is still listed. Resolved findings below are regressions that must keep passing.",
+  "note": "KNOWN register for relations and invariant families that fail on the class modules. It is empty: every case runs as an enforcing check. Add an entry only with an issue reference; the suite fails when a listed finding passes but is still listed. Resolved findings below are regressions that must keep passing. Entries with `set` belong to that case set (class-invariants: Part 3 of test/validation-class-robustness.mjs); older entries match their set by `pr`.",
   "findings": [],
   "resolved_regressions": [
     {
@@ -64,6 +64,198 @@
       "issue": 621,
       "was": "topNShare lower-cases addresses for exclusions but not for holders, so one EVM holder written in two letter cases counts as two holders (share 0.8 -> 0.56 on the fixture). This may be by design if inputs are checksummed upstream.",
       "fix": "topNShare keys holders by the chain's documented address policy (holderKey): eip155 folded and checksum-verified, solana never folded, no chain = exact; one holder with two different balances is refused."
+    },
+    {
+      "id": "nat.observations.order",
+      "set": "class-native",
+      "model_issue": 187,
+      "issue": 621,
+      "was": "The concentration factor's published `source` joins observation sources in input order, so reordering the two pool-tracker observations of fixture pow() changes the published factor (\"a,b\" vs \"b,a\"). Severity unchanged.",
+      "fix": "Sources are de-duplicated and sorted before joining."
+    },
+    {
+      "id": "nat.observations.redelivery",
+      "set": "class-native",
+      "model_issue": 187,
+      "issue": 621,
+      "was": "An identical concentration observation delivered twice is listed twice in `measurements` and twice in `source`. Severity unchanged.",
+      "fix": "Identical observations collapse (key-order-free comparison) before the factor is computed."
+    },
+    {
+      "id": "nat.incidents.redelivery",
+      "set": "class-native",
+      "model_issue": 187,
+      "issue": 621,
+      "was": "outageHours() sums every incident record, so a redelivered 18 h halt counts 36 h: liveness severity 83 -> 100 on fixture multi_hour_halt.",
+      "fix": "outageHours() merges intervals of one kind (the same merge unobservedHours() already used), so a redelivered or overlapping report of one period counts once."
+    },
+    {
+      "id": "nat.observation.future_invisible",
+      "set": "class-native",
+      "model_issue": 187,
+      "issue": 621,
+      "was": "A concentration observation dated after the evaluation time is used (its negative age passes the max-age test); on fixture pow() a disagreeing late reading turns concentration from assessed (57) to conflicting.",
+      "fix": "Concentration observations and the client distribution dated after as_of are dropped before the factor is computed."
+    },
+    {
+      "id": "nat.facts.future_invisible",
+      "set": "class-native",
+      "model_issue": 187,
+      "issue": 621,
+      "was": "Custody, consensus and liquidity facts dated after the evaluation time are read: each dimension moves from insufficient to assessed.",
+      "fix": "A fact dated after as_of is read as absent: insufficient with reason fact_after_evaluation_time."
+    },
+    {
+      "id": "nat.liveness.future_invisible",
+      "set": "class-native",
+      "model_issue": 187,
+      "issue": 621,
+      "was": "A liveness review whose reviewed_as_of is after the evaluation time counts as current: liveness moves from insufficient to observed_none (severity 5).",
+      "fix": "A review recorded after as_of is insufficient with reason fact_after_evaluation_time."
+    },
+    {
+      "id": "pt.supply_observations.order",
+      "set": "class-protocol-token",
+      "model_issue": 188,
+      "issue": 621,
+      "was": "Two circulating-supply readings share the latest as_of in the fixture; `latest` is the first after a stable sort, so input order picks 1,000,000 or 1,005,000 and the published unlock_share_in_horizon is 0.3 or 0.298507 on fixture large_unlock.",
+      "fix": "A tie on the latest date resolves to the smallest circulating figure (most dilutive), then source; the fixture keeps 0.3."
+    },
+    {
+      "id": "pt.incidents.redelivery",
+      "set": "class-protocol-token",
+      "model_issue": 188,
+      "issue": 621,
+      "was": "An identical incident record delivered twice is counted twice: incidents_in_lookback and confirmed_incidents 1 -> 2 on fixture remediated_incident. Severity unchanged.",
+      "fix": "Identical incident records collapse before counting."
+    },
+    {
+      "id": "pt.facts.future_invisible",
+      "set": "class-protocol-token",
+      "model_issue": 188,
+      "issue": 621,
+      "was": "S05-045 cut off supply only: controls, treasury and liquidity facts dated after the evaluation time are read (each dimension insufficient -> assessed).",
+      "fix": "The same cutoff applies to controls, treasury and liquidity: a fact dated after as_of is absent."
+    },
+    {
+      "id": "pt.incident_review.future_invisible",
+      "set": "class-protocol-token",
+      "model_issue": 188,
+      "issue": 621,
+      "was": "An incident review recorded after the evaluation time counts (negative age is not stale): exploit_history insufficient -> observed_none (10).",
+      "fix": "A review after the cutoff is insufficient with reason incident_review_after_cutoff."
+    },
+    {
+      "id": "pt.incident.future_invisible",
+      "set": "class-protocol-token",
+      "model_issue": 188,
+      "issue": 621,
+      "was": "An incident dated after the evaluation time is inside the lookback (negative age <= lookback_days): exploit_history severity 10 -> 90 on fixture healthy.",
+      "fix": "Incident items dated after the cutoff are not read."
+    },
+    {
+      "id": "nft.holders.redelivery",
+      "set": "class-nft",
+      "model_issue": 192,
+      "issue": 621,
+      "was": "holderConcentration() counts every row, so a redelivered whale row (700 items) doubles: top share 0.7 -> 0.41 and ownership severity 100 -> 82 on fixture one_holder, a favourable move from a duplicate.",
+      "fix": "An identical holder row delivered twice counts once."
+    },
+    {
+      "id": "nft.facts.future_invisible",
+      "set": "class-nft",
+      "model_issue": 192,
+      "issue": 621,
+      "was": "Holder, bid and metadata observations dated after the evaluation time are read (negative age passes the max-age tests): each dimension insufficient -> assessed.",
+      "fix": "An observation dated after as_of is read as absent."
+    },
+    {
+      "id": "nft.sales_dataset.future_invisible",
+      "set": "class-nft",
+      "model_issue": 192,
+      "issue": 621,
+      "was": "A sales dataset whose as_of is after the evaluation time is read (the trades themselves are filtered, the dataset is not): sales_activity and bid_depth insufficient -> assessed.",
+      "fix": "A sales dataset (and its cross-check) dated after as_of is read as absent."
+    },
+    {
+      "id": "nft.floor.future_invisible",
+      "set": "class-nft",
+      "model_issue": 192,
+      "issue": 621,
+      "was": "floorView() shows an ask floor dated after the evaluation time as an assessed indicative floor (display only; no severity reads it).",
+      "fix": "A floor dated after as_of is unavailable with reason observed_after_evaluation_time."
+    },
+    {
+      "id": "der.edges.redelivery",
+      "set": "class-derivative",
+      "model_issue": 191,
+      "issue": 621,
+      "was": "lookthroughIndex() keeps every edge row, so a redelivered identical edge is walked twice: stETH resolves to 2 ETH per unit instead of 1 and wstETH to 2.3 instead of 1.15.",
+      "fix": "Identical copies of one edge collapse; two different records under one edge id are treated as a disputed edge (edge_unusable, sources_in_conflict)."
+    },
+    {
+      "id": "der.depeg_series.redelivery",
+      "set": "class-derivative",
+      "model_issue": 191,
+      "issue": 621,
+      "was": "depegFeature() counts a redelivered discount point: the published `observations` count rises by one. Max discount and longest run unchanged.",
+      "fix": "Identical (t, discount) points collapse."
+    },
+    {
+      "id": "der.cohort.redelivery",
+      "set": "class-derivative",
+      "model_issue": 191,
+      "issue": 621,
+      "was": "cohortSupply() adds every row's claim, so a redelivered stETH supply row raises claims on ETH 500 -> 800 on fixture COHORT (a redelivery could create a #111 divergence).",
+      "fix": "An identical supply row counts once; two different rows for one subject are unresolved (supply_rows_conflict), never summed or picked."
+    },
+    {
+      "id": "der.depeg_point.future_invisible",
+      "set": "class-derivative",
+      "model_issue": 191,
+      "issue": 621,
+      "was": "A discount point dated after the evaluation time is read: depeg severity 4 -> 100 on fixture lst_native.",
+      "fix": "Discount points dated after as_of are filtered before depegFeature()."
+    },
+    {
+      "id": "der.facts.future_invisible",
+      "set": "class-derivative",
+      "model_issue": 191,
+      "issue": 621,
+      "was": "Counterparty and slashing facts dated after the evaluation time are read: each dimension insufficient -> assessed.",
+      "fix": "Every wrapper-factor fact dated after as_of is read as absent."
+    },
+    {
+      "id": "der.bridge_incident.future_invisible",
+      "set": "class-derivative",
+      "model_issue": 191,
+      "issue": 621,
+      "was": "A bridge incident dated after the evaluation time is inside the lookback: bridge severity 25 -> 95 on fixture bridged_canonical.",
+      "fix": "Bridge incidents dated after as_of are not read."
+    },
+    {
+      "id": "der.edge.future_invisible",
+      "set": "class-derivative",
+      "model_issue": 191,
+      "issue": 621,
+      "was": "An edge whose exchange rate was first observed after the evaluation time is walked: stETH gains a second underlying and the underlying severity moves 30 -> 45.",
+      "fix": "lookthroughIndex() skips edges with observed_at after as_of (valid_from was already checked)."
+    },
+    {
+      "id": "inv.stablecoin.stale",
+      "set": "class-invariants",
+      "model_issue": 189,
+      "issue": 621,
+      "was": "checkStaleQuarantine on fixture fiat_ok: once every price is older than the 7-day window, pegFeatures() reports insufficient_venues instead of stale, so the peg input leaves the quarantine list (reason flips input_stale -> required_dimension_insufficient) while it is still past its 6 h budget.",
+      "fix": "Prices that exist but have all aged out of the window are stale, dated at the last price."
+    },
+    {
+      "id": "inv.rwa.stale",
+      "set": "class-invariants",
+      "model_issue": 190,
+      "issue": 621,
+      "was": "checkStaleQuarantine on fixture complete_recent: NAV age is rounded to 0.01 day before the limits are compared, so a NAV up to 7.2 minutes past its 1-day disclosed frequency (or the abstention age) is still fresh.",
+      "fix": "Limits are compared on the exact age; the rounded nav_age_days is display only (as attestations already did)."
     }
   ]
 }

@@ -76,7 +76,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { publicationOrder, recordKey, timeMs } from "./release-record.mjs";
+import { consecutiveUnverified, publicationOrder, recordKey, timeMs } from "./release-record.mjs";
 import { readWorker } from "./attest.mjs";
 
 export const FETCH_STATES = ["present", "absent", "expired", "unreadable", "mismatched", "permission-denied", "rate-limited", "not-found", "fetch-failed"];
@@ -176,7 +176,10 @@ export function readZipEntry(buf, name) {
 // `verify.expected_release` is not compared here: a smoke record for another
 // commit is something a run can legitimately record (the release is then
 // published-unverified), and the ledger already refuses to count it (#553).
-export function recordMismatch(run, rec) {
+// `component` (S20): which publisher's record a workflow leaves. A deploy.yml
+// run writes a Worker record (`component` absent or "worker"), a pages.yml run
+// a Pages record. A record of the other component is not that run's record.
+export function recordMismatch(run, rec, { component = null } = {}) {
   const out = [];
   const differ = (field, listed, record) => out.push({ field, listed, record: record ?? null });
   if (String(rec.run?.id ?? "") !== String(run.id)) differ("run.id", run.id, rec.run?.id);
@@ -184,13 +187,24 @@ export function recordMismatch(run, rec) {
   const namesItsOwn = run.event === "workflow_dispatch" && rec.run?.verify_only === true;
   if (run.head_sha != null && !namesItsOwn && String(rec.commit).toLowerCase() !== String(run.head_sha).toLowerCase()) differ("commit", run.head_sha, rec.commit);
   if (RUN_FAILED.has(run.conclusion) && VERIFIED.has(rec.end_state)) differ("conclusion", run.conclusion, rec.end_state);
+  if (component && (rec.component ?? "worker") !== component) differ("component", component, rec.component ?? "worker");
   return out;
 }
+
+// What each publishing workflow leaves behind (S20). pages.yml names its
+// artifact and file differently from deploy.yml, so a collector that only
+// knew `release-record` read no Pages record at all. A workflow not listed
+// here keeps the deploy.yml names and is not checked for a component.
+export const RECORD_SOURCES = {
+  "deploy.yml": { component: "worker", artifact: "release-record", file: "release-record.json" },
+  "pages.yml": { component: "pages", artifact: "pages-release-record", file: "pages-release-record.json" },
+};
 
 // api(path) → { status, headers, json?, body? } | { error }
 // download(artifact) → { status, headers, bytes } | { error }
 export async function collectRecords({ api, download, repo, workflow = "deploy.yml", branch = "main", limit = 50, at = new Date().toISOString() }) {
-  const report = { schema: 1, repo, workflow, branch, collected_at: at, listing: null, listing_detail: null, runs: [], counts: {} };
+  const source = RECORD_SOURCES[workflow] ?? { component: null, artifact: "release-record", file: "release-record.json" };
+  const report = { schema: 1, repo, workflow, component: source.component, branch, collected_at: at, listing: null, listing_detail: null, runs: [], counts: {} };
   const records = [];
   const list = await api(`/repos/${repo}/actions/workflows/${workflow}/runs?branch=${encodeURIComponent(branch)}&per_page=${limit}`);
   report.listing = classifyHttp(list);
@@ -205,9 +219,9 @@ export async function collectRecords({ api, download, repo, workflow = "deploy.y
     const arts = (await api(`/repos/${repo}/actions/runs/${run.id}/artifacts?per_page=100`)) ?? { error: "API returned nothing" };
     const ac = classifyHttp(arts);
     if (ac !== "ok") { row.state = ac === "expired" ? "fetch-failed" : ac; row.detail = arts.error ?? `artifact list: HTTP ${arts.status}`; continue; }
-    const named = (arts.json?.artifacts ?? []).filter((a) => a.name === "release-record")
+    const named = (arts.json?.artifacts ?? []).filter((a) => a.name === source.artifact)
       .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
-    if (!named.length) { row.state = "absent"; row.detail = "the run uploaded no release-record artifact"; continue; }
+    if (!named.length) { row.state = "absent"; row.detail = `the run uploaded no ${source.artifact} artifact`; continue; }
     const live = named.find((a) => !a.expired);
     if (!live) { row.state = "expired"; row.detail = `expired at ${named[0].expires_at ?? "unknown"}`; row.artifact_id = named[0].id; continue; }
     row.artifact_id = live.id; row.expires_at = live.expires_at ?? null;
@@ -216,13 +230,13 @@ export async function collectRecords({ api, download, repo, workflow = "deploy.y
     if (dc !== "ok") { row.state = dc; row.detail = d.error ?? `download: HTTP ${d.status}`; continue; }
     let rec = null;
     try {
-      const raw = d.json ?? JSON.parse(String(readZipEntry(d.bytes, "release-record.json") ?? ""));
+      const raw = d.json ?? JSON.parse(String(readZipEntry(d.bytes, source.file) ?? ""));
       rec = raw && raw.schema === 1 && raw.commit && raw.end_state ? raw : null;
-      if (!rec) row.detail = "release-record.json is not a schema-1 record";
+      if (!rec) row.detail = `${source.file} is not a schema-1 record`;
     } catch (e) { row.detail = e.message; }
     if (!rec) { row.state = "unreadable"; continue; }
     // Not this run's record (#585): left out of the ledger, and a read failure.
-    const differs = recordMismatch(run, rec);
+    const differs = recordMismatch(run, rec, { component: source.component });
     if (differs.length) {
       const shown = (d, v) => (v == null ? "none" : d.field === "commit" ? String(v).slice(0, 12) : String(v));
       row.state = "mismatched"; row.mismatch = differs.map((d) => d.field);
@@ -582,7 +596,8 @@ function retirement(last, pushes, { now, quietDays }) {
 // verified (#584); a confirmed rollback target never stands in for that.
 export function buildEvidence({ attestation = null, ledger = null, fetchReport = null, records = [], staticId = null, workerId = null,
                                 schedule = null, history = null, legacy = null, secondPublisher = null, now = new Date().toISOString(), maxAgeHours = 2, maxSkewMinutes = 5,
-                                maxConsecutiveUnreachable = 3, displacementWindowMinutes = 30 }) {
+                                maxConsecutiveUnreachable = 3, maxConsecutiveUnverified = 2, displacementWindowMinutes = 30,
+                                staticPublisher = "worker", pagesFetchReport = null }) {
   const findings = [];
   const add = (code, severity, message) => findings.push({ code, severity, message });
 
@@ -833,6 +848,64 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
       + ". Such a run may have published another version of that commit");
   }
 
+  // The static release, judged on its own record (S20). Before the Pages
+  // cutover the Worker's assets serve /release.json, so the Worker run above
+  // is also the static release. After it (#81, #570) Pages serves the static
+  // stamp: its release is the pages.yml entry for that commit, and it is
+  // verified only by its own record. A verified Worker release of the same
+  // commit says nothing about it (the #584 rule, per component), and a Pages
+  // release that failed, or whose latest check failed, is never `verified`.
+  // Pages checks run against the deployment's pages.dev URLs, not the
+  // production host, so the binding is the deployment id on the record; what
+  // production names is the commit only, and that is stated (`info`).
+  let staticRelease = null, staticVerified = true;
+  const staticPubOk = staticPublisher === "worker" || staticPublisher === "pages";
+  // The ledger's publisher answer was computed for one topology; a report
+  // declaring another would judge the static stamp against the wrong ledger.
+  const ledgerStatic = serving?.static_publisher ?? "worker";
+  if (staticPubOk && serving && ledgerStatic !== staticPublisher) add("static-publisher-inconsistent", "unknown",
+    `the ledger identified the publisher with static publisher "${ledgerStatic}", and this report declares "${staticPublisher}": rebuild the ledger with the same --static-publisher`);
+  if (!staticPubOk) {
+    staticVerified = false;
+    add("static-publisher-invalid", "unknown", `static publisher ${shownValue(staticPublisher)} is not "worker" or "pages": who serves /release.json is not declared`);
+  } else if (staticPublisher === "pages") {
+    staticVerified = false;
+    const pruns = pagesFetchReport?.runs ?? [];
+    const pfailed = pruns.filter((r) => READ_FAILURES.has(r.state));
+    const pcomplete = !!pagesFetchReport && pagesFetchReport.listing === "ok" && pfailed.length === 0;
+    if (!pagesFetchReport) add("static-records-not-collected", "unknown", "no Pages fetch report: the Pages ledger's inputs (pages.yml release records) are unknown");
+    else if (pagesFetchReport.listing !== "ok") add(`static-records-listing-${pagesFetchReport.listing}`, "unknown", `Pages runs could not be listed (${pagesFetchReport.listing_detail ?? pagesFetchReport.listing}); an empty Pages ledger here means unread, not no releases`);
+    for (const st of READ_FAILURES) { const n = pruns.filter((r) => r.state === st); if (n.length) add(`static-records-${st}`, "unknown",
+      `${n.length} Pages run(s) with release-record ${st}: ${n.map((r) => `run ${r.run_id}${r.detail ? ` (${r.detail})` : ""}`).join("; ")}`); }
+    const pl = ledger?.pages ?? null, st = serving?.static ?? null;
+    const ptarget = pl?.rollback_target ?? null;
+    staticRelease = { publisher: "pages", run_id: st?.run_id ?? null, commit: st?.commit ?? null, end_state: st?.end_state ?? null,
+      deployment_id: st?.deployment_id ?? null, published_at: st?.published_at ?? null, is_current: st?.is_current ?? null, verified: false,
+      records: { listing: pagesFetchReport ? pagesFetchReport.listing : "missing", runs: pruns.length, read_failures: pfailed.length, complete: pcomplete },
+      rollback_target: ptarget ? { commit: ptarget.commit, deployment_id: ptarget.deployment_id ?? null, run_id: ptarget.run_id ?? null, verified_at: ptarget.verified_at ?? null } : null,
+      deployment_identity: "unverified" };
+    if (serving?.publisher === "github-actions" && st) {
+      const run = `Pages run ${st.run_id ?? "(no run id)"} (${String(st.commit).slice(0, 12)}${st.deployment_id ? `, deployment ${st.deployment_id}` : ""})`;
+      const lv = st.last_verify, failing = lv?.ok === false && lv.failing_checks?.length ? `; failing checks: ${lv.failing_checks.join(", ")}` : "";
+      if (!st.end_state) add("static-run-unverified", "unknown", `${run} published the static site production serves and has no end state on record`);
+      else if (!VERIFIED.has(st.end_state)) add("static-run-unverified", "attention", `${run} published the static site production serves and ended ${st.end_state}: the static release is not verified${failing}`);
+      else if (st.verification_gap) add("static-run-unverified", "attention", `${run} published the static site production serves and its record says ${st.end_state}, but that does not count for its upload: ${st.verification_gap}`);
+      else if (lv?.ok === false) add("static-run-reverify-failed", lv.unreachable ? "unknown" : "attention",
+        `${run} ended ${st.end_state}, but the latest check of it, ${lv.checked_at} by run ${lv.run_id ?? "(no run id)"}, ${lv.unreachable ? "got no answer" : "failed"}${failing}`);
+      const ownVerified = (e) => VERIFIED.has(e?.end_state) && !e.verification_gap && e.last_verify?.ok !== false;
+      const ofCommit = (pl?.entries ?? []).filter((e) => same(String(e.commit).toLowerCase(), String(st.commit).toLowerCase()));
+      if (ofCommit.length > 1) {
+        const all = ofCommit.every(ownVerified);
+        add("static-deployment-unverified", all ? "info" : "unknown", `${ofCommit.length} Pages deployments of ${String(st.commit).slice(0, 12)} are on record (`
+          + ofCommit.map((e) => `run ${e.run_id ?? "—"} ${e.deployment_id ?? "no deployment id"}, ${e.end_state}${ownVerified(e) ? "" : ", not verified"}`).join("; ")
+          + `); /release.json names only the commit, so which one serves is not verified${all ? ", and each of them is verified" : ""}`);
+      } else add("static-deployment-identity-unverified", "info", `/release.json names commit ${String(st.commit).slice(0, 12)} and no Pages deployment id: ${st.deployment_id ?? "a deployment with no id on record"} is the Pages ledger's one deployment of that commit, known by commit only`);
+      if (!ptarget) add("static-rollback-none", "attention", "no verified Pages deployment in the Pages ledger: the static site has no rollback target of its own (a Worker rollback never names a Pages deployment)");
+      staticRelease.verified = ownVerified(st) && !!st.end_state;
+      staticVerified = staticRelease.verified && pcomplete && !!ptarget;
+    }
+  }
+
   // The schedule itself (#573). A run list that could not be read is said, not
   // skipped. Runs missing from the window are always stated: `attention` when
   // a gap is longer than the allowed intervals or fewer than half the expected
@@ -891,6 +964,17 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
     else if (!prev.attestation || !prev.evidence) add("evidence-missing", "attention", `the attestation artifact of ${which} is incomplete: ${prev.detail ?? "a file is missing"}`);
   }
 
+  // Smoke streak (#84): published-unverified releases in a row, newest
+  // first, among the deploy records read, ended by the first verified one
+  // (consecutiveUnverified in release-record.mjs; not-published neither
+  // counts nor resets). Kept apart from the attestation streak above, and
+  // from score-data freshness, which this report does not read (admin health
+  // and job_runs last_success_at carry that, #142).
+  const smokeStreak = consecutiveUnverified(records);
+  const smoke = { consecutive_unverified: smokeStreak, records_read: records.length };
+  if (smokeStreak >= maxConsecutiveUnverified) add("smoke-unverified-repeated", "attention",
+    `${smokeStreak} releases in a row were published without a passing smoke check (published-unverified), newest first among the ${records.length} deploy record(s) read`);
+
   // A verified release that did not stay (#548). Workers Builds deployed each
   // main commit as well, a minute or so after the Actions upload: the Actions
   // release verified, then production served the other build's version.
@@ -946,11 +1030,11 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
   if (legacy && !legacy.quiet) add("legacy-pages-building", "attention", `pages-build-deployment ran ${legacy.runs_last_30d} time(s) in 30 days, last ${legacy.last_run_at} (${legacy.last_conclusion})`);
 
   // `servedVerified` is a condition in its own right, not only a finding above.
-  const verified = production.freshness === "fresh" && attestation.state === "match" && serving?.publisher === "github-actions" && servedVerified
+  const verified = production.freshness === "fresh" && attestation.state === "match" && serving?.publisher === "github-actions" && servedVerified && staticVerified
     && coverage.complete && rollback.basis === "confirmed" && !findings.some((f) => f.severity !== "info");
   const verdict = verified ? "verified" : findings.some((f) => f.severity === "attention") ? "attention" : "unknown";
   return { schema: 1, generated_at: now, verdict, production, worker_identity: workerId, static_identity: staticId, publisher: serving,
-           serving_version: servingVersion, records: coverage, rollback, uncertain_uploads: uncertain, schedule, observations,
+           serving_version: servingVersion, static_publisher: staticPublisher, static_release: staticRelease, records: coverage, rollback, uncertain_uploads: uncertain, schedule, observations, smoke,
            second_publisher: secondPublisher ? { reads: (secondPublisher.reads ?? []).map((r) => ({ commit: r.commit, state: r.state, detail: r.detail ?? null, builds: (r.builds ?? []).length })), builds: publisherBuilds } : null,
            displacements: displaced.map(({ entry: e, o, other }) => ({ run_id: e.run_id ?? null, commit: e.commit, version_id: e.version_id ?? null, published_at: e.published_at,
              observed_at: o.at, observed_run_id: o.run_id, observed_state: o.state, observed_commit: other ?? null, offset_minutes: o.observation?.offset_minutes ?? null })),
@@ -963,6 +1047,16 @@ function servingVersionCell(v) {
   if (!v) return "—";
   if (v.identity === "unverified") return `identity unverified: ${v.candidates.length} published versions of this commit on record (${v.candidates.map((c) => `run ${c.run_id ?? "—"}${c.version_id ? ` \`${c.version_id}\`` : ""}`).join(", ")})`;
   return `version identity unverified: ${v.version_id ? `\`${v.version_id}\`` : "no version id on record"} (run ${v.run_id ?? "—"}), by commit: production names no version id`;
+}
+
+// The static release row (S20): who serves /release.json, and, for Pages,
+// that release's own record.
+function staticReleaseCell(e) {
+  if (e.static_publisher !== "pages") return `${e.static_publisher === "worker" || e.static_publisher == null ? "served by the Worker's assets: the publisher row above" : `undeclared (${e.static_publisher})`}`;
+  const r = e.static_release;
+  if (!r || r.run_id == null) return `Pages: no Pages release on record for the served commit; records ${r?.records?.listing ?? "missing"}`;
+  return `Pages run ${r.run_id}${r.deployment_id ? ` \`${r.deployment_id}\`` : ""}: ${r.end_state ?? "no end state"}${r.verified ? ", verified by its own record" : ", not verified"}; `
+    + `Pages rollback target ${r.rollback_target ? `\`${String(r.rollback_target.commit).slice(0, 12)}\`` : "none"}`;
 }
 
 // The schedule row: the last completed run (not the run the report is in), the
@@ -1007,10 +1101,12 @@ export function summaryMarkdown(e) {
     `| Static stamp | ${e.static_identity?.state ?? "not probed"}${e.static_identity?.format ? ` (${e.static_identity.format})` : ""}, served by ${e.static_identity?.served_by ?? "—"} |`,
     `| Publisher | ${e.publisher?.publisher ?? "—"}${e.publisher?.publisher === "github-actions" ? ` (run ${e.publisher.run_id ?? "—"}: ${e.publisher.end_state ?? "no end state"})` : ""} |`,
     `| Serving version | ${servingVersionCell(e.serving_version)} |`,
+    `| Static release | ${staticReleaseCell(e)} |`,
     `| Records | listing ${e.records.listing}; ${e.records.runs} run(s); ${Object.entries(e.records.counts).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(", ") || "none"} |`,
     `| Rollback target | ${short(e.rollback.commit)} — ${e.rollback.basis}${e.rollback.reason ? `: ${e.rollback.reason}` : ""} |`,
     `| Scheduled attestation | ${scheduleCell(e.schedule)} |`,
     `| Observations | ${observationsCell(e.observations)} |`,
+    `| Smoke streak | ${e.smoke ? `${e.smoke.consecutive_unverified} published-unverified in a row (${e.smoke.records_read} record(s) read)` : "—"} |`,
     `| Second publisher | ${secondPublisherCell(e.second_publisher)} |`,
     `| Legacy GitHub Pages | ${e.legacy_pages ? (e.legacy_pages.quiet ? "quiet" : `building: ${e.legacy_pages.runs_last_30d} run(s) in 30 d, last ${e.legacy_pages.last_run_at}`) : "—"} |`,
     "", ...e.findings.map((f) => `- **${f.severity}** \`${f.code}\`: ${f.message}`), "",
@@ -1141,8 +1237,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         if (classifyHttp(pr) === "ok") legacy = legacyPages(pr.json.workflow_runs, { mainPushes });
       } else if (classifyHttp(wf) === "ok") legacy = legacyPages([], { mainPushes });
     }
+    // --static-publisher worker|pages (or RELEASE_STATIC_PUBLISHER), S20: who
+    // serves /release.json. With "pages", --pages-fetch-report is the
+    // collector's report for pages.yml. An unknown value exits 2.
+    const staticPublisher = arg("--static-publisher") ?? (process.env.RELEASE_STATIC_PUBLISHER || "worker");
+    if (!["worker", "pages"].includes(staticPublisher)) {
+      console.error("usage: release-evidence.mjs report … [--static-publisher worker|pages] [--pages-fetch-report <file>]"); process.exit(2);
+    }
+    const pagesFetchReport = readJson(arg("--pages-fetch-report"));
     const ev = buildEvidence({ attestation, ledger, fetchReport, records, staticId, workerId, schedule, history, legacy, secondPublisher,
-                               maxAgeHours, maxSkewMinutes });
+                               maxAgeHours, maxSkewMinutes, staticPublisher, pagesFetchReport });
     const md = summaryMarkdown(ev);
     console.log(md);
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");

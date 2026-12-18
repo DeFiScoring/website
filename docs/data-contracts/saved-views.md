@@ -24,8 +24,15 @@ For these kinds, `canonical()` validates parameters, so a server can check saved
 
 ## Rules
 - **Non-pinnable screens.** A view of a screen with `pinnable: false` that was saved as pinned opens on current data, with a notice. It never carries `as_of`. Portfolio exposure is computed from the user's current holdings, and there is no stored portfolio snapshot to pin to. Whether portfolios should gain snapshots is an open product decision for #224/#233.
+- **Pinned without a date.** A view saved as pinned on a pinnable screen with neither `pinned_as_of` nor `params.as_of` opens nowhere: `href` is `null` and the note asks the user to open it on current data or choose a snapshot. It never falls back to live data silently (added 2026-12-16).
 - **Missing keys.** A required key that is absent is reported in `missing`. The screen then shows its own empty state, for example "No portfolio chosen", and no substitute value is used.
 - **Unchanged rules.** Unknown and invalid keys are dropped and listed. Defaults and transient keys are dropped silently. Canonical order is schema order.
+
+## Additional kinds from the review branch
+
+`portfolio` is a second kind on `/research/portfolio/`. It pins `run` to a stored look-through id (`lkt_` plus 32 hex), not a date. `portfolio_exposure` stays non-pinnable and is what the current page reads.
+
+`review_queue` (`/research/review/queue/`) stores the parameters `parseItemQuery` accepts. It has no pin. `incident_queue` stays in `PROPOSED_SCHEMAS` until that screen exists; its filters are sets, so the same values in any order save as one view.
 
 ## Not covered here
 - The server handler and the `saved_views` table (S03 route and migration).

@@ -24,7 +24,7 @@
 // ----------------------------------------------------------------------------
 
 import { STATUS } from "./incidents.js";
-import { ITEM_TYPES, STATE, itemPermissions } from "./review-queue.js";
+import { ITEM_TYPES, STATE, itemPermissions, subjectView, linkedEvidenceState } from "./review-queue.js";
 
 export const REVIEWER_LIST_VERSION = "1.0.0";
 export const MAX_LIMIT = 100;
@@ -225,7 +225,7 @@ export function listIncidents(incidents, query, { session, now, inScope }) {
  * on; those carry `permissions.reason` (#235 "shown, not actionable").
  * → { rows, next_cursor, matched }
  */
-export function listItems(items, query, { role, user_id, authorize, now }) {
+export function listItems(items, query, { role, user_id, authorize, now, registry = null, evidenceLookup = null }) {
   const q = query;
   const holder = q.holder === "me" ? user_id : q.holder;
   const matched = items.filter((i) =>
@@ -240,7 +240,11 @@ export function listItems(items, query, { role, user_id, authorize, now }) {
       id: i.id, type: i.type, subject_id: i.subject_id, reason: i.reason, source: i.source,
       state: i.state, holder: i.holder, created_at: i.created_at, due_at: i.due_at,
       age_ms: Math.max(0, now - i.created_at), links: i.links, resolution: i.resolution, version: i.version,
-      permissions: itemPermissions(i, role, authorize, now),
+      permissions: itemPermissions(i, role, authorize, now, { user_id, registry }),
+      // Only when the route injects the lookups: merged/retired subject and
+      // superseded linked evidence, shown on the row rather than discovered on claim.
+      ...(registry ? { subject: subjectView(i, registry) } : {}),
+      ...(evidenceLookup ? { linked_evidence: linkedEvidenceState(i, evidenceLookup) } : {}),
     })),
     next_cursor: p.next_cursor,
     matched: matched.length,

@@ -1,0 +1,66 @@
+diff --git a/docs/data-contracts/risk-diligence-annex.md b/docs/data-contracts/risk-diligence-annex.md
+index 2e773c68..86d37193 100644
+--- a/docs/data-contracts/risk-diligence-annex.md
++++ b/docs/data-contracts/risk-diligence-annex.md
+@@ -5,6 +5,6 @@
+ - `buildAnnex` keeps missing and conflicting attributes explicit. It rejects text that implies enforceability, bankruptcy remoteness, investor protection, legal immunity or accounting treatment unless a reviewed legal statement backs it. It suppresses unreviewed jurisdictional interpretations and rule mappings past their recheck date. Restricted raw material is replaced by a stated limitation.
+ - The model inventory distinguishes deterministic reconciliation, statistical models and AI explanations. Each entry needs a version, validation state, approved use and owner.
+ - `renderPdfModel` and `renderPackage` render the same annex; `exportParity` compares them cell by cell.
+-- `present` rejects a superseded revision shown as current. `externalUse` stays disabled until scope review, source rights, intended-use review and an independent sign-off have all passed. `buildReport` works without the annex.
++- `present` rejects a superseded revision shown as current. `externalUse` stays disabled until scope review, source rights, intended-use review and an independent sign-off have all passed. `buildReport` works without the annex and never changes the core: `core_digest` is the same with or without it. An annex that would overwrite a core field, is dated after the report's `as_of`, or covers a subject outside the report's `subjects` is withheld with `annex_reason`.
+ 
+ Prototype: `prototype/risk-pro/annex.html`.
+diff --git a/test/risk-diligence-annex.mjs b/test/risk-diligence-annex.mjs
+index fff79dfe..45d6d342 100644
+--- a/test/risk-diligence-annex.mjs
++++ b/test/risk-diligence-annex.mjs
+@@ -59,7 +59,17 @@ check('a correction is a linked version', corrected.supersedes === 1 && correcte
+ check('a historical annex presented as current is rejected', D.present(annex, { chain: [annex, corrected], as_current: true }).reason === 'historical_annex_presented_as_current');
+ check('a historical annex may be shown labelled historical', D.present(annex, { chain: [annex, corrected], as_current: false }).label.startsWith('historical'));
+ check('external use is disabled until scope, rights, intended use and independent sign-off pass', !D.externalUse({ scope_review: 'passed', source_rights: 'passed', intended_use_review: 'passed' }).enabled && D.externalUse({ scope_review: 'passed', source_rights: 'passed', intended_use_review: 'passed', independent_signoff: 'passed' }).enabled);
+-check('core Pro report is usable without the module', D.buildReport({ id: 'rep1', positions: 3 }).appendix === null && D.buildReport({ id: 'rep1' }, { annex, entitled: false }).appendix === null && D.buildReport({ id: 'rep1' }, { annex, entitled: true }).appendix.title.startsWith('Institutional'));
++const core = { id: 'rep1', as_of: '2026-12-15', subjects: subjects.map((x) => x.id), claims: [{ id: 'c1', text: 'Health factor 1.42 as of the cutoff' }] };
++check('core Pro report is usable without the module', D.buildReport({ id: 'rep1', positions: 3 }).appendix === null && D.buildReport(core, { annex, entitled: false }).appendix === null && D.buildReport(core, { annex, entitled: true }).appendix.title.startsWith('Institutional'));
++{
++  const before = JSON.stringify(core);
++  const w = D.buildReport(core, { annex, entitled: true }), wo = D.buildReport(core);
++  const strip = ({ appendix, annex_status, ...r }) => JSON.stringify(r);
++  check('the annex never changes the base report claims (#808 residual)', JSON.stringify(core) === before && strip(w) === strip(wo) && w.core_digest === wo.core_digest && w.annex_status === 'appended');
++  check('an annex cannot overwrite a core field (#808 residual)', D.buildReport({ ...core, appendix: 'core-owned' }, { annex, entitled: true }).appendix === 'core-owned');
++  check('an annex dated after the report cutoff is withheld (#808 residual)', D.buildReport({ ...core, as_of: '2026-12-10' }, { annex, entitled: true }).annex_reason === 'annex_after_report_cutoff');
++  check('an annex covering a subject outside the report scope is withheld (#808 residual)', D.buildReport({ ...core, subjects: ['NAT'] }, { annex, entitled: true }).annex_reason === 'annex_subject_outside_report_scope');
++}
+ 
+ const failed = results.filter((x) => !x).length;
+ console.log(`\n${results.length - failed}/${results.length} passed`);
+diff --git a/worker/lib/risk/diligence-annex.js b/worker/lib/risk/diligence-annex.js
+index 18e457a8..f77403f0 100644
+--- a/worker/lib/risk/diligence-annex.js
++++ b/worker/lib/risk/diligence-annex.js
+@@ -113,7 +113,24 @@ export function externalUse(gates = {}) {
+   return { enabled: missing.length === 0, missing };
+ }
+ 
+-/** The core report is built without the annex; the annex is appended only when present and entitled. */
++/**
++ * The core report is built without the annex; the annex is appended only
++ * when present and entitled (#808 residual). The core is never changed: its
++ * fields are copied unaltered and `core_digest` is identical with or without
++ * the annex. An annex that would overwrite a core field, is dated after the
++ * report's cutoff, or covers a subject outside the report's scope is withheld
++ * with a reason instead of appended.
++ */
++const digest = (v) => JSON.stringify(v, Object.keys(v ?? {}).sort());
+ export function buildReport(core, { annex = null, entitled = false } = {}) {
+-  return { ...core, appendix: annex && entitled ? renderPdfModel(annex) : null };
++  const base = { ...core, core_digest: digest(core) };
++  if (!annex || !entitled) return { ...base, appendix: "appendix" in core ? core.appendix : null, annex_status: annex ? "not_entitled" : "absent" };
++  const withheld = (reason) => ({ ...base, appendix: "appendix" in core ? core.appendix : null, annex_status: "withheld", annex_reason: reason });
++  if ("appendix" in core) return withheld("core_field_conflict");
++  if (!core.as_of) return withheld("report_cutoff_unknown");
++  if (annex.as_of > core.as_of) return withheld("annex_after_report_cutoff");
++  if (!Array.isArray(core.subjects)) return withheld("report_scope_unknown");
++  const outside = annex.sections.map((x) => x.subject).filter((x) => !core.subjects.includes(x));
++  if (outside.length) return withheld("annex_subject_outside_report_scope");
++  return { ...base, appendix: renderPdfModel(annex), annex_status: "appended" };
+ }
