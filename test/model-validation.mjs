@@ -175,6 +175,33 @@ const has = (list, code) => list.some((p) => p === code || p.startsWith(code));
   check("validation rows are append-only (no update, no delete)", /append-only/.test(String(upd?.message)) && /append-only/.test(String(del?.message)));
 }
 
+// ── the recorded #527 decision ─────────────────────────────────────────────
+{
+  const rec = JSON.parse(fs.readFileSync(path.join(root, "docs/models/validation-policy.json"), "utf8"));
+  check("#527 policy: recorded policy passes policyProblems", V.policyProblems(rec).length === 0, V.policyProblems(rec));
+  check("#527 policy: every tier requires at least separate_person",
+    TIERS.every((t) => V.INDEPENDENCE_LEVELS.indexOf(rec.tiers[t].independence) >= V.INDEPENDENCE_LEVELS.indexOf("separate_person")), rec.tiers);
+  check("#527 policy: no-validator fallback is unpublished, not enforced yet, nothing obtained is claimed",
+    rec.fallback_when_no_validator === "unpublished" && rec.enforced === false && rec.legal_advice === "not_obtained" && rec.external_quotes === "not_obtained");
+  const ver = { version_id: "stablecoin-risk@1.0.0", params_hash: h("1"), author_ref: AUTHOR };
+  const at = { now: T(2) };
+  for (const tier of TIERS) {
+    const ok = V.validationMissing({ policy: rec, tier, version: ver, records: [REC()], ...at });
+    check(`#527 policy ${tier}: a separate-person pass satisfies the gate`, ok.length === 0, ok);
+    const same = V.validationMissing({ policy: rec, tier, version: ver, records: [REC({ validator_ref: AUTHOR })], ...at });
+    check(`#527 policy ${tier}: author validating their own model is refused`, same.length > 0 && same.some((m) => /validator_is_author/.test(m)), same);
+    const weak = V.validationMissing({ policy: rec, tier, version: ver, records: [REC({ independence: "second_role" })], ...at });
+    check(`#527 policy ${tier}: a second-role-only review is refused`, weak.length > 0, weak);
+    const none = V.validationMissing({ policy: rec, tier, version: ver, records: [], ...at });
+    check(`#527 policy ${tier}: no validator → stays blocked`, none.some((m) => m.startsWith("validation_missing")), none);
+  }
+  const decision = fs.readFileSync(path.join(root, "docs/models/validation-decision-527.md"), "utf8");
+  check("#527 record: names option, reason, date, deciding role, definition, fallback, not-obtained evidence, #202",
+    /separate person/i.test(decision) && /\*\*Reason\.\*\*/.test(decision) && decision.includes("2026-12-18") && /Deciding role: owner/.test(decision)
+    && /## What "validated" means/.test(decision) && /stays unpublished/.test(decision) && /not obtained/i.test(decision) && decision.includes("#202"));
+  check("#527 record: names no person (no email or @handle)", !/@[A-Za-z0-9_-]+|[\w.]+@[\w.]+/.test(decision));
+}
+
 // ── documentation ──────────────────────────────────────────────────────────
 {
   const doc = fs.readFileSync(path.join(root, "docs/models/validation.md"), "utf8");

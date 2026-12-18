@@ -1,6 +1,6 @@
 # Independent model validation
 
-Status: draft for review · Contract `model-validation` 0.1.0 · S21 (DFS-20261218-S21), issues #185 and #526. **Policy owner: #527, undecided.**
+Status: draft for review · Contract `model-validation` 0.1.0 · S21 (DFS-20261218-S21), issues #185 and #526. **Policy: #527 decided 2026-12-18 (separate person, every tier), see [`validation-decision-527.md`](validation-decision-527.md); recorded, not enforced.**
 Code: `worker/lib/model-validation.js` · Suite: `test/model-validation.mjs` · Proposed storage: `test/fixtures/model-validation/proposed-model-validation.sql` (no migration slot requested).
 
 ## Why
@@ -43,7 +43,7 @@ The latest well-formed record governs. A later failure supersedes an earlier pas
 
 ## The policy (#527) and fail-closed behaviour
 
-Until the owner records the #527 decision, `validationMissing()` returns `validation_policy_unset (#527)` for every version, even when the record is perfect. When recorded, the decision has this shape:
+Without a recorded #527 decision, `validationMissing()` returns `validation_policy_unset (#527)` for every version, even when the record is perfect. When recorded, the decision has this shape:
 
 ```json
 { "decided": true, "issue": "#527", "decided_by_role": "owner", "decided_at": "…Z",
@@ -53,13 +53,13 @@ Until the owner records the #527 decision, `validationMissing()` returns `valida
 
 Tiers are the #526 rubric tiers (`model-monitoring.js` `TIERS`). The policy must be monotone: tier_1 requires at least the independence and scopes of tier_2, and tier_2 at least those of tier_3. A stronger independence level satisfies a weaker requirement.
 
-The test fixture policy (tier_1 external with reconstruction, tier_2 separate person, tier_3 second role) is an example for the tests. **It is not a recommendation and not a decision.**
+The test fixture policy (tier_1 external with reconstruction, tier_2 separate person, tier_3 second role) is an example for the tests. **It is not the decision.** The decision is in [`validation-policy.json`](validation-policy.json): `separate_person` with conceptual soundness and implementation check for every tier, and an unpublished model when no validator is available.
 
 ## Not wired
 
 The gate is **not wired** into `model-change.js` `promote()` or into any production caller. `promote()` is S08's file (#670) and does not call a gate. Wiring needs three things:
 
-1. the owner's #527 decision;
+1. ~~the owner's #527 decision~~ recorded 2026-12-18;
 2. a migration slot for `model_validations` (S03, #200);
 3. one call in `promote()`, as #526 did for `activationMissing`.
 
