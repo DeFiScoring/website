@@ -1,4 +1,4 @@
-## Unreleased — Methodology board and addressable recovery states (#741, #1060)
+## Unreleased — Methodology board and addressable recovery states (#1060, #741)
 
 Research prototype only, on simulated data. Nothing here is product code,
 and design completion is not proof that a feature works.
