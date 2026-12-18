@@ -2,71 +2,6 @@
  "$comment": "The action.yml of every pinned action commit in .github/workflows, recorded from raw.githubusercontent.com at that commit by `node scripts/action-compat.mjs --record` (read-only). test/action-compat.mjs checks the workflows against it offline: inputs, required inputs, runs.using (Node runtime), version. A pin moved to a new commit fails as unrecorded until its entry is recorded and reviewed in the same PR (#574, docs/action-updates.md).",
  "schema": 1,
  "actions": {
-  "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683": {
-   "version": "v4.2.2",
-   "using": "node20",
-   "inputs": [
-    "clean",
-    "fetch-depth",
-    "fetch-tags",
-    "filter",
-    "github-server-url",
-    "lfs",
-    "path",
-    "persist-credentials",
-    "ref",
-    "repository",
-    "set-safe-directory",
-    "show-progress",
-    "sparse-checkout",
-    "sparse-checkout-cone-mode",
-    "ssh-key",
-    "ssh-known-hosts",
-    "ssh-strict",
-    "ssh-user",
-    "submodules",
-    "token"
-   ],
-   "required": [],
-   "outputs": [
-    "commit",
-    "ref"
-   ],
-   "source": "https://raw.githubusercontent.com/actions/checkout/11bd71901bbe5b1630ceea73d27597364c9af683/action.yml"
-  },
-  "actions/checkout@11d5960a326750d5838078e36cf38b85af677262": {
-   "version": "v4.4.0",
-   "using": "node20",
-   "inputs": [
-    "allow-unsafe-pr-checkout",
-    "clean",
-    "fetch-depth",
-    "fetch-tags",
-    "filter",
-    "github-server-url",
-    "lfs",
-    "path",
-    "persist-credentials",
-    "ref",
-    "repository",
-    "set-safe-directory",
-    "show-progress",
-    "sparse-checkout",
-    "sparse-checkout-cone-mode",
-    "ssh-key",
-    "ssh-known-hosts",
-    "ssh-strict",
-    "ssh-user",
-    "submodules",
-    "token"
-   ],
-   "required": [],
-   "outputs": [
-    "commit",
-    "ref"
-   ],
-   "source": "https://raw.githubusercontent.com/actions/checkout/11d5960a326750d5838078e36cf38b85af677262/action.yml"
-  },
   "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": {
    "version": "v7.0.1",
    "using": "node24",
@@ -100,9 +35,9 @@
    ],
    "source": "https://raw.githubusercontent.com/actions/checkout/3d3c42e5aac5ba805825da76410c181273ba90b1/action.yml"
   },
-  "actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48": {
-   "version": "v4.9.0",
-   "using": "node20",
+  "actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec": {
+   "version": "v5.0.1",
+   "using": "node24",
    "inputs": [
     "allow-dependencies-licenses",
     "allow-ghsas",
@@ -135,7 +70,7 @@
     "invalid-license-changes",
     "vulnerable-changes"
    ],
-   "source": "https://raw.githubusercontent.com/actions/dependency-review-action/2031cfc080254a8a887f58cffee85186f0e49e48/action.yml"
+   "source": "https://raw.githubusercontent.com/actions/dependency-review-action/bbc44d14a204704ccc493733616cd1e93a0321ec/action.yml"
   },
   "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": {
    "version": "v8.0.2",
