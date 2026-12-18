@@ -23,6 +23,7 @@ import { computeWalletScore, SCORE_MODEL_VERSION } from '../lib/score.js';
 import { failedInputs, markFailedInputs, hasFailedInputs } from '../lib/score-inputs.js';
 import { scoringBudgetExhausted } from '../lib/scoring-fetch.js';
 import { walletSubject } from '../lib/subject.js';
+import { walletAdditive } from '../lib/legacy-additive.js';
 
 // The unit the score is computed in. Not a preference — a property of the
 // model. pillarPortfolioHealth buckets portfolio size against fixed dollar
@@ -72,7 +73,9 @@ export async function handleWalletScore(request, env, baseHeaders = {}) {
   }
 
   const { result } = await scoreAndPersistWallet(env, url.origin, address, { chainFilter, allChains, chainsToScan, requestedFiat });
-  return jsonRes(result, 200, baseHeaders);
+  // Additive fields only (#180): quantity and scale, stated scored or not.
+  // The result itself is what was persisted; it is not changed.
+  return jsonRes(walletAdditive(result), 200, baseHeaders);
 }
 
 /**

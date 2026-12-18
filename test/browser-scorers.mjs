@@ -220,18 +220,18 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
 
 // ── scale maps and composites (S21) ────────────────────────────────────────
 // A linear remap between scoring scales, or an inline weighted composite, is
-// a model even when it types no cut-off. Each must be listed; an unregistered
-// one is pinned open below until the owner decides its disposition.
+// a model even when it types no cut-off. Each must be listed. The one
+// unregistered case the scan found (defi-onchain.js#preliminaryScore) was
+// removed on the owner's decision of 2026-12-18; nothing is pinned open.
 {
-  const withExtra = (extra) => {
+  const withExtra = (extra, base = scan) => {
     const s = scanSource(extra.file, extra.text);
-    return { ...scan, scaleMaps: [...scan.scaleMaps, ...s.scaleMaps], composites: [...scan.composites, ...s.composites] };
+    return { ...base, scaleMaps: [...base.scaleMaps, ...s.scaleMaps], composites: [...base.composites, ...s.composites] };
   };
-  check("the scan finds the dashboard ledger remap and the preliminary browser score",
-    scan.scaleMaps.some((m) => m.site === "assets/js/dashboard-score.js#drawLedger") &&
-    scan.scaleMaps.some((m) => m.site === "assets/js/defi-onchain.js#preliminaryScore") &&
-    scan.composites.some((c) => c.site === "assets/js/defi-onchain.js#preliminaryScore"),
-    { maps: scan.scaleMaps.map((m) => m.site), composites: scan.composites.map((c) => c.site) });
+  check("the scan finds the dashboard ledger remap (the registered wallet-credit display)",
+    scan.scaleMaps.some((m) => m.site === "assets/js/dashboard-score.js#drawLedger"), scan.scaleMaps.map((m) => m.site));
+  check("the scan finds no browser composite and no remap in defi-onchain.js",
+    scan.composites.length === 0 && scan.scaleMaps.every((m) => m.file !== "assets/js/defi-onchain.js"), { maps: scan.scaleMaps, composites: scan.composites });
 
   const fwd = inventoryProblems(withExtra({ file: "assets/js/new-module.js", text: "function toWallet(p) {\n  return Math.round(300 + (p / 100) * 550);\n}\n" }), inv);
   check("an unlisted 0-100 → 300-850 remap fails", fwd.some((p) => p === "unlisted scale map assets/js/new-module.js#toWallet (0-100>300-850)"), fwd);
@@ -239,39 +239,62 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   check("an unlisted 300-850 → 0-1 remap on a score fails", back.some((p) => p === "unlisted scale map assets/js/new-module.js#pct (300-850>0-1)"), back);
   const notScore = scanSource("assets/js/x.js", "function radius(r) {\n  return (r - 50) / 50;\n}\nfunction hhiPts(hhi) {\n  return (hhi - 5000) / 50;\n}\n");
   check("an inverse remap on a non-score identifier is not a scale map", notScore.scaleMaps.length === 0, notScore.scaleMaps);
-  const comp = inventoryProblems(withExtra({ file: "assets/js/new-module.js", text: "function mix(a, b, c) {\n  return a * 0.5 + b * 0.3 + c * 0.2;\n}\n" }), inv);
+  const MIX = { file: "assets/js/new-module.js", text: "function mix(a, b, c) {\n  return a * 0.5 + b * 0.3 + c * 0.2;\n}\n" };
+  const comp = inventoryProblems(withExtra(MIX), inv);
   check("an unlisted three-term weighted composite fails", comp.some((p) => p.startsWith("unlisted composite assets/js/new-module.js#mix")), comp);
   const two = scanSource("assets/js/x.js", "function lerp(a, b) {\n  return a * 0.5 + b * 0.5;\n}\n");
   check("a two-term blend is not a composite", two.composites.length === 0, two.composites);
-  const reweighted = inventoryProblems({ ...scan, composites: scan.composites.map((c) => c.site.endsWith("#preliminaryScore") ? { ...c, weights: [[0.3, 0.15, 0.15, 0.15, 0.15, 0.1], c.weights[1]] } : c) }, inv);
-  check("a changed composite weight fails", reweighted.some((p) => p === "composite weights differ for assets/js/defi-onchain.js#preliminaryScore"), reweighted);
+  const invMix = { ...inv, composites: [{ site: "assets/js/new-module.js#mix", weights: [[0.5, 0.3, 0.2]], model: "none", state: "unregistered", note: "fixture", proposed: "fixture" }] };
+  check("a listed composite with equal weights agrees", inventoryProblems(withExtra(MIX), invMix).length === 0, inventoryProblems(withExtra(MIX), invMix));
+  const reweighted = inventoryProblems(withExtra({ ...MIX, text: MIX.text.replace("0.5", "0.6") }), invMix);
+  check("a changed composite weight fails", reweighted.includes("composite weights differ for assets/js/new-module.js#mix"), reweighted);
   const remapped = inventoryProblems({ ...scan, scaleMaps: scan.scaleMaps.map((m) => m.site.endsWith("#drawLedger") ? { ...m, maps: [{ from: [0, 100], to: [300, 900] }] } : m) }, inv);
   check("a changed remap range fails", remapped.some((p) => p.startsWith("scale maps differ for assets/js/dashboard-score.js#drawLedger")), remapped);
-  const gone = inventoryProblems({ ...scan, scaleMaps: [], composites: [] }, inv);
-  check("removing the remaps and composite leaves stale entries that fail",
-    gone.includes("stale scale_maps entry assets/js/defi-onchain.js#preliminaryScore") && gone.includes("stale composites entry assets/js/defi-onchain.js#preliminaryScore"), gone);
+  check("a listed composite the scan no longer finds is stale", inventoryProblems(scan, invMix).includes("stale composites entry assets/js/new-module.js#mix"));
+  const gone = inventoryProblems({ ...scan, scaleMaps: [] }, inv);
+  check("removing the ledger remap leaves a stale entry that fails", gone.includes("stale scale_maps entry assets/js/dashboard-score.js#drawLedger"), gone);
 
   const FIELDS = ["site", "model", "state", "note"];
   const badMaps = inv.scale_maps.filter((m) => FIELDS.some((f) => !m[f]) || !(m.state in inv.states) || !m.maps?.length);
   const badComp = inv.composites.filter((c) => FIELDS.some((f) => !c[f]) || !(c.state in inv.states) || !c.weights?.length);
   check("every scale map and composite entry states model, state and note with a known state", badMaps.length + badComp.length === 0, { badMaps, badComp });
-  const unreg = [...inv.scale_maps, ...inv.composites].filter((e) => e.state === "unregistered" && !e.proposed);
-  check("every unregistered scale map or composite carries a proposed disposition", unreg.length === 0, unreg.map((e) => e.site));
+  check("the removal of the preliminary browser score is recorded", inv.removed_by_523.some((r) => r.site === "assets/js/defi-onchain.js#preliminaryScore" && /unavailable/.test(r.now)));
+}
 
-  // Independent recomputation: weights are read from the module's text, not
-  // from the inventory, and the factor list is the one the module returns.
-  const dfo = read("assets/js/defi-onchain.js");
-  const fn = functionSource(dfo, "preliminaryScore") || "";
-  const shown = [...fn.matchAll(/weight:\s*(\d+),/g)].map((m) => Number(m[1])).filter((w) => w > 0);
-  const computed = scan.composites.find((c) => c.site.endsWith("defi-onchain.js#preliminaryScore")).weights.flat().map((w) => Math.round(w * 100));
-  check("the factor weights the module displays equal the weights its arithmetic applies (display = computation)",
-    JSON.stringify(shown) === JSON.stringify(computed), { shown, computed });
-  check("the preliminary score is labelled with the wallet band table (the clash the decision card records)",
-    /window\.DefiBands\.labelFor\(score\)/.test(fn), null);
-  const reg = LEGACY_MODELS.find((m) => m.family.family_id === "wallet-credit");
-  const regWeights = Object.values(reg.params.pillar_weights).sort().join(",");
-  check("neither preliminary weight set is the registered wallet-credit pillar weight set",
-    inv.composites[0].weights.every((w) => [...w].sort().join(",") !== regWeights), { regWeights });
+// ── the dashboard shows no number when the scoring service is down (S21) ──
+// Owner decision 2026-12-18 (Option B): run the real scripts with
+// /api/wallet-score failing (503, and a network error) and read what
+// DefiAPI.getScore hands every renderer.
+{
+  const wallet = "0x1111111111111111111111111111111111111111";
+  for (const mode of ["http_503", "network_error"]) {
+    const box = { console: { warn() {}, log() {}, info() {}, error() {} }, URL, Date, Math, JSON, Promise, Error, Array, Object, String, Number, setTimeout, clearTimeout, encodeURIComponent };
+    box.window = box;
+    box.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+    box.document = { addEventListener() {}, getElementById: () => null, querySelectorAll: () => [], readyState: "complete" };
+    box.addEventListener = () => {};
+    box.dispatchEvent = () => {};
+    box.CustomEvent = class { constructor(t, o) { this.type = t; this.detail = o?.detail; } };
+    const calls = [];
+    box.fetch = async (u) => {
+      calls.push(String(u));
+      if (mode === "network_error") throw new Error("network down");
+      return { ok: false, status: 503, json: async () => ({ success: false }) };
+    };
+    for (const f of ["assets/js/score-bands.js", "assets/js/defi-onchain.js", "assets/js/dashboard.js"]) vm.runInNewContext(read(f), box);
+    const s = await box.DefiAPI.getScore(wallet);
+    check(`${mode}: getScore returns no number, marked unavailable with reason sources_unavailable`,
+      s.score === null && s.scored === false && s.unavailable === true && s.reason === "sources_unavailable", s);
+    check(`${mode}: no factor, band or model is invented, and it is not labelled preliminary`,
+      Array.isArray(s.factors) && s.factors.length === 0 && s.model === null && s.preliminary === false && !/excellent|good|fair|poor/i.test(s.band), s);
+    check(`${mode}: the explanation says it is not an empty wallet`, /not an empty wallet/.test(s.explanation) && s.notice === s.explanation, s.explanation);
+    check(`${mode}: only /api/wallet-score is called — no browser RPC reads to build a substitute`,
+      calls.length === 1 && calls[0].startsWith("/api/wallet-score?wallet="), calls);
+    check(`${mode}: DefiOnchain exposes no scoring function`, typeof box.DefiOnchain.preliminaryScore === "undefined" && typeof box.DefiOnchain.getWalletSnapshot === "function");
+  }
+  const home = read("assets/js/dashboard-home.js");
+  check("the overview renders unavailable as 'not a zero' rather than a band",
+    /score\.unavailable\s*\n?\s*\? "Score unavailable — our sources did not answer\. This is not a zero\."/.test(home));
 }
 
 // ── open acceptance (#523 "count 0"), pinned ───────────────────────────────
@@ -290,9 +313,10 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   // #523 consolidation: private_copy 25 -> 0, typed_cutoff 4 -> 0,
   // severity_conflict_files 14 -> 8 (seven modules no longer carry the tier
   // words; the shared table does).
-  // S21: defi-onchain.js#preliminaryScore adds one unregistered scale map and
-  // one unregistered composite (found by the new scan, not new code).
-  const PINNED = { private_copy: 0, typed_cutoff: 0, unregistered: 3, severity_conflict_files: 8, band_class_conflict_files: 1, unregistered_scale_maps: 1, unregistered_composites: 1 };
+  // S21: the scan found defi-onchain.js#preliminaryScore (one unregistered
+  // scale map, one composite); it was removed on the owner's decision of
+  // 2026-12-18, so both counts are 0.
+  const PINNED = { private_copy: 0, typed_cutoff: 0, unregistered: 3, severity_conflict_files: 8, band_class_conflict_files: 1, unregistered_scale_maps: 0, unregistered_composites: 0 };
   const grew = Object.keys(PINNED).filter((k) => open[k] > PINNED[k]);
   check("no open count grew past its pinned value (lower the pin when one falls)", grew.length === 0, { open, PINNED });
   const fell = Object.keys(PINNED).filter((k) => open[k] < PINNED[k]);

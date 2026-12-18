@@ -1,0 +1,46 @@
+{
+  "schema": "pro-report-section/1",
+  "kind": "performance_attribution",
+  "window": {
+    "from": "2026-11-01",
+    "to": "2026-11-30"
+  },
+  "reporting_ccy": "USD",
+  "benchmark_version": "bm_sample_1",
+  "fx_version": "fx_sample_1",
+  "withheld": [
+    "missing_flow_mark"
+  ],
+  "rankings_suspended": [
+    "portfolio_rank"
+  ],
+  "exclusions": [
+    {
+      "id": "pos_sample_unpriced",
+      "reason": "no_price"
+    }
+  ],
+  "disclaimer": "Past results; no return is guaranteed and no investment action is taken.",
+  "rows": [
+    {
+      "line": "opening",
+      "amount": "100"
+    },
+    {
+      "line": "closing",
+      "amount": null
+    },
+    {
+      "line": "investor_pnl",
+      "amount": null,
+      "denominator": "money (reporting currency)"
+    },
+    {
+      "line": "strategy_return_twr",
+      "amount": null,
+      "denominator": "time-weighted, per unit invested"
+    }
+  ],
+  "revises": null,
+  "section_hash": "sha256:8dcd8d41742ecce46fe2255fadc7d45c23eeef60deb7a45fb229ea25c105dfc5"
+}

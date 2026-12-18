@@ -36,7 +36,7 @@ function observeRecord(c) {
   if (!c.csvOnly) {
     out.A = safe(() => {
       const r = A.readEnvelope(tmpFile("e.json", envelope([c.rec])));
-      return { rec: r.records?.[0], flagged: r.result !== "ok" || !!r.records?.[0]?.amount_error };
+      return { rec: r.records?.[0], flagged: r.result !== "ok" || !!r.records?.[0]?.amount_error || !!r.records?.[0]?.block_error };
     });
     out.C_json = safe(() => {
       const r = C.readEnvelope(envelope([c.rec]));
@@ -46,7 +46,7 @@ function observeRecord(c) {
   out.B = safe(() => {
     const rows = B.readCsv(tmpFile("r.csv", toCsv([c.rec], c.csvOptions)));
     const rec = rows[0];
-    return { rec, flagged: !!(rec && rec.amount_error) };
+    return { rec, flagged: !!(rec && (rec.amount_error || rec.block_error)) };
   });
   out.C_csv = safe(() => {
     const r = C.readCsv(toCsv([c.rec], c.csvOptions));
