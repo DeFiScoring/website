@@ -42,7 +42,7 @@ Amounts are integer nano-USD (10⁻⁹ USD). Rounding happens only on the statem
 | # | Invariant | Check |
 |---|---|---|
 | I5 | A price-book revision names one content forever. Re-registering it with any change is refused; stored books are deeply frozen. A price change is a new revision with a later `effective_from` | `I5` |
-| I6 | Usage that names no revision, or a revision other than the one quoted, is never charged. The whole hold is released and the vendor amount is kept for reconciliation | `I6`; `usage-ledger` 29; `usage-settlement` |
+| I6 | Usage that names no revision, or a revision other than the one quoted, is never charged. Settlement is refused (`rate_revision_missing` / `rate_revision_mismatch`): the job stays dispatched, its hold stays open and the callback id stays free, so a settlement priced on the quoted revision can still settle it (#898) | `I6`; `usage-ledger` 29; `usage-settlement` |
 | I6a | The tariff multiplier is fixed at reservation. A plan change reprices only later reservations | `usage-ledger` 28 |
 
 ### Budget

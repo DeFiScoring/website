@@ -29,7 +29,10 @@ non-canonical `asset_id` (a ticker), a negative or non-decimal quantity, and a
 float value. Quantities are kept as given, exactly.
 
 **Duplicates.** The same holding reported by two sources (key:
-`holder_ref | chain | asset_id`) is counted once. The best-status observation
+`holder_ref | chain | asset_id`) is counted once. An EVM `holder_ref`
+(`0x` + 40 hex) is compared in lowercase, so a checksummed and a lowercase
+spelling of one wallet are one holder (added 2026-12-16). The chain stays in the
+key: one address on two networks is two holders. The best-status observation
 is kept (`observed` < `stale` < `observed_zero` < `unpriced` < `unknown_asset`
 < `unavailable`), with ties going to the lowest `position_id`. The others are
 reported in `duplicates[] { position_id, source_id, duplicate_of }`.

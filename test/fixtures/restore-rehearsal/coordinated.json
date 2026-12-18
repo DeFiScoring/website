@@ -1,0 +1,240 @@
+{
+  "$comment": "Synthetic coordinated restore fixture (#531): accounts, configuration, registry and audit restored together. Describes no real account, wallet, payment or incident.",
+  "restore_point": "2026-12-01T00:00:00Z",
+  "schema": [
+    "CREATE TABLE accounts (id TEXT PRIMARY KEY, email_hash TEXT, created_at TEXT)",
+    "CREATE TABLE sessions (id TEXT PRIMARY KEY, account_id TEXT, revoked_at TEXT)",
+    "CREATE TABLE api_keys (id TEXT PRIMARY KEY, account_id TEXT, revoked_at TEXT)",
+    "CREATE TABLE billing_events (event_id TEXT PRIMARY KEY, account_id TEXT, amount TEXT, processed_at TEXT)",
+    "CREATE TABLE snapshots (id TEXT PRIMARY KEY, published_at TEXT, evidence_refs TEXT)",
+    "CREATE TABLE evidence_manifest (digest TEXT PRIMARY KEY, object_key TEXT)",
+    "CREATE TABLE audit_log (seq INTEGER PRIMARY KEY, at TEXT, action TEXT)",
+    "CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, \"audit_log is append-only\"); END",
+    "CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, \"audit_log is append-only\"); END",
+    "CREATE TABLE alert_rules (id TEXT PRIMARY KEY, account_id TEXT, threshold TEXT)",
+    "CREATE TABLE watchlists (id TEXT PRIMARY KEY, account_id TEXT, label TEXT)",
+    "CREATE TABLE registry (id TEXT PRIMARY KEY, status TEXT)",
+    "CREATE TABLE registry_events (event_id TEXT PRIMARY KEY, asset_id TEXT, event TEXT, at TEXT)"
+  ],
+  "rows": {
+    "accounts": [
+      [
+        "acct-1",
+        "h1",
+        "2026-10-01"
+      ],
+      [
+        "acct-2",
+        "h2",
+        "2026-10-02"
+      ],
+      [
+        "acct-3",
+        "h3",
+        "2026-10-03"
+      ]
+    ],
+    "sessions": [
+      [
+        "sess-1",
+        "acct-1",
+        null
+      ],
+      [
+        "sess-2",
+        "acct-2",
+        null
+      ]
+    ],
+    "api_keys": [
+      [
+        "key-1",
+        "acct-1",
+        null
+      ],
+      [
+        "key-2",
+        "acct-3",
+        null
+      ]
+    ],
+    "billing_events": [
+      [
+        "evt-1",
+        "acct-1",
+        "9.00",
+        "2026-11-01T00:00:00Z"
+      ],
+      [
+        "evt-2",
+        "acct-2",
+        "9.00",
+        null
+      ]
+    ],
+    "snapshots": [
+      [
+        "snap-1",
+        "2026-11-15T00:00:00Z",
+        "[\"d1\",\"d2\"]"
+      ],
+      [
+        "snap-2",
+        "2026-11-20T00:00:00Z",
+        "[\"d3\"]"
+      ]
+    ],
+    "evidence_manifest": [
+      [
+        "d1",
+        "simulated/e/d1"
+      ],
+      [
+        "d2",
+        "simulated/e/d2"
+      ],
+      [
+        "d3",
+        "simulated/e/d3"
+      ]
+    ],
+    "audit_log": [
+      [
+        1,
+        "2026-11-01",
+        "signup"
+      ],
+      [
+        2,
+        "2026-11-02",
+        "key_created"
+      ],
+      [
+        3,
+        "2026-11-15",
+        "snapshot_published"
+      ]
+    ],
+    "alert_rules": [
+      [
+        "rule-1",
+        "acct-1",
+        "1.10"
+      ],
+      [
+        "rule-2",
+        "acct-3",
+        "1.25"
+      ]
+    ],
+    "watchlists": [
+      [
+        "wl-1",
+        "acct-1",
+        "core"
+      ],
+      [
+        "wl-2",
+        "acct-3",
+        "watch"
+      ]
+    ],
+    "registry": [
+      [
+        "ast-1",
+        "active"
+      ],
+      [
+        "ast-2",
+        "active"
+      ]
+    ],
+    "registry_events": [
+      [
+        "re-1",
+        "ast-1",
+        "active",
+        "2026-10-01T00:00:00Z"
+      ],
+      [
+        "re-2",
+        "ast-2",
+        "active",
+        "2026-10-02T00:00:00Z"
+      ]
+    ]
+  },
+  "immutable_tables": [
+    "snapshots",
+    "evidence_manifest",
+    "audit_log"
+  ],
+  "ledger_after_restore_point": [
+    {
+      "kind": "account_deleted",
+      "id": "acct-2",
+      "at": "2026-12-03T00:00:00Z"
+    },
+    {
+      "kind": "session_revoked",
+      "id": "sess-1",
+      "at": "2026-12-04T00:00:00Z"
+    },
+    {
+      "kind": "api_key_revoked",
+      "id": "key-2",
+      "at": "2026-12-04T00:00:00Z"
+    },
+    {
+      "kind": "billing_processed",
+      "id": "evt-2",
+      "at": "2026-12-05T00:00:00Z"
+    },
+    {
+      "kind": "config_deleted",
+      "table": "alert_rules",
+      "id": "rule-2",
+      "at": "2026-12-03T00:00:00Z"
+    },
+    {
+      "kind": "config_updated",
+      "table": "watchlists",
+      "id": "wl-1",
+      "column": "label",
+      "value": "core-renamed",
+      "at": "2026-12-03T01:00:00Z"
+    },
+    {
+      "kind": "registry_event",
+      "id": "re-3",
+      "asset": "ast-2",
+      "event": "suspended",
+      "at": "2026-12-04T00:00:00Z"
+    },
+    {
+      "kind": "audit_outbox",
+      "seq": 4,
+      "at": "2026-12-03",
+      "action": "account_deleted"
+    },
+    {
+      "kind": "audit_outbox",
+      "seq": 5,
+      "at": "2026-12-04",
+      "action": "registry_suspended"
+    }
+  ],
+  "restore_points": {
+    "accounts": "2026-12-01T00:00:00Z",
+    "sessions": "2026-12-01T00:00:00Z",
+    "api_keys": "2026-12-01T00:00:00Z",
+    "billing_events": "2026-12-01T00:00:00Z",
+    "snapshots": "2026-12-01T00:00:00Z",
+    "evidence_manifest": "2026-12-01T00:00:00Z",
+    "audit_log": "2026-12-01T00:00:00Z",
+    "alert_rules": "2026-12-01T00:00:00Z",
+    "watchlists": "2026-12-01T00:00:00Z",
+    "registry": "2026-12-01T00:00:00Z",
+    "registry_events": "2026-12-01T00:00:00Z"
+  }
+}
