@@ -21,7 +21,8 @@ export function readCsv(file) {
   return body.filter((r) => r.length > 1).map((r) => {
     const o = {};
     head.forEach((h, i) => { o[h] = r[i] === "" ? null : r[i]; });
-    if (o.block != null) o.block = parseInt(o.block, 10);
+    // A block is an integer; anything else is flagged and withheld, never truncated by parseInt (S18-F04).
+    if (o.block != null) { if (/^\d+$/.test(o.block)) o.block = Number(o.block); else { o.block = null; o.block_error = "not_integer"; } }
     if (o.revision != null) o.revision = parseInt(o.revision, 10);
     if (o.amount != null && !/^-?\d+(\.\d+)?$/.test(o.amount)) o.amount_error = "not_decimal";
     // Never pass on a restricted or withheld amount: a delivered "0" must not read as zero (S18-F02).
@@ -46,7 +47,9 @@ export function replayNotifications(records, file) {
     hist[ev.record].add(ev.revision);
     if (ev.kind === "withdrawal") {
       dead[ev.record].add(ev.revision);
-      cur[ev.record] = Math.max(...[...hist[ev.record]].filter((v) => !dead[ev.record].has(v)));
+      // With every revision withdrawn there is no current revision: null, not Math.max() of nothing (-Infinity) (S18-F03).
+      const live = [...hist[ev.record]].filter((v) => !dead[ev.record].has(v));
+      cur[ev.record] = live.length ? Math.max(...live) : null;
     } else if (!dead[ev.record].has(ev.revision) && ev.revision >= cur[ev.record] && !acked.has(ev.record + "#" + ev.revision)) {
       acked.add(ev.record + "#" + ev.revision); acks.push([ev.record, ev.revision]); cur[ev.record] = ev.revision;
     }

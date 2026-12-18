@@ -22,6 +22,7 @@
 
 import { canonicalJson, digestOf, sha256Hex } from "../../../assets/js/pro/canon.js";
 import { ed25519 } from "@noble/curves/ed25519";
+import { activeConsent } from "./books.js";
 
 export const MANIFEST_SCHEMA = "issued-manifest/1";
 export const FORMATS = Object.freeze(["pdf", "csv", "json"]);
@@ -132,7 +133,7 @@ export async function processIssueJob(db, job_id, deps) {
  * calls it before rendering and again before signing, so a copy is issued only
  * while the review is still approved for the job's exact revision: a
  * withdrawal ends the job as withdrawn; anything else (invalidated, a new
- * revision, a review that is gone) ends it as denied.
+ * revision, a review that is gone, archive consent withdrawn) ends it as denied.
  */
 export function approvalRecheck(db) {
   return async (job) => {
@@ -141,6 +142,9 @@ export function approvalRecheck(db) {
     if (rv.state === "withdrawn") return { ok: false, reason: "withdrawn" };
     if (rv.state !== "approved") return { ok: false, reason: "approval_required" };
     if (rv.revision_digest !== job.revision_digest) return { ok: false, reason: "revision_changed" };
+    // An archived job needs the requester's archive consent still in force at render and at release:
+    // a withdrawal after enqueue leaves no stored copy (#751). job.org_id is the requesting account.
+    if (job.archive && !(await activeConsent(db, { user_id: job.org_id, scope: "archive", book_id: job.book_id }))) return { ok: false, reason: "archive_consent_withdrawn" };
     return { ok: true };
   };
 }

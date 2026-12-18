@@ -350,6 +350,8 @@ const rc = await B.recordConsent(db, { receipt_id: "cr_acc", user_id: "u_solo", 
 check("#779 consent receipt records the exact wording digest and is active", rc.ok && /^sha256:/.test(rc.receipt.text_digest) && await B.activeConsent(db, { user_id: "u_solo", scope: "client_share", book_id: "bk_acc" }));
 await B.revokeConsent(db, { user_id: "u_solo", scope: "client_share", book_id: "bk_acc", now: LATER });
 check("#779 revoking consent ends it", !(await B.activeConsent(db, { user_id: "u_solo", scope: "client_share", book_id: "bk_acc" })));
+// Sharing is consented again for the recipient checks below: a link needs an unrevoked client_share consent (#751).
+await B.recordConsent(db, { receipt_id: "cr_acc2", user_id: "u_solo", book_id: "bk_acc", scope: "client_share", now: NOW });
 check("#779 another tenant's book answers 404", (await B.authorizeBook(db, { user_id: "intruder", book_id: "bk_acc", action: "read", now: NOW })).status === 404);
 // Recipient artifacts through the real path: review, independent approval, issue job, signed object.
 await B.grantMandate(db, { mandate_id: "md_rev", book_id: "bk_acc", user_id: "u_rev", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
