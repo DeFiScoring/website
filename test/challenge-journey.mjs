@@ -171,7 +171,7 @@ check("worked example: 125,000 × 0.8 / 80,000 = 1.2500 and / 88,000 = 1.1364",
   for (const v of [V1, V2]) {
     const s = J.versionStatus(j, v);
     const h = J.renderStatus(s, "history"), html = J.renderStatus(s, "html"), pr = J.renderStatus(s, "print");
-    const plain = html.replace(/<[^>]+>/g, "");
+    let plain = html, prev; do { prev = plain; plain = plain.replace(/<[^>]*>/g, ""); } while (plain !== prev);
     check(`${v}: history, accessible HTML and print carry the same status line`, plain === h && pr.endsWith(h) && /role="status"/.test(html), { h, plain, pr });
   }
   check("original says corrected and replaced by v2; replacement says current and replaces v1",
@@ -182,8 +182,8 @@ check("worked example: 125,000 × 0.8 / 80,000 = 1.2500 and / 88,000 = 1.1364",
 // ── prototype page (built from this module) ──
 {
   const html = buildPage();
-  const onDisk = path.join(root, "prototype/challenge/index.html");
-  check("prototype/challenge/index.html matches the generator (run node scripts/build-challenge-prototype.mjs)", fs.existsSync(onDisk) && fs.readFileSync(onDisk, "utf8") === html);
+  const onDisk = path.join(root, "prototype/challenge/journey.html");
+  check("prototype/challenge/journey.html matches the generator (run node scripts/build-challenge-prototype.mjs)", fs.existsSync(onDisk) && fs.readFileSync(onDisk, "utf8") === html);
   check("prototype is noindex and carries the research-prototype banner", /<meta name="robots" content="noindex, nofollow">/.test(html) && /Research prototype/.test(html));
   check("prototype is behind the challenge_journey feature gate", /data-gate="challenge_journey"/.test(html) && /preview=challenge_journey/.test(html));
   check("prototype makes no network calls", !/\bfetch\(|XMLHttpRequest|sendBeacon|new WebSocket|EventSource\(/.test(html));

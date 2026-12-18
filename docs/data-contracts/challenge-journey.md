@@ -1,6 +1,6 @@
 # Challenge journey (#752, evidence G9)
 
-Contract version `1.0.0`. Module: `worker/lib/challenge-journey.js`. Suite: `test/challenge-journey.mjs` (55 checks, fixture `test/fixtures/challenge-journey/fixture.json`). Prototype: `prototype/challenge/index.html?preview=challenge_journey`, built by `scripts/build-challenge-prototype.mjs`. Browser check: `scripts/validation/challenge-browser.mjs`.
+Contract version `1.0.0`. Module: `worker/lib/challenge-journey.js`. Suite: `test/challenge-journey.mjs` (55 checks, fixture `test/fixtures/challenge-journey/fixture.json`). Prototype: `prototype/challenge/journey.html?preview=challenge_journey`, built by `scripts/build-challenge-prototype.mjs`. Browser check: `scripts/validation/challenge-browser.mjs`.
 
 The module adds the recipient, reviewer and approver handoff on top of #750's `worker/lib/correction-cases.js` (`CaseFile`, `ReviewPanel`, `buildNotice`, `classify`). It does not change that file. It is pure: no D1, KV, fetch or clock, and every time is passed in.
 
