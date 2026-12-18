@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>P01 · Risk-first landing and sample book · #713 prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#00F5FF}a:hover{color:#7FFBFF}
+a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid #00F5FF;outline-offset:2px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+<style>
+.p713-bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 16px;background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;font:14px/1.4 Inter,system-ui,sans-serif}
+.p713-bar a{color:#FDE68A;min-height:32px;display:inline-flex;align-items:center}
+.p713-stage{padding:16px 0}
+.p713-fixed{margin:0 auto;width:max-content}
+</style>
+</head>
+<body>
+<div class="p713-bar" role="note"><strong>Research prototype</strong><span>Simulated data · not the DeFi Scoring product · issue #713</span><a href="../screens.html">All prototype screens</a><a href="Main.html">Pass 5 hub</a></div>
+<main class="p713-stage" aria-label="P01 · #717 · Risk-first landing and sample book · 390"><div id="dc-root" class="p713-fixed" style="width: 390px"></div></main>
+<script src="../dc-lite.js"></script>
+<script>DC.links({"51GYGgS6yphZkZp9eHcY5d":"pass1","Pf2TDCdGSNkda7Y4UmWFnP":"pass2","KjGZjDsSMXfovPv2PaD3bc":"pass3","WwbTwofCwtJLwZpPW23py2":"pass5"}, "pass5");</script>
+
+<script>DC.define("P01", (function () {
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = Object.assign({ sc: (p && p.scenario) || 'default' }, { variant: (p && p.variant) || 'A', open: (Number((p && p.vw) || 390) >= 1024) ? 'sample' : '', shock: -15, addr: '', addrMsg: '' }); }
+
+  baseVals(active, over, extra) {
+    const vw = Number(this.props.vw ?? 390), vh = Number(this.props.vh ?? 844);
+    const wide = vw >= 1024, tiny = vw <= 340, narrow = !wide;
+    const sfx = wide ? '_1440' : (tiny ? '_320' : '');
+    const sc = this.state.sc || 'default';
+    const go = (v) => () => this.setState({ sc: v });
+    const ST = {
+      loading: { sym: '◌', label: 'Loading', fg: '#A3A3B2', what: 'Reading the simulated fixture. No figure is shown until it resolves.', rely: 'Nothing from an earlier reading stays on screen while this loads.' },
+      empty: { sym: '∅', label: 'Nothing to show', fg: '#A3A3B2', what: 'Nothing exists here yet.', rely: 'An empty list is an observed empty result. It is not a zero.', action: 'Open the sample book', to: 'default' },
+      partial: { sym: '◐', label: 'Partial', fg: '#FACC15', what: '1 of 3 positions assessed. P-02 has had no oracle price since 11:58:00 UTC. P-03 on Base is unsupported. Subtotals cover P-01 only.', rely: 'P-02 and P-03 stay listed. Neither is counted as zero.' },
+      stale: { sym: '⏱', label: 'Stale', fg: '#FACC15', what: 'No observation newer than 12:00:00 UTC (block 24,000,000). From 12:02:00 UTC current results are hidden.', rely: 'Historical readings stay on screen with their date.' },
+      denied: { sym: '⊘', label: 'Not permitted', fg: '#FACC15', what: 'Your role cannot open this view for this book.', rely: 'No other book, client or position details are shown.', action: 'Return to Overview', href: 'P03' + sfx + '.dc.html' },
+      offline: { sym: '✕', label: 'Offline', fg: '#E8E8F0', what: 'No connection. Nothing was sent.', rely: 'What you entered is kept on this device.', action: 'Try again', to: 'retry' },
+      error: { sym: '!', label: 'Something went wrong', fg: '#E8E8F0', what: 'This view failed to render (simulated fault). It is not a risk event and not a zero.', rely: 'Last good reading: P-01 health factor 1.25 at 12:00:00 UTC.', action: 'Retry', to: 'retry' },
+      retry: { sym: '↻', label: 'Recovered', fg: '#2BD4A4', what: 'Retried at 12:03:40 UTC and loaded.', rely: 'Figures come from the fixture reading dated 12:00:00 UTC.' }
+    };
+    Object.keys(over || {}).forEach((k) => { ST[k] = Object.assign({}, ST[k] || {}, over[k]); });
+    const s0 = ST[sc];
+    const st = s0 ? Object.assign({}, s0, { hasAction: !!s0.action && !s0.href, hasLink: !!s0.href, act: go(s0.to || 'default'), role: (sc === 'error' || sc === 'offline') ? 'alert' : 'status', busy: sc === 'loading' ? 'true' : 'false' })
+      : { sym: '', label: '', what: '', rely: '', fg: '#E8E8F0', hasAction: false, hasLink: false, act: go('default'), role: 'status', busy: 'false' };
+    const blockedList = ['loading', 'empty', 'denied', 'offline', 'error'].concat((extra && extra.blocked) || []);
+    const blocked = blockedList.indexOf(sc) >= 0;
+    const tab = (label, b) => { const on = active === b; return { label, href: b + sfx + '.dc.html', cur: on ? 'page' : 'false', fg: on ? '#00F5FF' : '#C9C9D6', bg: on ? '#0B2426' : 'transparent', bd: on ? '#00F5FF' : 'transparent' }; };
+    const opts = [['default', 'Default'], ['loading', 'Loading'], ['empty', 'Empty'], ['partial', 'Partial'], ['stale', 'Stale'], ['denied', 'Denied'], ['offline', 'Offline'], ['error', 'Error'], ['retry', 'Retry']].concat((extra && extra.options) || []);
+    return {
+      vw, vh, wide, narrow, tiny, sfx, sc, st, blocked, ready: !blocked,
+      banner: ['partial', 'stale', 'retry'].indexOf(sc) >= 0,
+      nav: [tab('Overview', 'P03'), tab('Positions', 'P04'), tab('Alerts', 'P05'), tab('Reports', 'P08'), tab('More', 'P02')],
+      rail2: [tab('Landing', 'P01'), tab('Scores and evidence', 'P06'), tab('Plans', 'P09'), tab('Research directory', 'P13'), tab('System and fixture', 'P00')],
+      scOpts: opts.map(([v, l]) => ({ v, l, sel: v === sc })),
+      onSc: (e) => this.setState({ sc: e.target.value }),
+      pad: wide ? '24px 32px 40px 32px' : (tiny ? '12px 14px 20px 14px' : '14px 20px 24px 20px'),
+      hpad: wide ? '32px' : (tiny ? '14px' : '20px'),
+      tabFs: tiny ? '13px' : '14px', h1Fs: tiny ? '20px' : (wide ? '26px' : '22px'),
+      cols2: wide ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)',
+      cols3: wide ? 'minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 0.95fr)' : 'minmax(0, 1fr)',
+      span: wide ? '1 / -1' : 'auto'
+    };
+  }
+  focusId(id) { const el = document.getElementById(id); if (el) el.focus(); }
+
+
+  renderVals() {
+    const b = this.baseVals('P01', {
+      empty: { what: 'This address has no Aave V3 Core positions on Ethereum.', rely: 'That is an observed empty result, not a zero score. The sample still works.', action: 'Explore sample portfolio' },
+      denied: { what: 'Address checks are paused for this visitor (simulated limit).', rely: 'The sample book does not need a check and still works.', action: 'Explore sample portfolio', href: null, to: 'default' },
+      offline: { rely: 'The sample is stored in this page and still works. Address checks need a connection.' }
+    }, { options: [['variantB', 'Headline B']] });
+    if (b.st && b.sc === 'denied') { b.st.hasAction = true; b.st.hasLink = false; }
+    const s = this.state, variant = b.sc === 'variantB' ? 'B' : s.variant;
+    const hf = 12500 * (1 + s.shock / 100) * 0.8 / 8000;
+    const fmt = (x) => { const r = Math.round(x * 10000) / 10000; let t = String(r); if (t.indexOf('.') < 0) t += '.00'; else if (t.split('.')[1].length < 2) t += '0'; return t; };
+    const money = (v) => (v < 0 ? '−$' : '$') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const at = Math.abs(hf - 1) < 1e-12;
+    const presets = [0, -15, -20, -25].map((v) => { const on = s.shock === v; return { label: v === 0 ? '0%' : '−' + (-v) + '%', on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E8E8F0', bg: on ? '#E8E8F0' : 'transparent', bd: on ? '#E8E8F0' : '#3A3A46', pick: () => this.setState({ shock: v }) }; });
+    const valid = /^0x[0-9a-fA-F]{40}$/.test(s.addr.trim());
+    return Object.assign(b, {
+      headline: variant === 'B' ? 'How far are you from liquidation?' : 'See which DeFi positions need attention.',
+      heroFs: b.tiny ? '26px' : (b.wide ? '40px' : '30px'), ctaDir: b.vw < 420 ? 'column' : 'row',
+      showSample: s.open === 'sample' || b.wide, showAddr: s.open === 'addr',
+      sampleOpen: (s.open === 'sample' || b.wide) ? 'true' : 'false', addrOpen: s.open === 'addr' ? 'true' : 'false',
+      openSample: () => this.setState({ open: 'sample' }, () => this.focusId('smp-h')),
+      openAddr: () => this.setState({ open: 'addr' }, () => this.focusId('addr-h')),
+      presets, shock: String(s.shock), shockText: s.shock === 0 ? '0%' : '−' + (-s.shock) + '%',
+      onShock: (e) => this.setState({ shock: Number(e.target.value) }),
+      hfText: fmt(hf), hfSym: hf < 1 || at ? '▼' : '▲',
+      hfStatus: at ? 'At threshold' : (hf < 1 ? 'Below threshold in this scenario' : (hf < 1.1 ? 'Above threshold · under the 1.10 review line' : 'Above threshold')),
+      buffer: money(12500 * (1 + s.shock / 100) * 0.8 - 8000),
+      addr: s.addr, addrMsg: s.addrMsg,
+      onAddr: (e) => this.setState({ addr: e.target.value, addrMsg: '' }),
+      tryBad: () => this.setState({ addr: '0x12ab', addrMsg: 'Not an Ethereum address: expected 0x followed by 40 hexadecimal characters.' }),
+      check: () => this.setState({ addrMsg: valid ? 'Simulated: no lookup was made. Any valid address opens the Book North sample in this prototype.' : 'Not an Ethereum address: expected 0x followed by 40 hexadecimal characters.' }),
+      flowCols: b.wide ? 'repeat(5, minmax(0, 1fr))' : 'minmax(0, 1fr)', whoCols: b.wide ? 'repeat(3, minmax(0, 1fr))' : 'minmax(0, 1fr)'
+    });
+  }
+}
+return Component;
+})(), [["div",{"style":"width: {{ vw }}px; height: {{ vh }}px; box-sizing: border-box; background: #0A0A0A; color: #E8E8F0; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; overflow: hidden"},[" ",["div",{"style":"flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0"},[" ",["header",{"style":"flex: none; padding: 6px {{ hpad }} 8px {{ hpad }}; border-bottom: 1px solid #1F1F27; display: flex; flex-direction: column; gap: 4px"},[" ",["div",{"style":"display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 10px; min-height: 44px"},[" ",["div",{"style":"font-weight: 700; font-size: 18px"},["DeFi Scoring"]]," ",["label",{"style":"display: flex; align-items: center; gap: 6px; font-size: 14px; color: #A3A3B2"},["State ",["select",{"value":"{{ sc }}","onChange":"{{ onSc }}","aria-label":"Research state shown","style":"min-height: 44px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; padding: 0 8px"},[" ",["sc-for",{"list":"{{ scOpts }}","as":"o","hint-placeholder-count":"9"},[["option",{"value":"{{ o.v }}","selected":"{{ o.sel }}"},["{{ o.l }}"]]]]," "]]," "]]," "]]," ",["div",{"style":"display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 14px; color: #A3A3B2"},[["span",{},["Research prototype · simulated data"]],["span",{},["Ethereum · Aave V3 Core"]]]]," "]]," ",["main",{"style":"flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: {{ pad }}; display: flex; flex-direction: column; gap: 14px"},[" ",["sc-if",{"value":"{{ blocked }}","hint-placeholder-val":"{{ false }}"},[" ",["section",{"role":"{{ st.role }}","aria-busy":"{{ st.busy }}","aria-label":"View state","style":"background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0"},[" ",["div",{"style":"display: flex; gap: 8px; align-items: center; font-weight: 700; color: {{ st.fg }}"},[["span",{"aria-hidden":"true"},["{{ st.sym }}"]],["span",{},["{{ st.label }}"]]]]," ",["p",{"style":"margin: 0"},["{{ st.what }}"]]," ",["p",{"style":"margin: 0; font-size: 14px; color: #A3A3B2"},["{{ st.rely }}"]]," ",["sc-if",{"value":"{{ st.hasAction }}","hint-placeholder-val":"{{ true }}"},[["button",{"type":"button","onClick":"{{ st.act }}","style":"min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; align-self: flex-start"},["{{ st.action }}"]]]]," ",["sc-if",{"value":"{{ st.hasLink }}","hint-placeholder-val":"{{ false }}"},[["a",{"href":"{{ st.href }}","style":"min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px"},["{{ st.action }}"]]]]," "]]," "]]," ",["sc-if",{"value":"{{ banner }}","hint-placeholder-val":"{{ false }}"},[" ",["div",{"role":"status","style":"background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 8px; padding: 12px; display: flex; gap: 8px; align-items: flex-start"},[["span",{"aria-hidden":"true","style":"font-weight: 700"},["{{ st.sym }}"]],["div",{"style":"display: flex; flex-direction: column; gap: 8px; min-width: 0; gap: 4px"},[["strong",{},["{{ st.label }}"]],["span",{},["{{ st.what }}"]],["span",{"style":"font-size: 14px"},["{{ st.rely }}"]]]]]]," "]]," ",["sc-if",{"value":"{{ ready }}","hint-placeholder-val":"{{ true }}"},[" ",["div",{"style":"display: grid; grid-template-columns: {{ cols2 }}; gap: 20px; align-items: start"},[" ",["section",{"aria-labelledby":"hero-h","style":"display: flex; flex-direction: column; gap: 8px; min-width: 0; gap: 12px"},[" ",["h1",{"id":"hero-h","style":"margin: 0; font-size: {{ heroFs }}; line-height: 1.2; font-weight: 700"},["{{ headline }}"]]," ",["p",{"style":"margin: 0"},["We assess Aave V3 Core lending positions on Ethereum. Other chains are listed as unsupported in this research version."]]," ",["div",{"style":"display: flex; flex-direction: {{ ctaDir }}; gap: 8px"},[" ",["button",{"id":"cta-sample","type":"button","onClick":"{{ openSample }}","aria-expanded":"{{ sampleOpen }}","style":"min-height: 44px; padding: 0 16px; font: inherit; font-size: 16px; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 1px solid #00F5FF; border-radius: 6px; cursor: pointer"},["Explore sample portfolio"]]," ",["button",{"id":"cta-addr","type":"button","onClick":"{{ openAddr }}","aria-expanded":"{{ addrOpen }}","style":"min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer"},["Check an address"]]," "]]," ",["a",{"href":"P06{{ sfx }}.dc.html","style":"min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px"},["See the evidence behind the sample · EX-104, block 24,000,000"]]," "]]," ",["div",{"style":"display: flex; flex-direction: column; gap: 8px; min-width: 0; gap: 14px"},[" ",["sc-if",{"value":"{{ showAddr }}","hint-placeholder-val":"{{ false }}"},[" ",["section",{"aria-labelledby":"addr-h","style":"background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0"},[" ",["h2",{"id":"addr-h","tabindex":"-1","style":"margin: 0; font-size: 18px; font-weight: 700"},["Check an address"]]," ",["div",{"style":"background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 8px; padding: 12px; display: flex; gap: 8px; align-items: flex-start"},[["span",{"aria-hidden":"true"},["ⓘ"]],["span",{},["Ethereum mainnet only. Aave V3 Core positions are assessed. Positions on other chains or protocols are listed as unsupported and are not scored."]]]]," ",["label",{"for":"addr","style":"font-size: 14px; color: #A3A3B2"},["Public Ethereum address (no wallet connection, no signature)"]]," ",["input",{"id":"addr","value":"{{ addr }}","onInput":"{{ onAddr }}","autocomplete":"off","spellcheck":"false","aria-describedby":"addr-msg","style":"min-height: 44px; box-sizing: border-box; width: 100%; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; padding: 0 10px"},[]]," ",["div",{"style":"display: flex; flex-wrap: wrap; gap: 8px; align-items: center"},[" ",["button",{"type":"button","onClick":"{{ check }}","style":"min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer"},["Check (simulated)"]]," ",["button",{"type":"button","onClick":"{{ tryBad }}","style":"min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer"},["Try an invalid entry"]]," "]]," ",["p",{"id":"addr-msg","role":"status","style":"margin: 0"},["{{ addrMsg }}"]]," "]]," "]]," ",["sc-if",{"value":"{{ showSample }}","hint-placeholder-val":"{{ true }}"},[" ",["section",{"aria-labelledby":"smp-h","style":"background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0"},[" ",["h2",{"id":"smp-h","tabindex":"-1","style":"margin: 0; font-size: 18px; font-weight: 700"},["Sample · Book North"]]," ",["p",{"style":"margin: 0; font-weight: 600"},["1 assessed · 1 missing price · 1 unsupported"]]," ",["div",{"role":"group","aria-label":"Collateral price shock","style":"display: flex; flex-wrap: wrap; gap: 8px; align-items: center"},[" ",["sc-for",{"list":"{{ presets }}","as":"p","hint-placeholder-count":"4"},[" ",["button",{"type":"button","aria-pressed":"{{ p.on }}","onClick":"{{ p.pick }}","style":"min-height: 44px; flex: 1; font: inherit; font-size: 15px; border-radius: 6px; cursor: pointer; color: {{ p.fg }}; background: {{ p.bg }}; border: 1px solid {{ p.bd }}; min-width: 56px"},["{{ p.label }}"]]," "]]," "]]," ",["label",{"for":"shock","style":"font-size: 14px; color: #A3A3B2"},["Shock to P-01 collateral price: {{ shockText }}"]]," ",["input",{"id":"shock","type":"range","min":"-40","max":"0","step":"1","value":"{{ shock }}","onInput":"{{ onShock }}","aria-valuetext":"{{ shockText }}, health factor {{ hfText }}","style":"width: 100%; min-height: 44px; accent-color: #00F5FF"},[]]," ",["div",{"role":"status","style":"display: flex; flex-direction: column; gap: 8px; min-width: 0; gap: 2px"},[" ",["span",{"style":"font-size: 14px; color: #A3A3B2"},["P-01 health factor in this scenario"]]," ",["span",{"style":"font-size: 28px; font-weight: 700"},["{{ hfText }}"]]," ",["span",{},[["span",{"aria-hidden":"true"},["{{ hfSym }}"]]," {{ hfStatus }}"]]," ",["span",{"style":"margin: 0; font-size: 14px; color: #A3A3B2"},["Buffer above threshold {{ buffer }} · debt and threshold held fixed · no fees or interest"]]," "]]," ",["details",{"style":"border-top: 1px solid #26262E; padding-top: 8px"},[" ",["summary",{"style":"min-height: 44px; display: flex; align-items: center; cursor: pointer"},["Excluded: P-03 on Base · why?"]]," ",["p",{"style":"margin: 0"},["Base is outside research coverage, so P-03 is not scored and not added to totals. It stays listed so nothing disappears from the book."]]," "]]," ",["p",{"style":"margin: 0"},["P-02 · price missing since 11:58:00 UTC · value unknown, not zero. It could be at greater risk than P-01."]]," ",["a",{"href":"P03{{ sfx }}.dc.html","style":"min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px"},["Open the full sample overview"]]," "]]," "]]," "]]," "]]," ",["section",{"aria-labelledby":"flow-h","style":"background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0"},[" ",["h2",{"id":"flow-h","style":"margin: 0; font-size: 18px; font-weight: 700"},["From a change to a report"]]," ",["ol",{"style":"margin: 0; padding-left: 22px; display: grid; grid-template-columns: {{ flowCols }}; gap: 8px 20px"},[" ",["li",{},["Detect what changed since your last look"]],["li",{},["Inspect the evidence: block, time, model"]],["li",{},["Test a price shock and see the buffer in dollars"]],["li",{},["Review exceptions and missing data"]],["li",{},["Export a report you can share"]]," "]]," "]]," ",["section",{"aria-labelledby":"who-h","style":"display: grid; grid-template-columns: {{ whoCols }}; gap: 10px"},[" ",["h2",{"id":"who-h","style":"margin: 0; font-size: 18px; font-weight: 700; grid-column: {{ span }}"},["Start where you work"]]," ",["a",{"href":"P04{{ sfx }}.dc.html","style":"background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; text-decoration: none; color: #E8E8F0"},[["strong",{},["Borrowers"]],["span",{},["Test how far a position is from its liquidation threshold."]]]]," ",["a",{"href":"P08{{ sfx }}.dc.html","style":"background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; text-decoration: none; color: #E8E8F0"},[["strong",{},["Advisors and Pro users"]],["span",{},["Build, save and export a report for your own book."]]]]," ",["a",{"href":"../pass2/DevDesk.html","style":"background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; text-decoration: none; color: #E8E8F0"},[["strong",{},["Integration teams"]],["span",{},["Evaluate the ratings API with sample responses."]]]]," "]]," ",["p",{"style":"margin: 0; font-size: 14px; color: #A3A3B2"},["Research prototype. Not advice. It does not prevent losses, and coverage is limited to the network named above. ",["a",{"href":"P02{{ sfx }}.dc.html"},["Sign in or watch an address"]]]]," "]]," "]]," "]]," "]]], {"scenario":"default","vw":390,"vh":844,"variant":"A"});
+DC.mount("P01", document.getElementById("dc-root"));</script>
+</body>
+</html>
