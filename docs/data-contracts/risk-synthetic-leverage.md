@@ -1,0 +1,12 @@
+# Synthetic margin, PT leverage and custodian settlement (R12, #771)
+
+Module `worker/lib/risk/synthetic-leverage.js` (`synthetic-leverage/2`); test `test/risk-synthetic-leverage.mjs`. Research-only fixtures: no venue connection, no trading.
+
+- `transferCeiling` = max(0, equity − max(initial margin, retention × notional)), with venue, margin mode and rules version pinned. Shared spot and margin balances are counted once, by balance id. One id with two different amounts returns `state: "conflicting_balance"` with a null ceiling. Before version 2 it kept whichever row came first, so the ceiling depended on input order. `billShortfall` treats a null ceiling as no available funds.
+- `retentionBuffer` shows the buffer at fixed price under the effective retention and infers no execution. Contingent rebates count only after a reconciled receipt.
+- `stressMatched` covers funding on a long spot / short perpetual pair and a custodian release delayed past settlement. It reports unavailable margin and missed settlement, counts the underlying once (the long leg), and makes no default forecast. Version 2 changes:
+  - `long_qty` and `short_qty` (default `underlying_qty`) give `net_directional` = (long − short) × price. It is computed, not assumed to be 0.
+  - Funding accrues on the short leg. Funding owed reduces margin; any excess is `funding_uncovered`.
+  - Funding receivable is `funding_credit_unreconciled`. It is never added to margin, so `unavailable_margin` cannot be negative.
+- `tracePtLoop` traces PT units, maturity discount and debt. A repeated edge stops recursion with an `unresolved` amount. So does a node with two or more outgoing edges (`branch_not_traced`, version 2); before, only the first branch was followed. `complete` is false whenever anything is unresolved, and `net` then covers the traced part only. After expiry the value is at face only with conversion evidence; otherwise it is unresolved.
+- `ADMISSION_REQUIREMENTS` lists what any later admission needs.

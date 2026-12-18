@@ -14,14 +14,14 @@ description: "Programmatic access to the DeFi Scoring Protocol Safety Score and 
 
 The DeFi Scoring API provides programmatic access to two scores: a 0–100 Protocol Safety Score for a DeFi protocol, where higher means safer, and a 300–850 credit score for a wallet, where higher means more creditworthy. The two are different quantities on different scales and are not comparable with each other. Our backend runs on Cloudflare Workers, so endpoints are served from the network edge with low latency worldwide.
 
-Every request shown in a `http` block on this page, and the response beneath it, is replayed against the API router by our test suite, so the paths, status codes and field names here are the ones the API serves. Values are illustrative.
+Every request shown in a `http` block on this page, and the response beneath it, is replayed against the API router by our test suite, so the paths, status codes and field names here are the ones the API serves. Values are illustrative. The `/api/v1` examples in §9 are replayed against a synthetic registry, at a fixed time.
 
 ## 1. General Information
 
 - **Base URL:** `https://defiscoring.com`
 - **Format:** All responses are returned in `application/json`.
 - **Rate limits:** without a key, `GET /api/wallet-score` is served under a shared limit of **30 requests/minute per IP** and **10 requests/minute per wallet address**. Presenting a key replaces the shared limit with your account's metered daily budget (§2). `GET /api/score/{slug}` has no per-request limit; it is cached instead (§3A).
-- **Errors:** every error is JSON of the form `{ "success": false, "error": "…" }`. Branch on the HTTP status and the `error` string.
+- **Errors:** on the routes in §3, every error is JSON of the form `{ "success": false, "error": "…" }`. Branch on the HTTP status and the `error` string. `/api/v1` errors use the envelope described in §9.
 
 ## 2. Authentication
 
@@ -131,8 +131,9 @@ A withheld score looks like this (abridged):
 `band` is `green` (80+), `yellow` (50–79) or `red` (below 50).
 
 **Caching and rate limits.** A computed score is cached for **6 hours**. A
-withheld score (`score: null`) is not cached: the next request reads the
-sources again.
+withheld score (`score: null`) is cached separately for **5 minutes**, labelled
+without a numeric score or band. Replay adds `cached: true`; after expiry the
+next request reads the sources again.
 Within the six hours every request returns the cached payload with
 `cached: true`, and `timestamp` stays the time the score was *computed*, not
 the time it was served. This route applies no per-request rate limit; polling
@@ -218,7 +219,8 @@ is not a protocol object (non-JSON, `null`, an array or a string), the route
 answers `502` with `"error": "DeFiLlama fetch failed: …"`, `"score": null`,
 `"status": "unavailable"` and a `reason` (`upstream_unreachable`,
 `upstream_http_<code>`, `upstream_non_json`, `upstream_null_body`,
-`upstream_malformed_body`). Nothing is cached in that case, so a retry fetches
+`upstream_malformed_body`). A numeric-free unavailable response is cached for
+up to five minutes, retaining HTTP 502 on replay. After expiry a retry fetches
 afresh.
 
 **Last observed score when the feed fails (#124).** Every scored response is
@@ -658,6 +660,594 @@ The score endpoints on this page are a frozen legacy surface. Their paths, field
 ## 8. Status
 
 There is no separate status page yet. If you suspect a degradation, email `admin@defiscoring.com`.
+
+## 9. Directory and capitalization reads (`/api/v1`, beta)
+
+The `/api/v1` namespace serves the asset directory (#157), corrections (#158), capitalization, rankings and snapshot history (#166), and coverage (#167). It is marked **beta** until the M1 release gate. After that gate, a breaking change needs `/api/v2`. The routes in §3 are unchanged.
+
+**No key, cookie or wallet is needed.** Every `/api/v1` read is public.
+
+**What these figures are.** The examples below run on a synthetic registry used only by the test suite. The ids, tickers, prices and caps in it describe no real asset. No live market figure is published here yet. Each third-party source first needs a recorded licence and redistribution class (#195), and until it has one its values are withheld.
+
+### Envelope
+
+Every `/api/v1` response, error or not, has the same four keys:
+
+- `data`: the item, the list, or `{ "error": { "code", "message" } }`.
+- `meta`:
+  - `as_of`: the time the data describes;
+  - `known_at`: what had been recorded by then;
+  - `generated_at`;
+  - `schema_version`, `policy_version`, `methodology_url`, `license_notice`;
+  - `coverage`: on list responses.
+- `status`: one of `populated`, `partial`, `empty`, `none-yet`, `stale`, `unavailable` or `error`.
+- `links`: `self`, and `next` when there is another page.
+
+A value that is not known is `null`, and its reason is in `null_reasons` or `reason`. It is never `0`. A field withheld under a source licence is `null` with reason `licence`.
+
+**Errors.** Branch on the HTTP status and on `data.error.code`, not on the message text. Codes include `invalid_parameter`, `invalid_as_of`, `invalid_id`, `invalid_cursor`, `not_found`, `method_not_allowed`, `payload_too_large`, `rate_limited` and `registry_unavailable`. A path in this namespace that no route owns is a JSON `404`, never an HTML page. Storage that cannot be read is a `503` with `cache-control: no-store`, never an empty list.
+
+**Time travel.** Reads take `as_of`, the time to describe, and `known_at`, what had been recorded by then. Both are ISO 8601 and default to now. A read whose answer can no longer change, such as one addressed by `snapshot=` or fully pinned in time, is cached for a day. Other reads are cached for 60 seconds and carry an `ETag`.
+
+**Pagination.** List responses are ordered by canonical id, or by rank for rankings. Pass `limit` (1–200), then follow `links.next`. The cursor carries the `as_of` and `known_at` of the first page, so a walk sees one consistent view, even if rows are added during it.
+
+**Counts.** `meta.coverage` counts **catalogued subjects**: assets the registry holds and has decided on. It is not a count of the whole market. The directory list states how many subjects matched your filters, and how many of them are included, unranked, excluded or pending.
+
+| Route | Returns |
+|---|---|
+| `GET /api/v1/assets` | Directory list. Filters: `class`, `chain`, `issuer`, `decision`, `q`. |
+| `GET /api/v1/assets/{id}` | One asset: deployments, issuer, control facets, relationships, inclusion decision and corrections marker. A retired id answers `200` with `status: tombstoned` and its successor. |
+| `GET /api/v1/resolve` | `?ticker=`, `?chain=&address=` or `?provider=&provider_id=`. The `resolution` is `resolved`, `ambiguous` (with every candidate listed), `tombstoned` or `not-found`. A ticker never resolves to one guess when several assets match. |
+| `GET /api/v1/excluded` | The excluded queue, with reason codes. |
+| `GET /api/v1/entities/{id}` | An issuer or custodian, and its linked assets. |
+| `GET /api/v1/registry/changes` | Public feed of lifecycle events and corrections. |
+| `GET /api/v1/corrections`, `GET /api/v1/assets/{id}/corrections` | Public corrections log. Reporter contact details are never published. |
+| `POST /api/v1/corrections` | Submit a correction request. Rate-limited, and no account is needed. |
+| `GET /api/v1/rankings/{cohort}` | Ranking rows from a published snapshot. `snapshot=` pins one snapshot. |
+| `GET /api/v1/rankings/{cohort}/snapshots` | The cohort's published snapshots and their restatements. |
+| `GET /api/v1/assets/{id}/capitalization` | Cap, price and supply, with source ids and observation times, for one snapshot. |
+| `GET /api/v1/assets/{id}/capitalization/history` | The asset in each published snapshot revision. |
+| `GET /api/v1/coverage` | Entity and cap-weighted coverage. Filter by `cohort` or `snapshot`, plus `chain`, `metric`, and `from`/`to` for a time range. |
+
+**Measures stay separate.** A ranking row carries one measure:
+- `circulating_market_cap`: circulating supply × price;
+- `indicative_value`: for the NFT cohort, floor × eligible supply, labelled indicative, not a market cap.
+
+Fully diluted valuation and protocol TVL are never put under a capitalization key. Where the capitalization detail reports them, they are separate fields. A row without the observations it needs is `withheld` with a reason, and gets no rank.
+
+### Directory
+
+```http
+GET /api/v1/assets?limit=2
+```
+
+```json
+// 200
+{
+  "data": [
+    {
+      "subject": { "subject_type": "asset", "subject_id": "ast_02053gr4j9xgxs3snbjpe9346r" },
+      "id": "ast_02053gr4j9xgxs3snbjpe9346r",
+      "canonical_path": "/api/v1/assets/ast_02053gr4j9xgxs3snbjpe9346r",
+      "status": "active",
+      "as_of": "2026-11-04T00:00:00.000Z",
+      "ticker": "PL1",
+      "display_name": null,
+      "class": null,
+      "inclusion": { "decision": "included", "reasons": [], "policy_version": "1.0.0", "decided_at": "2026-11-01T00:00:00.000Z" },
+      "null_reasons": { "display_name": "not-recorded", "class": "not-recorded" },
+      "provenance": [
+        { "field": "subject", "source_ref": "steward", "observed_at": "2026-10-03T00:00:00.000Z", "recorded_at": "2026-10-03T00:00:01.000Z", "evidence_locator": "fixture:v1-payloads#c1", "evidence_hash": null }
+      ]
+    }
+  ],
+  "meta": {
+    "as_of": "2026-11-04T00:00:00.000Z",
+    "known_at": "2026-11-04T00:00:00.000Z",
+    "generated_at": "2026-11-04T00:00:00.000Z",
+    "schema_version": "1.0.0-beta",
+    "policy_version": "1.0.0",
+    "methodology_url": "/methodology/",
+    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+    "coverage": { "scope": "catalogue", "catalogued": 11, "matched": 11, "included": 6, "unranked": 0, "excluded": 1, "pending": 4 }
+  },
+  "status": "populated",
+  "links": { "self": "/api/v1/assets?limit=2", "next": "/api/v1/assets?limit=2&cursor=eyJhZnRlciI6ImFzdF8wNHB2eWExMnlmcWo5dnpjcnQyZHhlbWRmaiIsImFzX29mIjoxNzkzNzUwNDAwMDAwLCJrbm93bl9hdCI6MTc5Mzc1MDQwMDAwMH0" }
+}
+```
+
+```http
+GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb
+```
+
+```json
+// 200
+{
+  "data": {
+    "id": "ast_5nq739atpdgetmqt0shkh58pwb",
+    "status": "active",
+    "ticker": "PL0",
+    "deployments": [],
+    "issuer": { "id": "ent_1pp8whwmv2eycssn5hmkt07vf7", "canonical_path": "/api/v1/entities/ent_1pp8whwmv2eycssn5hmkt07vf7" },
+    "control_facets": [
+      { "facet": "issuer_control", "value_state": "unknown", "value": null, "reason": "not-assessed", "as_of": null, "source_ref": null }
+    ],
+    "relationships": [
+      { "kind": "issued_by", "from": "ast_5nq739atpdgetmqt0shkh58pwb", "to": "ent_1pp8whwmv2eycssn5hmkt07vf7", "ratio": null, "valid_from": "2026-10-03T00:00:00.000Z", "valid_to": null }
+    ],
+    "inclusion": { "decision": "included", "reasons": [] },
+    "corrections": { "marker": "none", "log": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/corrections" }
+  },
+  "meta": { "as_of": "2026-11-04T00:00:00.000Z", "schema_version": "1.0.0-beta" },
+  "status": "populated"
+}
+```
+
+A retired identifier never answers `404`:
+
+```http
+GET /api/v1/assets/ast_7j4wvvgc52h15hg3386q54k7mh
+```
+
+```json
+// 200
+{
+  "data": {
+    "id": "ast_7j4wvvgc52h15hg3386q54k7mh",
+    "status": "tombstoned",
+    "tombstone": {
+      "reason": "redenominated",
+      "effective_at": "2023-11-16T22:13:20.000Z",
+      "successor": "ast_4ja9gwe5fz95tyjpgq8h1wcj7t",
+      "successor_links": ["/api/v1/assets/ast_4ja9gwe5fz95tyjpgq8h1wcj7t"]
+    }
+  },
+  "status": "populated"
+}
+```
+
+```http
+GET /api/v1/assets?limit=abc
+```
+
+```json
+// 400
+{
+  "data": { "error": { "code": "invalid_parameter", "message": "limit must be 1–200" } },
+  "meta": { "as_of": null, "schema_version": "1.0.0-beta" },
+  "status": "error",
+  "links": { "self": "/api/v1/assets?limit=abc", "next": null }
+}
+```
+
+```http
+GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb
+```
+
+```json
+// 503 — storage unavailable
+{
+  "data": { "error": { "code": "registry_unavailable" } },
+  "status": "unavailable"
+}
+```
+
+### Resolve
+
+Two assets held the ticker `ABC` at the same time. Asked with what had been recorded by then (`known_at`), the answer lists both and picks neither:
+
+```http
+GET /api/v1/resolve?ticker=ABC&as_of=2023-11-16T00:00:00Z&known_at=2023-11-16T00:00:00Z
+```
+
+```json
+// 200
+{
+  "data": {
+    "by": "ticker",
+    "resolution": "ambiguous",
+    "subject_id": null,
+    "candidates": [
+      { "id": "ast_4vb8fxxe6d84t6e1fs4614xtr6", "canonical_path": "/api/v1/assets/ast_4vb8fxxe6d84t6e1fs4614xtr6" },
+      { "id": "ast_7mvm03n55bqa28jw889c5502rj", "canonical_path": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj" }
+    ],
+    "tombstone": null
+  },
+  "meta": { "as_of": "2023-11-16T00:00:00.000Z", "known_at": "2023-11-16T00:00:00.000Z" },
+  "status": "populated"
+}
+```
+
+The second asset's ticker was later corrected (see the corrections log below). Asked with what is known today, the same ticker and date resolve to one asset:
+
+```http
+GET /api/v1/resolve?ticker=ABC&as_of=2023-11-16T00:00:00Z
+```
+
+```json
+// 200
+{
+  "data": {
+    "by": "ticker",
+    "resolution": "resolved",
+    "subject_id": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
+    "candidates": [
+      { "id": "ast_4vb8fxxe6d84t6e1fs4614xtr6", "canonical_path": "/api/v1/assets/ast_4vb8fxxe6d84t6e1fs4614xtr6" }
+    ]
+  },
+  "status": "populated"
+}
+```
+
+### Excluded queue, entities and the change feed
+
+```http
+GET /api/v1/excluded
+```
+
+```json
+// 200
+{
+  "data": [
+    {
+      "subject": { "subject_type": "asset", "subject_id": "ast_2e190n8mp5mfk1vxz20fct2wnq" },
+      "status": "excluded",
+      "reasons": ["ticker-clone-impersonation"],
+      "policy_version": "1.0.0",
+      "decided_at": "2026-11-01T00:00:00.000Z",
+      "class": "protocol_token",
+      "chains": ["eip155:990001"]
+    }
+  ],
+  "meta": { "coverage": { "scope": "catalogue", "included": 6, "unranked": 0, "excluded": 1, "pending": 5, "catalogued": 12 } },
+  "status": "populated"
+}
+```
+
+```http
+GET /api/v1/entities/ent_1pp8whwmv2eycssn5hmkt07vf7
+```
+
+```json
+// 200
+{
+  "data": {
+    "id": "ent_1pp8whwmv2eycssn5hmkt07vf7",
+    "kind": "issuer",
+    "status": "active",
+    "legal_name": null,
+    "assets": [
+      { "id": "ast_5nq739atpdgetmqt0shkh58pwb", "relationship": "issued_by", "canonical_path": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb" }
+    ],
+    "null_reasons": { "legal_name": "not-recorded" }
+  },
+  "status": "populated"
+}
+```
+
+```http
+GET /api/v1/registry/changes?limit=1
+```
+
+```json
+// 200
+{
+  "data": [
+    {
+      "seq": 1,
+      "op": "create-asset",
+      "subject_id": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
+      "reason": "list A",
+      "effective_at": "2023-11-14T22:13:20.000Z",
+      "recorded_at": "2023-11-14T22:14:20.000Z",
+      "evidence_locator": "fixture:01-ticker-collision#1"
+    }
+  ],
+  "status": "populated",
+  "links": { "self": "/api/v1/registry/changes?limit=1", "next": "/api/v1/registry/changes?limit=1&cursor=eyJhZnRlciI6IjEiLCJhc19vZiI6MTc5Mzc1MDQwMDAwMCwia25vd25fYXQiOjE3OTM3NTA0MDAwMDB9" }
+}
+```
+
+### Corrections
+
+The global log, then one asset's log. An accepted correction links to the record as it was before and after it was applied. A rejected one keeps its reason.
+
+```http
+GET /api/v1/corrections
+```
+
+```json
+// 200
+{
+  "data": [
+    {
+      "request_id": "crq_hwqexpqx278cda5cckwcxa5j6d",
+      "subject_id": "ast_7mvm03n55bqa28jw889c5502rj",
+      "field": "ticker",
+      "state": "accepted",
+      "reason_category": "applied-as-requested",
+      "old_value": { "value": "abc" },
+      "new_value": { "value": "ABD", "corrects": 2 },
+      "effective_at": "2026-11-02T02:00:00.000Z",
+      "recorded_at": "2026-11-02T02:00:00.000Z",
+      "lifecycle_event_key": "corr:crq_hwqexpqx278cda5cckwcxa5j6d",
+      "reporter_kind": "anonymous",
+      "links": {
+        "before": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj?known_at=1793584800999",
+        "after": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj?known_at=1793584801000"
+      }
+    },
+    {
+      "request_id": "crq_z37r10sc4fanrx9gb9fvwg89mz",
+      "field": "issuer",
+      "state": "rejected",
+      "reason_category": "evidence-insufficient",
+      "old_value": null,
+      "new_value": null
+    }
+  ],
+  "meta": { "coverage": { "scope": "corrections", "open": 0, "accepted": 1, "rejected": 1, "duplicate": 0, "withdrawn": 0, "total": 2, "median_handling_ms": 5400000 } },
+  "status": "populated"
+}
+```
+
+```http
+GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/corrections
+```
+
+```json
+// 200
+{
+  "data": {
+    "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb",
+    "marker": "none",
+    "entries": [
+      { "request_id": "crq_z37r10sc4fanrx9gb9fvwg89mz", "field": "issuer", "state": "rejected", "reason_category": "evidence-insufficient" }
+    ]
+  },
+  "status": "populated"
+}
+```
+
+### Rankings and capitalization
+
+A ranking is read from a published snapshot. The snapshot names its time, tie policy, policy versions and universe in `meta.coverage.snapshot`. This one has a withheld row (conflicting price sources), so the list is `partial`.
+
+```http
+GET /api/v1/rankings/fungible?limit=1
+```
+
+```json
+// 200
+{
+  "data": [
+    {
+      "subject": { "subject_type": "asset", "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb" },
+      "rank": 1,
+      "rank_status": "ranked",
+      "tie": false,
+      "previous_rank": null,
+      "reason": null,
+      "circulating_market_cap": { "value": "10500000.000000", "unit": "USD", "reason": null, "cap_status": "computed" },
+      "inputs": { "price_obs_id": "pob_8df436caa49da031ebf9dab206730564", "supply_obs_id": "sob_fd45aadc1846bf30de9ce4d50b1d867e", "fx_obs_id": null }
+    }
+  ],
+  "meta": {
+    "as_of": "2026-11-02T00:00:00.000Z",
+    "known_at": "2026-11-02T02:00:00.000Z",
+    "coverage": {
+      "scope": "catalogue",
+      "catalogued": 6,
+      "eligible": 5,
+      "ranked": 4,
+      "withheld": 1,
+      "excluded": 1,
+      "pending": 0,
+      "snapshot": {
+        "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+        "snapshot_at": "2026-11-02T00:00:00.000Z",
+        "revision": 1,
+        "status": "published",
+        "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+        "measure": "circulating_market_cap",
+        "unit": "USD",
+        "tie_policy": { "compare": "published value at 6 decimal places (half-even)", "equal_values": "distinct-ranks", "tiebreak": "subject_id ascending (byte order)", "version": "1.0.0" },
+        "policy_versions": { "inclusion": "1.0.0", "source": "1.0.0", "netting": "1.0.0", "arithmetic": "1.0.0", "builder": "1.0.0" }
+      },
+      "age_seconds": 172800
+    }
+  },
+  "status": "partial"
+}
+```
+
+The same snapshot, addressed by id. This answer never changes, so it is cached for a day:
+
+```http
+GET /api/v1/rankings/fungible?snapshot=rsn%3Afungible%3A2026-11-02T00%3A00%3A00.000Z%3Ar1&limit=1
+```
+
+```json
+// 200
+{
+  "data": [
+    { "rank": 1, "rank_status": "ranked", "circulating_market_cap": { "value": "10500000.000000", "unit": "USD" } }
+  ],
+  "meta": { "as_of": "2026-11-02T00:00:00.000Z", "coverage": { "snapshot": { "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1", "current_alias": null } } },
+  "status": "partial"
+}
+```
+
+```http
+GET /api/v1/rankings/fungible/snapshots
+```
+
+```json
+// 200
+{
+  "data": [
+    {
+      "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+      "snapshot_at": "2026-11-02T00:00:00.000Z",
+      "revision": 1,
+      "status": "published",
+      "published_at": "2026-11-02T02:00:00.000Z",
+      "supersedes": null,
+      "superseded_by": null,
+      "restatement_note": null,
+      "universe": { "catalogued": 6, "eligible": 5, "ranked": 4, "withheld": 1, "excluded": 1, "pending": 0 },
+      "link": "/api/v1/rankings/fungible?snapshot=rsn%3Afungible%3A2026-11-02T00%3A00%3A00.000Z%3Ar1"
+    }
+  ],
+  "status": "populated"
+}
+```
+
+The capitalization detail names the price and supply observations behind the cap, with their sources and times:
+
+```http
+GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization
+```
+
+```json
+// 200
+{
+  "data": {
+    "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+    "status": "computed",
+    "rank": 1,
+    "rank_status": "ranked",
+    "circulating_market_cap": { "value": "10500000.000000", "unit": "USD", "reason": null, "cap_status": "computed" },
+    "price": { "obs_id": "pob_8df436caa49da031ebf9dab206730564", "source_id": "src:fixture", "observed_at": "2026-11-01T23:00:00.000Z", "ingested_at": "2026-11-01T23:00:01.000Z", "value": "10.5", "quote_currency": "USD" },
+    "supply": { "obs_id": "sob_fd45aadc1846bf30de9ce4d50b1d867e", "source_id": "src:fixture", "observed_at": "2026-11-01T23:00:00.000Z", "value": "1000000000000000000000000", "decimals": 18, "definition": "circulating", "attribution": "third_party_computed" },
+    "fx": null,
+    "staleness": { "max_observation_age_s": 86400, "price_age_s": 3600, "supply_age_s": 3600 },
+    "source_verdict": "agreed",
+    "divergent_definitions": { "alternatives": 1, "spread_bps": null },
+    "representations_netted": [],
+    "fully_diluted_valuation": null,
+    "protocol_tvl": null,
+    "null_reasons": { "protocol_tvl": "not-applicable", "fx": "not-applicable" }
+  },
+  "status": "populated"
+}
+```
+
+A withheld row has no cap and no rank, and says why:
+
+```http
+GET /api/v1/assets/ast_02053gr4j9xgxs3snbjpe9346r/capitalization
+```
+
+```json
+// 200
+{
+  "data": {
+    "status": "withheld",
+    "rank": null,
+    "rank_status": "withheld",
+    "reason": "conflicting-sources",
+    "circulating_market_cap": { "value": null, "unit": "USD", "reason": "conflicting-sources", "cap_status": null },
+    "source_verdict": "conflicting"
+  },
+  "status": "populated"
+}
+```
+
+```http
+GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization/history
+```
+
+```json
+// 200
+{
+  "data": [
+    {
+      "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+      "snapshot_at": "2026-11-02T00:00:00.000Z",
+      "revision": 1,
+      "rank": 1,
+      "rank_status": "ranked",
+      "circulating_market_cap": { "value": "10500000.000000", "unit": "USD", "reason": null }
+    }
+  ],
+  "status": "populated"
+}
+```
+
+### Coverage
+
+Cap-weighted coverage needs a reference total with a named source and date. With no reference total it is `not-available`, never `1`. Entity coverage gives its numerator, its denominator and, in `remainder`, the subjects that were not ranked, by reason.
+
+```http
+GET /api/v1/coverage?cohort=fungible
+```
+
+```json
+// 200
+{
+  "data": [
+    {
+      "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+      "cohort": "fungible",
+      "chain": "*",
+      "metric": "cap_weighted",
+      "status": "not-available",
+      "numerator": "33000000.000000",
+      "denominator": null,
+      "ratio": null,
+      "reason": "no-reference-total",
+      "reference": { "source": null, "as_of": null, "licence": null }
+    },
+    {
+      "metric": "entity",
+      "status": "computed",
+      "numerator": "4",
+      "denominator": "6",
+      "ratio": "0.666666",
+      "remainder": { "excluded:outside-cohort-size": 1, "withheld:conflicting-sources": 1 },
+      "rules_version": "1.1.0"
+    }
+  ],
+  "meta": { "policy_version": "1.1.0" },
+  "status": "populated"
+}
+```
+
+### Submitting a correction
+
+The request body follows the headers, after a blank line. `reporter_contact` is optional, and it is never published.
+
+```http
+POST /api/v1/corrections
+Content-Type: application/json
+
+{ "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb", "field": "ticker", "claimed_value": "PLX", "evidence_links": ["https://issuer.example/notice"] }
+```
+
+```json
+// 202
+{
+  "data": { "recorded": true, "state": "received", "duplicate_of": null },
+  "status": "populated"
+}
+```
+
+A request is recorded only when the answer says `"recorded": true`. If storage is down, the answer is an error and nothing was recorded.
+
+### Unknown routes
+
+```http
+GET /api/v1/nothing
+```
+
+```json
+// 404
+{
+  "data": { "error": { "code": "not_found", "message": "no such /api/v1 route" } },
+  "status": "error"
+}
+```
 
 </div>
 
