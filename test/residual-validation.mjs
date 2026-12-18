@@ -80,6 +80,10 @@ await group("T2 #507 versioned, attributable taxonomy", ["worker/lib/loss-events
   const log = LE.TAXONOMY_CHANGELOG;
   check("an unattributed change is a problem", LE.taxonomyChangelogProblems([{ ...log[0], changed_by: "" }]).some((p) => p.startsWith("unattributed:")));
   check("a kind added outside the changelog is a problem", LE.taxonomyChangelogProblems(log, { kinds: { ...LE.EVENT_KINDS, new_kind: "x" } }).includes("kind_not_in_changelog:new_kind"));
+  check("a non-empty but invalid changelog date is a problem",
+    ["not-a-date", "2026-13-01", "2026-02-30T00:00Z", "14/12/2026", "2026-04-31"].every((date) => LE.taxonomyChangelogProblems([{ ...log[0], date }]).includes("invalid_date:1")));
+  check("a valid changelog date is not flagged; an empty one is reported once, as unattributed",
+    !LE.taxonomyChangelogProblems().some((p) => p.startsWith("invalid_date")) && LE.taxonomyChangelogProblems([{ ...log[0], date: "" }]).filter((p) => p.endsWith(":date") || p.startsWith("invalid_date")).length === 1);
   check("a removal is not additive", LE.taxonomyChangelogProblems([...log, { version: "2", date: "2027-01-01", changed_by: "a", reason: "r", review_ref: "#1", removed_kinds: ["contract_exploit"] }]).some((p) => p.startsWith("not_additive:2")));
   const r1 = { event_id: "ev_1", revision: 1, event_kind: "contract_exploit", root_cause: "code_logic_error", taxonomy_version: "1", recorded_at: "2026-03-05T00:00:00Z" };
   check("a reclassification without a change_reason is a problem", LE.revisionProblems([r1, { ...r1, revision: 2, root_cause: "oracle_manipulation", recorded_at: "2026-03-06T00:00:00Z" }]).some((p) => p.includes("reclassified_without_reason")));

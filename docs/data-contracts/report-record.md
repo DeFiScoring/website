@@ -66,6 +66,12 @@ so one id says nothing about another.
   only `{ known, created_at }`. An unknown id and a wrong hash give the same
   answer. The hash comparison is constant-time. Rate limiting belongs to the
   route.
+- `missingStoredInputs(record)` lists the required inputs a stored record
+  lacks. Regeneration (`regenerateReport`, reviewer only) refuses such a record
+  with `409 inputs_incomplete` and `missing[]`, before rendering. A renderer
+  that throws or returns nothing gives `422 regeneration_failed`. Both are
+  recorded in the history. Sessions and scope are checked first: anyone else
+  gets the usual 401 or 404 and learns nothing about the record's inputs.
 
 ## Status
 
@@ -73,8 +79,12 @@ so one id says nothing about another.
 `superseded`, `corrected` (a correction outranks a supersession; only changes
 after `created_at` to the record's own snapshots count) or
 `inputs_not_retained` (`can_regenerate: false`, with the reason; the stored
-copy can still be downloaded). The banner carries the kind, time and
-changelog link. Stored values never change.
+copy can still be downloaded). Retention covers every stored snapshot
+identifier, including a lookthrough's `price_snapshot_id`. The banner carries
+the kind, time and changelog link, plus `challenged_snapshot_id` (the input
+version that changed), and from the change entry, `replacement_snapshot_id`,
+`case_id` and `decision_ref` (null when the change entry has none). Stored
+values never change.
 
 ## Demo
 
