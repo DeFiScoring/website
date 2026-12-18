@@ -44,6 +44,13 @@ const record = renderRecord(reg, checkRegister(reg, ctx, { today: reg.reviewed_a
 const onDisk = fs.existsSync(path.join(ROOT, RECORD)) ? fs.readFileSync(path.join(ROOT, RECORD), "utf8") : null;
 check(`${RECORD} is current (run: node scripts/trust-register.mjs --record)`, onDisk === record, onDisk == null ? "missing" : "stale");
 
+{
+  const f = clone(reg); f.statements[0].text = "trailing backslash \\| then a pipe";
+  const row = renderRecord(f, checkRegister(f, ctx, { today: reg.reviewed_at }), ctx).split("\n").find((l) => l.startsWith("| received-wallets |"));
+  const cells = row.replace(/\\\\/g, "").split(/(?<!\\)\|/).length - 2;
+  check("record: a backslash before a pipe in published text cannot add a table column", cells === 5, row);
+}
+
 /* ---------- egress: cited by the register ---------- */
 
 check("every outbound call site in worker/ maps to a processor row",
