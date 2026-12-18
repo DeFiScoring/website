@@ -12,6 +12,7 @@ import {
   addMapping, closeRow, resolveDeployment, listDeployments, relationshipsAsOf,
   isDecimalString, validateProvenance,
 } from "../worker/lib/registry.js";
+import { resolveContract, publishedDeployments } from "../worker/lib/registry-lifecycle.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -193,6 +194,37 @@ const CHAIN_A = "990001", CHAIN_B = "990002", CHAIN_C = "990003";
   check("resolve by natural key uses an index", /USING (COVERING )?INDEX/.test(p1), p1);
   check("resolve by chain + contract uses an index", /USING (COVERING )?INDEX idx_registry_deployments_chain_ref/.test(p2), p2);
   check("list deployments of asset uses an index", /USING (COVERING )?INDEX idx_registry_deployments_asset/.test(p3), p3);
+
+  // The library's OWN statements (#150): record the SQL and bindings that
+  // the resolvers actually send, then EXPLAIN exactly those. A resolver that
+  // drifts to an unindexed predicate fails here even if the hand-written
+  // queries above still pass.
+  const recorded = [];
+  const spy = {
+    prepare(sql) {
+      const st = db.prepare(sql);
+      const entry = { sql, binds: [] };
+      recorded.push(entry);
+      return new Proxy(st, { get(t, k) {
+        if (k === "bind") return (...b) => { entry.binds = b; return spy.wrap(t.bind(...b)); };
+        const v = t[k]; return typeof v === "function" ? v.bind(t) : v; } });
+    },
+    wrap(t) { return new Proxy(t, { get(o, k) { const v = o[k]; return typeof v === "function" ? v.bind(o) : v; } }); },
+    batch: (...a) => db.batch(...a),
+  };
+  const libPlan = async (label, call, table, want) => {
+    recorded.length = 0;
+    await call();
+    const stmts = recorded.filter((r) => new RegExp(`FROM ${table}\\b`).test(r.sql) && /^\s*SELECT/i.test(r.sql));
+    const plans = stmts.map((r) => raw.prepare("EXPLAIN QUERY PLAN " + r.sql).all(...r.binds).map((x) => x.detail).join(" | "));
+    check(`${label}: the library's own query uses ${want}`, stmts.length > 0 && plans.every((p) => new RegExp(`USING (COVERING )?INDEX ${want}\\b`).test(p) && !/SCAN registry_deployments\b(?! USING)/.test(p)),
+      { sql: stmts.map((r) => r.sql.replace(/\s+/g, " ")), plans });
+  };
+  const partsB = { chainNamespace: "eip155", chainReference: CHAIN_B, assetNamespace: "erc20", assetReference: C("1") };
+  await libPlan("resolveDeployment (chain + contract)", () => resolveDeployment(spy, partsB), "registry_deployments", "sqlite_autoindex_registry_deployments_\\d+|idx_registry_deployments_\\w+");
+  await libPlan("resolveContract as-of (chain + contract)", () => resolveContract(spy, partsB, { asOf: T1 }), "registry_deployments", "sqlite_autoindex_registry_deployments_\\d+|idx_registry_deployments_\\w+");
+  await libPlan("listDeployments of asset as-of", () => listDeployments(spy, asset, { asOf: T1 }), "registry_deployments", "idx_registry_deployments_asset");
+  await libPlan("publishedDeployments of asset", () => publishedDeployments(spy, asset, { asOf: T1 }), "registry_deployments", "idx_registry_deployments_asset");
 
   // ---- compatibility: new Worker on old schema, old Worker on new schema ----
   const oldDir = mkdtempSync(path.join(tmpdir(), "mig-old-"));

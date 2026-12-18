@@ -81,7 +81,9 @@ The taxonomy is versioned and **additive only**: a later version may add kinds o
 
 ### Changelog
 
-- 1 (2026-12-14): the eight event kinds and eleven root causes above.
+- 1 (2026-12-14): the eight event kinds and eleven root causes above. Changed by the contract author (#507, commit fc09b625); reason: initial taxonomy for the external loss-event contract; reviewed in #507.
+
+Every entry names `version`, `date`, `changed_by`, `reason` and `review_ref` (`TAXONOMY_CHANGE_FIELDS`). `taxonomyChangelogProblems()` returns an empty list only when every entry is attributed, versions increase, nothing is removed or renamed, the entries add up to the current kinds and causes exactly, and the latest entry is `TAXONOMY_VERSION`. Reclassifying one event is a new revision: `revisionProblems(records)` requires consecutive revisions recorded in order, and a revision that changes `event_kind`, `root_cause` or `taxonomy_version` must carry a `change_reason`; its `reviewer` is who made the change.
 
 ## 4. Loss figures and source confidence
 
@@ -110,6 +112,7 @@ A **subject review** (`validateSubjectReview`) records that a reviewer searched 
 ## 7. Ledger semantics (as of a date)
 
 - The ledger is bitemporal. `recorded_at` is when we wrote the revision; event dates are facts inside it.
+- Three times are kept apart (`timesOf(r)`): the **event time** (the earliest sourced timeline entry, `unknown` without one), **first seen** (`first_seen_at`, when it was first publicly observed) and the **observation time** (`recorded_at`, when this revision entered the ledger). An event may begin before it was first seen. A revision may state only what was known when it was recorded: `first_seen_at`, `confirmed_at`, `resolved_at`, `reviewed_at` or a timeline entry later than `recorded_at` is the problem `dated_after_recorded:<field>`, and a subject review's `reviewed_at` may not be later than its `recorded_at`.
 - `ledgerAsOf(records, as_of)` returns, per event, the highest revision with `recorded_at` ≤ `as_of`. A revision recorded later is invisible even when it describes an earlier event (look-ahead guard for #248 replay cohorts).
 - `eventsForSubject(records, subject_id, { as_of, roles })` filters by subject and role. Retracted events are returned in a separate `retracted` list and never count as found.
 - `eventsByKind(records, kind, { as_of })` lists non-retracted events of one kind.
@@ -159,3 +162,4 @@ One ledger, not two. The #249 event ledger (`docs/models/outcomes.md`) holds out
 
 - 1.1.0 (2026-12-15): reviewed dataset file, limited to subjects in published cohorts, with generated coverage (`datasetProblems`, `datasetCoverage`). Records and schema unchanged.
 - 1.0.0 (2026-12-14): first version (#507). Record, taxonomy 1, loss figures and source confidence, #195 source rule, review and validation, as-of ledger, subject answers, coverage, proposed schema.
+- 2026-12-16 (residual validation, no version change): event, first-seen and observation times kept apart (`timesOf`, `dated_after_recorded:*`); taxonomy changelog attribution (`TAXONOMY_CHANGE_FIELDS`, `taxonomyChangelogProblems`) and reclassification reasons (`revisionProblems`). Records valid before stay valid unless they state a time later than their own `recorded_at`. The version stays 1.0.0 so the change does not collide with the 1.1.0 bump in the open #670 work.

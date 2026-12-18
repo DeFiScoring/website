@@ -209,6 +209,48 @@ for (const f of footerPages) {
     /class="legal-page"/.test(s), f);
 }
 
+// ---- Every route is reachable, or unlinked on purpose (#536) ----
+// Each non-admin page under dashboard/ and research/ is a sidebar item, or is
+// listed here with why it is not and which source file links to it. The
+// linking file is checked, so an entry cannot outlive the link it names. A
+// route with no linking file says so and how a reader arrives (a shared link,
+// a notification); it is a known gap for the #536 navigation map, not a pass.
+const UNLINKED = {
+  "/dashboard/market-intel/": { reason: "usage telemetry, linked from the wallet bar's operator entry, not a reader task", from: ["_includes/dashboard/wallet-bar.html"] },
+  "/dashboard/states-gallery/": { reason: "design review gallery of #138 states; noindex, never in the sidebar", from: [] },
+  "/research/asset/": { reason: "subject page: opened from a row on the asset index, a comparison or a watchlist", from: ["assets/js/research-index.js", "assets/js/research-compare.js", "assets/js/asset-watchlist.js"] },
+  "/research/compare/": { reason: "opened from the asset index's compare tray or an asset page", from: ["assets/js/research-index.js", "assets/js/research-asset.js"] },
+  "/research/rating/": { reason: "rating permalink: opened from a rating citation", from: ["assets/js/rating-citation.js"] },
+  "/research/changelog/": { reason: "rating changelog: opened from a rating permalink", from: ["assets/js/research-rating.js"] },
+  "/research/watchlists/": { reason: "opened from the Watch action on an asset page; sidebar entry waits for the #536 map", from: ["assets/js/watch-action.js"] },
+  "/research/alerts/rule/": { reason: "threshold rule setup: opened from a watchlist item or a portfolio row", from: ["assets/js/asset-watchlist.js", "assets/js/portfolio-analysis.js"] },
+  "/research/views/": { reason: "saved views list: opened from the saved-views menu on research pages", from: ["assets/js/views-menu.js"] },
+  "/research/portfolio/": { reason: "opened from a saved view; sidebar entry waits for the #536 map", from: ["assets/js/view-state.js"] },
+  "/research/portfolio/import/": { reason: "import preview: reached only by a direct link today; the portfolio view has no entry to it until the #536 map places it", from: [] },
+  "/research/review/incident/": { reason: "reviewer view: reached only by a shared link today; no in-product entry until the #536 map places it", from: [] },
+  "/research/review/report/": { reason: "reviewer report record: reached only by a shared link today; no in-product entry until the #536 map places it", from: [] },
+  "/research/review/verify/": { reason: "public report verification: opened from a report record", from: ["assets/js/reviewer-report.js"] },
+};
+{
+  const navPaths = new Set(items.map((it) => it.path));
+  const routes = [...permalinks].filter((p) => (p.startsWith("/dashboard/") || p.startsWith("/research/")) && pageByPermalink.has(p) && !isAdminPage(pageByPermalink.get(p)));
+  const missing = routes.filter((p) => !navPaths.has(p) && !UNLINKED[p]);
+  check("every non-admin dashboard and research route is in the sidebar or listed as unlinked with a reason (#536)", missing.length === 0, missing);
+  const stale = Object.keys(UNLINKED).filter((p) => !permalinks.has(p) || navPaths.has(p));
+  check("the unlinked register names only real routes that are not in the sidebar", stale.length === 0, stale);
+  const badFrom = [];
+  for (const [p, e] of Object.entries(UNLINKED)) {
+    if (!e.reason || e.reason.length < 20) badFrom.push(p + ": no reason");
+    for (const f of e.from) {
+      const full = path.join(root, f);
+      if (!fs.existsSync(full) || !fs.readFileSync(full, "utf8").includes(p)) badFrom.push(p + " not linked from " + f);
+    }
+  }
+  check("each unlinked route has a reason, and every file it names really links to it", badFrom.length === 0, badFrom);
+  const directOnly = Object.entries(UNLINKED).filter(([, e]) => !e.from.length).map(([p]) => p);
+  console.log("      reached only by direct link (known gap for #536): " + directOnly.join(", "));
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

@@ -297,6 +297,9 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("fdv, snapshot id: the FDV recorded before publication", fdvOf(first["snapshot id"])?.value === "3000.000000" && fdvOf(first["snapshot id"]).fdv_id === f0.fdv_id, fdvOf(first["snapshot id"]));
   check("fdv, as_of + known_at: the same FDV row", fdvOf(first["as_of + known_at"])?.fdv_id === f0.fdv_id, fdvOf(first["as_of + known_at"]));
   check("fdv: no FDV recorded by publication reads null", fdvOf(first["subject without an FDV"]) === null, fdvOf(first["subject without an FDV"]));
+  check("fdv: a null FDV names its reason, not-recorded (#157: null with a reason)",
+    first["subject without an FDV"].body.data.null_reasons.fully_diluted_valuation === "not-recorded", first["subject without an FDV"].body.data.null_reasons);
+  check("fdv: a recorded FDV has no null reason", !("fully_diluted_valuation" in first["snapshot id"].body.data.null_reasons), first["snapshot id"].body.data.null_reasons);
   check("fdv: a subject not in the snapshot is not-catalogued", first["subject not in the snapshot"].body.data.rank_status === "not-catalogued", first["subject not in the snapshot"].body.data);
   const nm = await g(cap(X) + bySnap(s1.snapshot_id), S1 + 3 * H, { headers: { "if-none-match": first["snapshot id"].headers.get("etag") } });
   check("fdv, snapshot id: If-None-Match gives 304", nm.status === 304);
@@ -423,6 +426,7 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   // for the day keeps the earlier values until it expires or is purged.
   const lic = await g(cap(X) + bySnap(s1.snapshot_id), end, { withheldFields: ["fully_diluted_valuation"] });
   check("fdv, snapshot id: a licence-withheld value is null and keeps the row id", fdvOf(lic)?.value === null && fdvOf(lic).fdv_id === f0.fdv_id, fdvOf(lic));
+  check("fdv, snapshot id: a licence-withheld value names reason licence", lic.body.data.null_reasons.fully_diluted_valuation === "licence", lic.body.data.null_reasons);
   const plain = await g(cap(X) + bySnap(s1.snapshot_id), end), held = await g(cap(X) + bySnap(s1.snapshot_id), end, { withheldFields: ["price", MEASURE_KEY] });
   const rkHeld = await g(rank, end, { withheldFields: ["price", MEASURE_KEY] }), rkPlain = await g(rank, end);
   check("licence: a restriction changes the pinned capitalization bytes and ETag under the day cache; the rankings bytes do not depend on it",

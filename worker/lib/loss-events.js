@@ -63,8 +63,11 @@ export const ROOT_CAUSES = Object.freeze({
   unknown: 'Not yet determined from primary evidence.',
 });
 export const TAXONOMY_CHANGELOG = Object.freeze([
-  { version: '1', date: '2026-12-14', added_kinds: Object.keys(EVENT_KINDS), added_causes: Object.keys(ROOT_CAUSES) },
+  { version: '1', date: '2026-12-14', added_kinds: Object.keys(EVENT_KINDS), added_causes: Object.keys(ROOT_CAUSES),
+    changed_by: 'contract author (#507, commit fc09b625)', reason: 'initial taxonomy for the external loss-event contract', review_ref: '#507' },
 ]);
+/** Every taxonomy change names who made it, why, and where it was reviewed. */
+export const TAXONOMY_CHANGE_FIELDS = Object.freeze(['version', 'date', 'changed_by', 'reason', 'review_ref']);
 /** Public classification schemes may be cited as vocabulary only, never as data. */
 export const EXTERNAL_VOCABULARY_USE = 'vocabulary-only';
 
@@ -113,7 +116,15 @@ export const FIELD_SPECS = Object.freeze({
 const EVENT_ID_RE = /^ele_[0-7][0-9a-hjkmnp-tv-z]{25}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z)?$/;
 const DEC_RE = /^(0|[1-9]\d*)(\.\d+)?$/;
-const isDate = (s) => typeof s === 'string' && DATE_RE.test(s) && Number.isFinite(Date.parse(s));
+// A real calendar date: the day must exist in that month (leap years included). Date.parse
+// would roll 2026-02-30 over to March, and normalizes a valid T24:00Z end of day to the next
+// day, so the day is checked from the digits rather than by a round trip.
+const daysIn = (y, m) => (m === 2 ? ((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 29 : 28) : [4, 6, 9, 11].includes(m) ? 30 : 31);
+const isDate = (s) => {
+  if (typeof s !== 'string' || !DATE_RE.test(s) || !Number.isFinite(Date.parse(s))) return false;
+  const [y, m, d] = s.slice(0, 10).split('-').map(Number);
+  return m >= 1 && m <= 12 && d >= 1 && d <= daysIn(y, m);
+};
 const ms = (s) => Date.parse(s);
 const nonEmpty = (s) => typeof s === 'string' && s.trim().length > 0;
 
@@ -204,8 +215,80 @@ export function validateEvent(r) {
   if (!isDate(r?.review_by)) p.push('review_by_missing');
   if (!isDate(r?.recorded_at)) p.push('recorded_at_missing');
   if (r?.state === 'corroborated' && new Set(evidence.map((s) => s.source_ref)).size < 2) p.push('corroborated_needs_two_evidence_sources');
+  p.push(...datedAfterRecorded(r));
   for (const k of Object.keys(r || {})) if (/incident|probability|likelihood|rate$|score|safe/i.test(k)) p.push(`field_name_not_allowed:${k}`);
   return { ok: p.length === 0, problems: p };
+}
+
+/**
+ * Times on a record, kept apart:
+ *   event_time    when the event happened: the earliest sourced timeline entry ('unknown' if none)
+ *   first_seen_at when it was first publicly observed
+ *   recorded_at   when this revision entered our ledger: the observation time every as-of read uses
+ * A revision may only state what was known when it was recorded, so no other
+ * time on it may be later than its recorded_at (problem `dated_after_recorded:<field>`).
+ */
+export const RECORD_TIME_FIELDS = Object.freeze(['first_seen_at', 'confirmed_at', 'resolved_at', 'reviewed_at']);
+export function timesOf(r) {
+  const tl = (r?.timeline || []).filter((t) => isDate(t?.at)).map((t) => t.at).sort((a, b) => ms(a) - ms(b));
+  return { event_time: tl[0] ?? UNKNOWN, first_seen_at: r?.first_seen_at ?? UNKNOWN, recorded_at: r?.recorded_at ?? UNKNOWN };
+}
+function datedAfterRecorded(r) {
+  if (!isDate(r?.recorded_at)) return [];
+  const t = ms(r.recorded_at), p = [];
+  for (const f of RECORD_TIME_FIELDS) if (isDate(r[f]) && ms(r[f]) > t) p.push(`dated_after_recorded:${f}`);
+  if (Array.isArray(r.timeline) && r.timeline.some((e) => isDate(e?.at) && ms(e.at) > t)) p.push('dated_after_recorded:timeline');
+  return p;
+}
+
+/**
+ * Taxonomy changelog problems: each entry is attributed (TAXONOMY_CHANGE_FIELDS),
+ * versions increase, changes are additive, and the entries add up to the
+ * current EVENT_KINDS and ROOT_CAUSES exactly.
+ */
+export function taxonomyChangelogProblems(log = TAXONOMY_CHANGELOG, { kinds = EVENT_KINDS, causes = ROOT_CAUSES } = {}) {
+  const p = [];
+  let prev = 0;
+  const seenK = new Set(), seenC = new Set();
+  for (const e of log || []) {
+    for (const f of TAXONOMY_CHANGE_FIELDS) if (!nonEmpty(e?.[f])) p.push(`unattributed:${e?.version ?? '?'}:${f}`);
+    // A present date must be a real calendar date; an empty one is already reported as unattributed.
+    if (nonEmpty(e?.date) && !isDate(e.date)) p.push(`invalid_date:${e?.version ?? '?'}`);
+    const v = Number(e?.version);
+    if (!(Number.isInteger(v) && v > prev)) p.push(`version_not_increasing:${e?.version}`);
+    prev = Number.isInteger(v) ? v : prev;
+    for (const k of e?.added_kinds || []) { if (seenK.has(k)) p.push(`kind_added_twice:${k}`); seenK.add(k); }
+    for (const c of e?.added_causes || []) { if (seenC.has(c)) p.push(`cause_added_twice:${c}`); seenC.add(c); }
+    for (const f of ['removed_kinds', 'removed_causes', 'renamed']) if (e?.[f]?.length) p.push(`not_additive:${e.version}:${f}`);
+  }
+  const want = (o, seen, tag) => { for (const k of Object.keys(o)) if (!seen.has(k)) p.push(`${tag}_not_in_changelog:${k}`); for (const k of seen) if (!Object.hasOwn(o, k)) p.push(`${tag}_removed:${k}`); };
+  want(kinds, seenK, 'kind'); want(causes, seenC, 'cause');
+  if (log?.length && String(log[log.length - 1].version) !== TAXONOMY_VERSION) p.push('latest_version_mismatch');
+  return p;
+}
+
+/**
+ * Ledger problems across revisions of one event: revisions are consecutive,
+ * recorded in order, and a revision that reclassifies the event (event_kind or
+ * root_cause) or moves to another taxonomy version names a change_reason.
+ * The reviewer on that revision is who made the change.
+ */
+export function revisionProblems(records) {
+  const byId = new Map();
+  for (const r of records || []) { if (!byId.has(r.event_id)) byId.set(r.event_id, []); byId.get(r.event_id).push(r); }
+  const p = [];
+  for (const [id, revs] of byId) {
+    revs.sort((a, b) => a.revision - b.revision);
+    revs.forEach((r, i) => {
+      if (r.revision !== i + 1) p.push(`${id}:revision_gap:${r.revision}`);
+      if (i === 0) return;
+      const prev = revs[i - 1];
+      if (isDate(prev.recorded_at) && isDate(r.recorded_at) && ms(r.recorded_at) < ms(prev.recorded_at)) p.push(`${id}:recorded_out_of_order:${r.revision}`);
+      const changed = ['event_kind', 'root_cause', 'taxonomy_version'].filter((f) => r[f] !== prev[f]);
+      if (changed.length && !nonEmpty(r.change_reason)) p.push(`${id}:reclassified_without_reason:${r.revision}:${changed.join(',')}`);
+    });
+  }
+  return p;
 }
 
 /** A subject review: "we looked for events on this subject up to reviewed_at". */
@@ -219,6 +302,7 @@ export function validateSubjectReview(v) {
   if (!isDate(v?.recorded_at)) p.push('recorded_at_missing');
   if (v?.taxonomy_version !== TAXONOMY_VERSION) p.push('taxonomy_version_unknown');
   if (!Array.isArray(v?.sources_searched) || !v.sources_searched.length) p.push('sources_searched_missing');
+  if (isDate(v?.reviewed_at) && isDate(v?.recorded_at) && ms(v.reviewed_at) > ms(v.recorded_at)) p.push('dated_after_recorded:reviewed_at');
   return { ok: p.length === 0, problems: p };
 }
 
