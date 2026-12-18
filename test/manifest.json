@@ -447,6 +447,7 @@
   {"id":"workerd-flow-util","file":"test/workerd-flow-util.mjs","lane":"runner","prerequisites":["node-sqlite","chromium","workerd"],"owner":"#474","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"workerd-runtime","file":"test/workerd-runtime.mjs","lane":"runner","prerequisites":["node-sqlite","site-build","workerd"],"owner":"#474","exit":{"code":0,"total":"count"},"budget_s":180},
   {"id":"workflow-guards","file":"test/workflow-guards.mjs","lane":"runner","prerequisites":[],"owner":"#582","exit":{"code":0,"total":"count"},"budget_s":30},
+  {"id":"workload-isolation","file":"test/workload-isolation.mjs","lane":"runner","prerequisites":[],"owner":"#144","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"write-order-d1","file":"test/write-order-d1.mjs","lane":"deferred","prerequisites":["node-sqlite"],"owner":"#197","exit":{"code":0,"total":"count"},"budget_s":30,"deferred":{"reason":"delivery order and replay on the D1 observation store: reversed/shuffled pages give identical rows, latest by effective time, replays add no row (8 checks, exit 0, offline); runner line requested from session 03","issue":"#200"}}
  ]
 }
