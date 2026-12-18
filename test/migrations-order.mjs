@@ -90,6 +90,9 @@ export const SEED_STAGES = [
   // Observation and derived-row tables (0027), so 0042's guards are created
   // over existing cap/fdv rows (#82).
   { after: 27, file: "populated-0027.sql" },
+  // Staff role assignments (0029), so 0031's last-owner guards are created
+  // over existing rows (#239, #243).
+  { after: 30, file: "populated-0030.sql" },
 ];
 
 // Reviewed transformations (#594): the only value changes a post-baseline

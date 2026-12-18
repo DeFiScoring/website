@@ -10,6 +10,7 @@ A chart canvas is never the only presentation of its data. Every chart is drawn 
 
 Rules:
 - **Missing values.** A missing value is a status badge (`DefiStatus.badge("unavailable", { text: "No value" })`), never `0`. The chart plots a gap (`null`), not a zero.
+- **Missing time intervals (#534).** On a chart whose x axis lists snapshots rather than a time scale, a stretch with no snapshot would look like one ordinary step. Where two snapshots are more than twice the usual spacing apart (and over two days), insert a gap entry: a `null` point labelled "no snapshot (N days)", a table row of its own, and a count in the summary sentence. The wallet score trend does this (`withGaps` in `assets/js/dashboard-home.js`).
 - **No chart library.** The table does not need Chart.js. When the library is missing, hide the canvas and attach with `expanded: true`: the table becomes the presentation.
 - **Loading.** `DefiChartTable.loading(canvas, spec)` marks the region `aria-busy` and keeps no stale rows.
 

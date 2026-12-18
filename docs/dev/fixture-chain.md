@@ -14,30 +14,39 @@ imports it; `test/sim-chain.mjs` fails if anything does.
 | `test/sim/adapter-205.mjs` | `createSimulator205Adapter(iface, endpoint, { expected })`: the same endpoint behind the real #205 interface (`worker/lib/chain/interface.js`, PR #307), built with its `defineAdapter`. The #205 conformance kit runs on it unchanged |
 | `test/sim/replay.mjs` | `createFollower({ sources })`: a reference hash-anchored checkpoint follower for exact-once replay, failover and lineage assertions |
 | `test/sim/registry-profile.mjs` | `simulatorRegistry({ chain, endpoints })`: registry rows in the #204 shape, with `kind: simulator` |
+| `test/sim/export-dataset.mjs` | `exportDataset(chain, { addresses })`: the finalized range as JSON (`sim-chain-dataset/1`); `createDatasetAdapter(iface, dataset)` serves it through the #205 interface; `parity(a, b, queries)` compares two adapters on the same reads |
 | `test/sim/rpc-shim.mjs` | `handleRpc(endpoint, req)` and `serve(endpoint)`: a read-only JSON-RPC shim on 127.0.0.1 for the #212/#213 adapters |
 
 ## Writing a scenario
 
+A scenario fits on one page: `test/sim-chain.mjs` runs the block below as
+written and fails if this section grows past 60 lines.
+
 ```js
+import * as iface from "../worker/lib/chain/interface.js";
 import { createChain } from "./sim/chain.mjs";
 import { createEndpoint } from "./sim/endpoints.mjs";
-import { createSimulatorAdapter } from "./sim/adapter.mjs";
+import { createSimulator205Adapter } from "./sim/adapter-205.mjs";
+
+const A = "0x00000000000000000000000000000000000000a1";
+const B = "0x00000000000000000000000000000000000000b2";
 
 const chain = createChain({ profile: "evm", seed: "my-scenario" });
 chain.fund(A, 1000n).mint(A, 500n).advance(1);  // queued events go into the next block
-chain.transfer(A, B, 120n).advance(5);          // 5 blocks; the transfer is in the first
+chain.pay(A, B, 120n).advance(5);               // 5 blocks; the payment is in the first
 chain.finalize(4);                              // finalized pointer (EVM profile)
 
 const primary = createEndpoint(chain, { id: "primary" });
 const standby = createEndpoint(chain, { id: "standby", lag: 2 });
 const expected = { networkId: chain.networkId, genesisHash: chain.genesisHash };
-const p = createSimulatorAdapter(primary, { expected });
+const p = createSimulator205Adapter(iface, primary, { expected });
 
-const r = await p.stateRead({ kind: "call", to: chain.token.address, fn: "balanceOf", args: [B], at: { tag: "finalized" } });
-// r = { ok: true, value: "120", block: { number: 4, hash }, finality: "finalized", endpoint_id: "primary", attempt_id: "primary#1", observed_at }
+const fin = await p.getHead({ tag: "finalized" });            // { ok: true, value: { number: 4, hash }, finality: "finalized", ... }
+const r = await p.getBalanceAt({ address: B, block: fin.value.number });
+// r = { ok: true, value: "120", block: { number: 4, hash }, finality: "at_block", endpointId: "primary", attemptId, observedAt }
 
-chain.reorg(2, [[{ type: "transfer", from: B, to: A, amount: 7n }]]); // replaces blocks 5..6
-primary.disconnect();   // later reads: { ok: false, error: "unavailable", detail: { reason: "disconnected" } }
+chain.reorg(2, [[{ type: "pay", from: B, to: A, amount: 7n }]]); // replaces blocks 5..6
+primary.disconnect();   // later reads: { ok: false, error: { code: "unavailable", detail: "disconnected" } }
 primary.reconnect();
 ```
 
@@ -52,4 +61,4 @@ primary.reconnect();
 - This is a behavioural model, not consensus or EVM execution: there is no gas, signing, mempool or performance simulation (#203).
 - `adapter.mjs` uses the operation names from the #205 issue text, and the reference follower drives it. `adapter-205.mjs` is the same simulator behind #205's real interface. Once #205 merges, the follower moves to `adapter-205.mjs` and `adapter.mjs` is removed. Until then, `test/sim-chain.mjs` runs #205's kit whenever the interface is present and reports it as *not applicable yet* otherwise.
 - The follower in `replay.mjs` is a reference for assertions. The real checkpointing is #208's.
-- Replay-dataset export in the #199 format is not built yet; it waits for the #199 format.
+- `export-dataset.mjs` uses its own format, `sim-chain-dataset/1`, and exports finalized blocks only. The managed-provider adapter that #206 wants driven from such a dataset belongs to S06 (#199/#205) and does not exist yet. When it does, feed it an exported dataset and call `parity()` against the simulator adapter. If #199 fixes a different dataset format, the exporter follows it.

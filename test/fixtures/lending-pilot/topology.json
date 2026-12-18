@@ -1,0 +1,42 @@
+{
+ "schema": "topology-fixture/1",
+ "issue": 796,
+ "synthetic": true,
+ "$comment": "Documentation-backed shapes only (an Aave V4-style hub with two spokes, a Uniswap v4-style pool with a versioned hook). Identifiers, amounts and hashes are invented. Every adapter stays off by default.",
+ "hub_spoke": {
+  "hub": { "id": "fx-hub-usdc", "asset": "fixture:USDC", "suppliers": { "supplier-a": "6000000000000", "supplier-b": "3000000000000", "supplier-c": "1000000000000" }, "deficit": "0" },
+  "spokes": {
+   "fx-spoke-main": { "draw_cap": "6800000000000", "drawn": "5000000000000" },
+   "fx-spoke-lrt": { "draw_cap": "6000000000000", "drawn": "3000000000000" }
+  }
+ },
+ "deficit_reports": [
+  { "event_id": "fx-deficit-1", "spoke": "fx-spoke-lrt", "amount": "250000000001", "reporter": "spoke" },
+  { "event_id": "fx-deficit-1", "spoke": "fx-spoke-lrt", "amount": "250000000001", "reporter": "hub" }
+ ],
+ "pool": {
+  "id": "fx-pool-weth-usdc-hooked",
+  "key": { "currency0": "fixture:USDC", "currency1": "fixture:WETH", "fee": "dynamic", "tick_spacing": 60, "hooks": "fixture:hook:twap-guard" },
+  "config": { "tick_spacing": 60, "fee_mode": "dynamic" },
+  "hook_revisions": [
+   { "version": "1.0.0", "code_hash": "fx-code-hook-100", "effective_at": 1000 },
+   { "version": "1.1.0", "code_hash": "fx-code-hook-110", "effective_at": 5000 }
+  ],
+  "reviewed_semantics": {
+   "1.0.0": { "dynamic_fee": true, "returns_delta": false, "reviewed_by": "role:protocol-reviewer", "reviewed_on": "2026-12-10", "source": "documentation reference recorded in the contract doc" }
+  }
+ },
+ "records": [
+  { "id": "adm-protocol-aave-v4", "scope": "protocol", "protocol": "aave-v4-style", "verdict": "approved_in_principle", "effective_at": 100 },
+  { "id": "adm-spoke-main-1", "deployment": "fx-spoke-main", "kind": "admission", "verdict": "admitted", "effective_at": 200 },
+  { "id": "adm-spoke-main-2", "deployment": "fx-spoke-main", "kind": "admission", "verdict": "suspended", "effective_at": 300 },
+  { "id": "rb-spoke-main-1", "deployment": "fx-spoke-main", "kind": "rollback", "to": "adm-spoke-main-1", "reason": "suspension reviewed and lifted", "effective_at": 400 },
+  { "id": "adm-pool-1", "deployment": "fx-pool-weth-usdc-hooked", "kind": "admission", "verdict": "admitted", "effective_at": 200 },
+  { "id": "rb-pool-1", "deployment": "fx-pool-weth-usdc-hooked", "kind": "rollback", "to": null, "reason": "hook 1.1.0 not reviewed", "effective_at": 5000 }
+ ],
+ "evidence": {
+  "fx-hub-usdc": { "hub_liquidity_accounting": "fixture", "deficit_reporting_path": "fixture", "spoke_draw_caps": "fixture", "interest_model": null, "asset_oracle": null, "reviewed_semantics_version": null },
+  "fx-spoke-main": { "collateral_parameters": "fixture", "liquidation_configuration": null, "hub_draw_cap": "fixture" },
+  "fx-pool-weth-usdc-hooked": { "pool_key": "fixture", "hook_code_hash": "fixture", "hook_callbacks": null, "hook_fee_semantics": "fixture" }
+ }
+}

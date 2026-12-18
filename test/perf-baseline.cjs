@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Browser performance lab baseline (#537): report-only, no budgets.
+// Browser performance lab baseline and budgets (#537).
 //
 // For a fixed list of routes, at 1280×800 and 390×844, with complete
 // fixtures and with every fixture and /api/* answering 503 ("unavailable"):
@@ -27,10 +27,21 @@
 //
 //   node test/perf-baseline.cjs                       one run, checks only
 //   node test/perf-baseline.cjs --runs 5 --json r.json --md r.md
+//   node test/perf-baseline.cjs --runs 5 --propose-budgets b.json
 //   SITE_DIR=dist CHARTJS_FILE=/path/chart.umd.js node test/perf-baseline.cjs …
 //
-// Timings depend on the runner: the report states its profile. No limit is
-// set from these numbers here; budgets come after the baseline is reviewed.
+// Budgets (test/fixtures/perf-budgets.json, rules in docs/validation/perf-budgets.md):
+//   - weight and request counts per route × profile × state, set from a
+//     measured baseline plus a stated tolerance (they are deterministic for a
+//     given build, so any growth is real);
+//   - layout shift per cell, from the measured worst run, never above 0.1
+//     unless the measured value already was;
+//   - timings (FCP, LCP, TBT) against the published "good" thresholds, not
+//     against this runner's numbers, which say little about a visitor's device.
+// While the file's status is "proposed" a breach prints WARN and does not fail;
+// the owner sets "approved" to enforce it. Always enforced: every measured cell
+// has a budget, and a heavy same-origin script injected into the index must
+// breach it (the evaluator is tested on every run).
 "use strict";
 
 const fs = require("node:fs");
@@ -45,6 +56,9 @@ const RUNS = Math.max(1, Number(arg("--runs", "1")) || 1);
 const JSON_OUT = arg("--json", null);
 const MD_OUT = arg("--md", null);
 const HOSTS_FILE = path.join(__dirname, "fixtures/perf-hosts.json");
+const BUDGETS_FILE = path.join(__dirname, "fixtures/perf-budgets.json");
+const PROPOSE_OUT = arg("--propose-budgets", null);
+const HEAVY_BYTES = 160 * 1024; // regression fixture: a script larger than any route's tolerance
 
 const T = H.counter();
 const ok = T.check;
@@ -104,12 +118,14 @@ function observe() {
   window.addEventListener("load", () => requestAnimationFrame(check));
 }
 
-async function measure(browser, base, route, profile, state, { inject } = {}) {
+async function measure(browser, base, route, profile, state, { inject, heavy } = {}) {
   const { ctx, page, errors } = await H.newPage(browser, base, {
     width: profile.width, height: profile.height,
     api: state === "unavailable" ? (u, r) => r.fulfill({ status: 503, contentType: "application/json", body: '{"success":false,"error":"unavailable"}' }) : undefined,
   });
   if (state === "unavailable") await ctx.route("**/assets/fixtures/**", (r) => r.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+  if (heavy) await ctx.route("**/__perf-heavy.js", (r) => r.fulfill({ status: 200, contentType: "application/javascript",
+    body: "/*" + "x".repeat(heavy) + "*/void 0;\n" }));
   if (inject) await ctx.route(base + route.url, async (r) => {
     const res = await r.fetch(); const body = (await res.text()).replace("</head>", `<script src="${inject}" defer></script></head>`);
     r.fulfill({ response: res, body });
@@ -193,6 +209,39 @@ async function chartDraw(browser) {
   return { points: 365, runs: out, chartjs_file: path.basename(file) };
 }
 
+// ---- Budgets ------------------------------------------------------------------
+const cell = (s) => `${s.profile}/${s.state}`;
+const CELL_METRICS = ["requests", "script_bytes", "style_bytes", "total_bytes", "cls"];
+function breaches(sample, budgets) {
+  const b = ((budgets.routes || {})[sample.route] || {})[cell(sample)];
+  if (!b) return [{ metric: "budget", value: null, budget: null, note: "no budget for this cell" }];
+  const out = [];
+  for (const m of CELL_METRICS) if (b[m] != null && sample[m] != null && sample[m] > b[m]) out.push({ metric: m, value: sample[m], budget: b[m] });
+  for (const [m, lim] of Object.entries(budgets.timings || {})) if (sample[m] != null && sample[m] > lim) out.push({ metric: m, value: sample[m], budget: lim });
+  return out;
+}
+// The rules in docs/validation/perf-budgets.md, applied to every sample of a cell.
+function propose(samples, runId) {
+  const max = (a) => Math.max(...a.filter((x) => x != null));
+  const routes = {};
+  for (const s of samples) (routes[s.route] = routes[s.route] || {})[cell(s)] = null;
+  for (const r of Object.keys(routes)) for (const c of Object.keys(routes[r])) {
+    const mine = samples.filter((s) => s.route === r && cell(s) === c);
+    const kib = (m) => Math.ceil((max(mine.map((s) => s[m])) * 1.05) / 1024) * 1024;
+    const cls = max(mine.map((s) => s.cls));
+    routes[r][c] = { requests: max(mine.map((s) => s.requests)) + 2, script_bytes: kib("script_bytes"), style_bytes: kib("style_bytes"),
+      total_bytes: kib("total_bytes"), cls: cls <= 0.1 ? 0.1 : Math.ceil(cls * 1.2 * 100) / 100 };
+  }
+  return {
+    _note: "Per-route budgets for test/perf-baseline.cjs (#537). Generated by --propose-budgets from a measured run; rules and the update procedure are in docs/validation/perf-budgets.md. While status is \"proposed\", a breach is reported and does not fail; the owner sets \"approved\" to enforce it.",
+    status: "proposed",
+    measured: { at: new Date().toISOString(), runs: RUNS, site_digest: runId && runId.site_digest, browser: runId && runId.browser },
+    rules: { requests: "max over runs + 2", bytes: "max over runs x 1.05, rounded up to a whole KiB", cls: "0.1 when the max over runs is at most 0.1; otherwise max over runs x 1.2, rounded up to 0.01", timings: "Web Vitals 'good' thresholds; not derived from this runner" },
+    timings: { fcp_ms: 1800, lcp_ms: 2500, tbt_ms: 200 },
+    routes,
+  };
+}
+
 const median = (a) => { const s = a.filter((x) => x != null).sort((x, y) => x - y); if (!s.length) return null; const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const spread = (a) => { const s = a.filter((x) => x != null); return s.length ? [Math.min(...s), Math.max(...s)] : null; };
 const METRICS = ["fcp_ms", "lcp_ms", "ready_ms", "tbt_ms", "cls", "sort_ms", "requests", "script_bytes", "style_bytes", "total_bytes"];
@@ -228,8 +277,37 @@ const METRICS = ["fcp_ms", "lcp_ms", "ready_ms", "tbt_ms", "cls", "sort_ms", "re
     ok("regression fixture: an injected third-party script is reported as an unlisted host", evil.third_party_hosts.includes("heavy.example.invalid") && !(listed["research-index"] || []).includes("heavy.example.invalid"), evil.third_party_hosts);
     ok("measurement adds nothing to the built pages (no page references this tool)", !fs.readFileSync(path.join(H.SITE, "research/index.html"), "utf8").includes("__perf"));
 
+    // Budgets.
+    const runIdEarly = H.runIdentity(browser, { runs: RUNS });
+    if (PROPOSE_OUT) { fs.writeFileSync(PROPOSE_OUT, JSON.stringify(propose(samples, runIdEarly), null, 2) + "\n"); console.log(`budgets proposed from this run → ${PROPOSE_OUT}`); }
+    let budgetReport = null;
+    if (fs.existsSync(BUDGETS_FILE)) {
+      const budgets = JSON.parse(fs.readFileSync(BUDGETS_FILE, "utf8"));
+      const enforce = budgets.status === "approved";
+      const missing = samples.filter((s) => !(((budgets.routes || {})[s.route] || {})[cell(s)])).map((s) => `${s.route} ${cell(s)}`);
+      ok("budgets: every measured route × profile × state has a budget", missing.length === 0, [...new Set(missing)]);
+      ok("budgets: an approved budget file carries its approval record (date and approver)",
+        !enforce || !!(budgets.approval && budgets.approval.date && budgets.approval.by), budgets.approval || null);
+      const found = [];
+      for (const s of samples) for (const b of breaches(s, budgets)) if (b.metric !== "budget") found.push({ route: s.route, cell: cell(s), ...b });
+      const byKey = {};
+      for (const f of found) { const k = `${f.route} ${f.cell} ${f.metric}`; byKey[k] = byKey[k] || { ...f, worst: f.value }; byKey[k].worst = Math.max(byKey[k].worst, f.value); }
+      for (const route of ROUTES) {
+        const mine = Object.values(byKey).filter((f) => f.route === route.key).map((f) => `${f.cell} ${f.metric} ${f.worst} > ${f.budget}`);
+        if (enforce) ok(`${route.key}: within its approved budget`, mine.length === 0, mine);
+        else if (mine.length) console.log(`  WARN  ${route.key}: over its proposed budget (not enforced while status is "${budgets.status}"): ${mine.join("; ")}`);
+        else console.log(`  INFO  ${route.key}: within its proposed budget`);
+      }
+      // Regression fixture: the evaluator must catch a heavy same-origin script.
+      const heavy = await measure(browser, base, ROUTES[1], PROFILES[0], "complete", { inject: "/__perf-heavy.js", heavy: HEAVY_BYTES });
+      const hb = breaches(heavy, budgets).map((b) => b.metric);
+      ok(`regression fixture: a ${HEAVY_BYTES / 1024} KiB same-origin script on the index breaches its script and total weight budgets`,
+        hb.includes("script_bytes") && hb.includes("total_bytes"), { breaches: hb, script_bytes: heavy.script_bytes });
+      budgetReport = { file: path.relative(path.join(__dirname, ".."), BUDGETS_FILE), status: budgets.status, enforced: enforce, breaches: Object.values(byKey) };
+    } else console.log("  INFO  no budget file: test/fixtures/perf-budgets.json");
+
     const chart = await chartDraw(browser);
-    const runId = H.runIdentity(browser, { runs: RUNS });
+    const runId = runIdEarly;
     const summary = [];
     for (const route of ROUTES) for (const profile of PROFILES) for (const state of STATES) {
       const s = samples.filter((x) => x.route === route.key && x.profile === profile.name && x.state === state);
@@ -238,7 +316,7 @@ const METRICS = ["fcp_ms", "lcp_ms", "ready_ms", "tbt_ms", "cls", "sort_ms", "re
       summary.push(row);
     }
     const runner = { os: `${os.type()} ${os.release()}`, cpus: os.cpus().length, cpu_model: (os.cpus()[0] || {}).model, mem_gb: Math.round(os.totalmem() / 2 ** 30), node: process.version, throttling: "none", network: "loopback static server; third-party requests aborted" };
-    const report = { generated_at: new Date().toISOString(), run: runId, runner, runs: RUNS, summary, chart_draw: chart && { ...chart, median_ms: median(chart.runs), range_ms: spread(chart.runs) }, samples };
+    const report = { generated_at: new Date().toISOString(), run: runId, runner, runs: RUNS, budgets: budgetReport, summary, chart_draw: chart && { ...chart, median_ms: median(chart.runs), range_ms: spread(chart.runs) }, samples };
     if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify(report, null, 2) + "\n");
     if (MD_OUT) fs.writeFileSync(MD_OUT, markdown(report));
     console.log(`perf: ${samples.length} samples, ${RUNS} run(s) per route × profile × state`);

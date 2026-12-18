@@ -40,6 +40,23 @@ async function hashContracts(contracts) {
   return 'h' + hex + '_' + contracts.length;
 }
 
+// Keep only well-formed price entries from a CoinGecko /simple answer: an
+// object with a finite, non-negative number under the requested currency.
+// CoinGecko's error body ({status: {error_code, error_message}}) arrives with
+// HTTP 200 on some plans; without this it was returned — and cached — as a
+// price map whose one "token" was `status` (#119).
+function cgPriceMap(j, fiatLow, lowerKeys) {
+  const out = {};
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return out;
+  for (const [k, v] of Object.entries(j)) {
+    if (!v || typeof v !== 'object') continue;
+    const n = v[fiatLow];
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) continue;
+    out[lowerKeys ? k.toLowerCase() : k] = v;
+  }
+  return out;
+}
+
 export async function priceTokens(chain, env, contracts, fiat) {
   if (!contracts || !contracts.length) return {};
   if (!chain.coingecko) return {};
@@ -58,11 +75,9 @@ export async function priceTokens(chain, env, contracts, fiat) {
     if (!r.ok) return {};
     const j = await r.json();
     // Normalise keys to lowercase so callers can look up by lowercased contract.
-    const out = {};
-    for (const k of Object.keys(j || {})) {
-      out[k.toLowerCase()] = j[k];
-    }
-    await cacheSet(env, cacheKey, out, PRICE_TTL);
+    const out = cgPriceMap(j, fiatLow, true);
+    // An empty map is never cached (see the read guard above).
+    if (Object.keys(out).length) await cacheSet(env, cacheKey, out, PRICE_TTL);
     return out;
   } catch {
     return {};
@@ -204,7 +219,7 @@ export async function priceMultipleNatives(env, fiat, ids) {
     const r = await scoringFetch(url, { headers: cgHeaders(env) });
     if (r.ok) {
       const j = await r.json();
-      if (j && typeof j === 'object') out = j;
+      out = cgPriceMap(j, fiatLow, false);
     }
   } catch { /* fall through to the DefiLlama tier */ }
 
