@@ -6,7 +6,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildPacket, bodyHash, PACKET_PATH, OPEN_GATES } from "../scripts/risk-cohort-packet.mjs";
+import { buildPacket, bodyHash, PACKET_PATH, OPEN_GATES, runOnce, assign } from "../scripts/risk-cohort-packet.mjs";
+import { admitObservation, buildArchive, valueHash } from "../validation/lib/pit-archive.js";
 import { recomputeFromExport, protocolTokenFeatureEvaluator, inputDigest } from "../worker/lib/risk-cohort.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -74,6 +75,61 @@ check("the packet is labelled synthetic and the fixture reviewer role is named s
 check("feature-to-source matrix: every feature names its sources, licence status, freshness reference and fixture; none is assumed licensed",
   a.feature_source_matrix.features.length === 16 && a.feature_source_matrix.features.every((f) => f.source_classes.length && f.licence_record_ref === null && /licence_missing/.test(f.licence_status) &&
     "freshness_budget_ref" in f && f.fixture && f.fixture_pages));
+
+
+// #245 A4: every observation evidence link on every published risk_snapshot_items row maps to
+// exactly one archive entry, with a value_hash equal to the hash of the published observation's
+// value. Matched by (subject, source, dataset, observed_at, ingested_at), independent of
+// resolveManifest's return shape (#909 changes it).
+async function archiveLinkCoverage(db, snapshot_id, archive) {
+  const { results: rows } = await db.prepare("SELECT subject_id, evidence_json FROM risk_snapshot_items WHERE snapshot_id = ?").bind(snapshot_id).all();
+  const out = { items: rows.length, links: 0, resolved: 0, missing: [], ambiguous: [], hash_mismatch: [] };
+  for (const row of rows) {
+    for (const l of JSON.parse(row.evidence_json).filter((x) => x.rel === "observation")) {
+      out.links++;
+      const o = await db.prepare("SELECT subject_id, metric_key, source_id, observed_at, ingested_at, value_text FROM observations WHERE observation_id = ?").bind(l.observation_id).first();
+      if (!o) { out.missing.push(l.observation_id); continue; }
+      const sid = o.subject_id.replace(/^[a-z_]+:/, "");
+      const hits = archive.entries.filter((e) => e.kind === "observation" && e.subject_id === sid && e.source === o.source_id &&
+        e.dataset === o.metric_key && e.observed_at === o.observed_at && e.ingested_at === o.ingested_at);
+      if (hits.length === 0) { out.missing.push(l.observation_id); continue; }
+      if (hits.length > 1) { out.ambiguous.push(l.observation_id); continue; }
+      const want = o.value_text == null ? null : valueHash(o.value_text);
+      if (hits[0].value_hash !== want) { out.hash_mismatch.push(l.observation_id); continue; }
+      out.resolved++;
+    }
+  }
+  out.missing_distinct = [...new Set(out.missing)];
+  return out;
+}
+{
+  const M = JSON.parse(fs.readFileSync(path.join(root, "docs/models/evidence-manifest.json"), "utf8"));
+  const { members } = assign();
+  for (const mode of ["repository_records", "synthetic_fixture"]) {
+    const run = await runOnce(M, members, mode);
+    check(`${mode}: the internal run reproduces the packet's snapshot and archive`, run.snapshot_id === a.runs[mode].snapshot_id && run._archive.hash === a.runs[mode].archive.hash);
+    const cov = await archiveLinkCoverage(run._db, run.snapshot_id, run._archive);
+    check(`${mode}: every observation evidence link on every published item maps to exactly one archive entry with matching value_hash (#245)`,
+      cov.items === 25 && cov.links > 0 && cov.resolved === cov.links && !cov.missing.length && !cov.ambiguous.length && !cov.hash_mismatch.length,
+      { ...cov, missing: cov.missing.slice(0, 3) });
+    if (mode === "synthetic_fixture") {
+      const firstLink = JSON.parse((await run._db.prepare("SELECT evidence_json FROM risk_snapshot_items WHERE snapshot_id = ? AND state = 'rated' ORDER BY subject_id LIMIT 1").bind(run.snapshot_id).first()).evidence_json)
+        .find((x) => x.rel === "observation");
+      const o = await run._db.prepare("SELECT subject_id, metric_key, source_id, observed_at, ingested_at FROM observations WHERE observation_id = ?").bind(firstLink.observation_id).first();
+      const sid = o.subject_id.replace(/^[a-z_]+:/, "");
+      const dropped = run._deliveries.filter((d) => !(d.subject_id === sid && d.source === o.source_id && d.dataset === o.metric_key && d.observed_at === o.observed_at && d.ingested_at === o.ingested_at));
+      const partial = buildArchive(dropped.map((d) => admitObservation(d)));
+      const neg = await archiveLinkCoverage(run._db, run.snapshot_id, partial);
+      check("negative: one dropped archive delivery is reported missing (exactly that observation)",
+        run._deliveries.length - dropped.length === 1 && neg.missing_distinct.length === 1 && neg.missing_distinct[0] === firstLink.observation_id && neg.resolved === neg.links - neg.missing.length,
+        { dropped: run._deliveries.length - dropped.length, missing: neg.missing_distinct });
+      const forged = buildArchive(run._deliveries.map((d) => admitObservation(d.subject_id === sid && d.source === o.source_id && d.dataset === o.metric_key && d.observed_at === o.observed_at && d.ingested_at === o.ingested_at
+        ? { ...d, value: d.value == null ? "0" : String(d.value) + "1" } : d)));
+      const mis = await archiveLinkCoverage(run._db, run.snapshot_id, forged);
+      check("negative: an archive entry whose value differs from the published observation is a value_hash mismatch", mis.hash_mismatch.includes(firstLink.observation_id), mis.hash_mismatch);
+    }
+  }
+}
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`${results.length - failed}/${results.length} passed`);

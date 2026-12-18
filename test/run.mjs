@@ -433,6 +433,8 @@ const SUITES = [
   ["connector-boundary", "connector reads cannot reach the ledger, price book, plan compiler, fetch or an AI binding; assistant sees the browser projection (#843, #867, #869)"],
   ["proof-binding", "proof of control bound to account, network, purpose and membership generation; one use; withdrawal and relink invalidate (#846)"],
   ["pro-acceptance", "Pro acceptance over one frozen two-wallet fixture: reports, reconciliation, review and issuance end to end (#743-#782)"],
+  ["admin-evidence", "admin evidence lookup and replay-dataset manifests (#196)"],
+  ["archive-retention", "archive hash coverage and retention checks (#245)"],
 ];
 
 // Time limits from test/manifest.json (#556): a suite still running after its
