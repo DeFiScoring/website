@@ -143,28 +143,6 @@
    ],
    "source": "https://raw.githubusercontent.com/actions/upload-artifact/cf430e030ddbb5b0abf93d22962f4752f3646cd9/action.yml"
   },
-  "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02": {
-   "version": "v4.6.2",
-   "using": "node20",
-   "inputs": [
-    "compression-level",
-    "if-no-files-found",
-    "include-hidden-files",
-    "name",
-    "overwrite",
-    "path",
-    "retention-days"
-   ],
-   "required": [
-    "path"
-   ],
-   "outputs": [
-    "artifact-digest",
-    "artifact-id",
-    "artifact-url"
-   ],
-   "source": "https://raw.githubusercontent.com/actions/upload-artifact/ea165f8d65b6e75b540449e92b4886f43607fa02/action.yml"
-  },
   "ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973": {
    "version": "v1.349.0",
    "using": "node24",

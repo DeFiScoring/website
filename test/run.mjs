@@ -10,7 +10,8 @@
 // Requires Node >= 22.5 for node:sqlite.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runSuite, report } from "./lib/run-summary.mjs";
+import fs from "node:fs";
+import { runSuite, report, summaryRecord } from "./lib/run-summary.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
@@ -280,6 +281,7 @@ const SUITES = [
   // Validation, policy and repository checks.
   ["validation-baselines", "liquidity, volatility and market cap baselines: versioned, as-of only, abstaining (#251; synthetic)"],
   ["validation-runner-bridge", "the #251 baselines through the walk-forward runner and comparison rule; fixture-only when absent (#248, #251)"],
+  ["s28-validation-oracle", "independent oracle for walk-forward, outcome and baseline-comparison math; spec divergences pinned to docs/verification/s28 (#248, #249, #251; synthetic)"],
   ["validation-stability", "stability and robustness invariants, each checker catching a broken variant (#250; synthetic)"],
   ["validation-class-robustness", "metamorphic robustness relations over the stablecoin, RWA and common-dimension drafts (#250)"],
   ["validation-advanced-entry", "advanced-model entry gates: no gate met without evidence; cards and registry checked (#516)"],
@@ -296,6 +298,9 @@ const SUITES = [
   ["action-compat", "pinned action releases fit their workflow inputs, Node 24 runtime and artifact pairs; one major per change (#574)"],
   ["crypto-known-answers", "published known answers: digests, MACs, secp256k1, SIWE and ERC-2098 recovery, billing signature, report hash, export paths (#578)"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
+  ["validation-evidence", "validation evidence: full SHA, lockfile digest, runtime, totals; stale or mismatched evidence refused by the Worker and Pages builds (#571)"],
+  ["branch-policy", "proposed main protection as data: required check names against the workflows, offline API comparison (#549)"],
+  ["pr-readiness", "revision-aware merge readiness: conflicts vs stale results, no run vs failure, pair conflicts without writing objects (#596)"],
   ["changelog", "per-PR changelog notes (trial): duplicate, malformed, conflicting and lost notes; deterministic assembly; not published (#598)"],
   ["browser-scorers", "#523 browser scorer inventory: unlisted scorers, severity labels and wallet band classes fail; RWA copies equal the registered table"],
   ["model-monitoring", "tiers, review-by, activation rule after cutover, exact-fraction indicators, one review item per breach, unset limits stay unknown (#526)"],
@@ -414,5 +419,7 @@ for (const [name, desc] of SUITES) {
 }
 
 const failed = report(results);
+// Totals for the validation evidence record (#571); written only when asked.
+if (process.env.RUN_SUMMARY_JSON) fs.writeFileSync(process.env.RUN_SUMMARY_JSON, JSON.stringify(summaryRecord(results), null, 2) + "\n");
 console.log(failed ? `\n\x1b[31m${failed} suite(s) failed\x1b[0m` : "\n\x1b[32mall suites passed\x1b[0m");
 process.exit(failed ? 1 : 0);
