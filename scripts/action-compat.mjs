@@ -61,7 +61,6 @@ export const PROBES = {
 // Majors still on a Node 20 runtime in this tree. Each is updated by its own
 // PR (Dependabot or by hand, one unit at a time); remove the entry in that PR.
 export const PENDING_MAJORS = {
-  "actions/checkout v4": "#574: checkout v4 -> v7 in attest.yml, deploy.yml (verify job) and pages.yml",
   "actions/upload-artifact v4": "#574: upload-artifact v4 -> v7 in pages.yml, the pair of download-artifact v8 there",
 };
 

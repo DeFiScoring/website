@@ -85,7 +85,7 @@ jobs:
       digest: ${{ steps.digest.outputs.digest }}
       artifact_id: ${{ steps.dist-artifact.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -163,7 +163,7 @@ jobs:
     timeout-minutes: 15
     steps:
       # The same revision the build job built, not whatever the ref points at now.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.build.outputs.revision }}
           persist-credentials: false
@@ -235,7 +235,7 @@ jobs:
       state: ${{ steps.upload.outcome == 'success' && 'uploaded' || (steps.credential.outputs.configured == 'false' && 'not-configured' || '') }}
     steps:
       # Trusted tooling: the base branch's lockfile, without install scripts.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.build.outputs.merged_onto }}
           persist-credentials: false
@@ -337,7 +337,7 @@ jobs:
     steps:
       # The base branch's verifier and record check (#569): a PR cannot
       # change the script that judges its own preview.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.build.outputs.merged_onto }}
           persist-credentials: false
@@ -413,7 +413,7 @@ jobs:
       superseded: ${{ steps.current.outputs.superseded }}
       upload: ${{ steps.upload.outcome }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.build.outputs.revision }}
           persist-credentials: false
@@ -529,7 +529,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.build.outputs.revision }}
           persist-credentials: false
@@ -597,7 +597,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -641,7 +641,7 @@ jobs:
     timeout-minutes: 5
     steps:
       # The base branch's rule on a PR, like the preview job's tooling.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'pull_request' && needs.build.outputs.merged_onto || github.sha }}
           persist-credentials: false
