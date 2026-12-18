@@ -43,3 +43,4 @@ Checked with `scripts/verification/validation-probes.mjs` (record: `docs/verific
 - **Unverified.**
   - No real alert history has been studied; that study needs separate approval.
   - The decision threshold is reproducible (hashed), but it is not calibrated to observed costs.
+- **DFS-20261218-S02 (2026-12-17).** `independentCorroboration` used to count an observation with an empty or missing upstream list as independent, and it treated `Indexer_1` and ` indexer_1 ` as different sources. Unknown provenance is now `independent: false, reason: upstream_unknown`, and source names are compared after trimming and lower-casing. Independent oracle: `test/evidence-oracles.mjs`.

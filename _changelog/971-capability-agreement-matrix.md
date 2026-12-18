@@ -1,4 +1,4 @@
-## Unreleased — Pro capabilities: the UI hint and the server decision agree for every plan state (#774)
+## Unreleased — Pro capabilities: the UI hint and the server decision agree for every plan state (#971, #774)
 
 - `test/pro-review.mjs` runs `GET /api/v2/reports/capabilities` against `resolveCapabilities` over:
   - 12 subscription states: none, free, pro, trialing, past-due inside and after the paid period, cancel-at-period-end lapsed, canceled, plus, enterprise, incomplete, and a read failure;

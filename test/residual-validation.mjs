@@ -132,8 +132,13 @@ await group("T5 #748 censored never a success", [COHORT], async ({ mod: C }) => 
 // ── #772: rare-event validation (tasks 6–10) ───────────────────────────────
 const RARE = "scripts/validation/rare-event.mjs";
 await group("T6 #772 cohort frozen before challengers", [RARE], async ({ mod: RE }) => {
-  const args = { endpoint: "loss_30d", baseline: "b0", challengers: ["c1"], eligibility_version: "e1", horizon_days: 30, decision_costs: { miss: 10, false_alarm: 1 }, registered_at: "2026-05-01T00:00:00Z" };
-  check("a registration without a frozen cohort is refused", throws(() => RE.preRegister(args)));
+  // The calibration rule became mandatory after this probe was written. Without
+  // it every preRegister call threw, so the first check passed for the wrong
+  // reason and the next three failed (DFS-20261218-S02). The rule is supplied,
+  // and the refusal is pinned to the cohort message.
+  const args = { endpoint: "loss_30d", baseline: "b0", challengers: ["c1"], eligibility_version: "e1", horizon_days: 30, decision_costs: { miss: 10, false_alarm: 1 }, registered_at: "2026-05-01T00:00:00Z", calibration_rule: { method: "equal_width_bins", bins: 5 } };
+  const why = (f) => { try { f(); return ""; } catch (e) { return String(e?.message ?? e); } };
+  check("a registration without a frozen cohort is refused, for that reason", /cohort_ids/.test(why(() => RE.preRegister(args))), why(() => RE.preRegister(args)));
   let reg = null; try { reg = RE.preRegister({ ...args, cohort_ids: ["o1", "o2", "o3"] }); } catch { /* reported below */ }
   check("the registration carries the cohort digest", !!reg?.cohort_digest, reg && Object.keys(reg));
   check("results from a trimmed cohort are refused", !!reg && throws(() => RE.decisionRecord({ registration: reg, results: {}, replay_hash: "h", decision: "collect_more_evidence", rationale: "Paired scores on the cohort.", cohort_ids: ["o1", "o2"] })));

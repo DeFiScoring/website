@@ -35,9 +35,15 @@
 //       ordinary sections (above the existing ones) and delete the note files
 //   --root <dir> (default: the repository), --dir <notes dir>, --changelog <file>
 //   --order merge|number   merge (default, owner decision on #598): most recently
-//       landed note first on HEAD's first-parent history, notes not yet landed
-//       above them; number: highest number first. Outside a Git work tree,
-//       merge falls back to number.
+//       landed note first on the landing ref's first-parent history, notes not
+//       yet landed there above them; number: highest number first. Outside a
+//       Git work tree, merge falls back to number.
+//   --landed-ref <ref>     the branch whose first-parent history says when each
+//       note landed. Default: origin/main when that ref exists, else HEAD.
+//       Not HEAD on a PR branch: there "Merge origin/main into …" brings every
+//       note landed since the branch point in one commit, so those notes tie
+//       and fall back to number order, and a branch that ran --write would
+//       commit an order main does not have (reproduced on #598, 2026-12-18).
 //
 // Exit: 0 ok, 1 problems, 2 bad arguments or an unreadable --base.
 import fs from "node:fs";
@@ -166,6 +172,23 @@ export function mergeOrder(landed) {
     if ((sa < 0) !== (sb < 0)) return sa < 0 ? -1 : 1;
     return (sa - sb) || order(a, b);
   };
+}
+
+// The ref whose first-parent history gives the landing order: the one asked
+// for (it must name a commit), else origin/main when this clone has it, else
+// HEAD. On main and in a pull_request checkout (HEAD is the merge commit,
+// whose first parent is main) HEAD is right; on a PR branch it is not.
+export const DEFAULT_LANDED_REFS = ["origin/main"];
+export function resolveLandedRef(root, explicit = null) {
+  const ok = (ref) => {
+    try { execFileSync("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: root, stdio: "ignore" }); return true; }
+    catch { return false; }
+  };
+  if (explicit) {
+    if (!ok(explicit)) throw new Error(`--landed-ref ${explicit} does not name a commit in this repository`);
+    return explicit;
+  }
+  return DEFAULT_LANDED_REFS.find(ok) ?? "HEAD";
 }
 
 // note file → landing sequence on the first-parent history of `ref`
@@ -302,7 +325,7 @@ export function readRef(root, ref, dir = NOTES_DIR, changelog = "CHANGELOG.md") 
 // ------------------------------------------------------------------- CLI
 
 export function parseArgs(argv) {
-  const o = { mode: null, base: null, expect: [], requireCurrent: false, json: false, root: null, dir: NOTES_DIR, changelog: "CHANGELOG.md", order: "merge" };
+  const o = { mode: null, base: null, expect: [], requireCurrent: false, json: false, root: null, dir: NOTES_DIR, changelog: "CHANGELOG.md", order: "merge", landedRef: null };
   const modes = { "--check": "check", "--report": "report", "--print": "print", "--write": "write", "--release": "release" };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -315,10 +338,12 @@ export function parseArgs(argv) {
     else if (a === "--root") o.root = val();
     else if (a === "--dir") o.dir = val();
     else if (a === "--changelog") o.changelog = val();
+    else if (a === "--landed-ref") o.landedRef = val();
     else if (a === "--order") { const v = val(); if (!["merge", "number"].includes(v)) throw new Error(`--order takes merge or number, not ${v}`); o.order = v; }
     else throw new Error(`unknown argument ${a}`);
   }
   if (!o.mode) throw new Error(`choose one of ${Object.keys(modes).join(", ")}`);
+  if (o.landedRef && o.order !== "merge") throw new Error("--landed-ref applies to --order merge only");
   return o;
 }
 
@@ -327,7 +352,11 @@ export function run(o) {
   const root = o.root;
   const text = fs.readFileSync(path.join(root, o.changelog), "utf8");
   const { notes, problems } = validate(readNotes(path.join(root, o.dir)));
-  const landed = o.order === "merge" ? landedOrder(root, "HEAD", o.dir) : null;
+  // Outside a Git work tree there is no history: landedOrder() returns null
+  // and the order falls back to numbers, as before.
+  const landedRef = o.order === "merge" && isWorkTree(root) ? resolveLandedRef(root, o.landedRef) : null;
+  if (o.landedRef && !landedRef) throw new Error(`--landed-ref ${o.landedRef} needs a Git work tree`);
+  const landed = landedRef ? landedOrder(root, landedRef, o.dir) : null;
   const warnings = [];
   // A shallow clone cannot see when each note landed: every note looks added
   // by the oldest fetched commit. Assembling or verifying from it would
@@ -343,7 +372,14 @@ export function run(o) {
     problems.push(...lostEntries(base.entries, notes, text));
     warnings.push(...directSections(base.text, text));
   }
-  return { notes, problems, warnings, text, landed };
+  return { notes, problems, warnings, text, landed, landedRef };
+}
+
+const orderText = (r) => (r.landedRef ? `merge order on ${r.landedRef}` : r.landed === null ? "number order" : "merge order");
+
+function isWorkTree(root) {
+  try { return execFileSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "true"; }
+  catch { return false; }
 }
 
 function main() {
@@ -361,13 +397,13 @@ function main() {
     if (o.mode === "print") { process.stdout.write(out); return; }
     fs.writeFileSync(file, out);
     if (o.mode === "release") for (const n of r.notes) fs.rmSync(path.join(o.root, o.dir, n.file));
-    console.log(`${o.changelog}: ${r.notes.length} note(s) ${o.mode === "release" ? "released; note files deleted" : "assembled"}`);
+    console.log(`${o.changelog}: ${r.notes.length} note(s) ${o.mode === "release" ? "released; note files deleted" : "assembled"}, ${orderText(r)}`);
     return;
   }
-  const summary = { notes: r.notes.map((n) => n.file), problems: r.problems, warnings: r.warnings };
+  const summary = { notes: r.notes.map((n) => n.file), landed_ref: r.landedRef, problems: r.problems, warnings: r.warnings };
   if (o.json) console.log(JSON.stringify(summary, null, 2));
   else {
-    console.log(`changelog notes: ${r.notes.length} valid in ${o.dir}/, ${r.problems.length} problem(s), ${r.warnings.length} warning(s)`);
+    console.log(`changelog notes: ${r.notes.length} valid in ${o.dir}/, ${r.problems.length} problem(s), ${r.warnings.length} warning(s); ${orderText(r)}`);
     for (const p of r.problems) console.log(`  FAIL  ${p.code}  ${p.message}`);
     for (const w of r.warnings) console.log(`  WARN  ${w.code}  ${w.message}`);
   }
