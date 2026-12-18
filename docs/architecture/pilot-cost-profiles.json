@@ -116,6 +116,14 @@
       "r2_class_a": 5,
       "r2_class_b": 40,
       "browser_seconds": 30
+    },
+    "replay_1000_blocks": {
+      "rpc_calls": 1008,
+      "batch_compute_s": 20,
+      "workflow_steps": 8,
+      "r2_class_a": 8,
+      "d1_rows_written": 1000,
+      "queue_operations": 16
     }
   },
   "measurements": {
@@ -173,5 +181,8 @@
       "storage_gb_per_database": 8
     },
     "rollback_when": "a threshold change raises p95 latency or net monthly cost above the approved ceiling; revert to the previous threshold set"
+  },
+  "unit_vector_notes": {
+    "replay_1000_blocks": "Proposed, not measured (#789 range runner, #793 task 16): 1,000 header reads plus 8 log pages of 128 blocks, one workflow step and one R2 object per page, 1,000 projection rows. Replace with C5 calls per recovered block once D09 allows a metered run."
   }
 }

@@ -9,7 +9,9 @@
 //   - #788  a range that comes back with another block hash, or overlaps a
 //           held window, is refused before any byte is written, recorded as a
 //           fork signal and classifiable by fork recovery;
-//   - #789  a rewind names the balances and alerts it changes.
+//   - #789  a rewind names the balances and alerts it changes;
+//   - #793  totals roll up into storage, replay, API, report, shared ingest
+//           and platform, and replay work has its own cost line.
 import { createHash } from "node:crypto";
 import { esc } from "../worker/lib/network-admission.js";
 import {
@@ -17,6 +19,8 @@ import {
   gaps as gapsHelper, missingRanges, watermarks,
 } from "../worker/lib/chain/ingest-outbox.js";
 import { affectedProjections, classifyFork, project, rebuild } from "../worker/lib/chain/fork-recovery.js";
+import { CATEGORY_NAMES, COST_CATEGORIES, METERED_UNITS, categoryOf, monthCost, projection, reconcile, unitCost } from "../worker/lib/cost-model.js";
+import fs from "node:fs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -166,6 +170,63 @@ const ingest = (w, window, partition = "p0") => ingestWindow({ coord: w.coord, s
   check("no change at all is reported as unchanged", affectedProjections(project(ours), project(ours)).unchanged === true);
   check("an account that appears only on one side is listed with null on the other",
     affectedProjections({ balances: {}, alerts: [] }, { balances: { n: "1" }, alerts: [] }).balances[0]?.before === null);
+}
+
+// ---- #793: cost categories and a replay line ----
+{
+  const mapped = Object.values(COST_CATEGORIES).flat();
+  check("every metered unit is in exactly one category", mapped.length === METERED_UNITS.length && new Set(mapped).size === mapped.length && METERED_UNITS.every((u) => categoryOf(u) !== null));
+  check("storage, replay, api and report are separate categories, beside ingest_shared and platform",
+    JSON.stringify(CATEGORY_NAMES) === JSON.stringify(["storage", "replay", "api", "report", "ingest_shared", "platform"]));
+  // The map matches #955's packet proposal when that file is present.
+  const packetPath = new URL("../docs/decisions/source-activation-packet.json", import.meta.url);
+  if (fs.existsSync(packetPath)) {
+    const pk = JSON.parse(fs.readFileSync(packetPath, "utf8")).cost_categories.map;
+    check("the map equals the cost_categories proposal in the activation packet",
+      Object.keys(COST_CATEGORIES).every((k) => JSON.stringify([...COST_CATEGORIES[k]].sort()) === JSON.stringify([...(pk[k] ?? [])].sort())));
+  } else console.log("SKIP  packet comparison: docs/decisions/source-activation-packet.json is not in this checkout (#955)");
+
+  const at = (usd) => ({ usd_per_million: usd, source_url: "synthetic", read_on: "2026-12-18" });
+  const prices = {
+    plan: { base_fee_usd_per_month: "5" },
+    units: {
+      worker_requests: at("0.3"), rpc_calls: { ...at("2"), included_per_month: 1_000_000 }, batch_compute_s: at("10"),
+      r2_storage_gb: { usd_per_unit: "0.015", source_url: "synthetic", read_on: "2026-12-18" }, browser_seconds: at("50"),
+    },
+  };
+  const profile = { id: "initial", usage: { worker_requests: "10000000", rpc_calls: "2000000", r2_storage_gb: "110", browser_seconds: "100000" }, replay_usage: { rpc_calls: "2000000", batch_compute_s: "300000" } };
+  const m = monthCost({ prices, profile, month: 1 });
+  // rpc: (4,000,000 − 1,000,000 included) × 2 / 1e6 = 6; replay share 2/4 → 3, ingest_shared 3.
+  check("a shared meter is costed once on forward + replay usage (allowance counted once): rpc = 6", m.lines.rpc_calls.cost === "6", m.lines.rpc_calls);
+  check("its replay share is proportional: 3 to replay, 3 to ingest_shared", m.lines.rpc_calls.replay_cost === "3" && m.categories.ingest_shared.cost === "3", m.categories);
+  check("batch compute is replay: 300,000 × 10 / 1e6 = 3, so replay = 6", m.categories.replay.cost === "6", m.categories.replay);
+  check("api = 10M × 0.3 / 1e6 = 3; storage = 110 GB × 0.015 = 1.65; report = 100,000 × 50 / 1e6 = 5; platform = 5",
+    m.categories.api.cost === "3" && m.categories.storage.cost === "1.65" && m.categories.report.cost === "5" && m.categories.platform.cost === "5", m.categories);
+  const catSum = (c) => CATEGORY_NAMES.reduce((a, k) => a + Number(c[k].cost), 0);
+  check("categories sum to gross (23.65)", m.gross === "23.65" && Math.abs(catSum(m.categories) - 23.65) < 1e-9, m.gross);
+
+  const p = projection({ prices, profile: { ...profile, monthly_growth: "0.07" }, grant: { amount_usd: "100", expires_after_month: 6 } });
+  check("with growth on forward usage the projection still reconciles, categories included", reconcile(p).length === 0, reconcile(p));
+  check("total categories are reported side by side and sum to the three-year gross", p.total.categories && CATEGORY_NAMES.every((k) => typeof p.total.categories[k].cost === "string"));
+  check("replay is flat: its cost is the same each month while forward usage grows",
+    new Set(p.months.map((x) => x.lines.batch_compute_s.replay_cost)).size === 1 && p.months[35].lines.worker_requests.cost !== p.months[0].lines.worker_requests.cost);
+  // A residual on an odd split: the forward share takes the remainder, never a lost unit.
+  const odd = monthCost({ prices: { units: { rpc_calls: at("1") } }, profile: { id: "initial", usage: { rpc_calls: "2" }, replay_usage: { rpc_calls: "1" } }, month: 1 });
+  check("an odd split loses nothing: replay + ingest_shared = the meter cost", Number(odd.categories.replay.cost) + Number(odd.categories.ingest_shared.cost) === Number(odd.lines.rpc_calls.cost) && odd.lines.rpc_calls.cost === "0.000003", odd.categories);
+
+  // Unpriced meters mark only their own category as a lower bound.
+  const unpriced = monthCost({ prices: { units: { worker_requests: at("0.3") } }, profile: { id: "initial", usage: { worker_requests: "1000000", do_requests: "10" }, replay_usage: { workflow_steps: "5", rpc_calls: "9" } }, month: 1 });
+  check("an unpriced forward meter makes only its category a lower bound (ingest_shared: do_requests)",
+    unpriced.categories.ingest_shared.lower_bound && unpriced.categories.ingest_shared.unknown.includes("do_requests") && !unpriced.categories.api.lower_bound, unpriced.categories);
+  check("unpriced replay usage names its meters under replay, never as zero", JSON.stringify(unpriced.categories.replay.unknown.sort()) === JSON.stringify(["rpc_calls", "workflow_steps"]) && unpriced.categories.replay.lower_bound);
+  check("rpc_calls used only by replay does not mark ingest_shared for it", !unpriced.categories.ingest_shared.unknown.includes("rpc_calls"));
+
+  const doc = JSON.parse(fs.readFileSync(new URL("../docs/architecture/pilot-cost-profiles.json", import.meta.url), "utf8"));
+  const rv = doc.unit_vectors.replay_1000_blocks;
+  check("a replay unit vector exists and every key is a metered unit", rv && Object.keys(rv).every((k) => METERED_UNITS.includes(k)), rv);
+  check("it is labelled proposed, not measured", /not measured/.test(doc.unit_vector_notes?.replay_1000_blocks ?? ""));
+  check("with no dated RPC price its unit cost is unknown, not zero", unitCost({ units: {} }, rv).status === "unknown");
+  check("existing profiles carry no replay_usage, so their totals are unchanged", Object.values(doc.profiles).every((x) => x.replay_usage == null));
 }
 
 const passed = results.filter(Boolean).length;
