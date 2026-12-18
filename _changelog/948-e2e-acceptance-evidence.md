@@ -1,4 +1,4 @@
-## Unreleased — End-to-end acceptance evidence for portfolios, reports, usage and connectors (#843, #846, #757)
+## Unreleased — End-to-end acceptance evidence for portfolios, reports, usage and connectors (#948, #843, #846, #757)
 
 - New frozen-fixture suites: `test/e2e-portfolios.mjs`, `test/e2e-evidence-reports.mjs`
   and `test/e2e-usage-connectors.mjs`. They drive one synthetic book through the modules
