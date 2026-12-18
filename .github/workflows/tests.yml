@@ -272,6 +272,9 @@ jobs:
       - name: Public asset index (browser, #217)
         run: node test/research-index-a11y.cjs
 
+      - name: Methodology hub (browser, #220)
+        run: node test/methodology-hub-a11y.cjs
+
       - name: Public asset detail (browser, #218)
         run: node test/research-asset-a11y.cjs
 
@@ -340,7 +343,7 @@ jobs:
       - name: Design network admission test modes (browser, #739)
         run: node test/prototype-713-o24-test-modes.cjs
 
-      - name: Performance baseline, structure only (browser, #537)
+      - name: Performance budgets and structure (browser, #537)
         run: node test/perf-baseline.cjs
 
       - name: Admin Health tab job queues (browser, #148)
