@@ -1,0 +1,124 @@
+{
+  "_doc": "Synthetic fixtures for #744. Every source, licence, decision reference, territory and value is invented. None describes a real account, provider or agreement. The register uses the #195 schema (source-licences/1): it stands in for docs/data-contracts/source-licences.json and does not replace it.",
+  "register": {
+    "schema": "source-licences/1",
+    "licences": [
+      { "licence_id": "lic-syn-export", "source": "synthetic-feed-a", "state": "active", "redistribution": "api", "attribution": "Data: Synthetic Feed A", "upstreams": ["synthetic-feed-a", "chain-state"], "effective": "2026-01-01", "expires": "2027-12-31", "decision_ref": "fixture" },
+      { "licence_id": "lic-syn-display", "source": "synthetic-venue-b", "state": "active", "redistribution": "display_only", "attribution": "Data: Synthetic Venue B", "upstreams": ["synthetic-venue-b"], "effective": "2026-01-01", "expires": "2027-12-31", "decision_ref": "fixture" },
+      { "licence_id": "lic-syn-noauth", "source": "synthetic-oracle-c", "state": "active", "redistribution": "api", "attribution": null, "upstreams": ["synthetic-oracle-c"], "effective": "2026-01-01", "expires": null, "decision_ref": "fixture" },
+      { "licence_id": "lic-syn-review", "source": "synthetic-index-d", "state": "under_review", "redistribution": "api", "attribution": null, "upstreams": ["synthetic-index-d"], "effective": null, "expires": null, "decision_ref": null }
+    ]
+  },
+  "policies": {
+    "schema": "field-policy/1",
+    "policies": [
+      {
+        "policy_id": "pol-position-value", "version": 1, "kind": "raw", "licence_id": "lic-syn-export", "subject": "field:position_value_usd", "source_revision": "r1",
+        "status": "in_force", "decision_ref": "dec_syn0001", "effective": "2026-06-01", "expires": "2027-06-01", "synthetic": true,
+        "attribution": { "text": "Data: Synthetic Feed A", "mandatory": true },
+        "transformations": [], "derivatives": {}, "onward_distribution": true, "processor": "cloudflare-worker", "retention_days": 400,
+        "termination": "retain_full", "reviewer": "role:data_steward",
+        "uses": [
+          { "channel": "internal_display", "mode": "raw", "audiences": ["internal", "subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "pdf_private", "mode": "raw", "audiences": ["internal", "subscriber"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "pdf_shared", "mode": "raw", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "csv", "mode": "raw", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "json", "mode": "raw", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "api", "mode": "raw", "audiences": ["subscriber", "api_consumer"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "embed", "mode": "raw", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "mcp", "mode": "raw", "audiences": ["subscriber", "ai_host"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] }
+        ]
+      },
+      {
+        "policy_id": "pol-venue-quote", "version": 1, "kind": "raw", "licence_id": "lic-syn-display", "subject": "field:venue_quote_usd", "source_revision": "r1",
+        "status": "in_force", "decision_ref": "dec_syn0002", "effective": "2026-06-01", "expires": "2027-06-01", "synthetic": true,
+        "attribution": { "text": "Data: Synthetic Venue B", "mandatory": true },
+        "transformations": ["bucket_1k"], "derivatives": { "bucket_1k": { "supported": true } }, "onward_distribution": true, "processor": "cloudflare-worker", "retention_days": 90,
+        "termination": "retain_derivative", "reviewer": "role:data_steward",
+        "uses": [
+          { "channel": "internal_display", "mode": "raw", "audiences": ["internal", "subscriber"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "pdf_private", "mode": "raw", "audiences": ["internal", "subscriber"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "pdf_shared", "mode": "derivative", "derivative": "bucket_1k", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "csv", "mode": "derivative", "derivative": "bucket_1k", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "json", "mode": "derivative", "derivative": "bucket_1k", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "api", "mode": "derivative", "derivative": "bucket_1k", "audiences": ["subscriber", "api_consumer"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "embed", "mode": "derivative", "derivative": "bucket_1k", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "mcp", "mode": "derivative", "derivative": "bucket_1k", "audiences": ["subscriber", "ai_host"], "purposes": ["portfolio_review"], "territories": ["syn-t1"] }
+        ]
+      },
+      {
+        "policy_id": "pol-quote-median", "version": 1, "kind": "derived", "input_licence_ids": ["lic-syn-display"], "subject": "derived:venue_quote_median_7d", "source_revision": "r1",
+        "status": "in_force", "decision_ref": "dec_syn0003", "effective": "2026-06-01", "expires": "2027-06-01", "synthetic": true,
+        "attribution": { "text": "Data: Synthetic Venue B", "mandatory": true },
+        "transformations": ["median_7d"], "derivatives": {}, "onward_distribution": true, "processor": "cloudflare-worker", "retention_days": 90,
+        "termination": "retain_evidence", "reviewer": "role:data_steward",
+        "uses": [
+          { "channel": "internal_display", "mode": "raw", "audiences": ["internal", "subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "pdf_private", "mode": "raw", "audiences": ["internal", "subscriber"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "pdf_shared", "mode": "raw", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "csv", "mode": "raw", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "json", "mode": "raw", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "api", "mode": "raw", "audiences": ["subscriber", "api_consumer"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "embed", "mode": "raw", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "mcp", "mode": "raw", "audiences": ["subscriber", "ai_host"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] }
+        ]
+      },
+      {
+        "policy_id": "pol-venue-depth", "version": 1, "kind": "raw", "licence_id": "lic-syn-display", "subject": "field:venue_depth_usd", "source_revision": "r1",
+        "status": "in_force", "decision_ref": "dec_syn0004", "effective": "2026-06-01", "expires": "2027-06-01", "synthetic": true,
+        "attribution": { "text": "Data: Synthetic Venue B", "mandatory": true },
+        "transformations": [], "derivatives": {}, "onward_distribution": false, "processor": "cloudflare-worker", "retention_days": 30,
+        "termination": "discard", "reviewer": "role:data_steward",
+        "uses": [
+          { "channel": "internal_display", "mode": "raw", "audiences": ["internal", "subscriber"], "purposes": ["portfolio_review"], "territories": ["syn-t1"] }
+        ]
+      },
+      {
+        "policy_id": "pol-portfolio-total", "version": 1, "kind": "derived", "input_licence_ids": ["lic-syn-export", "lic-syn-display"], "subject": "derived:portfolio_total_usd", "source_revision": "r1",
+        "status": "in_force", "decision_ref": "dec_syn0005", "effective": "2026-06-01", "expires": "2027-06-01", "synthetic": true,
+        "attribution": null,
+        "transformations": ["sum"], "derivatives": {}, "onward_distribution": true, "processor": "cloudflare-worker", "retention_days": 400,
+        "termination": "retain_evidence", "reviewer": "role:data_steward",
+        "uses": [
+          { "channel": "internal_display", "mode": "raw", "audiences": ["internal", "subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "pdf_private", "mode": "raw", "audiences": ["internal", "subscriber"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "pdf_shared", "mode": "raw", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "csv", "mode": "raw", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "json", "mode": "raw", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "api", "mode": "raw", "audiences": ["subscriber", "api_consumer"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "embed", "mode": "raw", "audiences": ["subscriber", "recipient"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] },
+          { "channel": "mcp", "mode": "raw", "audiences": ["subscriber", "ai_host"], "purposes": ["portfolio_review", "advisor_report"], "territories": ["syn-t1"] }
+        ]
+      }
+    ]
+  },
+  "specimens": {
+    "pro_review": {
+      "artifact_id": "art-syn-pro-review-0001", "as_of": "2026-12-16T10:00:00Z", "kind": "private Pro portfolio review",
+      "request": { "audience": "subscriber", "purpose": "portfolio_review", "territory": "syn-t1", "recipient_id": "tenant-syn-1/self" },
+      "fields": [
+        { "key": "position_value", "label": "Position value (USD)", "subject": "field:position_value_usd", "licence_id": "lic-syn-export", "source_revision": "r1", "value": 412345.67 },
+        { "key": "venue_quote", "label": "Venue quote (USD)", "subject": "field:venue_quote_usd", "licence_id": "lic-syn-display", "source_revision": "r1", "value": 987654.32 },
+        { "key": "quote_median", "label": "7-day median quote (USD)", "subject": "derived:venue_quote_median_7d", "licence_id": "lic-syn-display", "source_revision": "r1", "value": 975310.55 },
+        { "key": "venue_depth", "label": "Venue depth (USD)", "subject": "field:venue_depth_usd", "licence_id": "lic-syn-display", "source_revision": "r1", "value": 5551212.08 },
+        { "key": "oracle_spread", "label": "Oracle spread (USD)", "subject": "field:oracle_spread_usd", "licence_id": "lic-syn-noauth", "source_revision": "r1", "value": 3141.59 }
+      ],
+      "subtotals": [ { "key": "portfolio_total", "label": "Portfolio total (USD)", "subject": "derived:portfolio_total_usd", "source_revision": "r1", "components": ["position_value", "venue_quote"] } ],
+      "notes": [ { "text": "Quote {venue_quote} against position {position_value}." } ],
+      "chart": { "series": ["position_value", "venue_quote", "quote_median"] }
+    },
+    "advisor_report": {
+      "artifact_id": "art-syn-advisor-0002", "as_of": "2026-12-16T10:00:00Z", "kind": "advisor report for a recipient",
+      "request": { "audience": "recipient", "purpose": "advisor_report", "territory": "syn-t1", "recipient_id": "tenant-syn-1/recipient-r7" },
+      "fields": [
+        { "key": "position_value", "label": "Position value (USD)", "subject": "field:position_value_usd", "licence_id": "lic-syn-export", "source_revision": "r1", "value": 412345.67 },
+        { "key": "venue_quote", "label": "Venue quote (USD)", "subject": "field:venue_quote_usd", "licence_id": "lic-syn-display", "source_revision": "r1", "value": 987654.32 },
+        { "key": "quote_median", "label": "7-day median quote (USD)", "subject": "derived:venue_quote_median_7d", "licence_id": "lic-syn-display", "source_revision": "r1", "value": 975310.55 },
+        { "key": "oracle_spread", "label": "Oracle spread (USD)", "subject": "field:oracle_spread_usd", "licence_id": "lic-syn-noauth", "source_revision": "r1", "value": 3141.59 }
+      ],
+      "subtotals": [ { "key": "portfolio_total", "label": "Portfolio total (USD)", "subject": "derived:portfolio_total_usd", "source_revision": "r1", "components": ["position_value", "venue_quote"] } ],
+      "notes": [ { "text": "Quote {venue_quote} against position {position_value}; median {quote_median}." } ],
+      "chart": { "series": ["position_value", "venue_quote", "quote_median"] }
+    }
+  }
+}
