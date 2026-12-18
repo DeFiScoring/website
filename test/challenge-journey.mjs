@@ -171,7 +171,8 @@ check("worked example: 125,000 × 0.8 / 80,000 = 1.2500 and / 88,000 = 1.1364",
   for (const v of [V1, V2]) {
     const s = J.versionStatus(j, v);
     const h = J.renderStatus(s, "history"), html = J.renderStatus(s, "html"), pr = J.renderStatus(s, "print");
-    const plain = html.replace(/<[^>]+>/g, "");
+    let plain = html, prev;
+    do { prev = plain; plain = plain.replace(/<[^>]+>/g, ""); } while (plain !== prev);
     check(`${v}: history, accessible HTML and print carry the same status line`, plain === h && pr.endsWith(h) && /role="status"/.test(html), { h, plain, pr });
   }
   check("original says corrected and replaced by v2; replacement says current and replaces v1",
