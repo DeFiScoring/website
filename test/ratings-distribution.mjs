@@ -155,11 +155,17 @@ const mCur = embedModel(live, { nowMs: NOW, expires_at: "2026-12-03T00:00:00Z" }
 {
   let chromium = null;
   try { chromium = createRequire(import.meta.url)("playwright").chromium; } catch { /* reported below */ }
+  let browser = null;
   if (!chromium) check("browser: playwright is available (NOT RUN otherwise)", false, "playwright missing");
   else {
-    // Same rule as test/browser-harness.cjs: CHROMIUM_PATH, else /opt/pw-browsers/chromium, else Playwright's own.
-    const exe = process.env.CHROMIUM_PATH || (fs.existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : null);
-    const browser = await chromium.launch(exe ? { executablePath: exe } : {});
+    // Same rule as test/browser-harness.cjs. The worker job has Playwright and
+    // no browser binary; a missing executable is not a failed rating check.
+    const harness = createRequire(import.meta.url)("./browser-harness.cjs");
+    try { browser = await chromium.launch(harness.chromiumLaunchOptions()); }
+    catch (e) { console.log("  - UNRUN: " + String(e.message).split("\n")[0]); }
+  }
+  if (!browser) console.log("  - UNRUN: no Chromium; the 280/390 px checks did not run");
+  else {
     const mExp = embedModel(live, { nowMs: Date.parse("2026-12-03T00:00:00Z"), expires_at: "2026-12-03T00:00:00Z" });
     for (const width of [280, 390]) for (const theme of ["light", "dark"]) {
       const page = await browser.newPage({ viewport: { width, height: 400 } });
