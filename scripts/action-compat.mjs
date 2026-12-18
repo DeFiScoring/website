@@ -62,7 +62,6 @@ export const PROBES = {
 // PR (Dependabot or by hand, one unit at a time); remove the entry in that PR.
 export const PENDING_MAJORS = {
   "actions/checkout v4": "#574: checkout v4 -> v7 in attest.yml, deploy.yml (verify job) and pages.yml",
-  "actions/dependency-review-action v4": "#574/#469: dependency-review-action v4 -> v5 in security-quality.yml",
 };
 
 // ---- action.yml (the subset needed: inputs, outputs, runs.using) ----
