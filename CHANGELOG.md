@@ -2,6 +2,132 @@
 
 <!-- changelog-notes:start (assembled by scripts/changelog.mjs from _changelog/; edit the note files, not this block) -->
 
+## Unreleased — Cloudflare qualification on fixtures: admission, Gateway gates, strict reads, outbox, rewind, position math, costs (#884, #712)
+
+Fixture-only work for #785–#789, #791 and #793. Nothing is wired into a route, binding or migration, and no live source is called.
+
+- #785: `docs/decisions/cloudflare-network-admission.{json,md}` holds 25 network decisions. Ethereum is candidate-only and the other 24 are blocked.
+  - Sepolia and the fixture chain are kept in test namespaces.
+  - `worker/lib/network-admission.js` gives the requested source, the effective source and the reason for each read. An unknown chain, an obsolete or unsigned revision, or a bridge deposit never selects live ingestion.
+  - The default mode (#258) is unchanged.
+- #786: `worker/lib/gateway-eligibility.js` and a public record that holds statuses only.
+  - Silence is never approval, and a missing quote counts as an unknown cost.
+  - Five uses are decided separately, with no inheritance between them. A lapsed gate counts as blocked.
+  - Test access is decided separately from commercial release.
+- #787: `worker/lib/chain/strict-gateway.js` reads from one source and never falls back to another provider. Backoff is bounded.
+  - Each failure is classified.
+  - Fixtures cover the 1/127/128/129 lookbacks and the 799/800/801 log splits.
+  - Reads are pinned to a block hash. A hash that differs between the start and end of a read is detected.
+  - A proof anchored to the same gateway is reported as self-consistency only, not independent consensus.
+  - Method matrix: its test and mainnet columns stay unverified.
+- #788: `worker/lib/chain/ingest-outbox.js` simulates the ingestion write path:
+  - a fenced-lease coordinator and a content-addressed outbox;
+  - a crash matrix showing that each event takes effect exactly once;
+  - four watermarks guarding the release pointer;
+  - batches of 10, 5 retries, and dead-letter replays with receipts.
+- #789: `worker/lib/chain/fork-recovery.js` handles reorgs and backfill:
+  - classifies forks and quarantines a fork, with independent review before release;
+  - rebuilds as a new generation and activates it only after its digest is checked;
+  - a range runner that halves its range, splits filters, stops at a gap, suspends and records a no-go;
+  - a resumed run gives the same result as a clean run.
+- #791: `worker/lib/position-math.js` computes exact LTV, health factor and buffer, with protocol (WAD) and display rounding.
+  - It covers the 12,500 / 8,000 / 80% table and positions below, at and above the threshold that all display 1.00.
+  - Each input defect has an explicit outcome.
+- #793: `worker/lib/cost-model.js` and `docs/architecture/pilot-cost-profiles.json` project costs over 36 months for 4 profiles.
+  - Credits and grant expiry are reconciled, and USD/CHF needs a dated rate.
+  - Unpriced meters stay variables, so the totals are lower bounds.
+  - Unit costs and D1-vs-R2 operation counts are included.
+- Contract: `docs/data-contracts/cloudflare-qualification.md`.
+
+Gap-fills (S12, stacked on this PR):
+
+- #785: the generated admission view escapes backslashes before pipes, which closes CodeQL alert js/incomplete-sanitization. The view's bytes are unchanged.
+- #788: `missingRanges()` (also exported as `gaps()`) reports each missing block range with an alert flag, instead of only a held watermark.
+- #788: when a window arrives again with a different hash or end, or overlaps a held window, it is refused before any write. The refusal is recorded as a fork signal and routed to fork classification.
+- #789: a rewind reports the balances and alerts it changes.
+- #793: cost totals roll up into storage, replay, API, report, shared ingest and platform, and reconcile against gross. Replay usage has its own cost line; a shared meter's allowance is counted once. New `replay_1000_blocks` unit vector, proposed and not measured.
+- #785–#791: the seven suites from #884, plus the new `test/qualification-gaps.mjs`, are registered in the runner.
+- Verification record: `docs/verification/2026-12-18-qualification-s12.md`.
+
+## Unreleased — #803 consumers: withdrawn revisions, decimals, blocks and timestamps (#1042)
+
+Test code only (`test/consumers/`). Nothing in the product changes.
+
+- When every revision of a record is withdrawn, the CSV consumer now reports
+  no current revision instead of `-Infinity` (S18-F03, #803).
+- The JSON consumer flags amounts that are not exact decimals, such as
+  `"1e3"`. Both consumers withhold a non-integer block instead of truncating
+  it. The JSON consumer orders notifications by time, so timestamps with
+  offsets sort correctly (S18-F04, #803).
+
+## Unreleased — API keys follow account suspension (#127)
+
+- An API key whose account is suspended, or whose account no longer exists,
+  is refused with `401 account_unavailable` on `/api/wallet-score` and is not
+  metered. Keys are not revoked: lifting the suspension restores them.
+- `test/api-keys.mjs` drives the suspension through the admin route and adds
+  the orphaned-key case.
+
+## Unreleased — Withdrawn report access stays closed after replay and restore (#1030, #751)
+
+Fixture-only changes to the Pro recipient path:
+
+- A recipient link opens only while the book's owner still consents to
+  sharing that book, and only for a copy of that book. Withdrawing the
+  sharing consent also ends the book's existing links, so consenting again
+  later does not re-open them.
+- Withdrawing archive consent after a report is queued stops the copy from
+  being stored. Replaying the job changes nothing.
+- After a restore from backup, consent withdrawals are re-applied with the
+  other revocations. The restore check refuses to resume when the
+  revocation log is missing, older, edited or contains an unknown record.
+- An offline restore report counts affected objects, denied reads, reads
+  still open and copies already downloaded (which cannot be recalled).
+- An independent oracle checks the observed, available and restated
+  history selectors (#746).
+
+No migration, route, setting or production data changed.
+
+## Unreleased — Seeded ranking journey for release evidence (#759)
+
+- `worker/lib/reliability/ranking-journey.js` reads the real `/api/v1` ranking, snapshot list, coverage, corrections, capitalization detail and history routes for one cohort. It checks them against the release evidence and against each other, and reports every hold, not only the first.
+- New checks catch a financially wrong release that answers 200 on every route: a higher rank worth less than the rank below it, a value that price × supply of its cited observations does not reproduce, and detail or history that disagree with the ranking.
+- Fact age is measured from `observed_at` against an inclusive budget. Republishing a seven-day-old observation does not renew it.
+- `test/reliability-ranking-journey.mjs` (31 checks) runs on the seeded synthetic world. The record is `docs/rehearsals/2026-12-18-ranking-journey.json` (local simulation), and the containment runbook is `docs/ops/semantic-release-hold.md`. The rendered-page pass (E7/6) is not run.
+
+## Unreleased — Network admission lists two test modes (#739, D8)
+
+Research prototype only, on simulated data. Nothing here is product code or
+backend behaviour.
+
+- `pass3/O24Desk` now lists the 25 mainnet decisions plus two test modes:
+  Sepolia (testnet) and fixture mode (no network, recorded fixtures). The
+  test modes are listed apart, are never published and have no live switch.
+  Filters read "All 27" and "Test modes 2". The empty state says "Show all 27".
+- Blocked networks' data path now reads "Not admitted · bridge records only",
+  and the detail says Ethereum-side bridge records are not coverage of that
+  network. "Bridge-only view" no longer appears.
+- `pass3/O24Phone` triage text names both test modes. The Coverage3 U176 row
+  and README decision D8 are updated, and D8 is marked resolved.
+- New browser check `test/prototype-713-o24-test-modes.cjs` (17/17 in
+  emulation), added as a tests.yml step.
+
+## Unreleased — Universe configuration gate and a fixture identity fix (#241, #237)
+
+No route, table, migration, binding or flag changes. No source is enabled.
+
+- A universe change (include, exclude or unrank a subject; switch a source on
+  or off for one use) is decided by a pure gate. It needs the
+  `universe.configure` permission, a reason and step-up, and refuses a change
+  made against a stale version. Analysts and auditors can preview a change
+  and cannot make one.
+- A source cannot be switched on without a recorded licence basis, and the
+  refusal names the missing field. A recorded basis is a record that a review
+  took place, not a statement that a use is compliant.
+- The sign-in test no longer uses the deployed admin address. It uses an
+  address from a throwaway test key, and a check now fails if any test reuses
+  an address or e-mail from the deployed configuration.
+
 ## Unreleased — Agent security pass: injection, exfiltration and fabricated citations (#863, #864)
 
 Fixtures and a mock Workers AI binding only. Nothing enables hosted AI, a route or billing.
@@ -22,6 +148,78 @@ Fixtures and a mock Workers AI binding only. Nothing enables hosted AI, a route 
 - `test/agent-security.mjs` has 84 checks. On the S15 base it gives 36/84. The
   record is in `docs/validation/agent-security/2026-12-18.md`, and the diagram
   in `docs/architecture/agent-orchestration.md`.
+
+## Unreleased — Portfolio intelligence: cross-feature seam checks and acceptance matrix (#843, #715)
+
+Fixtures only. No route, flag, binding, price, model call or charge changes.
+
+- New `test/integration-pi-s36.mjs` checks the seams between features that
+  were built separately. Its 43 checks cover membership, the sealed view,
+  loan health, model comparison, plan rights, Pro capabilities, the pricing
+  table, the analysis plan, quote, acceptance, reservation, settlement, news
+  rights and the assistant projection. 31 pass. 12 reproduce integration
+  defects, each named by its issue (#1018–#1021, #1023–#1024). It is deferred
+  in the test manifest until it is added to the runner.
+- `docs/verification/2026-12-18-s36-integration.md` records the dependency
+  map, a per-capability acceptance matrix, the features that are implemented
+  but not independently verified, and the remaining release gates.
+
+## Unreleased — Methodology hub: one page per model card (#220)
+
+New public pages at `/methodology/models/`, linked from the methodology
+page. No route, flag, migration or rating changes.
+
+- The hub lists every rating model with its registered version, registry
+  state, readiness-gate state and whether its overall ratings are published.
+  Today it states that 0 of 6 asset classes have passed the gate, so every
+  overall asset rating is withheld.
+- Each model card has its own page: what it measures, its direction and
+  horizon, required inputs, intended and prohibited uses, exclusions, known
+  limitations, validation status and change history.
+- The pages are generated from the model cards and the model registry by
+  `scripts/methodology-hub.mjs`; a test fails if a committed page drifts from
+  them, so no version or gate state is typed by hand.
+
+## Unreleased — Workload isolation for shared provider budgets (#144)
+
+- `worker/lib/workload-isolation.js`: lane admission for customer, ingest, backfill and replay work on one provider window.
+  - A customer reserve that background work cannot take.
+  - A backfill share capped beneath forward ingestion (#145).
+  - Background shedding under customer pressure.
+  - Replay at zero provider cost, from dataset transport into a `replay:*` sink only, never started from a request (#197).
+  - Two-phase reserve/commit/release with idempotent op ids, per-window booking for out-of-order charges, and lapsing holds for interrupted jobs.
+- `docs/data-contracts/workload-isolation.md`: the contract, the observability fields and the proposed alerts.
+- `test/workload-isolation.mjs` with `test/fixtures/workload-isolation/scenarios.json`: 12 failure fixtures, 200 seeded interleavings, and a `clean-cohort-25` replay that leaves provider windows and the published store byte-identical.
+- Unrouted and off by default. A durable shared ledger needs an owner-approved binding.
+
+## Unreleased — #803 consumers: unknown notification kinds and restricted amounts (#1011)
+
+Test code only (`test/consumers/`). Nothing in the product changes.
+
+- Both review-interchange consumers now report a notification whose kind is
+  neither `correction` nor `withdrawal`, and never apply it. Before this, such
+  a notification made its revision current (S18-F01, #803).
+- Both consumers now withhold an amount delivered on a restricted or withheld
+  record, and flag it, so a delivered `"0"` can no longer read as zero
+  (S18-F02, #803).
+
+## Unreleased — Settle checks judge the release the deploy run published (#548)
+
+CI only. No production setting, publisher or deployment changes.
+
+- The +5 and +30 minute settle checks in `attest.yml` no longer go red when
+  the deploy run that triggered them published nothing. A run whose `upload`
+  was skipped because `main` had moved on still completes as `success`; its
+  settle check used to compare production with `main`'s newer head and report
+  `behind` (attest run 50182266116 after deploy run 50180856677, 17 Dec).
+- `scripts/settle-verdict.mjs` decides the job's colour against the commit
+  the run released: `not-published`, `settled` and `superseded` are green;
+  an older commit, an unstamped build, a commit not on `main` or mixed
+  commits are `displaced` and red; a production or GitHub read that fails is
+  `unknown`, never clean and never displaced.
+- Written by S15 on 17 Dec (`2a9272ca`); that commit reached its branch after
+  PR #874 had merged, so it never shipped. Carried onto `main` unchanged by
+  S29.
 
 ## Unreleased — Changelog notes take merge order from main's history (#999, #598)
 
@@ -69,8 +267,12 @@ _S20; also #585 and #570._
   `static-deployment-unverified`, `static-rollback-none`, `static-records-*`,
   `static-publisher-invalid` and `static-publisher-inconsistent`. Also a
   "Static release" summary row.
-- Default behaviour is unchanged. Workflow wiring for the cutover is the S03
-  handoff `docs/handoffs/2026-12-18/S20-attest-pages-evidence.patch`.
+- `attest.yml` (`attest` and `settle` jobs): new step "Collect Pages release
+  records" (`collect --workflow pages.yml` into `records/pages`). The ledger
+  and report steps get `--pages-fetch-report` and `RELEASE_STATIC_PUBLISHER`
+  from the repository variable of that name, defaulting to `worker`. Behaviour
+  is unchanged until the owner sets it to `pages` at the Pages cutover.
+  `docs/release-evidence-record-2026-12-14.md` lists the variable.
 
 ## Unreleased — Crosswalk findings are kept, and provider coverage reconciles to the registry (#154)
 
