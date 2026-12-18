@@ -27,7 +27,9 @@
     subscription: null,   // { tier, status, ... } or null
     wallets: [],          // [{ wallet_address, label, is_primary, ... }]
     error: null,
+    expired: false,       // a data call answered 401 while the session looked live (#1043)
   };
+  var early401 = false;   // a 401 that arrived before /api/auth/me had answered
 
   var subscribers = [];
   var initPromise = null;
@@ -47,7 +49,53 @@
       wallets: state.wallets.slice(),
       primaryWallet: state.user ? state.user.primary_wallet : null,
       error: state.error,
+      sessionExpired: state.expired,
     };
+  }
+
+  /* ---------- session-expiry signal (#1043) ----------
+     Pages fetch their own data, so a session that ends mid-task used to show
+     up only as each page's own "sign in" or empty state, under a wallet bar
+     that still showed the wallet and the plan. Every /api/ response is
+     observed here (never altered): the first 401 while the session looks live
+     marks it ended, once, for every dashboard page. Calls under /api/auth/
+     are skipped, except /api/auth/me, because a wrong sign-in code or a
+     rejected signature is not an ended session. */
+  function isSessionCall(url) {
+    var u;
+    try { u = new URL(url, global.location.href); } catch (e) { return false; }
+    var origins = [global.location.origin];
+    if (WORKER) { try { origins.push(new URL(WORKER).origin); } catch (e) {} }
+    if (origins.indexOf(u.origin) < 0) return false;
+    if (u.pathname.indexOf("/api/") !== 0) return false;
+    if (u.pathname.indexOf("/api/auth/") === 0) return u.pathname === "/api/auth/me";
+    return true;
+  }
+
+  function markExpired() {
+    if (state.expired || !state.user) return;
+    state.expired = true;
+    try {
+      global.dispatchEvent(new CustomEvent("defi:session-expired", { detail: snapshot() }));
+    } catch (e) {}
+  }
+
+  function noteResponse(url, status) {
+    if (status !== 401 || !isSessionCall(url)) return;
+    if (!state.ready) { early401 = true; return; }
+    markExpired();
+  }
+
+  var nativeFetch = global.fetch;
+  if (typeof nativeFetch === "function" && !nativeFetch.__defiObserved) {
+    var observed = function (input, init) {
+      var p = nativeFetch.apply(global, arguments);
+      var url = typeof input === "string" ? input : (input && input.url) || String(input);
+      p.then(function (r) { if (r) noteResponse(url, r.status); }, function () {});
+      return p;
+    };
+    observed.__defiObserved = true;
+    global.fetch = observed;
   }
 
   function api(path, opts) {
@@ -102,6 +150,7 @@
       state.user = r.user;
       state.subscription = r.subscription;
       state.error = null;
+      state.expired = false;
     } else {
       state.user = null;
       state.subscription = null;
@@ -125,6 +174,7 @@
       } finally {
         state.ready = true;
         notify();
+        if (early401) { early401 = false; markExpired(); }
       }
       return snapshot();
     })();
@@ -179,6 +229,7 @@
     state.user = null;
     state.subscription = null;
     state.wallets = [];
+    state.expired = false;
     notify();
     return snapshot();
   }
@@ -284,6 +335,7 @@
     metamaskSign: metamaskSign,
     ensureMetamaskAccount: ensureMetamaskAccount,
     isReady: function () { return state.ready; },
+    isSessionExpired: function () { return state.expired; },
   };
 
   // Auto-init so other scripts can subscribe without racing.
