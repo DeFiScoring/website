@@ -254,6 +254,55 @@ export function diffSnapshots(a, b) {
   return { same: a.header.content_hash === b.header.content_hash, header, rows: out };
 }
 
+/**
+ * Why each subject's rank differs between two snapshots of one cohort (#165
+ * traceability). Every rank change is attributed to the subject's own inputs:
+ *   eligibility  row status or reason changed (entered or left the ranking)
+ *   price        a different cited price observation (inputs.price_obs_id)
+ *   supply       a different cited supply observation (inputs.supply_obs_id)
+ *   fx           a different cited FX observation (inputs.fx_obs_id)
+ *   policy       a hashed policy or version field of the header changed
+ *   displaced    none of its own inputs changed: other subjects moved past it;
+ *                `by` lists the subjects with an own cause that crossed it
+ * A rank or cap change that none of these explains is listed in
+ * `unattributed`, so a silent change cannot pass as traced.
+ */
+const POLICY_FIELDS = ['inclusion_policy_version', 'source_policy_version', 'netting_policy_version', 'arithmetic_version', 'builder_version', 'tie_policy', 'max_observation_age_s'];
+const CITED_INPUTS = [['price', 'price_obs_id'], ['supply', 'supply_obs_id'], ['fx', 'fx_obs_id']];
+export function explainRankChanges(a, b) {
+  const key = (r) => r.subject_type + ':' + r.subject_id;
+  const inputsOf = (r) => { const i = r?.inputs; if (typeof i !== 'string') return i || {}; try { return JSON.parse(i) || {}; } catch { return {}; } };
+  // Cited ids as #589 names them (price_obs_id …), or the short form (price …) older archives use.
+  const cited = (r, cause, col) => { const i = inputsOf(r); return i[col] ?? i[cause] ?? null; };
+  const am = new Map(a.rows.map((r) => [key(r), r]));
+  const bm = new Map(b.rows.map((r) => [key(r), r]));
+  const policy = POLICY_FIELDS.filter((f) => canonicalJson(a.header[f] ?? null) !== canonicalJson(b.header[f] ?? null));
+  const changes = [];
+  for (const k of [...new Set([...am.keys(), ...bm.keys()])].sort()) {
+    const x = am.get(k), y = bm.get(k);
+    const rank_before = x?.rank ?? null, rank_after = y?.rank ?? null;
+    const capMoved = (x?.cap_value ?? null) !== (y?.cap_value ?? null);
+    const causes = [];
+    if (!x || !y || x.row_status !== y.row_status || (x.reason ?? null) !== (y.reason ?? null)) causes.push('eligibility');
+    if (x && y) for (const [cause, col] of CITED_INPUTS) if (cited(x, cause, col) !== cited(y, cause, col)) causes.push(cause);
+    if (policy.length && (rank_before !== rank_after || capMoved)) causes.push('policy');
+    if (rank_before === rank_after && !capMoved && !causes.length) continue;
+    changes.push({ subject: k, rank_before, rank_after, cap_before: x?.cap_value ?? null, cap_after: y?.cap_value ?? null, causes });
+  }
+  const own = changes.filter((c) => c.causes.length);
+  const unattributed = [];
+  for (const c of changes) {
+    if (c.causes.length) continue;
+    // Displaced: someone with an own cause crossed this subject's position.
+    const by = own.filter((o) => {
+      const was = o.rank_before ?? Infinity, now = o.rank_after ?? Infinity;
+      return (was < c.rank_before) !== (now < c.rank_after);
+    }).map((o) => o.subject);
+    if (by.length && c.cap_before === c.cap_after) { c.causes.push('displaced'); c.by = by; } else unattributed.push(c.subject);
+  }
+  return { policy, changes, unattributed };
+}
+
 // ---- storage -----------------------------------------------------------------
 
 export function snapshotId(cohort_id, snapshot_at, revision) {
@@ -334,6 +383,15 @@ export async function loadCitedObservations(db, rows) {
       for (const o of results || []) out[kind].set(o.obs_id, o);
     }
   }
+  // #164: the supply observations that amounted netting legs cite.
+  const legIds = [...new Set(rows.filter((r) => r.row_status === 'ranked')
+    .flatMap((r) => (((typeof r.inputs === 'string' ? JSON.parse(r.inputs) : r.inputs) || {}).netted || []))
+    .map((e) => e?.supply_obs_id).filter((x) => typeof x === 'string' && !out.supply.has(x)))].sort();
+  for (let i = 0; i < legIds.length; i += IN_CHUNK) {
+    const part = legIds.slice(i, i + IN_CHUNK);
+    const { results } = await db.prepare(`SELECT * FROM supply_observations WHERE obs_id IN (${part.map(() => '?').join(', ')})`).bind(...part).all();
+    for (const o of results || []) out.supply.set(o.obs_id, o);
+  }
   return out;
 }
 
@@ -341,8 +399,8 @@ export async function loadCitedObservations(db, rows) {
  * Why a complete build must not be published, or null: every ranked row must
  * reconcile with the stored observations its inputs cite (same subject, cap
  * recomputed equal to cap_value; see reconcileSnapshot). An incomplete build
- * is never public and is not checked. Netting lists excuse no difference until
- * #164 gives them amounts.
+ * is never public and is not checked. Amounted netting legs (#164) are
+ * subtracted from the cited gross supply; see applyNetting in cohort-selection.js.
  */
 async function reconcileBreach(db, built) {
   if (!built.header.complete) return null;

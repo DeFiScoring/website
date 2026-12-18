@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { releaseConfig, writeReleaseConfig, buildManifest, verifyAgainst, siteDigest, bundleDigest, publishProblems } from "../scripts/release-assets.mjs";
-import { MANIFEST, checkPublishManifest, fileHashes } from "../scripts/publish-manifest.mjs";
+import { MANIFEST, TARGETS as TARGETS_UNDER_TEST, checkPublishManifest, fileHashes } from "../scripts/publish-manifest.mjs";
 import { parseJsonc, configFacts } from "../scripts/check-dryrun.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -94,6 +94,28 @@ try {
     checkPublishManifest(["_worker.js"], MANIFEST, "pages").length === 0 && checkPublishManifest(["_worker.js"], MANIFEST, "worker").length === 1);
   check("publish manifest: only_pages/only_worker are top-level entries of the manifest",
     [...MANIFEST.only_pages, ...MANIFEST.only_worker].every((t) => MANIFEST.top_level.includes(t)));
+  // Release check 41: tests, fixtures and secrets never reach a publish tree,
+  // including a secret whose extension is ordinary (the extension rule alone
+  // would publish assets/credentials.json). Names the front end ships today
+  // that merely contain such a word stay publishable.
+  const SECRET_LIKE = ["test/run.mjs", "test/fixtures/wallets.json", "fixtures/a.json", "assets/credentials.json",
+    "assets/fixtures/secrets.json", "assets/prod-secret.txt", "assets/service-account.json", "assets/id_rsa", "assets/keys/id_ed25519.pub",
+    "assets/.htpasswd", "assets/htpasswd", "assets/wrangler.json", "assets/cert.p12", "assets/release.PFX", "research/signing.p8"];
+  for (const target of TARGETS_UNDER_TEST) {
+    const missed = SECRET_LIKE.filter((f) => checkPublishManifest([f], MANIFEST, target).length !== 1);
+    check(`publish manifest (${target}): every test, fixture-root and secret-like file is refused (${SECRET_LIKE.length})`, missed.length === 0, missed);
+  }
+  const SHIPPED = ["assets/js/score-credential.js", "assets/js/api-keys.js", "assets/css/tokens.css", "assets/fixtures/score.json",
+    "assets/img/secret-sauce.svg", "methodology/index.html"];
+  check("publish manifest: names that only contain such a word (score-credential.js, api-keys.js, tokens.css) stay publishable",
+    checkPublishManifest(SHIPPED, MANIFEST, "worker").length === 0, checkPublishManifest(SHIPPED, MANIFEST, "worker"));
+  const credSite = mk(path.join(tmp, "with-credentials"), { "index.html": "h", "release.json": `{"sha":"${SHA}"}\n`, "assets/credentials.json": "{}" });
+  const rCred = cli("check-publish", "--site", credSite);
+  check("check-publish: a site holding assets/credentials.json fails (exit 1) and names it", rCred.status === 1 && rCred.stderr.includes("assets/credentials.json"), rCred);
+  check("publish manifest: forbidden_names patterns are valid, case-insensitive and anchored to the base name",
+    Array.isArray(MANIFEST.forbidden_names) && MANIFEST.forbidden_names.length >= 4 &&
+    checkPublishManifest(["assets/CREDENTIALS.JSON"], MANIFEST, "pages").length === 1 &&
+    checkPublishManifest(["credentials/index.html"], { ...MANIFEST, top_level: [...MANIFEST.top_level, "credentials"] }, "pages").length === 0);
   let badTarget = null; try { checkPublishManifest([], MANIFEST, "worke"); } catch (x) { badTarget = x.message; }
   check("publish manifest: an unknown target is an error, not an empty allowlist", /unknown publish target/.test(badTarget || ""), badTarget);
   check("check-publish: a missing site fails", cli("check-publish", "--site", path.join(tmp, "nope")).status === 1);

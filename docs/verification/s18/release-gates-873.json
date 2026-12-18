@@ -1,0 +1,110 @@
+{
+ "schema": "s18-release-gate-draft/1",
+ "issue": 873,
+ "session": "DFS-20261218-S18",
+ "status": "draft_for_owner",
+ "statement": "A verification draft, not a release decision. Every row is not released. Nothing here authorizes a production release, a price, a content licence or a connector approval. The state vocabulary is the one PR #972 proposes (untested, failed, withdrawn, rejected, qualified, released). This draft adds the rows #873 names that #972's matrix does not have. If #972 merges, these rows should move into docs/decisions/release-matrix.json rather than live here.",
+ "evidence_revision": "main a0141620; PR #955 head 0efd8571; PR #972 head 3204a52c",
+ "columns": ["approved_purpose", "test_evidence", "accountable_role", "remaining_blockers", "review_date", "feature_flag", "rollback"],
+ "rows": [
+  {
+   "id": "core_portfolio",
+   "state": "untested",
+   "approved_purpose": "unresolved (owner)",
+   "test_evidence": ["test/pro-acceptance.mjs AC1 (synthetic, no external host)", "test/s18-pro-report-oracle.mjs (independent oracle, 79/79)"],
+   "accountable_role": "unassigned (owner)",
+   "remaining_blockers": ["S18-F05 rounding differs between the loan-health surface and the Pro report at 4dp ties", "#873 AC1: real phone and browser compatibility not run", "#873 AC2 study (10 of 12 non-engineers in 45 s): not run, recruitment needs owner approval"],
+   "review_date": null,
+   "feature_flag": "unverified: no named flag found for the core portfolio on main",
+   "rollback": "unverified"
+  },
+  {
+   "id": "pro_report",
+   "state": "untested",
+   "approved_purpose": "unresolved (owner)",
+   "test_evidence": ["test/pro-acceptance.mjs §10", "test/s18-pro-report-oracle.mjs"],
+   "accountable_role": "unassigned (owner)",
+   "remaining_blockers": ["#871 AC5 frames and #833 evidence not run", "S18-F05", "#873 AC2 advisor export study (5 of 6 in 3 min) not run"],
+   "review_date": null,
+   "feature_flag": "report_issuance, report_sharing, client_books (assets/js/pro/capabilities.js); pro_reports and pro_shell named in #808 comments, not verified by S18",
+   "rollback": "unverified"
+  },
+  {
+   "id": "news_permissions",
+   "state": "untested",
+   "approved_purpose": "unresolved (owner): one row per news permission is required by #873; no permission list exists on main",
+   "test_evidence": [],
+   "accountable_role": "unassigned (owner)",
+   "remaining_blockers": ["no per-permission inventory", "content licensing undecided"],
+   "review_date": null,
+   "feature_flag": "unverified: none found on main",
+   "rollback": "unverified"
+  },
+  {
+   "id": "model_and_billing_routes",
+   "state": "untested",
+   "approved_purpose": "unresolved (owner)",
+   "test_evidence": ["test/pro-acceptance.mjs AC3: opening and printing call no charge hook"],
+   "accountable_role": "unassigned (owner)",
+   "remaining_blockers": ["#873 AC3 paid analysis needs authoritative receipts, rights, verified journal recovery, authorized settlement, explicit price acceptance and documented quality benefit; none evidenced", "five-point task improvement and fifteen-percent review-time criteria not measured"],
+   "review_date": null,
+   "feature_flag": "unverified",
+   "rollback": "unverified"
+  },
+  {
+   "id": "scheduled_review",
+   "state": "untested",
+   "approved_purpose": "unresolved (owner)",
+   "test_evidence": [],
+   "accountable_role": "unassigned (owner)",
+   "remaining_blockers": ["no evidence located by S18"],
+   "review_date": null,
+   "feature_flag": "unverified",
+   "rollback": "unverified"
+  },
+  {
+   "id": "connector_chatgpt",
+   "state": "untested",
+   "approved_purpose": "unresolved (owner); third-party client approval outside this repository",
+   "test_evidence": [],
+   "accountable_role": "unassigned (owner)",
+   "remaining_blockers": ["unsupported channels stay off (#873 AC4)", "#873 AC2 integrator reproduction (3 of 4) not run"],
+   "review_date": null,
+   "feature_flag": "unverified",
+   "rollback": "unverified"
+  },
+  {
+   "id": "connector_claude",
+   "state": "untested",
+   "approved_purpose": "unresolved (owner); third-party client approval outside this repository",
+   "test_evidence": [],
+   "accountable_role": "unassigned (owner)",
+   "remaining_blockers": ["as connector_chatgpt"],
+   "review_date": null,
+   "feature_flag": "unverified",
+   "rollback": "unverified"
+  },
+  {
+   "id": "local_mcp",
+   "state": "untested",
+   "approved_purpose": "unresolved (owner)",
+   "test_evidence": ["PR #972 release matrix row `mcp` (not merged)"],
+   "accountable_role": "unassigned (owner)",
+   "remaining_blockers": ["S18 found no MCP surface for the #871 report to compare against JSON/CSV/print"],
+   "review_date": null,
+   "feature_flag": "unverified",
+   "rollback": "unverified"
+  },
+  {
+   "id": "offline_file",
+   "state": "untested",
+   "approved_purpose": "unresolved (owner)",
+   "test_evidence": ["test/pro-acceptance.mjs #870 export integrity (modification and truncation detected offline)", "test/s18-pro-report-oracle.mjs (JSON, CSV and print agree with the oracle)"],
+   "accountable_role": "unassigned (owner)",
+   "remaining_blockers": ["rasterised PDF not rendered or compared; print HTML only"],
+   "review_date": null,
+   "feature_flag": "unverified",
+   "rollback": "unverified"
+  }
+ ]
+}

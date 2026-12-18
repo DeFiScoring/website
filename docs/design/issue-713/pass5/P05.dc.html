@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>P05 · Alert rules, interruptions, escalation and retraction</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#00F5FF}a:hover{color:#7FFBFF}
+a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid #00F5FF;outline-offset:2px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</helmet>
+<div style="width: {{ vw }}px; height: {{ vh }}px; box-sizing: border-box; background: #0A0A0A; color: #E8E8F0; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; overflow: hidden">
+  <sc-if value="{{ wide }}" hint-placeholder-val="{{ false }}">
+    <nav aria-label="Main" style="width: 236px; flex: none; border-right: 1px solid #1F1F27; padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; box-sizing: border-box">
+      <div style="font-weight: 700; font-size: 18px; padding: 6px 10px 14px 10px">DeFi Scoring</div>
+      <sc-for list="{{ nav }}" as="n" hint-placeholder-count="5">
+        <a href="{{ n.href }}" aria-current="{{ n.cur }}" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 6px; text-decoration: none; font-size: 16px; color: {{ n.fg }}; background: {{ n.bg }}; border-left: 3px solid {{ n.bd }}">{{ n.label }}</a>
+      </sc-for>
+      <div style="margin: 16px 10px 4px 10px; font-size: 14px; color: #A3A3B2">Inside More</div>
+      <sc-for list="{{ rail2 }}" as="n" hint-placeholder-count="5">
+        <a href="{{ n.href }}" aria-current="{{ n.cur }}" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 6px; text-decoration: none; font-size: 15px; color: {{ n.fg }}; background: {{ n.bg }}; border-left: 3px solid {{ n.bd }}">{{ n.label }}</a>
+      </sc-for>
+    </nav>
+  </sc-if>
+  <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0">
+    <header style="flex: none; padding: 6px {{ hpad }} 8px {{ hpad }}; border-bottom: 1px solid #1F1F27; display: flex; flex-direction: column; gap: 4px">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 10px; min-height: 44px">
+        <h1 style="margin: 0; font-size: {{ h1Fs }}; font-weight: 700">Alerts</h1>
+        <label style="display: flex; align-items: center; gap: 6px; font-size: 14px; color: #A3A3B2">State
+          <select value="{{ sc }}" onChange="{{ onSc }}" aria-label="Research state shown" style="min-height: 44px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; padding: 0 8px">
+            <sc-for list="{{ scOpts }}" as="o" hint-placeholder-count="9"><option value="{{ o.v }}" selected="{{ o.sel }}">{{ o.l }}</option></sc-for>
+          </select>
+        </label>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 14px; color: #A3A3B2"><span>Research prototype · simulated data</span><span>Ethereum · Aave V3 Core</span></div>
+    </header>
+    <main style="flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: {{ pad }}; display: flex; flex-direction: column; gap: 14px">
+      <sc-if value="{{ blocked }}" hint-placeholder-val="{{ false }}">
+        <section role="{{ st.role }}" aria-busy="{{ st.busy }}" aria-label="View state" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
+          <div style="display: flex; gap: 8px; align-items: center; font-weight: 700; color: {{ st.fg }}"><span aria-hidden="true">{{ st.sym }}</span><span>{{ st.label }}</span></div>
+          <p style="margin: 0">{{ st.what }}</p>
+          <p style="margin: 0; font-size: 14px; color: #A3A3B2">{{ st.rely }}</p>
+          <sc-if value="{{ st.hasAction }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ st.act }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; align-self: flex-start">{{ st.action }}</button></sc-if>
+          <sc-if value="{{ st.hasLink }}" hint-placeholder-val="{{ false }}"><a href="{{ st.href }}" style="min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px">{{ st.action }}</a></sc-if>
+        </section>
+      </sc-if>
+      <sc-if value="{{ banner }}" hint-placeholder-val="{{ false }}">
+        <div role="status" style="background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 8px; padding: 12px; display: flex; gap: 8px; align-items: flex-start"><span aria-hidden="true" style="font-weight: 700">{{ st.sym }}</span><div style="display: flex; flex-direction: column; gap: 8px; min-width: 0; gap: 4px"><strong>{{ st.label }}</strong><span>{{ st.what }}</span><span style="font-size: 14px">{{ st.rely }}</span></div></div>
+      </sc-if>
+      <sc-if value="{{ ready }}" hint-placeholder-val="{{ true }}">
+
+        <div role="tablist" aria-label="Alerts" style="display: flex; gap: 6px">
+          <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3"><button type="button" role="tab" aria-selected="{{ t.on }}" onClick="{{ t.pick }}" style="min-height: 44px; flex: 1; font: inherit; font-size: 15px; border-radius: 6px; cursor: pointer; color: {{ t.fg }}; background: {{ t.bg }}; border: 1px solid {{ t.bd }}">{{ t.label }}</button></sc-for>
+        </div>
+        <p style="margin: 0; font-size: 14px; color: #A3A3B2">Evaluated every 5 minutes in this simulation. A position can be liquidated between evaluations, and an alert gives no guaranteed lead time. Notifications are simulated: nothing is sent.</p>
+        <div style="display: grid; grid-template-columns: {{ cols3 }}; gap: 14px; align-items: start">
+          <sc-if value="{{ showRules }}" hint-placeholder-val="{{ true }}">
+            <section aria-labelledby="r-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
+              <h2 id="r-h" style="margin: 0; font-size: 18px; font-weight: 700">Rule</h2>
+              <label for="r-type" style="font-size: 14px; color: #A3A3B2">Watch</label>
+              <select id="r-type" value="{{ rtype }}" onChange="{{ onType }}" style="min-height: 44px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; padding: 0 8px"><option value="stressed">Stressed health factor</option><option value="observed">Observed health factor</option><option value="oracle">Oracle age</option><option value="liquidity">Liquidity decline</option><option value="coverage">Missing coverage</option></select>
+              <sc-if value="{{ hfRule }}" hint-placeholder-val="{{ true }}">
+                <label for="r-thr" style="font-size: 14px; color: #A3A3B2">Open a review below</label>
+                <input id="r-thr" inputmode="decimal" value="{{ thr }}" onInput="{{ onThr }}" style="min-height: 44px; box-sizing: border-box; width: 100%; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; padding: 0 10px">
+              </sc-if>
+              <sc-if value="{{ stressedRule }}" hint-placeholder-val="{{ true }}"><p style="margin: 0">Collateral price shock: −15% (debt and threshold fixed)</p></sc-if>
+              <label for="r-sev" style="font-size: 14px; color: #A3A3B2">Severity</label>
+              <select id="r-sev" value="{{ sev }}" onChange="{{ onSev }}" style="min-height: 44px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; padding: 0 8px"><option value="review">Review</option><option value="urgent">Urgent</option></select>
+              <label for="r-own" style="font-size: 14px; color: #A3A3B2">Owner</label>
+              <select id="r-own" value="{{ ruleOwner }}" onChange="{{ onRuleOwner }}" style="min-height: 44px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; padding: 0 8px"><option>Analyst 2</option><option>Analyst 3</option><option>Reviewer 1</option></select>
+              <label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="checkbox" checked="{{ quiet }}" onChange="{{ onQuiet }}" style="width: 22px; height: 22px"> Quiet hours 22:00–07:00 UTC</label>
+              <p style="margin: 0; font-size: 14px; color: #A3A3B2">{{ quietNote }}</p>
+              <p style="margin: 0">Recovery: close when stressed HF is 1.15 or more for 2 evaluations in a row.</p>
+              <button type="button" onClick="{{ test }}" style="min-height: 44px; padding: 0 16px; font: inherit; font-size: 16px; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 1px solid #00F5FF; border-radius: 6px; cursor: pointer">Test against the 12:00:00 reading</button>
+              <p role="status" style="margin: 0">{{ testMsg }}</p>
+            </section>
+          </sc-if>
+
+          <sc-if value="{{ showInbox }}" hint-placeholder-val="{{ true }}">
+            <section aria-labelledby="i-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
+              <h2 id="i-h" style="margin: 0; font-size: 18px; font-weight: 700">Inbox</h2>
+              <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px">
+                <sc-for list="{{ inbox }}" as="m" hint-placeholder-count="3">
+                  <li><button type="button" onClick="{{ m.open }}" style="width: 100%; text-align: left; font: inherit; color: #E8E8F0; background: transparent; border: 1px solid {{ m.bd }}; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; cursor: pointer">
+                    <span style="display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap"><strong><span aria-hidden="true">{{ m.sym }}</span> {{ m.title }}</strong><span style="font-size: 14px; color: #A3A3B2">{{ m.kind }}</span></span>
+                    <span>{{ m.line }}</span><span style="font-size: 14px; color: #A3A3B2">{{ m.meta }}</span>
+                  </button></li>
+                </sc-for>
+              </ul>
+              <div role="group" aria-label="Research events" style="display: flex; flex-direction: column; gap: 8px; min-width: 0">
+                <button type="button" onClick="{{ dupe }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">Simulate a duplicate delivery</button>
+                <button type="button" onClick="{{ silence }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">Advance clock to 12:10:00 with no new reading</button>
+                <button type="button" onClick="{{ retract }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">Simulate a replaced block</button>
+              </div>
+            </section>
+          </sc-if>
+
+          <sc-if value="{{ showInc }}" hint-placeholder-val="{{ true }}">
+            <section aria-labelledby="c-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
+              <h2 id="c-h" tabindex="-1" style="margin: 0; font-size: 18px; font-weight: 700">INC-7 · P-01 stressed HF review</h2>
+              <p style="margin: 0">Stressed HF 1.0625 at −15% is below the 1.10 rule. Severity Review.</p>
+              <dl style="margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px">
+                <dt style="font-size: 14px; color: #A3A3B2">Observed (block time)</dt><dd style="margin: 0; text-align: right">12:00:00 UTC</dd>
+                <dt style="font-size: 14px; color: #A3A3B2">Evaluated</dt><dd style="margin: 0; text-align: right">12:05:00 UTC</dd>
+                <dt style="font-size: 14px; color: #A3A3B2">Notified (simulated)</dt><dd style="margin: 0; text-align: right">12:05:04 UTC</dd>
+                <dt style="font-size: 14px; color: #A3A3B2">Acknowledged</dt><dd style="margin: 0; text-align: right">{{ ackText }}</dd>
+                <dt style="font-size: 14px; color: #A3A3B2">Owner</dt><dd style="margin: 0; text-align: right">{{ owner }}</dd>
+                <dt style="font-size: 14px; color: #A3A3B2">Deliveries</dt><dd style="margin: 0; text-align: right">{{ deliveries }} · 1 incident</dd>
+              </dl>
+              <p style="margin: 0; font-size: 14px; color: #A3A3B2">{{ escalation }}</p>
+              <sc-if value="{{ reassigning }}" hint-placeholder-val="{{ false }}">
+                <label for="re-own" style="font-size: 14px; color: #A3A3B2">Reassign to</label>
+                <select id="re-own" value="{{ newOwner }}" onChange="{{ onNewOwner }}" style="min-height: 44px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; padding: 0 8px"><option>Analyst 3</option><option>Reviewer 1</option><option>Analyst 2</option></select>
+                <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><button type="button" onClick="{{ confirmReassign }}" style="min-height: 44px; padding: 0 16px; font: inherit; font-size: 16px; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 1px solid #00F5FF; border-radius: 6px; cursor: pointer">Confirm reassignment</button><button type="button" onClick="{{ cancelReassign }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">Cancel</button></div>
+              </sc-if>
+              <h3 style="margin: 0; font-size: 16px; font-weight: 600">Timeline</h3>
+              <ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px">
+                <sc-for list="{{ timeline }}" as="e" hint-placeholder-count="4"><li><span style="font-weight: 600">{{ e.t }}</span> · {{ e.x }}</li></sc-for>
+              </ol>
+              <sc-if value="{{ retracted }}" hint-placeholder-val="{{ false }}"><a href="P06{{ sfx }}.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px">Follow the replacement: EX-104</a></sc-if>
+              <div style="position: sticky; bottom: 0; background: #0F0F14; padding-top: 8px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+                <button id="ack" type="button" onClick="{{ ack }}" disabled="{{ acked }}" style="min-height: 44px; padding: 0 16px; font: inherit; font-size: 16px; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 1px solid #00F5FF; border-radius: 6px; cursor: pointer; min-height: 48px">{{ ackLabel }}</button>
+                <button id="reassign" type="button" onClick="{{ startReassign }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; min-height: 48px">Reassign</button>
+              </div>
+            </section>
+          </sc-if>
+        </div>
+      </sc-if>
+    </main>
+    <sc-if value="{{ narrow }}" hint-placeholder-val="{{ true }}">
+      <nav aria-label="Main" style="flex: none; display: flex; border-top: 1px solid #1F1F27; background: #0A0A0A; padding-bottom: env(safe-area-inset-bottom)">
+        <sc-for list="{{ nav }}" as="n" hint-placeholder-count="5">
+          <a href="{{ n.href }}" aria-current="{{ n.cur }}" style="flex: 1; min-width: 0; min-height: 56px; display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: {{ tabFs }}; font-weight: 600; color: {{ n.fg }}; border-top: 3px solid {{ n.bd }}">{{ n.label }}</a>
+        </sc-for>
+      </nav>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["default","loading","empty","partial","stale","denied","offline","error","retry"],"default":"default"},"vw":{"editor":"int","default":390},"vh":{"editor":"int","default":844},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = Object.assign({ sc: (p && p.scenario) || 'default' }, { tab: 'inbox', rtype: 'stressed', thr: '1.10', sev: 'review', ruleOwner: 'Analyst 2', quiet: true, testMsg: '', acked: false, owner: 'Analyst 2', newOwner: 'Analyst 3', reassigning: false, deliveries: 1, silent: false, retracted: false, log: [] }); }
+
+  baseVals(active, over, extra) {
+    const vw = Number(this.props.vw ?? 390), vh = Number(this.props.vh ?? 844);
+    const wide = vw >= 1024, tiny = vw <= 340, narrow = !wide;
+    const sfx = wide ? '_1440' : (tiny ? '_320' : '');
+    const sc = this.state.sc || 'default';
+    const go = (v) => () => this.setState({ sc: v });
+    const ST = {
+      loading: { sym: '◌', label: 'Loading', fg: '#A3A3B2', what: 'Reading the simulated fixture. No figure is shown until it resolves.', rely: 'Nothing from an earlier reading stays on screen while this loads.' },
+      empty: { sym: '∅', label: 'Nothing to show', fg: '#A3A3B2', what: 'Nothing exists here yet.', rely: 'An empty list is an observed empty result. It is not a zero.', action: 'Open the sample book', to: 'default' },
+      partial: { sym: '◐', label: 'Partial', fg: '#FACC15', what: '1 of 3 positions assessed. P-02 has had no oracle price since 11:58:00 UTC. P-03 on Base is unsupported. Subtotals cover P-01 only.', rely: 'P-02 and P-03 stay listed. Neither is counted as zero.' },
+      stale: { sym: '⏱', label: 'Stale', fg: '#FACC15', what: 'No observation newer than 12:00:00 UTC (block 24,000,000). From 12:02:00 UTC current results are hidden.', rely: 'Historical readings stay on screen with their date.' },
+      denied: { sym: '⊘', label: 'Not permitted', fg: '#FACC15', what: 'Your role cannot open this view for this book.', rely: 'No other book, client or position details are shown.', action: 'Return to Overview', href: 'P03' + sfx + '.dc.html' },
+      offline: { sym: '✕', label: 'Offline', fg: '#E8E8F0', what: 'No connection. Nothing was sent.', rely: 'What you entered is kept on this device.', action: 'Try again', to: 'retry' },
+      error: { sym: '!', label: 'Something went wrong', fg: '#E8E8F0', what: 'This view failed to render (simulated fault). It is not a risk event and not a zero.', rely: 'Last good reading: P-01 health factor 1.25 at 12:00:00 UTC.', action: 'Retry', to: 'retry' },
+      retry: { sym: '↻', label: 'Recovered', fg: '#2BD4A4', what: 'Retried at 12:03:40 UTC and loaded.', rely: 'Figures come from the fixture reading dated 12:00:00 UTC.' }
+    };
+    Object.keys(over || {}).forEach((k) => { ST[k] = Object.assign({}, ST[k] || {}, over[k]); });
+    const s0 = ST[sc];
+    const st = s0 ? Object.assign({}, s0, { hasAction: !!s0.action && !s0.href, hasLink: !!s0.href, act: go(s0.to || 'default'), role: (sc === 'error' || sc === 'offline') ? 'alert' : 'status', busy: sc === 'loading' ? 'true' : 'false' })
+      : { sym: '', label: '', what: '', rely: '', fg: '#E8E8F0', hasAction: false, hasLink: false, act: go('default'), role: 'status', busy: 'false' };
+    const blockedList = ['loading', 'empty', 'denied', 'offline', 'error'].concat((extra && extra.blocked) || []);
+    const blocked = blockedList.indexOf(sc) >= 0;
+    const tab = (label, b) => { const on = active === b; return { label, href: b + sfx + '.dc.html', cur: on ? 'page' : 'false', fg: on ? '#00F5FF' : '#C9C9D6', bg: on ? '#0B2426' : 'transparent', bd: on ? '#00F5FF' : 'transparent' }; };
+    const opts = [['default', 'Default'], ['loading', 'Loading'], ['empty', 'Empty'], ['partial', 'Partial'], ['stale', 'Stale'], ['denied', 'Denied'], ['offline', 'Offline'], ['error', 'Error'], ['retry', 'Retry']].concat((extra && extra.options) || []);
+    return {
+      vw, vh, wide, narrow, tiny, sfx, sc, st, blocked, ready: !blocked,
+      banner: ['partial', 'stale', 'retry'].indexOf(sc) >= 0,
+      nav: [tab('Overview', 'P03'), tab('Positions', 'P04'), tab('Alerts', 'P05'), tab('Reports', 'P08'), tab('More', 'P02')],
+      rail2: [tab('Landing', 'P01'), tab('Scores and evidence', 'P06'), tab('Plans', 'P09'), tab('Research directory', 'P13'), tab('System and fixture', 'P00')],
+      scOpts: opts.map(([v, l]) => ({ v, l, sel: v === sc })),
+      onSc: (e) => this.setState({ sc: e.target.value }),
+      pad: wide ? '24px 32px 40px 32px' : (tiny ? '12px 14px 20px 14px' : '14px 20px 24px 20px'),
+      hpad: wide ? '32px' : (tiny ? '14px' : '20px'),
+      tabFs: tiny ? '13px' : '14px', h1Fs: tiny ? '20px' : (wide ? '26px' : '22px'),
+      cols2: wide ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)',
+      cols3: wide ? 'minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 0.95fr)' : 'minmax(0, 1fr)',
+      span: wide ? '1 / -1' : 'auto'
+    };
+  }
+  focusId(id) { const el = document.getElementById(id); if (el) el.focus(); }
+
+
+  renderVals() {
+    const b = this.baseVals('P05', {
+      empty: { what: 'No alert rules and no incidents yet.', rely: 'No incidents is not the same as no risk: P-02 and P-03 are not monitored until a rule covers them.', action: 'Create a rule', to: 'default' },
+      stale: { what: 'Monitoring interrupted: no reading since 12:00:18 UTC.', rely: 'An interruption is raised even though the last value was healthy. Rules cannot evaluate until readings return.' }
+    });
+    const s = this.state;
+    const mk = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E8E8F0', bg: on ? '#E8E8F0' : 'transparent', bd: on ? '#E8E8F0' : '#3A3A46' });
+    const tabs = [['rules', 'Rules'], ['inbox', 'Inbox'], ['incident', 'INC-7']].map(([k, l]) => Object.assign(mk(s.tab === k), { label: l, pick: () => this.setState({ tab: k }) }));
+    const add = (t, x) => s.log.concat([{ t, x }]);
+    const base = [{ t: '12:00:00', x: 'Block 24,000,000 observed (EX-103, provisional)' }, { t: '12:05:00', x: 'Rule evaluated: stressed HF 1.0625 < 1.10 → INC-7 opened' }, { t: '12:05:04', x: 'Notification sent to Analyst 2 (simulated)' }];
+    const thr = parseFloat(s.thr);
+    const ackT = s.acked ? s.log.filter((e) => e.x.indexOf('Acknowledged') === 0)[0] : null;
+    const inbox = [{ sym: '▼', title: 'INC-7 · P-01 review', kind: 'Rule breach', line: 'Stressed HF 1.0625 < 1.10 at −15%', meta: s.deliveries + (s.deliveries === 1 ? ' delivery' : ' deliveries') + ' · ' + (s.acked ? 'acknowledged' : 'not acknowledged') + ' · ' + s.owner, bd: '#6B5A0A', open: () => this.setState({ tab: 'incident' }, () => this.focusId('c-h')) }];
+    if (s.silent || b.sc === 'stale') inbox.push({ sym: '⏱', title: 'Monitoring interrupted · P-01', kind: 'Interruption', line: 'No reading since 12:00:18 UTC. The last value (1.25) was healthy.', meta: 'Opened 12:10:00 UTC · not a rule breach', bd: '#3A3A46', open: () => {} });
+    inbox.push({ sym: '✕', title: 'Monitoring gap · P-02', kind: 'Interruption', line: 'Price missing since 11:58:00 UTC. Rules cannot evaluate P-02.', meta: 'Opened 11:58:30 UTC', bd: '#3A3A46', open: () => {} });
+    if (s.retracted) inbox.push({ sym: '↻', title: 'EX-103 retracted', kind: 'Retraction', line: 'Provisional event withdrawn: block replaced. Replacement EX-104 gives the same result.', meta: '12:03:10 UTC · INC-7 stays open', bd: '#5B3B80', open: () => this.setState({ tab: 'incident' }) });
+    const typeNote = { observed: 'Observed HF 1.25 is above ' + (isFinite(thr) ? thr.toFixed(2) : '—') + '. No review would open.', oracle: 'Oracle age over 120 s: P-02 (no price since 11:58:00 UTC) would open a monitoring gap.', liquidity: 'No liquidity input in this fixture. The rule would show as unable to evaluate, not as clear.', coverage: 'P-02 (missing price) and P-03 (unsupported network) would be listed.' };
+    return Object.assign(b, {
+      tabs, showRules: b.wide || s.tab === 'rules', showInbox: b.wide || s.tab === 'inbox', showInc: b.wide || s.tab === 'incident',
+      rtype: s.rtype, onType: (e) => this.setState({ rtype: e.target.value, testMsg: '' }), hfRule: s.rtype === 'stressed' || s.rtype === 'observed', stressedRule: s.rtype === 'stressed',
+      thr: s.thr, onThr: (e) => this.setState({ thr: e.target.value, testMsg: '' }), sev: s.sev, onSev: (e) => this.setState({ sev: e.target.value }),
+      ruleOwner: s.ruleOwner, onRuleOwner: (e) => this.setState({ ruleOwner: e.target.value }),
+      quiet: s.quiet, onQuiet: (e) => this.setState({ quiet: e.target.checked }),
+      quietNote: s.quiet ? (s.sev === 'urgent' ? 'Urgent alerts still notify during quiet hours.' : 'Review alerts wait until 07:00 UTC. They still appear in the inbox at once.') : 'Notifications are sent at any hour.',
+      test: () => this.setState({ testMsg: s.rtype === 'stressed' ? (!isFinite(thr) ? 'Enter a number for the threshold.' : (1.0625 < thr ? 'P-01 stressed HF 1.0625 is below ' + thr.toFixed(2) + ': this rule would open a review. P-02 cannot be evaluated (price missing), so it gets a monitoring gap instead.' : 'P-01 stressed HF 1.0625 is not below ' + thr.toFixed(2) + ': no review. P-02 still gets a monitoring gap.')) : typeNote[s.rtype] }),
+      testMsg: s.testMsg, inbox,
+      dupe: () => this.setState({ deliveries: s.deliveries + 1, log: add('12:05:' + String(30 + s.deliveries).padStart(2, '0'), 'Duplicate delivery merged into INC-7. No new incident.') }),
+      silence: () => { if (!s.silent) this.setState({ silent: true, log: add('12:10:00', 'No reading since 12:00:18 UTC → Monitoring interrupted (separate from INC-7)') }); },
+      retract: () => { if (!s.retracted) this.setState({ retracted: true, log: add('12:03:10', 'EX-103 retracted: block replaced. Replacement EX-104 confirms stressed HF 1.0625. INC-7 now cites EX-104.') }); },
+      retracted: s.retracted,
+      ackText: ackT ? ackT.t + ' · ' + s.owner : 'Not yet', owner: s.owner, deliveries: s.deliveries, acked: s.acked, ackLabel: s.acked ? 'Acknowledged' : 'Acknowledge',
+      escalation: s.acked ? 'Escalation stopped: acknowledged.' : 'If not acknowledged, escalates to Reviewer 1 at 12:20:04 UTC (simulated).',
+      ack: () => this.setState({ acked: true, log: add('12:11:30', 'Acknowledged by ' + s.owner) }, () => this.focusId('reassign')),
+      reassigning: s.reassigning, newOwner: s.newOwner, onNewOwner: (e) => this.setState({ newOwner: e.target.value }),
+      startReassign: () => this.setState({ reassigning: true }, () => this.focusId('re-own')),
+      cancelReassign: () => this.setState({ reassigning: false }, () => this.focusId('reassign')),
+      confirmReassign: () => this.setState({ reassigning: false, owner: s.newOwner, log: add('12:12:10', 'Reassigned from ' + s.owner + ' to ' + s.newOwner) }, () => this.focusId('reassign')),
+      timeline: base.concat(s.log).sort((a, c) => a.t < c.t ? -1 : 1)
+    });
+  }
+}
+</script>
+</body>
+</html>

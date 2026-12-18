@@ -376,6 +376,8 @@ export function createCheckpointer(opts) {
       chain_id: chainId, status: st.status, halt_reason: st.haltReason, checkpoint: store.checkpoint ? { ...store.checkpoint } : null,
       serving: src(st.serving).id, refused: Object.fromEntries([...st.refused].map(([i, r]) => [src(i).id, r])),
       finalized_floor: st.finalizedFloor, round: st.round, switches: st.switches.length,
+      // The chain-specific policy this checkpoint follows: its cited source and version (#208).
+      policy: policy ? { chain_id: policy.chain_id, version: policy.version ?? 1, source_ref: policy.source_ref, status: policy.status } : null,
     };
   }
 

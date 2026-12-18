@@ -17,7 +17,7 @@ That is the intended state, not yet the only one. Every path that can publish, i
 | Health | `https://defiscoring.com/health` |
 | `workers.dev` alias | `defiscoring.<account>.workers.dev`: **the production Worker** with production D1, KV, AI and secrets. It is not a staging environment and must not be used as one (#80, #134). |
 
-`www.defiscoring.com` is redirected to the apex by the Worker.
+`www.defiscoring.com` answers a 301 to the same path and query on the apex. The Worker does this today. After the Pages cutover the Pages router answers it (#570, owner choice (a)). Both give the same status and `Location`, and following it lands on a page the apex serves (`test/pages-router.mjs`, www checks).
 
 ## GitHub Pages — legacy publisher, retirement gated
 
