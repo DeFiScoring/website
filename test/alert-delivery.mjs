@@ -4,6 +4,7 @@
 // Fake clock, in-memory ledger and a fake sender that counts outbound sends.
 // All rules, users, channels and destinations are invented.
 import { readFileSync } from "node:fs";
+import vm from "node:vm";
 import {
   STATUS, STATUSES, REASON, DEFAULT_POLICY, deliveryId, quietState, plan, dispatch,
   retryMessages, reconcile, replayMessage, userStatusView, backoffMs,
@@ -196,6 +197,81 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
   check("below the bypass severity: deferred", s2.sent.length === 0 && l2.all().every((r) => r.status === STATUS.DEFERRED));
 }
 
+/* ---------- more daylight-saving edges (#228) ---------- */
+{
+  const iso = (t) => (t == null ? null : new Date(t).toISOString());
+  const q = (prefs, at) => { const s = quietState(prefs, "ch_mail", Z(at)); return { quiet: s.quiet, until: iso(s.until) }; };
+  // New York, spring 2026-03-08: 02:00 EST jumps to 03:00 EDT (07:00Z).
+  const skipped = { timezone: "America/New_York", quiet_start: "02:30", quiet_end: "06:00" };
+  check("quiet start in the skipped hour: not quiet at 01:59 EST",
+    !q(skipped, "2026-03-08T06:59:00Z").quiet);
+  check("…the window opens at the first minute after the jump (03:00 EDT = 07:00Z) and ends 06:00 EDT = 10:00Z",
+    eq(q(skipped, "2026-03-08T07:00:00Z"), { quiet: true, until: "2026-03-08T10:00:00.000Z" }), q(skipped, "2026-03-08T07:00:00Z"));
+  check("…and on an ordinary night it opens at 02:30 local", !q(skipped, "2026-03-15T06:29:00Z").quiet && q(skipped, "2026-03-15T06:30:00Z").quiet);
+  // New York, fall 2026-11-01: 01:00–01:59 happens twice (05:00Z EDT, then 06:00Z EST).
+  const repeated = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "01:30" };
+  check("quiet end in the repeated hour: the window ends at the first 01:30 (EDT, 05:30Z)",
+    eq(q(repeated, "2026-11-01T05:20:00Z"), { quiet: true, until: "2026-11-01T05:30:00.000Z" }) && !q(repeated, "2026-11-01T05:30:00Z").quiet,
+    q(repeated, "2026-11-01T05:20:00Z"));
+  check("…and the repeated 01:00–01:29 (EST, 06:00–06:29Z) is not quiet again",
+    !q(repeated, "2026-11-01T06:00:00Z").quiet && !q(repeated, "2026-11-01T06:10:00Z").quiet && !q(repeated, "2026-11-01T06:29:00Z").quiet,
+    [q(repeated, "2026-11-01T06:00:00Z"), q(repeated, "2026-11-01T06:10:00Z")]);
+  const startRepeated = { timezone: "America/New_York", quiet_start: "01:15", quiet_end: "05:00" };
+  check("quiet start in the first pass of the repeated hour stays quiet through the second pass, until 05:00 EST = 10:00Z",
+    q(startRepeated, "2026-11-01T05:15:00Z").quiet && eq(q(startRepeated, "2026-11-01T06:05:00Z"), { quiet: true, until: "2026-11-01T10:00:00.000Z" }),
+    q(startRepeated, "2026-11-01T06:05:00Z"));
+  // Europe/London: 2026-03-29 01:00 GMT → 02:00 BST (01:00Z); 2026-10-25 02:00 BST → 01:00 GMT (01:00Z).
+  const LDN = { timezone: "Europe/London", quiet_start: "01:30", quiet_end: "07:00" };
+  check("London spring: a 01:30 start falls in the skipped hour and opens at 02:00 BST (01:00Z), until 07:00 BST = 06:00Z",
+    !q(LDN, "2026-03-29T00:59:00Z").quiet && eq(q(LDN, "2026-03-29T01:00:00Z"), { quiet: true, until: "2026-03-29T06:00:00.000Z" }), q(LDN, "2026-03-29T01:00:00Z"));
+  check("London autumn: opens at 01:30 BST (00:30Z), stays quiet through the repeated 01:00–01:29 GMT, until 07:00 GMT = 07:00Z",
+    !q(LDN, "2026-10-25T00:29:00Z").quiet && eq(q(LDN, "2026-10-25T00:30:00Z"), { quiet: true, until: "2026-10-25T07:00:00.000Z" }) &&
+    eq(q(LDN, "2026-10-25T01:20:00Z"), { quiet: true, until: "2026-10-25T07:00:00.000Z" }) && !q(LDN, "2026-10-25T07:00:00Z").quiet,
+    [q(LDN, "2026-10-25T00:30:00Z"), q(LDN, "2026-10-25T01:20:00Z")]);
+  const LDN_NIGHT = { timezone: "Europe/London", quiet_start: "23:00", quiet_end: "01:30" };
+  check("London autumn: a window ending at 01:30 ends at the first 01:30 (BST, 00:30Z); the repeat is not quiet",
+    eq(q(LDN_NIGHT, "2026-10-25T00:00:00Z"), { quiet: true, until: "2026-10-25T00:30:00.000Z" }) && !q(LDN_NIGHT, "2026-10-25T01:10:00Z").quiet,
+    [q(LDN_NIGHT, "2026-10-25T00:00:00Z"), q(LDN_NIGHT, "2026-10-25T01:10:00Z")]);
+  check("London on an ordinary night is unchanged (01:30–07:00 GMT)", q(LDN, "2026-01-10T01:30:00Z").quiet && !q(LDN, "2026-01-10T07:00:00Z").quiet && !q(LDN, "2026-01-10T01:29:00Z").quiet);
+  // End to end: an event deferred in the first pass of the repeated hour goes out in a digest at 05:30Z, and an
+  // event in the second pass is sent at once, not held again.
+  const ledger = new Ledger(), sender = new Sender();
+  await tick(ledger, sender, { events: [ev("r_dst1", "breached", Z("2026-11-01T05:10:00Z"))], now: Z("2026-11-01T05:10:00Z"), prefs: repeated, channels: [CHANNELS[0]] });
+  await tick(ledger, sender, { now: Z("2026-11-01T05:30:00Z"), prefs: repeated, channels: [CHANNELS[0]] });
+  await tick(ledger, sender, { events: [ev("r_dst2", "breached", Z("2026-11-01T06:10:00Z"))], now: Z("2026-11-01T06:10:00Z"), prefs: repeated, channels: [CHANNELS[0]] });
+  check("repeated hour end to end: one digest at the first 01:30, then the 01:10 EST event sent at once (not deferred)",
+    sender.sent.length === 2 && sender.sent[0].digest && !sender.sent[1].digest && ledger.all().every((r) => r.status === STATUS.SENT), sender.sent.map((m) => m.digest));
+}
+
+/* ---------- optional digest size cap with an overflow summary (#228) ---------- */
+{
+  const at = Z("2026-03-08T05:00:00Z");
+  const evs = Array.from({ length: 12 }, (_, i) => ev(`r_cap${i}`, "breached", at + i * MIN, { subject: `wallet:w_${i % 3}` }));
+  const run = async (policy) => {
+    const ledger = new Ledger(), sender = new Sender();
+    await tick(ledger, sender, { events: evs, now: at + 12 * MIN, prefs: NY, channels: [CHANNELS[0]], policy });
+    await tick(ledger, sender, { now: Z("2026-03-08T11:00:00Z"), prefs: NY, channels: [CHANNELS[0]], policy });
+    return { ledger, sender };
+  };
+  const none = await run({ ...DEFAULT_POLICY, digest_max_items: null });
+  check("an explicit null cap: the digest lists all 12 items and has no overflow",
+    none.sender.sent.length === 1 && none.sender.sent[0].items.length === 12 && !("overflow" in none.sender.sent[0]));
+  const capped = await run({ ...DEFAULT_POLICY, digest_max_items: 5, digest_overflow: true });
+  const m = capped.sender.sent[0];
+  check("with digest_max_items 5: one message, the 5 oldest items in full", capped.sender.sent.length === 1 && m.digest &&
+    eq(m.items.map((i) => i.occurred_at), evs.slice(0, 5).map((e) => e.occurred_at)), m.items.length);
+  check("…and an overflow summary of the other 7: count, time span, per subject, event ids",
+    m.overflow && m.overflow.count === 7 && m.overflow.first_at === evs[5].occurred_at && m.overflow.last_at === evs[11].occurred_at &&
+    Object.values(m.overflow.by_subject).reduce((a, b) => a + b, 0) === 7 && eq(m.overflow.event_ids, evs.slice(5).map((e) => e.id)), m.overflow);
+  check("every row is claimed and finished with the one message (none silent, none resent)",
+    m.delivery_ids.length === 12 && capped.ledger.all().every((r) => r.status === STATUS.SENT && r.message_id === m.id));
+  check("rows past the cap say so: reason digest_overflow; the first 5 keep reason digest",
+    capped.ledger.all().filter((r) => r.reason === REASON.DIGEST_OVERFLOW).length === 7 && capped.ledger.all().filter((r) => r.reason === REASON.DIGEST).length === 5);
+  check("the user list explains an overflow row", /digest summary/.test(userStatusView(STATUS.SENT, REASON.DIGEST_OVERFLOW).reason));
+  const small = await run({ ...DEFAULT_POLICY, digest_max_items: 50 });
+  check("a cap above the digest size changes nothing", small.sender.sent[0].items.length === 12 && !("overflow" in small.sender.sent[0]));
+}
+
 /* ---------- grouping and rate ceiling ---------- */
 {
   const ledger = new Ledger(), sender = new Sender();
@@ -275,6 +351,28 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
     userStatusView("failed", "outcome_unknown").reason.includes("not resent"));
   let threw = false; try { userStatusView("delivered"); } catch { threw = true; }
   check("an unknown status (the old 'delivered' check) is refused, not shown as a warning", threw);
+
+  // The browser list (assets/js/dashboard-alerts.js "Recent triggers") against
+  // the CHECK lists of 0011 and 0040 and the library's words (#228).
+  const sql40 = readFileSync(new URL("../migrations/0040_alert_store.sql", import.meta.url), "utf8");
+  const current = JSON.parse("[" + /status\s+TEXT NOT NULL CHECK \(status IN \(([^)]*)\)\)/.exec(sql40)[1].replace(/\s+/g, "").replace(/'/g, '"') + "]");
+  const ctx = { window: {}, document: { addEventListener() {} } };
+  ctx.window = ctx;
+  vm.runInNewContext(readFileSync(new URL("../assets/js/dashboard-alerts.js", import.meta.url), "utf8"), ctx);
+  const view = ctx.DefiAlertDeliveryView;
+  check("0040's CHECK list is the library vocabulary", eq([...current].sort(), [...STATUSES].sort()), current);
+  check("dashboard list: every status of 0011 and 0040 has a label, with the library's label and tone",
+    typeof view === "function" && [...new Set([...existing, ...current])].every((s) => { const v = view({ status: s }); const l = userStatusView(s); return v.label === l.label && v.tone === l.tone; }),
+    [...new Set([...existing, ...current])].map((s) => [s, view({ status: s }).label]));
+  check("dashboard list: `sent` is shown as success (it used to be the warning colour)", view({ status: "sent" }).tone === "success" && /defi-good/.test(view({ status: "sent" }).color));
+  check("dashboard list: every reason reads as the library's text",
+    Object.values(REASON).every((r) => view({ status: "suppressed", reason: r }).reason === userStatusView("suppressed", r).reason));
+  const row = view({ status: "sent", payload: { kind: "health_factor", reason: "hf_below_threshold", snapshot: { hf: 1.2 } } });
+  check("dashboard list: a human-readable summary from what the writer stores, never the raw snapshot",
+    row.summary === "Health factor: hf below threshold" && !/[{}]/.test(row.summary), row);
+  check("dashboard list: an unknown status is labelled as unknown, not shown as success", view({ status: "delivered" }).tone !== "success" && /Unknown status/.test(view({ status: "delivered" }).label));
+  const handler = readFileSync(new URL("../worker/handlers/alerts.js", import.meta.url), "utf8");
+  check("the deliveries route returns the reason column the list shows", /SELECT id, rule_id, channel_id, fired_at, status, reason, payload_json/.test(handler));
 }
 
 /* ---------- privacy and determinism ---------- */

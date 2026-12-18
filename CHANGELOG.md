@@ -2,6 +2,57 @@
 
 <!-- changelog-notes:start (assembled by scripts/changelog.mjs from _changelog/; edit the note files, not this block) -->
 
+## Unreleased — Asset-watchlist store, alert metric catalogue, quiet-hour DST fixes (#226, #227, #228)
+
+Fixture-only: no route, migration or cron is changed.
+
+- #226: `worker/lib/asset-watchlist-store-d1.js`, a D1 store for asset
+  watchlists on a proposed schema (`test/fixtures/asset-watchlists/proposed-asset-watchlists.sql`).
+  It is owner-scoped and stores canonical ids only. Tombstoned items are kept.
+  The quota key `asset_watchlist.size` is independent of watched wallets and
+  refuses writes until a value is approved. Import is two-step and all or
+  none. The contract and the legacy-list retirement plan are in
+  `docs/data-contracts/asset-watchlist-store.md`.
+- #227: `worker/lib/alert-metrics.js`, the server metric catalogue (only
+  metrics with a live source are listed; `400 unsupported_metric` for the
+  rest), rule validation against each metric's direction, evaluation over
+  the #221 state machine (withheld or stale data loses coverage but never
+  breaches), notification content with a model-version-change flag, and a dry
+  run labelled as a replay of past data.
+- #228: two daylight-saving bugs in quiet hours are fixed. A window ending in
+  the repeated hour was quiet again during the repeat. A window that opened
+  in the first pass of a repeated hour closed early. There is now an optional
+  digest size cap with an overflow summary. The dashboard's "Recent triggers"
+  list shows `sent` as success with readable reasons. A standalone
+  `test/alert-store-workerd.mjs` runs the `json_each` claim path on workerd's D1.
+
+## Unreleased — Treasury and performance sections in Pro report exports (#783, #784)
+
+These sections sit behind `pro_reports`, which stays off. Everything runs on simulated data, in the browser. Nothing is uploaded.
+
+- A frozen treasury cash-coverage schedule (#783) or performance attribution bridge (#784) can now be added to a personal Pro report. It is printed, and exported as CSV and JSON, through the same local export as the rest of the report. Every bill amount, covered amount, shortfall range, bridge line and LP figure appears once, with its cutoffs, evidence, exclusions and section hash. A correction names the section it replaces.
+- The time-weighted return keeps its exact value, for example 2/25, labelled "exactly +8%". It is never written in the money column.
+- Fix: a report shown in another currency or unit no longer relabels attached figures in CSV. Attached rows keep their own currency at unit 1, and print says so. Before, a USD 80,000 row in a EUR, unit-1000 report read as 80 million EUR.
+- Short numbers in attached print tables no longer wrap mid-value.
+
+## Unreleased — Public routes no longer return exception text (#1054)
+
+- When a public route fails, the response now carries a fixed message with
+  the same status code, not the exception's own text. Before, a database
+  outage on the watchlist or vote routes returned the D1 driver message, with
+  table and column names. AI, catalogue and source-fetch failures returned the
+  upstream error. An unhandled error anywhere returned `Internal error:` plus
+  the message (S12 criterion 48, #944).
+- The top-level catch now answers `{"success":false,"error":"internal_error"}`.
+  Other routes keep their existing message without the appended detail, for
+  example `DB read failed`.
+- The detail is still logged server side, tagged with the route
+  (`worker/lib/error-body.js`).
+- `test/error-exposure.mjs` makes each of these routes fail on purpose and
+  checks that the response no longer carries the error text. The list of
+  remaining sites drops from 21 to 9: admin, the signed Stripe webhook,
+  signed-in report helpers and internal results.
+
 ## Unreleased — Class-model robustness, concentration, network profile and pilot cases (#704)
 
 **Class-model robustness on all six classes (#250, #621)**
@@ -386,7 +437,18 @@ page. No route, flag, migration or rating changes.
   - Two-phase reserve/commit/release with idempotent op ids, per-window booking for out-of-order charges, and lapsing holds for interrupted jobs.
 - `docs/data-contracts/workload-isolation.md`: the contract, the observability fields and the proposed alerts.
 - `test/workload-isolation.mjs` with `test/fixtures/workload-isolation/scenarios.json`: 12 failure fixtures, 200 seeded interleavings, and a `clean-cohort-25` replay that leaves provider windows and the published store byte-identical.
-- Unrouted and off by default. A durable shared ledger needs an owner-approved binding.
+- Unrouted and off by default. The shared ledger follow-up below needs no new binding.
+
+Follow-up: shared ledger on D1 compare-and-set.
+
+- `worker/lib/workload-isolation.js`: the ledger is now one atomic read-modify-write per decision (`update(key, fn)`).
+  - Op ids are de-duplicated inside the window record that books the spend.
+  - `commit`/`release` take the decision that `reserve` returned.
+- `d1LedgerStore()` shares the ledger across isolates through compare-and-set on the existing `job_checkpoints` table (0016), with bounded retries. No new table, binding or migration slot. It follows the data-plane record (#193), which rejects Durable Objects as a second state store.
+- `ledger_unavailable` (proposed default for the owner to confirm): customer calls are admitted and flagged degraded; background and replay are refused; a corrupt record is never overwritten.
+- `pruneLedger()` removes old `lane-ledger` rows only.
+- Window records stay small. Each op is stored as a compact entry, and only admitted ops with a cost and customer refusals are recorded, up to a cap. A refused background op is decided afresh on redelivery.
+- `test/workload-isolation.mjs` 65/65 in about 1 s, adding D1 shim cases: a two-isolate CAS race, contention, unavailability, a corrupt record and pruning.
 
 ## Unreleased — #803 consumers: unknown notification kinds and restricted amounts (#1011)
 
