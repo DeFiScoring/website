@@ -238,7 +238,8 @@ check("#548 gate: the Workers Builds row states 5 clean main commits and 24 h of
   && new RegExp(`${inv?.windows?.match_hours} h of attestation`).test(wb?.retirement_gate || ""), wb?.retirement_gate);
 
 // ---- documents point to the inventory, and carry no personal hostname or account id ----
-const DOCS = ["docs/DEPLOYMENT.md", "docs/release-publisher.md", "docs/pages-migration.md", "docs/release-evidence-record-2026-12-14.md"];
+const DOCS = ["docs/DEPLOYMENT.md", "docs/release-publisher.md", "docs/pages-migration.md", "docs/release-evidence-record-2026-12-14.md",
+  "docs/release-evidence-record-2026-12-16.md"];
 for (const d of DOCS) {
   const exists = fs.existsSync(path.join(root, d));
   check(`${d}: exists and links docs/publishers.json`, exists && /publishers\.json/.test(read(d)), d);
