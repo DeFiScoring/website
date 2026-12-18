@@ -89,29 +89,45 @@ th,td{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-alig
   var DATA = JSON.parse(document.getElementById('data').textContent);
   var ids = Object.keys(DATA);
   var host = document.getElementById('specimen-choices');
+  function node(tag, attrs, text) {
+    var n = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) { if (attrs[k] != null) n.setAttribute(k, String(attrs[k])); });
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
   ids.forEach(function (id, i) {
     var l = document.createElement('label');
-    l.innerHTML = '<input type="radio" name="specimen" value="' + id + '"' + (i === 0 ? ' checked' : '') + '> ';
-    l.appendChild(document.createTextNode(DATA[id].kind));
+    var input = node('input', { type: 'radio', name: 'specimen', value: id });
+    if (i === 0) input.checked = true;
+    l.appendChild(input);
+    l.appendChild(document.createTextNode(' ' + DATA[id].kind));
     host.appendChild(l);
   });
   function val(name) { return document.querySelector('input[name="' + name + '"]:checked').value; }
-  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   var WORD = { allow: 'Allowed', redact: 'Derivative only', withhold: 'Withheld', deny: 'Denied' };
   function rows(v) {
-    var h = '<dl>';
+    var dl = document.createElement('dl');
     v.rows.forEach(function (r) {
       var shown = r.text !== null;
-      h += '<div class="row" data-key="' + r.key + '" data-decision="' + r.decision + '"><dt>' + esc(r.label) + '</dt><dd>' +
-        '<span class="tag ' + r.decision + '">' + WORD[r.decision] + '</span>' +
-        (shown ? esc(r.text) : 'Withheld: ' + esc(r.reason)) + '</dd>' +
-        '<dd class="meta">' + (r.attribution ? esc(r.attribution) + ' · ' : '') + 'Policy ' + esc(r.policy) + ' · replay ' + esc(r.replay.replace('_', ' ')) + '</dd></div>';
+      var div = node('div', { class: 'row', 'data-key': r.key, 'data-decision': r.decision });
+      div.appendChild(node('dt', null, r.label));
+      var dd = document.createElement('dd');
+      dd.appendChild(node('span', { class: 'tag ' + r.decision }, WORD[r.decision]));
+      dd.appendChild(document.createTextNode(shown ? String(r.text) : 'Withheld: ' + r.reason));
+      div.appendChild(dd);
+      var meta = (r.attribution ? r.attribution + ' · ' : '') + 'Policy ' + r.policy + ' · replay ' + String(r.replay).replace('_', ' ');
+      div.appendChild(node('dd', { class: 'meta' }, meta));
+      dl.appendChild(div);
     });
     v.subtotals.forEach(function (s) {
       var t = s.state === 'withheld' ? 'Withheld (coverage ' + s.coverage + ')' : s.text + (s.state === 'revised' ? ' (revised coverage ' + s.coverage + '; excludes ' + s.excludes.join(', ') + ')' : ' (coverage ' + s.coverage + ')');
-      h += '<div class="row" data-key="' + s.key + '" data-state="' + s.state + '"><dt>' + esc(s.label) + '</dt><dd>' + esc(t) + '</dd></div>';
+      var div = node('div', { class: 'row', 'data-key': s.key, 'data-state': s.state });
+      div.appendChild(node('dt', null, s.label));
+      div.appendChild(node('dd', null, t));
+      dl.appendChild(div);
     });
-    return h + '</dl>';
+    return dl;
   }
   function render() {
     var d = DATA[val('specimen')];
@@ -121,27 +137,33 @@ th,td{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-alig
     internal.hidden = mode === 'recipient';
     recipient.hidden = mode === 'internal';
     document.getElementById('panes').classList.toggle('compare', mode === 'compare');
-    internal.querySelector('.body').innerHTML = rows(d.views.preview);
+    var ib = internal.querySelector('.body');
+    clear(ib);
+    ib.appendChild(rows(d.views.preview));
     var rv = d.views.recipient[fmt === 'csv' ? 'csv' : 'pdf_shared'];
     var rb = recipient.querySelector('.body');
+    clear(rb);
     if (fmt === 'summary') {
       var shown = rv.rows.filter(function (r) { return r.text !== null; }).length;
-      rb.innerHTML = '<p>' + shown + ' of ' + rv.rows.length + ' fields shown; ' + (rv.rows.length - shown) + ' withheld with a reason.</p>' + rows(rv);
+      rb.appendChild(node('p', null, shown + ' of ' + rv.rows.length + ' fields shown; ' + (rv.rows.length - shown) + ' withheld with a reason.'));
+      rb.appendChild(rows(rv));
     } else {
-      rb.innerHTML = rows(rv) + '<pre aria-label="' + (fmt === 'csv' ? 'CSV text' : 'Print text') + '">' + esc(rv.text) + '</pre>';
+      rb.appendChild(rows(rv));
+      rb.appendChild(node('pre', { 'aria-label': fmt === 'csv' ? 'CSV text' : 'Print text' }, rv.text));
     }
   }
   document.querySelectorAll('input[type=radio]').forEach(function (i) { i.addEventListener('change', function () { render(); }); });
   var status = document.getElementById('status'), dl = document.getElementById('download'), retry = document.getElementById('retry');
   document.getElementById('generate').addEventListener('click', function () {
     var d = DATA[val('specimen')].views.distribution;
-    dl.innerHTML = '';
+    clear(dl);
     if (document.getElementById('sim-expire').checked) {
       status.textContent = 'Download blocked: permission changed after the request was queued (' + d.blocked.fields.join(', ') + '). No file was created.';
       retry.hidden = false;
     } else {
       status.textContent = 'Download ready (simulated). Reference ' + d.ok.token + '.';
-      dl.innerHTML = '<a class="btn" id="download-link" href="#download">Download recipient copy (simulated)</a>';
+      var a = node('a', { class: 'btn', id: 'download-link', href: '#download' }, 'Download recipient copy (simulated)');
+      dl.appendChild(a);
       retry.hidden = true;
     }
   });
