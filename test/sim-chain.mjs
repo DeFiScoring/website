@@ -459,6 +459,34 @@ async function readAll(ad, chain) {
     } finally { await srv.close(); }
   }
 
+  // ------------------------------------- scenario guide: under one page, and it runs (#206)
+  {
+    const doc = fs.readFileSync(path.join(here, "..", "docs", "dev", "fixture-chain.md"), "utf8");
+    const section = (doc.split(/^## Writing a scenario\s*$/m)[1] || "").split(/^## /m)[0];
+    const words = section.split(/\s+/).filter(Boolean).length, lines = section.trim().split("\n").length;
+    check(`scenario guide fits on one page (${lines} lines ≤ 60, ${words} words ≤ 600)`, section.length > 0 && lines <= 60 && words <= 600, { lines, words });
+    const code = (section.match(/```js\n([\s\S]*?)```/) || [])[1];
+    check("scenario guide has one runnable example", !!code, null);
+    if (code) {
+      // Run the guide's example as written, with its relative imports pointed at test/sim.
+      const src = "const A = '0x" + "a1".repeat(20) + "', B = '0x" + "b2".repeat(20) + "';\n" +
+        code.replace(/from "\.\/sim\//g, `from "${pathToFileURL(path.join(here, "sim")).href}/`) +
+        "\nconst after = await p.stateRead({ kind: \"native_balance\", address: A, at: { tag: \"latest\" } });\nexport { r, chain, after };\n";
+      let mod = null, err = null;
+      try {
+        // The example disconnects then reconnects; capture a read while disconnected too.
+        mod = await import("data:text/javascript;base64," + Buffer.from(src.replace("primary.reconnect();", "const down = await p.stateRead({ kind: \"native_balance\", address: A, at: { tag: \"latest\" } });\nprimary.reconnect();").replace("export { r, chain, after };", "export { r, chain, after, down };")).toString("base64"));
+      } catch (e) { err = String(e && e.stack || e); }
+      check("scenario guide example runs as written (the test only adds two reads to assert on)", mod && !err, err);
+      if (mod) {
+        check("scenario guide example: the documented result holds (value 120, finalized block 4, endpoint primary)",
+          mod.r.ok && mod.r.value === "120" && mod.r.block.number === 4 && mod.r.finality === "finalized" && mod.r.endpoint_id === "primary", mod.r);
+        check("scenario guide example: the documented disconnect result holds (unavailable, reason disconnected), and reconnect restores reads",
+          !mod.down.ok && mod.down.error === "unavailable" && mod.down.detail?.reason === "disconnected" && mod.after.ok, { down: mod.down, after: mod.after });
+      }
+    }
+  }
+
   check("no outbound (non-loopback) network request was attempted", outbound.length === 0, outbound);
 
   const failed = results.filter((r) => !r.ok).length;
