@@ -324,8 +324,7 @@ Limits are also tested: back-pressure, timeout, drain and session duration.
 - **Independent review: recorded, not passed** (S26, 2026-12-18,
   `docs/verification/2026-12-18-connector-security-review.md`).
   - One low-severity finding is withheld for private security triage. The
-    owner files it through private vulnerability reporting, because this
-    session could not write to the advisory API.
+    owner filed it through private security triage on 2026-12-18.
   - Hardening items H1–H3 are public and are tracked in the review record.
   - The design is accepted only once the withheld finding is resolved and the
     review is marked passed.

@@ -14,7 +14,7 @@ workflow was changed.
 |---|---|---|---|---|
 | #204 | Not claimed | Verified on main | provider-registry 58/58 | Free-text column guard and versioned writers for chains and providers. Both edit `provider-registry.js`, which #359 and S24's stack also edit. Waits for #359 |
 | #206 | Not claimed | Verified on main | sim-chain 120/120 | Managed-provider parity needs a managed adapter and the #199 dataset format (S06) |
-| #207 | **Claimed** | Independent review recorded (`docs/verification/2026-12-18-connector-security-review.md`). Option B and C limits and the hibernation rules read from Cloudflare docs on 2026-12-18 | connector 77/77, facts 98/98 | **One low-severity finding withheld for private triage. The owner must file it** (this session's proxy refuses advisory writes). The review is not passed until it is resolved. Hardening H1–H3 |
+| #207 | **Claimed** | Independent review recorded (`docs/verification/2026-12-18-connector-security-review.md`). Option B and C limits and the hibernation rules read from Cloudflare docs on 2026-12-18 | connector 77/77, facts 98/98 | One low-severity finding is in private triage, **filed by the owner on 2026-12-18**. The review is not passed until it is resolved. Hardening H1–H3 |
 | #208 | Not claimed | Verified; now also driven by #215 outcomes 1, 3 and 5 | finality-checkpoint 59/59 | Approved policy rows for real chains (owner); D1 checkpoint wiring beyond the existing store |
 | #209 | **Claimed** | Value-level assertions for all seven admin fields on every fixture | endpoint-health 51/51 (was 41/41) | Public `stale` envelope and the rendered page at desktop and 390px (shared handlers and UI, S03 and S05); D1 health storage (migration slot) |
 | #211 | Not claimed | Verified blocked | non-evm-readiness 21/21 | `docs/decisions/first-non-evm-adapter.md` is **proposed**; there is no owner decision. Licence review of the read source (#195); Bitcoin address rule |
@@ -34,7 +34,7 @@ workflow was changed.
 - **Unverified usage rights:** the non-EVM read source licence (#195) and any
   managed RPC provider terms. No provider is activated.
 - **Infrastructure prerequisites before any activation:** the #202 register,
-  the private-triage finding resolved, H2 (session persistence across
+  the private-triage finding (filed 2026-12-18) resolved, H2 (session persistence across
   hibernation), a Durable Object binding (#193) and the route (#200) in
   non-production first, and the owner's host packaging and key storage (#115).
 - **Master register.** The brief names a "Local AI Intelligence Master

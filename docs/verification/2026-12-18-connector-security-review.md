@@ -18,10 +18,10 @@ credential, Cloudflare resource or network host was used.
 identity, a typed read-only allowlist, one fixed local target, revocation
 re-checked on every read, and lineage per session. **One finding is withheld
 for private security triage.** It is low severity. Its details are not in this file, the issue threads or
-any public branch. It could not be filed from this session, because the session's
-GitHub proxy refuses writes to the security-advisory API. **The repository
-owner files it** through the repository's private vulnerability reporting,
-which is enabled, using the draft prepared by this session. Until that advisory
+any public branch. This session could not file it, because its GitHub proxy refuses writes to
+the security-advisory API. **The repository owner filed it on 2026-12-18**
+through private security triage, using the draft prepared by this session.
+The advisory id is not visible to this session. Until that advisory
 is triaged and resolved, the review is **not passed**, and the design stays
 *not accepted* under #207's acceptance.
 
