@@ -13,15 +13,21 @@
 // Every handler returns null for a path it does not own; the order below
 // makes each path owned by exactly one handler (test/v1-dispatch.mjs).
 // A /api/v1 path no handler owns is a typed 404 here, never the site's HTML.
-// Reads are public: no cookie, session or key is read. Only
-// POST /api/v1/corrections writes, and it fails closed without a limiter
-// or without the KV store the limiter needs.
+// The public reads read no cookie, session or key. POST /api/v1/corrections
+// writes, and it fails closed without a limiter or without the KV store the
+// limiter needs. The signed-in customer routes for asset watchlists, subject
+// alert rules and alert preferences (#226–#228, handleAccountRiskV1, declared
+// in ACCOUNT_RISK_ROUTES, not V1_ROUTES) need a session, and answer only when
+// ACCOUNT_RISK_API_ENABLED is "true"; otherwise
+// their paths get this dispatcher's typed 404, as before they existed. The
+// variable goes on once migration 0060 is applied (owner / session 03).
 // ----------------------------------------------------------------------------
 
 import { handleV1Corrections } from './corrections.js';
 import { handleV1Rankings } from './rankings.js';
 import { handleV1Coverage } from './coverage.js';
 import { handleV1Directory } from './assets.js';
+import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from '../account-risk-v1.js';
 import { respond, errorBody, ERROR_CODES } from '../../lib/read-envelope.js';
 
 export const V1_ROUTES = Object.freeze([
@@ -40,12 +46,19 @@ export const V1_ROUTES = Object.freeze([
   { method: 'GET', path: '/api/v1/entities/{id}', handler: 'handleV1Directory' },
   { method: 'GET', path: '/api/v1/registry/changes', handler: 'handleV1Directory' },
 ]);
+// V1_ROUTES is the public read registry: the API client and the contract index
+// treat every entry as public and served. The signed-in routes (#226–#228) are
+// declared in ACCOUNT_RISK_ROUTES instead and dispatched below, behind
+// ACCOUNT_RISK_API_ENABLED.
+export { ACCOUNT_RISK_ROUTES };
 
 const ORDER = [
   ['handleV1Corrections', handleV1Corrections],
   ['handleV1Rankings', handleV1Rankings],
   ['handleV1Coverage', handleV1Coverage],
   ['handleV1Directory', handleV1Directory],
+  // Off unless the variable is exactly "true": null falls through to the typed 404.
+  ['handleAccountRiskV1', (request, env, opts) => (env?.ACCOUNT_RISK_API_ENABLED === 'true' ? handleAccountRiskV1(request, env, opts) : null)],
 ];
 
 export async function handleV1(request, env, opts = {}) {
