@@ -45,7 +45,7 @@ async function fire(env, cron) {
 /* ---------- one row and one log line per job, healthy ---------- */
 {
   const env = freshEnv();
-  const expected = { "17 3 * * *": ["retention-prune", "sanctions-refresh"], "*/5 * * * *": ["alert-scan"], "*/15 * * * *": ["rescore"] };
+  const expected = { "17 3 * * *": ["retention-prune", "sanctions-refresh", "review-queue"], "*/5 * * * *": ["alert-scan"], "*/15 * * * *": ["rescore"] };
   for (const [cron, jobs] of Object.entries(expected)) {
     const before = (await runs(env)).length;
     const lines = await fire(env, cron);
@@ -75,7 +75,7 @@ async function fire(env, cron) {
   check("alert scan throwing → one failed row with the error class", byJob["alert-scan"]?.outcome === "failed" && byJob["alert-scan"].error_class, byJob["alert-scan"]);
   const prune = byJob["retention-prune"];
   check("retention prune reporting ok:false → one failed row", prune?.outcome === "failed", prune);
-  check("still exactly one row per job", (await runs(env)).length === 4, (await runs(env)).map((r) => r.job));
+  check("still exactly one row per job", (await runs(env)).length === 5, (await runs(env)).map((r) => r.job));
 
   const lines = [];
   const { log } = console; console.log = (...a) => lines.push(a.join(" "));

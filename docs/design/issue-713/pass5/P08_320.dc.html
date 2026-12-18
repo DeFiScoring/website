@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>P08 at 320 × 568</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+</style>
+</helmet>
+<dc-import name="P08" vw="320" vh="568" scenario="{{ scenario }}" hint-size="320px,568px"></dc-import>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["default","loading","empty","partial","stale","denied","offline","error","retry"],"default":"default"},"$preview":{"width":320,"height":568}}'>
+class Component extends DCLogic {
+  renderVals() { return { scenario: this.props.scenario ?? 'default' }; }
+}
+</script>
+</body>
+</html>

@@ -595,7 +595,8 @@ export function breachSearch(request, inputs, search) {
     if (!m || m.value == null) return { missing: true };
     return { breached: COMPARATORS[comparator](D.cmp(m.value, limit)), value: m.value };
   };
-  const done = (o) => ({ ok: true, search: { ...head, ...o, evaluations, evaluation_bound: bound } });
+  // Every finished search states the parameter bounds it searched (#519).
+  const done = (o) => ({ ok: true, search: { ...head, bounds: [p.min, p.max], ...o, evaluations, evaluation_bound: bound } });
   const lo0 = at(p.min);
   if (lo0.error) return lo0.error;
   if (lo0.missing) return done({ status: "search_refused", reason: "metric_not_available" });

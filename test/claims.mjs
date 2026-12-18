@@ -686,6 +686,77 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   }
 }
 
+// --- Curated stress figures (#231): no uncaptioned VaR or "stress test" ----
+// The RWA yield module held per-issuer drawdown constants described as a
+// "95% VaR" and drawn as "Stress-test scenarios". They are curated research
+// values with no horizon, assumptions or uncertainty. They may be shown only
+// with the illustrative caption, the record date and its source; nothing on
+// a published page or in a browser script may call a figure a VaR, a value at
+// risk, a projected drawdown or a stress-test result without that caption.
+// Real scenario runs (worker/lib/scenarios.js) are covered by test/scenarios.mjs.
+{
+  const CAPTION = 'data-caption="illustrative-curated"';
+  // "VaR" is matched case-sensitively (JavaScript is full of `var`); the rest in any case.
+  const VAR_RE = /\bVaR\b/;
+  const WORDS_RE = /value[- ]at[- ]risk|projected (?:max(?:imum)? )?drawdown|drawdown projection|stress[- ]test (?:scenario|result)s?|\d-scenario stress test|modell?ed fire-sale stress/i;
+  const RISK_CLAIM = { test: (t) => VAR_RE.test(t) || WORDS_RE.test(t), exec: (t) => VAR_RE.exec(t) || WORDS_RE.exec(t) };
+  const jsCopy = (f) => {
+    const code = read(f).replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:])\/\/.*$/gm, "$1");
+    return (code.match(/`[^`]*`|"[^"\n]*"|'[^'\n]*'/g) || []).join("\n");
+  };
+  const published = [];
+  for (const dir of ["dashboard", "research"]) {
+    (function walk(d) {
+      for (const e of fs.readdirSync(path.join(root, d), { withFileTypes: true })) {
+        const rel = `${d}/${e.name}`;
+        if (e.isDirectory()) walk(rel); else if (/\.(html|md)$/.test(e.name)) published.push(rel);
+      }
+    })(dir);
+  }
+  const scripts = fs.readdirSync(path.join(root, "assets/js")).filter((f) => f.endsWith(".js")).map((f) => `assets/js/${f}`);
+  const offenders = [];
+  for (const f of [...published, "index.html", ...scripts]) {
+    const text = f.endsWith(".js") ? jsCopy(f) : read(f);
+    const m = RISK_CLAIM.exec(text);
+    if (m && !text.includes(CAPTION)) offenders.push(`${f}: "${m[0]}"`);
+  }
+  check("no published page or browser script presents a VaR, projected drawdown or stress-test figure without the illustrative caption (#231)",
+    offenders.length === 0, offenders);
+  // The curated modules themselves: the risk words are gone, not merely captioned.
+  for (const f of ["assets/js/yield-risk-adjusted.js", "assets/js/liquidity-redemption.js", "dashboard/yield-risk-adjusted.html",
+    "dashboard/liquidity-redemption.html", "dashboard/index.html"]) {
+    const text = f.endsWith(".js") ? jsCopy(f) : read(f);
+    check(`${f}: curated values are not called a VaR, a projection or a stress-test result (#231)`, !RISK_CLAIM.test(text), RISK_CLAIM.exec(text)?.[0]);
+  }
+
+  // Rendered: a dated fixture record shows every drawdown figure with the caption, date and source.
+  const vm = await import("node:vm");
+  const els = {};
+  const el = (id) => (els[id] = els[id] || { innerHTML: "", addEventListener() {}, querySelector: () => null });
+  const win = {
+    console: { warn() {}, log() {} },
+    document: { readyState: "complete", getElementById: (id) => el(id), addEventListener() {} },
+    addEventListener() {}, dispatchEvent() { return true; }, DefiRWAScore: { activeIssuer: null },
+    Date, Promise, Object, Array, Math, JSON, Number, String, RegExp, Error, isNaN, isFinite, parseInt,
+  };
+  win.window = win;
+  for (const f of ["rwa-grade-bands.js", "rwa-report-snapshot.js", "rwa-research-record.js", "yield-risk-adjusted.js"]) vm.runInNewContext(read(`assets/js/${f}`), win);
+  const api = win.DefiYieldRiskAdjusted;
+  const first = api.records[Object.keys(api.records)[0]];
+  api.records["Fixture Dated Issuer"] = Object.assign({}, first, { as_of: "2026-10-01", review_by: "2099-01-01", source: "fixture://research/yield" });
+  await api.setIssuer("Fixture Dated Issuer");
+  const h = els["yield-risk-adjusted-container"].innerHTML;
+  const captions = h.split(CAPTION).length - 1;
+  check("yield module: rendered with a dated record, both drawdown cards carry the caption with the record date and source (#231)",
+    captions === 2 && /Illustrative curated values from fixture:\/\/research\/yield, as of 2026-10-01/.test(h), { captions, h: h.slice(0, 300) });
+  check("yield module: rendered copy has no VaR, projection or stress-test wording (#231)", !RISK_CLAIM.test(h), RISK_CLAIM.exec(h)?.[0]);
+  check("yield module: the drawdown chart has a text equivalent naming each curated value",
+    /role="img" aria-label="Illustrative curated drawdowns: Mild [\d.]+%, Moderate/.test(h));
+  // Negative fixture: the old wording, uncaptioned, is what the lint catches.
+  const old = '<div class="defi-card__title">Stress-test scenarios</div> penalizes 95% VaR drawdown';
+  check("fixture: the pre-#231 uncaptioned wording fails the lint", RISK_CLAIM.test(old) && !old.includes(CAPTION));
+}
+
 // --- claims register over the published output (#540) ----------------------
 // Builds the site into a scratch directory and lints every published page,
 // <meta>, JSON-LD block, feed and non-admin script/data file against

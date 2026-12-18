@@ -91,6 +91,7 @@ async function answer(res, method) {
   const prod  = (req) => worker.fetch(req, apiEnv, ctx).then((r) => answer(r, req.method));
   const pages = (req) => router.fetch(req, pagesEnv, ctx).then((r) => answer(r, req.method));
 
+  let r;
   // ---- the matrix
   const staticPages = fs.readdirSync(DIST, { recursive: true })
     .filter((f) => f.endsWith("index.html")).map((f) => "/" + f.replace(/index\.html$/, ""));
@@ -112,6 +113,7 @@ async function answer(res, method) {
   // Which differences are expected, keyed to DEVIATIONS.
   const expectedDeviation = (m, p) => {
     if (m === "GET" && p === "/badge/") return "GET /badge/";
+    if (m === "GET" && p === "/api/migration/") return "GET /api/migration/";
     if (m === "GET" && p === "/no-such-page/") return "GET <unknown path>";
     if (m === "HEAD" && (p.startsWith("/badge/0x") || p.startsWith("/card/")))
       return "HEAD on a read-only dynamic resource";
@@ -141,11 +143,20 @@ async function answer(res, method) {
   for (const d of Object.keys(DEVIATIONS)) {
     check(`documented deviation actually occurs: ${d}`, seenDeviations.has(d), [...seenDeviations]);
   }
-  check("all 24 dashboard pages are in the matrix", staticPages.filter((p) => p.startsWith("/dashboard/")).length === 24,
+  check("all 30 dashboard pages are in the matrix", staticPages.filter((p) => p.startsWith("/dashboard/")).length === 30,
     staticPages.filter((p) => p.startsWith("/dashboard/")).length);
 
+  // A built page under a prefix the API Worker owns is unreachable unless the
+  // router serves it statically (#1035: /api/migration/ answered a JSON 404).
+  const underApi = staticPages.filter((p) => ["/api/", "/onchain/", "/badge/", "/card/", "/share/"].some((x) => p.startsWith(x)));
+  check(`every built page under an API prefix routes to static (${underApi.join(", ")})`,
+    underApi.length > 0 && underApi.every((p) => routeFor("GET", p) === "static"),
+    underApi.map((p) => [p, routeFor("GET", p)]));
+  r = await pages(new Request(ORIGIN + "/api/migration/"));
+  check("GET /api/migration/ is the migration notes page on Pages (200 HTML)", r.status === 200 && r.type === "text/html", [r.status, r.type]);
+
   // ---- each deviation, in its documented direction
-  let r = await pages(new Request(ORIGIN + "/badge/"));
+  r = await pages(new Request(ORIGIN + "/badge/"));
   check("GET /badge/ is the embed page on Pages (200 HTML)", r.status === 200 && r.type === "text/html", [r.status, r.type]);
   r = await prod(new Request(ORIGIN + "/badge/"));
   check("…where production answers a 400 SVG", r.status === 400 && r.type === "image/svg+xml", [r.status, r.type]);
