@@ -15,6 +15,8 @@
 // simulator, the #212 HTTPS adapter over a loopback shim, and the #213 outbound
 // connector session with the reference connector. It decides the
 // production-path checks of outcomes 1, 3 and 5 (test/sim/production-path.mjs).
+// The #209 health recorder (outcomes 3, 4) and the #258 policy router
+// (outcomes 3, 6) run on the same fixtures.
 // Outcome 1 adds the score once a #112 model version exists.
 //
 // Seven mutation fixtures each break one property; the suite asserts that the
@@ -37,6 +39,8 @@ import * as scenarios from "./sim/scenarios/node-acceptance.mjs";
 import { build205, fixturePolicy, attributedLogDataset, PRODUCTION_KINDS } from "./sim/production-path.mjs";
 import { createCheckpointer, canonicalRows, lineage as cpLineage } from "../worker/lib/chain/checkpoint.js";
 import crypto from "node:crypto";
+import { createHealthRecorder, probeEndpoint, adminHealthView, freshness as healthFreshness } from "../worker/lib/chain/health.js";
+import { createPolicyRouter } from "../worker/lib/chain/routing-policy.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
@@ -113,6 +117,13 @@ const checkpointer = (chain, sources, opts = {}) => {
   return cp;
 };
 const rounds = async (cp, n) => { let s; for (let i = 0; i < n; i++) s = await cp.round(); return s; };
+// A routing revision held in memory, in the shape #258 stores (fixture ids; nothing is written).
+const fixtureRevision = (id, chainId, allocations) => ({
+  id, env: "test", chain_id: chainId, capability: "state_at_block", workload: "node-acceptance",
+  content: { allocations: allocations.map(([endpoint_id, traffic_bps, standby_rank = null]) => ({ endpoint_id, endpoint_version: 1, traffic_bps, standby_rank })), budgets: {} },
+  content_hash: "fixture:" + id,
+});
+const mergeRegistries = (...rs) => ({ chains: rs.flatMap((r) => r.chains), providers: rs[0].providers, endpoints: rs.flatMap((r) => r.endpoints), capabilities: rs.flatMap((r) => r.capabilities) });
 const rowsDigest = (store) => crypto.createHash("sha256").update(canonicalRows(store).join("\n")).digest("hex");
 const follow = (sources, chain, opts = {}) => createFollower({ sources, target: "finalized", tokenAddress: chain.token.address, ...opts });
 // The public-facing answer for one asset on one chain: features, as-of block
@@ -268,16 +279,48 @@ const OUTCOMES = [
 
     // Production path: the #208 checkpointer over a simulator primary and the
     // #212 HTTPS standby, with the same disconnect, failover and failback.
+    // The #209 health recorder probes both sources every round and feeds the
+    // checkpointer and the #258 policy router.
     const pp = createEndpoint(run.chain, { id: "primary" }), ps = createEndpoint(run.chain, { id: "standby" });
-    const cp = checkpointer(run.chain, [
-      { id: "primary", adapter: await make205(ctx, "simulator_205", pp, expectedOf(run.chain)) },
-      { id: "standby", adapter: await make205(ctx, "https_rpc", ps, expectedOf(run.chain)) },
-    ], { batch: 5, healthyRounds: 2 });
-    await cp.round();                    // primary serves 1..5
+    const exp3 = expectedOf(run.chain);
+    const adP = await make205(ctx, "simulator_205", pp, exp3);
+    const adS = await make205(ctx, "https_rpc", ps, exp3, { readClass: "interactive" });
+    const nowMs3 = () => run.chain.clock.now() * 1000;
+    const rec = createHealthRecorder({ clock: nowMs3, probeIntervalMs: 60_000 });
+    const state3 = (id) => rec.evaluate(id, {}, nowMs3()).state;
+    const cp = checkpointer(run.chain, [{ id: "primary", adapter: adP }, { id: "standby", adapter: adS }],
+      { batch: 5, healthyRounds: 2, health: () => ({ primary: state3("primary"), standby: state3("standby") }) });
+    const probe = async () => { for (const a of [adP, adS]) await probeEndpoint(rec, a, { chainId: run.chain.seed, expected: exp3, at: nowMs3() }); };
+    const step3 = async (n) => { for (let i = 0; i < n; i++) { await probe(); await cp.round(); } };
+    const reg3 = simulatorRegistry({ chainId: run.chain.seed, chain: run.chain, endpoints: [pp, ps] });
+    const router3 = createPolicyRouter({ registry: reg3, adapters: { primary: adP, standby: adS }, profile: "test",
+      revision: fixtureRevision("rev-lineage", run.chain.seed, [["primary", 10000], ["standby", 0, 1]]),
+      revocation: { asOf: nowMs3() }, now: nowMs3, isHealthy: (id) => state3(id) !== "unhealthy" });
+    const read3 = () => router3.read("getBalanceAt", { address: C, block: 5 }, { routingKey: "acceptance" });
+    await step3(1);                      // primary serves 1..5
+    const before3 = await read3();
     pp.disconnect();
-    await rounds(cp, 2);                 // failover, then the standby serves 6..10
+    await step3(1);                      // the probe marks the primary unhealthy; the checkpointer fails over on health and the standby serves 6..10
+    rec.fromCheckpoint(run.chain.seed, cp.status(), cp.store.events, nowMs3());
+    const during3 = await read3();
+    const view3 = Object.fromEntries(adminHealthView(rec, [{ id: "primary" }, { id: "standby" }], () => ({}), nowMs3()).map((v) => [v.endpoint_id, v]));
     pp.reconnect();
-    await rounds(cp, 4);                 // standby serves 11..15 while the primary passes two healthy rounds; failback; primary serves 16
+    await step3(4);                      // standby serves 11..15 while the primary passes two healthy rounds; failback; primary serves 16
+    const after3 = await read3();
+    o.check("health (#209): while disconnected the primary is unhealthy (failed probe) and marked failed_over_from; the standby is failed_over_to",
+      view3.primary.health === "unhealthy" && view3.primary.reasons.some((r) => r.startsWith("probe_failed")) && view3.primary.metrics.fallback.state === "failed_over_from" &&
+      view3.standby.metrics.fallback.state === "failed_over_to", { primary: [view3.primary.health, view3.primary.reasons, view3.primary.metrics?.fallback], standby: view3.standby.metrics?.fallback });
+    const fo = cp.store.events.find((e) => e.type === "failover");
+    o.check("checkpointer (#208): the failover was decided by the #209 health signal (reason unhealthy)", fo && fo.reason === "unhealthy" && fo.to === "standby", fo);
+    o.check("health (#209): after reconnect the primary is healthy again", state3("primary") === "healthy", state3("primary"));
+    o.check("routing (#258): the policy router serves the primary, skips it while health says unhealthy, and returns to it",
+      before3.ok && before3.routing.servedEndpointId === "primary" &&
+      during3.ok && during3.routing.servedEndpointId === "standby" && during3.routing.servedAs === "standby" && !during3.routing.attempts.some((a) => a.endpointId === "primary") &&
+      after3.ok && after3.routing.servedEndpointId === "primary",
+      { before: before3.routing, during: during3.routing, after: after3.routing });
+    o.check("routing (#258): the endpoint the router names is the endpoint on the result envelope, and the value is unchanged across sources",
+      [before3, during3, after3].every((r) => r.ok && r.endpointId === r.routing.servedEndpointId) && before3.value === during3.value && during3.value === after3.value && before3.block.hash === during3.block.hash,
+      [before3, during3, after3].map((r) => ({ envelope: r.endpointId, routed: r.routing?.servedEndpointId, v: r.value })));
     const cl = cpLineage(cp.store);
     o.check("checkpointer (#208): lineage has no gap, no overlap and no unattributed observation up to the finalized block",
       cl.gaps.length === 0 && cl.overlaps.length === 0 && cl.unattributed === 0 && cp.store.checkpoint.number === 16, cl);
@@ -321,6 +364,18 @@ const OUTCOMES = [
     const lagged = f.features();
     o.check("while every source lags, the follower holds its last verified checkpoint (no fabricated progress)", lagged.as_of.number === before.as_of.number && f.state.checkpoint.number === head, lagged.as_of);
     o.check("the held value is unchanged, not zeroed or emptied", canonical(lagged) === canonical(before) && Object.keys(lagged.balances).length > 0 && lagged.supply !== "0", lagged);
+    // #209 freshness envelope over the follower's as-of block. Fixture budget: the
+    // #146 supply_observation stale-after of two days (not an approved chain budget).
+    const BUDGET_S = 2 * 86_400;
+    const envelope = (asOfNumber) => {
+      const blockTime = ctx.mutation === "M4" ? chain.clock.now() : chain.blockByNumber(asOfNumber).timestamp; // M4: observation time
+      return healthFreshness({ block: { number: asOfNumber }, blockTime, now: nowMs(), budgetSeconds: BUDGET_S, servedBy: "s", preferred: "p" });
+    };
+    const envLag = envelope(lagged.as_of.number);
+    o.check("health (#209): the freshness envelope says stale, with the as-of block number and its block time",
+      envLag.status === "stale" && envLag.block_number === lagged.as_of.number && envLag.block_time === new Date(blockMs(lagged.as_of.number)).toISOString(), envLag);
+    o.check("health (#209): a fallback note is shown when a backup source served, and no budget means unavailable, never current",
+      /backup data source/.test(envLag.fallback_note || "") && healthFreshness({ block: { number: 1 }, blockTime: 1, now: nowMs(), budgetSeconds: null }).status === "unavailable", envLag);
     if (freshnessLib) {
       const st = evaluate(blockMs(lagged.as_of.number));
       o.check("freshness (#146) reports stale, with the block time as as-of", st.status === "stale" && st.as_of === new Date(blockMs(lagged.as_of.number)).toISOString() && st.usable === true, st);
@@ -331,6 +386,8 @@ const OUTCOMES = [
     await f.step();
     const cleared = f.features();
     o.check("when lag clears, the follower catches up to the new finalized block", cleared.as_of.number === head + 60, cleared.as_of);
+    const envClear = envelope(cleared.as_of.number);
+    o.check("health (#209): once caught up the envelope says current", envClear.status === "current" && envClear.block_number === head + 60, envClear);
     if (freshnessLib) {
       const st = evaluate(blockMs(cleared.as_of.number));
       o.check("freshness (#146) clears the stale marker once caught up", st.status === null && st.freshness === "fresh", st);
@@ -415,6 +472,48 @@ const OUTCOMES = [
     o.check("chain X configured without a fallback becomes unavailable and keeps its last checkpoint", fxo.state.status === "no_eligible_source" && fxo.state.checkpoint.number === 4, { status: fxo.state.status, cp: fxo.state.checkpoint });
     o.check("chain Y's response is byte-identical before and after the revocation", respond(fy) === yBefore, firstDiff(JSON.parse(yBefore), JSON.parse(respond(fy))));
     o.check("chain Y's credential is still active", vault.status("cred:Y_PRIMARY") === "active", vault.status("cred:Y_PRIMARY"));
+
+    // Production path (#258 routing, #204 registry): until #210's credentials.js is
+    // on main, a revoked credential is represented by the quarantine that the #214
+    // guard applies to its endpoint. Fresh fixture chains, #205 simulator adapters.
+    const { x: x6, y: y6 } = twoChains();
+    const eX = ["x-primary", "x-standby", "x-only"].map((id) => createEndpoint(x6.chain, { id }));
+    const eY = [createEndpoint(y6.chain, { id: "y-primary" })];
+    const ad6 = {};
+    for (const e of [...eX, ...eY]) ad6[e.id] = await make205(ctx, "simulator_205", e, expectedOf(e.chain));
+    const calls6 = new Map();
+    const counted = Object.fromEntries(Object.entries(ad6).map(([id, a]) => [id, Object.fromEntries(Object.entries(a).map(([k, v]) =>
+      [k, typeof v === "function" ? (...args) => { calls6.set(id, (calls6.get(id) || 0) + 1); return v(...args); } : v]))]));
+    let registry6 = mergeRegistries(simulatorRegistry({ chainId: "chain-x", chain: x6.chain, endpoints: eX }), simulatorRegistry({ chainId: "chain-y", chain: y6.chain, endpoints: eY }));
+    const revs = {
+      x: fixtureRevision("rev-x", "chain-x", [["x-primary", 10000], ["x-standby", 0, 1]]),
+      xo: fixtureRevision("rev-x-only", "chain-x", [["x-only", 10000]]),
+      y: fixtureRevision("rev-y", "chain-y", [["y-primary", 10000]]),
+    };
+    let asOf = x6.chain.clock.now() * 1000;
+    const read6 = (rev, block, extra = {}) => createPolicyRouter({ registry: registry6, adapters: counted, revision: revs[rev], profile: "test",
+      revocation: { asOf }, now: () => x6.chain.clock.now() * 1000, ...extra }).read("getBalanceAt", { address: C, block }, { routingKey: "acceptance" });
+    const view = (r) => canonical({ ok: r.ok, value: r.value ?? null, block: r.block ?? null, finality: r.finality ?? null, served: r.routing.servedEndpointId, status: r.routing.effectiveStatus });
+    const yBefore6 = view(await read6("y", y6.finalized));
+    const xBefore6 = await read6("x", x6.finalized);
+    // revoke: quarantine exactly the revoked endpoints (M6: every endpoint)
+    const revoked = ctx.mutation === "M6" ? registry6.endpoints.map((e) => e.id) : ["x-primary", "x-only"];
+    registry6 = { ...registry6, endpoints: registry6.endpoints.map((e) => (revoked.includes(e.id) ? { ...e, enrollment_state: "quarantined", version: e.version + 1 } : e)) };
+    asOf = x6.chain.clock.now() * 1000;
+    const callsBefore = calls6.get("x-primary") || 0;
+    const xAfter6 = await read6("x", x6.finalized);
+    const xoAfter6 = await read6("xo", x6.finalized);
+    const yAfter6 = view(await read6("y", y6.finalized));
+    o.check("routing (#258): chain X with a fallback is served by its standby, and the revoked endpoint is excluded and not contacted",
+      xBefore6.ok && xBefore6.routing.servedEndpointId === "x-primary" && xAfter6.ok && xAfter6.routing.servedEndpointId === "x-standby" &&
+      xAfter6.routing.excluded.some((e) => e.endpoint_id === "x-primary" && e.reasons.includes("state_quarantined")) && (calls6.get("x-primary") || 0) === callsBefore && xAfter6.value === xBefore6.value,
+      { before: xBefore6.routing, after: xAfter6.routing });
+    o.check("routing (#258): chain X without a fallback is unavailable (no eligible endpoint), with no value", !xoAfter6.ok && xoAfter6.routing.effectiveStatus === "no_eligible_endpoint" && !("value" in xoAfter6) && (calls6.get("x-only") || 0) === 0,
+      xoAfter6.routing);
+    o.check("routing (#258): chain Y's routed answer is byte-identical before and after the revocation", yAfter6 === yBefore6, firstDiff(JSON.parse(yBefore6), JSON.parse(yAfter6)));
+    const staleView = await read6("y", y6.finalized, { now: () => asOf + 10 * 60_000 });
+    o.check("routing (#258): a revocation view older than five minutes fails closed and contacts no endpoint",
+      !staleView.ok && staleView.routing.effectiveStatus === "fail_closed", staleView.routing);
   }],
 
   ["7", "No new real infrastructure: offline, simulator-backed endpoints only", async (ctx, o) => {
@@ -442,7 +541,8 @@ const OUTCOMES = [
 
 // A mutation that breaks a property only executable with another issue's code
 // is itself not applicable until that code is present.
-const PRODUCTION_PATH_MUTATIONS = ["M1", "M3", "M5"];
+// Mutations that a production module must catch as well, and the check prefix of that module.
+const PRODUCTION_PATH_MUTATIONS = { M1: ["checkpointer (#208)"], M3: ["checkpointer (#208)", "routing (#258)"], M4: ["health (#209)"], M5: ["checkpointer (#208)"], M6: ["routing (#258)"] };
 const MUTATION_REQUIRES = { M4: () => (freshnessLib ? null : "needs #146 freshness() (PR #283) to evaluate staleness") };
 
 export const MUTATIONS = Object.freeze({
@@ -546,9 +646,9 @@ for (const [m, desc] of Object.entries(MUTATIONS)) {
   record(`${m} ${desc}: fails outcome ${target} only`, failedIds.length === 1 && failedIds[0] === target && othersSame, { failed: failedIds });
   // Where the production checkpointer decides the outcome, the mutation must be
   // caught on that path as well, not only by the reference follower.
-  if (PRODUCTION_PATH_MUTATIONS.includes(m)) {
-    const caught = res.find((o) => o.id === target).checks.filter((c) => !c.ok && c.name.startsWith("checkpointer (#208)")).map((c) => c.name);
-    record(`${m}: the production checkpointer path catches it too`, caught.length > 0, { caught });
+  for (const prefix of PRODUCTION_PATH_MUTATIONS[m] || []) {
+    const caught = res.find((o) => o.id === target).checks.filter((c) => !c.ok && c.name.startsWith(prefix)).map((c) => c.name);
+    record(`${m}: the production ${prefix} path catches it too`, caught.length > 0, { caught });
   }
 }
 
@@ -565,19 +665,19 @@ const D = (module, stands_for) => ({ module, stands_for, kind: "reference_double
 const FOLLOWER = D("test/sim/replay.mjs", "#208 checkpoint follower");
 const CHECKPOINT = P("worker/lib/chain/checkpoint.js", "#208");
 const HTTPS = P("worker/lib/chain/adapters/https-rpc.js", "#212");
+const HEALTH = P("worker/lib/chain/health.js", "#209");
+const ROUTING = P("worker/lib/chain/routing-policy.js", "#258");
 const CONNECTOR = P("worker/lib/chain/adapters/connector.js + connector/protocol.js", "#213");
 const DECIDED_BY = {
   "1": [FOLLOWER, ...(iface ? [P("worker/lib/chain/interface.js", "#205")] : []), CHECKPOINT, HTTPS, CONNECTOR],
   "2": [...(registryLib ? [P("worker/lib/provider-registry.js", "#204")] : []), FOLLOWER],
-  "3": [FOLLOWER, CHECKPOINT, HTTPS],
-  "4": [...(freshnessLib ? [P("worker/lib/freshness.js", "#146")] : []), FOLLOWER],
+  "3": [FOLLOWER, CHECKPOINT, HTTPS, HEALTH, ROUTING],
+  "4": [...(freshnessLib ? [P("worker/lib/freshness.js", "#146")] : []), HEALTH, FOLLOWER],
   "5": [FOLLOWER, CHECKPOINT, HTTPS, CONNECTOR],
-  "6": [D("test/sim/credentials.mjs", "#210 credential store"), FOLLOWER],
+  "6": [D("test/sim/credentials.mjs", "#210 credential store"), FOLLOWER, ROUTING, ...(registryLib ? [P("worker/lib/provider-registry.js", "#204")] : [])],
   "7": [D("test/node-acceptance.mjs outbound guard", "CI with outbound network disabled (#81)")],
 };
 const NOT_YET_DRIVEN = [
-  { module: "worker/lib/chain/health.js", issue: "#209", outcomes: ["3", "4"], see_also: "test/node-journey.mjs step 5, test/endpoint-health.mjs" },
-  { module: "worker/lib/chain/routing-policy.js", issue: "#258", outcomes: ["3", "6"], see_also: "test/node-journey.mjs steps 4, 5, 7" },
   { module: "worker/lib/chain/credentials.js", issue: "#210", outcomes: ["6"], see_also: "test/chain-credentials.mjs" },
 ].map((m) => ({ ...m, present: exists(m.module) }));
 const doubleDecided = Object.entries(DECIDED_BY).filter(([, ms]) => ms.some((m) => m.kind === "reference_double")).map(([id]) => id);

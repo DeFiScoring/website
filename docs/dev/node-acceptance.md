@@ -15,9 +15,23 @@ real node, credential or network is used.
 
 `fake_rpc` is a test double that stands in for a second source kind. It is neither #212 nor #213. The last three kinds are built by `test/sim/production-path.mjs`, with Ed25519 keys generated at run time.
 
-### Production path (#208)
+### Production path (#208, #209, #258)
 
-Outcomes 1, 3 and 5 also run the production checkpointer, `worker/lib/chain/checkpoint.js`. It follows the #205 kinds with an approved fixture finalized-tag policy and a token-log dataset. Each of those outcomes passes only if the follower checks and the checkpointer checks both pass. Mutations `M1`, `M3` and `M5` must also be caught by a `checkpointer (#208)` check, not only by the follower.
+These production modules also run, next to the reference follower:
+
+- **Checkpointer:** `worker/lib/chain/checkpoint.js` runs in outcomes 1, 3 and 5. It follows the #205 kinds with an approved fixture finalized-tag policy and a token-log dataset.
+- **Health:** `worker/lib/chain/health.js` runs in outcome 3. It probes both sources every round, and its signal decides the checkpointer's failover. In outcome 4 its freshness envelope is evaluated.
+- **Routing:** `worker/lib/chain/routing-policy.js` runs in outcomes 3 and 6. A policy router over in-memory fixture revisions and a #204 registry snapshot routes the reads.
+
+An outcome passes only if both the follower checks and the production checks pass. Each mutation must also be caught by the production module named for it:
+
+| Mutation | Caught by |
+|---|---|
+| `M1` | `checkpointer (#208)` |
+| `M3` | `checkpointer (#208)` and `routing (#258)` |
+| `M4` | `health (#209)` |
+| `M5` | `checkpointer (#208)` |
+| `M6` | `routing (#258)` |
 
 ## Outcomes and what is executed today
 
@@ -25,10 +39,10 @@ Outcomes 1, 3 and 5 also run the production checkpointer, `worker/lib/chain/chec
 |---|---|---|---|
 | 1 | Same features across adapters | Follower features compared byte for byte at finalized block 8, with the first differing field printed. Balance, supply, native and nonce reads agree on value, block hash and finality. **Checkpointer:** `simulator_205`, `https_rpc` and `connector` reach finalized block 8 with the same hash. Stored rows are byte-identical across the kinds, and balance and nonce agree at that block. | Managed adapter on #199 datasets; score/model version (#112) |
 | 2 | Wrong network refused | Verification (#204 `routability()` when present), handshake and first use on both kinds; zero observations stored | None, once #270 is present |
-| 3 | Lineage through disconnect | Primary (simulator) disconnected at block 6, standby (fake_rpc) serves 6–11, failback at 12. Ranges have no gap or overlap; observations name endpoint and transport session; features match an uninterrupted run. **Checkpointer:** simulator primary, `https_rpc` standby. The primary serves 1–5, is disconnected, and the standby serves 6–15. Failback comes after two healthy rounds, and the primary serves 16. Lineage has no gap, overlap or unattributed row. Every block names the endpoint on its result envelope, and the rows equal an uninterrupted run. | None |
-| 4 | Users informed when stale | All sources lag by 3 days of block time. The follower holds the last verified block and keeps the value. The #146 `freshness()` evaluator (PR #283) returns `stale` with the block time, then clears. | Public API field and rendered page at desktop width and 390px (#209, #110/#111) |
+| 3 | Lineage through disconnect | Primary (simulator) disconnected at block 6, standby (fake_rpc) serves 6–11, failback at 12. Ranges have no gap or overlap; observations name endpoint and transport session; features match an uninterrupted run. **Checkpointer and health:** simulator primary, `https_rpc` standby. The primary serves 1–5, then is disconnected. The health probe marks it unhealthy and `failed_over_from`, and the checkpointer fails over on that signal. The standby serves 6–15. Failback comes after two healthy rounds, and the primary serves 16. **Routing:** the policy router skips the unhealthy primary, serves the standby, then returns to the primary. The endpoint it names matches the result envelope. Lineage has no gap, overlap or unattributed row. Every block names the endpoint on its result envelope, and the rows equal an uninterrupted run. | None |
+| 4 | Users informed when stale | All sources lag by 3 days of block time. The follower holds the last verified block and keeps the value. The #146 `freshness()` evaluator returns `stale` with the block time, then clears. So does the #209 freshness envelope, which also shows a backup-source note. With no budget, the envelope says `unavailable`, never current. | Public API field and rendered page at desktop width and 390px (#209, #110/#111) |
 | 5 | Reorg replayed once | 3-block reorg above finalized on both kinds: replaced observations are orphaned, the apply counter is 1 per key, a second replay is a no-op, and the published snapshot hash is unchanged. **Checkpointer:** on all three #205 kinds, the interactive checkpointer rewinds once at depth 3, orphans every replaced observation and lands on the new head. A replay from block 1 applies nothing, and the published rows' hash is unchanged. | None |
-| 6 | Revoke one credential | Chain X falls back to its standby or becomes unavailable, depending on configuration. The revoked endpoint is never contacted again. Chain Y's answer is byte-identical. | #210 credential store |
+| 6 | Revoke one credential | Chain X falls back to its standby or becomes unavailable, depending on configuration. The revoked endpoint is never contacted again. Chain Y's answer is byte-identical. **Routing:** with the revoked endpoints quarantined in the registry, chain X is routed to its standby and the revoked endpoint is not contacted. The X-only scope gets `no_eligible_endpoint`. Chain Y's routed answer is byte-identical, and a revocation view older than five minutes fails closed. | #210 `credentials.js` (until then, revocation is shown as the #214 quarantine) |
 | 7 | No real infrastructure | Non-loopback `fetch` is refused and recorded; every endpoint contacted is backed by the fixture chain | — |
 
 Integrations are used when they are on the base. The report lists which ones were present.
@@ -55,4 +69,7 @@ CI uploads both reports as the `node-readiness` artifact and adds the Markdown t
 
 ## Limits
 
-Features still come from the reference follower in `test/sim/replay.mjs`, so every outcome is still decided at least partly by a double. The production #208 checkpointer now co-decides outcomes 1, 3 and 5 (S26, 2026-12-18). #209 (`health.js`) and #258 (`routing-policy.js`) are on main but not yet driven here, and the readiness report lists them. #210 (`credentials.js`) is in #359. Switching each outcome to its production module, with the same assertions, is the remaining M3 work. Nothing here shows readiness for a real node. It shows that the contract holds on synthetic fixtures.
+Features still come from the reference follower in `test/sim/replay.mjs`, so every outcome is still decided at least partly by a double. Since S26 (2026-12-18), the suite also drives every node production module on main:
+- `checkpoint.js` in outcomes 1, 3 and 5;
+- `health.js` in outcomes 3 and 4;
+- `routing-policy.js` in outcomes 3 and 6. #210 (`credentials.js`) is in #359. Switching each outcome to its production module, with the same assertions, is the remaining M3 work. Nothing here shows readiness for a real node. It shows that the contract holds on synthetic fixtures.
