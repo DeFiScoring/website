@@ -76,6 +76,7 @@
   {"id":"class-native","file":"test/class-native.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#440","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"class-network","file":"test/class-network.mjs","lane":"runner","prerequisites":[],"owner":"#514","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"class-nft","file":"test/class-nft.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#437","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"class-oracle","file":"test/class-oracle.mjs","lane":"deferred","prerequisites":[],"owner":"#186","exit":{"code":0,"total":"count"},"budget_s":60,"deferred":{"reason":"independent calculation oracle for the class library (DFS-20261218-S13); needs python3 (standard library only), which is not yet a manifest prerequisite; joins the runner when S03 adds it to test/run.mjs SUITES","issue":"#186"}},
   {"id":"class-protocol-token","file":"test/class-protocol-token.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#400","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"class-rwa","file":"test/class-rwa.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#383","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"class-stablecoin","file":"test/class-stablecoin.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#379","exit":{"code":0,"total":"count"},"budget_s":60},
