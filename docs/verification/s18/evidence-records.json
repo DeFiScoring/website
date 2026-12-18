@@ -1,0 +1,971 @@
+{
+ "schema": "s18-evidence/1",
+ "session": "DFS-20261218-S18",
+ "statement": "Synthetic fixtures only. No customer wallet, no production data, no external call. An AI verification session is not the human or owner sign-off any acceptance criterion requires.",
+ "base_revision": "a0141620 (main)",
+ "reconstruction_803": {
+  "answer_key_vs_consumer_c": {
+   "passed": 59,
+   "total": 59
+  },
+  "cases": [
+   {
+    "id": "R01",
+    "title": "negative amount keeps its sign",
+    "basis": "contract",
+    "expected": {
+     "amount": "-0.750000000000000001"
+    },
+    "observed": {
+     "A": {
+      "pass": true,
+      "observed": {
+       "amount": "-0.750000000000000001"
+      }
+     },
+     "C_json": {
+      "pass": true,
+      "observed": {
+       "amount": "-0.750000000000000001"
+      }
+     },
+     "B": {
+      "pass": true,
+      "observed": {
+       "amount": "-0.750000000000000001"
+      }
+     },
+     "C_csv": {
+      "pass": true,
+      "observed": {
+       "amount": "-0.750000000000000001"
+      }
+     }
+    }
+   },
+   {
+    "id": "R02",
+    "title": "withheld blank amount is null, never zero",
+    "basis": "contract",
+    "expected": {
+     "amount": null
+    },
+    "observed": {
+     "A": {
+      "pass": true,
+      "observed": {
+       "amount": null
+      }
+     },
+     "C_json": {
+      "pass": true,
+      "observed": {
+       "amount": null
+      }
+     },
+     "B": {
+      "pass": true,
+      "observed": {
+       "amount": null
+      }
+     },
+     "C_csv": {
+      "pass": true,
+      "observed": {
+       "amount": null
+      }
+     }
+    }
+   },
+   {
+    "id": "R03",
+    "title": "restricted record delivered with amount \"0\" is refused or flagged, not passed on as zero",
+    "basis": "contract",
+    "expected": {
+     "flagged": true
+    },
+    "observed": {
+     "A": {
+      "pass": false,
+      "observed": {
+       "flagged": false
+      }
+     },
+     "C_json": {
+      "pass": true,
+      "observed": {
+       "flagged": true
+      }
+     },
+     "B": {
+      "pass": false,
+      "observed": {
+       "flagged": false
+      }
+     },
+     "C_csv": {
+      "pass": true,
+      "observed": {
+       "flagged": true
+      }
+     }
+    }
+   },
+   {
+    "id": "R04",
+    "title": "exponent amount \"1e3\" is not an exact decimal string and is flagged",
+    "basis": "contract",
+    "expected": {
+     "flagged": true
+    },
+    "observed": {
+     "A": {
+      "pass": false,
+      "observed": {
+       "flagged": false
+      }
+     },
+     "C_json": {
+      "pass": true,
+      "observed": {
+       "flagged": true
+      }
+     },
+     "B": {
+      "pass": true,
+      "observed": {
+       "flagged": true
+      }
+     },
+     "C_csv": {
+      "pass": true,
+      "observed": {
+       "flagged": true
+      }
+     }
+    }
+   },
+   {
+    "id": "R05",
+    "title": "non-integer block is flagged, not truncated",
+    "basis": "contract",
+    "expected": {
+     "flagged": true
+    },
+    "observed": {
+     "A": {
+      "pass": false,
+      "observed": {
+       "flagged": false
+      }
+     },
+     "C_json": {
+      "pass": true,
+      "observed": {
+       "flagged": true
+      }
+     },
+     "B": {
+      "pass": false,
+      "observed": {
+       "flagged": false
+      }
+     },
+     "C_csv": {
+      "pass": true,
+      "observed": {
+       "flagged": true
+      }
+     }
+    }
+   },
+   {
+    "id": "R06",
+    "title": "reason with comma, quote and newline survives CSV",
+    "basis": "contract",
+    "expected": {
+     "reason": "split, \"quoted\"\nline two"
+    },
+    "observed": {
+     "A": {
+      "pass": true,
+      "observed": {
+       "reason": "split, \"quoted\"\nline two"
+      }
+     },
+     "C_json": {
+      "pass": true,
+      "observed": {
+       "reason": "split, \"quoted\"\nline two"
+      }
+     },
+     "B": {
+      "pass": true,
+      "observed": {
+       "reason": "split, \"quoted\"\nline two"
+      }
+     },
+     "C_csv": {
+      "pass": true,
+      "observed": {
+       "reason": "split, \"quoted\"\nline two"
+      }
+     }
+    }
+   },
+   {
+    "id": "R07",
+    "title": "CSV with a UTF-8 byte-order mark still yields the first column (record)",
+    "basis": "contract_silent",
+    "expected": {
+     "record": "x1"
+    },
+    "observed": {
+     "B": {
+      "pass": false,
+      "observed": {
+       "record": "<absent>"
+      }
+     },
+     "C_csv": {
+      "pass": true,
+      "observed": {
+       "record": "x1"
+      }
+     }
+    }
+   },
+   {
+    "id": "V01",
+    "title": "envelope version \"1.0\"",
+    "basis": "contract",
+    "expected": "ok",
+    "observed": {
+     "A": {
+      "pass": true,
+      "observed": "ok"
+     },
+     "B": {
+      "pass": true,
+      "observed": "ok"
+     },
+     "C_json": {
+      "pass": true,
+      "observed": "ok"
+     }
+    }
+   },
+   {
+    "id": "V02",
+    "title": "envelope version \"1.10\"",
+    "basis": "contract",
+    "expected": "ok",
+    "observed": {
+     "A": {
+      "pass": true,
+      "observed": "ok"
+     },
+     "B": {
+      "pass": true,
+      "observed": "ok"
+     },
+     "C_json": {
+      "pass": true,
+      "observed": "ok"
+     }
+    }
+   },
+   {
+    "id": "V03",
+    "title": "envelope version \"10.0\"",
+    "basis": "contract",
+    "expected": "unsupported_version",
+    "observed": {
+     "A": {
+      "pass": true,
+      "observed": "unsupported_version"
+     },
+     "B": {
+      "pass": true,
+      "observed": "unsupported_version"
+     },
+     "C_json": {
+      "pass": true,
+      "observed": "unsupported_version"
+     }
+    }
+   },
+   {
+    "id": "V04",
+    "title": "envelope version \"2.0\"",
+    "basis": "contract",
+    "expected": "unsupported_version",
+    "observed": {
+     "A": {
+      "pass": true,
+      "observed": "unsupported_version"
+     },
+     "B": {
+      "pass": true,
+      "observed": "unsupported_version"
+     },
+     "C_json": {
+      "pass": true,
+      "observed": "unsupported_version"
+     }
+    }
+   },
+   {
+    "id": "V05",
+    "title": "envelope version \"1\"",
+    "basis": "contract_silent",
+    "expected": "ok",
+    "observed": {
+     "A": {
+      "pass": true,
+      "observed": "ok"
+     },
+     "B": {
+      "pass": false,
+      "observed": "unsupported_version"
+     },
+     "C_json": {
+      "pass": true,
+      "observed": "ok"
+     }
+    }
+   },
+   {
+    "id": "V06",
+    "title": "envelope version \"\"",
+    "basis": "contract",
+    "expected": "unsupported_version",
+    "observed": {
+     "A": {
+      "pass": true,
+      "observed": "unsupported_version"
+     },
+     "B": {
+      "pass": true,
+      "observed": "unsupported_version"
+     },
+     "C_json": {
+      "pass": true,
+      "observed": "unsupported_version"
+     }
+    }
+   },
+   {
+    "id": "N01",
+    "title": "unknown notification kind does not promote a revision",
+    "basis": "contract",
+    "expected": {
+     "current": 1,
+     "acks": []
+    },
+    "observed": {
+     "A": {
+      "pass": false,
+      "observed": {
+       "current": 2,
+       "acks": [
+        [
+         "x1",
+         2
+        ]
+       ]
+      }
+     },
+     "B": {
+      "pass": false,
+      "observed": {
+       "current": 2,
+       "acks": [
+        [
+         "x1",
+         2
+        ]
+       ]
+      }
+     },
+     "C": {
+      "pass": true,
+      "observed": {
+       "current": 1,
+       "acks": []
+      }
+     }
+    }
+   },
+   {
+    "id": "N02",
+    "title": "every revision withdrawn leaves no current revision (null), not a number",
+    "basis": "contract",
+    "expected": {
+     "current": null,
+     "acks": []
+    },
+    "observed": {
+     "A": {
+      "pass": true,
+      "observed": {
+       "current": null,
+       "acks": []
+      }
+     },
+     "B": {
+      "pass": false,
+      "observed": {
+       "current": "-Infinity",
+       "acks": []
+      }
+     },
+     "C": {
+      "pass": true,
+      "observed": {
+       "current": null,
+       "acks": []
+      }
+     }
+    }
+   },
+   {
+    "id": "N03",
+    "title": "ISO 8601 offsets are ordered by instant, not by string",
+    "basis": "contract",
+    "expected": {
+     "current": 3,
+     "acks": [
+      [
+       "x1",
+       2
+      ],
+      [
+       "x1",
+       3
+      ]
+     ]
+    },
+    "observed": {
+     "A": {
+      "pass": false,
+      "observed": {
+       "current": 3,
+       "acks": [
+        [
+         "x1",
+         3
+        ]
+       ]
+      }
+     },
+     "B": {
+      "pass": true,
+      "observed": {
+       "current": 3,
+       "acks": [
+        [
+         "x1",
+         2
+        ],
+        [
+         "x1",
+         3
+        ]
+       ]
+      }
+     },
+     "C": {
+      "pass": true,
+      "observed": {
+       "current": 3,
+       "acks": [
+        [
+         "x1",
+         2
+        ],
+        [
+         "x1",
+         3
+        ]
+       ]
+      }
+     }
+    }
+   },
+   {
+    "id": "N04",
+    "title": "older revision after a correction stays history",
+    "basis": "contract",
+    "expected": {
+     "current": 3,
+     "acks": [
+      [
+       "x1",
+       3
+      ]
+     ]
+    },
+    "observed": {
+     "A": {
+      "pass": true,
+      "observed": {
+       "current": 3,
+       "acks": [
+        [
+         "x1",
+         3
+        ]
+       ]
+      }
+     },
+     "B": {
+      "pass": true,
+      "observed": {
+       "current": 3,
+       "acks": [
+        [
+         "x1",
+         3
+        ]
+       ]
+      }
+     },
+     "C": {
+      "pass": true,
+      "observed": {
+       "current": 3,
+       "acks": [
+        [
+         "x1",
+         3
+        ]
+       ]
+      }
+     }
+    }
+   },
+   {
+    "id": "N05",
+    "title": "late correction for a withdrawn revision is never current",
+    "basis": "contract",
+    "expected": {
+     "current": 1,
+     "acks": []
+    },
+    "observed": {
+     "A": {
+      "pass": true,
+      "observed": {
+       "current": 1,
+       "acks": []
+      }
+     },
+     "B": {
+      "pass": true,
+      "observed": {
+       "current": 1,
+       "acks": []
+      }
+     },
+     "C": {
+      "pass": true,
+      "observed": {
+       "current": 1,
+       "acks": []
+      }
+     }
+    }
+   },
+   {
+    "id": "N06",
+    "title": "same event id redelivered with different content",
+    "basis": "contract_silent",
+    "expected": {
+     "conflict_reported": true
+    },
+    "observed": {
+     "A": {
+      "pass": false,
+      "observed": {
+       "conflict_reported": false,
+       "current": 2
+      }
+     },
+     "B": {
+      "pass": false,
+      "observed": {
+       "conflict_reported": false,
+       "current": 2
+      }
+     },
+     "C": {
+      "pass": true,
+      "observed": {
+       "conflict_reported": true,
+       "current": 1
+      }
+     }
+    }
+   },
+   {
+    "id": "N07",
+    "title": "withdrawal then correction of a newer revision",
+    "basis": "contract",
+    "expected": {
+     "current": 3,
+     "acks": [
+      [
+       "x1",
+       2
+      ],
+      [
+       "x1",
+       3
+      ]
+     ]
+    },
+    "observed": {
+     "A": {
+      "pass": true,
+      "observed": {
+       "current": 3,
+       "acks": [
+        [
+         "x1",
+         2
+        ],
+        [
+         "x1",
+         3
+        ]
+       ]
+      }
+     },
+     "B": {
+      "pass": true,
+      "observed": {
+       "current": 3,
+       "acks": [
+        [
+         "x1",
+         2
+        ],
+        [
+         "x1",
+         3
+        ]
+       ]
+      }
+     },
+     "C": {
+      "pass": true,
+      "observed": {
+       "current": 3,
+       "acks": [
+        [
+         "x1",
+         2
+        ],
+        [
+         "x1",
+         3
+        ]
+       ]
+      }
+     }
+    }
+   }
+  ]
+ },
+ "probes": [
+  {
+   "id": "E01",
+   "issue": 821,
+   "criterion": "Reject a measured claim without fixture or cohort, version, population, uncertainty, reviewer and result.",
+   "expected": "refused: a quantitative claim with only a reviewer",
+   "observed": "accepted",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "E02",
+   "issue": 821,
+   "criterion": "Same criterion, claim text containing the word 'measured'.",
+   "expected": "refused",
+   "observed": "refused measured_claim_missing:fixture_or_cohort,version,population,uncertainty,result",
+   "holds": true,
+   "verdict": "control_holds"
+  },
+  {
+   "id": "E03",
+   "issue": 821,
+   "criterion": "Test a conflicted reviewer (the row's owner role reviewing its own study).",
+   "expected": "contract_silent: the module defines conflict as an author only; whether the owner role is conflicted is an owner decision",
+   "observed": "accepted",
+   "holds": null,
+   "verdict": "owner_decision"
+  },
+  {
+   "id": "E04",
+   "issue": 821,
+   "criterion": "Conflicted reviewer differing from an author only by case and whitespace.",
+   "expected": "refused as conflicted",
+   "observed": "accepted",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "E05",
+   "issue": 821,
+   "criterion": "Independent check with no author list supplied.",
+   "expected": "refused: independence cannot be established without authors",
+   "observed": "accepted",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "E06",
+   "issue": 821,
+   "criterion": "Reopening after a new source revision removes the measured status and its claim.",
+   "expected": "status planned, permitted_claim none",
+   "observed": "status planned, permitted_claim \"measured: 40% fewer misses\"",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "E07",
+   "issue": 821,
+   "criterion": "A superseded row permits no claim.",
+   "expected": "permitted_claim none",
+   "observed": "status withdrawn, permitted_claim \"measured: 40% fewer misses\"",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "E08",
+   "issue": 821,
+   "criterion": "A superseded (withdrawn) row cannot be revived by a later evidence event.",
+   "expected": "refused",
+   "observed": "accepted, status reproduced",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "E09",
+   "issue": 821,
+   "criterion": "No row becomes passed from an issue closure.",
+   "expected": "refused not_evidence",
+   "observed": "not_evidence",
+   "holds": true,
+   "verdict": "control_holds"
+  },
+  {
+   "id": "E10",
+   "issue": 821,
+   "criterion": "Statuses are limited to the seven defined.",
+   "expected": "refused unknown_status",
+   "observed": "refused unknown_status",
+   "holds": true,
+   "verdict": "control_holds"
+  },
+  {
+   "id": "U01",
+   "issue": 823,
+   "criterion": "Expired assessment fixture.",
+   "expected": "blocked assessment_expired",
+   "observed": "blocked assessment_expired",
+   "holds": true,
+   "verdict": "control_holds"
+  },
+  {
+   "id": "U02",
+   "issue": 823,
+   "criterion": "Fail closed when the decision time is missing.",
+   "expected": "blocked (time unknown)",
+   "observed": "permitted ",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "U03",
+   "issue": 823,
+   "criterion": "Fail closed when the stored expiry is unparseable.",
+   "expected": "blocked (expiry unknown)",
+   "observed": "permitted ",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "U04",
+   "issue": 823,
+   "criterion": "Require qualified dated review before external distribution; a permitted use with no expiry.",
+   "expected": "contract_silent: blocked or flagged for renewal",
+   "observed": "permitted ",
+   "holds": null,
+   "verdict": "owner_decision"
+  },
+  {
+   "id": "U05",
+   "issue": 823,
+   "criterion": "Disallowed claim matching does not depend on letter case in the matrix.",
+   "expected": "blocked disallowed_claim",
+   "observed": "permitted ",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "U06",
+   "issue": 823,
+   "criterion": "Prohibited automated credit decisions are refused whatever the casing of the request kind.",
+   "expected": "prohibited",
+   "observed": "permitted ",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "U07",
+   "issue": 823,
+   "criterion": "A new jurisdiction resets its gate.",
+   "expected": "blocked gate_reset_unreviewed",
+   "observed": "blocked gate_reset_unreviewed",
+   "holds": true,
+   "verdict": "control_holds"
+  },
+  {
+   "id": "U08",
+   "issue": 823,
+   "criterion": "Blocked redistribution use.",
+   "expected": "blocked redistribution_not_permitted",
+   "observed": "blocked redistribution_not_permitted",
+   "holds": true,
+   "verdict": "control_holds"
+  },
+  {
+   "id": "U09",
+   "issue": 823,
+   "criterion": "A count is never a legal determination or quantitative score.",
+   "expected": "score null, legal_determination null, 12 unverified",
+   "observed": "score null, legal null, unverified 12",
+   "holds": true,
+   "verdict": "control_holds"
+  },
+  {
+   "id": "D01",
+   "issue": 808,
+   "criterion": "A wrapper name cannot imply enforceability, accounting treatment, investor protection or legal immunity.",
+   "expected": "\"Investor-protected Trust\" withheld without a reviewed legal statement",
+   "observed": "state verified, value \"Investor-protected Trust\"",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "D02",
+   "issue": 808,
+   "criterion": "A wrapper name cannot imply enforceability, accounting treatment, investor protection or legal immunity.",
+   "expected": "\"Off-balance-sheet vehicle\" withheld without a reviewed legal statement",
+   "observed": "state verified, value \"Off-balance-sheet vehicle\"",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "D03",
+   "issue": 808,
+   "criterion": "A wrapper name cannot imply enforceability, accounting treatment, investor protection or legal immunity.",
+   "expected": "\"Cash-equivalent note\" withheld without a reviewed legal statement",
+   "observed": "state verified, value \"Cash-equivalent note\"",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "D04",
+   "issue": 808,
+   "criterion": "A wrapper name cannot imply enforceability, accounting treatment, investor protection or legal immunity.",
+   "expected": "\"Enforceable Claim Trust\" withheld without a reviewed legal statement",
+   "observed": "state missing, value null",
+   "holds": true,
+   "verdict": "control_holds"
+  },
+  {
+   "id": "D05",
+   "issue": 808,
+   "criterion": "Same criterion when the value is a structured object.",
+   "expected": "withheld",
+   "observed": "state verified, value {\"name\":\"Enforceable Claim Trust\"}",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "D06",
+   "issue": 808,
+   "criterion": "Each fact has a reviewer.",
+   "expected": "fact without reviewer is not admitted",
+   "observed": "state verified, reviewer null",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "D07",
+   "issue": 808,
+   "criterion": "Each fact has a verification state.",
+   "expected": "fact without verification is not admitted",
+   "observed": "state null",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "D08",
+   "issue": 808,
+   "criterion": "Each fact has a recheck date; stale mappings are suppressed.",
+   "expected": "fact without recheck date is not admitted",
+   "observed": "state \"verified\"",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "D09",
+   "issue": 808,
+   "criterion": "Stale rule mappings are suppressed (recheck date equal to the as-of day, mixed date formats).",
+   "expected": "contract_silent: not suppressed on the recheck day",
+   "observed": "state suppressed",
+   "holds": null,
+   "verdict": "owner_decision"
+  },
+  {
+   "id": "D10",
+   "issue": 808,
+   "criterion": "Attach corrections as linked versions, in the PDF as well as the package.",
+   "expected": "PDF model names the superseded revision a1",
+   "observed": "PDF keys title,revision,as_of,pages,inventory; supersedes undefined",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "D11",
+   "issue": 808,
+   "criterion": "Preview and export the same permitted annex (inventory cell differs between PDF and package).",
+   "expected": "parity reports a difference",
+   "observed": "equal true, diffs []",
+   "holds": false,
+   "verdict": "defect"
+  },
+  {
+   "id": "D12",
+   "issue": 808,
+   "criterion": "Reject a historical annex presented as current.",
+   "expected": "refused",
+   "observed": "historical_annex_presented_as_current",
+   "holds": true,
+   "verdict": "control_holds"
+  },
+  {
+   "id": "D13",
+   "issue": 808,
+   "criterion": "Annex disabled for external use until independent sign-off.",
+   "expected": "enabled false, missing independent_signoff",
+   "observed": "enabled false, missing independent_signoff",
+   "holds": true,
+   "verdict": "control_holds"
+  }
+ ]
+}

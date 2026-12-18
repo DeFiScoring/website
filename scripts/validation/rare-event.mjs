@@ -167,6 +167,10 @@ export function gate({ labelled, min_independent = 10 }) {
 /** a, b: values per matched scenario. Robust only if the order holds in every scenario. */
 export function robustRanking(a, b) {
   if (a.length !== b.length) throw new RangeError('scenarios must be matched');
+  // A missing or non-numeric scenario value is not 0 (DFS-20261218-S02).
+  if (!a.length) return { robust: false, reason: 'no_scenarios' };
+  if (![...a, ...b].every((x) => typeof x === 'number' && Number.isFinite(x))) return { robust: false, reason: 'scenario_value_missing' };
+  if (a.every((x, i) => x === b[i])) return { robust: false, reason: 'tied_in_every_scenario' };
   const signs = a.map((x, i) => Math.sign(b[i] - x));
   const nz = signs.filter((s) => s !== 0);
   if (nz.length && nz.every((s) => s === nz[0])) return { robust: true, higher: nz[0] > 0 ? 'B' : 'A' };
