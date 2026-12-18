@@ -113,6 +113,14 @@ Each cell shows the measured max, then the budget. Bytes are in KiB.
 2. **Asset detail, unavailable, at 390px: 0.111**, down from 0.200 and with a budget of 0.14. The remaining shift is the unavailable block replacing the loading block above the registry record panel.
 3. The residual 0.04–0.09 on the research pages with complete data is the demo and coverage banners inserted above the results. That content depends on the data, so it cannot be reserved before the answer.
 
+## Budget changes
+
+Each rise is also recorded in the `changes` list of `test/fixtures/perf-budgets.json`.
+
+| Date | Cells | Change | Reason |
+|---|---|---|---|
+| 2026-12-18 | asset-detail, every profile and state | script 179 → 195 KiB, total 339/282 → 355/297 KiB (complete/unavailable), requests +1 | #994 (S15, #538) added the shared browser API client `api-client.js` (14.3 KiB) to the asset page; the registry panel reads through `DefiApi` instead of a direct `fetch`. It merged after enforcement but its checks ran before, so `main` measured 189,286 script bytes against 183,296. Same rule: measured max × 1.05. |
+
 ## Updating a budget
 
 A budget can rise only with a reason. When a change legitimately adds weight:
