@@ -155,6 +155,7 @@
   {"id":"ingest-market-sink","file":"test/ingest-market-sink.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#465","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"ingest-retry","file":"test/ingest-retry.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#351","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"input-trace","file":"test/input-trace.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#388","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"integration-pi-s36","file":"test/integration-pi-s36.mjs","lane":"deferred","prerequisites":[],"owner":"#843","exit":{"code":0,"total":"none"},"budget_s":30,"deferred":{"reason":"cross-feature seam checks for portfolio intelligence on synthetic fixtures (PASS/GAP/FAIL; S36_STRICT=1 fails on GAP); runner registration in test/run.mjs requested from S03 on #200 by DFS-20261218-S36","issue":"#200"}},
   {"id":"integration-evidence","file":"test/integration-evidence.mjs","lane":"runner","prerequisites":["git-history"],"owner":"#436","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"internal-paths","file":"test/internal-paths.mjs","lane":"runner","prerequisites":[],"owner":"#555","exit":{"code":0,"total":"count"},"budget_s":30},
   {"id":"job-lag","file":"test/job-lag.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#287","exit":{"code":0,"total":"count"},"budget_s":60},
