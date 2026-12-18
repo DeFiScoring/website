@@ -3,17 +3,10 @@
 
   // Currency-aware formatter (Intl.NumberFormat). The currency is always the
   // one the figures are in (the response `fiat`), never the local preference
-  // (#73): the preference is what was asked for, not what came back.
-  // Local display preference (defi.fiat). Figures still use the currency the
-  // response is actually in; this is only the fallback when a payload names none.
-  function fiatPref() {
-    try {
-      const v = (localStorage.getItem("defi.fiat") || "USD").toUpperCase();
-      return /^[A-Z]{3}$/.test(v) ? v : "USD";
-    } catch (_e) { return "USD"; }
-  }
+  // (#73): the preference is what was asked for, not what came back. A payload
+  // that names no currency is USD.
   function fmtFiat(n, currency) {
-    const ccy = (currency || fiatPref() || "USD").toUpperCase(); // #73: a figure with no stated currency is USD
+    const ccy = (currency || "USD").toUpperCase();
     try {
       return new Intl.NumberFormat(undefined, {
         style: "currency", currency: ccy, maximumFractionDigits: 2,
@@ -558,7 +551,7 @@
       // present (e.g. snapshot fallback in DefiAPI.getPortfolio).
       const total = Number(portfolio.portfolioFiat != null ? portfolio.portfolioFiat
                                                            : portfolio.total_value_usd || 0);
-      const fiat = (portfolio.fiat || fiatPref() || "USD").toUpperCase();
+      const fiat = (portfolio.fiat || "USD").toUpperCase();
       const scan = portfolioState(portfolio);
       document.getElementById("stat-value").textContent = fmtFiat(total, fiat);
       const metaEl = document.getElementById("stat-value-meta");
