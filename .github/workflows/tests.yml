@@ -377,6 +377,9 @@ jobs:
       - name: Pro reports page (browser, #743, #774-#778)
         run: node test/pro-ui.cjs
 
+      - name: Route-sweep UI fixes (browser, #1032-#1039, #1043)
+        run: node test/s38-ui-fixes.cjs
+
       # pro_shell and pro_reports stay off in _config.yml. A flag-on copy is
       # built into its own directory; the suite also checks the default _site/.
       - name: Build the Pro shell rehearsal copy (#809)
