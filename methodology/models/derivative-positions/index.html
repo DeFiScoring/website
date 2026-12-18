@@ -76,10 +76,11 @@ description: "How DeFi Scoring's derivative-position-risk@0.1.0-draft model work
   <section aria-labelledby="validation-status">
     <h2 id="validation-status">Validation status</h2>
     <p>Not yet validated against outcomes. No calibration, coverage or accuracy is claimed until #118 reports measured results.</p>
+<p>Implementation check, not validation: look-through attribution, <code>cohortSupply</code>, <code>loopLeverage</code>, <code>operatorConcentration</code> and <code>depegFeature</code> are recomputed by an independent oracle written from their definitions in <code>docs/models/oracles.md</code> (<code>scripts/oracle/class_oracle.py</code>, <code>test/class-oracle.mjs</code>). The record of results, including any registered divergence, is <code>docs/validation/models/2026-12-18-s13-class-oracles.md</code>.</p>
   </section>
   <section aria-labelledby="change-history">
     <h2 id="change-history">Change history</h2>
-    <ul><li>0.1.0-draft (2026-12-10): first slice. Look-through, traversal bounds, exact attribution, cohort supply, applicability matrix, inherited abstention and gate artifacts. Thresholds null. No reviewer sign-off.</li></ul>
+    <ul><li>0.1.0-draft (2026-12-10): first slice. Look-through, traversal bounds, exact attribution, cohort supply, applicability matrix, inherited abstention and gate artifacts. Thresholds null. No reviewer sign-off.</li><li>2026-12-18 (documentation only, version unchanged): validation status names the calculation oracle (DFS-20261218-S13).</li></ul>
   </section>
   <p class="mh-source">Generated from the model card <code>docs/models/cards/derivative-positions.md</code> and its parameter document <code>docs/models/classes/derivative/params.draft.json</code>. The fixture summary stays in the card. <a href="/methodology/models/">All models</a></p>
 </div>
