@@ -24,7 +24,7 @@ Open both:
 
 | Result | Meaning |
 |---|---|
-| Both serve | Cutover complete, staging alias intact. Continue. |
+| Both serve | Cutover complete; the workers.dev alias still answers. It is the same production Worker with production bindings, not an isolated staging copy. Continue. |
 | Apex only | Fine. `workers_dev: true` is now set in `wrangler.jsonc`, so the alias returns on the next deploy. |
 | workers.dev only | DNS cutover has not finished — see `docs/DEPLOYMENT.md`. |
 | **Neither** | **The site is down.** Stop and fix before anything else. |

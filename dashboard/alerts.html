@@ -39,6 +39,7 @@ sitemap: false
          dismisses rather than one that times out. -->
     <div id="webhook-secret" class="defi-card" style="display:none;margin:14px 0;border-color:var(--defi-accent)"></div>
 
+    <div id="channels-error" class="defi-empty" role="status" style="display:none"></div>
     <div id="channels-empty" class="defi-empty" style="display:none">
       No delivery channels yet. Add an email address, a Telegram chat ID, or a webhook endpoint.
     </div>
@@ -104,6 +105,7 @@ sitemap: false
       <strong>Now</strong> is what the evaluator read on its last pass — a rule can be active and
       matching yet still silent while it is cooling down.
     </p>
+    <div id="rules-error" class="defi-empty" role="status" style="display:none"></div>
     <div id="rules-empty" class="defi-empty" style="display:none">
       No rules configured yet. Add a rule above to start monitoring.
     </div>

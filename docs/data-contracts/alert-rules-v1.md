@@ -4,7 +4,9 @@
 Client: `assets/js/threshold-rule.js` (`/research/alerts/rule/`), which calls
 `GET /api/v1/alerts/metrics?subject_type=`, `GET/POST /api/v1/alerts/rules`,
 `PUT/DELETE /api/v1/alerts/rules/{id}`, `POST /api/v1/alerts/rules/dry-run`.
-**No route is registered yet** (shared router: S03); see the handoff.
+Routes: `worker/handlers/account-risk-v1.js`, mounted in `handleV1` and answering only when
+`ACCOUNT_RISK_API_ENABLED` is `"true"` (off until migration 0060 is applied). Contract:
+`docs/data-contracts/account-risk-v1.md`.
 
 ## Catalogue: only metrics that can produce events
 
@@ -15,7 +17,7 @@ Client: `assets/js/threshold-rule.js` (`/research/alerts/rule/`), which calls
 |---|---|---|---|
 | `rating.value` (/100, above) | asset, asset_watchlist | published item `overall.severity` | some class gate is `ready` (class-gate.js) and a snapshot is published |
 | `dimension.<k>` for each `COMMON_DIMENSIONS` key (/100, above) | asset, asset_watchlist | `dimensions[key=k].severity` when `assessed` | as above |
-| `coverage` (%, below) | asset, asset_watchlist | `coverage.value × 100` | a snapshot is published |
+| `coverage` (%, below) | asset, asset_watchlist | `coverage.value × 100`, a decimal shift of the source string with no rounding (2026-12-16: 0.7999996 is 79.99996, below 80) | a snapshot is published |
 | `portfolio.unpriced_share`, `portfolio.top_concentration` (%, above) | portfolio | portfolio-analysis | a dated portfolio series is recorded (not yet: S13) |
 
 Today no class has a gate-passed model (`class_model_not_ready`), so for assets
@@ -57,8 +59,10 @@ wallet` and a read-only reason.
 
 ## Service (`alertRulesService(deps)`) and repository
 
-CRUD over an injected repository (`MemoryRuleRepo` here; the D1 repository
-and its table are a request to S03, see the handoff). Each method takes the
+CRUD over an injected repository: `MemoryRuleRepo` for fixtures, and `D1RuleRepo`
+(`worker/lib/alert-rules-store-d1.js`, table `subject_alert_rules`, migration 0060)
+in the Worker. `test/account-risk-v1.mjs` runs one scenario through both and
+compares the answers. `update` is one conditional UPDATE on (id, user_id, version). Each method takes the
 session user and the tier limit the handler resolved (`alerts.rules`, S12).
 
 | Method | Answer |

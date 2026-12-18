@@ -13,10 +13,11 @@ sitemap: false
   <link rel="stylesheet" href="{{ '/assets/css/admin.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 </head>
 <body class="ds-admin">
+  <a class="ds-admin__skip" href="#admin-main">Skip to content</a>
   <header class="ds-admin__topbar">
     <div class="ds-admin__brand">
       <span class="ds-admin__brand-mark">DS</span>
-      <span class="ds-admin__brand-text">Admin</span>
+      <h1 class="ds-admin__brand-text">Admin</h1>
     </div>
     <nav class="ds-admin__tabs" id="admin-tabs">
       <button class="ds-admin__tab is-active" data-tab="users">Users</button>
@@ -32,11 +33,11 @@ sitemap: false
     </div>
   </header>
 
-  <main class="ds-admin__main">
+  <main class="ds-admin__main" id="admin-main" tabindex="-1">
     <!-- Auth gate fills here while we resolve session -->
     <section id="admin-gate" class="ds-admin__gate" hidden>
       <div class="ds-admin__gate-card">
-        <h1 id="admin-gate-title">Sign in required</h1>
+        <h2 id="admin-gate-title">Sign in required</h2>
         <p id="admin-gate-msg">You must be signed in with an admin wallet to access this dashboard.</p>
         <a class="ds-admin__btn" href="/dashboard/" id="admin-gate-cta">Go to dashboard to sign in</a>
       </div>
@@ -47,7 +48,7 @@ sitemap: false
       <header class="ds-admin__panel-head">
         <h2>Users</h2>
         <div class="ds-admin__filters">
-          <input type="search" id="users-q" placeholder="Search wallet, email or id…" autocomplete="off">
+          <input type="search" id="users-q" aria-label="Search users by wallet, email or id" placeholder="Search wallet, email or id…" autocomplete="off">
           <button class="ds-admin__btn" id="users-refresh">Refresh</button>
         </div>
       </header>
