@@ -99,6 +99,28 @@ Decision by the owner, 2026-12-16 (#531, #751): production keeps the record of r
 - **Binding.** The R2 bucket is **owner-provisioned**. This change makes no wrangler change and registers no binding. Writing entries from the revocation handlers waits for that binding.
 - **Rehearsal.** `node scripts/restore-rehearsal.mjs --revocations r2` runs the R2 form offline. The fixture's revocations are appended to an in-memory R2 fake (`test/lib/replay.mjs`), then read back, verified and re-applied. Deletions and billing still come from the fixture's corrective ledger. The checks hold the database to the fixture's full ledger, so a missing, partial or tampered R2 ledger fails them. The R2 form adds the check `revocation_ledger_verified`. Test: `test/revocation-ledger.mjs`.
 
+## Coordinated restore (added 2026-12-16)
+
+Some records must come back from the same restore point, because a fact in one is evidenced in another. The groups are listed in `recovery-classes.json`, and the rehearsal enforces them through the `coordinated_restore_point` check whenever a fixture declares per-table restore points.
+
+| Group | Classes | Why they must restore together | After the restore |
+|---|---|---|---|
+| `identity_and_money` | 1 Accounts, sessions, billing · 2 Configuration · 7 Audit | Mismatched points can revive a revoked key, re-apply a charge, or leave audit rows that name deleted accounts | Re-apply the corrective ledger (deletions, revocations, processed billing ids, configuration edits) and re-append audit rows from the outbox |
+| `publication` | 3 Registry · 5 Snapshots · 6 Model registry · 9 Evidence | A snapshot is publishable only when its asset is admitted, its model version exists and every evidence hash resolves in R2 | Revalidate the manifest against R2 and re-append registry events. Publication stays closed until both pass |
+| `ingestion` | 4 Observations · 8 Job state | A cursor ahead of the observations leaves a silent gap; a cursor behind them applies data twice | Resume cursors from D1 and re-run idempotently |
+
+Caches (class 10) are rebuilt, not restored.
+
+The coordinated fixture (`test/fixtures/restore-rehearsal/coordinated.json`, checked by `test/restore-coordinated.mjs`) adds four things to the base fixture:
+- configuration deletions and edits;
+- a registry lifecycle event;
+- audit rows re-appended from the outbox;
+- per-table restore points.
+
+Its added checks are `config_reapplied`, `registry_reconciled`, `audit_outbox_reappended` and `coordinated_restore_point`. Older fixtures keep their seven checks.
+
+Every recovery objective (RPO and RTO) is `pending_owner` in `recovery-classes.json` until the baseline is measured.
+
 ## Migration versus data rollback
 
 | Kind of change | Recovery |

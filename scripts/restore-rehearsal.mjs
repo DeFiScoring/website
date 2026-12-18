@@ -36,7 +36,7 @@ export const CHECKS = Object.freeze([
 export const EXPORT_FORMAT = "restore-export/1";
 export const LEDGER_TABLE = "d1_migrations";
 const DEFAULT_EXPORT_MANIFEST = "test/fixtures/restore-rehearsal/export-manifest.json";
-
+export const CONFIG_TABLES = Object.freeze(["alert_rules", "watchlists"]);
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 export function tableHash(db, table) {
   // Ordered by every column, so the hash does not depend on insert order.
@@ -178,18 +178,29 @@ function applyCorrective(db, ledger) {
     else if (e.kind === "billing_processed") db.prepare("UPDATE billing_events SET processed_at = ? WHERE event_id = ? AND processed_at IS NULL").run(e.at, e.id);
     else if (e.kind === "wallet_link_revoked") db.prepare("UPDATE wallet_links SET revoked_at = ? WHERE account_id = ? AND wallet = ? AND revoked_at IS NULL").run(e.at, e.account_id, e.wallet);
     else if (e.kind === "identity_unlinked") db.prepare("DELETE FROM account_identities WHERE provider = ? AND subject = ?").run(e.provider, e.subject);
+    // Configuration (alert rules, watchlists): deletions and edits after the restore point.
+    else if (e.kind === "config_deleted" && CONFIG_TABLES.includes(e.table)) db.prepare(`DELETE FROM ${e.table} WHERE id = ?`).run(e.id);
+    else if (e.kind === "config_updated" && CONFIG_TABLES.includes(e.table) && /^[a-z_]+$/.test(e.column)) db.prepare(`UPDATE ${e.table} SET ${e.column} = ? WHERE id = ?`).run(e.value, e.id);
+    // Registry lifecycle events are append-only: re-append the event, then project the status.
+    else if (e.kind === "registry_event") {
+      db.prepare("INSERT OR IGNORE INTO registry_events (event_id, asset_id, event, at) VALUES (?, ?, ?, ?)").run(e.id, e.asset, e.event, e.at);
+      db.prepare("UPDATE registry SET status = ? WHERE id = ?").run(e.event, e.asset);
+    }
+    // Audit rows written after the restore point come back from the outbox, never invented.
+    else if (e.kind === "audit_outbox") db.prepare("INSERT OR IGNORE INTO audit_log (seq, at, action) VALUES (?, ?, ?)").run(e.seq, e.at, e.action);
   }
 }
 
 // The post-restore checks. `fullLedger` is what happened after the restore
 // point (the truth the checks hold the restored database to), whatever was
 // actually re-applied.
-function postRestoreChecks({ db, before, fixture, manifest, fullLedger, lap = () => {} }) {
+function postRestoreChecks({ db, before, fixture, manifest, fullLedger, immutableBad, lap = () => {} }) {
   const checks = [];
   const add = (name, ok, detail) => checks.push({ name, ok, ...(detail ? { detail } : {}) });
 
-  // Immutable tables against the trusted manifest.
-  const bad = fixture.immutable_tables.filter((t) => tableHash(db, t) !== manifest[t]);
+  // Measured on the restored dump, before the ledger runs: rows re-appended
+  // from the outbox extend a table, they do not change what was restored.
+  const bad = immutableBad ?? fixture.immutable_tables.filter((t) => tableHash(db, t) !== manifest[t]);
   add("immutable_hash_mismatch", bad.length === 0, bad.length ? { tables: bad } : null);
   lap([5, 7, 9]); // snapshots, audit_log, evidence_manifest
   // Append-only triggers still enforced.
@@ -221,29 +232,65 @@ function postRestoreChecks({ db, before, fixture, manifest, fullLedger, lap = ()
   const replay = db.prepare("SELECT event_id FROM billing_events WHERE processed_at IS NULL").all().map((r) => r.event_id);
   const reapplied = replay.filter((id) => fullLedger.some((e) => e.kind === "billing_processed" && e.id === id));
   add("billing_not_reapplied", reapplied.length === 0, reapplied.length ? { reapplied } : null);
+
+  // Coordinated classes (#531): only when the fixture carries them, so older fixtures keep their seven checks.
+  const has = (t) => !!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
+  if (CONFIG_TABLES.some(has)) {
+    const problems = [];
+    for (const e of fullLedger) {
+      if (e.kind === "config_deleted" && db.prepare(`SELECT 1 FROM ${e.table} WHERE id = ?`).get(e.id)) problems.push(`${e.table}:${e.id} still present`);
+      if (e.kind === "config_updated") { const r = db.prepare(`SELECT ${e.column} AS v FROM ${e.table} WHERE id = ?`).get(e.id); if (!r || r.v !== e.value) problems.push(`${e.table}:${e.id} not updated`); }
+    }
+    add("config_reapplied", problems.length === 0, problems.length ? { problems } : null);
+  }
+  if (has("registry") && has("registry_events")) {
+    const evs = fullLedger.filter((e) => e.kind === "registry_event");
+    const problems = [];
+    for (const e of evs) if (!db.prepare("SELECT 1 FROM registry_events WHERE event_id = ?").get(e.id)) problems.push(`event ${e.id} missing`);
+    const last = new Map();
+    for (const r of db.prepare("SELECT asset_id, event FROM registry_events ORDER BY at, event_id").all()) last.set(r.asset_id, r.event);
+    for (const [asset, ev] of last) { const row = db.prepare("SELECT status FROM registry WHERE id = ?").get(asset); if (!row || row.status !== ev) problems.push(`registry ${asset} status ${row?.status} ≠ last event ${ev}`); }
+    add("registry_reconciled", problems.length === 0, problems.length ? { problems } : null);
+  }
+  if (fixture.restore_points) {
+    // Every table of a coordinated group must come from the same restore point.
+    const rc = JSON.parse(fs.readFileSync(path.join(root, "docs/architecture/recovery-classes.json"), "utf8"));
+    const mixed = [];
+    for (const [gid, g] of Object.entries(rc.groups)) {
+      const tables = rc.classes.filter((c) => g.classes.includes(c.id)).flatMap((c) => c.tables).filter((t) => t in fixture.restore_points);
+      const points = [...new Set(tables.map((t) => fixture.restore_points[t]))];
+      if (points.length > 1) mixed.push({ group: gid, points: Object.fromEntries(tables.map((t) => [t, fixture.restore_points[t]])) });
+    }
+    add("coordinated_restore_point", mixed.length === 0, mixed.length ? { mixed } : null);
+  }
+  if (fullLedger.some((e) => e.kind === "audit_outbox")) {
+    const missingSeq = fullLedger.filter((e) => e.kind === "audit_outbox").filter((e) => !db.prepare("SELECT 1 FROM audit_log WHERE seq = ? AND action = ?").get(e.seq, e.action)).map((e) => e.seq);
+    add("audit_outbox_reappended", missingSeq.length === 0, missingSeq.length ? { missing: missingSeq } : null);
+  }
   lap([1, 2]);
-  // Identity relationships (#751): accounts ↔ sessions, keys, wallet links,
-  // identities. No row points at an account that is not there.
-  const orphaned = [...new Set(db.prepare("PRAGMA foreign_key_check").all().map((r) => r.table))].sort();
-  add("relationship_orphaned", orphaned.length === 0, orphaned.length ? { tables: orphaned } : null);
-  // Links revoked before the restore point stay revoked; links revoked or
-  // identities unlinked after it are revoked or unlinked again.
-  const linkKey = (a, w) => `${a}/${w}`;
-  const activeLinks = new Set(db.prepare("SELECT account_id, wallet FROM wallet_links WHERE revoked_at IS NULL").all().map((r) => linkKey(r.account_id, r.wallet)));
-  const mustBeRevoked = [
-    ...before.prepare("SELECT account_id, wallet FROM wallet_links WHERE revoked_at IS NOT NULL").all().map((r) => linkKey(r.account_id, r.wallet)),
-    ...fullLedger.filter((e) => e.kind === "wallet_link_revoked").map((e) => linkKey(e.account_id, e.wallet)),
-  ].filter((k) => activeLinks.has(k));
-  const relinked = fullLedger.filter((e) => e.kind === "identity_unlinked")
-    .filter((e) => db.prepare("SELECT 1 FROM account_identities WHERE provider = ? AND subject = ?").get(e.provider, e.subject))
-    .map((e) => `${e.provider}/${e.subject}`);
-  add("link_rerevoked", mustBeRevoked.length === 0 && relinked.length === 0,
-    mustBeRevoked.length || relinked.length ? { wallet_links_active: mustBeRevoked, identities_linked: relinked } : null);
-  // Audit rows stay attributable: every actor is a live account or one the
-  // ledger deleted (the audit row outlives the account; it is never dropped).
-  const unattributable = db.prepare("SELECT seq, actor_account_id AS a FROM audit_log WHERE actor_account_id IS NOT NULL").all()
-    .filter((r) => !db.prepare("SELECT 1 FROM accounts WHERE id = ?").get(r.a) && !deleted.includes(r.a)).map((r) => r.seq);
-  add("audit_actor_unattributable", unattributable.length === 0, unattributable.length ? { seqs: unattributable } : null);
+  // Identity relationships (#751): only when the dump has the link tables.
+  // Coordinated fixtures that predate those tables keep their own checks.
+  if (has("wallet_links") && has("account_identities")) {
+    const orphaned = [...new Set(db.prepare("PRAGMA foreign_key_check").all().map((r) => r.table))].sort();
+    add("relationship_orphaned", orphaned.length === 0, orphaned.length ? { tables: orphaned } : null);
+    const linkKey = (a, w) => `${a}/${w}`;
+    const activeLinks = new Set(db.prepare("SELECT account_id, wallet FROM wallet_links WHERE revoked_at IS NULL").all().map((r) => linkKey(r.account_id, r.wallet)));
+    const mustBeRevoked = [
+      ...before.prepare("SELECT account_id, wallet FROM wallet_links WHERE revoked_at IS NOT NULL").all().map((r) => linkKey(r.account_id, r.wallet)),
+      ...fullLedger.filter((e) => e.kind === "wallet_link_revoked").map((e) => linkKey(e.account_id, e.wallet)),
+    ].filter((k) => activeLinks.has(k));
+    const relinked = fullLedger.filter((e) => e.kind === "identity_unlinked")
+      .filter((e) => db.prepare("SELECT 1 FROM account_identities WHERE provider = ? AND subject = ?").get(e.provider, e.subject))
+      .map((e) => `${e.provider}/${e.subject}`);
+    add("link_rerevoked", mustBeRevoked.length === 0 && relinked.length === 0,
+      mustBeRevoked.length || relinked.length ? { wallet_links_active: mustBeRevoked, identities_linked: relinked } : null);
+  }
+  // Audit rows stay attributable when the dump records an actor.
+  if (db.prepare("SELECT 1 FROM pragma_table_info('audit_log') WHERE name = 'actor_account_id'").get()) {
+    const unattributable = db.prepare("SELECT seq, actor_account_id AS a FROM audit_log WHERE actor_account_id IS NOT NULL").all()
+      .filter((r) => !db.prepare("SELECT 1 FROM accounts WHERE id = ?").get(r.a) && !deleted.includes(r.a)).map((r) => r.seq);
+    add("audit_actor_unattributable", unattributable.length === 0, unattributable.length ? { seqs: unattributable } : null);
+  }
   lap(7);
 
   return checks;
@@ -281,10 +328,12 @@ export function rehearse({ fixture, manifest, exportManifest: exp, expect = {}, 
   const tLoaded = clock();
   const timer = classTimer(tLoaded, clock);
   const fullLedger = fixture.ledger_after_restore_point ?? [];
+  // Immutable tables against the trusted manifest, before the ledger runs.
+  const immutableBad = fixture.immutable_tables.filter((t) => tableHash(db, t) !== manifest[t]);
   // Corrective ledger: what happened after the restore point, re-applied.
   applyCorrective(db, skipLedger ? [] : fullLedger);
   timer.lap([1, 2]);
-  const checks = postRestoreChecks({ db, before, fixture, manifest, fullLedger, lap: timer.lap });
+  const checks = postRestoreChecks({ db, before, fixture, manifest, fullLedger, immutableBad, lap: timer.lap });
   return outcome(checks, target, fixture, t0, tLoaded, timer.end(), timer.classMs);
 }
 
@@ -357,11 +406,12 @@ export async function rehearseWithRevocationLedger({ fixture, manifest, exportMa
   const tLoaded = clock();
   const timer = classTimer(tLoaded, clock);
   const fullLedger = fixture.ledger_after_restore_point ?? [];
+  const immutableBad = fixture.immutable_tables.filter((t) => tableHash(db, t) !== manifest[t]);
   applyCorrective(db, fullLedger.filter((e) => !REVOCATION_LEDGER_KINDS.includes(e.kind)));
   const read = await listRevocationsSince(bucket, Date.parse(fixture.restore_point));
   const counts = await reapplyAfterRestore(d1Of(db), read.entries, { tables: FIXTURE_TABLES });
   timer.lap([1, 2]);
-  const checks = postRestoreChecks({ db, before, fixture, manifest, fullLedger, lap: timer.lap });
+  const checks = postRestoreChecks({ db, before, fixture, manifest, fullLedger, immutableBad, lap: timer.lap });
   checks.push({ name: "revocation_ledger_verified", ok: read.ok, ...(read.ok ? {} : { detail: { problems: read.problems } }) });
   return outcome(checks, target, fixture, t0, tLoaded, timer.end(), timer.classMs, { revocations: { entries: read.entries.length, problems: read.problems.length, ...counts } });
 }

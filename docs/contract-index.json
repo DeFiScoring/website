@@ -1626,6 +1626,12 @@
    "owner_issue": 759,
    "status": "merged",
    "doc": "docs/data-contracts/reliability-reconciliation.md"
+  },
+  {
+   "id": "universe-change",
+   "owner_issue": 241,
+   "status": "draft",
+   "doc": "docs/data-contracts/universe-change.md"
   }
  ],
  "shared_files": [
@@ -4111,6 +4117,14 @@
    "status": "requested",
    "pr": 983,
    "note": "DFS-20261218-S14: crosswalk findings and run ledger (#154), migration 0058; line text on #200 issuecomment-7824548349"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "universe-change",
+   "test": "test/universe-change.mjs",
+   "status": "requested",
+   "note": "DFS-20261218-S32: requested on #200; anchor after admin-sources-view",
+   "pr": 1012
   }
  ]
 }
