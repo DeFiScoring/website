@@ -34,6 +34,9 @@ const BOARDS = {
 const VIEWS = [
   { id: "390", width: 390, height: 844, dsf: SHOTS ? 2 : 1 },
   { id: "320", width: 320, height: 568, reflow: true },
+  // CI has no Inter, so it draws a wider fallback font; force a wide one here
+  // so a local run catches what CI would (PR #990's first CI run).
+  { id: "320 wide font", width: 320, height: 568, reflow: true, wideFont: true },
   { id: "1440", width: 1440, height: 900 },
   { id: "1440@200%", width: 720, height: 450, dsf: 2 },
 ];
@@ -54,6 +57,7 @@ const VIEWS = [
     r.page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text()); });
     await r.page.goto(`${base}/prototype/713/pass3/${board}.html${scenario ? "?scenario=" + scenario : ""}`, { waitUntil: "load" });
     if (v.reflow) await r.page.addStyleTag({ content: REFLOW_905 });
+    if (v.wideFont) await r.page.addStyleTag({ content: '#dc-root *{font-family:"DejaVu Sans Mono",monospace!important}' });
     await r.page.waitForSelector("#dc-root > *");
     // The harness blocks every other origin (no network). The boards' only
     // outside request is the Inter stylesheet; its blocked load is expected.
