@@ -9,6 +9,7 @@
 //
 // Requires Node >= 22.5 for node:sqlite.
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import { runSuite, report, summaryRecord } from "./lib/run-summary.mjs";
@@ -434,6 +435,14 @@ const SUITES = [
   ["pro-acceptance", "Pro acceptance over one frozen two-wallet fixture: reports, reconciliation, review and issuance end to end (#743-#782)"],
 ];
 
+// Time limits from test/manifest.json (#556): a suite still running after its
+// timeout_s is stopped and reported as timed out, naming its last check, so a
+// hung suite cannot run into the job's own timeout unnamed. budget_s is the
+// expected time; a suite over it is listed in the summary, not failed.
+const manifest = JSON.parse(readFileSync(path.join(here, "manifest.json"), "utf8"));
+const limits = new Map(manifest.entries.filter((e) => e.lane === "runner").map((e) => [e.id, e]));
+const DEFAULT_TIMEOUT_S = manifest.default_timeout_s || 120;
+
 const [maj, min] = process.versions.node.split(".").map(Number);
 if (maj < 22 || (maj === 22 && min < 5)) {
   console.error(`These suites need Node >= 22.5 for node:sqlite (running ${process.versions.node}).`);
@@ -448,8 +457,9 @@ for (const [name, desc] of SUITES) {
   const r = await runSuite(process.execPath, ["--no-warnings", "--import", "./test/lib/net-guard.mjs", path.join(here, `${name}.mjs`)], {
     cwd: repoRoot,
     env: { ...process.env, DEFI_NET_GUARD: NET_GUARD_WARN.has(name) ? "warn" : "enforce" },
+    timeoutMs: (limits.get(name)?.timeout_s || DEFAULT_TIMEOUT_S) * 1000,
   });
-  results.push({ name, ...r });
+  results.push({ name, budgetMs: limits.get(name)?.budget_s ? limits.get(name).budget_s * 1000 : null, ...r });
 }
 
 const failed = report(results);
