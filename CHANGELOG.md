@@ -441,6 +441,13 @@ Schemas and tests only; no runtime, migration, `test/run.mjs` or
 - New `docs/routing-acceptance.md` records evidence for all 50 API, routing and export items.
 - `docs/smoke-checklist.md` no longer calls the workers.dev alias "staging". `docs/DEPLOYMENT.md` now says who answers the www redirect before and after the cutover (#570).
 
+## Unreleased — Test shims: KV expiry, batch atomicity pinned, cron completion vs invocation, D1 delivery order (#142, #82, #197)
+
+- `test/d1.mjs` KV now honours `expirationTtl` and `expiration` against an injectable clock (`new KV({ now })`, default `Date.now()` read per call): an expired key reads as missing and is left out of `list()`, which now reports each live key's `expiration`. Values stay plain strings in `.m`.
+- New deferred suite `test/shim-semantics.mjs` (29 checks): D1 `batch()` all-or-nothing on UNIQUE, FOREIGN KEY and CHECK failures at any position, no open transaction after a failure, concurrent batches do not mix; KV expiry at the boundary; a D1 + KV fixture through `worker.fetch` with an expired and an unexpired rate-limit bucket; an inventory that classifies every KV fake under `test/`.
+- New deferred suite `test/cron-completion.mjs` (12 checks): through `worker.scheduled`, a tick where one retention-prune sub-task fails records the invocation and its finish as `failed` and leaves `last_success_at` (jobSummary and job-lag) at the previous healthy tick; invoked-never-finished, `partial` and `skipped` runs are never completions.
+- New deferred suite `test/write-order-d1.mjs` (8 checks): on the D1 observation store, reversed and shuffled delivery leave identical rows and the same latest value (by effective time); replaying the whole sequence adds no row; a repeated attempt id adds no attempt.
+
 ## Unreleased — Dependency and price-shock templates, stress propagation prototype, oracle and bridge profiles (#519, #520, #521)
 
 All three are fixture-only. There is no route, table or migration, and nothing is shown to users.
