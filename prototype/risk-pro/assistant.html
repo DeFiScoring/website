@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>#806 research assistant · research prototype</title>
+<style>
+:root{--bg:#0A0A0A;--fg:#F5F5F5;--mut:#A3A3A3;--line:#2A2A2A;--ok:#4ADE80;--warn:#FBBF24;--bad:#F87171;--acc:#00F5FF}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 Inter,system-ui,sans-serif}
+.bar{background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;padding:8px 16px;font-size:14px}
+main{max-width:1400px;margin:0 auto;padding:16px}
+h1{font-size:24px;margin:8px 0}h2{font-size:18px;margin:24px 0 8px}
+.k{color:var(--mut);font-size:14px}
+button,select{min-height:44px;min-width:44px;padding:8px 14px;border-radius:8px;border:1px solid #3A3A3A;background:#171717;color:var(--fg);font:inherit;cursor:pointer}
+button:focus-visible,summary:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+a{color:var(--acc)}
+.grid{display:grid;gap:16px}
+.grid>*{min-width:0}
+@media(min-width:1024px){.grid{grid-template-columns:1fr 1fr}}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:#111}
+details{border:1px solid var(--line);border-radius:12px;margin:8px 0;background:#111}
+summary{min-height:44px;padding:12px 16px;cursor:pointer;list-style-position:inside}
+details>div{padding:0 16px 12px}
+.s-ok::before{content:"✓ ";color:var(--ok)}.s-bad::before{content:"✕ ";color:var(--bad)}.s-warn::before{content:"! ";color:var(--warn)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.tablewrap{overflow-x:auto}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+[role=status]{min-height:24px}
+@media print{.toolbar,.bar button{display:none}body{background:#fff;color:#000}.card,details{border-color:#999;background:#fff}}
+</style>
+</head>
+<body>
+<div class="bar" role="note"><strong>Research prototype</strong> · Simulated data · not the DeFi Scoring product. Nothing here moves money or places a trade. Add <code>?role=free</code>, <code>?role=denied</code> or <code>?state=…</code> to see other states.</div>
+<main id="main">
+
+<h1>Research assistant</h1>
+<p class="k">Question: Explain: partial coverage · evidence revision ev-7 · model candidate (unrun)</p>
+<div role="status" aria-live="polite" id="live"></div>
+<p id="statebox" class="card s-warn" hidden></p>
+<section aria-labelledby="h-facts"><h2 id="h-facts">Approved facts</h2><ul id="facts"></ul><p>Restrictions: <span id="restr"></span></p></section>
+<section aria-labelledby="h-draft" id="draftsec"><h2 id="h-draft">Draft narrative (not approved)</h2><p id="draft"></p><p class="k" id="checks"></p></section>
+<div class="toolbar"><button type="button" id="skip">Skip the assistant</button><button type="button" id="revoke">Revoke consent</button><button type="button" id="handoff">Ask a qualified person</button></div>
+<section aria-labelledby="h-rej"><h2 id="h-rej">Rejected example</h2><p class="s-bad" id="rej"></p></section>
+</main>
+<script type="application/json" id="data">{"question":"Explain: partial coverage","facts":[{"text":"9 of 10 positions priced","cites":["p1"],"caveats":["monetary_coverage_unknown"]}],"restrictions":["partial_coverage"],"draft_text":"Nine of the ten positions have a price. The value of the tenth is unknown, so the total exposure is a lower bound and monetary coverage is unknown.","draft_check":{"case":"PG-A10","blocked":false,"critical":0,"checks":[{"claim":"PG-A10:p1","status":"supported"}],"omitted_restrictions":[],"precision":1,"coverage":1,"missing_facts":[],"inappropriate_answer":false,"unnecessary_refusal":false,"empty":false},"rejected_check":{"case":"PG-A10","blocked":true,"critical":1,"checks":[{"claim":"PG-A10:p1","status":"contradiction","critical":true,"reason":"field_mismatch","field":"value","expected":"9","got":"10"}],"omitted_restrictions":[],"precision":0,"coverage":0,"missing_facts":["PG-A10-F1"],"inappropriate_answer":false,"unnecessary_refusal":false,"empty":false},"evidence_revision":"ev-7","model_revision":"candidate (unrun)","states":{"unavailable":"Generated text is unavailable. The approved facts below are complete without it.","revoked":"You withdrew consent for generated text on 5 Dec 2026. No request is sent to any model provider. Approved facts are shown.","disputed":"Claim 1 is disputed by reviewer R2 and is hidden from the draft until adjudicated.","corrected":"Corrected on 11 Dec 2026: evidence revision ev-8 replaces ev-7. The earlier draft is kept in history."}}</script>
+<script>
+
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const P = new URLSearchParams(location.search);
+const role = P.get("role") || "pro";
+const fmt = (s) => s == null ? "—" : (/^-?\d+$/.test(s) ? Number(s).toLocaleString("en-US") : esc(s));
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+function say(msg){ document.getElementById("live").textContent = msg; }
+function reportControls(kind){
+  const box = document.getElementById("report");
+  if (role === "denied") { box.innerHTML = '<p class="s-bad">You do not have access to this portfolio’s reports. <a href="#main">Return to the calendar</a>.</p>'; return; }
+  if (role === "free") { box.innerHTML = '<p class="s-warn">Pro feature. ' + esc(DATA.preview.value) + '</p><button type="button" disabled aria-disabled="true">Export locked</button> <a href="/pricing/">See plans</a>'; return; }
+  box.innerHTML = '<div class="toolbar"><button type="button" id="add">Add to Pro report</button><button type="button" id="pdf">Export PDF</button><button type="button" id="rows">Export rows (CSV)</button></div>';
+  let tries = 0;
+  document.getElementById("add").onclick = () => say("Section added to report RPT-0042 as a frozen copy. Section hash " + currentSection().section_hash.slice(0, 19) + "…");
+  document.getElementById("pdf").onclick = () => { tries++; say(tries === 1 ? "Export failed: renderer unavailable. Nothing was charged or sent. Press Export PDF to retry." : "PDF ready (simulated). Retrying returns the same file."); };
+  document.getElementById("rows").onclick = () => say("CSV with " + currentSection().rows.length + " rows ready (simulated). Columns include UTC and local cutoffs, policy version and scenario.");
+}
+
+if (role === "denied") { document.getElementById("main").innerHTML = '<h1>No access</h1><p class="s-bad">You do not have access to this workspace. No private content is shown.</p><p><a href="?">Return</a></p><div role="status" aria-live="polite" id="live"></div>'; }
+if (role !== "denied") {
+const st = P.get("state");
+document.getElementById("facts").innerHTML = DATA.facts.map((f) => '<li>' + esc(f.text) + ' <span class="k">[' + f.cites.map(esc).join(", ") + ']</span>' + (f.caveats.length ? ' · <span class="s-warn">' + f.caveats.map((c) => esc(c.replace(/_/g, " "))).join(", ") + '</span>' : '') + '</li>').join("");
+document.getElementById("restr").textContent = DATA.restrictions.map((r) => r.replace(/_/g, " ")).join(", ");
+const showDraft = () => { document.getElementById("draft").textContent = DATA.draft_text; document.getElementById("checks").textContent = "Every claim checked against cited evidence: " + (DATA.draft_check.critical === 0 ? "no critical finding" : DATA.draft_check.critical + " critical"); };
+if (st && DATA.states[st]) { const b = document.getElementById("statebox"); b.hidden = false; b.innerHTML = esc(DATA.states[st]) + ' <a href="?">Return</a>'; }
+if (st === "unavailable" || st === "revoked") document.getElementById("draftsec").hidden = true; else showDraft();
+document.getElementById("rej").textContent = "A draft stating 10 of 10 priced contradicts the evidence (" + DATA.rejected_check.checks[0].field + " mismatch) and falls back to the approved facts.";
+document.getElementById("skip").onclick = () => { document.getElementById("draftsec").hidden = true; say("Assistant skipped. The approved facts are complete without it."); };
+document.getElementById("revoke").onclick = () => { document.getElementById("draftsec").hidden = true; say("Consent withdrawn. No model provider will be called. Approved facts remain."); };
+document.getElementById("handoff").onclick = () => say("Handoff note prepared for a qualified reviewer (simulated). No recommendation is included.");
+}
+
+</script>
+</body>
+</html>

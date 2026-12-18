@@ -29,7 +29,7 @@
 
 import { circulatingCapUsd, sumCaps, CAP_STATUS, CAP_MATH_VERSION } from './cap-math.js';
 
-export const NETTING_RULES_VERSION = '1.0.0';
+export const NETTING_RULES_VERSION = '1.1.0';
 
 export const NETTING_STATUS = Object.freeze({
   netted: 'netted',
@@ -42,15 +42,18 @@ export const NETTING_STATUS = Object.freeze({
 
 /** A row in one of these states publishes no counted supply and no cap. */
 export const WITHHELD_STATUSES = Object.freeze([
-  NETTING_STATUS.backingUnknown, NETTING_STATUS.cycleDetected, NETTING_STATUS.partial,
+  NETTING_STATUS.backingUnknown, NETTING_STATUS.cycleDetected, NETTING_STATUS.partial, NETTING_STATUS.unreconciled,
 ]);
 
 /**
- * v1 policy for `unreconciled`. The counted supply (the native legs) is
- * itself evidenced, so the row keeps its cap with a flag and the residual is
- * shown. Rules v2 may change this to withhold once a baseline exists.
+ * Policy for `unreconciled` (rules 1.1.0): withhold. An escrow that does not
+ * match the minted bridged supply means the asset's supply story is not
+ * established, so the row publishes no counted supply and no cap; the
+ * residual stays visible. This matches #165's FLAG_REASONS, where an
+ * `unreconciled` flag withholds the row as `unreconciled-representation`.
+ * (Rules 1.0.0 flagged the row and kept its cap.)
  */
-export const UNRECONCILED_POLICY = 'flag';
+export const UNRECONCILED_POLICY = 'withhold';
 
 export const REPRESENTATION = Object.freeze({
   wraps: 'wrapped',
@@ -334,7 +337,10 @@ export function nettedSupply(asset, relationships, supplyObservations, opts = {}
     reasons: [...reasons].sort(),
     counted,
     legs,
-    excluded: legs.filter((l) => !l.counted).map((l) => ({ deploymentId: l.deploymentId, leg: l.leg, supply: l.supply, reason: l.reason })),
+    // An excluded duplicate names the canonical leg or asset that already
+    // counts its supply, and the evidence for that relationship (#164).
+    excluded: legs.filter((l) => !l.counted).map((l) => ({ deploymentId: l.deploymentId, leg: l.leg, supply: l.supply, reason: l.reason,
+      ...(l.backedBy ? { backed_by: l.backedBy, evidence: l.evidence } : {}) })),
     residuals,
     representation,
     exclusion,
@@ -382,7 +388,9 @@ export function nettedUniverse(assets, relationships, supplyObservations, prices
         : row.representation ? REASONS.representation
         : !p ? REASONS.noPrice
         : row.cap ? row.cap.status : REASONS.supplyMissing;
-      notInTotal.push({ assetId: a.id, reason });
+      // A representation names the canonical subject it is counted through (#164).
+      notInTotal.push(reason === REASONS.representation && row.representation?.of
+        ? { assetId: a.id, reason, counted_via: row.representation.of } : { assetId: a.id, reason });
     }
 
     // Naive: every observed leg (native and bridged) at the row's price.

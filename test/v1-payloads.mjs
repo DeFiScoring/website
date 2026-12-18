@@ -29,7 +29,10 @@ import { appendPrice, appendSupply, latestPrice, latestSupply } from "../worker/
 import { selectCohort } from "../worker/lib/cohort-selection.js";
 import { buildSnapshot, persistSnapshot } from "../worker/lib/rank-snapshot.js";
 import { computeCoverage, persistCoverage } from "../worker/lib/coverage.js";
-import { submitRequest, stewardAction } from "../worker/lib/corrections.js";
+import { submitRequest, stewardAction, STATES, REPORTER_KINDS, REASON_CATEGORIES, FIELDS } from "../worker/lib/corrections.js";
+import { ROW_STATUS } from "../worker/lib/rank-snapshot.js";
+import { CAP_STATUS } from "../worker/lib/cap-math.js";
+import { makeValidator } from "./lib/schema-lite.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(root, "test/fixtures/v1-payloads");
@@ -307,6 +310,70 @@ for (const [name, p] of Object.entries(A)) {
   check(`${name}: key shape unchanged`, JSON.stringify(pin.shape) === JSON.stringify(shape(p.body)), { pinned: pin.shape, now: shape(p.body) });
   const { shape: _s, ...pinBody } = pin;
   check(`${name}: payload equals the pinned example`, JSON.stringify(pinBody) === JSON.stringify(p));
+}
+
+// ---- #166: the payload schemas. Each pinned body's data is validated against
+// its $def in docs/data-contracts/schemas/read-api-v1.schema.json, the
+// schema's enums are compared with the code's constants, and a mutated copy
+// of each kind must be refused, so the schema cannot drift from the handlers
+// or quietly accept anything.
+{
+  const SCHEMA = JSON.parse(fs.readFileSync(path.join(root, "docs/data-contracts/schemas/read-api-v1.schema.json"), "utf8"));
+  const v = makeValidator(SCHEMA);
+  const D = SCHEMA.$defs;
+  // Which pinned payload carries which $def, and where.
+  const rowsOf = (name, pick) => (A[name] ? [].concat(pick(A[name].body.data)) : []);
+  const KINDS = {
+    rankingRow: ["rankings"].flatMap((n) => rowsOf(n, (d) => d)),
+    capitalizationDetail: ["capitalization", "capitalization-withheld", "capitalization-price-licence-withheld"].flatMap((n) => rowsOf(n, (d) => d)),
+    historyPoint: ["capitalization-history"].flatMap((n) => rowsOf(n, (d) => d)),
+    correctionEntry: [...rowsOf("corrections-log", (d) => d), ...rowsOf("asset-corrections", (d) => d.entries)],
+  };
+  for (const [def, items] of Object.entries(KINDS)) {
+    check(`schema (#166): $defs.${def} exists and the pinned payloads give it at least one example`, !!D[def] && items.length > 0, { def, n: items.length });
+    const bad = items.map((x, i) => [i, v(def, x)]).filter(([, e]) => e.length);
+    check(`schema (#166): every pinned ${def} validates (${items.length})`, bad.length === 0, bad.slice(0, 3));
+  }
+  // Mutations: each must be refused.
+  const mut = (x, f) => { const y = JSON.parse(JSON.stringify(x)); f(y); return y; };
+  const M = [
+    ["rankingRow", KINDS.rankingRow[0], (y) => { y.rank = "1"; }, "rank as a string"],
+    ["rankingRow", KINDS.rankingRow[0], (y) => { y.rank_status = "hidden"; }, "unknown rank_status"],
+    ["rankingRow", KINDS.rankingRow[0], (y) => { y.circulating_market_cap.value = 10500000; }, "cap value as a number, not an exact decimal string"],
+    ["rankingRow", KINDS.rankingRow[0], (y) => { y.fully_diluted_valuation = { value: "1" }; }, "an FDV inside a ranking row"],
+    ["capitalizationDetail", KINDS.capitalizationDetail[0], (y) => { delete y.null_reasons; }, "missing null_reasons"],
+    ["capitalizationDetail", KINDS.capitalizationDetail[0], (y) => { y.circulating_market_cap.cap_status = "estimated"; }, "unknown cap_status"],
+    ["capitalizationDetail", KINDS.capitalizationDetail[0], (y) => { y.protocol_tvl = { value: "5" }; }, "a TVL value where only null is published"],
+    ["historyPoint", KINDS.historyPoint[0], (y) => { y.revision = "1"; }, "revision as a string"],
+    ["correctionEntry", KINDS.correctionEntry[0], (y) => { y.reporter_contact = "x@example.invalid"; }, "reporter contact published"],
+    ["correctionEntry", KINDS.correctionEntry[0], (y) => { y.state = "approved"; }, "unknown state"],
+  ];
+  for (const [def, base, f, label] of M) check(`schema (#166): ${def} refuses ${label}`, !!base && v(def, mut(base, f)).length > 0);
+  // #172: the nft cohort uses indicative_value and never circulating_market_cap.
+  const NFT_LABEL = "Indicative (floor × eligible supply), not market cap";
+  const indicativeOf = (cap, { capStatus = true } = {}) => {
+    const y = { value: cap.value, unit: cap.unit, reason: cap.reason, measure: "indicative", label: NFT_LABEL };
+    if (capStatus) y.cap_status = cap.cap_status ?? null;
+    return y;
+  };
+  const nftRow = mut(KINDS.rankingRow[0], (y) => { y.indicative_value = indicativeOf(y.circulating_market_cap); delete y.circulating_market_cap; });
+  check("schema (#172): an nft ranking row validates under indicative_value", v("rankingRow", nftRow).length === 0, v("rankingRow", nftRow));
+  check("schema (#172): a ranking row with both measure keys is refused",
+    v("rankingRow", { ...KINDS.rankingRow[0], indicative_value: indicativeOf(KINDS.rankingRow[0].circulating_market_cap) }).length > 0);
+  check("schema (#172): a ranking row with neither measure key is refused",
+    v("rankingRow", mut(KINDS.rankingRow[0], (y) => { delete y.circulating_market_cap; })).length > 0);
+  const nftPoint = mut(KINDS.historyPoint[0], (y) => { y.indicative_value = indicativeOf(y.circulating_market_cap, { capStatus: false }); delete y.circulating_market_cap; });
+  check("schema (#172): an nft history point validates without cap_status", v("historyPoint", nftPoint).length === 0, v("historyPoint", nftPoint));
+  const nftDetail = mut(KINDS.capitalizationDetail[0], (y) => { y.indicative_value = indicativeOf(y.circulating_market_cap); delete y.circulating_market_cap; });
+  check("schema (#172): an nft capitalization detail validates under indicative_value", v("capitalizationDetail", nftDetail).length === 0, v("capitalizationDetail", nftDetail));
+  // Enums agree with the code.
+  const en = (def, prop) => (D[def]?.properties?.[prop]?.enum || D[def]?.enum || []).filter((x) => x !== null).slice().sort();
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify([...b].sort());
+  check("schema (#166): rankStatus = ROW_STATUS plus not-catalogued", same(en("rankStatus"), [...Object.values(ROW_STATUS), "not-catalogued"]), en("rankStatus"));
+  check("schema (#166): capValue.cap_status = CAP_STATUS", same(en("capValue", "cap_status"), Object.values(CAP_STATUS)), en("capValue", "cap_status"));
+  check("schema (#166): correctionEntry state, field, reporter_kind and reason_category = corrections.js",
+    same(en("correctionEntry", "state"), STATES) && same(en("correctionEntry", "field"), FIELDS) &&
+    same(en("correctionEntry", "reporter_kind"), REPORTER_KINDS) && same(en("correctionEntry", "reason_category"), REASON_CATEGORIES));
 }
 
 const failed = results.filter((r) => !r.ok);

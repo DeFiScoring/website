@@ -13,9 +13,24 @@
 // Every handler returns null for a path it does not own; the order below
 // makes each path owned by exactly one handler (test/v1-dispatch.mjs).
 // A /api/v1 path no handler owns is a typed 404 here, never the site's HTML.
-// Reads are public: no cookie, session or key is read. Only
-// POST /api/v1/corrections writes, and it fails closed without a limiter
-// or without the KV store the limiter needs.
+// The public reads read no cookie, session or key. POST /api/v1/corrections
+// writes, and it fails closed without a limiter or without the KV store the
+// limiter needs. The signed-in customer routes for asset watchlists, subject
+// alert rules and alert preferences (#226–#228, handleAccountRiskV1, declared
+// in ACCOUNT_RISK_ROUTES, not V1_ROUTES) need a session, and answer only when
+// ACCOUNT_RISK_API_ENABLED is "true"; otherwise
+// their paths get this dispatcher's typed 404, as before they existed. The
+// variable goes on once migration 0060 is applied (owner / session 03).
+//
+// Read limit (#166, "rate limiting uses the existing per-IP mechanism"):
+// when the router passes opts.readRateLimit (the site's rateLimit() bound to
+// a v1 read key), every GET/HEAD is counted per IP before dispatch. A refusal
+// is the typed v1 error `rate_limited` (HTTP 429, Retry-After, no-store), not
+// the site's legacy JSON. Reads fail open like every other read limit here:
+// without the option, or when the limiter itself has no KV, nothing is
+// refused. Router line for Session 03:
+//
+//   handleV1(request, env, { rateLimit: ..., readRateLimit: (r) => rateLimit(r, env, "/api/v1:read", 120, 60) })
 // ----------------------------------------------------------------------------
 
 import { handleV1Corrections } from './corrections.js';
@@ -23,6 +38,7 @@ import { handleV1Rankings } from './rankings.js';
 import { handleV1Coverage } from './coverage.js';
 import { handleV1Directory } from './assets.js';
 import { handleV1Evidence } from './evidence.js';
+import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from '../account-risk-v1.js';
 import { respond, errorBody, ERROR_CODES } from '../../lib/read-envelope.js';
 
 export const V1_ROUTES = Object.freeze([
@@ -42,6 +58,11 @@ export const V1_ROUTES = Object.freeze([
   { method: 'GET', path: '/api/v1/entities/{id}', handler: 'handleV1Directory' },
   { method: 'GET', path: '/api/v1/registry/changes', handler: 'handleV1Directory' },
 ]);
+// V1_ROUTES is the public read registry: the API client and the contract index
+// treat every entry as public and served. The signed-in routes (#226–#228) are
+// declared in ACCOUNT_RISK_ROUTES instead and dispatched below, behind
+// ACCOUNT_RISK_API_ENABLED.
+export { ACCOUNT_RISK_ROUTES };
 
 const ORDER = [
   ['handleV1Corrections', handleV1Corrections],
@@ -49,7 +70,22 @@ const ORDER = [
   ['handleV1Coverage', handleV1Coverage],
   ['handleV1Evidence', handleV1Evidence],
   ['handleV1Directory', handleV1Directory],
+  // Off unless the variable is exactly "true": null falls through to the typed 404.
+  ['handleAccountRiskV1', (request, env, opts) => (env?.ACCOUNT_RISK_API_ENABLED === 'true' ? handleAccountRiskV1(request, env, opts) : null)],
 ];
+
+// The typed v1 refusal for a read over its limit. Never cached: the next
+// request after the window must reach the dispatcher.
+function rateLimited(url, refused, opts) {
+  const now = (opts.now || Date.now)();
+  const body = errorBody('rate_limited', 'too many requests from this address; retry after the window', { now, self: url.pathname + url.search });
+  const retry = refused.headers && refused.headers.get('retry-after');
+  return new Response(JSON.stringify(body), {
+    status: ERROR_CODES.rate_limited,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+      ...(retry && /^\d+$/.test(retry) ? { 'retry-after': retry } : {}) },
+  });
+}
 
 export async function handleV1(request, env, opts = {}) {
   const url = new URL(request.url);
@@ -61,6 +97,11 @@ export async function handleV1(request, env, opts = {}) {
   // The site's rateLimit() fails open without KV; submissions must not, so
   // without DEFI_CACHE no limiter is passed and corrections answers 503.
   const limiter = typeof opts.rateLimit === 'function' && env?.DEFI_CACHE ? opts.rateLimit : undefined;
+  if ((request.method === 'GET' || request.method === 'HEAD') && typeof opts.readRateLimit === 'function') {
+    let refused = null;
+    try { refused = await opts.readRateLimit(request); } catch { refused = null; }   // fail open
+    if (refused && refused.status === 429) return rateLimited(url, refused, opts);
+  }
   for (const [name, h] of ORDER) {
     const res = await h(request, env, { ...opts, rateLimit: limiter });
     if (res) {

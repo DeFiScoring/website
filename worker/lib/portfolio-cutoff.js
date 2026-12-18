@@ -23,7 +23,7 @@
 //   - Corrections make a new manifest that names the one it supersedes; the
 //     original stays as it was.
 
-import { hashOf } from './pi-hash.js';
+import { hashOf, opaqueRef } from './pi-hash.js';
 
 export const PARTITION_KINDS = Object.freeze(['wallet', 'market', 'token', 'fx']);
 export const OUTCOMES = Object.freeze(['ok', 'failed', 'missing', 'unsupported_chain', 'late']);
@@ -46,12 +46,25 @@ export function requiredPartitions(snapshot, policy) {
 
 /**
  * Seal a view.
- * input: { tenant_id, snapshot, membership_version, cutoff (ms), policy: { revision, market[], token[], fx[], supported_chains[] },
+ * input: { tenant_id, snapshot, membership_version? (must equal snapshot.membership_version), cutoff (ms), policy: { revision, market[], token[], fx[], supported_chains[] },
  *          reads: [{ kind, key, outcome, observed_at, chain, branch: { height, hash, parent_hash? }, rows: [], input_hash }],
  *          supersedes? }
  */
 export function sealView(input) {
   const { snapshot, cutoff, policy } = input;
+  // A snapshot is sealed only for the tenant that owns its book (#847). A
+  // snapshot with no tenant binding is refused rather than trusted.
+  if (!snapshot?.tenant_ref || typeof input.tenant_id !== 'string' || opaqueRef('tref', input.tenant_id) !== snapshot.tenant_ref) {
+    return Object.freeze({ ok: false, code: 'not_found' });
+  }
+  // The snapshot names the membership version it was taken from (#1018). A
+  // view is sealed only for that version: an older snapshot cannot be
+  // relabelled as the current membership, and an unversioned one is refused.
+  if (!Number.isInteger(snapshot.membership_version)) return Object.freeze({ ok: false, code: 'snapshot_unversioned' });
+  if (input.membership_version !== undefined && input.membership_version !== snapshot.membership_version) {
+    return Object.freeze({ ok: false, code: 'snapshot_version_mismatch', snapshot_version: snapshot.membership_version, claimed_version: input.membership_version });
+  }
+  const membership_version = snapshot.membership_version;
   const required = requiredPartitions(snapshot, policy);
   const byKey = new Map((input.reads || []).map((r) => [r.kind + '|' + r.key, r]));
   const partitions = [];
@@ -98,10 +111,10 @@ export function sealView(input) {
     schema: 'portfolio-view/1',
     book_id: snapshot.book_id,
     snapshot_hash: snapshot.snapshot_hash,
-    membership_version: input.membership_version,
+    membership_version,
     cutoff,
     policy_revision: policy.revision,
-    job_id: jobIdFor({ tenant_id: input.tenant_id, book_id: snapshot.book_id, membership_version: input.membership_version, cutoff, policy_revision: policy.revision }),
+    job_id: jobIdFor({ tenant_id: input.tenant_id, book_id: snapshot.book_id, membership_version, cutoff, policy_revision: policy.revision }),
     status,
     required: required.length,
     coverage: { ok: partitions.filter((p) => p.state === 'ok').length, absent: partitions.filter((p) => p.state === 'absent').length, unread: unread.length },

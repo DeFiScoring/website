@@ -295,6 +295,10 @@
     var ans = await SRC.rankings({ cohort: q.cohort || "fungible", as_of: q.as_of, cls: q.class, band: q.band, status: q.status, q: q.q, sort: q.sort || "rank", page: q.page });
     if (my !== seq) return; // a newer request owns the page
     results.removeAttribute("aria-busy");
+    // The filters arrive with the first answer (#537): their cohort and snapshot
+    // options come from it, and showing them earlier meant the banners and strip
+    // pushed them down the screen when the data landed.
+    $("rs-filters").hidden = false;
     $("rs-pager").hidden = true;
 
     if (!ans.ok) {

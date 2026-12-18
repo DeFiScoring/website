@@ -172,7 +172,7 @@
   }
 
   async function fixtureAsset(id, asOf) {
-    if (!ID_RE.test(id || "")) return notFound(id, "'" + (id || "") + "' is not an asset identifier.");
+    if (!ID_RE.test(id || "")) return notFound(id, id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier.");
     var d;
     try {
       d = await getJson(FIXTURES + "assets/" + id + ".json");
@@ -378,7 +378,7 @@
     }
   }
   async function rating(id, snapshotId) {
-    if (!ID_RE.test(id || "")) return { ok: false, reason: "not-found", message: "'" + (id || "") + "' is not an asset identifier." };
+    if (!ID_RE.test(id || "")) return { ok: false, reason: "not-found", message: id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier." };
     if (live()) {
       try {
         return Object.assign({ ok: true, demo: false }, await getJson((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/ratings/" +

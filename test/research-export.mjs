@@ -70,7 +70,8 @@ for (const f of files) {
     if (!same) check(`${tag}: CSV and JSON carry the same values`, false);
 
     // Facts: every numeric value carries unit, status, observed-at, source, snapshot and model.
-    const bad = rows.filter((r) => isNum(r.value) && r.field !== "missing_input" && !(r.unit && r.status && r.observed_at && r.source && r.snapshot_id && r.model_version));
+    // The `export` section is the file's own identity (format version), not a measurement.
+    const bad = rows.filter((r) => isNum(r.value) && r.field !== "missing_input" && r.section !== "export" && !(r.unit && r.status && r.observed_at && r.source && r.snapshot_id && r.model_version));
     if (bad.length) check(`${tag}: every numeric value has unit, status, observed-at and source`, false, bad.slice(0, 3));
 
     // Recompute: cap = price × supply; overall = Σ contributions; contribution = weight × severity.
@@ -161,6 +162,39 @@ check("every fixture name round-trips through CSV", files.every((f) => { const d
 
 check("file name: symbol, identifier and snapshot, filesystem-safe", X.fileName(await ex(symId("AUR")), "csv") === `AUR_${symId("AUR")}_ds-demo-2026-12-01.csv`);
 check("demo exports say so", (await ex(symId("AUR"))).demo === true && /Demo data/.test((await ex(symId("AUR"))).notice));
+// #222/#124/#234: the CSV carries the same file identity as the JSON, demo marker included.
+{
+  const x = await ex(symId("AUR"));
+  const csv = parseCSV(X.toCSV(x));
+  const exp = (field) => csv.find((r) => r[0] === "export" && r[2] === field);
+  check("CSV: a demo export says so in the CSV too (demo row true, notice row with the JSON notice)",
+    exp("demo")?.[3] === "true" && exp("notice")?.[3] === x.notice, { demo: exp("demo"), notice: exp("notice") });
+  check("CSV: export_version, licence register, snapshot id, as-of and model version are all in the CSV",
+    exp("export_version")?.[3] === x.export_version && exp("licence_register")?.[3] === String(x.licence_register || "")
+    && csv.some((r) => r[0] === "snapshot" && r[2] === "as_of" && r[3] === x.snapshot.as_of)
+    && csv.slice(1).every((r) => r[X.COLUMNS.indexOf("snapshot_id")] === x.snapshot.snapshot_id && r[X.COLUMNS.indexOf("model_version")] === x.snapshot.model_version));
+  const live = { ...x, demo: false, notice: null };
+  const lc = parseCSV(X.toCSV(live));
+  check("CSV: a non-demo export has demo false and no notice row", lc.some((r) => r[0] === "export" && r[2] === "demo" && r[3] === "false") && !lc.some((r) => r[2] === "notice"));
+}
+// CSV escaping: line breaks (LF and CRLF) inside a cell round-trip.
+{
+  const br = { ...evil, asset: { ...evil.asset, name: "Line one\nline two\r\nline three, \"quoted\"", symbol: "BRK" } };
+  const bc = parseCSV(X.toCSV(X.build(br, register)));
+  check("CSV: a name with LF, CRLF, a comma and quotes round-trips as one cell", bc.some((r) => r[2] === "name" && r[3] === br.asset.name), bc.filter((r) => r[2] === "name"));
+}
+// Precision: decimal strings beyond double precision survive JSON and CSV byte for byte.
+{
+  const big = "123456789012345678901234.567890123456789012", tiny = "0.000000000000000001";
+  const x = X.build({ ...evil, asset: { ...evil.asset, symbol: "PRC" } }, register);
+  x.capitalization.circulating_supply = { ...x.capitalization.circulating_supply, value: big };
+  x.capitalization.price = { ...x.capitalization.price, value: tiny };
+  const j = JSON.parse(X.toJSON(x)), c = parseCSV(X.toCSV(x));
+  const cv = (f) => c.find((r) => r[0] === "capitalization" && r[2] === f)?.[3];
+  check("JSON and CSV keep 42-digit and 18-decimal values exactly (no float rounding, no exponent)",
+    j.capitalization.circulating_supply.value === big && j.capitalization.price.value === tiny && cv("circulating_supply") === big && cv("price") === tiny,
+    { json: [j.capitalization.circulating_supply.value, j.capitalization.price.value], csv: [cv("circulating_supply"), cv("price")] });
+}
 
 const page = fs.readFileSync(path.join(root, "assets/js/research-export.js"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 check("research-export.js names no source and reads no fixture directly", !/Demo market feed|fetch\(|fixtures/.test(page));

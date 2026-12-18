@@ -303,6 +303,33 @@ async function compareTray(browser, base, vp) {
   await ctx.close();
 }
 
+// Subject search contract (#536): keyboard only, the count is announced, a
+// match is never opened for the reader, and every result names its type and
+// identifier.
+async function subjectSearch(browser, base, vp) {
+  const { ctx, page, errors } = await open(browser, base, vp, "/research/");
+  await settled(page);
+  const total = await page.$$eval("#rs-table tbody tr", (r) => r.length);
+  await page.focus("#rs-q");
+  await page.keyboard.type("usd");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => /q=usd/.test(location.search), null, { timeout: 10000 });
+  await settled(page);
+  await page.waitForTimeout(300);
+  const r = await page.evaluate(() => ({
+    path: location.pathname, rows: [...document.querySelectorAll("#rs-table tbody tr")].map((tr) => tr.innerText),
+    focus: document.activeElement && document.activeElement.id,
+  }));
+  const said = await liveText(page);
+  ok(`${vp.name} search: several matches stay a list; nothing is opened for the reader`,
+    r.path === "/research/" && r.rows.length > 1 && r.rows.length < total && r.focus === "rs-q", { path: r.path, n: r.rows.length, total, focus: r.focus });
+  ok(`${vp.name} search: the result count is announced`, new RegExp("^" + r.rows.length + " of \\d+ assets match").test(said.trim()), said);
+  ok(`${vp.name} search: every result shows its subject type and identifier`,
+    r.rows.every((t) => /\bAsset\b/.test(t) && /ast_[0-9a-z]{4}/.test(t)), r.rows.map((t) => t.slice(0, 80)));
+  ok(`${vp.name} search: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
 async function zoom(browser, base) {
   // 200% zoom on a 1280px window lays out as 640 CSS px.
   const vp = { name: "200% zoom", width: 640, height: 450 };
@@ -400,6 +427,7 @@ async function cohortExport(browser, base, vp) {
     for (const vp of VPS) {
       console.log(`\n${vp.name}`);
       await loaded(browser, base, vp);
+      await subjectSearch(browser, base, vp);
       await keyboardAndDeepLink(browser, base, vp);
       await states(browser, base, vp);
       await compareTray(browser, base, vp);

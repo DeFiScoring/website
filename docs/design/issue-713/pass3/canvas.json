@@ -509,6 +509,24 @@
    "title": "Traceability \u00b7 203 entries across three canvases",
    "page": "cov",
    "expand": "fill"
+  },
+  "I20Settings.dc.html": {
+   "x": 1990,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "20 phone \u00b7 settings, team, consent, data requests",
+   "page": "p20",
+   "is_interactive": true
+  },
+  "M25Review.dc.html": {
+   "x": 5030,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "25 phone \u00b7 model review, backtests, exceptions, rollback",
+   "page": "p25",
+   "is_interactive": true
   }
  },
  "order": [
@@ -534,6 +552,7 @@
   "V19Library.dc.html",
   "I20Phone.dc.html",
   "I20Desk.dc.html",
+  "I20Settings.dc.html",
   "B21Phone.dc.html",
   "B21Desk.dc.html",
   "G22Phone.dc.html",
@@ -548,6 +567,7 @@
   "M25Admin.dc.html",
   "M25Registry.dc.html",
   "M25Usage.dc.html",
+  "M25Review.dc.html",
   "T26Phone.dc.html",
   "T26Status.dc.html",
   "T26Help.dc.html",
