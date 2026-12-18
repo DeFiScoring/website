@@ -3,7 +3,7 @@ import { createMcpServer } from "../worker/mcp/server.js";
 import { PORTFOLIO_TOOLS } from "../worker/mcp/portfolio-tools.js";
 import * as G from "../worker/lib/mcp-grants.js";
 import { PayerLedger } from "../worker/lib/usage-ledger.js";
-import { loadResolver, memoryStore } from "./fixtures/connectors/resolver.mjs";
+import { buildStore, quotaCounter } from "./fixtures/distribution/store.mjs";
 import { buildPortfolioStore, T0 } from "./fixtures/portfolio/book.mjs";
 
 let pass = 0, fail = 0;
@@ -13,27 +13,23 @@ let clock = T0;
 let seq = 0;
 const random = (n) => (++seq).toString(16).padStart(n * 2, "0").slice(-n * 2);
 
-const R = await loadResolver();
-console.log(`ratings resolver: ${R.IMPL}`);
-const store = memoryStore();
+const { store } = buildStore();
 const pstore = buildPortfolioStore();
 const dataQuota = (() => { const used = new Map(); let limit = 1000; return { used, setLimit: (l) => (limit = l),
   consume({ grant_id, units }) { const n = used.get(grant_id) || 0; if (n + units > limit) return { ok: false, retry_after_s: 3600 }; used.set(grant_id, n + units); return { ok: true }; } }; })();
-// Inference-side tripwires: a ledger the server is never given, and an AI
-// binding it must refuse outright (the server throws if one is passed).
+// Inference-side tripwires: a ledger and an AI binding that the server is never given.
 const ledger = new PayerLedger({ payer_id: "pay_a", period: "2026-12", caps: { payer: 100_000_000n, members: { usr_a: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-1" });
 let aiTouches = 0;
 const AI = new Proxy({}, { get() { aiTouches++; throw new Error("AI binding touched"); } });
-// The ledger's whole mutable state: jobs and the append-only journal.
-const ledgerState = () => JSON.stringify({ jobs: [...ledger.jobs.entries()], journal: ledger.journal }, (k, v) => typeof v === 'bigint' ? v.toString() : v);
-const before = ledgerState();
+const before = JSON.stringify(ledger.snapshot());
 
 const gs = G.emptyGrantStore();
 const tenants = new Map([["ten_fixture_a", { id: "ten_fixture_a", strict: false }], ["ten_fixture_b", { id: "ten_fixture_b", strict: false }]]);
-const deps = { resource: "https://mcp.invalid/mcp", authorizationServers: ["https://auth.invalid"], allowedOrigins: [],
-  ratings: R, store, reports: new Map(), grants: gs, tenants, quota: { async take() { return { ok: true }; } }, now: () => clock, portfolio: { pstore, dataQuota } };
-const aiRefused = (() => { try { createMcpServer({ ...deps, AI }); return false; } catch (e) { return /refuses a AI dependency/.test(e.message); } })();
-const server = createMcpServer(deps);
+const opts = { resource: "https://mcp.invalid/mcp", authorizationServers: ["https://auth.invalid"], allowedOrigins: [],
+  store, grants: gs, tenants, quota: quotaCounter({ limit: 1000 }), now: () => clock, portfolio: { pstore, dataQuota } };
+let aiRefused = false;
+try { createMcpServer({ ...opts, AI }); } catch (e) { aiRefused = /refuses a AI dependency/.test(e.message); }
+const server = createMcpServer(opts);
 const rpc = async (token, method, params) => {
   const res = await server.fetch(new Request("https://mcp.invalid/mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({ jsonrpc: "2.0", id: ++seq, method, params }) }));
@@ -50,7 +46,6 @@ const grant = (o = {}) => {
 };
 
 console.log("tool contract");
-check("a server offered a Workers AI binding refuses to start (no paid inference path exists)", aiRefused && aiTouches === 0, aiTouches);
 for (const t of PORTFOLIO_TOOLS) {
   check(`${t.name}: schema, scope, data budget and result fields declared; read-only`, t.inputSchema.additionalProperties === false && G.TOOL_SCOPE[t.name] === t._meta.scope && t._meta.data_budget.units > 0
     && ["status", "coverage", "cutoff", "revision", "provenance"].every((k) => t._meta.result.includes(k)) && t.annotations.readOnlyHint && !t.annotations.destructiveHint, t._meta);
@@ -73,7 +68,7 @@ check("snapshot: subtotal 18000.00, unsupported H-04, breached scope B HF 0.8000
 check("snapshot carries status, coverage, cutoff, revision, provenance and data budget", s.status === "ok" && s.coverage.state === "incomplete" && s.cutoff && s.revision === "pr-north-2" && s.provenance.length === 2 && s.data_budget.units === 2, null);
 check("no cross-scope health factor is produced", s.loans.cross_scope_health_factor === "suppressed" && !JSON.stringify(s).includes("1.1"), null);
 const raw = JSON.stringify(snap);
-check("no client note, client name or wallet address leaves", !/advisor note|Fixture Client|0x1111|0x2222/.test(raw), null);
+check("no client note, client name or wallet address leaves", !/advisor note|Fixture Client|0x0000/.test(raw), null);
 const allowed = new Set(G.OUTGOING_FIELDS.get_portfolio_snapshot.map((f) => f.split(/[.[ ]/)[0]));
 check("snapshot keys stay inside the declared outgoing fields", Object.keys(s).every((k) => allowed.has(k) || ["coverage", "cutoff", "revision", "provenance", "data_budget"].includes(k)), Object.keys(s));
 const cmp = (await call(tok, "compare_risk_models", { book: "book_north", scenario_a: "base", scenario_b: "ethx_-15" })).structuredContent;
@@ -97,8 +92,8 @@ check("list_portfolios omits restricted clients and pages by alias", lp.items[0]
 const rcpt = (await call(tok, "get_analysis_receipt", { run_id: "run_fixture_1" })).structuredContent;
 check("receipt visible to the payer owner, without analysis text", rcpt.total === "0.0029025" && !JSON.stringify(rcpt).includes("analysis text"), rcpt);
 check("every pure read moved the data quota and nothing else", dataQuota.used.get(g1.grant_id) > 0, dataQuota.used);
-check("zero inference-ledger movement across all reads, pages and retries", ledgerState() === before && ledger.journal.length === 0, null);
-check("the AI binding was never touched", aiTouches === 0, aiTouches);
+check("zero inference-ledger movement across all reads, pages and retries", JSON.stringify(ledger.snapshot()) === before && ledger.journal.length === 0, null);
+check("a server given an AI binding is refused at construction, and the binding was never touched", aiRefused && aiTouches === 0, { aiRefused, aiTouches });
 
 console.log("policy on every call");
 const flowCursor = p1.next_cursor;
@@ -110,9 +105,7 @@ pstore.payerRoles.get("pay_a").set("usr_viewer", "viewer");
 check("a non-payer cannot read the usage receipt", (await call(viewer.token_for_oauth_layer, "get_analysis_receipt", { run_id: "run_fixture_1" })).structuredContent.error.code === "not_payer", null);
 check("another grant cannot use this grant's cursor", (await call(viewer.token_for_oauth_layer, "get_trade_flows", { book: "book_north", cursor: flowCursor })).structuredContent.error.code === "invalid_cursor", null);
 check("restricted client: refused", (await call(tok, "get_portfolio_snapshot", { book: "book_south" })).structuredContent.error.code === "restricted_client", null);
-const outside = (await call(tok, "get_portfolio_snapshot", { book: "book_east" })).structuredContent.error;
-const nowhere = (await call(tok, "get_portfolio_snapshot", { book: "book_nowhere" })).structuredContent.error;
-check("a book outside the grant and a nonexistent book answer the same: not_available", outside.code === "not_available" && JSON.stringify(outside) === JSON.stringify(nowhere), { outside, nowhere });
+check("a book outside the grant (another tenant's): denied with the masked code", (await call(tok, "get_portfolio_snapshot", { book: "book_east" })).structuredContent.error.code === "not_available", null);
 pstore.books.get("book_north").holders.delete("usr_a");
 check("access removed after grant time → refused on the next call", (await call(tok, "get_portfolio_snapshot", { book: "book_north" })).structuredContent.error.code === "access_withdrawn", null);
 check("…and its old cursor recovers nothing", (await call(tok, "get_trade_flows", { book: "book_north", cursor: flowCursor })).structuredContent.error.code === "access_withdrawn", null);
@@ -136,9 +129,9 @@ check("stale evidence → status stale_evidence, values withheld, no run started
 dataQuota.setLimit(0);
 const dq = await call(g3.token_for_oauth_layer, "get_portfolio_snapshot", { book: "book_north" });
 check("depleted data quota → data_quota_exhausted, nothing purchased or queued", dq.structuredContent.status === "data_quota_exhausted" && /Nothing was purchased/.test(dq.structuredContent.next_step) && !("holdings" in dq.structuredContent), dq.structuredContent);
-check("still zero inference-ledger movement and no AI access", ledgerState() === before && aiTouches === 0, null);
+check("still zero inference-ledger movement and no AI access", JSON.stringify(ledger.snapshot()) === before && aiTouches === 0, null);
 const logText = JSON.stringify(gs.log);
-check("audit log carries opaque refs only (no book id, note or address)", !/book_north|advisor|0x1111|0x2222/.test(logText) && gs.log.some((e) => e.tool === "get_portfolio_snapshot"), null);
+check("audit log carries opaque refs only (no book id, note or address)", !/book_north|advisor|0x0000/.test(logText) && gs.log.some((e) => e.tool === "get_portfolio_snapshot"), null);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

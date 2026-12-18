@@ -20,12 +20,12 @@ console.log("build");
 const b = buildPacket(args(), allow);
 const text = JSON.stringify(b.packet);
 check("packet built with schema, cutoff, units, limitations, evidence index, permissions, correction status and digest", b.ok && ["schema", "cutoff", "units", "limitations", "evidence_index", "permissions", "correction_at_export", "scope_aliases", "digest"].every((k) => k in b.packet), Object.keys(b.packet));
-check("no client name, note, address or authentication material by default", !/Fixture Client|advisor note|0x1111|0x2222|token|bearer|password/i.test(text), null);
+check("no client name, note, address or authentication material by default", !/Fixture Client|advisor note|0x0000|token|bearer|password/i.test(text), null);
 check("warning: exported copies cannot be recalled", b.warning === NOT_RECALLABLE && b.packet.limitations.includes(NOT_RECALLABLE), null);
 check("zero inference usage; no issuer signature needed for personal export", b.inference_usage === 0 && b.issuer_signature === null, null);
 check("export denied by policy wins over user preference", buildPacket(args(), { export: "denied", addresses: "allowed" }, { include_addresses: true }).code === "export_denied_by_policy", null);
-check("user asks for addresses but policy denies → still excluded", !JSON.stringify(buildPacket(args(), allow, { include_addresses: true }).packet).includes("0x1111"), null);
-check("addresses only when both user and policy allow", JSON.stringify(buildPacket(args(), { export: "allowed", addresses: "allowed" }, { include_addresses: true }).packet).includes("0x1111"), null);
+check("user asks for addresses but policy denies → still excluded", !JSON.stringify(buildPacket(args(), allow, { include_addresses: true }).packet).includes("0x0000"), null);
+check("addresses only when both user and policy allow", JSON.stringify(buildPacket(args(), { export: "allowed", addresses: "allowed" }, { include_addresses: true }).packet).includes("0x0000"), null);
 
 console.log("isolated reader");
 const r = readPacket(text, { now: T0 + DAY });

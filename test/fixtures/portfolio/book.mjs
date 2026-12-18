@@ -41,7 +41,7 @@ export function buildPortfolioStore({ now = T0 } = {}) {
     provenance: [{ id: "src_chain_fixture", class: "chain" }, { id: "src_price_fixture", class: "price" }],
     // private fields that must never leave through MCP or the offline packet:
     notes: "advisor note: client nervous about ETHX", client_name: "C-017 Fixture Client",
-    addresses: { W1: "0x1111111111111111111111111111111111111111", W2: "0x2222222222222222222222222222222222222222" },
+    addresses: { W1: "0x00000000000000000000000000000000000000a1", W2: "0x00000000000000000000000000000000000000b2" },
     ...extra,
   });
   const flows = Array.from({ length: 7 }, (_, i) => ({ id: `F-${i + 1}`, alias: i % 2 ? "W2" : "W1", class: i === 6 ? "contribution" : i === 5 ? "internal" : "economic", asset: "USDX", amount: String(100 + i * 10) + ".00", tx_ref: `tx_ref_${i + 1}` }));

@@ -42,7 +42,7 @@ const g2 = env.grant({ host: local, scopes: ["portfolio:read"] });
 const c2 = new McpTestClient({ endpoint: "https://mcp.invalid/mcp", fetch: fx, tokenProvider: async () => g2.token_for_oauth_layer });
 await c2.connect();
 check("missing capability: compare tool not granted → capability_missing", (await c2.call("compare_risk_models", { book: "book_north", scenario_a: "base", scenario_b: "ethx_-15" })).outcome === "capability_missing", null);
-check("denied book → not_available (masked for the host)", (await c2.call("get_portfolio_snapshot", { book: "book_south" })).code === "not_available", null);
+check("denied book → denied, with the masked code an external client gets", (await c2.call("get_portfolio_snapshot", { book: "book_south" })).code === "not_available", null);
 let renewals = 0;
 const c3 = new McpTestClient({ endpoint: "https://mcp.invalid/mcp", fetch: fx, tokenProvider: async ({ renew }) => { if (renew) { renewals++; throw new Error("auth server down"); } return "mcp_not_a_real_token"; } });
 check("failed renewal → renewal_failed after one attempt, no manual token prompt", (await c3.connect()).outcome === "renewal_failed" && renewals === 1, null);
