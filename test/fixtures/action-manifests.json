@@ -100,9 +100,9 @@
    ],
    "source": "https://raw.githubusercontent.com/actions/checkout/3d3c42e5aac5ba805825da76410c181273ba90b1/action.yml"
   },
-  "actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48": {
-   "version": "v4.9.0",
-   "using": "node20",
+  "actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec": {
+   "version": "v5.0.1",
+   "using": "node24",
    "inputs": [
     "allow-dependencies-licenses",
     "allow-ghsas",
@@ -135,7 +135,7 @@
     "invalid-license-changes",
     "vulnerable-changes"
    ],
-   "source": "https://raw.githubusercontent.com/actions/dependency-review-action/2031cfc080254a8a887f58cffee85186f0e49e48/action.yml"
+   "source": "https://raw.githubusercontent.com/actions/dependency-review-action/bbc44d14a204704ccc493733616cd1e93a0321ec/action.yml"
   },
   "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333": {
    "version": "v8.0.2",

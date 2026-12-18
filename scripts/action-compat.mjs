@@ -63,7 +63,6 @@ export const PROBES = {
 export const PENDING_MAJORS = {
   "actions/checkout v4": "#574: checkout v4 -> v7 in attest.yml, deploy.yml (verify job) and pages.yml",
   "actions/upload-artifact v4": "#574: upload-artifact v4 -> v7 in pages.yml, the pair of download-artifact v8 there",
-  "actions/dependency-review-action v4": "#574/#469: dependency-review-action v4 -> v5 in security-quality.yml",
 };
 
 // ---- action.yml (the subset needed: inputs, outputs, runs.using) ----
