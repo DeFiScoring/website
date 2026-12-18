@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import {
   WORKLOAD_ISOLATION_VERSION, LANES, REASONS, policy, caps, reserve, commit, release, memoryStore,
   replaySinkIsolated, runReplay, logLine, LOG_FIELDS, windowOf,
-  d1LedgerStore, pruneLedger, LedgerUnavailable, LEDGER_JOB,
+  d1LedgerStore, pruneLedger, LedgerUnavailable, LEDGER_JOB, maxOpsPerRecord,
 } from "../worker/lib/workload-isolation.js";
 import { readCheckpoint, advanceCheckpoint } from "../worker/lib/jobs.js";
 import { D1 } from "./d1.mjs";
@@ -153,6 +153,28 @@ function rng(seed) { let x = seed >>> 0; return () => { x ^= x << 13; x >>>= 0; 
   const over = await reserve(store, POL, { op_id: "ing:over", lane: "ingest", provider: "prov-b", cost: 3, now: 60_022 }, { origin: "queue" });
   const oc = await commit(store, POL, over, { now: 60_023, used: 99 });
   check("[commit] usage above the hold is capped at the hold", over.admitted && oc.ok && (await store.get("w:prov-b:1")).spent.ingest === 3, over);
+}
+{
+  // What a window record keeps: compact entries, only what dedupe needs.
+  const store = memoryStore();
+  await reserve(store, POL, { op_id: "ing:fill", lane: "ingest", provider: "prov-a", cost: 6, now: 0 }, { origin: "queue" });
+  const r1 = await reserve(store, POL, { op_id: "ing:late", lane: "ingest", provider: "prov-a", cost: 1, now: 1 }, { origin: "queue" });
+  const z = await reserve(store, POL, { op_id: "cus:zero", lane: "customer", provider: "prov-a", cost: 0, now: 2 }, { origin: "request" });
+  const rec = await store.get("w:prov-a:0");
+  check("[record] a refused background op and a zero-cost admit are not recorded", !r1.admitted && z.admitted && !rec.ops["ing:late"] && !rec.ops["cus:zero"], Object.keys(rec.ops));
+  check("[record] an entry holds lane, cost, admitted, reason and settled only (no usage, caps or op id)",
+    JSON.stringify(Object.keys(rec.ops["ing:fill"]).sort()) === JSON.stringify(["admitted", "cost", "lane", "reason", "settled"]), rec.ops["ing:fill"]);
+  const fill = await store.get("w:prov-a:0");
+  const rel = await release(store, POL, { op_id: "ing:fill", provider: "prov-a", window: 0 }, { now: 3 });
+  const r2 = await reserve(store, POL, { op_id: "ing:late", lane: "ingest", provider: "prov-a", cost: 1, now: 4 }, { origin: "queue" });
+  check("[record] a redelivered background op that was refused is decided afresh once capacity is back", rel.ok && r2.admitted && r2.reason === REASONS.OK && !r2.duplicate && fill.ops["ing:fill"]);
+  // The cap: flood one window with customer refusals.
+  const capStore = memoryStore();
+  await reserve(capStore, POL, { op_id: "cus:fill", lane: "customer", provider: "prov-a", cost: 10, now: 0 }, { origin: "request" });
+  for (let i = 0; i < 300; i++) await reserve(capStore, POL, { op_id: `cus:flood:${i}`, lane: "customer", provider: "prov-a", cost: 1, now: 1 }, { origin: "request" });
+  const capRec = await capStore.get("w:prov-a:0");
+  check(`[record] 300 refused customer calls: every one counted, at most maxOpsPerRecord(10) = ${maxOpsPerRecord(10)} entries kept`,
+    capRec.customer_refused === 300 && Object.keys(capRec.ops).length === maxOpsPerRecord(10), { refused: capRec.customer_refused, ops: Object.keys(capRec.ops).length });
 }
 {
   // Out of order: three windows delivered in reverse produce the same ledger.
@@ -307,7 +329,9 @@ function rng(seed) { let x = seed >>> 0; return () => { x ^= x << 13; x >>>= 0; 
   check("[d1 race] two isolates racing for the whole background budget: one CAS conflict, exactly one admitted",
     casConflicts === 1 && [x, y].filter((d) => d.admitted).length === 1 && [x, y].some((d) => d.reason === REASONS.RESERVE_PROTECTED), { casConflicts, x: x.reason, y: y.reason });
   const rec = JSON.parse((await readCheckpoint(env2, LEDGER_JOB, "w:prov-a:0")).cursor);
-  check("[d1 race] the record holds one hold of 4, and both op ids are recorded", Object.keys(rec.holds).length === 1 && Object.values(rec.holds)[0].cost === 4 && rec.ops["ing:iso-1"] && rec.ops["ing:iso-2"], rec);
+  const won = x.admitted ? "ing:iso-1" : "ing:iso-2", lost = x.admitted ? "ing:iso-2" : "ing:iso-1";
+  check("[d1 race] the record holds one hold of 4; only the admitted op is recorded (a refused background op changed nothing)",
+    Object.keys(rec.holds).length === 1 && rec.holds[won]?.cost === 4 && rec.ops[won]?.admitted === true && !rec.ops[lost], rec);
 
   // Contention that never clears, and an unavailable database.
   const alwaysConflict = async () => ({ available: true, ok: false, state: "conflict" });

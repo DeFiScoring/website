@@ -59,7 +59,15 @@ Background lanes (`ingest` and `backfill`) shed for the rest of a window in two 
 
 Both settle calls take the decision object that `reserve` returned.
 
-Refusals that depend only on the request are recomputed on a redelivery, not stored. These are origin, kill switch, environment, replay conditions and unknown provider.
+Only what de-duplication needs is recorded, as a compact entry (`lane`, `cost`, `admitted`, `reason`, `settled`). The record is one D1 row, so it must stay small.
+
+| Decision | Recorded? | On redelivery |
+|---|---|---|
+| admitted with a cost | yes | the first decision, as `duplicate_op` |
+| customer refusal | yes, up to `maxOpsPerRecord(limit)` = 4 × limit + 64 entries; every refusal is still counted | the first decision, as `duplicate_op` |
+| background refusal | no: it changed nothing | decided afresh |
+| admitted with no cost | no: it holds nothing | decided afresh |
+| refusal that depends only on the request (origin, kill switch, environment, replay conditions, unknown provider) | no | the same refusal, recomputed |
 
 ## Ledger store
 
@@ -95,7 +103,7 @@ A settle that cannot reach the store reports `ledger_unavailable`, and the hold 
 | Backfill is capped at its share and leaves the rest to forward ingestion. | `backfill-under-forward-ingestion` |
 | Customer use at `pressure` sheds background until the next window. | `customer-pressure-sheds-background` |
 | A refused customer reservation sheds background for the rest of the window. | `refused-customer-sheds-rest-of-window` |
-| A redelivered `op_id` returns its first decision and charges once; a second commit is a no-op. | `duplicate-delivery-charged-once` |
+| A redelivered admitted `op_id` returns its first decision and charges once; a second commit is a no-op. | `duplicate-delivery-charged-once` |
 | An interrupted job's hold lapses after `hold_ms`. | `interrupted-job-hold-lapses` |
 | A charge stamped with an earlier window (`at`) is booked to that window. | `out-of-order-charge-books-its-own-window` |
 | Lanes run only from their allowed origins; an unknown lane or provider is refused. | `lane-origin-rules` |
@@ -107,6 +115,7 @@ A settle that cannot reach the store reports `ledger_unavailable`, and the hold 
 The test also covers:
 
 - 200 seeded interleavings: a customer request inside the reserve is never refused. Spend plus live holds never exceed the limit, the background cap or the backfill share.
+- What a record keeps: compact entries; no entry for a refused background op or a zero-cost admit; 300 refused customer calls counted with entries capped.
 - The shared D1 ledger on the SQLite D1 shim with all migrations applied:
   - the same decisions as the in-memory store;
   - two isolates racing for the background budget: one CAS conflict, exactly one admitted;

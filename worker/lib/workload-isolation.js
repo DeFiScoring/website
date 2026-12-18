@@ -171,7 +171,17 @@ function live(win, now) {
   return out;
 }
 const total = (u) => u.customer + u.ingest + u.backfill;
-const dup = (d) => ({ ...d, reason: REASONS.DUPLICATE, duplicate: true, first_reason: d.reason });
+// A recorded op is compact: enough to de-duplicate and settle, nothing more,
+// so a window record stays small (it is one D1 row in d1LedgerStore).
+const entry = (d) => ({ lane: d.lane, cost: d.cost, admitted: d.admitted, reason: d.reason, settled: null });
+const dup = (op_id, provider, w, e) => ({
+  op_id, lane: e.lane, provider, cost: e.cost, admitted: e.admitted, window: w,
+  reason: REASONS.DUPLICATE, duplicate: true, first_reason: e.reason,
+});
+// Ops recorded per window record, at most. Admitted ops with a cost are
+// bounded by the provider limit; past the cap, customer refusals are still
+// counted but no longer recorded individually.
+export const maxOpsPerRecord = (limit) => 4 * limit + 64;
 
 /**
  * Decide whether `lane` may spend `cost` calls on `provider` in the window that
@@ -186,7 +196,9 @@ const dup = (d) => ({ ...d, reason: REASONS.DUPLICATE, duplicate: true, first_re
  *
  * Refusals that depend only on the request (origin, kill switch, environment,
  * replay conditions, unknown provider) are recomputed, not stored, so a
- * redelivery gets the same refusal.
+ * redelivery gets the same refusal. So is a refused background op and an
+ * admitted op with no cost: neither changed the ledger. Admitted ops with a
+ * cost, and customer refusals, are recorded compactly (see entry()).
  *
  * If the ledger store is unavailable: a customer call is admitted with reason
  * ledger_unavailable (the provider's own limit still applies), and every
@@ -223,8 +235,8 @@ export async function reserve(store, pol, req, ctx = {}) {
     try {
       return await store.update(rkey(w), (doc) => {
         const cur = doc || { ops: {} };
-        if (cur.ops[op_id]) return { doc: undefined, result: dup(cur.ops[op_id]) };
-        cur.ops[op_id] = d;
+        if (cur.ops[op_id]) return { doc: undefined, result: dup(op_id, null, w, cur.ops[op_id]) };
+        cur.ops[op_id] = entry(d);
         return { doc: cur, result: d };
       });
     } catch (e) {
@@ -243,7 +255,7 @@ export async function reserve(store, pol, req, ctx = {}) {
   try {
     return await store.update(wkey(provider, w), (doc) => {
       const win = doc || emptyWindow();
-      if (win.ops[op_id]) return { doc: undefined, result: dup(win.ops[op_id]) };
+      if (win.ops[op_id]) return { doc: undefined, result: dup(op_id, provider, w, win.ops[op_id]) };
       const u = live(win, now);
       let reason = REASONS.OK;
       if (total(u) + cost > c.limit) reason = REASONS.WINDOW_FULL;
@@ -252,15 +264,21 @@ export async function reserve(store, pol, req, ctx = {}) {
         else if (u.ingest + u.backfill + cost > c.background) reason = REASONS.RESERVE_PROTECTED;
         else if (lane === "backfill" && u.backfill + cost > c.backfill) reason = REASONS.BACKFILL_SHARE;
       }
-      let d;
+      // A refused background op changes nothing and is not recorded: a
+      // redelivery is decided afresh. A customer refusal is counted (it sheds
+      // background for the window) and recorded so it is counted once. An
+      // admitted op with no cost holds nothing and is not recorded.
       if (reason !== REASONS.OK) {
-        if (lane === "customer") win.customer_refused += 1;
-        d = no(reason, { window: w, usage: u, caps: c });
-      } else {
-        if (cost > 0) win.holds[op_id] = { lane, cost, expires_at: now + pol.hold_ms };
-        d = { ...base, admitted: true, reason, window: w, usage: { ...u, [lane]: u[lane] + cost }, caps: c };
+        const d = no(reason, { window: w, usage: u, caps: c });
+        if (lane !== "customer") return { doc: undefined, result: d };
+        win.customer_refused += 1;
+        if (Object.keys(win.ops).length < maxOpsPerRecord(c.limit)) win.ops[op_id] = entry(d);
+        return { doc: win, result: d };
       }
-      win.ops[op_id] = { ...d, settled: null };
+      const d = { ...base, admitted: true, reason, window: w, usage: { ...u, [lane]: u[lane] + cost }, caps: c };
+      if (cost === 0) return { doc: undefined, result: d };
+      win.holds[op_id] = { lane, cost, expires_at: now + pol.hold_ms };
+      win.ops[op_id] = entry(d);
       return { doc: win, result: d };
     });
   } catch (e) {

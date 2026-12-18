@@ -18,4 +18,5 @@ Follow-up: shared ledger on D1 compare-and-set.
 - `d1LedgerStore()` shares the ledger across isolates through compare-and-set on the existing `job_checkpoints` table (0016), with bounded retries. No new table, binding or migration slot. It follows the data-plane record (#193), which rejects Durable Objects as a second state store.
 - `ledger_unavailable` (proposed default for the owner to confirm): customer calls are admitted and flagged degraded; background and replay are refused; a corrupt record is never overwritten.
 - `pruneLedger()` removes old `lane-ledger` rows only.
-- `test/workload-isolation.mjs` 61/61, adding D1 shim cases: a two-isolate CAS race, contention, unavailability, a corrupt record and pruning.
+- Window records stay small. Each op is stored as a compact entry, and only admitted ops with a cost and customer refusals are recorded, up to a cap. A refused background op is decided afresh on redelivery.
+- `test/workload-isolation.mjs` 65/65 in about 1 s, adding D1 shim cases: a two-isolate CAS race, contention, unavailability, a corrupt record and pruning.
