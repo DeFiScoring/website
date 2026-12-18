@@ -1,0 +1,490 @@
+{
+  "_comment": "Frozen synthetic acceptance fixture for #743-#782, #813-#815, #844-#852 and #871. Every address, id and value is invented. fixture_digest is the hash of every other field: the test refuses an edited fixture.",
+  "tenant_id": "t_alpha",
+  "other_tenant_id": "t_beta",
+  "book_id": "bk_alpha",
+  "accounts": {
+    "A": "0x00000000000000000000000000000000000000a1",
+    "B": "0x00000000000000000000000000000000000000b2",
+    "C": "0x00000000000000000000000000000000000000c3",
+    "EXT": "0x00000000000000000000000000000000000000e0",
+    "P1": "0x00000000000000000000000000000000000000f1",
+    "P2": "0x00000000000000000000000000000000000000f2",
+    "ROUTER": "0x00000000000000000000000000000000000000f0"
+  },
+  "aliases": {
+    "eip155:1:0x00000000000000000000000000000000000000a1": "Main wallet",
+    "eip155:1:0x00000000000000000000000000000000000000b2": "Cold storage"
+  },
+  "times": {
+    "T0": 1793491200000,
+    "cutoff": 1796083200000,
+    "observed": 1796083140000,
+    "late": 1796086800000
+  },
+  "membership": [
+    {
+      "op": "join",
+      "chain": 1,
+      "address": "0x00000000000000000000000000000000000000a1",
+      "source": "linked",
+      "role": "primary_login",
+      "flags": {
+        "proof": true
+      },
+      "effective_at": 1793491200000,
+      "known_at": 1793491200000
+    },
+    {
+      "op": "join",
+      "chain": 1,
+      "address": "0x00000000000000000000000000000000000000b2",
+      "source": "watched",
+      "effective_at": 1793491200000,
+      "known_at": 1793491200000
+    }
+  ],
+  "later_membership": {
+    "op": "join",
+    "chain": 1,
+    "address": "0x00000000000000000000000000000000000000c3",
+    "source": "watched",
+    "effective_at": 1795996800000,
+    "known_at": 1796090400000
+  },
+  "policy": {
+    "revision": "pol-2026-12-01",
+    "market": [
+      "lend-x"
+    ],
+    "token": [
+      "ast_eth",
+      "ast_usdc",
+      "ast_dai",
+      "ast_foo",
+      "ast_steth"
+    ],
+    "fx": [],
+    "supported_chains": [
+      "eip155:1"
+    ]
+  },
+  "reads": [
+    {
+      "kind": "wallet",
+      "key": "eip155:1:0x00000000000000000000000000000000000000a1",
+      "outcome": "ok",
+      "observed_at": 1796083140000,
+      "chain": "eip155:1",
+      "branch": {
+        "height": 21000000,
+        "hash": "0xh1"
+      },
+      "rows": [
+        {
+          "claim": "c_a_usdc"
+        }
+      ],
+      "input_hash": "sha256:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+    },
+    {
+      "kind": "wallet",
+      "key": "eip155:1:0x00000000000000000000000000000000000000b2",
+      "outcome": "ok",
+      "observed_at": 1796083140000,
+      "chain": "eip155:1",
+      "branch": {
+        "height": 21000000,
+        "hash": "0xh1"
+      },
+      "rows": [
+        {
+          "claim": "c_b_dai"
+        }
+      ],
+      "input_hash": "sha256:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    {
+      "kind": "market",
+      "key": "lend-x",
+      "outcome": "ok",
+      "observed_at": 1796083140000,
+      "rows": [
+        {
+          "m": "lend-x"
+        }
+      ],
+      "input_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "kind": "token",
+      "key": "ast_dai",
+      "outcome": "ok",
+      "observed_at": 1796083140000,
+      "rows": [
+        {
+          "t": "ast_dai"
+        }
+      ],
+      "input_hash": "sha256:2020202020202020202020202020202020202020202020202020202020202020"
+    },
+    {
+      "kind": "token",
+      "key": "ast_eth",
+      "outcome": "ok",
+      "observed_at": 1796083140000,
+      "rows": [
+        {
+          "t": "ast_eth"
+        }
+      ],
+      "input_hash": "sha256:2121212121212121212121212121212121212121212121212121212121212121"
+    },
+    {
+      "kind": "token",
+      "key": "ast_foo",
+      "outcome": "ok",
+      "observed_at": 1796083140000,
+      "rows": [
+        {
+          "t": "ast_foo"
+        }
+      ],
+      "input_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    {
+      "kind": "token",
+      "key": "ast_steth",
+      "outcome": "ok",
+      "observed_at": 1796083140000,
+      "rows": [
+        {
+          "t": "ast_steth"
+        }
+      ],
+      "input_hash": "sha256:2323232323232323232323232323232323232323232323232323232323232323"
+    },
+    {
+      "kind": "token",
+      "key": "ast_usdc",
+      "outcome": "ok",
+      "observed_at": 1796083140000,
+      "rows": [
+        {
+          "t": "ast_usdc"
+        }
+      ],
+      "input_hash": "sha256:2424242424242424242424242424242424242424242424242424242424242424"
+    }
+  ],
+  "holdings": [
+    {
+      "claim_id": "c_a_usdc",
+      "account": "A",
+      "asset": "ast_usdc",
+      "quantity": "1000",
+      "value": "1000"
+    },
+    {
+      "claim_id": "c_a_eth_col",
+      "account": "A",
+      "asset": "ast_eth",
+      "quantity": "5",
+      "value": "12500",
+      "_comment": "the same claim is posted as loan collateral: counted once, in the loan"
+    },
+    {
+      "claim_id": "c_b_dai",
+      "account": "B",
+      "asset": "ast_dai",
+      "quantity": "300",
+      "value": "300"
+    },
+    {
+      "claim_id": "c_b_foo",
+      "account": "B",
+      "asset": "ast_foo",
+      "quantity": "50",
+      "value": "50",
+      "_comment": "the owner excludes ast_foo from this report"
+    }
+  ],
+  "excluded_assets": [
+    "ast_foo"
+  ],
+  "wrapped": {
+    "holdings": [
+      {
+        "id": "h_vault_a",
+        "account": "A",
+        "wrapper": "vault_lsd",
+        "units": "10"
+      },
+      {
+        "id": "h_vault_b",
+        "account": "B",
+        "wrapper": "vault_lsd",
+        "units": "5"
+      },
+      {
+        "id": "h_stake_a",
+        "account": "A",
+        "wrapper": "stake_pos",
+        "units": "1"
+      },
+      {
+        "id": "h_syn_b",
+        "account": "B",
+        "wrapper": "syn_usd",
+        "units": "100"
+      }
+    ],
+    "wrappers": {
+      "vault_lsd": {
+        "total_units": "100",
+        "capacity": {
+          "exit_per_day": "50",
+          "asset": "ast_eth"
+        },
+        "legs": [
+          {
+            "to": "lp_eth_steth",
+            "units": "100"
+          }
+        ]
+      },
+      "lp_eth_steth": {
+        "total_units": "1000",
+        "legs": [
+          {
+            "to": "ast_eth",
+            "units": "200"
+          },
+          {
+            "to": "ast_steth",
+            "units": "200"
+          },
+          {
+            "to": "ast_eth",
+            "units": "1",
+            "kind": "fee_receivable",
+            "price": "3000"
+          }
+        ]
+      },
+      "stake_pos": {
+        "total_units": "1",
+        "legs": [
+          {
+            "to": "ast_steth",
+            "units": "3"
+          },
+          {
+            "to": "ast_eth",
+            "units": "1",
+            "kind": "pending_withdrawal",
+            "price": "3000"
+          }
+        ]
+      },
+      "syn_usd": {
+        "total_units": "100",
+        "legs": [
+          {
+            "to": "ast_usdc",
+            "units": "80"
+          },
+          {
+            "to": "ast_usdc",
+            "units": "20",
+            "kind": "margin_restricted",
+            "price": "1"
+          }
+        ]
+      }
+    },
+    "assets": {
+      "ast_eth": {
+        "price": "3000"
+      },
+      "ast_steth": {
+        "price": "2990"
+      },
+      "ast_usdc": {
+        "price": "1"
+      }
+    },
+    "expected": {
+      "nav": "30085",
+      "lp_leaf_count_per_vault_holding": 3,
+      "_derivation": "vault A 10/100 of 100 LP units = 10 of 1000: 2 ETH 6000 + 2 stETH 5980 + 0.01 ETH fee 30 = 12010; vault B half = 6005; stake 3 stETH 8970 + 1 ETH pending 3000 = 11970; synthetic 80 + 20 margin = 100",
+      "shared_capacity_wrappers": [
+        "vault_lsd"
+      ]
+    }
+  },
+  "loans": [
+    {
+      "claim_id": "c_a_eth_col",
+      "account": "A",
+      "protocol": "lend-x",
+      "scope": "account",
+      "side": "collateral",
+      "asset_id": "ast_eth",
+      "value_usd": "12500",
+      "threshold": "0.80"
+    },
+    {
+      "claim_id": "c_a_usdc_debt",
+      "account": "A",
+      "protocol": "lend-x",
+      "scope": "account",
+      "side": "debt",
+      "asset_id": "ast_usdc",
+      "value_usd": "8000"
+    },
+    {
+      "claim_id": "c_b_eth_col",
+      "account": "B",
+      "protocol": "lend-x",
+      "scope": "account",
+      "side": "collateral",
+      "asset_id": "ast_eth",
+      "value_usd": "2000",
+      "threshold": "0.80"
+    },
+    {
+      "claim_id": "c_b_usdc_debt",
+      "account": "B",
+      "protocol": "lend-x",
+      "scope": "account",
+      "side": "debt",
+      "asset_id": "ast_usdc",
+      "value_usd": "2000"
+    }
+  ],
+  "loans_expected": {
+    "A": {
+      "hf": "1.2500",
+      "buffer": "2000.00"
+    },
+    "B": {
+      "hf": "0.8000",
+      "deficit": "400.00"
+    },
+    "pooled_never_published": "1.16",
+    "A_minus_15": {
+      "hf": "1.0625",
+      "buffer": "500.00"
+    }
+  },
+  "movements": [
+    {
+      "chain": "eip155:1",
+      "tx_hash": "0xswap",
+      "event_index": 1,
+      "kind": "swap_leg",
+      "route_id": "r1",
+      "from": "0x00000000000000000000000000000000000000a1",
+      "to": "0x00000000000000000000000000000000000000f1",
+      "asset_id": "ast_usdc",
+      "amount": "200"
+    },
+    {
+      "chain": "eip155:1",
+      "tx_hash": "0xswap",
+      "event_index": 2,
+      "kind": "swap_leg",
+      "route_id": "r1",
+      "from": "0x00000000000000000000000000000000000000f0",
+      "to": "0x00000000000000000000000000000000000000f2",
+      "asset_id": "ast_dai",
+      "amount": "199.50"
+    },
+    {
+      "chain": "eip155:1",
+      "tx_hash": "0xswap",
+      "event_index": 3,
+      "kind": "swap_leg",
+      "route_id": "r1",
+      "from": "0x00000000000000000000000000000000000000f2",
+      "to": "0x00000000000000000000000000000000000000a1",
+      "asset_id": "ast_eth",
+      "amount": "0.0655"
+    },
+    {
+      "chain": "eip155:1",
+      "tx_hash": "0xmove",
+      "event_index": 1,
+      "kind": "transfer",
+      "from": "0x00000000000000000000000000000000000000a1",
+      "to": "0x00000000000000000000000000000000000000b2",
+      "asset_id": "ast_usdc",
+      "amount": "300"
+    },
+    {
+      "chain": "eip155:1",
+      "tx_hash": "0xdep",
+      "event_index": 1,
+      "kind": "transfer",
+      "from": "0x00000000000000000000000000000000000000e0",
+      "to": "0x00000000000000000000000000000000000000a1",
+      "asset_id": "ast_usdc",
+      "amount": "500",
+      "purpose": "deposit"
+    },
+    {
+      "chain": "eip155:1",
+      "tx_hash": "0xodd",
+      "event_index": 1,
+      "kind": "transfer",
+      "from": "0x00000000000000000000000000000000000000a1",
+      "to": "0x00000000000000000000000000000000000000e0",
+      "asset_id": "ast_usdc",
+      "amount": "50"
+    }
+  ],
+  "flows_expected": {
+    "member_gave": "200",
+    "pool_leg_inputs_total": "399.50",
+    "internal": 1,
+    "contributions": 1,
+    "unresolved": 1
+  },
+  "scenarios": [
+    {
+      "id": "shock_15_a",
+      "shock": "-0.15",
+      "label": "−15% on Main wallet only",
+      "account": "A"
+    },
+    {
+      "id": "shock_15_all",
+      "shock": "-0.15",
+      "label": "−15% on every account"
+    }
+  ],
+  "notes": [
+    {
+      "id": "n_owner",
+      "text": "Private: consider topping up Cold storage before month end.",
+      "visibility": "owner"
+    },
+    {
+      "id": "n_recipient",
+      "text": "Reviewed against the November statement.",
+      "visibility": "recipient"
+    }
+  ],
+  "commentary": {
+    "id": "cm_001",
+    "text": "Cold storage is below its liquidation threshold on lend-x; Main wallet is not. The two accounts are not netted by the protocol.",
+    "method": "explain-template/1",
+    "evidence": "market:lend-x",
+    "accepted_receipt": "acc_0001",
+    "authorized": true,
+    "ai_spend_usd": "0.0029025",
+    "grant_id": "grant_secret_01"
+  },
+  "fixture_digest": "sha256:b43768ac219674e5072e7d82d94e1402f0e44893009d99180ea118c7a00a80dd"
+}

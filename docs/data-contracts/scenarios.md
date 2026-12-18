@@ -220,3 +220,5 @@ three #231 templates.
 - **Output.** The result is a property of the scenario under its stated
   assumptions, not a likelihood. It carries the disclaimer, the bracket
   `{ not_breached, breached }`, `evaluations` and `evaluation_bound`.
+- **Search bounds.** Every finished search, including a found breach, carries
+  `bounds: [min, max]`, the parameter range it searched (added 2026-12-16).

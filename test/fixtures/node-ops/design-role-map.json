@@ -87,7 +87,7 @@
     },
     {
       "action": "Retire",
-      "permission": "registry.endpoint.update",
+      "permission": "registry.endpoint.retire",
       "design": {
         "owner": "step_up",
         "infra_operator": "no",
@@ -126,7 +126,7 @@
   },
   "_note_split": "Rows grouped in the frame (e.g. 'Quarantine · rotate credential reference · revoke one connector instance · retire') are split by permission; the design values are copied unchanged.",
   "pending_292_changes": {
-    "_note": "Disagreements with #292 at #359 c5bd82e that the owner's decision resolves in the design's favour. The test prints each one still present as PEND; any disagreement not listed here fails. NODE_OPS_STRICT_ROLES=1 fails on PEND too. Retire and Register share registry.endpoint.update in #292; the design needs a separate permission for retire.",
+    "_note": "Disagreements with #292 at #359 c5bd82e that the owner's decision resolves in the design's favour. The test prints each one still present as PEND; any disagreement not listed here fails. Since S09 applied the 14 changes (permissions.js MATRIX), every pair prints DONE and the test is strict by default: a PEND fails. Retire now has its own permission, registry.endpoint.retire (RETIRE_PERMISSION), separate from register (registry.endpoint.update).",
     "pairs": [
       [
         "owner",

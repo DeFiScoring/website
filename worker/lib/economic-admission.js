@@ -60,13 +60,31 @@ export function reconcileLedger(p) {
   for (const k of ['opening', 'closing', 'rounding']) if (!D.isDecimal(p[k])) problems.push(`${k} must be a decimal string in native units`);
   if (problems.length) return { ok: false, problems };
   if (p.fee_behavior !== 'known') problems.push('fee_behavior_unknown');
+  // Nothing may plug a hole in the ledger (DFS-20261218-S02): a movement
+  // needs a known direction and its own receipt, a fee is a non-negative
+  // decimal, and rounding is at most one native unit of a stated precision.
   let bal = p.opening;
+  const receipts = new Set();
   for (const m of p.movements || []) {
     if (!D.isDecimal(m.amount) || m.amount.startsWith('-')) { problems.push(`movement amount must be a non-negative decimal`); continue; }
+    if (m.kind !== 'in' && m.kind !== 'out') { problems.push(`movement ${m.id || '?'} has unknown direction ${JSON.stringify(m.kind ?? null)}`); continue; }
     if (!m.receipt) problems.push(`movement ${m.id || '?'} has no receipt`);
+    else if (receipts.has(m.receipt)) problems.push(`movement ${m.id || '?'} reuses receipt ${m.receipt}`);
+    else receipts.add(m.receipt);
     bal = m.kind === 'in' ? D.add(bal, m.amount) : D.sub(bal, m.amount);
   }
-  const fees = D.sum((p.fees || []).map(String));
+  const feeList = (p.fees || []).map((f) => (typeof f === 'number' ? String(f) : f));
+  const badFees = feeList.filter((f) => !D.isDecimal(f) || f.startsWith('-'));
+  if (badFees.length) problems.push(`fees must be non-negative decimals (${badFees.length} refused)`);
+  const fees = D.sum(feeList.filter((f) => !badFees.includes(f)));
+  if (!D.isZero(p.rounding)) {
+    if (!Number.isInteger(p.decimals) || p.decimals < 0) problems.push('rounding needs the unit\'s stated decimals');
+    else {
+      const unit = p.decimals === 0 ? '1' : `0.${'0'.repeat(p.decimals - 1)}1`;
+      const mag = p.rounding.startsWith('-') ? p.rounding.slice(1) : p.rounding;
+      if (D.cmp(mag, unit) > 0) problems.push(`rounding ${p.rounding} exceeds one native unit (${unit})`);
+    }
+  }
   bal = D.add(D.sub(bal, fees), p.rounding);
   const diff = D.sub(p.closing, bal);
   if (!D.isZero(diff)) problems.push(`does not reconcile: closing ${p.closing}, computed ${bal}, difference ${diff}`);

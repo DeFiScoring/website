@@ -53,7 +53,9 @@ function coverageObs(item) {
   if (!item) return { status: "unavailable", value: null, reason: "item_missing" };
   const v = item.coverage?.value;
   if (!Number.isFinite(v)) return { status: "unavailable", value: null, reason: "coverage_not_evaluated" };
-  return { status: "observed", value: round(v * 100, 4) };
+  // The source fraction is shifted to percent in decimal, not rounded, so a
+  // threshold test sees the source quantity (#227): 0.7999996 → 79.99996.
+  return { status: "observed", value: percent(v) };
 }
 
 /**
@@ -385,5 +387,11 @@ export function legacyRuleView(row) {
 export const DRY_RUN_EVENT_TYPES = Object.freeze([EVENT.BREACHED, EVENT.CLEARED, EVENT.COVERAGE_LOST, EVENT.COVERAGE_RESTORED]);
 
 function dimLabel(k) { const s = k.replace(/_/g, " "); return s[0].toUpperCase() + s.slice(1); }
-function round(v, dp) { const f = 10 ** dp; return Math.round(v * f) / f; }
+function percent(v) {
+  const s = String(v);
+  if (/e/i.test(s)) return v * 100;
+  const neg = s.startsWith("-"), [i, f = ""] = (neg ? s.slice(1) : s).split(".");
+  const g = f.padEnd(2, "0");
+  return (neg ? -1 : 1) * Number(`${i}${g.slice(0, 2)}.${g.slice(2) || "0"}`);
+}
 function safeJson(s) { try { return s ? JSON.parse(s) : null; } catch { return null; } }

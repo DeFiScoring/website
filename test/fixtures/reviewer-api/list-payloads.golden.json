@@ -157,7 +157,30 @@
             "resolve": true,
             "dismiss": true,
             "overdue": true,
-            "reason": null
+            "reason": null,
+            "actionable": false,
+            "actions": {
+              "claim": {
+                "allowed": false,
+                "reason": "claimed_by_other",
+                "holder": "u_rev2"
+              },
+              "release": {
+                "allowed": false,
+                "reason": "claimed_by_other",
+                "holder": "u_rev2"
+              },
+              "resolve": {
+                "allowed": false,
+                "reason": "claimed_by_other",
+                "holder": "u_rev2"
+              },
+              "dismiss": {
+                "allowed": false,
+                "reason": "claimed_by_other",
+                "holder": "u_rev2"
+              }
+            }
           }
         },
         {
@@ -180,7 +203,26 @@
             "resolve": false,
             "dismiss": false,
             "overdue": false,
-            "reason": "role reviewer cannot act on model_card_review_due items"
+            "reason": "role reviewer cannot act on model_card_review_due items",
+            "actionable": false,
+            "actions": {
+              "claim": {
+                "allowed": false,
+                "reason": "role_not_permitted"
+              },
+              "release": {
+                "allowed": false,
+                "reason": "role_not_permitted"
+              },
+              "resolve": {
+                "allowed": false,
+                "reason": "role_not_permitted"
+              },
+              "dismiss": {
+                "allowed": false,
+                "reason": "role_not_permitted"
+              }
+            }
           }
         },
         {
@@ -203,7 +245,26 @@
             "resolve": true,
             "dismiss": true,
             "overdue": false,
-            "reason": null
+            "reason": null,
+            "actionable": true,
+            "actions": {
+              "claim": {
+                "allowed": false,
+                "reason": "already_holder"
+              },
+              "release": {
+                "allowed": true,
+                "reason": null
+              },
+              "resolve": {
+                "allowed": true,
+                "reason": null
+              },
+              "dismiss": {
+                "allowed": true,
+                "reason": null
+              }
+            }
           }
         },
         {
@@ -226,7 +287,26 @@
             "resolve": true,
             "dismiss": true,
             "overdue": true,
-            "reason": null
+            "reason": null,
+            "actionable": true,
+            "actions": {
+              "claim": {
+                "allowed": true,
+                "reason": null
+              },
+              "release": {
+                "allowed": false,
+                "reason": "not_claimed"
+              },
+              "resolve": {
+                "allowed": true,
+                "reason": null
+              },
+              "dismiss": {
+                "allowed": true,
+                "reason": null
+              }
+            }
           }
         },
         {
@@ -249,7 +329,26 @@
             "resolve": true,
             "dismiss": true,
             "overdue": false,
-            "reason": null
+            "reason": null,
+            "actionable": true,
+            "actions": {
+              "claim": {
+                "allowed": true,
+                "reason": null
+              },
+              "release": {
+                "allowed": false,
+                "reason": "not_claimed"
+              },
+              "resolve": {
+                "allowed": true,
+                "reason": null
+              },
+              "dismiss": {
+                "allowed": true,
+                "reason": null
+              }
+            }
           }
         }
       ],

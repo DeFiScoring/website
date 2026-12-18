@@ -224,6 +224,7 @@ const NUM_RE = /\b\d{1,3}\b/;
   check("4 stale · beyond the stale budget: unavailable, no score", gone.status === 502 && gone.body.status === "unavailable" &&
     gone.body.score === null, gone.body);
   down.delete("m-stale");
+  clock += 301 * 1000; // #551: recovery follows the brief unavailable-cache TTL.
   // S02-N22: a valid later observation moves stale back to fresh. It is dated now, the last-good copy
   // advances to it, and the next outage replays this newer observation, not the original one.
   const lgBefore = await env.DEFI_CACHE.get("score:lastgood:v2:m-stale", "json");
@@ -373,12 +374,13 @@ const sc = (v) => ({ score: v == null ? null : { value: v } });
     hit.body.cached === true && hit.body.as_of === fast.body.as_of && hit.body.source === fast.body.source, hit.body);
   clock += 7 * 3600e3; down.add("m-race");
   const st = await api("m-race");
-  // The protocol payload carries no `model` key on main (test/protocol-score-status.mjs:
-  // "no model key is taken", kept free for the registered model descriptor), so "the
-  // original model" is what the payload does state about it: the methodology text and
-  // the minimum coverage. The replay must keep both and must not add a `model` key.
-  check("stale · the replay carries the original methodology, minimum coverage and as_of, and adds no model key (S02-086)",
-    st.body.status === "stale" && !("model" in st.body) && !("model" in fast.body) &&
+  // The handler's payload takes no `model` key; the route adds the registered legacy
+  // descriptor at serve time (#180, worker/lib/legacy-additive.js), so "the original
+  // model" is the same descriptor on both answers, plus what the payload states: the
+  // methodology text and the minimum coverage. The replay must keep all of them.
+  check("stale · the replay carries the original methodology, minimum coverage, as_of and the same registered model (S02-086)",
+    st.body.status === "stale" && JSON.stringify(st.body.model) === JSON.stringify(fast.body.model) &&
+    st.body.model?.family_id === "protocol-safety" && st.body.model?.version === "legacy-2026" &&
     typeof st.body.methodology === "string" && st.body.methodology === fast.body.methodology &&
     typeof st.body.min_coverage === "number" && st.body.min_coverage === fast.body.min_coverage &&
     st.body.as_of === fast.body.as_of,

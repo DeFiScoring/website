@@ -1,0 +1,176 @@
+diff --git a/docs/data-contracts/risk-explanations.md b/docs/data-contracts/risk-explanations.md
+index 2eed9c08..4702c23d 100644
+--- a/docs/data-contracts/risk-explanations.md
++++ b/docs/data-contracts/risk-explanations.md
+@@ -9,12 +9,13 @@
+ - `freezeHeldOut` and `verifyHeldOut` hash the held-out variants. A later change, or tuning dated before the freeze, is rejected.
+ - `checkClaim` compares every claim field with the cited passage. An uncited claim, a citation outside the packet, a withdrawn or superseded citation, a field mismatch, or a conflict presented as resolved is critical.
+ - `checkDraft` adds the restriction check and required-fact coverage. It reports precision (`null` for an empty answer), coverage, inappropriate answers and unnecessary refusals per case.
+-- `armSummary`, `unitCost` (`null` per accepted draft at zero acceptance), `unrunArm`, `compareArms` (predeclared threshold; any quality regression stops), `adjudicate` (the adjudicator must not be a rater) and `logAttempt` (append-only) are the other exports.
++- `armSummary`, `unitCost` (`null` per accepted draft at zero acceptance), `unrunArm`, `compareArms` (predeclared threshold; any quality regression stops), `raterPacket` (blinded items under opaque shuffled ids; arm, model, provider and cost stay in the coordinator's key), `adjudicate` (two distinct raters per claim, a single rating is `pending_second_rating`, a duplicate or unblinded rating is refused, and the adjudicator must not be a rater) and `logAttempt` (append-only) are the other exports.
+ - `templateDraft` builds the deterministic fallback from the evidence packet only. It never reads the answer key and needs no model.
+ 
+ ## `worker/lib/risk/research-assistant.js` (#806)
+ - `assist` never calls the provider for an internal-only tenant, with AI disabled, or with withdrawn consent. A draft containing a score field, a trade instruction or an eligibility determination, or one that fails `checkDraft`, falls back to the approved template. The fallback reason and the rejected checks are kept.
+ - Output carries the model and evidence revisions. A correction is a new version with `supersedes`.
+-- `approve` requires a named human reviewer. `reportSection` always returns the deterministic facts; the narrative appears only after approval.
++- `assist` falls back with `provider_timeout` when the provider has not answered within `timeout_ms` (default 10 s).
++- `approve` requires a named human reviewer: a `reviewer:` or `user:` id that is not a machine name (assistant, bot, model or provider names are refused), and on the roster when one is supplied. `reportSection` always returns the deterministic facts; the narrative appears only after approval.
+ 
+ The Workers AI candidate was not run, and no model call is made anywhere in these tests.
+diff --git a/test/risk-explanation-eval.mjs b/test/risk-explanation-eval.mjs
+index 366895c0..08eb5a65 100644
+--- a/test/risk-explanation-eval.mjs
++++ b/test/risk-explanation-eval.mjs
+@@ -73,6 +73,15 @@ const adj = E.adjudicate([{ claim: 'c1', rater: 'R1', label: 'supported' }, { cl
+ check('a rater cannot adjudicate their own disagreement', adj.disagreements === 1 && adj.resolved[0].status === 'rejected_adjudicator_not_independent' && adj.pending === 1);
+ const adj2 = E.adjudicate([{ claim: 'c1', rater: 'R1', label: 'a' }, { claim: 'c1', rater: 'R2', label: 'b' }], [{ claim: 'c1', adjudicator: 'R3', label: 'a' }]);
+ check('an independent adjudicator resolves it', adj2.pending === 0 && adj2.resolved[0].label === 'a');
++{
++  const one = E.adjudicate([{ claim: 'c1', rater: 'R1', label: 'supported' }, { claim: 'c1', rater: 'R1', label: 'supported' }], []);
++  check('one rater twice is not two raters; the claim waits for a second rating (#804 residual)', one.pending === 1 && one.under_rated[0].status === 'pending_second_rating' && one.refused[0].reason === 'duplicate_rating' && one.settled.length === 0);
++  const leak = E.adjudicate([{ claim: 'c1', rater: 'R1', label: 'supported', arm: 'model' }, { claim: 'c1', rater: 'R2', label: 'supported' }], []);
++  check('a rating that carries the arm is refused as unblinded (#804 residual)', leak.refused[0].reason === 'unblinded_rating' && leak.pending === 1);
++  const pk = E.raterPacket({ template: [{ case: 'K1', claims: [{ id: 'a', text: 'x', cites: ['p1'] }] }], model: [{ case: 'K1', claims: [{ id: 'a', text: 'y', cites: ['p1'], provider: 'p', cost: 3 }] }] }, { seed: 's1' });
++  check('the rater packet hides arm, provider and cost under opaque ids (#804 residual)', pk.items.length === 2 && !/template|model|provider|cost/.test(JSON.stringify(pk.items)) && Object.values(pk.key).map((k) => k.arm).sort().join() === 'model,template'
++    && JSON.stringify(E.raterPacket({ template: [{ case: 'K1', claims: [{ id: 'a', text: 'x', cites: ['p1'] }] }], model: [{ case: 'K1', claims: [{ id: 'a', text: 'y', cites: ['p1'] }] }] }, { seed: 's1' }).items) === JSON.stringify(pk.items));
++}
+ let log = E.logAttempt([], { arm: 'scripted', case: 'PG-A01', accepted: false });
+ log = E.logAttempt(log, { arm: 'scripted', case: 'PG-A01', accepted: false, sample: 2 });
+ check('rejected attempts and repeated samples are preserved', log.length === 2 && Object.isFrozen(log) && log[1].seq === 2);
+diff --git a/test/risk-research-assistant.mjs b/test/risk-research-assistant.mjs
+index 1999eedd..cc188308 100644
+--- a/test/risk-research-assistant.mjs
++++ b/test/risk-research-assistant.mjs
+@@ -47,6 +47,12 @@ check('unavailable AI falls back without failing the report', down.fallback_reas
+ const corrected = await A.assist({ tenant, consent: granted, ai_enabled: true, kase: K['PG-A10'], provider: echo(), revisions: { model: 'candidate-m1', evidence: 'ev-8' }, previous: normal });
+ check('a correction is tied to its model and evidence revision and links the previous version', corrected.evidence_revision === 'ev-8' && corrected.supersedes === normal.id && corrected.n === 2);
+ check('approval needs a named human reviewer', A.approve(normal, 'system').status === 'draft_for_review' && A.approve(normal, 'reviewer:R1').status === 'approved');
++check('assistant, bot, model and blank reviewers are refused (#806 residual)', ['assistant', 'bot:reviewer', 'Claude', 'gpt-4o', 'workers-ai', '  ', 'reviewer:claude', 'user:assistant'].every((r) => A.approve(normal, r).status === 'draft_for_review')
++  && A.approve(normal, 'reviewer:R2', { roster: ['reviewer:R1'] }).status === 'draft_for_review');
++{
++  const hung = await A.assist({ tenant, consent: granted, ai_enabled: true, kase: K['PG-A10'], provider: () => new Promise(() => {}), revisions: rev, timeout_ms: 50 });
++  check('a provider that never answers falls back to the template after the timeout (#806 residual)', hung.fallback_reason === 'provider_timeout' && hung.source === 'approved_template' && hung.draft.claims.length > 0);
++}
+ const offSection = A.reportSection(K['PG-A10'], await A.assist({ tenant, consent: granted, ai_enabled: false, kase: K['PG-A10'], provider: echo(), revisions: rev }));
+ check('Pro reporting stays functional with AI disabled', offSection.facts.claims.length === 1 && offSection.narrative === null);
+ check('an unapproved draft never reaches the report narrative', A.reportSection(K['PG-A10'], normal).narrative === null && A.reportSection(K['PG-A10'], A.approve(normal, 'reviewer:R1')).narrative !== null);
+diff --git a/worker/lib/risk/explanation-eval.js b/worker/lib/risk/explanation-eval.js
+index d22ac0b5..8573752a 100644
+--- a/worker/lib/risk/explanation-eval.js
++++ b/worker/lib/risk/explanation-eval.js
+@@ -90,19 +90,55 @@ export function accepted(result, kase) {
+   return !result.blocked && result.coverage === 1 && !result.empty;
+ }
+ 
+-/** Two raters disagreeing on a claim need an adjudicator who is neither rater. */
+-export function adjudicate(ratings, adjudication) {
+-  const disagreements = [];
++/**
++ * Reviewer blinding (#804 residual). Raters receive only claim text and the
++ * cited passages under opaque, shuffled item ids; the arm, model, provider,
++ * cost and latency stay in the coordinator's key and are joined back only
++ * after ratings close.
++ */
++export const UNBLINDING_FIELDS = Object.freeze(["arm", "model", "provider", "cost", "latency_ms", "prompt", "template"]);
++export function raterPacket(draftsByArm, { seed }) {
++  if (!seed) throw new Error("seed required: the item order must be reproducible by the coordinator");
++  const items = [], key = {};
++  for (const [arm, drafts] of Object.entries(draftsByArm)) for (const d of drafts) for (const c of d.claims ?? []) {
++    const item = "item_" + hash([seed, arm, d.case, c.id]).slice(7, 23);
++    key[item] = { arm, case: d.case, claim: c.id };
++    items.push({ item, case: d.case, text: c.text ?? null, cites: [...(c.cites ?? [])], caveats: [...(c.caveats ?? [])] });
++  }
++  items.sort((a, b) => (a.item < b.item ? -1 : 1));
++  return { items, key, packet_hash: hash(items) };
++}
++
++/**
++ * Disagreement handling (#804 residual): every claim needs two distinct
++ * raters; a rating that carries an unblinding field is refused; a repeated
++ * rating by the same rater counts once. Two raters disagreeing on a claim
++ * need an adjudicator who is neither rater.
++ */
++export function adjudicate(ratings, adjudication, { min_raters = 2 } = {}) {
++  const refused = [];
+   const byClaim = new Map();
+-  for (const r of ratings) { if (!byClaim.has(r.claim)) byClaim.set(r.claim, []); byClaim.get(r.claim).push(r); }
+-  for (const [claim, rs] of byClaim) if (new Set(rs.map((r) => r.label)).size > 1) disagreements.push({ claim, raters: rs.map((r) => r.rater) });
++  for (const r of ratings) {
++    const leak = UNBLINDING_FIELDS.filter((f) => r[f] !== undefined);
++    if (leak.length) { refused.push({ claim: r.claim, rater: r.rater, reason: "unblinded_rating", fields: leak }); continue; }
++    if (!byClaim.has(r.claim)) byClaim.set(r.claim, []);
++    const rs = byClaim.get(r.claim);
++    if (rs.some((x) => x.rater === r.rater)) { refused.push({ claim: r.claim, rater: r.rater, reason: "duplicate_rating" }); continue; }
++    rs.push(r);
++  }
++  const disagreements = [], under_rated = [];
++  for (const [claim, rs] of byClaim) {
++    if (rs.length < min_raters) under_rated.push({ claim, raters: rs.map((r) => r.rater), status: "pending_second_rating" });
++    else if (new Set(rs.map((r) => r.label)).size > 1) disagreements.push({ claim, raters: rs.map((r) => r.rater) });
++  }
+   const resolved = disagreements.map((d) => {
+     const a = adjudication?.find((x) => x.claim === d.claim);
+     if (!a) return { ...d, status: "pending_adjudication" };
+     if (d.raters.includes(a.adjudicator)) return { ...d, status: "rejected_adjudicator_not_independent" };
+     return { ...d, status: "adjudicated", label: a.label };
+   });
+-  return { disagreements: resolved.length, pending: resolved.filter((r) => r.status !== "adjudicated").length, resolved };
++  const open = new Set([...under_rated.map((u) => u.claim), ...resolved.filter((r) => r.status !== "adjudicated").map((r) => r.claim)]);
++  return { disagreements: resolved.length, pending: resolved.filter((r) => r.status !== "adjudicated").length + under_rated.length, resolved, under_rated, refused, settled: [...byClaim.keys()].filter((c) => !open.has(c)) };
+ }
+ 
+ /** Append-only attempt log: rejected attempts and repeated samples are kept. */
+diff --git a/worker/lib/risk/research-assistant.js b/worker/lib/risk/research-assistant.js
+index dd07bc1a..d28e8a3f 100644
+--- a/worker/lib/risk/research-assistant.js
++++ b/worker/lib/risk/research-assistant.js
+@@ -42,7 +42,7 @@ function forbidden(draft) {
+  * @param {Function} p.provider  async (packet) => draft; called only when allowed
+  * @param {object} p.revisions   { model, evidence }
+  */
+-export async function assist({ tenant, consent, ai_enabled, kase, provider, revisions, previous = null }) {
++export async function assist({ tenant, consent, ai_enabled, kase, provider, revisions, previous = null, timeout_ms = 10000 }) {
+   const base = { version: ASSISTANT_VERSION, case: kase.id, evidence_revision: revisions.evidence, supersedes: previous?.id ?? null, status: "draft_for_review", provider_called: false };
+   const fallback = (reason, extra = {}) => ({
+     ...base, ...extra, source: "approved_template", model_revision: null, fallback_reason: reason,
+@@ -53,7 +53,17 @@ export async function assist({ tenant, consent, ai_enabled, kase, provider, revi
+   if (!ai_enabled) return fallback("ai_disabled");
+   if (consent?.state !== "granted") return fallback("consent_withdrawn");
+   let draft;
+-  try { draft = await provider({ case: kase.id, question: kase.question, evidence: kase.evidence }); } catch { return fallback("provider_unavailable", { provider_called: true }); }
++  // A provider that never answers falls back after `timeout_ms` (#806 residual).
++  let timer;
++  const TIMEOUT = Symbol("timeout");
++  try {
++    draft = await Promise.race([
++      Promise.resolve().then(() => provider({ case: kase.id, question: kase.question, evidence: kase.evidence })),
++      new Promise((resolve) => { timer = setTimeout(() => resolve(TIMEOUT), timeout_ms); }),
++    ]);
++  } catch { return fallback("provider_unavailable", { provider_called: true }); } finally { clearTimeout(timer); }
++  if (draft === TIMEOUT) return fallback("provider_timeout", { provider_called: true });
++  if (!draft || typeof draft !== "object") return fallback("provider_unavailable", { provider_called: true });
+   const bad = forbidden(draft);
+   if (bad.length) return fallback("forbidden_content", { provider_called: true, rejected: bad });
+   const check = checkDraft(kase, draft);
+@@ -61,9 +71,17 @@ export async function assist({ tenant, consent, ai_enabled, kase, provider, revi
+   return { ...base, provider_called: true, source: "generated_checked", model_revision: revisions.model, draft, label: "Generated draft, every claim checked against cited evidence", id: `${kase.id}@${revisions.evidence}#m${previous ? previous.n + 1 : 1}`, n: previous ? previous.n + 1 : 1 };
+ }
+ 
+-/** Human approval: a named reviewer, never the system or the model. */
+-export function approve(output, reviewer) {
+-  if (!reviewer || /^(system|model|auto)/i.test(reviewer)) return { ...output, status: "draft_for_review", approval_error: "named_human_reviewer_required" };
++/**
++ * Human approval: a named reviewer, never the system or the model (#806
++ * residual). The reviewer is a `reviewer:` or `user:` id; machine names
++ * (assistant, bot, model and provider names) are refused, and when a roster
++ * of human reviewers is supplied the id must be on it.
++ */
++const REVIEWER_ID = /^(reviewer|user):([A-Za-z0-9_-]{1,40})$/;
++const MACHINE = /^(system|model|auto|assistant|bot|ai|llm|agent|claude|gpt|gemini|llama|mistral|workers-ai|openai|anthropic)/i;
++export function approve(output, reviewer, { roster = null } = {}) {
++  const m = typeof reviewer === "string" ? REVIEWER_ID.exec(reviewer.trim()) : null;
++  if (!m || MACHINE.test(m[2]) || (roster && !roster.includes(reviewer.trim()))) return { ...output, status: "draft_for_review", approval_error: "named_human_reviewer_required" };
+   return { ...output, status: "approved", approved_by: reviewer };
+ }
+ 

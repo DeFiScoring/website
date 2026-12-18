@@ -1,11 +1,12 @@
 {
   "$comment": "#523 inventory of browser scorers. test/browser-scorers.mjs fails on any scorer, band table, severity label use or wallet band class use the scan finds that is not listed here, and on stale entries. 'state' records what is true today; 'proposed' is not done. Relabelling is a risk-research decision; registry entries are S08's.",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "states": {
     "registered_retired": "in LEGACY_MODELS, outside the gate, target_state retired",
     "private_copy": "a copy of another module's table, not registered",
     "typed_cutoff": "a band floor or cut-off typed by hand instead of read from the shared table",
-    "unregistered": "a scorer with its own table and no registry entry"
+    "unregistered": "a scorer with its own table and no registry entry",
+    "registered_display": "shows a registered model's own arithmetic; the registry parameter document (model) authorises it and the server computes the same value"
   },
   "shared_tables": {
     "assets/js/asset-bands.js": {
@@ -298,6 +299,34 @@
       "site": "assets/js/dashboard-score.js#drawSummary",
       "was": "typed_cutoff (found once the scan also read distances such as 720 - score)",
       "now": "window.DefiBands.BANDS[0] (score-bands.js)"
+    },
+    {
+      "site": "assets/js/defi-onchain.js#preliminaryScore",
+      "was": "unregistered",
+      "now": "removed (S21, owner decision 2026-12-18): dashboard.js getScore shows the score as unavailable when /api/wallet-score does not answer"
     }
-  ]
+  ],
+  "scale_maps": [
+    {
+      "site": "assets/js/dashboard-score.js#drawLedger",
+      "maps": [
+        {
+          "from": [
+            0,
+            100
+          ],
+          "to": [
+            300,
+            850
+          ]
+        }
+      ],
+      "model": "wallet-credit@2026.11",
+      "registry_param": "params.scale {min 300, max 850} over the pillar-weighted 0-100 composite",
+      "server_source": "worker/lib/score.js",
+      "state": "registered_display",
+      "note": "Re-derives the ledger's base row from the server's raw_h_s for display. The value is the server's (score.js computes the same remap); nothing is scored in the browser."
+    }
+  ],
+  "composites": []
 }
