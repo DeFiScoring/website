@@ -92,8 +92,21 @@ const all = [...["computed", "depth_limit", "partial", "both", "cycle", "depende
 ok("claims: no score, rating, probability, risk level, safe/unsafe or loss wording",
   !/\b(score|rating|rated|probability|likely|likelihood|risky|safe|unsafe|loss|losses|critical node|centrality|rank)\b/i.test(all), all.match(/\b(score|rating|probability|risky|safe|loss|rank)\b/i));
 const page = readFileSync(path.join(ROOT, "research/dependencies/index.html"), "utf8");
+// Drop HTML comments completely, including an unclosed comment, so a leftover "<!--" cannot hide claim-class words.
+function withoutHtmlComments(s) {
+  let out = "";
+  let i = 0;
+  while (i < s.length) {
+    const start = s.indexOf("<!--", i);
+    if (start < 0) { out += s.slice(i); break; }
+    out += s.slice(i, start);
+    const end = s.indexOf("-->", start + 4);
+    i = end < 0 ? s.length : end + 3;
+  }
+  return out;
+}
 ok("claims: the page copy states counts are not a rating and computes nothing",
-  /Counts are counts, not a rating\./.test(page) && !/\b(probability|risky|safe|loss)\b/i.test(page.replace(/<!--[\s\S]*?-->/g, "")));
+  /Counts are counts, not a rating\./.test(page) && !/\b(probability|risky|safe|loss)\b/i.test(withoutHtmlComments(page)));
 ok("no browser storage in the explorer", !/localStorage|sessionStorage|indexedDB|document\.cookie/.test(readFileSync(path.join(ROOT, "assets/js/dependency-explorer.js"), "utf8")));
 
 console.log(`\n${passed}/${passed + failed} passed`);

@@ -158,6 +158,8 @@
         if (typeof fx === "function") fx = await fx(path);
         if (fx == null) { var nf = fail("no_fixture", { message: "No fixture for " + path + "." }); nf.demo = true; return nf; }
         var fr = interpret(fx.status || 200, fx.body !== undefined ? fx.body : fx, null, callOpts.check);
+        // A caller that gave up while the fixture resolved gets "aborted", never the late answer.
+        if (callOpts.signal && callOpts.signal.aborted) fr = fail("aborted", { message: "Replaced by a newer request." });
         fr.demo = true;
         return fr;
       }
@@ -172,6 +174,8 @@
       try {
         var res = await fetchFn(base + path, { headers: { Accept: "application/json" }, signal: ctl.signal, credentials: "omit" });
         var text = await res.text();
+        // The body read can finish after an abort when the stream ignores the signal: still not an answer.
+        if (outer && outer.aborted) return fail("aborted", { message: "Replaced by a newer request." });
         var body;
         try { body = text ? JSON.parse(text) : null; } catch (e) { body = undefined; }
         return interpret(res.status, body, res.headers, callOpts.check);
@@ -193,6 +197,8 @@
       inflight[key] = ctl;
       return Promise.resolve(fn(ctl.signal)).then(function (r) {
         if (inflight[key] === ctl) delete inflight[key];
+        // A replaced request never surfaces its answer, even one that completed after the abort.
+        if (ctl.signal.aborted && r && r.ok) return fail("aborted", { message: "Replaced by a newer request." });
         return r;
       });
     }

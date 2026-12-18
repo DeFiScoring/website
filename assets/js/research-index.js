@@ -294,6 +294,10 @@
     var ans = await SRC.rankings({ cohort: q.cohort || "fungible", as_of: q.as_of, cls: q.class, band: q.band, status: q.status, q: q.q, sort: q.sort || "rank", page: q.page });
     if (my !== seq) return; // a newer request owns the page
     results.removeAttribute("aria-busy");
+    // The filters arrive with the first answer (#537): their cohort and snapshot
+    // options come from it, and showing them earlier meant the banners and strip
+    // pushed them down the screen when the data landed.
+    $("rs-filters").hidden = false;
     $("rs-pager").hidden = true;
 
     if (!ans.ok) {
@@ -397,8 +401,8 @@
     // Focus the row's checkbox if it is on this page, else the tray.
     setPicked(sel, view.querySelector('input[data-compare="' + id + '"]') ? 'input[data-compare="' + id + '"]' : sel.length ? "#rs-tray [data-unpick]" : "#rs-q", (names[id] || id) + " removed.");
   });
-  window.addEventListener("popstate", function () { load(); });
+  window.addEventListener("popstate", function () { load().then(function () { SRC.focusHeading(true); }); });
   if (window.DefiWatch) window.DefiWatch.wire(view);
   if (window.DefiViewsMenu) window.DefiViewsMenu.mount(view, { kind: "index", slot: document.getElementById("vw-slot") });
-  load();
+  load().then(function () { SRC.focusHeading(); });
 })();

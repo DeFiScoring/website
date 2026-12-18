@@ -43,7 +43,8 @@ unlike the other `docs/*.md` files, which Jekyll copies into `_site`.
 > **Inventory.** Every publishing path, with its role, dated state, retirement
 > gate and rollback owner, is in [`docs/publishers.json`](publishers.json)
 > (#583; `test/publishers.mjs` fails when a publishing workflow job, npm
-> script or repository script is missing from it). The consolidated dated
+> script or repository script is missing from it; the suite is
+> not yet in `test/run.mjs` or any workflow, so CI does not run it; its runner line is pending on #200). The consolidated dated
 > record for 2026-12-14 is
 > [`docs/release-evidence-record-2026-12-14.md`](release-evidence-record-2026-12-14.md).
 
@@ -247,12 +248,38 @@ each one is safe on its own.
 1. **Fix `main`:** merge #328 (the coverage-inventory entry for
    `worker/handlers/auth-google.js`). Every deploy run since #72 stops on that
    one assertion.
-2. **Require the checks on `main`.** In Settings → Rules → Rulesets (or Branch
-   protection) for `main`, require the status checks **"Worker integration
-   suite"** and **"Site build, deploy dry-run and browser checks"**, and
-   require branches to be up to date before merging (or use a merge queue).
+2. **Require the checks on `main`** (#549, #572). In Settings → Rules →
+   Rulesets for `main`, require a pull request and the single status check
+   **"CI verdict"** with source GitHub Actions. It is the job `verdict` in
+   `.github/workflows/ci.yml`: it runs on every pull request and on
+   `merge_group`, never reports `skipped`, and fails when any prerequisite in
+   `.github/ci-verdict.json` failed, was cancelled, was skipped without a rule
+   allowing it, or is missing. Do not require the individual job names: on a
+   pull request they read "Tests / Worker integration suite" and so on, and
+   they change when a job moves. Choose up-to-date branches or a merge queue;
+   leave the queue off until the verdict has run on a real queue commit.
    Today `main` has no protection and no ruleset: the API reports
    `protected: false`, and that is how red commits landed.
+
+   The proposed policy is data in `docs/branch-policy.json`; the values that
+   are `null` there (required approvals, up-to-date versus queue) are the
+   owner's decisions. Rehearse first on an isolated branch with one clean
+   pull request and one with a deliberately failing test. To check the
+   result, save three read-only responses and compare them offline:
+
+   ```bash
+   gh api repos/DeFiScoring/website/branches/main            > branch.json
+   gh api repos/DeFiScoring/website/rules/branches/main      > rules.json
+   gh api repos/DeFiScoring/website/branches/main/protection > protection.json  # may answer 403
+   node scripts/branch-policy.mjs compare --branch branch.json --rules rules.json --protection protection.json
+   node scripts/branch-policy.mjs shape   # the required name is an always() job on pull_request and merge_group
+   ```
+
+   On 15 December 2026 this reports `main-unprotected`,
+   `pull-request-not-required`, `required-check-missing:CI verdict`,
+   `force-push-allowed` and `deletion-allowed`, and the protection endpoint
+   as unknown (403 for a read-only integration token). An unreadable
+   endpoint is never reported as matching.
 3. **Create the `production` environment** (Settings → Environments → New):
    - Deployment branches and tags: **Selected branches**, rule `main` only.
    - Optional: required reviewers, if the owner wants a manual gate before
@@ -666,6 +693,14 @@ ledger row, so the next `migrate:remote` runs the file a second time.
 
 A green check only ever means "not refused". Every row marked **yes** is an
 owner action, and this pipeline never performs it.
+
+`test/toolchain.mjs` (a `deploy.yml` test step) pins the D1 half of that: no
+workflow step, no package script other than `migrate:remote`, and no script
+under `scripts/` or `test/` runs `d1 migrations apply` or `d1 execute`
+without `--local`, uses `--remote` with D1, runs `migrate:remote`, or calls a
+D1 HTTP write endpoint; `deploy.yml` contains no migration command at all; and
+`package.json` has no `pre`/`post` lifecycle hook that could chain one. A
+deploy therefore cannot apply a migration or a repair as a side effect (#82).
 
 ## 8. Hand-off to Cloudflare Pages (#86 and #467, Session 03)
 

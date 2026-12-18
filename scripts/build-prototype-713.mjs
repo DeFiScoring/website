@@ -4,7 +4,7 @@
 //   node scripts/build-prototype-713.mjs          writes prototype/713/
 //   node scripts/build-prototype-713.mjs --check  exits 1 if prototype/713/ is stale
 //
-// Source: docs/design/issue-713/pass{1,2,3}/*.dc.html and each canvas.json.
+// Source: docs/design/issue-713/pass{1,2,3,4,5}/*.dc.html and each canvas.json.
 // Each board becomes prototype/713/<pass>/<Board>.html: its markup as a JSON
 // tree, its Component class as an inline script, rendered in the browser by
 // prototype/713/dc-lite.js. prototype/713/screens.html lists every screen.
@@ -23,6 +23,10 @@ const PASSES = [
   { id: "pass1", canvas: "51GYGgS6yphZkZp9eHcY5d", name: "Pass 1 · prompts 00–06 and 08" },
   { id: "pass2", canvas: "Pf2TDCdGSNkda7Y4UmWFnP", name: "Pass 2 · prompts 07, 09–11 and tablet" },
   { id: "pass3", canvas: "KjGZjDsSMXfovPv2PaD3bc", name: "Pass 3 · prompts 12–26 and traceability" },
+  // Session 06 named variants (#723 #726 #727 #732 #733 #734 #737). Editable in the repo only: no
+  // Claude Design canvas was published for this pass, so it has no canvas id.
+  { id: "pass4", canvas: null, name: "Pass 4 · S06 variants for prompts 07, 10, 11, 17–19, 22" },
+  { id: "pass5", canvas: "WwbTwofCwtJLwZpPW23py2", name: "Pass 5 · gap closure for #716–#722, #724, #725, #728" },
 ];
 
 // ------------------------------------------------------------------ parsing
@@ -123,7 +127,7 @@ function board(file) {
 // --------------------------------------------------------------- rewriting
 
 function rewriteLinks(tree, pass) {
-  const canvasPass = Object.fromEntries(PASSES.map((p) => [p.canvas, p.id]));
+  const canvasPass = Object.fromEntries(PASSES.filter((p) => p.canvas).map((p) => [p.canvas, p.id]));
   const fix = (href) => {
     let m = /^([A-Za-z0-9_]+)\.dc\.html(#.*)?$/.exec(href);
     if (m) return `${m[1]}.html${m[2] || ""}`;
@@ -168,7 +172,8 @@ const BAR = `<style>
 </style>`;
 
 function page({ pass, name, b, meta, deps }) {
-  const fixed = meta.expand !== "fill";
+  // reflow: the board sizes itself (max-width) instead of being drawn at a fixed width.
+  const fixed = meta.expand !== "fill" && !meta.reflow;
   const defs = deps.map((d) => `<script>DC.define(${json(d.name)}, (function () {\n${script(d.b.code, d.name)}\nreturn Component;\n})(), ${json(d.b.tree)}, ${json(d.b.defaults)});</script>`).join("\n");
   return `<!doctype html>
 <html lang="en">
@@ -184,7 +189,7 @@ ${BAR}
 <div class="p713-bar" role="note"><strong>Research prototype</strong><span>Simulated data · not the DeFi Scoring product · issue #713</span><a href="../screens.html">All prototype screens</a><a href="Main.html">${esc(PASSES.find((p) => p.id === pass).name.split(" · ")[0])} hub</a></div>
 <main class="p713-stage" aria-label="${esc(meta.title || b.title)}"><div id="dc-root"${fixed ? ` class="p713-fixed" style="width: ${meta.w}px"` : ""}></div></main>
 <script src="../dc-lite.js"></script>
-<script>DC.links(${json(Object.fromEntries(PASSES.map((p) => [p.canvas, p.id])))}, ${json(pass)});</script>
+<script>DC.links(${json(Object.fromEntries(PASSES.filter((p) => p.canvas).map((p) => [p.canvas, p.id])))}, ${json(pass)});</script>
 ${defs}
 <script>DC.define(${json(name)}, (function () {\n${script(b.code, name)}\nreturn Component;\n})(), ${json(b.tree)}, ${json(b.defaults)});
 DC.mount(${json(name)}, document.getElementById("dc-root"));</script>
@@ -202,7 +207,7 @@ function kindOf(meta) {
 function indexPage(listing) {
   const sections = listing.map(({ pass, pages }) => `<section aria-labelledby="h-${pass.id}">
 <h2 id="h-${pass.id}">${esc(pass.name)}</h2>
-<p><a href="${pass.id}/Main.html">Start at the ${pass.id.replace("pass", "pass ")} hub</a> · <a href="https://claude.ai/artifact/${pass.canvas}">Design canvas</a></p>
+<p><a href="${pass.id}/Main.html">Start at the ${pass.id.replace("pass", "pass ")} hub</a> · ${pass.canvas ? `<a href="https://claude.ai/artifact/${pass.canvas}">Design canvas</a>` : `Source boards in <code>docs/design/issue-713/${pass.id}/</code> (no canvas published)`}</p>
 ${pages.map((pg) => `<h3>${esc(pg.name)}</h3>
 <ul>${pg.boards.map((x) => `<li><a href="${pass.id}/${x.stem}.html">${esc(x.title)}</a> <span class="k">${esc(x.kind)}</span></li>`).join("")}</ul>`).join("\n")}
 </section>`).join("\n");

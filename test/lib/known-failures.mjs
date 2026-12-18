@@ -11,6 +11,13 @@
 // fails: retire the entry in the same change as a check of the fixed
 // behaviour.
 //
+// validate() is the register's own gate (test/known-failures.mjs runs it in
+// npm test): every field present, one case per entry (no wildcard), the issue
+// a #n that is not an epic, the reviewer one of the register's `reviewers`
+// roles, the suite one of its `suites`, an exact signature (a bound only with
+// `bound_reason`), and an expiry that has not passed and is at most
+// `max_expiry_days` after the entry was added or last reviewed.
+//
 // Each suite prints one line the runner summary reads:
 //   known-failures {"suite":"job-matrix","allowed":19,"byCause":{...},"oldestDays":0}
 import { readFileSync } from "node:fs";
@@ -52,6 +59,16 @@ export function validate(reg, { now = Date.now() } = {}) {
     if (seen.has(id)) problems.push({ code: "duplicate", id, message: `${id}: listed twice` });
     seen.add(id);
     if (e.issue && !/^#\d+$/.test(e.issue)) problems.push({ code: "bad-issue", id, message: `${id}: issue "${e.issue}" is not #n` });
+    if (Array.isArray(reg.reviewers) && e.reviewer && !reg.reviewers.includes(e.reviewer)) problems.push({ code: "bad-reviewer", id, message: `${id}: reviewer "${e.reviewer}" is not one of the register's reviewers (${reg.reviewers.join(", ")})` });
+    if (Array.isArray(reg.suites) && e.suite && !reg.suites.includes(e.suite)) problems.push({ code: "unknown-suite", id, message: `${id}: suite "${e.suite}" does not read the register (${reg.suites.join(", ")})` });
+    if (e.signature && typeof e.signature === "object" && !e.bound_reason &&
+      Object.values(e.signature).some((v) => v && typeof v === "object" && !Array.isArray(v) && ("lte" in v || "gte" in v))) {
+      problems.push({ code: "bound-without-reason", id, message: `${id}: the signature bounds a value instead of naming it; register the exact observed value, or give bound_reason` });
+    }
+    if (Number.isInteger(reg.max_expiry_days) && e.expires && DATE.test(e.expires)) {
+      const from = [e.added, e.reviewed].filter((d) => d && DATE.test(d)).sort().pop();
+      if (from && (Date.parse(e.expires) - Date.parse(from)) / DAY > reg.max_expiry_days) problems.push({ code: "expiry-too-far", id, message: `${id}: expires ${e.expires}, more than ${reg.max_expiry_days} days after ${from}` });
+    }
     if (epics.has(e.issue) && reg.strict_epics) problems.push({ code: "epic", id, message: `${id}: ${e.issue} is an epic; cite the issue whose acceptance names this case` });
     if (e.signature && (typeof e.signature !== "object" || !Object.keys(e.signature).length)) problems.push({ code: "empty-signature", id, message: `${id}: the signature must name at least one observed field` });
     for (const f of ["added", "expires"]) if (e[f] && !DATE.test(e[f])) problems.push({ code: "bad-date", id, message: `${id}: ${f} "${e[f]}" is not YYYY-MM-DD` });

@@ -13,14 +13,15 @@ sitemap: false
   <link rel="stylesheet" href="{{ '/assets/css/admin.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 </head>
 <body class="ds-admin">
+  <a class="ds-admin__skip" href="#nodes-root">Skip to content</a>
   <header class="ds-admin__topbar">
     <div class="ds-admin__brand">
       <span class="ds-admin__brand-mark">DS</span>
-      <span class="ds-admin__brand-text">Admin · Blockchain nodes</span>
+      <h1 class="ds-admin__brand-text">Admin · Blockchain nodes</h1>
     </div>
     <nav class="ds-admin__tabs"><a class="ds-admin__tab" href="{{ '/admin/' | relative_url }}">Back to console</a></nav>
   </header>
-  <main class="ds-admin__main" id="nodes-root" aria-live="polite"><p>Loading…</p></main>
+  <main class="ds-admin__main" id="nodes-root" tabindex="-1" aria-live="polite"><p>Loading…</p></main>
   <script type="module" src="{{ '/assets/js/admin-nodes.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 </body>
 </html>
