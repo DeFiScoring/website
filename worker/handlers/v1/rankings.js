@@ -423,6 +423,7 @@ async function capitalization(ctx, raw) {
     : r.cap_status === 'observed-zero' ? 'observed-zero'
       : div && div.alternatives > 1 && div.entries.some((e) => e.definition !== supply?.definition) ? 'divergent-definitions'
         : inputs.source_verdict === 'single-source' ? 'single-source' : 'computed';
+  const fdv = await fdvFor(ctx, p.id, atMs, st.explicitAsOf ? ms(r.published_at) : null);
   const data = {
     subject: { subject_type: r.subject_type, subject_id: r.subject_id },
     canonical_path: safePath(r.subject_id),
@@ -442,9 +443,13 @@ async function capitalization(ctx, raw) {
     representations_netted: Array.isArray(inputs.netted) ? inputs.netted : [],
     netting_policy_version: r.netting_policy_version,
     // Separate measures, never under a capitalization key.
-    fully_diluted_valuation: await fdvFor(ctx, p.id, atMs, st.explicitAsOf ? ms(r.published_at) : null),
+    fully_diluted_valuation: fdv,
     protocol_tvl: null,
-    null_reasons: { protocol_tvl: 'not-applicable', ...(price ? {} : { price: 'not-recorded' }), ...(supply ? {} : { supply: 'not-recorded' }), ...(fx ? {} : { fx: 'not-applicable' }) },
+    // FDV: no row on record is not-recorded; a row withheld under a source
+    // licence keeps its id with value null, reason licence (#157: null with a reason).
+    null_reasons: { protocol_tvl: 'not-applicable',
+      ...(fdv == null ? { fully_diluted_valuation: 'not-recorded' } : fdv.value == null ? { fully_diluted_valuation: 'licence' } : {}),
+      ...(price ? {} : { price: 'not-recorded' }), ...(supply ? {} : { supply: 'not-recorded' }), ...(fx ? {} : { fx: 'not-applicable' }) },
   };
   const body = envelope({
     data, status: 'populated', asOf: atMs, knownAt: ms(r.published_at), now: st.now,

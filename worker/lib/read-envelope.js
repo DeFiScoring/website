@@ -97,12 +97,15 @@ export function envelope({ data, status, asOf, knownAt, now, policyVersion = nul
 }
 
 /** A JSON Response with ETag and as-of cache semantics. */
-export async function respond(body, { httpStatus = 200, explicitAsOf = false, request } = {}) {
+export async function respond(body, { httpStatus = 200, explicitAsOf = false, request, noStore = false } = {}) {
   const { generated_at, ...metaRest } = body.meta;
   const etag = `"${(await sha256Hex(canonicalJson({ ...body, meta: metaRest }))).slice(0, 32)}"`;
   // A past as-of with a pinned known-at never changes: cache it long.
   // A current read is a hot read: short, revalidated by ETag.
-  const cache = httpStatus >= 500 ? 'no-store'
+  // Never stored by any cache: a server error, a rate-limit refusal (it says
+  // nothing about the resource), and any answer to a write (noStore), such as
+  // a corrections receipt that names one reporter's request_id.
+  const cache = httpStatus >= 500 || httpStatus === 429 || noStore ? 'no-store'
     : explicitAsOf ? 'public, max-age=86400' : 'public, max-age=60, must-revalidate';
   const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, etag, 'x-content-type-options': 'nosniff' };
   if (request && httpStatus === 200 && request.headers.get('if-none-match') === etag) {
