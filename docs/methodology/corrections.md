@@ -1,6 +1,7 @@
 # Corrections policy
 
 **Version 1.0.0 (beta).**
+Published at `/methodology/corrections/` from `policies/corrections.md`, which the API links; `test/corrections.mjs` keeps the two in step.
 - Code: `worker/lib/corrections.js` and `worker/handlers/v1/corrections.js`.
 - Storage: `migrations/0036_correction_requests.sql`.
 - Issue #158.
@@ -87,11 +88,13 @@ defaults to `corr:<request_id>`, so two racing acceptances cannot apply
 the correction twice. The loser's event is refused by the unique event key.
 Tested in `test/corrections.mjs` ("concurrent steward updates").
 
-### Gaps
+### Issuer and relationship corrections
 
-Re-pointing an issuer relationship needs the `repoint-relationship`
-operation in #419 (#152). Until that is on main, such requests can be
-recorded and reviewed, but not accepted.
+An accepted `issuer` or `relationship` correction is applied with the
+`repoint-relationship` lifecycle operation (#152): the old link is closed at
+the effective time and a new one opens. Nothing is deleted, so reads as known
+before the correction still show the old link. Tested end to end in
+`test/corrections.mjs` ("issuer correction").
 
 ## What is published
 

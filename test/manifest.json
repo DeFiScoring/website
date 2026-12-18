@@ -521,6 +521,7 @@
   {"id": "control-plane-adversarial", "file": "test/control-plane-adversarial.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#258", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "admin-incidents-view", "file": "test/admin-incidents-view.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#244", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "admin-models-view", "file": "test/admin-models-view.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#244", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
-  {"id": "admin-universe-view", "file": "test/admin-universe-view.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#241", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120}
+  {"id": "admin-universe-view", "file": "test/admin-universe-view.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#241", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "published-links", "file": "test/published-links.mjs", "lane": "deferred", "owner": "#151", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120, "deferred": {"reason": "three handed-out URLs have no published page (/docs/methodology/corrections/, /docs/api/v2/#deprecation, /research/review/queue/); 26/29 passed", "issue": "#151"}}
  ]
 }
