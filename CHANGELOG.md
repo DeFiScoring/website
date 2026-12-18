@@ -2,11 +2,110 @@
 
 <!-- changelog-notes:start (assembled by scripts/changelog.mjs from _changelog/; edit the note files, not this block) -->
 
+## Unreleased — Agent security pass: injection, exfiltration and fabricated citations (#863, #864)
+
+Fixtures and a mock Workers AI binding only. Nothing enables hosted AI, a route or billing.
+
+- Specialists get fixed instructions as a system message. Evidence is sent as
+  `untrusted_evidence`, with whitelisted fields and bounded text.
+- Model output has a closed schema. `tool_calls` and `actions` are refused at
+  any depth, claim fields are whitelisted and sizes are bounded.
+- The editor narrative is normalized before its numbers are checked (Unicode
+  minus, full-width digits, digit groups). It is refused if it carries links,
+  markup, addresses, hidden characters, instructions, number words or an
+  unaccepted scope.
+- Claim ids are looked up per task. An output with no supported or contested
+  claim is not charged. Cancellation reaches the editor call, and a run-level
+  deadline caps every call.
+- Model output can no longer crash the coordinator after dispatch and leave
+  the payer hold open.
+- `test/agent-security.mjs` has 84 checks. On the S15 base it gives 36/84. The
+  record is in `docs/validation/agent-security/2026-12-18.md`, and the diagram
+  in `docs/architecture/agent-orchestration.md`.
+
 ## Unreleased — Changelog notes take merge order from main's history (#999, #598)
 
 - `scripts/changelog.mjs` reads the landing order from `--landed-ref`, which defaults to `origin/main` when the clone has it and otherwise to `HEAD`. The ref is named in the output. On a PR branch that had merged main, every note brought in by that merge used to tie and fall back to number order, and that order reached main through #946.
 - `CHANGELOG.md` is refreshed to main's landing order. The notes are the same, and nothing outside the assembled region changes.
 - On a shallow clone, `test/changelog.mjs` now reports the merge-order check as not run instead of leaving it out of the total.
+
+## Unreleased — Node track: production checkpointer in the acceptance suite, health values, connector review (#215, #209, #207)
+
+Test and documentation changes only. No route, binding, migration or flag
+changes. Nothing is enrolled or activated.
+
+- The bring-your-own-node acceptance suite (#215) now runs the production
+  checkpointer (#208) over the HTTPS (#212) and outbound-connector (#213)
+  adapters for outcomes 1, 3 and 5. The readiness report names them as
+  deciding modules. It still says every outcome is partly decided by a test
+  double, because features come from the reference follower.
+- Node health (#209): the admin view's seven fields are checked against
+  expected values on every fixture, not only for presence.
+- Outbound connector (#207): an independent review is recorded, with Option B
+  and C limits read from Cloudflare documentation. One finding is in private
+  security triage, so the design is not accepted yet.
+
+## Unreleased — Serve the Pro report capabilities route (#774)
+
+`/api/v2/reports*` is now routed in the Worker. Only one route answers with data: `GET /api/v2/reports/capabilities`. It needs a session and returns the server's decision for the caller's own subscription: what the account may create, save and export, and why not where it may not. Every other route keeps answering `404 feature_disabled` while `PRO_REPORT_FLAGS` is unset, which is today's setting.
+
+- With the flags off, these routes now read no report tables, so nothing new is touched before the report storage migration lands.
+- Cross-site POSTs are refused by the existing origin check before the handler runs.
+
+## Unreleased — Release evidence judges the static release on its own record (#584)
+
+_S20; also #585 and #570._
+
+- `scripts/release-evidence.mjs`: `collect --workflow pages.yml` now reads the
+  Pages artifact (`pages-release-record` / `pages-release-record.json`,
+  `RECORD_SOURCES`). A record of the other component is `mismatched` on
+  `component`.
+- `scripts/release-ledger.mjs` `identifyPublisher` and the `report` command
+  take a declared static publisher (`--static-publisher worker|pages`, or
+  `RELEASE_STATIC_PUBLISHER`; default `worker`, other values exit 2). With
+  `pages`, `/release.json` is matched against the Pages ledger only, and
+  `verified` also needs the Pages release to be verified by its own record.
+  New findings: `static-run-unverified`, `static-run-reverify-failed`,
+  `static-deployment-unverified`, `static-rollback-none`, `static-records-*`,
+  `static-publisher-invalid` and `static-publisher-inconsistent`. Also a
+  "Static release" summary row.
+- Default behaviour is unchanged. Workflow wiring for the cutover is the S03
+  handoff `docs/handoffs/2026-12-18/S20-attest-pages-evidence.patch`.
+
+## Unreleased — Crosswalk findings are kept, and provider coverage reconciles to the registry (#154)
+
+- Provider reconciliation findings are now stored by migration
+  `0058_crosswalk_findings.sql`, with a ledger row for every provider run:
+  - each finding keeps both sides' values, their sources, the observation
+    time and a stable dedupe key;
+  - running the same listing again changes nothing.
+- A partial, failed or empty provider run is recorded but clears no finding
+  and changes no mapping. An outage is never read as a resolution.
+- A finding a steward has dismissed or accepted is not reopened by later
+  runs.
+- A coverage summary per provider and chain, as of any time, counts every
+  registry deployment once as mapped, disputed or unmapped. Its totals
+  equal the registry's own.
+- Nothing schedules the runs yet, and no public route serves the summary
+  (#109, #157).
+
+## Unreleased — Risk prototype pass 5 for ten design briefs (#716)
+
+- Covers #716–#722, #724, #725 and #728 (issue #713 prototype). New research prototype pages under `prototype/713/pass5/` (noindex, simulated data, not linked
+  from site navigation), built from `docs/design/issue-713/pass5/`. Each brief has a phone page at
+  390, a reflow page at 320 and a desktop page at 1440:
+  - shared frame, state labels and fixture viewer (#716);
+  - landing and sample portfolio (#717);
+  - phone navigation, deep links and first-run recovery (#718);
+  - watchlist changes and unknown positions (#719);
+  - health factor and liquidation sensitivity (#720);
+  - alert rules, escalation with reassign, and retractions (#721);
+  - score scales, missing inputs and evidence changes (#722);
+  - Pro report creation and CSV/JSON export on the device, with no AI tokens (#724);
+  - plan boundaries on mobile (#725);
+  - discovery, comparable peers and point-in-time rankings (#728).
+- Browser checks at 390, 320 and 1440 px cover every state, reflow and 31 behaviours
+  (`test/prototype-713-pass5.cjs`). Not tested with people, devices or assistive technology.
 
 ## Unreleased — `/api/v1` examples in api.md, replayed against the router (#157, #166)
 
@@ -534,9 +633,11 @@ Behind `pro_shell` and `pro_reports`, both still off. Everything runs on simulat
   while loading and when the data was unavailable.
 - Added: per-route budgets for weight, requests, layout shift and the "good"
   timing thresholds, set from a measured run (`test/fixtures/perf-budgets.json`,
-  `docs/validation/perf-budgets.md`). They are proposed: a breach is reported,
-  and fails only once the owner approves them. A heavy-script fixture checks the
+  `docs/validation/perf-budgets.md`). A heavy-script fixture checks the
   evaluator on every run.
+- Changed: the owner approved the budgets on 2026-12-18. A route over its
+  budget now fails the CI browser job; a legitimate rise updates that route's
+  budget in the same PR, with its reason.
 
 ## Unreleased — Every route is reachable or unlinked on purpose; index search contract tested (#536)
 
@@ -984,6 +1085,11 @@ open. No production setting, secret, or route changed.
 - The wallet scanner takes each exposure's band and high-risk flag from
   `/api/exposure`.
 - `test/browser-scorers.mjs` also fails on an unlisted band table.
+- The scan also finds linear score-scale remaps and inline weighted
+  composites. It now lists the dashboard's preliminary browser wallet number
+  (`defi-onchain.js`), which maps an unregistered six- or three-factor
+  composite onto 300–850. That number is pinned open pending an owner
+  decision (`docs/models/inventory-reconciliation.md`). Nothing shown changes.
 
 ## Unreleased — Alert digests: bounded size, cross-runtime limit checks, subject-rule library (#228, #227)
 

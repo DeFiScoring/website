@@ -65,6 +65,27 @@ const norm = (r) => Object.fromEntries(FIELDS.map((f) => [f, r[f] ?? null]));
   const cmp = { compared: a.records.length, mismatches, critical: mismatches.length };
   check("machine-readable comparison has zero critical mismatches", cmp.critical === 0, cmp);
 }
+{
+  // S18-F01: a notification kind outside correction/withdrawal is reported, never applied.
+  const os = await import("node:os");
+  const rec = { ...a.records[0], record: "x1", revision: 1 };
+  const odd = [{ event: "e1", record: "x1", revision: 2, kind: "retraction", at: "2026-12-11T00:00:00Z" }];
+  const na = A.applyNotifications([rec], odd);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "s18-f01-"));
+  fs.writeFileSync(path.join(tmp, "n.jsonl"), odd.map((n) => JSON.stringify(n)).join("\n") + "\n");
+  const nb = B.replayNotifications([rec], path.join(tmp, "n.jsonl"));
+  check("an unknown notification kind changes no revision and is reported, in both consumers (S18-F01)",
+    na.current.x1 === 1 && nb.current.x1 === 1 && na.acks.length === 0 && nb.acks.length === 0 && na.ignored.length === 1 && nb.ignored.length === 1, { na, nb });
+  // S18-F02: a restricted or withheld record delivered with "0" is withheld and flagged, never zero.
+  const bad = { ...a.records[3], amount: "0" };
+  fs.writeFileSync(path.join(tmp, "e.json"), JSON.stringify({ schema: "review-interchange", version: "1.0", records: [bad] }));
+  const ra = A.readEnvelope(path.join(tmp, "e.json")).records[0];
+  const cols = FIELDS.join(",");
+  fs.writeFileSync(path.join(tmp, "r.csv"), cols + "\n" + FIELDS.map((f) => bad[f] ?? "").join(",") + "\n");
+  const rb = B.readCsv(path.join(tmp, "r.csv"))[0];
+  check("a restricted record delivered with amount \"0\" is withheld and flagged in both consumers (S18-F02)",
+    ra.amount === null && rb.amount === null && ra.amount_error === "restricted_amount_withheld" && rb.amount_error === "restricted_amount_withheld", { ra, rb });
+}
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

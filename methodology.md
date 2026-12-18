@@ -407,6 +407,8 @@ This version documents what the code computes. Where version 1.0 described signa
 
 Asset risk ratings for individual assets are being built on a **demo model with synthetic data**. Where they appear, on the asset research pages, every asset, figure and source behind them is invented, and none of them is a live or published rating.
 
+Each model, its version, readiness-gate state, intended use and known limitations is listed on the [model methodology hub](/methodology/models/), generated from the model cards and the model registry.
+
 An asset risk rating is a **risk severity from 0 to 100** for one asset, as of a stated date, over a stated horizon (30 days in the demo data). **Higher means more risk.** That is the opposite direction to the Protocol Safety Score in [section 3](#protocol-safety-score-0100), where higher means safer, and it is a different subject and scale from the 300–850 wallet score. A severity is never compared with, or combined into, either of them.
 
 Each rating also states its own **model confidence** (low, medium or high) and its own **coverage**, the share of the model's inputs that were observed for that asset. Those are separate quantities with their own labels; neither is part of the severity number.

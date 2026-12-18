@@ -59,7 +59,6 @@
       return;
     }
 
-    const wallet = (window.DefiWallet && window.DefiWallet.address) || null;
     const labels = ["user-report"];
     if (type === "bug")      labels.push("bug");
     if (type === "feature")  labels.push("enhancement");
@@ -78,9 +77,9 @@
           title: title,
           body: description,
           labels: labels,
-          page: window.location.href,
-          wallet: wallet,
-          userAgent: navigator.userAgent,
+          // Path only: the issue is public, so no wallet, User-Agent or query
+          // string is sent (owner decision 2026-12-17, #541).
+          page: window.location.pathname,
         }),
       });
       let data = null;

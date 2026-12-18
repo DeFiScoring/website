@@ -36,7 +36,7 @@ function observeRecord(c) {
   if (!c.csvOnly) {
     out.A = safe(() => {
       const r = A.readEnvelope(tmpFile("e.json", envelope([c.rec])));
-      return { rec: r.records?.[0], flagged: r.result !== "ok" };
+      return { rec: r.records?.[0], flagged: r.result !== "ok" || !!r.records?.[0]?.amount_error };
     });
     out.C_json = safe(() => {
       const r = C.readEnvelope(envelope([c.rec]));
