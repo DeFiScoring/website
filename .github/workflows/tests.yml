@@ -79,6 +79,11 @@ jobs:
         run: |
           [ -n "$BASE_SHA" ] || { echo "::error title=contract-index::the pull_request event names no base commit"; exit 1; }
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          # pull_request.base.sha can stay on an older main. The suite still
+          # receives that SHA, and it does not call a migration edited when the
+          # same bytes are already on origin/main. Fetch that tip so the
+          # comparison can see them.
+          git fetch --no-tags --depth=1 origin main
 
       # Report only (#84, #578): a locked-version change of a package behind
       # the financial modules, or behind sign-in, signatures and stored hashes
