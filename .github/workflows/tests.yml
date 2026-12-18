@@ -289,6 +289,9 @@ jobs:
       - name: Methodology hub (browser, #220)
         run: node test/methodology-hub-a11y.cjs
 
+      - name: Research pages, automated accessibility (axe, #217)
+        run: node test/research-axe-a11y.cjs
+
       - name: Public asset detail (browser, #218)
         run: node test/research-asset-a11y.cjs
 
