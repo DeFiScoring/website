@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>19 phone · disposition, replay, export history</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,pre:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+</style>
+</helmet>
+<div style="box-sizing: border-box; width: 100%; max-width: 430px; min-height: 844px; margin: 0 auto; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column">
+  <header style="padding: 6px 16px 10px 16px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+      <h1 style="margin: 0; font-size: 21px; line-height: 1.2">{{ title }}</h1>
+      <a href="{{ back.href }}" style="min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center">{{ back.label }}</a>
+    </div>
+    <div style="font-size: 16px; color: #A3A3A3">Research prototype · simulated data · {{ sub }}</div>
+    <sc-if value="{{ band }}" hint-placeholder-val="{{ true }}">
+      <div role="note" aria-label="{{ band.aria }}" style="border-radius: 4px; padding: 6px 10px; font-size: 16px; color: {{ band.fg }}; background: {{ band.bg }}; border: 2px solid {{ band.bd }}; overflow-wrap: anywhere"><strong>{{ band.t }}</strong> {{ band.sub }}</div>
+    </sc-if>
+  </header>
+  <div style="flex: 1; padding: 12px 16px 16px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0">
+    <sc-if value="{{ chipsOn }}" hint-placeholder-val="{{ true }}">
+    <div role="group" aria-labelledby="scn" style="display: flex; flex-direction: column; gap: 6px">
+      <span id="scn" style="font-size: 16px; color: #A3A3A3">Prototype state (review control, not product UI)</span>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <sc-for list="{{ chips }}" as="c" hint-placeholder-count="6">
+          <button type="button" onClick="{{ c.run }}" aria-pressed="{{ c.pr }}" style="min-height: 44px; min-width: 44px; font: inherit; font-size: 16px; border-radius: 4px; padding: 0 10px; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}">{{ c.label }}</button>
+        </sc-for>
+      </div>
+    </div>
+    </sc-if>
+    <div role="status" style="background: {{ st.bg }}; border: 1px solid {{ st.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+      <h2 style="margin: 0; font-size: 19px; color: {{ st.tc }}">{{ st.title }}</h2>
+      <sc-for list="{{ st.lines }}" as="l" hint-placeholder-count="2"><p style="margin: 0; color: {{ st.lc }}">{{ l }}</p></sc-for>
+    </div>
+    <sc-if value="{{ msg }}" hint-placeholder-val="{{ false }}">
+      <p role="alert" style="margin: 0; padding: 10px 12px; border-radius: 6px; background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A">{{ msg }}</p>
+    </sc-if>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 100%), 1fr)); gap: 12px; align-items: start">
+      <sc-for list="{{ cols }}" as="c" hint-placeholder-count="1">
+        <div style="display: flex; flex-direction: column; gap: 12px; min-width: 0">
+          <sc-for list="{{ c.secs }}" as="s" hint-placeholder-count="3">
+            <section aria-labelledby="{{ s.id }}" style="background: {{ s.bg }}; border: 1px solid {{ s.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0">
+              <h2 id="{{ s.id }}" style="margin: 0; font-size: 17px; color: {{ s.tc }}">{{ s.h }}</h2>
+              <sc-if value="{{ s.lead }}" hint-placeholder-val="{{ true }}"><p style="margin: 0; color: {{ s.lc }}">{{ s.lead }}</p></sc-if>
+              <sc-for list="{{ s.rows }}" as="r" hint-placeholder-count="2">
+                <div style="border-top: 1px solid #262626; padding-top: 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0">
+                  <div style="display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap"><span style="color: #C4C4C4; font-size: 16px">{{ r.k }}</span><sc-if value="{{ r.tag }}" hint-placeholder-val="{{ true }}"><span style="font-size: 14px; color: {{ r.tfg }}; border: 1px {{ r.tbs }} {{ r.tbd }}; border-radius: 4px; padding: 0 6px">{{ r.tag }}</span></sc-if></div>
+                  <sc-if value="{{ r.v }}" hint-placeholder-val="{{ true }}"><strong style="font-size: 16px; font-weight: 600; color: {{ r.vc }}; overflow-wrap: anywhere">{{ r.v }}</strong></sc-if>
+                  <sc-if value="{{ r.n }}" hint-placeholder-val="{{ true }}"><span style="font-size: 16px; color: #B5B5B5; overflow-wrap: anywhere">{{ r.n }}</span></sc-if>
+                </div>
+              </sc-for>
+              <sc-for list="{{ s.inps }}" as="q" hint-placeholder-count="1">
+                <label style="display: flex; flex-direction: column; gap: 4px; font-size: 16px; color: #C4C4C4">{{ q.label }}
+                  <input type="{{ q.type }}" value="{{ q.value }}" onInput="{{ q.on }}" aria-describedby="{{ q.hid }}" aria-invalid="{{ q.bad }}" inputmode="{{ q.mode }}" autocomplete="off" style="min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #0A0A0A; border: 1px solid {{ q.bd }}; border-radius: 4px; padding: 0 10px">
+                </label>
+                <span id="{{ q.hid }}" style="font-size: 16px; color: {{ q.hc }}">{{ q.hint }}</span>
+              </sc-for>
+              <sc-for list="{{ s.sels }}" as="q" hint-placeholder-count="1">
+                <label style="display: flex; flex-direction: column; gap: 4px; font-size: 16px; color: #C4C4C4">{{ q.label }}
+                  <select onChange="{{ q.on }}" aria-describedby="{{ q.hid }}" style="min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #0A0A0A; border: 1px solid {{ q.bd }}; border-radius: 4px; padding: 0 8px">
+                    <sc-for list="{{ q.opts }}" as="o" hint-placeholder-count="3"><option value="{{ o.v }}" selected="{{ o.sel }}">{{ o.v }}</option></sc-for>
+                  </select>
+                </label>
+                <sc-if value="{{ q.hint }}" hint-placeholder-val="{{ false }}"><span id="{{ q.hid }}" style="font-size: 16px; color: {{ q.hc }}">{{ q.hint }}</span></sc-if>
+              </sc-for>
+              <sc-if value="{{ s.pre }}" hint-placeholder-val="{{ false }}">
+                <pre tabindex="0" aria-label="{{ s.prel }}" style="margin: 0; background: #0A0A0A; border: 1px solid #262626; border-radius: 4px; padding: 8px; font-family: ui-monospace, Menlo, monospace; font-size: 16px; color: #D4D4D4; white-space: pre-wrap; overflow-wrap: anywhere">{{ s.pre }}</pre>
+              </sc-if>
+              <sc-if value="{{ s.acts }}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                  <sc-for list="{{ s.acts }}" as="a" hint-placeholder-count="2">
+                    <button type="button" onClick="{{ a.run }}" disabled="{{ a.off }}" aria-pressed="{{ a.pr }}" aria-label="{{ a.aria }}" style="min-height: 44px; font: inherit; font-size: 16px; font-weight: {{ a.fw }}; border-radius: 4px; padding: 6px 12px; text-align: left; color: {{ a.fg }}; background: {{ a.bg }}; border: 1px solid {{ a.bd }}; flex: {{ a.flex }}">{{ a.label }}</button>
+                  </sc-for>
+                </div>
+              </sc-if>
+              <sc-if value="{{ s.embeds }}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                  <sc-for list="{{ s.embeds }}" as="e" hint-placeholder-count="2">
+                    <figure style="margin: 0; width: 280px; max-width: 100%; box-sizing: border-box; background: {{ e.bg }}; color: {{ e.fg }}; border: 1px solid {{ e.bd }}; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 4px">
+                      <figcaption style="font-size: 14px; color: {{ e.mc }}">{{ e.cap }}</figcaption>
+                      <strong style="font-size: 18px">{{ e.main }}</strong>
+                      <sc-for list="{{ e.lines }}" as="l" hint-placeholder-count="3"><span style="font-size: 16px; color: {{ e.mc }}; overflow-wrap: anywhere">{{ l }}</span></sc-for>
+                      <a href="{{ e.href }}" style="color: {{ e.lk }}; font-size: 14px; min-height: 44px; display: flex; align-items: center">{{ e.link }}</a>
+                    </figure>
+                  </sc-for>
+                </div>
+              </sc-if>
+              <sc-if value="{{ s.links }}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; flex-direction: column; gap: 6px">
+                  <sc-for list="{{ s.links }}" as="k" hint-placeholder-count="2">
+                    <a href="{{ k.href }}" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">{{ k.label }}</a>
+                  </sc-for>
+                </div>
+              </sc-if>
+            </section>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+  <sc-if value="{{ act }}" hint-placeholder-val="{{ true }}">
+    <div style="position: sticky; bottom: 0; border-top: 1px solid #262626; padding: 10px 16px max(14px, env(safe-area-inset-bottom)) 16px; background: #0A0A0A">
+      <button type="button" onClick="{{ act.run }}" disabled="{{ act.off }}" style="width: 100%; max-width: 560px; display: block; margin: 0 auto; min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; color: {{ act.fg }}; background: {{ act.bg }}">{{ act.label }}</button>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["review","sameauthor","approved","intact","nokey","altered","superseded","incomplete","viewer","offline","loading"],"default":"review"},"$preview":{"width":390,"height":844}}'>
+// Shared helpers for the pass-4 boards (Session 06). Copied into each board so every board stays self-contained.
+const PAL = {
+  ok: { bg: '#141414', bd: '#262626', tc: '#F5F5F5', lc: '#D4D4D4' },
+  warn: { bg: '#1C1A0C', bd: '#6B5A0A', tc: '#FDE68A', lc: '#FDE68A' },
+  deny: { bg: '#141414', bd: '#737373', tc: '#F5F5F5', lc: '#D4D4D4' },
+  info: { bg: '#170F21', bd: '#7E3AC4', tc: '#E9D5FF', lc: '#E9D5FF' },
+  breach: { bg: '#2A0E0E', bd: '#DC2626', tc: '#FECACA', lc: '#FECACA' }
+};
+const TAGS = {
+  Observed: ['#E5E5E5', '#737373', 'solid'], Finalized: ['#E5E5E5', '#737373', 'solid'], Provisional: ['#FDE68A', '#6B5A0A', 'solid'],
+  Estimated: ['#FDE68A', '#6B5A0A', 'dashed'], Inferred: ['#FDE68A', '#6B5A0A', 'dashed'], Assertion: ['#FDE68A', '#6B5A0A', 'dashed'],
+  Unavailable: ['#D4D4D4', '#737373', 'dashed'], Unsupported: ['#D4D4D4', '#737373', 'dashed'], Excluded: ['#D4D4D4', '#737373', 'dashed'],
+  Stale: ['#FDE68A', '#FACC15', 'solid'], Expired: ['#FDE68A', '#FACC15', 'solid'], Disputed: ['#FDE68A', '#FACC15', 'solid'],
+  Proposed: ['#E9D5FF', '#A855F7', 'dashed'], Placeholder: ['#E9D5FF', '#A855F7', 'dashed'], Unverified: ['#FDE68A', '#FACC15', 'dashed'],
+  Sandbox: ['#E9D5FF', '#A855F7', 'solid'], Legacy: ['#D4D4D4', '#737373', 'solid'], Production: ['#F5F5F5', '#E5E5E5', 'solid'],
+  Denied: ['#F5F5F5', '#737373', 'solid'], Breach: ['#FECACA', '#DC2626', 'solid'], Private: ['#E5E5E5', '#525252', 'dashed'],
+  Corrected: ['#E9D5FF', '#A855F7', 'solid'], Superseded: ['#D4D4D4', '#737373', 'solid'], Active: ['#E5E5E5', '#00A3AA', 'solid'],
+  Revoked: ['#D4D4D4', '#737373', 'solid'], Blocked: ['#F5F5F5', '#737373', 'solid'], Verified: ['#E5E5E5', '#737373', 'solid'], Public: ['#E5E5E5', '#737373', 'solid'], 'Book data': ['#E5E5E5', '#00A3AA', 'dashed']
+};
+function row(k, v, n, tag, vc) {
+  const t = TAGS[tag] || ['#E5E5E5', '#525252', 'solid'];
+  return { k, v: v == null ? '' : String(v), n: n || '', tag: tag || '', tfg: t[0], tbd: t[1], tbs: t[2], vc: vc || '#F5F5F5' };
+}
+function sec(id, h, o) {
+  o = o || {};
+  const p = PAL[o.tone || 'ok'];
+  const out = Object.assign({ id, h, bg: p.bg, bd: p.bd, tc: p.tc, lc: p.lc, lead: '', rows: [], acts: null, pre: '', prel: '', inps: null, sels: null, links: null, embeds: null }, o);
+  // A single `inp` is shorthand for a one-item `inps` list.
+  if (o.inp) out.inps = [Object.assign({ type: 'text', mode: 'text', bd: '#525252', bad: 'false' }, o.inp)];
+  if (out.inps) out.inps = out.inps.map(q => Object.assign({ type: 'text', mode: 'text', bd: '#525252', bad: 'false' }, q));
+  delete out.inp;
+  return out;
+}
+function btn(label, run, o) {
+  o = o || {};
+  const prim = o.primary && !o.off, on = !!o.pressed;
+  return {
+    label, run, off: !!o.off, aria: o.aria, pr: o.pressed === undefined ? undefined : (on ? 'true' : 'false'),
+    fw: prim ? '600' : '400', fg: prim ? '#0A0A0A' : (o.off ? '#A3A3A3' : '#F5F5F5'),
+    bg: prim ? '#00F5FF' : (on ? '#1F1F1F' : 'transparent'),
+    bd: prim ? '#00F5FF' : (on ? '#00F5FF' : (o.warn ? '#FACC15' : (o.off ? '#333333' : '#525252'))),
+    flex: o.flex || '0 1 auto'
+  };
+}
+function primary(label, run, off) {
+  return { label, run, off: !!off, fg: off ? '#C4C4C4' : '#0A0A0A', bg: off ? '#262626' : '#00F5FF' };
+}
+function status(tone, title, lines) { const p = PAL[tone]; return { bg: p.bg, bd: p.bd, tc: p.tc, lc: p.lc, title, lines }; }
+function band(t, sub, tone, aria) {
+  const c = { book: ['#F5F5F5', '#0F1A1B', '#00A3AA'], warn: ['#FDE68A', '#1C1A0C', '#6B5A0A'], sandbox: ['#E9D5FF', '#170F21', '#7E3AC4'], prod: ['#F5F5F5', '#141414', '#E5E5E5'], deny: ['#F5F5F5', '#141414', '#737373'] }[tone || 'book'];
+  return { t, sub, fg: c[0], bg: c[1], bd: c[2], aria: aria || t };
+}
+function chips(self, list) {
+  const cur = self.state.sc;
+  return list.map(([k, label]) => btn(label, () => self.setState(Object.assign({ sc: k }, self.reset ? self.reset(k) : {})), { pressed: k === cur }));
+}
+function embed(theme, cap, main, lines, href, link) {
+  const L = theme === 'light';
+  return { cap, main, lines, href, link, bg: L ? '#FFFFFF' : '#0A0A0A', fg: L ? '#0A0A0A' : '#F5F5F5', mc: L ? '#404040' : '#C4C4C4', bd: L ? '#A3A3A3' : '#525252', lk: L ? '#0B5FA5' : '#E5E5E5' };
+}
+
+// #734 · P19 phone: disposition, request changes, approval, historical replay, export history
+// (U138–U141 and U143 had no phone frame). Prior boards pass3/V19* are kept unchanged.
+const SC = [['review', 'Review'], ['sameauthor', 'You prepared it'], ['approved', 'Approved'], ['intact', 'Verify: intact'], ['nokey', 'Key unavailable'], ['altered', 'Altered'], ['superseded', 'Superseded'], ['incomplete', 'Incomplete'], ['viewer', 'Viewer'], ['offline', 'Offline'], ['loading', 'Loading']];
+const VER = {
+  intact: ['ok', 'Signature intact · digest matches', 'Manifest signed by key rk-2026-11 (simulated). Reproduced rev 3 byte-for-byte from the frozen inputs.', 'Verified'],
+  nokey: ['warn', 'Cannot verify · signing key unavailable', 'The digest matches, but key rk-2026-11 is not available to check the signature. Treat as unverifiable, not as valid.', 'Unverified'],
+  altered: ['breach', 'Altered · digest does not match', 'The file you supplied hashes to 2b71…04cd, not 9f4c…e21a. Do not rely on it. The delivered rev 3 is shown below for comparison.', 'Breach'],
+  superseded: ['info', 'Valid but superseded', 'Rev 3 verifies, and was replaced by correction rev 3.1 on 17 Dec 2026 (P-02 data gap disclosure reworded). Recipients were notified.', 'Superseded'],
+  incomplete: ['warn', 'Incomplete reproduction', 'Inputs for P-02 (missing oracle price) cannot be re-read at block 24,000,000. 2 of 3 sections reproduced; the reproduction cannot vouch for the delivered copy.', 'Unavailable']
+};
+class Component extends DCLogic {
+  constructor(p) { super(p); const sc = SC.some(s => s[0] === p.scenario) ? p.scenario : 'review'; this.state = Object.assign({ sc, q: '' }, this.reset(sc)); }
+  reset(k) { return { mode: k === 'approved' ? 'approved' : 'view', note: '', msg: '' }; }
+  renderVals() {
+    const s = this.state, set = (o) => this.setState(o), k = s.sc;
+    const loading = k === 'loading', offline = k === 'offline', viewer = k === 'viewer', own = k === 'sameauthor';
+    const ver = VER[k];
+    let st;
+    if (loading) st = status('ok', 'Loading review queue…', ['No revision is offered for approval until it has loaded and is frozen.']);
+    else if (viewer) st = status('deny', 'Viewers cannot review or approve', ['You can open issued copies you were sent. Drafts, notes and review history are not shown.']);
+    else if (ver) st = status(ver[0], ver[1], [ver[2]]);
+    else if (s.mode === 'approved') st = status('ok', 'Approved R-North-Q4 rev 3 · Book North · C-017', ['Frozen revision, digest 9f4c…e21a. Prepared by Analyst A-2, approved by you at 12:04 UTC. Recipient scope: alias R-1, expires 31 Jan 2027.']);
+    else if (s.mode === 'changes') st = status('info', 'Changes requested', ['Rev 3 is returned to Analyst A-2. It cannot be issued until a new frozen revision is approved.']);
+    else if (own) st = status('deny', 'You prepared this revision', ['Approval must come from another person. You can still request changes on your own draft by creating rev 4.']);
+    else if (offline) st = status('warn', 'Offline · queue as of 12:01:10 UTC', ['Approve, reject and escalate need a connection.']);
+    else st = status('ok', '3 items · sorted by severity, evidence age, clients affected', ['Top: R-North-Q4 rev 3 for Book North · C-017.']);
+    const secs = [];
+    if (!loading && !viewer) {
+      secs.push(sec('qu', 'Review queue', {
+        rows: [row('1 · R-North-Q4 rev 3', 'Book North · C-017 · HF fell 1.31 → 1.25', 'Severity high · evidence 2 min old · 1 client', 'Finalized'),
+          row('2 · R-Ridge-Q4 rev 1', 'Book Ridge · C-034 · no change', 'Severity low · evidence 3 h old · 1 client'),
+          row('3 · Alert A-88 P-02', 'Missing oracle price, 2 books affected', 'Severity medium · data gap since 11:40', 'Unavailable')]
+      }));
+      secs.push(sec('df', 'What changed · rev 2 → rev 3', {
+        rows: [row('P-01 health factor', '1.31 → 1.25 · less safe', 'Risk increased; buffer to HF 1.00 shrank', '', '#FDE68A'),
+          row('Evidence', 'EX-097 → EX-104', 'Block 23,998,200 → 24,000,000'),
+          row('Model input changed', 'Collateral price source re-read', 'hf-demo.1 unchanged'),
+          row('Private note (never exported)', 'Client asked about −20% case on call', 'Visible to preparer and reviewers only', 'Private')]
+      }));
+      secs.push(sec('ds', 'Disposition', {
+        tone: own ? 'deny' : 'ok',
+        rows: [row('Revision', 'rev 3 · frozen · digest 9f4c…e21a', 'Prepared by ' + (own ? 'you' : 'Analyst A-2') + ' · Book North · C-017'), row('Recipient scope', 'Alias R-1 · issued copy only', 'Expires 31 Jan 2027 · print allowed · notes excluded')],
+        inp: own || offline || s.mode !== 'view' ? null : { label: 'Reason for requesting changes (sent to preparer, not to client)', value: s.note, hid: 'ds-h', on: (e) => set({ note: e.target.value }), hint: 'Required for Request changes and Reject.', hc: '#A3A3A3' },
+        acts: s.mode !== 'view' ? null : own ? [btn('Approve (blocked · same author)', null, { off: true })] : offline ? [btn('Needs a connection', null, { off: true })] : [
+          btn('Approve rev 3', () => set({ mode: 'approved' }), { primary: true }),
+          btn('Request changes', () => set({ mode: 'changes' }), { off: !s.note.trim() }),
+          btn('Reject', () => set({ msg: 'Rejected rev 3 with your reason (simulated). The preparer is notified.' }), { off: !s.note.trim() }),
+          btn('Escalate', () => set({ msg: 'Escalated to the risk lead (simulated). Rev 3 stays in the queue.' }))]
+      }));
+      secs.push(sec('rp', 'Reconstruct a delivered version', {
+        inp: { label: 'Search by digest, book or period', value: s.q, hid: 'rp-h', on: (e) => set({ q: e.target.value }), hint: s.q.trim() ? (/^9f4c/i.test(s.q.trim()) ? '1 match: R-North-Q4 rev 3' : 'No match. Nothing about other books is shown.') : 'Example: 9f4c', hc: '#A3A3A3' },
+        rows: ver ? [row('Delivered 16 Dec 2026 09:10 UTC', 'R-North-Q4 rev 3 · Book North · C-017', 'Digest 9f4c…e21a · inputs frozen at block 24,000,000', ver[3]),
+          k === 'superseded' ? row('Replacement', 'rev 3.1 · correction · 17 Dec 2026', 'Recipient R-1 notified · receipt rc-55 opened 17 Dec 10:02', 'Corrected') : null].filter(Boolean) : [],
+        acts: [btn('Verify locally (simulated)', () => set({ sc: k in VER ? k : 'intact' }))]
+      }));
+      secs.push(sec('eh', 'Export history', {
+        rows: [row('16 Dec 09:10 · PDF', 'Issued to R-1 · receipt rc-41 · opened 16 Dec 11:30', 'Expires 31 Jan 2027', 'Finalized'),
+          row('16 Dec 09:10 · CSV and JSON', 'Same digest family 9f4c…', 'Values and provenance match the PDF'),
+          row('17 Dec 10:00 · PDF rev 3.1', 'Corrected replacement · receipt rc-55', 'Old copy marked superseded on open', 'Corrected')]
+      }));
+      secs.push(sec('mo', 'More', { links: [{ href: '../pass3/V19Library.html', label: 'Export library (desktop, pass 3)' }, { href: '../pass3/V19Phone.html', label: 'Recipient view and print (pass 3)' }] }));
+    }
+    if (viewer) secs.push(sec('vw', 'Issued to you', { rows: [row('R-North-Q3 · issued 30 Sep 2026', 'Read-only', 'Expires 31 Jan 2027')], links: [{ href: '../pass3/V19Phone.html', label: 'Open the recipient view (pass 3)' }] }));
+    return { title: 'Review', sub: 'preparer and reviewer are different people', back: { href: 'Main.dc.html', label: 'Hub' }, band: band('Book North · client C-017', '· R-North-Q4', 'book'), chips: chips(this, SC), chipsOn: true, st, msg: s.msg, cols: [{ secs }], act: null };
+  }
+}
+</script>
+</body>
+</html>

@@ -89,9 +89,12 @@ console.log("I6 revision on every charge (#857 gap from the 2026-12-17 verificat
   const L = mk();
   run(L, "k", baseScope({ acceptance: accepted }));
   const s = L.settle("k", { nano: 2_902_500n, accepted_digest: "sha256:out", callback_id: "cb" }, NOW + 1);
-  check("I6 settlement with no rate_revision charges nothing and releases the whole hold", s.charged_nano === 0n && s.reason === "rate revision missing" && s.released_nano === MAX, s);
-  check("I6 the no-charge usage entry keeps the vendor amount for reconciliation", L.journal.some((e) => e.kind === "usage" && e.vendor_nano === 2_902_500n && e.reason === "rate revision missing"), null);
+  // PR #898's rule (owner decision 2026-12-18): refused before any journal entry; the hold stays open.
+  check("I6 settlement with no rate_revision is refused; the job and its hold stay open", s.ok === false && s.code === "rate_revision_missing" && L.jobs.get("k").state === "dispatched", s);
+  check("I6 the refusal writes no usage, capture or release entry", !L.journal.some((e) => ["usage", "capture", "release"].includes(e.kind)), L.journal.map((e) => e.kind));
   check("I6 journal reconciles; statement 0.00", L.reconcile().ok && L.statement().total_usd === "0.00", L.reconcile());
+  const later = L.settle("k", priced(2_902_500n, { cb: "cb" }), NOW + 2);
+  check("I6 the refusal left the callback id free: the revisioned settlement then charges once", later.ok && !later.duplicate && later.charged_nano === 14_512_500n, later);
   const L2 = mk();
   run(L2, "k", baseScope({ acceptance: accepted }));
   const s2 = L2.settle("k", priced(2_902_500n, { cb: "cb" }), NOW + 1);

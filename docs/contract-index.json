@@ -470,6 +470,15 @@
    "pr": 983,
    "note": "DFS-20261218-S14 request on #200 (issuecomment-7824548349) moved from 0056 under the first-request rule (0056 S07 #973, 0057 S10; see issuecomment-7826236168); crosswalk_runs (append-only run ledger) and crosswalk_findings (one open row per dedupe key, closed rows frozen); renamed if session 03 allocates another number",
    "sha256": "95d41dee214f8f7147a637af6bbfab100956cddeb5e5a0bd8f3b50628cc504d9"
+  },
+  {
+   "slot": "0059",
+   "file": "0059_shared_observations.sql",
+   "status": "main",
+   "owner_issue": 848,
+   "note": "claimed by DFS-20261218-S07 on #200 (issuecomment-7826236168): 0056 was S07's (#973), 0057 requested by S10, 0058 left for S14 under the first-request rule; shared jobs with no tenant, book or payer column, a membership-aware subscription index, append-only observations kept as evidence, per-book projections; additive",
+   "sha256": "ba9c3866606bfa9f27718b84a2bae70e4d73cb5cb654328873a10237c5e02e68",
+   "pr": 998
   }
  ],
  "tables": [
@@ -1160,6 +1169,30 @@
    "status": "implemented"
   },
   {
+   "name": "shared_observation_jobs",
+   "owner_issue": 848,
+   "migration": "0059",
+   "status": "implemented"
+  },
+  {
+   "name": "shared_observation_subscriptions",
+   "owner_issue": 848,
+   "migration": "0059",
+   "status": "implemented"
+  },
+  {
+   "name": "shared_observations",
+   "owner_issue": 848,
+   "migration": "0059",
+   "status": "implemented"
+  },
+  {
+   "name": "shared_observation_projections",
+   "owner_issue": 848,
+   "migration": "0059",
+   "status": "implemented"
+  },
+  {
    "name": "compute_runs",
    "owner_issue": 529,
    "migration": "0044",
@@ -1626,6 +1659,12 @@
    "owner_issue": 759,
    "status": "merged",
    "doc": "docs/data-contracts/reliability-reconciliation.md"
+  },
+  {
+   "id": "universe-change",
+   "owner_issue": 241,
+   "status": "draft",
+   "doc": "docs/data-contracts/universe-change.md"
   }
  ],
  "shared_files": [
@@ -4019,10 +4058,10 @@
   },
   {
    "file": ".github/workflows/tests.yml",
-   "entry": "perf-baseline browser step, structure only (#537)",
+   "entry": "perf-baseline browser step, budgets and structure (#537)",
    "pr": 694,
    "status": "main",
-   "note": "S05 7740829931 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+   "note": "S05 7740829931 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200); budgets approved and enforced 2026-12-18 (DFS-20261218-S23)"
   },
   {
    "file": "test/run.mjs",
@@ -4111,6 +4150,22 @@
    "status": "requested",
    "pr": 983,
    "note": "DFS-20261218-S14: crosswalk findings and run ledger (#154), migration 0058; line text on #200 issuecomment-7824548349"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "shared-observation-store-d1",
+   "test": "test/shared-observation-store-d1.mjs",
+   "status": "requested",
+   "note": "DFS-20261218-S07: requested on #200 after the 0059 claim; anchor after membership-store-d1",
+   "pr": 998
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "universe-change",
+   "test": "test/universe-change.mjs",
+   "status": "requested",
+   "note": "DFS-20261218-S32: requested on #200; anchor after admin-sources-view",
+   "pr": 1012
   }
  ]
 }
