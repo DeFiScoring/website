@@ -53,7 +53,18 @@ const present = AUTHZ_MODULES.filter((f) => fs.existsSync(f));
 check("the authorization modules exist on this base (permissions, roles, admin, step-up, owner, identity-link)", present.length === AUTHZ_MODULES.length, AUTHZ_MODULES.filter((f) => !present.includes(f)));
 const decisionFiles = fs.readdirSync("worker/lib").filter((f) => f.endsWith(".js")).map((f) => "worker/lib/" + f)
   .filter((f) => /export\s+(async\s+)?function\s+(authorize\w*|requirePermission|requirePrincipal|checkActions|requireActiveLink|linkDecision)\b/.test(fs.readFileSync(f, "utf8")));
-check("every worker/lib module that exports an authorization decision is in the checked list", decisionFiles.every((f) => AUTHZ_MODULES.includes(f)), decisionFiles);
+// Modules whose exported decision is not about a principal, each with its reason.
+// An entry that no longer exports a decision fails as stale.
+export const NOT_PRINCIPAL_DECISIONS = new Map([
+  // authorizeCall(plan, call) scopes an analysis plan's tool calls to the plan's
+  // frozen portfolio (#862, #863); no user, session or role is consulted.
+  ["worker/lib/agent-plan.js", "analysis-plan tool-call scope, no principal"],
+]);
+check("every worker/lib module that exports an authorization decision is in the checked list (or excluded with a reason)",
+  decisionFiles.every((f) => AUTHZ_MODULES.includes(f) || NOT_PRINCIPAL_DECISIONS.has(f)),
+  decisionFiles.filter((f) => !AUTHZ_MODULES.includes(f) && !NOT_PRINCIPAL_DECISIONS.has(f)));
+check("no stale exclusion: each excluded module still exports a decision and is not also checked",
+  [...NOT_PRINCIPAL_DECISIONS.keys()].every((f) => decisionFiles.includes(f) && !AUTHZ_MODULES.includes(f)));
 const sf = staticFindings(present);
 check("no authorization module reads email, display name, alert channels or leads", sf.length === 0, sf);
 const planted = staticFindings(["x.js"], () => 'const ok = user.email === "a@example.test";\n// email in a comment is fine\nconst p = "leads.read";\nSELECT destination FROM alert_channels');

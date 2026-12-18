@@ -224,6 +224,7 @@ const NUM_RE = /\b\d{1,3}\b/;
   check("4 stale · beyond the stale budget: unavailable, no score", gone.status === 502 && gone.body.status === "unavailable" &&
     gone.body.score === null, gone.body);
   down.delete("m-stale");
+  clock += 301 * 1000; // #551: recovery follows the brief unavailable-cache TTL.
   // S02-N22: a valid later observation moves stale back to fresh. It is dated now, the last-good copy
   // advances to it, and the next outage replays this newer observation, not the original one.
   const lgBefore = await env.DEFI_CACHE.get("score:lastgood:v2:m-stale", "json");

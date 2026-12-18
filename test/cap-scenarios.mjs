@@ -96,9 +96,13 @@ export function publish(st, asOf, m = {}) {
   }
   // netting + arithmetic (real)
   const uni = nettedUniverse(assets, relationships, supply, prices, { asOf });
-  // snapshot stage: ranks by exact sort key, descending; exact ties broken by canonical ID.
+  // snapshot stage: ranks by the published value (6 dp, half-even), descending;
+  // values equal at that precision are broken by canonical ID ascending. This
+  // is the #165 tie policy (owner decision 2026-12-16, the same order as
+  // worker/lib/rank-snapshot.js TIE_POLICY).
+  const pub = (r) => BigInt(r.cap.value.replace(".", ""));
   const ranked = uni.rows.filter((r) => r.inUniverseTotal && r.cap && r.cap.status === CAP_STATUS.computed)
-    .sort((a, b) => (a.cap.sortKey > b.cap.sortKey ? -1 : a.cap.sortKey < b.cap.sortKey ? 1 : a.assetId < b.assetId ? -1 : 1))
+    .sort((a, b) => (pub(a) > pub(b) ? -1 : pub(a) < pub(b) ? 1 : a.assetId < b.assetId ? -1 : 1))
     .map((r, i) => ({ rank: i + 1, assetId: r.assetId, cap: r.cap.value, sortKey: r.cap.sortKey, counted: r.counted, status: r.status,
       observations: r.legs.filter((l) => l.counted).map((l) => ({ deploymentId: l.deploymentId, observedAt: l.observedAt })) }));
   const withheld = uni.rows.filter((r) => !ranked.some((x) => x.assetId === r.assetId))
@@ -263,13 +267,29 @@ const SCENARIOS = {
       ["API: archived snapshot JSON served by /api/v1/rankings/{id}?as_of= matches the content hash", ["api"]],
     ];
   },
+  "9-duplicate-ticker-stale-floor": (ev, m) => {
+    const st = UV.fold(ev);
+    const fresh = publish(st, T0 + DAY, m), s = publish(st, T1, m);
+    const res = resolveTicker(st, "TWIN");
+    const w = s.nft.withheld.find((x) => x.collectionId === C("STL2"));
+    const ok = (x) => x.nft.ranked.find((r) => r.collectionId === C("FRS2"));
+    return [
+      ["both conditions are in one dataset: a shared ticker and a floor older than budget at T1", ["registry", "nftCohort"], res.status === "ambiguous" && res.candidates.length === 2 && w && w.status === "stale-floor"],
+      ["the shared ticker resolves ambiguous while the stale floor is withheld; neither condition masks the other", ["registry", "nftCohort"], res.status === "ambiguous" && !s.nft.ranked.some((r) => r.collectionId === C("STL2"))],
+      ["each duplicate is priced by its own ID (1000 × 4 and 1000 × 0.03)", ["sourcePolicy", "arithmetic"], capOf(s, L("TWNA")) === "4000.000000" && capOf(s, L("TWNB")) === "30.000000", [capOf(s, L("TWNA")), capOf(s, L("TWNB"))]],
+      ["the stale collection keeps its dated history; the fresh one stays ranked (6 × 700)", ["nftCohort"], w && w.history.floor === "2" && w.history.observedAt === T0 && ok(s) && ok(s).value === "4200.000000"],
+      ["before the floor went stale both collections were ranked", ["nftCohort"], fresh.nft.ranked.some((r) => r.collectionId === C("STL2")) && !!ok(fresh)],
+      ["API: /api/v1/resolve?q=TWIN is ambiguous and /api/v1/rankings/nft-indicative shows STL2 stale-floor", ["api"]],
+    ];
+  },
 };
 
+// Each mutant must fail exactly the scenarios listed for it.
 const MUTANTS = {
   parPricing: "1-depeg",
-  tickerKeying: "2-duplicate-ticker",
+  tickerKeying: ["2-duplicate-ticker", "9-duplicate-ticker-stale-floor"],
   zeroForMissing: "3-missing-supply",
-  ignoreStale: "4-stale-floor",
+  ignoreStale: ["4-stale-floor", "9-duplicate-ticker-stale-floor"],
   ignoreSpam: "5-spam-collection",
   delistRewritesHistory: "6-delisting",
   noNetting: "7-cross-chain-stablecoin",
@@ -329,9 +349,10 @@ for (const name of Object.keys(SCENARIOS)) {
 }
 
 console.log("\n── mutation check: each broken pipeline fails exactly its own scenario");
-for (const [mut, target] of Object.entries(MUTANTS)) {
+for (const [mut, t] of Object.entries(MUTANTS)) {
+  const target = [t].flat();
   const failing = Object.keys(SCENARIOS).filter((n) => runScenario(n, { [mut]: true }).fail > 0);
-  check(`mutant ${mut} fails exactly ${target}`, failing.length === 1 && failing[0] === target, failing);
+  check(`mutant ${mut} fails exactly ${target.join(" and ")}`, failing.join(",") === target.join(","), failing);
 }
 
 // ---- cross-cutting -----------------------------------------------------------------------
@@ -341,8 +362,8 @@ for (const [mut, target] of Object.entries(MUTANTS)) {
     all.every((s) => s.ranked.every((r) => r.cap !== "0.000000") && s.nft.ranked.every((r) => r.value !== "0.000000")));
   check("[real] every snapshot carries the netting rules and cap-math versions",
     all.every((s) => s.rulesVersion === NETTING_RULES_VERSION && s.capMathVersion === CAP_MATH_VERSION));
-  check("[fixture-only] snapshot invariants: ranks are 1..n, unique, ordered by exact sort key",
-    all.every((s) => s.ranked.every((r, i) => r.rank === i + 1 && (i === 0 || s.ranked[i - 1].sortKey >= r.sortKey))));
+  check("[fixture-only] snapshot invariants: ranks are 1..n, unique, ordered by published value then canonical ID",
+    all.every((s) => s.ranked.every((r, i) => { if (r.rank !== i + 1 || i === 0) return r.rank === i + 1; const p = BigInt(s.ranked[i - 1].cap.replace(".", "")), c = BigInt(r.cap.replace(".", "")); return p > c || (p === c && s.ranked[i - 1].assetId < r.assetId); })));
   check("[fixture-only] base universe has no accidental ties (so only scenario 8 tests tie-breaking)",
     (() => { const s = publish(UV.fold(UV.baseUniverse()), T1); return new Set(s.ranked.map((r) => r.sortKey)).size === s.ranked.length; })());
   const a = UV.baseUniverse(168), b = UV.baseUniverse(168), c = UV.baseUniverse(169);

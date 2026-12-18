@@ -58,6 +58,10 @@ export const DEFAULT_POLICY = Object.freeze({
   sending_lease_ms: 10 * 60_000,   // a claim older than this has an unknown outcome
   group_window_ms: 10 * 60_000,    // provisional until baseline measurement
   rate_ceiling_per_hour: 20,       // per channel
+  // Largest digest message. A longer backlog goes out as several digests, in
+  // occurred_at order, each claimed and sent on its own (#228). Every item
+  // keeps its original occurred_at. Provisional, like group_window_ms.
+  digest_max_items: 50,
 });
 
 /* ---------- ids ---------- */
@@ -187,13 +191,20 @@ export function plan({ events = [], channels = [], prefs = {}, rows = [], now, p
     }
   }
 
-  // Deferred rows whose window has ended go out as one digest per channel.
+  // Deferred rows whose window has ended go out as digests per channel, at
+  // most digest_max_items each, oldest first.
   const due = [...byId.values()].filter((r) => r.status === STATUS.DEFERRED && r.until <= now);
   const messages = [];
+  const maxItems = Math.max(1, Math.floor(policy.digest_max_items ?? DEFAULT_POLICY.digest_max_items));
   for (const [chId, list] of groupBy(due, (r) => r.channel_id)) {
     const items = list.sort((a, b) => a.occurred_at - b.occurred_at || cmp(a.id, b.id));
     for (const r of items) put({ ...r, status: STATUS.QUEUED, reason: REASON.DIGEST });
-    messages.push(message(chId, items[0].channel_kind, items, true));
+    const parts = Math.ceil(items.length / maxItems);
+    for (let k = 0; k < parts; k++) {
+      const m = message(chId, items[0].channel_kind, items.slice(k * maxItems, (k + 1) * maxItems), true);
+      if (parts > 1) m.digest_part = { index: k + 1, of: parts };
+      messages.push(m);
+    }
   }
 
   // Grouping: same subject and channel within the window → one message.

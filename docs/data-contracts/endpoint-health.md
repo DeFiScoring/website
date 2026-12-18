@@ -6,7 +6,7 @@ Owner: #209. Version: 1.2.0 (see History)
 |---|---|
 | Health engine | `worker/lib/chain/health.js` |
 | D1 store | `worker/lib/chain/health-store-d1.js`, on the **proposed** schema `test/fixtures/endpoint-health/proposed-endpoint-health.sql` (no migration slot yet) |
-| Tests | `test/endpoint-health.mjs` (offline). They drive the #206 simulator through the #205 adapter and the #208 checkpointer. |
+| Tests | `test/endpoint-health.mjs` (offline). They drive the #206 simulator through the #205 adapter and the #208 checkpointer. For each of the seven probed fixtures, the admin row is compared field by field with expected values for all seven groups. The expected values come from the fixture's own facts (endpoint head, finalized pointer, reads beyond the head, divergence rounds and the failover), not from the recorder. |
 
 ## Metrics per endpoint (registry id only)
 

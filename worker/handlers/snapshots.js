@@ -8,11 +8,19 @@
  *   GET /api/v1/snapshots/<snapshot_id>/items/<subject_type>/<subject_id>/reconstruct
  *
  * Every body that carries a rating carries snapshot_id and as_of. Reads by
- * snapshot id are immutable and cached as such, keyed by the id; "latest" is
- * short-lived because the pointer moves.
+ * snapshot id are keyed by the id (items by item hash) and cached for five
+ * minutes, because superseded and model-withdrawn markers can appear later;
+ * reconstruction is cached as immutable; "latest" is short-lived because the
+ * pointer moves. A snapshot whose stored rows fail the integrity check
+ * (item hashes, content hash, item count) is answered 500 `integrity_error`,
+ * no-store, and none of its items is served.
+ *
+ * Payload tags (read time, outside the hashed item): every subject carries
+ * `subject_type` and `subject_id` beside `type` and `id`, and `overall` and
+ * each dimension carry `quantity: 'risk_severity'`.
  */
 
-import { currentSnapshot, getSnapshot, getItem, reconstruct } from '../lib/snapshot.js';
+import { currentSnapshot, getSnapshot, getItem, reconstruct, publicSubject, tagValues } from '../lib/snapshot.js';
 
 const ID = /^[0-9a-f]{64}$/;
 
@@ -38,6 +46,7 @@ export async function handleSnapshots(request, env, { evaluators = {}, now = () 
     if (!cohort) return json({ error: 'cohort_required' }, 400, NO_STORE);
     const r = await currentSnapshot(db, cohort, now(), maxAgeSeconds);
     if (r.status === 'no_snapshot_yet') return json({ status: r.status, cohort_id: cohort }, 404, LATEST);
+    if (r.status === 'integrity_error') return json(r, 500, NO_STORE);
     return json(r, 200, LATEST, r.snapshot.snapshot_id);
   }
   const id = parts[0];
@@ -45,18 +54,21 @@ export async function handleSnapshots(request, env, { evaluators = {}, now = () 
   if (parts.length === 1) {
     const r = await getSnapshot(db, id);
     if (r.status === 'unknown_id') return json({ status: 'unknown_id' }, 404, NO_STORE);
-    return json(r, 200, MARKED, id);
+    if (r.status === 'integrity_error') return json(r, 500, NO_STORE);
+    return json({ ...r, items: r.items.map(tagValues) }, 200, MARKED, id);
   }
   if (parts[1] === 'items' && (parts.length === 4 || (parts.length === 5 && parts[4] === 'reconstruct'))) {
     const [, , type, sid] = parts;
     if (parts.length === 5) {
       const r = await reconstruct(db, id, type, sid, evaluators);
+      if (r.status === 'integrity_error') return json(r, 500, NO_STORE);
       if (r.status !== 'ok') return json({ status: r.status }, 404, NO_STORE);
-      return json({ snapshot_id: id, subject: { type, id: sid }, ...r }, 200, IMMUTABLE, id);
+      return json({ snapshot_id: id, subject: publicSubject(type, sid), ...r, published: tagValues(r.published), recomputed: tagValues(r.recomputed) }, 200, IMMUTABLE, id);
     }
     const r = await getItem(db, id, type, sid);
+    if (r.status === 'integrity_error') return json(r, 500, NO_STORE);
     if (r.status === 'unknown_id' || r.status === 'subject_not_in_cohort') return json({ status: r.status }, 404, NO_STORE);
-    return json(r, 200, MARKED, r.item.item_hash);
+    return json({ ...r, item: tagValues(r.item) }, 200, MARKED, r.item.item_hash);
   }
   return json({ error: 'not_found' }, 404, NO_STORE);
 }

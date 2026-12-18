@@ -25,7 +25,9 @@ export const FLAGS = Object.freeze({
   LIFECYCLE_BREAK: "lifecycle_break",
 });
 export const POINT_STATES = Object.freeze(["used", "excluded", "gap", "adjusted"]);
-export const FLAG_STATES = Object.freeze(["evaluated", "not_evaluated"]);
+// partial: the limit is set and the input is held, but some points lacked it;
+// those points carry `unchecked` and are never counted as having passed.
+export const FLAG_STATES = Object.freeze(["evaluated", "partial", "not_evaluated"]);
 export const SERIES_STATES = Object.freeze(["sufficient", "insufficient"]);
 export const LIFECYCLE_KINDS = Object.freeze(["redenominated_to", "migrated_to"]);
 
@@ -106,7 +108,10 @@ export function buildReturnSeries(spec, observations) {
     if (bySlot.has(slot)) bySlot.get(slot).push(o);
   }
 
-  const flagUse = Object.fromEntries(Object.values(FLAGS).map((f) => [f, { checked: 0 }]));
+  const flagUse = Object.fromEntries(Object.values(FLAGS).map((f) => [f, { checked: 0, unchecked: 0 }]));
+  const volumeFlagCounts = {};
+  const hasVolumeAny = (observations || []).some((o) => Number.isFinite(num(o.volume_text)));
+  const hasDepthAny = (observations || []).some((o) => Number.isFinite(num(o.depth_text)));
   const points = [];
   let prevValue = null, repeats = 0;
   for (const t of slots) {
@@ -136,6 +141,10 @@ export function buildReturnSeries(spec, observations) {
     const ratio = owner.ratio_to_target;
     const value = ratio === 1 ? raw : raw / ratio;
     const vol = num(cand.volume_text), depth = num(cand.depth_text);
+    const unchecked = [];
+    // A redenomination edge with no usable ratio cannot express this point in
+    // the target's units: it is excluded, never taken as 1:1 (#512).
+    if (!owner.ratio_valid) flags.push(FLAGS.LIFECYCLE_BREAK);
 
     if (L.repeated_stale_max_repeats !== null && L.repeated_stale_max_repeats !== undefined) {
       flagUse[FLAGS.REPEATED_STALE].checked++;
@@ -146,12 +155,18 @@ export function buildReturnSeries(spec, observations) {
     if (L.thin_liquidity_min_volume != null && Number.isFinite(vol)) {
       flagUse[FLAGS.THIN_LIQUIDITY].checked++;
       if (vol < L.thin_liquidity_min_volume) flags.push(FLAGS.THIN_LIQUIDITY);
+    } else if (L.thin_liquidity_min_volume != null && hasVolumeAny) {
+      // The series holds volume but this print has none: it is not passed as liquid.
+      flagUse[FLAGS.THIN_LIQUIDITY].unchecked++; unchecked.push(FLAGS.THIN_LIQUIDITY);
     }
     const volumeFlags = [];
     if (L.inflated_volume_max_turnover != null && Number.isFinite(vol) && Number.isFinite(depth) && depth > 0) {
       flagUse[FLAGS.INFLATED_VOLUME].checked++;
       if (vol / depth > L.inflated_volume_max_turnover) volumeFlags.push(FLAGS.INFLATED_VOLUME);
+    } else if (L.inflated_volume_max_turnover != null && hasVolumeAny && hasDepthAny) {
+      flagUse[FLAGS.INFLATED_VOLUME].unchecked++; unchecked.push(FLAGS.INFLATED_VOLUME);
     }
+    for (const f of volumeFlags) volumeFlagCounts[f] = (volumeFlagCounts[f] || 0) + 1;
     if (L.cross_source_max_deviation != null && L.cross_source_min_agreeing != null) {
       const others = latestPerSource(inSlot.filter((o) => o.source_id !== spec.primary_source && o.subject_id === owner.subject)).map((o) => num(o.value_text)).filter(Number.isFinite);
       if (others.length >= L.cross_source_min_agreeing && others.length > 0) {
@@ -166,7 +181,7 @@ export function buildReturnSeries(spec, observations) {
     if (!Number.isFinite(raw) || raw <= 0) flags.push("unusable_value");
     const state = flags.length ? "excluded" : ratio === 1 ? "used" : "adjusted";
     points.push({
-      t: iso(t), state, flags, volume_flags: volumeFlags,
+      t: iso(t), state, flags, volume_flags: volumeFlags, ...(unchecked.length ? { unchecked } : {}),
       value: state === "excluded" ? null : value, stored_value_text: cand.value_text,
       observation_id: cand.observation_id ?? null, subject_id: cand.subject_id,
       ...(ratio === 1 ? {} : { applied_ratio: owner.ratio_text, edge_ids: owner.edge_ids }),
@@ -192,12 +207,12 @@ export function buildReturnSeries(spec, observations) {
   const usableCount = counts.used + counts.adjusted;
 
   const flagStates = {};
-  const hasVolume = (observations || []).some((o) => Number.isFinite(num(o.volume_text)));
-  const hasDepth = (observations || []).some((o) => Number.isFinite(num(o.depth_text)));
+  const hasVolume = hasVolumeAny, hasDepth = hasDepthAny;
   const fs = (f, limitSet, inputHeld, inputName) => {
     if (!limitSet) flagStates[f] = { state: "not_evaluated", reason: "limit_unset" };
     else if (!inputHeld) flagStates[f] = { state: "not_evaluated", reason: `input_unavailable:${inputName}` };
     else if (!flagUse[f].checked) flagStates[f] = { state: "not_evaluated", reason: `no_point_checkable` };
+    else if (flagUse[f].unchecked) flagStates[f] = { state: "partial", points_checked: flagUse[f].checked, points_unchecked: flagUse[f].unchecked };
     else flagStates[f] = { state: "evaluated", points_checked: flagUse[f].checked };
   };
   fs(FLAGS.REPEATED_STALE, L.repeated_stale_max_repeats != null, true, "price");
@@ -216,7 +231,7 @@ export function buildReturnSeries(spec, observations) {
     window_start: iso(start), window_end: iso(end), interval_seconds: spec.interval_seconds,
     state: L.min_points != null && usableCount >= L.min_points ? "sufficient" : "insufficient",
     ...(L.min_points == null ? { insufficient_reason: "min_points_unset" } : usableCount < L.min_points ? { insufficient_reason: `usable_${usableCount}_of_${L.min_points}` } : {}),
-    counts: { ...counts, usable: usableCount }, excluded_reasons: excludedReasons,
+    counts: { ...counts, usable: usableCount }, excluded_reasons: excludedReasons, volume_flag_counts: volumeFlagCounts,
     gaps: gapRuns(points), flags: flagStates, points, returns,
   };
   BUILT.add(series);
@@ -253,13 +268,16 @@ function subjectChain(subject, edges) {
     const next = edges.filter((e) => e.from === cur).sort((a, b) => Date.parse(a.effective_at) - Date.parse(b.effective_at))[0];
     if (!next || seen.has(next.to)) break;
     seen.add(next.to);
-    chain.push({ subject: next.to, from_ms: Date.parse(next.effective_at), edge_id: next.id ?? `${next.kind}:${next.from}->${next.to}`, edge_ratio: next.ratio ?? "1" });
+    // A migration without a ratio keeps units (1:1). A redenomination must state its ratio.
+    const edge_ratio = next.ratio ?? (next.kind === "migrated_to" ? "1" : null);
+    chain.push({ subject: next.to, from_ms: Date.parse(next.effective_at), edge_id: next.id ?? `${next.kind}:${next.from}->${next.to}`, edge_ratio });
   }
   // ratio_to_target: product of the ratios of every later edge.
   for (let i = 0; i < chain.length; i++) {
     const later = chain.slice(i + 1);
-    chain[i].ratio_to_target = later.reduce((r, c) => r * num(c.edge_ratio), 1);
-    chain[i].ratio_text = later.map((c) => c.edge_ratio).join("×") || "1";
+    chain[i].ratio_valid = later.every((c) => { const r = num(c.edge_ratio); return Number.isFinite(r) && r > 0; });
+    chain[i].ratio_to_target = chain[i].ratio_valid ? later.reduce((r, c) => r * num(c.edge_ratio), 1) : null;
+    chain[i].ratio_text = later.map((c) => c.edge_ratio ?? "missing").join("×") || "1";
     chain[i].edge_ids = later.map((c) => c.edge_id);
   }
   return chain;
@@ -282,6 +300,8 @@ export function seriesLineage(series) {
     series_version: series.version, config_version: series.config_version,
     expected: series.counts.expected, used: series.counts.usable, adjusted: series.counts.adjusted,
     excluded: { count: series.counts.excluded, reasons: { ...series.excluded_reasons } },
+    // Volume findings are counted apart from price exclusions: the prices stay used.
+    volume_flags: { ...series.volume_flag_counts },
     gaps: { intervals: series.counts.gap, runs: series.gaps.length },
     coverage: series.counts.expected ? series.counts.usable / series.counts.expected : null,
     flags: Object.fromEntries(Object.entries(series.flags).map(([k, v]) => [k, v.state])),

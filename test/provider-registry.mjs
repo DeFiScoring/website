@@ -412,6 +412,26 @@ const ACTOR = { id: "fixture-operator", label: "synthetic operator" };
     full.status === 200 && full.text.includes("cred:ALCHEMY_KEY") && !full.text.includes(env.ALCHEMY_KEY), null);
   check("admin listing: unknown chain → 404", (await list(adminCookie, "?chain=nope")).status === 404, null);
 
+  // Archive, finality and historical (state-at-block) reads are independent capability fields, and
+  // the rate budget is a separate column: no one of them implies or masks another (16 combinations).
+  {
+    const ch = { status: "active", expected_network_id: "eip155:1", expected_genesis_hash: "0x" + "ab".repeat(32) };
+    const pv = { status: "active", kind: "https_rpc" };
+    const S = ["verified", "failed_verification"];
+    const bad = [];
+    for (const a of S) for (const f of S) for (const h of S) for (const rate of [null, 5]) {
+      const endpoint = { enrollment_state: "serving", traffic_bps: 10000, last_verification: "pass",
+        observed_network_id: ch.expected_network_id, observed_genesis_hash: ch.expected_genesis_hash, rate_requests: rate };
+      const capabilities = [["latest_block", "verified"], ["archive", a], ["finalized_block", f], ["state_at_block", h]]
+        .map(([capability, state]) => ({ capability, state, earliest_block: capability === "archive" ? 0 : null }));
+      const ok = (req, need = {}) => routability({ chain: ch, provider: pv, endpoint, capabilities }, req, need).ok;
+      const got = [ok(["archive"], { block: 1 }), ok(["finalized_block"]), ok(["state_at_block"])];
+      const want = [a, f, h].map((s) => s === "verified");
+      if (got.join() !== want.join()) bad.push({ a, f, h, rate, got });
+    }
+    check("capabilities: archive, finality and historical reads route independently, and the rate budget changes none of them", bad.length === 0, bad);
+  }
+
   const failed = results.filter((x) => !x.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   process.exit(failed.length ? 1 : 0);

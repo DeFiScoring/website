@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Plans at 320 · compare two · #713 prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+</style>
+<style>
+.p713-bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 16px;background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;font:14px/1.4 Inter,system-ui,sans-serif}
+.p713-bar a{color:#FDE68A;min-height:32px;display:inline-flex;align-items:center}
+.p713-stage{padding:16px 0}
+.p713-fixed{margin:0 auto;width:max-content}
+</style>
+</head>
+<body>
+<div class="p713-bar" role="note"><strong>Research prototype</strong><span>Simulated data · not the DeFi Scoring product · issue #713</span><a href="../screens.html">All prototype screens</a><a href="Main.html">Pass 2 hub</a></div>
+<main class="p713-stage" aria-label="09 at 320 · pick two plans, stacked"><div id="dc-root" class="p713-fixed" style="width: 320px"></div></main>
+<script src="../dc-lite.js"></script>
+<script>DC.links({"51GYGgS6yphZkZp9eHcY5d":"pass1","Pf2TDCdGSNkda7Y4UmWFnP":"pass2","KjGZjDsSMXfovPv2PaD3bc":"pass3","WwbTwofCwtJLwZpPW23py2":"pass5"}, "pass2");</script>
+
+<script>DC.define("PlansPhone", (function () {
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { picked: ['Pro', 'Plus'] }; }
+  renderVals() {
+    const P = ['Free', 'Pro', 'Plus', 'Enterprise', 'Advisor'];
+    const V = {
+      'Price': ['$0', '$15 / month', '$49 / month', 'Contract', '[TEST PRICE] / seat'],
+      'Linked wallets': ['1', '3', '10', 'Contract', '[NOT SET]'],
+      'Retained history': ['7 days', '30 days', '365 days', 'Contract', '[NOT SET]'],
+      'Monitored addresses': ['[NOT SET]', '[NOT SET]', '[NOT SET]', 'Contract', 'Per client book · [NOT SET]'],
+      'Report archive': ['Local export only', 'Local export only', 'Local export only', 'Planned', 'Signed, consented · proposed'],
+      'API budget': ['[NOT SET]', '[NOT SET]', '[NOT SET]', 'Contract', '[NOT SET]'],
+      'AI permissions': ['Public ratings', 'Public ratings', 'Public ratings', 'Planned', 'Per book grant · proposed'],
+      'Staff seats and books': ['—', '—', '—', 'Contract', 'Sample: 3 seats, 5 books']
+    };
+    const [a, b] = this.state.picked;
+    const chips = P.map(p => { const on = this.state.picked.includes(p), prop = p === 'Advisor'; return { label: prop ? 'Advisor · proposed' : p, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : (prop ? '#A855F7' : '#3A3A3A'), bs: prop ? 'dashed' : 'solid',
+      pick: () => { if (on) return; this.setState({ picked: [this.state.picked[1], p] }); } }; });
+    const rows = Object.keys(V).map(name => ({ name, a, b, av: V[name][P.indexOf(a)], bv: V[name][P.indexOf(b)], planned: (a === 'Enterprise' && V[name][3] === 'Planned') || (b === 'Enterprise' && V[name][3] === 'Planned') }));
+    return { chips, rows };
+  }
+}
+return Component;
+})(), [["div",{"style":"width: 320px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden"},[" ",["header",{"style":"padding: 10px 16px; border-bottom: 1px solid #1F1F1F"},[" ",["h1",{"style":"margin: 0; font-size: 21px"},["Compare plans"]]," ",["div",{"style":"font-size: 12px; color: #A3A3A3"},["Research prototype · prices are research anchors · no checkout"]]," "]]," ",["div",{"style":"flex: 1; overflow-y: auto; padding: 12px 16px 20px 16px; display: flex; flex-direction: column; gap: 12px"},[" ",["fieldset",{"style":"margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px"},[" ",["legend",{"style":"font-size: 14px; color: #C4C4C4; padding: 0 0 6px 0"},["Pick two plans"]]," ",["div",{"style":"display: flex; flex-wrap: wrap; gap: 6px"},[" ",["sc-for",{"list":"{{ chips }}","as":"c","hint-placeholder-count":"5"},[" ",["button",{"type":"button","onClick":"{{ c.pick }}","aria-pressed":"{{ c.on }}","style":"min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 10px; cursor: pointer; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px {{ c.bs }} {{ c.bd }}"},["{{ c.label }}"]]," "]]," "]]," ",["span",{"style":"font-size: 12px; color: #A3A3A3"},["Dashed: proposal under test, not an approved plan."]]," "]]," ",["ul",{"style":"list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px"},[" ",["sc-for",{"list":"{{ rows }}","as":"r","hint-placeholder-count":"8"},[" ",["li",{"style":"background: #141414; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px"},[" ",["strong",{"style":"font-size: 14px"},["{{ r.name }}"]]," ",["div",{"style":"display: flex; justify-content: space-between; gap: 8px; font-size: 14px"},[["span",{"style":"color: #A3A3A3"},["{{ r.a }}"]],["span",{"style":"text-align: right; overflow-wrap: anywhere"},["{{ r.av }}"]]]]," ",["div",{"style":"display: flex; justify-content: space-between; gap: 8px; font-size: 14px"},[["span",{"style":"color: #A3A3A3"},["{{ r.b }}"]],["span",{"style":"text-align: right; overflow-wrap: anywhere"},["{{ r.bv }}"]]]]," ",["sc-if",{"value":"{{ r.planned }}","hint-placeholder-val":"{{ false }}"},[" ",["span",{"style":"align-self: flex-start; font-size: 12px; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 1px 6px; white-space: normal"},["Planned for Enterprise · not available today"]]," "]]," "]]," "]]," "]]," ",["p",{"style":"margin: 0; font-size: 13px; color: #A3A3A3"},["Local CSV, JSON and print exports stay on every plan. A consented, signed client export is a separate service."]]," ",["a",{"href":"PlansDesk.html","style":"min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none"},["See full matrix"]]," ",["a",{"href":"Main.html","style":"min-height: 44px; display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 14px"},["Back to advisor workspace"]]," "]]," "]]], {});
+DC.mount("PlansPhone", document.getElementById("dc-root"));</script>
+</body>
+</html>

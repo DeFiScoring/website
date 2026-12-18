@@ -36,7 +36,7 @@ These rules read the #150 edge kinds. Direction: `from` *wraps* / *is bridged fr
 ## Counting rules
 
 1. An asset's **counted supply** is the exact sum of the circulating supply of its native deployments. Legs at different decimals are aligned exactly (`counted.decimals` is the largest leg's).
-2. A **bridged leg** is listed with reason `bridged-representation-of-escrowed-supply`, the deployment it is backed by, and the edge's evidence locator. It is never added.
+2. A **bridged leg** is listed with reason `bridged-representation-of-escrowed-supply`, the deployment it is backed by, and the edge's evidence locator. It is never added. The leg appears both in `legs` and in `excluded`, where the backing deployment is `backed_by` and the locator is `evidence`.
 3. A bridged leg is **reconciled** against its escrow observation: `residual = minted − escrow`.
    - If |residual| is above the tolerance, the status is `unreconciled` and the reason is `escrow-and-minted-do-not-reconcile`. The residual is shown, signed.
    - A missing escrow observation gives `unreconciled` with reason `escrow-unobserved` and residual `null`, never `0`.
@@ -64,7 +64,7 @@ These rules read the #150 edge kinds. Direction: `from` *wraps* / *is bridged fr
 - it is not a representation;
 - it has a computed (or observed-zero) cap.
 
-Every other row is listed in `notInTotal` with its reason (the status, `counted-once-via-underlying`, `excluded-by-inclusion-policy`, `no-price-observation`, or the cap-math status). Nothing is dropped silently.
+Every other row is listed in `notInTotal` with its reason (the status, `counted-once-via-underlying`, `excluded-by-inclusion-policy`, `no-price-observation`, or the cap-math status). Nothing is dropped silently. A `counted-once-via-underlying` row also names the canonical asset in `counted_via`.
 
 `naiveTotal` adds every observed, non-withdrawn leg of every priced, policy-included row with no netting. It is published only to tests. Its job is to show that the oracle's planted duplicate amount is exactly the difference.
 

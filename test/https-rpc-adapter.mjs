@@ -251,6 +251,36 @@ try {
     const rl = await shimFor({ id: "rl", errorRate: 1, errorKind: "rate_limited" });
     const rr = await make(rl.srv, { readClass: "interactive" }).adapter.getHead({ tag: "latest" });
     check("a node answering 429 → rate_limited (retryable), not unavailable", !rr.ok && rr.error.code === "rate_limited", rr);
+
+    // Capability probes spend the same budget as reads and stop at its ceiling (#212).
+    // Calls are counted on the wire (the shim's own counter also counts its
+    // internal tag lookups).
+    const counting = (url) => { const t = loopback(url); const c = { sent: 0, send(b) { c.sent += Array.isArray(b) ? b.length : 1; return t.send(b); } }; return c; };
+    const full = await shimFor({ id: "probe-cost" });
+    const fullT = counting(full.srv.url);
+    const fullRun = make(full.srv, { transport: fullT, readClass: "interactive" });
+    await fullRun.control.probeCapabilities();
+    const probeCost = fullRun.control.usage.count;
+    check("a capability probe is counted against the request budget, call for call", probeCost > 0 && probeCost === fullT.sent, { probeCost, sent: fullT.sent });
+    const capped = await shimFor({ id: "probe-capped" });
+    const cappedT = counting(capped.srv.url);
+    const probeCeiling = probeCost - 2;
+    const cappedRun = make(capped.srv, { transport: cappedT, readClass: "interactive", budget: { dailyCeiling: probeCeiling } });
+    let probeErr = null;
+    try { await cappedRun.control.probeCapabilities(); } catch (e) { probeErr = e; }
+    check("a probe that would pass the daily ceiling stops with rate_limited", probeErr && probeErr.code === "rate_limited" && probeErr.detail === "daily_ceiling", probeErr);
+    check("the probe never sends more than the ceiling to the node", cappedT.sent <= probeCeiling && cappedRun.control.usage.count <= probeCeiling && cappedRun.control.usage.refused > 0, { sent: cappedT.sent, usage: cappedRun.control.usage });
+    check("a probe cut short records no verification time", cappedRun.control.capabilities.verified_at == null, cappedRun.control.capabilities);
+
+    // ... and the same per-request timeout.
+    const slowProbeT = { send: (b) => new Promise((res) => setTimeout(() => res(loopback(full.srv.url).send(b)), 300)) };
+    const slowProbe = make(full.srv, { transport: slowProbeT, timeoutMs: 30, readClass: "interactive" });
+    const t0 = Date.now();
+    let slowErr = null;
+    try { await slowProbe.control.probeCapabilities(); } catch (e) { slowErr = e; }
+    const took = Date.now() - t0;
+    check("a probe against a slow node fails with timeout instead of waiting", slowErr && slowErr.code === "timeout" && took < 300, { slowErr, took });
+    check("a timed-out probe records no capability as verified", slowProbe.control.capabilities.verified_at == null, slowProbe.control.capabilities);
   }
 
   // ------------------------------------------------------------- read class pinning (#208)

@@ -103,20 +103,6 @@
 .df-footer__col em {
   font-style: normal; color: #6f7aa0; font-size: 11px; margin-left: 4px;
 }
-.df-footer__soon {
-  color: #6f7aa0; cursor: not-allowed;
-}
-.df-footer__soon em {
-  font-style: normal;
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 10px;
-  color: #9aa5cf;
-}
 
 .df-footer__meta {
   display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;

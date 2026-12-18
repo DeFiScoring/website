@@ -68,6 +68,7 @@ async function runScenario(sc, kind) {
   const refs = {};
   const revokedAt = new Map();
   const accepted = [];
+  const outcomes = [];   // every read/deliver result, accepted or refused
   const trace = [];
   let ok = true;
   const fail = (i, step, detail) => { ok = false; check(`[${kind}] ${sc.name} step ${i + 1} (${step.do || Object.keys(step)[0]})`, false, detail); };
@@ -112,6 +113,7 @@ async function runScenario(sc, kind) {
       default: fail(i, step, "unknown verb " + step.do);
     }
     if (r && r.ok && (step.do === "read" || step.do === "deliver")) accepted.push(r);
+    if (step.do === "read" || step.do === "deliver") outcomes.push({ step: i, verb: step.do, r });
     trace.push({ step: i, ok: r ? !!r.ok : null, reason: r && !r.ok ? r.reason : undefined, serving: co.route.serving });
     if (step.expect && !subset(step.expect, r)) fail(i, step, { expect: step.expect, got: r });
     if (step.expect_route && co.route.serving !== step.expect_route.serving) fail(i, step, { expect: step.expect_route, serving: co.route.serving });
@@ -144,6 +146,15 @@ async function runScenario(sc, kind) {
     check(`[live] ${sc.name}: nothing accepted from an instance after its credential was revoked`, late.length === 0, late);
     const fb = co.events.filter((e) => e.type === "failback");
     check(`[live] ${sc.name}: every failback carries same-checkpoint evidence`, fb.every((e) => e.evidence && e.evidence.hash === chain.blockByNumber(e.evidence.checkpoint).hash), fb);
+    // #259 no gap in replay: nothing is lost silently, nothing accepted goes unrecorded,
+    // and a key never moves back to an older checkpoint across failover or failback.
+    const silent = outcomes.filter((o) => !o.r || (!o.r.ok && !(typeof o.r.reason === "string" && o.r.reason)));
+    check(`[live] ${sc.name}: every read and delivery ends accepted or with a typed refusal, never silently`, silent.length === 0, silent);
+    const unrecorded = accepted.filter((a) => { const o = co.observations.get(`${a.key}@${a.checkpoint}`); return !o || o.value !== a.value || o.instance !== a.instance; });
+    check(`[live] ${sc.name}: every accepted result is in the observation record with the same value and instance`, unrecorded.length === 0, unrecorded);
+    const lastCp = new Map(), backwards = [];
+    for (const a of accepted) { if (lastCp.has(a.key) && a.checkpoint < lastCp.get(a.key)) backwards.push(a); lastCp.set(a.key, a.checkpoint); }
+    check(`[live] ${sc.name}: per key, accepted checkpoints never move backwards`, backwards.length === 0, backwards);
     const epochs = co.events.filter((e) => ["promoted", "failback", "no_eligible_instance"].includes(e.type)).map((e) => e.epoch);
     check(`[live] ${sc.name}: each route change raises the fencing epoch`, epochs.every((x, k) => k === 0 || x > epochs[k - 1]), epochs);
   }
@@ -200,6 +211,49 @@ const baseLive = (seed) => {
   const r = await co.read(HOLDERS.C);
   check("a serving node that diverges at the checkpoint has its reply rejected (checkpoint_hash_mismatch), never accepted",
     !r.ok && co.events.some((e) => e.reason === "checkpoint_hash_mismatch") && co.observations.size === 0, { r, ev: co.events.slice(-3) });
+}
+{
+  // Late replies: a reply dispatched under an earlier fencing epoch is rejected,
+  // even when the instance that sent it is still online in the same session.
+  const { co } = baseLive("late-replies");
+  for (const id of ["a1", "a2", "b1"]) await co.connect(id);
+  const first = co.route.serving;
+  const e0 = co.route.epoch;
+  const d1 = co.dispatch(HOLDERS.C);
+  await co.disconnect(first);                         // failover: a new serving instance, epoch raised
+  await co.connect(first);                            // the old instance comes back in a new session
+  const second = co.route.serving;
+  const r1 = await co.deliver(d1.id);
+  check("a late reply from the instance that lost the route is rejected (fenced_epoch), nothing stored",
+    second !== first && co.route.epoch > e0 && !r1.ok && r1.reason === "fenced_epoch" && co.observations.size === 0, { r1, first, second, epoch: co.route.epoch });
+
+  const d2 = co.dispatch(HOLDERS.C);                  // dispatched to the new serving instance
+  const fb = await co.failback(first);                // verified failback raises the epoch again
+  const stillOpen = co.instances.get(second).state === "online" && co.instances.get(second).session.id === d2.session;
+  const r2 = await co.deliver(d2.id);
+  check("a late reply from an instance still online in its own session is rejected once the epoch moved (fenced_epoch)",
+    fb.ok && stillOpen && !r2.ok && r2.reason === "fenced_epoch" && co.observations.size === 0, { fb, r2 });
+  check("every rejected late reply is logged with the stale and the current epoch",
+    co.events.filter((e) => e.type === "reply_rejected" && e.reason === "fenced_epoch").every((e) => e.epoch < e.current) &&
+    co.events.filter((e) => e.type === "reply_rejected" && e.reason === "fenced_epoch").length === 2, co.events.filter((e) => e.type === "reply_rejected"));
+
+  const replay = await co.deliver(d2.id);
+  check("delivering the same reply again is refused (unknown_request), never accepted on a second try", !replay.ok && replay.reason === "unknown_request", replay);
+
+  const d3 = co.dispatch(HOLDERS.C);
+  const r3 = await co.deliver(d3.id);
+  check("a reply under the current epoch is accepted and carries that epoch", r3.ok && r3.epoch === co.route.epoch && r3.instance === co.route.serving, r3);
+
+  // A draining instance may finish reads in its own session; once that session is gone, the same late reply is refused.
+  const { co: dco } = baseLive("late-after-drain");
+  for (const id of ["a1", "a2", "b1"]) await dco.connect(id);
+  const dServing = dco.route.serving;
+  const inflight = dco.dispatch(HOLDERS.C);
+  const dr = await dco.startDrain(dServing, { reason: "upgrade", force: true });
+  await dco.disconnect(dServing);
+  const r4 = await dco.deliver(inflight.id);
+  check("a reply from a drained instance whose session closed is refused, not accepted under the drain exception",
+    dr.ok && dco.route.serving !== dServing && !r4.ok && ["fenced_epoch", "session_closed"].includes(r4.reason) && dco.observations.size === 0, { dr: dr.ok, r4 });
 }
 {
   // Persistence: a restarted controller over the same store keeps the epoch, drains and disabled routing.

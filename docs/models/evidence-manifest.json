@@ -1,7 +1,7 @@
 {
   "schema": "evidence-manifest/1",
   "issue": 182,
-  "note": "Which observation feeds which feature, for each required input of each M1 class card. No collector exists yet; every entry records what blocks it. Licence records (#195), source hierarchy (#161) and freshness budgets (#146) are referenced, not assumed: null means not yet available. Each entry also names the draft parameter that will hold its freshness limit (freshness_param), its lawful availability and its effect on confidence. A publisher reads coverageRecord: an input whose source has no licence record is licence_missing and never counts, checked before freshness; licences are per source, so a record for one source never covers another source of the same input, and an observation that does not name its source on a multi-source input is licence_missing (S05-N32); an unset budget is budget_unset and never fresh. A chain read (source class node_rpc or indexer) counts only for a chain family whose read capability is published for the run; otherwise, or with the family unknown, the input is read_unpublished and never counts (S05-049). RWA entries list exactly the source classes class-rwa.js reads for that factor (SOURCES_BY_FACTOR) and name the fields the evaluator reads, including the disclosed NAV frequency and the effective period of settlement and redemption terms (S05-032). Stablecoin reserve, peg-series and redemption entries name the fields class-stablecoin.js reads (S05-031).",
+  "note": "Which observation feeds which feature, for each required input of each M1 class card. No collector exists yet; every entry records what blocks it. Licence records (#195), source hierarchy (#161) and freshness budgets (#146) are referenced, not assumed: null means not yet available. Each entry also names the draft parameter that will hold its freshness limit (freshness_param), its lawful availability and its effect on confidence. A publisher reads coverageRecord: an input whose source has no licence record is licence_missing and never counts, checked before freshness; licences are per source, so a record for one source never covers another source of the same input, and an observation that does not name its source on a multi-source input is licence_missing (S05-N32); an unset budget is budget_unset and never fresh. A chain read (source class node_rpc or indexer) counts only for a chain family whose read capability is published for the run; otherwise, or with the family unknown, the input is read_unpublished and never counts (S05-049). RWA entries list exactly the source classes class-rwa.js reads for that factor (SOURCES_BY_FACTOR) and name the fields the evaluator reads, including the disclosed NAV frequency and the effective period of settlement and redemption terms (S05-032). Stablecoin reserve, peg-series and redemption entries name the fields class-stablecoin.js reads (S05-031). Protocol-token entries carry a `collection` block (#182, S08): the features computed from the entry (worker/lib/risk-features.js FEATURE_CONTRACTS), the observation datasets (metric_keys) a collector must deliver, and the synthetic fixture pages that exercise them through the #197 contract. A collection block is a contract, not a running collector: collector.status stays not_built until a real adapter, a #195 licence record and a #146 budget exist.",
   "classes": {
     "protocol_token": {
       "issue": 188,
@@ -54,7 +54,20 @@
       "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#healthy",
       "freshness_param": null,
       "availability": "public_onchain",
-      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)",
+      "collection": {
+        "features": [
+          "pt.circulating_supply",
+          "pt.circulating_sources",
+          "pt.circulating_spread"
+        ],
+        "metric_keys": [
+          "pt.circulating_supply"
+        ],
+        "feature_rules": "worker/lib/risk-features.js FEATURE_CONTRACTS",
+        "adapter": "fixture only (worker/lib/ingest-adapters.js fixtureAdapter); no real adapter registered",
+        "fixture_pages": "test/fixtures/risk-evidence/pages.mjs#complete"
+      }
     },
     {
       "id": "pt.unlock_schedule",
@@ -87,7 +100,18 @@
       ],
       "freshness_param": null,
       "availability": "issuer_published",
-      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)",
+      "collection": {
+        "features": [
+          "pt.unlock_share_in_horizon"
+        ],
+        "metric_keys": [
+          "pt.unlock_share_in_horizon"
+        ],
+        "feature_rules": "worker/lib/risk-features.js FEATURE_CONTRACTS",
+        "adapter": "fixture only (worker/lib/ingest-adapters.js fixtureAdapter); no real adapter registered",
+        "fixture_pages": "test/fixtures/risk-evidence/pages.mjs#curated"
+      }
     },
     {
       "id": "pt.mint_authority",
@@ -114,7 +138,18 @@
       "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#healthy",
       "freshness_param": null,
       "availability": "public_onchain",
-      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)",
+      "collection": {
+        "features": [
+          "pt.mint_authority"
+        ],
+        "metric_keys": [
+          "pt.mint_authority"
+        ],
+        "feature_rules": "worker/lib/risk-features.js FEATURE_CONTRACTS",
+        "adapter": "fixture only (worker/lib/ingest-adapters.js fixtureAdapter); no real adapter registered",
+        "fixture_pages": "test/fixtures/risk-evidence/pages.mjs#complete"
+      }
     },
     {
       "id": "pt.control_facets",
@@ -141,7 +176,22 @@
       "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#single_key_admin",
       "freshness_param": null,
       "availability": "public_onchain",
-      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)",
+      "collection": {
+        "features": [
+          "pt.controls_immutable",
+          "pt.controls_eoa_upgrade",
+          "pt.controls_min_delay_seconds"
+        ],
+        "metric_keys": [
+          "pt.controls_immutable",
+          "pt.controls_eoa_upgrade",
+          "pt.controls_min_delay_seconds"
+        ],
+        "feature_rules": "worker/lib/risk-features.js FEATURE_CONTRACTS",
+        "adapter": "fixture only (worker/lib/ingest-adapters.js fixtureAdapter); no real adapter registered",
+        "fixture_pages": "test/fixtures/risk-evidence/pages.mjs#complete"
+      }
     },
     {
       "id": "pt.treasury",
@@ -175,7 +225,18 @@
       ],
       "freshness_param": null,
       "availability": "issuer_published",
-      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)",
+      "collection": {
+        "features": [
+          "pt.treasury_own_share"
+        ],
+        "metric_keys": [
+          "pt.treasury_own_share"
+        ],
+        "feature_rules": "worker/lib/risk-features.js FEATURE_CONTRACTS",
+        "adapter": "fixture only (worker/lib/ingest-adapters.js fixtureAdapter); no real adapter registered",
+        "fixture_pages": "test/fixtures/risk-evidence/pages.mjs#curated"
+      }
     },
     {
       "id": "pt.incidents",
@@ -208,7 +269,22 @@
       ],
       "freshness_param": null,
       "availability": "issuer_published",
-      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)",
+      "collection": {
+        "features": [
+          "pt.incident_review_age_days",
+          "pt.incidents_in_lookback",
+          "pt.incidents_unremediated"
+        ],
+        "metric_keys": [
+          "pt.incident_review_age_days",
+          "pt.incidents_in_lookback",
+          "pt.incidents_unremediated"
+        ],
+        "feature_rules": "worker/lib/risk-features.js FEATURE_CONTRACTS",
+        "adapter": "fixture only (worker/lib/ingest-adapters.js fixtureAdapter); no real adapter registered",
+        "fixture_pages": "test/fixtures/risk-evidence/pages.mjs#curated"
+      }
     },
     {
       "id": "pt.ladder_depth",
@@ -235,7 +311,22 @@
       "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#thin_depth_high_cap",
       "freshness_param": null,
       "availability": "licence_required for venue feeds (#195)",
-      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)",
+      "collection": {
+        "features": [
+          "pt.liq_ref_cost_bps",
+          "pt.liq_ref_insufficient_depth",
+          "pt.liq_venue_coverage"
+        ],
+        "metric_keys": [
+          "pt.liq_ref_cost_bps",
+          "pt.liq_ref_insufficient_depth",
+          "pt.liq_venue_coverage"
+        ],
+        "feature_rules": "worker/lib/risk-features.js FEATURE_CONTRACTS",
+        "adapter": "fixture only (worker/lib/ingest-adapters.js fixtureAdapter); no real adapter registered",
+        "fixture_pages": "test/fixtures/risk-evidence/pages.mjs#complete"
+      }
     },
     {
       "id": "pt.protocol_owned_liquidity",
@@ -261,7 +352,18 @@
       "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#healthy",
       "freshness_param": null,
       "availability": "licence_required for venue feeds (#195)",
-      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)",
+      "collection": {
+        "features": [
+          "pt.liq_pol_share"
+        ],
+        "metric_keys": [
+          "pt.liq_pol_share"
+        ],
+        "feature_rules": "worker/lib/risk-features.js FEATURE_CONTRACTS",
+        "adapter": "fixture only (worker/lib/ingest-adapters.js fixtureAdapter); no real adapter registered",
+        "fixture_pages": "test/fixtures/risk-evidence/pages.mjs#complete"
+      }
     },
     {
       "id": "rwa.legal_claim",

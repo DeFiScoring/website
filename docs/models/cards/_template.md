@@ -23,7 +23,7 @@ Direction (`higher_is_more_risk`), horizon (ISO-8601 or `point_in_time`), and th
 Each dimension, its features, windows and weights, as in the parameter document.
 
 ## Required and optional inputs
-Which inputs must be present for an overall rating, and which only enrich a dimension.
+Which inputs must be present for an overall rating, and which only enrich a dimension. Name the dimensions that may be shown on their own while the class is not ready (`dimensions.standalone`), or say that none may.
 
 ## Intended use
 What a reader may use the output for.
@@ -32,7 +32,7 @@ What a reader may use the output for.
 What the output must not be used for (for example as a probability of loss, or as advice on holding or listing an asset).
 
 ## Exclusions
-Instruments, structures and situations not covered, each with the reason code it receives. Must match the `exclusions` artifact.
+Instruments, structures and situations not covered, each with the reason code it receives. Must match the `exclusions` artifact. Where a subject fact can decide the exclusion, give the fact and value here and as the item's `match` in the artifact (docs/models/readiness-gate.md).
 
 ## Known limitations and failure modes
 Where the model is known to be weak, and how that shows up.

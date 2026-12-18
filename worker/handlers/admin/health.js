@@ -20,6 +20,7 @@ import { isConfigured as emailConfigured } from "../../lib/email.js";
 import { isConfigured as telegramConfigured } from "../../lib/telegram.js";
 import { sanctionsStatus } from "../../lib/sanctions.js";
 import { allJobLag } from "../../lib/job-lag.js";
+import { freshnessReport } from "../../lib/freshness.js";
 import { ingestLagQueue } from "../ingest.js";
 
 function json(data, status = 200) {
@@ -128,7 +129,7 @@ export async function handleAdminHealth(request, env) {
     }
   }
   if (sanctions.feed_configured && sanctions.stale) {
-    warnings.push("sanctions: feed is configured but has not refreshed in over 48h — screening is running on the seed list.");
+    warnings.push("sanctions: feed is configured but has not refreshed within its 48h freshness budget — screening is running on the seed list.");
   }
   if (!sanctions.feed_configured) {
     warnings.push("sanctions: no SANCTIONS_FEED_URL configured — screening covers the built-in seed list only.");
@@ -148,6 +149,18 @@ export async function handleAdminHealth(request, env) {
     console.error("[admin/health] job lag unavailable:", (e && e.message) || e);
   }
 
+  // Per-dataset freshness against the #146 registry, worst first. Additive
+  // and fed only with what this handler already knows: the sanctions feed's
+  // updated_at. Every other dataset reports `unknown-age` until health has a
+  // cheap as-of for it (no new queries here). Null if the report throws —
+  // health must never fail because of it.
+  let freshnessRows = null;
+  try {
+    freshnessRows = freshnessReport({ sanctions_list: sanctions.updated_at ?? undefined }, now);
+  } catch (e) {
+    console.error("[admin/health] freshness report unavailable:", (e && e.message) || e);
+  }
+
   return json({
     success: true,
     checked_at: now,
@@ -156,5 +169,6 @@ export async function handleAdminHealth(request, env) {
     sanctions,
     jobs,
     job_queues,
+    freshness: freshnessRows,
   });
 }

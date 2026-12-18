@@ -149,6 +149,30 @@ check("the governed process files pass the check in full", governedFindings.leng
   }
 }
 
+// ---- no test fixture reuses a deployed identity value (S12 criterion 49) --------------
+// A wallet address or e-mail written into the deployed configuration names a
+// real principal. A fixture must use a throwaway key's address instead, so the
+// suite never links that principal to anything. Only file names are reported.
+{
+  const IDENTITY = /\b0x[0-9a-fA-F]{40}\b|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+  const deployedValues = (text) => [...new Set((text.match(IDENTITY) || []).map((v) => v.toLowerCase()))]
+    .filter((v) => !(v.startsWith("0x") && isSyntheticAddress(v)) && !/@(example\.(com|org|net)|[^@]*\.(test|invalid|example))$/.test(v));
+  const reusing = (values, files) => files.filter(({ text }) => { const t = text.toLowerCase(); return values.some((v) => t.includes(v)); }).map((f) => f.file);
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(path.join(dir, e.name)) : /\.(m?js|cjs|json|sql)$/.test(e.name) ? [path.join(dir, e.name)] : []);
+
+  const values = ["wrangler.jsonc", "cloudflare.toml"].filter((f) => fs.existsSync(f)).flatMap((f) => deployedValues(fs.readFileSync(f, "utf8")));
+  const testFiles = walk("test").map((f) => ({ file: f, text: fs.readFileSync(f, "utf8") }));
+  const hits = reusing(values, testFiles);
+  check("no file under test/ contains a wallet address or e-mail from the deployed configuration (file names only)", hits.length === 0, hits);
+
+  const deployed = addr();
+  check("self-test: a fixture holding a deployed address is flagged, by file name only",
+    JSON.stringify(reusing(deployedValues(`"ADMIN": "${deployed}"`), [{ file: "test/x.mjs", text: `const A = "${deployed.toUpperCase()}";` }])) === '["test/x.mjs"]');
+  check("self-test: a throwaway-key address that is not deployed is not flagged",
+    reusing(deployedValues(`"ADMIN": "${addr()}"`), [{ file: "test/x.mjs", text: `const A = "${addr()}";` }]).length === 0);
+}
+
 check("no network request was attempted", fetched === 0, fetched);
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\nidentity-hygiene: ${results.length - failed}/${results.length} passed`);

@@ -17,14 +17,26 @@
  *
  * reconstruct(): re-reads the lineage chain of a published item, recomputes
  * its dimension values with the same evaluator and parameters, re-applies
- * decide(), and compares with what was published.
+ * decide(), and compares with what was published. An item withheld before
+ * any evaluation has nothing to recompute: it answers equal:null with the
+ * withholding reason re-derived from the registry as of the snapshot.
+ *
+ * Pointer: a new snapshot becomes current only when its as-of is not older
+ * than the current snapshot's; the pointer event is a compare-and-swap
+ * against the pointer read before the batch. Re-running a published
+ * snapshot never moves the pointer. Moving it back (rollback) is
+ * repointCurrent(), with a reason and an actor role.
+ *
+ * Readers recompute every item hash and the content hash and compare the
+ * item count with the recorded coverage; a mismatch is `integrity_error` and
+ * no item is served.
  */
 
 import { canonicalJson, paramsHash as hashOf, resolveForEvaluation, LOOKUP_TO_REASON } from './model-registry.js';
-import { classReadiness } from './class-gate.js';
-import { decide, REASON_CODES, ABSENT_LABEL } from './asset-bands.js';
-import { recordEvaluation, lineageChain } from './lineage.js';
-import { activeOverrides, applyOverrides } from './overrides.js';
+import { classReadiness, exclusionFor } from './class-gate.js';
+import { decide, REASON_CODES, ABSENT_LABEL, ABSTENTION_CONTRACT_VERSION } from './asset-bands.js';
+import { recordEvaluation, lineageChain, resolvedWeightsFor } from './lineage.js';
+import { activeOverrides, applyOverrides, conditionSummary } from './overrides.js';
 
 export class SnapshotError extends Error {
   constructor(code, message) { super(message || code); this.code = code; }
@@ -70,7 +82,9 @@ export function decideFor({ params, features, evaluator, subject, ctx, class_lab
   const dims = applied.dims;
   const model = { subject_types: [subject.subject_type], classes: [class_label], gate_passed, state };
   const decision_inputs = {
-    now: as_of, subject: { type: subject.subject_type, class: ctx.class, excluded_by: ctx.excluded_by || null, tombstoned: !!ctx.tombstoned },
+    now: as_of, subject: { type: subject.subject_type, class: ctx.class, excluded_by: ctx.excluded_by || null,
+      // Only when an exclusion names its reason code (#186), so inputs without one stay byte-identical.
+      ...(ctx.exclusion_reason != null ? { exclusion_reason: ctx.exclusion_reason } : {}), tombstoned: !!ctx.tombstoned },
     model, override: ctx.override || applied.decisionOverride, coverage: ctx.coverage, sources: ctx.sources, history_days: ctx.history_days,
     dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || as_of })),
   };
@@ -124,6 +138,16 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
     perClass.set(cls, { readiness, previous });
     return perClass.get(cls);
   };
+  // #185: a canary publication evaluates exactly the recorded plan's subjects, all of them in this cohort run.
+  if (canary) {
+    const plan = await db.prepare('SELECT subjects_json FROM model_canary_plans WHERE version_id = ? ORDER BY plan_id DESC LIMIT 1').bind(canary.version_id).first();
+    const planned = plan ? JSON.parse(plan.subjects_json).slice().sort() : null;
+    const given = [...new Set(canary.subject_ids || [])].sort();
+    const inRun = new Set(subjects.map((s) => s.subject_id));
+    if (!planned || canonicalJson(planned) !== canonicalJson(given) || planned.some((id) => !inRun.has(id))) {
+      throw new SnapshotError('canary_plan_mismatch', plan ? `${canary.version_id}: subjects differ from the recorded canary plan` : `${canary.version_id}: no canary plan recorded`);
+    }
+  }
   const canaryIds = new Set(canary ? canary.subject_ids : []);
   // The cohort's latest published snapshot strictly before this as-of (a revision of it wins), for input and
   // coverage attribution (S05-088). Not the current pointer: a re-run at an earlier cutoff must not see later snapshots.
@@ -138,17 +162,17 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
   }
   const items = [];
   for (const s of subjects) {
-    const ctx = await contextFor(s);
-    const fam = familyFor ? familyFor(ctx.class) : family_id;
-    const cls = familyFor ? ctx.class : class_label;
-    if (!fam) throw new SnapshotError('class_has_no_family', ctx.class);
+    const ctx0 = await contextFor(s);
+    const fam = familyFor ? familyFor(ctx0.class) : family_id;
+    const cls = familyFor ? ctx0.class : class_label;
+    if (!fam) throw new SnapshotError('class_has_no_family', ctx0.class);
     const { readiness, previous } = await classState(cls);
     const onCanary = canaryIds.has(s.subject_id);
     const lookup = await resolveForEvaluation(db, onCanary
-      ? { version_id: canary.version_id, class_label: ctx.class, subject_type: s.subject_type }
+      ? { version_id: canary.version_id, class_label: ctx0.class, subject_type: s.subject_type }
       : readiness.version_id
-        ? { version_id: readiness.version_id, class_label: ctx.class, subject_type: s.subject_type }
-        : { family_id: fam, class_label: ctx.class, subject_type: s.subject_type });
+        ? { version_id: readiness.version_id, class_label: ctx0.class, subject_type: s.subject_type }
+        : { family_id: fam, class_label: ctx0.class, subject_type: s.subject_type });
     // No usable version: the item is withheld against the newest registered version of the family.
     if (lookup.status !== 'found') {
       const latest = await db.prepare('SELECT version_id FROM model_versions WHERE family_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(fam).first();
@@ -158,6 +182,10 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
         decision: { state: 'withheld', reasons: [reason], overall: null, dimensions: [], label: ABSENT_LABEL }, decision_inputs: null });
       continue;
     }
+    // #186: the evaluated version's stored exclusions artifact, matched on the subject's facts. It fails
+    // closed (a missing fact excludes). An exclusion named by the caller's context takes precedence.
+    const excl = ctx0.excluded_by ? null : await exclusionFor(db, lookup.version_id, ctx0.facts || {});
+    const ctx = excl ? { ...ctx0, excluded_by: excl.excluded_by, exclusion_reason: excl.exclusion_reason } : ctx0;
     const params = lookup.params;
     const features = await featuresAsOf(db, s, as_of);
     // A canary version is evaluated as live for its subset only; it passed the gate to reach canary.
@@ -178,7 +206,8 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
     const ev = await recordEvaluation(db, {
       subject_type: s.subject_type, subject_id: s.subject_id, version_id: lookup.version_id, params_hash: lookup.params_hash, as_of,
       status, abstention_reason: status === 'abstained' ? (decision.reasons[0] || 'pending_review') : null,
-      resolved_weights: params.aggregation?.weights || { method: params.aggregation?.method || 'worst_of' },
+      resolved_weights: resolvedWeightsFor(params),
+      evaluated_at: published_at,
       confidence_level: ctx.confidence_level || null,
       coverage: { value: ctx.coverage, sources: ctx.sources },
       feature_ids: features.map((f) => f.feature_id),
@@ -219,6 +248,9 @@ function buildItem(it) {
     ...(it.model_role === 'canary' ? { model_role: 'canary' } : {}),
     ...(it.attribution ? { attribution: it.attribution } : {}),
     ...(it.overrides && it.overrides.length ? { overrides: it.overrides } : {}),
+    // #178: the abstention vocabulary this item was decided under. Recorded on
+    // newly built items only; stored items keep their item_json and item_hash.
+    abstention_contract: ABSTENTION_CONTRACT_VERSION,
   };
 }
 
@@ -283,14 +315,17 @@ export async function publishCohort(db, { cohort_id, as_of, published_at, subjec
   const snapshot_id = hashOf({ cohort_id, as_of, content_hash, revision_of });
   const existing = await db.prepare('SELECT * FROM risk_snapshots WHERE snapshot_id = ?').bind(snapshot_id).first();
   const cur = await currentPointer(db, cohort_id);
-  if (existing) {
-    if (!cur || cur.snapshot_id !== snapshot_id) {
-      await db.prepare('INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at) VALUES (?,?,?)').bind(cohort_id, snapshot_id, published_at).run();
-    }
-    return { state: 'published', snapshot_id, created: false, content_hash };
-  }
+  // A re-run of a published snapshot is a no-op: it never moves the pointer
+  // (moving it back to an older snapshot is repointCurrent, with a reason).
+  if (existing) return { state: 'published', snapshot_id, created: false, content_hash, current: cur?.snapshot_id === snapshot_id };
+  const curRow = cur ? await db.prepare('SELECT as_of FROM risk_snapshots WHERE snapshot_id = ?').bind(cur.snapshot_id).first() : null;
+  // An older as-of (a late re-run, or a revision of a snapshot that is no
+  // longer current) is published and readable but does not become current.
+  const becomesCurrent = !curRow || as_of >= curRow.as_of;
   const coverage = coverageSummary(ordered);
-  await db.batch([
+  const evidence = new Map();
+  for (const o of ordered) evidence.set(subjKey(o), await evidenceLinks(db, snapshot_id, o));
+  const stmts = [
     db.prepare(
       `INSERT INTO risk_snapshots (snapshot_id, cohort_id, as_of, published_at, state, model_versions_json, content_hash, predecessor_id,
          revision_of, revision_reason, coverage_json, failure_json) VALUES (?,?,?,?, 'published', ?,?,?,?,?,?, NULL)`,
@@ -300,14 +335,103 @@ export async function publishCohort(db, { cohort_id, as_of, published_at, subjec
       `INSERT INTO risk_snapshot_items (snapshot_id, subject_type, subject_id, evaluation_id, version_id, as_of, state, item_json, evidence_json, item_hash)
        VALUES (?,?,?,?,?,?,?,?,?,?)`,
     ).bind(snapshot_id, o.subject_type, o.subject_id, o.evaluation_id, o.version_id, as_of, o.state, canonicalJson(o.item),
-      canonicalJson([
-        { rel: 'reconstruct', href: itemPath(snapshot_id, o) + '/reconstruct' },
-        ...(o.evaluation_id ? [{ rel: 'evaluation', id: o.evaluation_id }] : []),
-        { rel: 'model', href: `/api/v1/models/${o.version_id}` },
-      ]), o.item_hash)),
-    db.prepare('INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at) VALUES (?,?,?)').bind(cohort_id, snapshot_id, published_at),
-  ]);
-  return { state: 'published', snapshot_id, created: true, content_hash, coverage };
+      canonicalJson(evidence.get(subjKey(o))), o.item_hash)),
+    ...(becomesCurrent ? [pointerSwap(db, cohort_id, snapshot_id, published_at, cur ? cur.snapshot_id : null)] : []),
+  ];
+  await commitSwap(db, cohort_id, cur, () => db.batch(stmts));
+  return { state: 'published', snapshot_id, created: true, content_hash, coverage, current: becomesCurrent };
+}
+
+/**
+ * Pointer event as a compare-and-swap: it names the snapshot only if the
+ * cohort's latest pointer is still `expected` (null: none yet); otherwise it
+ * names NULL, the insert is refused, and the whole batch rolls back.
+ */
+function pointerSwap(db, cohort_id, snapshot_id, at, expected) {
+  return db.prepare(
+    `INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at)
+     VALUES (?, CASE WHEN (SELECT snapshot_id FROM risk_snapshot_pointer_events WHERE cohort_id = ? ORDER BY event_id DESC LIMIT 1) IS ? THEN ? ELSE NULL END, ?)`,
+  ).bind(cohort_id, cohort_id, expected, snapshot_id, at);
+}
+
+async function commitSwap(db, cohort_id, cur, run) {
+  try {
+    return await run();
+  } catch (e) {
+    const now = await currentPointer(db, cohort_id);
+    if ((now?.event_id ?? null) !== (cur?.event_id ?? null)) throw new SnapshotError('pointer_moved_concurrently', cohort_id);
+    throw e;
+  }
+}
+
+/**
+ * Evidence links for one item: reconstruct, evaluation and model, plus one
+ * `observation` link per input observation from the lineage chain (source,
+ * times, raw pointer and raw reference, and the #196 evidence object when
+ * one is stored under that reference). An observation without a raw
+ * reference says `raw_ref_pending: true` (#196). Not part of item_hash, so
+ * the content hash does not depend on it.
+ */
+async function evidenceLinks(db, snapshot_id, o) {
+  const links = [
+    { rel: 'reconstruct', href: itemPath(snapshot_id, o) + '/reconstruct' },
+    ...(o.evaluation_id ? [{ rel: 'evaluation', id: o.evaluation_id }] : []),
+    { rel: 'model', href: `/api/v1/models/${o.version_id}` },
+  ];
+  if (!o.evaluation_id) return links;
+  const chain = await lineageChain(db, o.evaluation_id);
+  const seen = new Set();
+  const obs = [];
+  for (const f of chain?.features || []) {
+    for (const x of f.observations) {
+      if (seen.has(x.observation_id)) continue;
+      seen.add(x.observation_id);
+      obs.push({ x, feature_key: f.feature_key });
+    }
+  }
+  const refs = [...new Set(obs.map(({ x }) => x.raw_hash).filter(Boolean))];
+  const stored = new Map();
+  if (refs.length) {
+    const { results } = await db.prepare(`SELECT ref, state FROM evidence_objects WHERE ref IN (${refs.map(() => '?').join(',')})`).bind(...refs).all();
+    for (const r of results) stored.set(r.ref, r.state);
+  }
+  obs.sort((a, b) => (a.x.observation_id < b.x.observation_id ? -1 : 1));
+  for (const { x, feature_key } of obs) {
+    links.push({
+      rel: 'observation', observation_id: x.observation_id, feature_key, source_id: x.source_id, source_class: x.source_class,
+      observed_at: x.observed_at, ingested_at: x.ingested_at, raw_pointer: x.raw_pointer ?? null, raw_ref: x.raw_hash ?? null,
+      ...(x.raw_hash ? { evidence_object: stored.has(x.raw_hash) ? { ref: x.raw_hash, state: stored.get(x.raw_hash) } : null } : { raw_ref_pending: true }),
+    });
+  }
+  return links;
+}
+
+/**
+ * Move a cohort's current pointer to an earlier published snapshot of the
+ * same cohort (rollback of a bad publication, #179). Requires a reason and
+ * an actor role; refused for a failed, unknown or other-cohort snapshot, and
+ * for the snapshot that is already current. The pointer event is a
+ * compare-and-swap. `commit(statements, record)` defaults to db.batch; pass
+ * one that writes a durable audit row in the same batch. Until the proposed
+ * pointer-event columns land (test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql),
+ * the reason and actor are only in the returned record and that audit row.
+ */
+export async function repointCurrent(db, cohort_id, snapshot_id, { reason, actor_role, at, commit = null } = {}) {
+  if (!reason) throw new SnapshotError('reason_required');
+  if (!actor_role) throw new SnapshotError('actor_role_required');
+  if (!at) throw new SnapshotError('at_required');
+  const row = await db.prepare('SELECT snapshot_id, cohort_id, state FROM risk_snapshots WHERE snapshot_id = ?').bind(snapshot_id).first();
+  if (!row) throw new SnapshotError('unknown_snapshot', snapshot_id);
+  if (row.state !== 'published') throw new SnapshotError('snapshot_not_published', snapshot_id);
+  if (row.cohort_id !== cohort_id) throw new SnapshotError('snapshot_of_other_cohort', snapshot_id);
+  const integrity = await verifySnapshot(db, snapshot_id);
+  if (!integrity.ok) throw new SnapshotError('integrity_error', integrity.problems.join(','));
+  const cur = await currentPointer(db, cohort_id);
+  if (cur && cur.snapshot_id === snapshot_id) throw new SnapshotError('already_current', snapshot_id);
+  const record = { kind: 'repoint', cohort_id, from_snapshot_id: cur ? cur.snapshot_id : null, to_snapshot_id: snapshot_id, reason, actor_role, at };
+  const stmts = [pointerSwap(db, cohort_id, snapshot_id, at, cur ? cur.snapshot_id : null)];
+  await commitSwap(db, cohort_id, cur, () => (commit ? commit(stmts, record) : db.batch(stmts)));
+  return record;
 }
 
 /** Publish a correction of an earlier snapshot. The original stays readable, marked superseded. */
@@ -342,6 +466,8 @@ export async function currentSnapshot(db, cohort_id, now, max_age_seconds = Infi
   const ptr = await currentPointer(db, cohort_id);
   if (!ptr) return { status: 'no_snapshot_yet', cohort_id };
   const row = await db.prepare('SELECT * FROM risk_snapshots WHERE snapshot_id = ?').bind(ptr.snapshot_id).first();
+  const integrity = await verifySnapshot(db, ptr.snapshot_id, { row });
+  if (!integrity.ok) return { status: 'integrity_error', cohort_id, snapshot_id: ptr.snapshot_id, problems: integrity.problems };
   const failed = await db.prepare("SELECT published_at, failure_json FROM risk_snapshots WHERE cohort_id = ? AND state = 'failed' AND published_at > ? ORDER BY published_at DESC LIMIT 1")
     .bind(cohort_id, row.published_at).first();
   const age_seconds = Math.max(0, Math.round((Date.parse(now) - Date.parse(row.published_at)) / 1000));
@@ -359,22 +485,70 @@ async function withdrawnVersions(db) {
   return new Set(results.map((r) => r.version_id));
 }
 
+/** Hash of one stored item row, as publishCohort computed it. */
+function rowItemHash(r) {
+  return hashOf({ s: subjKey(r), version_id: r.version_id, evaluation_id: r.evaluation_id, item: JSON.parse(r.item_json) });
+}
+
+/**
+ * Integrity of a published snapshot as stored: every item_hash recomputes
+ * from its item_json (when `rows` carry it), the content hash recomputes from
+ * the item hashes in publication order, and the item count equals the
+ * recorded coverage.subjects. Returns { ok, problems }.
+ */
+export async function verifySnapshot(db, snapshot_id, { row = null, rows = null } = {}) {
+  const snap = row || await db.prepare('SELECT * FROM risk_snapshots WHERE snapshot_id = ?').bind(snapshot_id).first();
+  if (!snap) return { ok: false, problems: ['unknown_snapshot'] };
+  const items = rows || (await db.prepare('SELECT subject_type, subject_id, version_id, evaluation_id, item_hash FROM risk_snapshot_items WHERE snapshot_id = ?').bind(snapshot_id).all()).results;
+  const problems = [];
+  const subjects = JSON.parse(snap.coverage_json).subjects;
+  if (items.length !== subjects) problems.push(`item_count:${items.length}!=${subjects}`);
+  for (const r of items) if (r.item_json !== undefined && rowItemHash(r) !== r.item_hash) problems.push(`item_hash:${subjKey(r)}`);
+  const ordered = items.slice().sort((a, b) => (subjKey(a) < subjKey(b) ? -1 : 1)).map((r) => r.item_hash);
+  if (hashOf(ordered) !== snap.content_hash) problems.push('content_hash');
+  return { ok: problems.length === 0, problems };
+}
+
 export async function getSnapshot(db, snapshot_id) {
   const row = await db.prepare("SELECT * FROM risk_snapshots WHERE snapshot_id = ? AND state = 'published'").bind(snapshot_id).first();
   if (!row) return { status: 'unknown_id' };
   const { results } = await db.prepare('SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? ORDER BY subject_type, subject_id').bind(snapshot_id).all();
+  const integrity = await verifySnapshot(db, snapshot_id, { row, rows: results });
+  if (!integrity.ok) return { status: 'integrity_error', snapshot_id, problems: integrity.problems };
   const withdrawn = await withdrawnVersions(db);
   return { status: 'ok', snapshot: publicSnapshot(row, await supersededBy(db, snapshot_id)), items: results.map((r) => publicItem(row, r, withdrawn)) };
 }
+
+/**
+ * Quantity tag for risk values (#174), added at the HTTP read boundary
+ * (handlers/snapshots.js): never part of item_json or item_hash, and not on
+ * the library read model, whose overall and dimensions are compared byte for
+ * byte with independent recomputations (risk-cohort.js recomputeFromExport).
+ */
+export const RISK_QUANTITY = 'risk_severity';
+const tagQuantity = (v) => (v && typeof v === 'object' ? { ...v, quantity: RISK_QUANTITY } : v);
+/** `overall` and each of `dimensions` tagged with quantity: 'risk_severity'; other keys unchanged. */
+export function tagValues(o) {
+  if (!o || typeof o !== 'object') return o;
+  const out = { ...o };
+  if ('overall' in o) out.overall = tagQuantity(o.overall);
+  if (Array.isArray(o.dimensions)) out.dimensions = o.dimensions.map(tagQuantity);
+  return out;
+}
+/** Public subject: `type`/`id` (kept for existing readers) plus `subject_type`/`subject_id`. */
+export const publicSubject = (subject_type, subject_id) => ({ type: subject_type, id: subject_id, subject_type, subject_id });
 
 function publicItem(snap, r, withdrawn = null) {
   const item = JSON.parse(r.item_json);
   return {
     snapshot_id: r.snapshot_id, as_of: r.as_of, published_at: snap.published_at, model_version: r.version_id,
-    subject: { type: r.subject_type, id: r.subject_id }, state: r.state,
+    subject: publicSubject(r.subject_type, r.subject_id), state: r.state,
     overall: item.overall, dimensions: item.dimensions, reasons: item.reasons, label: item.label,
     evidence: JSON.parse(r.evidence_json), url: itemPath(r.snapshot_id, r), item_hash: r.item_hash,
     model_role: item.model_role || 'active', attribution: item.attribution || null, overrides: item.overrides || [],
+    // #525: the critical-condition summary, derived at read time from the stored override markers (not hashed).
+    // An item without markers reads 'no critical condition recorded as of <date>', never "none" or "safe".
+    critical_condition: conditionSummary(item.overrides || [], r.as_of),
     // S05-068: class, model and coverage stay visible on every public item, rated or withheld.
     class_label: item.class_label ?? item.decision_inputs?.subject?.class ?? null,
     coverage: item.decision_inputs ? { value: item.decision_inputs.coverage ?? null, sources: item.decision_inputs.sources ?? null, history_days: item.decision_inputs.history_days ?? null } : null,
@@ -386,6 +560,10 @@ export async function getItem(db, snapshot_id, subject_type, subject_id) {
   const snap = await db.prepare("SELECT * FROM risk_snapshots WHERE snapshot_id = ? AND state = 'published'").bind(snapshot_id).first();
   if (!snap) return { status: 'unknown_id' };
   const r = await db.prepare('SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? AND subject_type = ? AND subject_id = ?').bind(snapshot_id, subject_type, subject_id).first();
+  const integrity = await verifySnapshot(db, snapshot_id, { row: snap });
+  if (!integrity.ok || (r && rowItemHash(r) !== r.item_hash)) {
+    return { status: 'integrity_error', snapshot_id, problems: integrity.ok ? [`item_hash:${subjKey(r)}`] : integrity.problems };
+  }
   if (!r) return { status: 'subject_not_in_cohort' };
   const sb = await supersededBy(db, snapshot_id);
   return { status: ['withheld', 'partially_assessed', 'pending_review'].includes(r.state) ? 'item_withheld' : 'ok', superseded: sb.length > 0, superseded_by: sb, item: publicItem(snap, r, await withdrawnVersions(db)) };
@@ -395,12 +573,19 @@ export async function getItem(db, snapshot_id, subject_type, subject_id) {
 export async function reconstruct(db, snapshot_id, subject_type, subject_id, evaluators) {
   const got = await getItem(db, snapshot_id, subject_type, subject_id);
   if (got.status === 'unknown_id' || got.status === 'subject_not_in_cohort') return { status: got.status };
+  if (got.status === 'integrity_error') return got;
   const row = await db.prepare('SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? AND subject_type = ? AND subject_id = ?').bind(snapshot_id, subject_type, subject_id).first();
   const stored = JSON.parse(row.item_json);
   if (!row.evaluation_id) {
-    return { status: 'ok', equal: true, reason: 'withheld_before_evaluation', published: got.item, chain: null };
+    // Nothing was evaluated, so no value is recomputed. What is recomputed is the withholding
+    // itself, from the registry as of the as-of; equal says whether its reason matches the published one.
+    const rederived = await rederiveWithholding(db, row, stored);
+    const pub = { state: stored.state, reasons: stored.reasons };
+    const rec = rederived.reason ? { state: 'withheld', reasons: [rederived.reason] } : null;
+    return { status: 'ok', equal: rederived.consistent && stored.state === 'withheld', reason: 'withheld_before_evaluation', basis: 'registry_as_of',
+      published: pub, recomputed: rec, rederived, chain: null };
   }
-  const chain = await lineageChain(db, row.evaluation_id);
+  const chain = await lineageChain(db, row.evaluation_id, { published_only: true });
   const v = await db.prepare('SELECT family_id, params_json, params_hash FROM model_versions WHERE version_id = ?').bind(row.version_id).first();
   const params = JSON.parse(v.params_json);
   if (hashOf(params) !== chain.params_hash) return { status: 'ok', equal: false, reason: 'params_hash_changed', chain };
@@ -412,4 +597,28 @@ export async function reconstruct(db, snapshot_id, subject_type, subject_id, eva
   const pub = { state: stored.state, overall: stored.overall, dimensions: stored.dimensions, reasons: stored.reasons };
   const rec = { state: recomputed.state, overall: recomputed.overall, dimensions: recomputed.dimensions, reasons: recomputed.reasons };
   return { status: 'ok', equal: canonicalJson(pub) === canonicalJson(rec), published: pub, recomputed: rec, chain };
+}
+
+/**
+ * Why an item was withheld before evaluation, re-derived from the registry as
+ * of the item's as-of: the version's subject types, whether the family had an
+ * active version for the class then (model_transitions at or before as_of),
+ * and the class gate state then (class_gate_events at or before as_of).
+ * `reason` is null when neither explains the withholding; `consistent` says
+ * whether it equals the published primary reason.
+ */
+async function rederiveWithholding(db, row, stored) {
+  const as_of = row.as_of;
+  const v = await db.prepare('SELECT family_id, class_label, subject_types FROM model_versions WHERE version_id = ?').bind(row.version_id).first();
+  const class_label = stored.class_label ?? v?.class_label ?? null;
+  const { results: versions } = await db.prepare('SELECT version_id FROM model_versions WHERE family_id = ? AND class_label = ?').bind(v?.family_id ?? null, class_label).all();
+  let active_version_id = null;
+  for (const x of versions) {
+    const t = await db.prepare('SELECT to_state FROM model_transitions WHERE version_id = ? AND at <= ? ORDER BY at DESC, transition_id DESC LIMIT 1').bind(x.version_id, as_of).first();
+    if (t?.to_state === 'active') active_version_id = x.version_id;
+  }
+  const gate = await db.prepare('SELECT state, version_id FROM class_gate_events WHERE class_label = ? AND at <= ? ORDER BY at DESC, event_id DESC LIMIT 1').bind(class_label, as_of).first();
+  const subjectOk = v ? JSON.parse(v.subject_types).includes(row.subject_type) : false;
+  const reason = !subjectOk ? 'subject_model_mismatch' : !active_version_id ? 'class_model_not_ready' : null;
+  return { as_of, class_label, active_version_id, gate_state: gate?.state ?? 'not_started', reason, consistent: reason !== null && reason === (stored.reasons?.[0] ?? null) };
 }
