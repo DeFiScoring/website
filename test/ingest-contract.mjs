@@ -320,6 +320,9 @@ const ALLOWED_WRITERS = new Map([
   [path.join("worker", "lib", "chain", "checkpoint-store-d1.js"), WRITE_RE],
   // alert_observations (alert rule history)
   [path.join("worker", "lib", "alert-store-d1.js"), WRITE_RE],
+  // shared_observations, shared_observation_jobs/_subscriptions/_projections
+  // (#848 shared public read jobs and per-book projections, migration 0059)
+  [path.join("worker", "lib", "shared-observation-store-d1.js"), WRITE_RE],
   // price_, supply_, fx_, tvl_observations through insert(db, table, row) (#160)
   [path.join("worker", "lib", "observations.js"), DYNAMIC_WRITE_RE],
   // registry tables through an interpolated UPDATE (no observations table)

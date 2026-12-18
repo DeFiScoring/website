@@ -101,6 +101,15 @@ The wallet score keeps its existing `scored` / `reason` fields;
   Conflicting: NFT tiers are fallbacks read in order, so the first answering
   tier is the observation and no reconcile step applies. No alert rule or
   export reads NFT data yet (`test/nft-status-matrix.mjs` asserts this).
+- **Truncated provider lists (#119, owner ruling 2026-12-18):** a list whose
+  answer carries a next-page marker (Alchemy `pageKey`, Moralis `cursor`,
+  Reservoir `continuation`) is not the wallet's list. That tier's read fails
+  with reason `truncated` and the next tier is asked. If none answers in full,
+  the read is `unavailable` (NFT: `collections: null`, the tier listed in
+  `tiers`; ERC-20: a failed `erc20` read). It is never `partial`, never
+  labelled `observed` and never cached. Pinned in `test/provider-scenarios.mjs`.
+  Not yet covered: the reader's own caps (Alchemy ERC-20 at 100 tokens, the
+  Etherscan ERC-20 tier at 8), which drop rows without a provider marker.
 - **FX (#73):** a missing rate → `unavailable` with `requested_fiat`; amounts
   stay in USD and say so; never relabelled 1:1.
 - **Cache, badge, alerts, storage (#124):** carry `status` through; an alert

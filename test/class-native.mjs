@@ -14,6 +14,10 @@ import {
 import { decide } from "../worker/lib/asset-bands.js";
 import { FACTOR_GROUPS, COMMON_KEY_OF, FIRST_PARTY_PLANNED, evaluateNative, toDecideInput, unsetThresholds, topShare, outageHours, unobservedHours, MECHANISMS, LIVENESS_REASONS, cohortStatus } from "../worker/lib/class-native.js";
 import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, AS_OF, REQUIRED, pos, daysFrom } from "./fixtures/class-native/networks.mjs";
+import * as NP from "../worker/lib/network-profile.js";
+import { NETWORKS as SYN_NETWORKS, AS_OF as NP_AS_OF, DEPLOYMENT_ON_WITHHELD, DEPLOYMENT_ON_ROLLUP } from "./fixtures/network-profile/networks.mjs";
+import { CHAINS } from "../worker/lib/chains.js";
+import { SUBJECT_TYPES } from "../worker/lib/subject.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -201,7 +205,97 @@ const ev1 = (d) => run(d).ev;
   check("S05-043: the client measurement carries its own source and date", k.clients?.source && k.clients.as_of === daysFrom(-6) && k.clients.implementations === 3 && k.clients.max_share === 0.4, k.clients);
   check("S05-043: the factor date is the oldest of its inputs, not the first listed", k.as_of === daysFrom(-6), k.as_of);
 }
+// ── #514 network risk profile (research draft; SYNTHETIC fixtures only) ──────
+{
+  const NPCARD = read("docs/models/cards/research/network-profile.md");
+  const prof = (k) => NP.evaluateNetworkProfile(SYN_NETWORKS[k], { as_of: NP_AS_OF });
+  const profiles = Object.fromEntries(Object.keys(SYN_NETWORKS).map((k) => [SYN_NETWORKS[k].id, prof(k)]));
+  const base = prof("pos_base");
+  check("#514 synthetic PoS base: dimensions_only, every applicable factor assessed, settles_to_parent factors not_applicable with a reason",
+    base.state === "dimensions_only" && base.factors.stake_at_risk.state === "assessed" && base.factors.recorded_halts.state === "later_first_party" &&
+    base.factors.proof_system.state === "not_applicable" && base.factors.proof_system.reason === "not_applicable_to_pos" && base.factors.hash_attack_cost.state === "not_applicable", base.factors);
+  // parent withheld → insufficient
+  const onWithheld = NP.inheritSettlement(prof("rollup_on_withheld"), profiles["synthetic:pos-withheld"]);
+  check("#514 parent withheld: the child's parent_settlement and settlement dimension are insufficient",
+    profiles["synthetic:pos-withheld"].state === "withheld" && onWithheld.factors.parent_settlement.state === "insufficient" &&
+    onWithheld.factors.parent_settlement.reason === "parent_profile_withheld" && onWithheld.dimensions.settlement_finality === "insufficient", onWithheld.factors.parent_settlement);
+  const dep = NP.networkDependency(DEPLOYMENT_ON_WITHHELD.network, profiles);
+  check("#514 parent withheld: the deployment's operational_dependencies reading is insufficient", dep.state === "insufficient" && dep.reason === "parent_profile_withheld", dep);
+  check("#514 the child is never better than its parent: a conflicting parent settlement makes an all-assessed child conflicting",
+    NP.inheritSettlement(prof("rollup_no_proof"), { ...base, dimensions: { ...base.dimensions, settlement_finality: "conflicting" } }).factors.parent_settlement.state === "conflicting" &&
+    NP.inheritSettlement({ ...prof("rollup_single") }, { ...base, dimensions: { ...base.dimensions, settlement_finality: "stale" } }).dimensions.settlement_finality === "stale");
+  // single sequencer
+  const single = prof("rollup_single");
+  check("#514 single sequencer: flagged true for one operator, false for two", single.flags.single_sequencer === true && prof("rollup_no_proof").flags.single_sequencer === false);
+  check("#514 single sequencer: an unknown operator list is null, never false",
+    NP.evaluateNetworkProfile({ ...SYN_NETWORKS.rollup_single, facts: { ...SYN_NETWORKS.rollup_single.facts, sequencer_operators: [] } }, { as_of: NP_AS_OF }).flags.single_sequencer === null);
+  const depR = NP.networkDependency(DEPLOYMENT_ON_ROLLUP.network, profiles);
+  check("#514 deployment on a single-sequencer rollup: chain read to the base, flag carried, weakest state assessed",
+    depR.state === "assessed" && depR.single_sequencer === true && JSON.stringify(depR.chain) === JSON.stringify(["synthetic:rollup-single", "synthetic:pos-base"]), depR);
+  // missing proof system
+  const noProof = NP.inheritSettlement(prof("rollup_no_proof"), base);
+  check("#514 proof-system facts missing → insufficient with a null value, and the settlement dimension is insufficient (no favourable default)",
+    noProof.factors.proof_system.state === "insufficient" && noProof.factors.proof_system.value === null && noProof.dimensions.settlement_finality === "insufficient");
+  // conflicting delays
+  const cf = prof("rollup_conflict");
+  check("#514 two sources with different challenge windows → conflicting, no value chosen, both sources listed",
+    cf.factors.challenge_window.state === "conflicting" && cf.factors.challenge_window.value === null && cf.factors.challenge_window.sources.length === 2, cf.factors.challenge_window);
+  check("#514 two sources with different upgrade delays → conflicting decentralisation_control", cf.factors.upgrade_control.state === "conflicting" && cf.dimensions.decentralisation_control === "conflicting");
+  check("#514 the same fact from two sources agrees (assessed), and an undated or unsourced observation is not used",
+    NP.resolveFact([{ value: { seconds: 5 }, source: "s_a", as_of: NP_AS_OF }, { value: { seconds: 5 }, source: "s_b", as_of: NP_AS_OF }]).state === "assessed" &&
+    NP.resolveFact([{ value: 1, source: "s_a" }, { value: 1, as_of: NP_AS_OF }]).state === "insufficient");
+  check("#514 a source's newer fact replaces its own older one (not a conflict)",
+    NP.resolveFact([{ value: 1, source: "s_a", as_of: "2026-01-01T00:00:00Z" }, { value: 2, source: "s_a", as_of: "2026-02-01T00:00:00Z" }]).value === 2);
+  check("#514 settlement cycle and unclassified mechanism are insufficient / withheld",
+    NP.networkDependency("synthetic:cycle-a", profiles).reason === "settlement_cycle" &&
+    NP.evaluateNetworkProfile({ id: "synthetic:hybrid", mechanism: "hybrid" }).reason === "mechanism_unclassified");
+  // applicability
+  const A = NP.APPLICABILITY;
+  check("#514 applicability: one frame, every factor in one of the five dimensions, each mechanism has at least one applicable factor per dimension",
+    NP.FRAME.length === 5 && NP.DRAFT_FACTORS.every((x) => NP.FRAME.includes(x.dimension)) &&
+    NP.NETWORK_MECHANISMS.every((m) => NP.FRAME.every((d) => NP.DRAFT_FACTORS.some((x) => x.dimension === d && A[m][x.key] === "applies"))));
+  check("#514 applicability: sequencer, proof, challenge window, data availability, forced exit apply only to networks that settle elsewhere; finality and client concentration only to base networks",
+    ["sequencer_operators", "proof_system", "challenge_window", "data_availability", "forced_exit", "parent_settlement"].every((k) => A.settles_to_parent[k] === "applies" && A.pos[k] === "not_applicable" && A.pow[k] === "not_applicable") &&
+    ["finality", "client_concentration", "block_producer_concentration"].every((k) => A.pos[k] === "applies" && A.pow[k] === "applies" && A.settles_to_parent[k] === "not_applicable") &&
+    A.pow.hash_attack_cost === "applies" && A.pos.hash_attack_cost === "not_applicable" && A.pos.stake_at_risk === "applies");
+  const rowOf = (x) => `| ${x.dimension} | ${x.key} | ${["pow", "pos", "settles_to_parent"].map((m) => (A[m][x.key] === "applies" ? "applies" : "n/a")).join(" | ")} |`;
+  check("#514 the card's applicability matrix equals the code", NP.DRAFT_FACTORS.every((x) => NPCARD.includes(rowOf(x))), NP.DRAFT_FACTORS.filter((x) => !NPCARD.includes(rowOf(x))).map((x) => x.key));
+  check("#514 every M2-external factor needs no owner-operated node; tags are M2-external or later-first-party",
+    NP.DRAFT_FACTORS.every((x) => ["M2-external", "later-first-party"].includes(x.availability)) && NP.DRAFT_FACTORS.every((x) => NPCARD.includes(`| ${x.key} | `)));
+  // abstention, version, no score
+  check("#514 version network-profile-risk@0.1.0-draft; every threshold null; overall abstains with class_model_not_ready",
+    NP.NETWORK_PROFILE_VERSION === "network-profile-risk@0.1.0-draft" && NPCARD.includes("network-profile-risk@0.1.0-draft") &&
+    NP.unsetThresholds().length === Object.values(NP.DRAFT_PARAMS).filter((v) => typeof v === "object").reduce((s, o) => s + Object.keys(o).length, 0) &&
+    base.overall.state === "withheld" && base.overall.reason_code === "class_model_not_ready");
+  check("#514 no network receives a score, band or rank: no such field in any profile, no such export",
+    !/"(score|band|rank|risk_severity)"/.test(JSON.stringify(profiles)) && !Object.keys(NP).some((k) => /score|band|rank/i.test(k)));
+  check("#514 card claims no overall rating, probability or safety", !/\bis safe\b|probability of (loss|failure|halt) is|ranked (first|last)/i.test(NPCARD) && /no network receives an overall score, band or rank/i.test(NPCARD));
+  check("#514 every supported network is classified in the card or listed as unclassified with a reason",
+    CHAINS.every((c) => new RegExp("\\| `" + c.id + "` \\| (`pos` \\| none|`pow` \\| none|`settles_to_parent` \\| `\\w+`|unclassified \\| none \\| \\S)").test(NPCARD)), CHAINS.map((c) => c.id).filter((id) => !NPCARD.includes("| `" + id + "` |")));
+  check("#514 no network subject type is added here (left to #156 via #200)", !SUBJECT_TYPES.includes("network") && /#156/.test(NPCARD) && /#200/.test(NPCARD));
+  check("#514 card passes the class card check", cardProblems({ markdown: NPCARD }).length === 0, cardProblems({ markdown: NPCARD }));
+}
+
 check("card claims no probability, price view or safety", !/probability of (loss|failure|halt) is|price target|\bis safe\b/i.test(CARD));
+
+// ── #621 robustness regressions (point in time, redelivery) ─────────────────
+// Synthetic variants of fixture dossiers; the relational versions run in test/validation-class-robustness.mjs.
+{
+  const T = Date.parse(AS_OF), H = 3600000;
+  const halt = { kind: "halt", start: daysFrom(-30), end: new Date(Date.parse(daysFrom(-30)) + 18 * H).toISOString() };
+  check("#621: a redelivered or overlapping halt report counts once",
+    outageHours([halt, halt, { ...halt, end: new Date(Date.parse(halt.start) + 6 * H).toISOString() }], { from: T - 90 * 86400000, to: T }).halt_hours === 18);
+  const late = (f) => ({ ...f, as_of: daysFrom(1) });
+  const p = pos("ast_native_late");
+  const ev = evaluateNative({ ...p, custody: late(p.custody), consensus: late(p.consensus), liquidity: late(p.liquidity), liveness: { ...p.liveness, reviewed_as_of: daysFrom(1) } }, FIXTURE_PARAMS, { as_of: AS_OF });
+  check("#621: facts dated after the evaluation time are read as absent",
+    ["custody", "consensus_finality", "market_liquidity", "liveness"].every((k) => ev.factors[k].state === "insufficient" && ev.factors[k].reason === "fact_after_evaluation_time"), ev.factors);
+  const obs = p.concentration.observations;
+  const dup = evaluateNative({ ...p, concentration: { ...p.concentration, observations: [obs[1], obs[0], obs[1], { ...obs[0], as_of: daysFrom(1), operator_shares: [0.5, 0.5] }] } }, FIXTURE_PARAMS, { as_of: AS_OF });
+  const ref = evaluateNative(p, FIXTURE_PARAMS, { as_of: AS_OF });
+  check("#621: concentration ignores order, identical redeliveries and observations after as_of",
+    JSON.stringify(dup.factors.concentration) === JSON.stringify(ref.factors.concentration), [dup.factors.concentration, ref.factors.concentration]);
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

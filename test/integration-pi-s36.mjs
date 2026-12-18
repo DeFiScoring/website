@@ -35,6 +35,7 @@ import * as S from "../worker/lib/usage-statement.js";
 import * as ACC from "../worker/lib/price-acceptance.js";
 import { PayerLedger } from "../worker/lib/usage-ledger.js";
 import * as NS from "../assets/js/pro/news-sources.js";
+import { hashOf } from "../worker/lib/pi-hash.js";
 import { reportInputFromPortfolio } from "../worker/lib/pro/portfolio-report.js";
 import { SOURCES as NEWS_SOURCES } from "../assets/js/pro/news-samples.js";
 
@@ -82,19 +83,33 @@ pass("1.1", "a current snapshot seals complete with one wallet partition per mem
 pass("1.2", "the view names the snapshot it was sealed from", view.snapshot_hash === snapV2.snapshot_hash, null);
 pass("1.3", "another tenant cannot seal the book's snapshot", V.sealView({ tenant_id: "tenant_other", snapshot: snapV2, membership_version: book.version, cutoff: T0, policy, reads }).code === "not_found", null);
 {
-  // Defect: the snapshot carries no membership version, so sealView cannot check the version it is told.
+  // #1018 (fixed): the snapshot names the membership version it was taken from, inside its hash.
+  pass("1.4", "a snapshot records its membership version (v1 before the second join, v2 after)", snapV1.membership_version === bookV1.version && snapV2.membership_version === book.version, [snapV1.membership_version, snapV2.membership_version]);
   const stale = seal(snapV1, book.version);
-  gap("1.4", "#1018", "a snapshot of membership v1 seals as membership v2 (version is not bound to the snapshot)",
-    stale.status === "complete" && stale.membership_version === book.version && snapV1.members.length !== snapV2.members.length, stale);
-  const plan = AP.compilePlan({ view: stale, mode: "deterministic", questions: ["liquidation_shock"], consent_version: 1 }).plan;
-  gap("1.5", "#1018", "…and an analysis plan over that view passes planStillValid against the current membership",
-    AP.planStillValid(plan, { view_hash: stale.view_hash, membership_version: book.version, consent_version: 1 }).ok === true, null);
+  pass("1.5", "a v1 snapshot cannot be sealed as membership v2", stale.ok === false && stale.code === "snapshot_version_mismatch", stale);
+  pass("1.5a", "…so no analysis plan can be compiled from it", AP.compilePlan({ view: stale, mode: "deterministic", questions: ["liquidation_shock"], consent_version: 1 }).code === "no_sealed_view", null);
+  const honest = seal(snapV1, bookV1.version);
+  const hp = AP.compilePlan({ view: honest, mode: "deterministic", questions: ["liquidation_shock"], consent_version: 1 }).plan;
+  pass("1.5b", "a plan on the honest v1 view is invalid once the membership is v2", AP.planStillValid(hp, { view_hash: honest.view_hash, membership_version: book.version, consent_version: 1 }).ok === false, null);
+  const { snapshot_hash, ...body } = snapV1;
+  const unversioned = { ...body, membership_version: undefined };
+  const uv = seal({ ...unversioned, snapshot_hash: hashOf(unversioned) }, undefined);
+  pass("1.5c", "an unversioned snapshot is refused, not trusted", uv.ok === false && uv.code === "snapshot_unversioned", uv);
 }
 {
-  const stale = seal(snapV1, book.version);
-  const r = reportInputFromPortfolio({ book, snapshot: snapV1, view: stale, holdings: [], loans: null, flows: null });
-  gap("1.7", "#1018", "the Pro report bridge builds a complete-looking input from it with one account, silently dropping the second member",
-    r.ok === true && r.accounts.length === snapV1.members.length && snapV2.members.length === 2, r.ok ? { accounts: r.accounts.length } : r);
+  const honest = seal(snapV1, bookV1.version);
+  const r1 = reportInputFromPortfolio({ book, snapshot: snapV1, view: honest, holdings: [], loans: null, flows: null });
+  pass("1.7", "the Pro report bridge refuses a view of an older membership (no member silently dropped)", r1.ok === false && r1.error === "membership_changed", r1);
+  // A forged snapshot: v1's members relabelled as v2 and re-hashed. sealView cannot see the book, so it accepts it;
+  // the report bridge recomputes the snapshot from the book and refuses it.
+  const { snapshot_hash, ...body } = snapV1;
+  const fb = { ...body, membership_version: book.version };
+  const forged = Object.freeze({ ...fb, snapshot_hash: hashOf(fb) });
+  const fv = seal(forged, book.version);
+  const r2 = reportInputFromPortfolio({ book, snapshot: forged, view: fv, holdings: [], loans: null, flows: null });
+  pass("1.7a", "a re-hashed snapshot relabelled as v2 is refused by the report bridge (recomputed from the book)", fv.status === "complete" && r2.ok === false && r2.error === "snapshot_not_of_book", { fv: fv.status, r2 });
+  const r3 = reportInputFromPortfolio({ book, snapshot: snapV2, view, holdings: [], loans: null, flows: null });
+  pass("1.7b", "the current snapshot still builds a report input with both members", r3.ok === true && r3.accounts.length === 2, r3.ok ? r3.accounts.length : r3);
 }
 pass("1.6", "a membership change gives a different job id for the same cutoff", seal(snapV1, bookV1.version).job_id !== view.job_id, null);
 

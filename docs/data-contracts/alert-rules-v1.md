@@ -4,7 +4,9 @@
 Client: `assets/js/threshold-rule.js` (`/research/alerts/rule/`), which calls
 `GET /api/v1/alerts/metrics?subject_type=`, `GET/POST /api/v1/alerts/rules`,
 `PUT/DELETE /api/v1/alerts/rules/{id}`, `POST /api/v1/alerts/rules/dry-run`.
-**No route is registered yet** (shared router: S03); see the handoff.
+Routes: `worker/handlers/account-risk-v1.js`, mounted in `handleV1` and answering only when
+`ACCOUNT_RISK_API_ENABLED` is `"true"` (off until migration 0060 is applied). Contract:
+`docs/data-contracts/account-risk-v1.md`.
 
 ## Catalogue: only metrics that can produce events
 
@@ -57,8 +59,10 @@ wallet` and a read-only reason.
 
 ## Service (`alertRulesService(deps)`) and repository
 
-CRUD over an injected repository (`MemoryRuleRepo` here; the D1 repository
-and its table are a request to S03, see the handoff). Each method takes the
+CRUD over an injected repository: `MemoryRuleRepo` for fixtures, and `D1RuleRepo`
+(`worker/lib/alert-rules-store-d1.js`, table `subject_alert_rules`, migration 0060)
+in the Worker. `test/account-risk-v1.mjs` runs one scenario through both and
+compares the answers. `update` is one conditional UPDATE on (id, user_id, version). Each method takes the
 session user and the tier limit the handler resolved (`alerts.rules`, S12).
 
 | Method | Answer |
