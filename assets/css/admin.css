@@ -246,6 +246,9 @@ body.ds-admin {
   place-items: center;
   min-height: 60vh;
 }
+/* display:grid above outranks the user-agent [hidden] rule; without this the
+   lockout card rendered for signed-in administrators too (#1032). */
+.ds-admin__gate[hidden] { display: none; }
 .ds-admin__gate-card {
   background: var(--ds-surface);
   border: 1px solid var(--ds-border);
