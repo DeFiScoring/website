@@ -24,6 +24,7 @@ view and click through them. `canvas.json` is each canvas's layout index.
 | `pass1/` | [DeFi Scoring risk workflows prototype](https://claude.ai/artifact/51GYGgS6yphZkZp9eHcY5d) | 00–06, 08 (some in part) | Complete for this pass |
 | `pass2/` | [Claude Design and UI · #713](https://claude.ai/artifact/Pf2TDCdGSNkda7Y4UmWFnP) | 07, 09, 10, 11, overview at 768 | Complete for this pass |
 | `pass3/` | [DeFi Scoring prompts 12–26 · #713 pass 3](https://claude.ai/artifact/KjGZjDsSMXfovPv2PaD3bc) | 12–26, traceability | Complete for this pass |
+| `pass5/` | [DeFi Scoring #713 pass 5 · DFS-20261218-S05](https://claude.ai/artifact/WwbTwofCwtJLwZpPW23py2) | Gap closure for #716–#722, #724, #725, #728 (see `pass5/README.md`; `pass4/` is session S06, PR #991) | Complete for this pass; untested with people |
 
 ## Pass 3 boards
 
