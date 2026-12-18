@@ -14,6 +14,8 @@ import {
   CAPABILITIES, REGISTRY_TABLES, CREDENTIAL_COLUMN_PATTERN,
   routability, compareEndpoints, candidates, datasetAvailability,
   loadRegistry, updateEndpoint, versionAt, RegistryError,
+  updateChain, updateProvider, assertFreeText, FREE_TEXT_LIMITS,
+  familyCapabilities, familyNotOfferedRows, FAMILY_CAPABILITY_PROFILES, CAPABILITY_KINDS,
 } from "../worker/lib/provider-registry.js";
 import { findOrCreateUser, createSession, signSessionToken, buildSessionCookie } from "../worker/lib/auth.js";
 import { handleAdminProviderRegistry } from "../worker/handlers/admin/provider-registry.js";
@@ -261,6 +263,123 @@ const ACTOR = { id: "fixture-operator", label: "synthetic operator" };
   check("history: identity columns cannot be patched", ident.ok, ident);
   const reasonSql = await throwsCode(() => q(`INSERT INTO provider_registry_versions (entity_type, entity_id, version, snapshot_json, actor_id, reason, valid_from) VALUES ('chain','x',1,'{}','a','',0)`).run(), "CHECK");
   check("history: the schema refuses an empty reason", reasonSql.ok, reasonSql);
+
+  // ---- free-text guard (S10 handoff 2a) ---------------------------------------------
+  // Every fixture is synthetic and fake: example.invalid hosts, `fake-`/`test-` keys.
+  const FAKE_KEY = "fakeKEY0123456789abcdefGHIJKLmnop42";
+  const rejectRule = (field, value) => { try { assertFreeText(field, value); return null; } catch (e) { return e.code === "free_text_rejected" ? e.detail.rule : e.code; } };
+  const BAD = [
+    ["url", "https://rpc.example.invalid/v2/x"], ["url", "wss://rpc.example.invalid"], ["url", "www.example.invalid"],
+    ["host_port", "rpc.example.invalid:8545"], ["host_port", "rpc-1:8545"], ["ip_literal", "10.0.0.4"], ["ip_literal", "fe80::1:2:3:4"],
+    ["localhost", "localhost"], ["bearer_token", "Bearer fake-token-0123"], ["credential_assignment", "api_key=fake-123"],
+    ["credential_assignment", "token: test-abc"], ["opaque_token", "pasted " + FAKE_KEY], ["control_character", "eu\nwest"],
+  ];
+  const fieldsGuarded = Object.keys(FREE_TEXT_LIMITS);
+  const misses = [];
+  for (const field of fieldsGuarded) for (const [rule, v] of BAD) {
+    const got = rejectRule(field, v);
+    if (!got || (got !== rule && !(rule === "localhost" && got))) misses.push([field, v, got]);
+  }
+  check(`free text: ${BAD.length} URL-, host-, IP- and credential-shaped values refused in each of ${fieldsGuarded.length} guarded fields, naming the rule`, misses.length === 0, misses.slice(0, 5));
+  const columnHost = ["providers.name", "provider_endpoints.region", "provider_endpoints.client_version", "chains.native_unit", "chains.family", "providers.licence_id"]
+    .map((f) => rejectRule(f, "node.example.invalid"));
+  check("free text: columns refuse a bare dotted hostname", columnHost.every((r) => r === "hostname"), columnHost);
+  check("free text: a reason may name a file or a 0x block hash", rejectRule("reason", "see docs/README.md; reorg at " + GENESIS) === null, rejectRule("reason", "see docs/README.md; reorg at " + GENESIS));
+  const fine = [["providers.name", "Etherscan v2"], ["provider_endpoints.region", "eu-west-1"], ["provider_endpoints.client_version", "Geth/v1.13.5-stable-916d6a44/linux-amd64/go1.21.4"],
+    ["chains.native_unit", "xDAI"], ["reason", "fixture: canary 5% at 12:30 UTC"], ["reason", "fixture-evm-endpoint-promote-round-2"], ["providers.licence_id", "lic-fixture-0001"]];
+  check("free text: ordinary names, regions, versions, units, licence ids and reasons pass", fine.every(([f, v]) => rejectRule(f, v) === null), fine.map(([f, v]) => [f, rejectRule(f, v)]));
+  check("free text: a value over the field limit is refused (too_long)", rejectRule("providers.name", "n".repeat(FREE_TEXT_LIMITS["providers.name"] + 1)) === "too_long", null);
+  let leak = null;
+  try { assertFreeText("provider_endpoints.region", "https://" + FAKE_KEY + ".example.invalid"); } catch (e) { leak = JSON.stringify({ m: e.message, d: e.detail }); }
+  check("free text: the refusal names field and rule, never the value", leak && leak.includes("provider_endpoints.region") && !leak.includes(FAKE_KEY), leak);
+  const v0 = await q("SELECT version FROM provider_endpoints WHERE id='fx-cloud:fixture-evm'").first("version");
+  const epGuard = await throwsCode(() => updateEndpoint(db, { id: "fx-cloud:fixture-evm", baseVersion: v0, patch: { region: "rpc.example.invalid:8545" }, actor: ACTOR, reason: "fixture: region" }), "free_text_rejected");
+  const epReason = await throwsCode(() => updateEndpoint(db, { id: "fx-cloud:fixture-evm", baseVersion: v0, patch: { priority: 3 }, actor: ACTOR, reason: "moved to https://rpc.example.invalid" }), "free_text_rejected");
+  check("free text: updateEndpoint refuses a URL-shaped region and a URL in the reason; nothing written",
+    epGuard.ok && epGuard.detail.field === "provider_endpoints.region" && epReason.ok && epReason.detail.field === "reason" &&
+    (await q("SELECT version FROM provider_endpoints WHERE id='fx-cloud:fixture-evm'").first("version")) === v0, [epGuard, epReason]);
+
+  // ---- versioned chain and provider writes (S10 handoff 2b) -----------------------------
+  const chainV = (id) => q("SELECT version FROM chains WHERE id = ?").bind(id).first("version");
+  const provV = (id) => q("SELECT version FROM providers WHERE id = ?").bind(id).first("version");
+  const vers = (type, id) => all("SELECT * FROM provider_registry_versions WHERE entity_type = ? AND entity_id = ? ORDER BY version", type, id);
+  const ch = await updateChain(db, { id: "fixture-utxo", baseVersion: await chainV("fixture-utxo"), patch: { finality_policy_ref: "fixture-policy-utxo-v1" }, actor: ACTOR, reason: "fixture: link draft policy", now: 1_000 });
+  const chHist = await vers("chain", "fixture-utxo");
+  check("chain: updateChain bumps the version and writes one attributed version row (actor, reason, snapshot)",
+    ch.version === 2 && chHist.length === 1 && chHist[0].version === 2 && chHist[0].actor_id === ACTOR.id && chHist[0].reason === "fixture: link draft policy" &&
+    JSON.parse(chHist[0].snapshot_json).finality_policy_ref === "fixture-policy-utxo-v1" && JSON.parse(chHist[0].snapshot_json).expected_network_id.startsWith("bip122:"), chHist);
+  const seedChain = await updateChain(db, { id: "gnosis", baseVersion: await chainV("gnosis"), patch: { status: "paused" }, actor: ACTOR, reason: "fixture: pause", now: 2_000 });
+  const gHist = await vers("chain", "gnosis");
+  check("chain: a seeded chain's migration version is closed when the first change opens version 2",
+    seedChain.status === "paused" && gHist.length === 2 && gHist[0].valid_to === 2_000 && gHist[1].valid_from === 2_000 && gHist[1].valid_to === null, gHist.map((h) => [h.version, h.valid_from, h.valid_to]));
+  check("chain: versionAt attributes a read before and after the change", (await versionAt(db, "chain", "gnosis", 1_999)).version === 1 && (await versionAt(db, "chain", "gnosis", 2_000)).version === 2, null);
+  await updateChain(db, { id: "gnosis", baseVersion: 2, patch: { status: "active" }, actor: ACTOR, reason: "fixture: resume", now: 2_500 });
+  const chIdent = await throwsCode(() => updateChain(db, { id: "gnosis", baseVersion: 3, patch: { expected_network_id: "eip155:1" }, actor: ACTOR, reason: "x" }), "immutable_or_unknown_field");
+  const chFam = await throwsCode(() => updateChain(db, { id: "gnosis", baseVersion: 3, patch: { family: "utxo" }, actor: ACTOR, reason: "x" }), "immutable_or_unknown_field");
+  check("chain: id, family and expected network id cannot be patched", chIdent.ok && chFam.ok, [chIdent, chFam]);
+  const chNoReason = await throwsCode(() => updateChain(db, { id: "gnosis", baseVersion: 3, patch: { status: "paused" }, actor: ACTOR, reason: " " }), "reason_required");
+  const chNoActor = await throwsCode(() => updateChain(db, { id: "gnosis", baseVersion: 3, patch: { status: "paused" }, reason: "x" }), "actor_required");
+  const chStale = await throwsCode(() => updateChain(db, { id: "gnosis", baseVersion: 1, patch: { status: "paused" }, actor: ACTOR, reason: "x" }), "version_conflict");
+  check("chain: missing reason, missing actor and a stale base version are refused", chNoReason.ok && chNoActor.ok && chStale.ok, [chNoReason, chNoActor, chStale]);
+  const chUnit = await throwsCode(() => updateChain(db, { id: "gnosis", baseVersion: 3, patch: { native_unit: "10.0.0.4" }, actor: ACTOR, reason: "x" }), "free_text_rejected");
+  check("chain: the free-text guard applies to native_unit", chUnit.ok && chUnit.detail.field === "chains.native_unit", chUnit);
+  const live = await throwsCode(() => updateChain(db, { id: "fixture-evm", baseVersion: 1, patch: { expected_genesis_hash: OTHER_GENESIS }, actor: ACTOR, reason: "fixture: re-record genesis" }), "endpoints_carry_traffic");
+  check("chain: re-recording the genesis while endpoints carry traffic is refused, naming them",
+    live.ok && Array.isArray(live.detail) && live.detail.includes("fx-cloud:fixture-evm"), live);
+  // Concurrent edits: two writers on the same base version → exactly one version.
+  const base = await chainV("linea");
+  const race = await Promise.allSettled([
+    updateChain(db, { id: "linea", baseVersion: base, patch: { status: "paused" }, actor: ACTOR, reason: "fixture: writer A", now: 3_000 }),
+    updateChain(db, { id: "linea", baseVersion: base, patch: { status: "retired" }, actor: { id: "fixture-operator-b" }, reason: "fixture: writer B", now: 3_000 }),
+  ]);
+  const lHist = await vers("chain", "linea");
+  check("chain: two concurrent edits on one base version → one wins, one version_conflict, one new version row",
+    race.filter((r) => r.status === "fulfilled").length === 1 && race.find((r) => r.status === "rejected")?.reason?.code === "version_conflict" &&
+    lHist.length === 2 && lHist.filter((h) => h.valid_to === null).length === 1, { race: race.map((r) => r.status), lHist: lHist.map((h) => [h.version, h.reason]) });
+
+  const pv = await updateProvider(db, { id: "fx-utxo", baseVersion: await provV("fx-utxo"), patch: { licence_id: "lic-fixture-0002", name: "fx utxo source" }, actor: ACTOR, reason: "fixture: licence recorded", now: 4_000 });
+  const pHist = await vers("provider", "fx-utxo");
+  check("provider: updateProvider bumps the version and writes one attributed version row",
+    pv.version === 2 && pHist.length === 1 && pHist[0].actor_id === ACTOR.id && JSON.parse(pHist[0].snapshot_json).licence_id === "lic-fixture-0002", pHist);
+  const pKind = await throwsCode(() => updateProvider(db, { id: "fx-utxo", baseVersion: 2, patch: { kind: "managed" }, actor: ACTOR, reason: "x" }), "immutable_or_unknown_field");
+  check("provider: kind and owner class cannot be patched", pKind.ok, pKind);
+  const pName = await throwsCode(() => updateProvider(db, { id: "fx-utxo", baseVersion: 2, patch: { name: "fake-node.example.invalid" }, actor: ACTOR, reason: "x" }), "free_text_rejected");
+  const pLic = await throwsCode(() => updateProvider(db, { id: "fx-utxo", baseVersion: 2, patch: { licence_id: "key=" + FAKE_KEY }, actor: ACTOR, reason: "x" }), "free_text_rejected");
+  check("provider: the free-text guard applies to name and licence_id", pName.ok && pLic.ok, [pName, pLic]);
+  const alchemyV = await provV("alchemy");
+  const pCred = await throwsCode(() => updateProvider(db, { id: "alchemy", baseVersion: alchemyV, patch: { credential_ref: "https://eth.example.invalid/v2/" + FAKE_KEY }, actor: ACTOR, reason: "fixture: rotate" }), "CHECK");
+  const aHist = await vers("provider", "alchemy");
+  check("provider: a credential value instead of a cred: reference is refused by the schema; the batch writes no version",
+    pCred.ok && aHist.length === 1 && (await provV("alchemy")) === 1, { pCred, n: aHist.length });
+  const pRot = await updateProvider(db, { id: "alchemy", baseVersion: 1, patch: { credential_ref: "cred:ALCHEMY_KEY_V2" }, actor: ACTOR, reason: "fixture: rotate reference", now: 5_000 });
+  check("provider: a credential reference change is versioned (reference only in the snapshot)",
+    pRot.version === 2 && JSON.parse((await vers("provider", "alchemy"))[1].snapshot_json).credential_ref === "cred:ALCHEMY_KEY_V2", null);
+  await updateProvider(db, { id: "alchemy", baseVersion: 2, patch: { credential_ref: "cred:ALCHEMY_KEY" }, actor: ACTOR, reason: "fixture: restore reference", now: 5_001 });
+  const openPer = await all(`SELECT entity_type, entity_id, COUNT(*) AS n FROM provider_registry_versions WHERE valid_to IS NULL GROUP BY 1, 2 HAVING n <> 1`);
+  check("history: still exactly one open version per chain, provider and endpoint", openPer.length === 0, openPer);
+
+  // ---- explicit family gaps (#211, decision-independent) -----------------------------------
+  const fam = familyCapabilities("utxo");
+  check("family: the UTXO profile lists all eight capability keys (six kinds), each supported, unsupported or undetermined",
+    fam.length === 8 && new Set(fam.map((c) => c.kind)).size === 6 && fam.every((c) => ["unsupported", "undetermined"].includes(c.status)), fam);
+  check("family: finalized_block and logs are explicitly unsupported on UTXO, with a reason; nothing else is asserted",
+    JSON.stringify(fam.filter((c) => c.status === "unsupported").map((c) => [c.capability, c.reason])) === JSON.stringify([["finalized_block", "no_native_finalized_tag"], ["logs", "no_contract_event_logs"]]), fam);
+  check("family: a family without a profile (evm) has no structural gap; capabilities stay per endpoint",
+    familyCapabilities("evm").every((c) => c.status === "per_endpoint") && !("evm" in FAMILY_CAPABILITY_PROFILES), null);
+  for (const row of familyNotOfferedRows("utxo", "fx-utxo:fixture-utxo")) await cap(row.endpoint_id, row.capability, row.state);
+  const utxoCaps = await all("SELECT capability, state FROM provider_endpoint_capabilities WHERE endpoint_id='fx-utxo:fixture-utxo' ORDER BY capability");
+  check("family: the registry records the gaps as explicit not_offered rows on a UTXO endpoint",
+    JSON.stringify(utxoCaps) === JSON.stringify([{ capability: "finalized_block", state: "not_offered" }, { capability: "latest_block", state: "verified" }, { capability: "logs", state: "not_offered" }]), utxoCaps);
+  // Fail closed even if a row wrongly claims the capability as verified.
+  const utxoReg = await loadRegistry(db);
+  const uEp = { ...utxoReg.endpoints.find((e) => e.id === "fx-utxo:fixture-utxo"), enrollment_state: "serving", traffic_bps: 10000 };
+  const uCtx = (capabilities) => ({ chain: utxoReg.chains.find((c) => c.id === "fixture-utxo"), provider: utxoReg.providers.find((p) => p.id === "fx-utxo"), endpoint: uEp, capabilities });
+  const lying = uCtx([{ capability: "latest_block", state: "verified" }, { capability: "logs", state: "verified" }, { capability: "finalized_block", state: "verified" }]);
+  const lr = routability(lying, ["logs", "finalized_block"]);
+  check("family: a UTXO endpoint is never routable for logs or finalized_block, even with a row claiming verified",
+    !lr.ok && lr.reasons.includes("capability_unsupported_for_family:logs") && lr.reasons.includes("capability_unsupported_for_family:finalized_block"), lr);
+  check("family: the same UTXO endpoint stays routable for latest_block", routability(lying, ["latest_block"]).ok, routability(lying, ["latest_block"]));
+  check("family: no capability key is missing a kind", Object.keys(CAPABILITY_KINDS).length === CAPABILITIES.length, null);
 
   // ---- read-only admin listing --------------------------------------------------
   const env = { HEALTH_DB: db, DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "test-session-key", ALCHEMY_KEY: "FIXTURE_SECRET_VALUE_A1" };

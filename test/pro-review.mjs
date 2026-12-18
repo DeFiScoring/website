@@ -85,6 +85,7 @@ check("#779 personal Pro download still works with one member and no mandate", c
 /* ============ #780 issuance ============ */
 const db3 = freshDb();
 await B.createBook(db3, { book_id: "bk_i", org_id: "org1", owner_user_id: "owner", kind: "client", purpose: "client_review", now: NOW });
+await B.recordConsent(db3, { receipt_id: "cr_i", user_id: "owner", book_id: "bk_i", scope: "client_share", now: NOW }); // recipient links need it (#751)
 await B.grantMandate(db3, { mandate_id: "md_ri", book_id: "bk_i", user_id: "rev", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
 const revI = buildRevision({ ...clone(EX), book_id: "bk_i", audience: "client" }).revision;
 const { review_id: rvi } = await B.openReview(db3, { book_id: "bk_i", revision_digest: revI.digest, manifest_digest: revI.digest, author: "owner", now: NOW });
