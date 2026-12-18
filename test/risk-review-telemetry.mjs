@@ -1,0 +1,68 @@
+// Validation S2 (#802): completed-review measurement without client holdings. Synthetic events.
+import { validateEvent, project, workspaceWeeks, applyRetention, weekOf, seedExperiments, updateExperiment, readinessTrace } from "../worker/lib/risk/review-telemetry.js";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail).slice(0, 300)));
+}
+const T = (d, h = 0) => new Date(Date.UTC(2026, 11, d, h)).toISOString();
+const base = { tenant: "ten_AAAA", workspace: "ws_AAAA1", review: "rv_0001" };
+const disp = (id, decision, at, extra = {}) => ({ ...base, event_id: id, type: "disposition", decision, at, scope_hash: "sh_0001", manifest: "mf_0001", manifest_permitted: true, manifest_items: 3, disposition: "action_taken", ...extra });
+const events = [
+  { ...base, event_id: "e1", type: "scope_selected", at: T(7, 9) },
+  { ...base, event_id: "e2", type: "change_observed", at: T(7, 10) },
+  { ...base, event_id: "e3", type: "evidence_attached", at: T(7, 11) },
+  disp("e4", "dc_0001", T(7, 12)),
+  disp("e4", "dc_0001", T(7, 12)), // duplicate delivery
+  { ...base, event_id: "e5", type: "export", at: T(7, 13), manifest: "mf_0001" },
+  { ...base, event_id: "e5b", type: "export", at: T(7, 13, 30), manifest: "mf_0001" }, // report retry
+  { ...base, event_id: "e6", type: "retrieval_verified", at: T(8, 9), manifest: "mf_0001" },
+  { ...base, event_id: "e7", type: "acknowledged", at: T(8, 10) },
+  { ...base, event_id: "e8", type: "dashboard_visit", at: T(8, 11) },
+  disp("e9", "dc_0002", T(8, 12), { manifest: "mf_0002", manifest_items: 0 }), // blank export
+  { ...base, event_id: "e10", type: "correction", decision: "dc_0003", revises: "dc_0001", at: T(9, 9) },
+  disp("e11", "dc_0004", T(9, 12), { manifest: "mf_0004" }),
+  { ...base, event_id: "e12", type: "withdrawn", decision: "dc_0004", at: T(10, 9) },
+  { tenant: "ten_BBBB", workspace: "ws_BBBB1", review: "rv_0009", event_id: "b1", type: "disposition", decision: "dc_0009", at: T(7, 12), scope_hash: "sh_0009", manifest: "mf_0009", manifest_permitted: true, manifest_items: 2, disposition: "no_change" },
+];
+{
+  check("every synthetic event passes the privacy-minimised contract", events.every((e) => validateEvent(e).ok), events.map(validateEvent).filter((x) => !x.ok));
+  check("an address, balance field or free-text note is refused",
+    validateEvent({ ...base, event_id: "x", type: "export", at: T(1), wallet: "0x" + "a".repeat(40) }).error === "field_not_allowed"
+    && validateEvent({ ...base, event_id: "x", type: "export", at: T(1), review: "0x" + "a".repeat(40) }).ok === false
+    && validateEvent({ ...base, event_id: "x", type: "disposition", at: T(1), disposition: "Client Alice holds 40 ETH" }).error === "free_text_disposition");
+  const bad = (o) => validateEvent({ ...base, event_id: "x1", type: "disposition", decision: "dc_0001", at: T(1), manifest: "mf_0001", manifest_permitted: true, manifest_items: 3, disposition: "no_change", scope_hash: "sh_0001", ...o });
+  check("holdings cannot ride in scope_hash, manifest_items or at (#802 residual)",
+    bad({ scope_hash: "1500000 USDC @ aave" }).ok === false && bad({ manifest_items: 1500000.37 }).ok === false && bad({ at: "holdings: 3 ETH" }).ok === false && bad({}).ok === true);
+  check("ENS, Bitcoin and base58 addresses are refused (#802 residual)",
+    ["vitalik.eth", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin"].every((a) => bad({ scope_hash: a }).ok === false));
+  const leaky = project([...events, { ...events[3], event_id: "e99", decision: "dc_0099", secret_balance: "1500000" }], { tenant: "ten_AAAA" });
+  check("the projection folds only contract-valid events (#802 residual)", leaky.rejected_events === 1 && !leaky.decisions.some((d) => d.decision === "dc_0099") && !JSON.stringify(leaky).includes("1500000"));
+  const p = project(events, { tenant: "ten_AAAA" });
+  check("one valid scoped disposition with a retrievable manifest counts once (duplicates, retries, acks, visits ignored)", p.completed.length === 1 && p.completed[0].decision === "dc_0001");
+  check("a blank export never counts", p.invalid.some((d) => d.decision === "dc_0002"));
+  check("a correction links revisions and keeps the original decision id", p.completed[0].revisions[0].decision === "dc_0003" && !p.decisions.some((d) => d.decision === "dc_0003"));
+  check("a withdrawn decision stays historical and does not count", p.withdrawn[0].decision === "dc_0004" && !p.completed.some((d) => d.decision === "dc_0004"));
+  check("completed and retrievable are measured separately", p.retrievable.length === 1);
+  const shuffled = [...events].reverse();
+  check("out-of-order replay rebuilds identical counts", JSON.stringify(project(shuffled, { tenant: "ten_AAAA" })) === JSON.stringify(p));
+  check("the second tenant is isolated", project(events, { tenant: "ten_BBBB" }).completed.length === 1 && !p.decisions.some((d) => d.workspace === "ws_BBBB1"));
+  const ww = workspaceWeeks(p, [{ workspace: "ws_AAAA1", week: weekOf(T(7)), observed: true }, { workspace: "ws_AAAA1", week: weekOf(T(14)), observed: true }, { workspace: "ws_AAAA1", week: weekOf(T(21)), observed: false }]);
+  check("workspace-weeks: completed, none and unobserved states; no division by zero", ww[0].completed === 1 && ww[0].retrievable_rate === 1 && ww[1].state === "none" && ww[1].retrievable_rate === null && ww[2].state === "unobserved");
+  const kept = applyRetention(events, { now: T(12), days: 4, deleted_workspaces: [] });
+  check("retention expiry drops old events", kept.every((e) => Date.parse(e.at) >= Date.parse(T(8))));
+  check("deleting a pseudonymous workspace removes its events", applyRetention(events, { now: T(12), days: 30, deleted_workspaces: ["ws_AAAA1"] }).every((e) => e.workspace !== "ws_AAAA1"));
+}
+{
+  const reg = seedExperiments();
+  check("experiment register EXP01–EXP24 seeded with no assumed passes", reg.length === 24 && reg.every((x) => x.execution === "not_started" && x.outcome === null));
+  check("completion without outcome and evidence is rejected", updateExperiment(reg[0], { execution: "completed" }).error === "completion_requires_outcome_and_evidence");
+  check("a blocked experiment needs an owner and a next decision", updateExperiment(reg[1], { execution: "blocked" }).error === "blocked_requires_owner_and_next_decision");
+  check("execution status is distinct from success", updateExperiment(reg[2], { execution: "completed", outcome: "no effect", evidence_ref: "ev_opaque" }).experiment.outcome === "no effect");
+  const tr = readinessTrace([{ step: "scope", proof: "integration_test" }, { step: "export", proof: "contract" }, { step: "retrieval", proof: "demo" }]);
+  check("readiness: a demo alone cannot establish readiness", tr[0].ready && !tr[1].ready && !tr[2].ready);
+}
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

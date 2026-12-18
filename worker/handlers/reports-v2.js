@@ -1,8 +1,8 @@
 // worker/handlers/reports-v2.js
 // ----------------------------------------------------------------------------
 // /api/v2/reports (#774, #779, #780, #781). Contract: docs/data-contracts/reports-v2.md.
-// NOT routed yet: worker/index.js wiring is requested from session 03 on #200
-// (one line: `if (url.pathname.startsWith("/api/v2/reports")) return handleReportsV2(request, env);`).
+// Routed in worker/index.js (after the CSRF guard) with
+// { session: requireSession, r2: env.PRO_REPORTS_R2, queue: env.PRO_REPORTS_QUEUE }.
 //
 //   GET  /api/v2/reports/capabilities[?book=<id>]   allowed actions + typed denial reasons (server decision)
 //   POST /api/v2/reports                             issue job { idempotency_key, book_id, review_id, formats[], archive }
@@ -52,13 +52,18 @@ export async function accountFor(env, user, nowMs = Date.now()) {
  * Restricted-action grants, from server-side records only; never from the request.
  *   issuance        env.PRO_ISSUANCE_ACCOUNTS (JSON array of user ids; unset = nobody)
  *   archive_consent an active `archive` consent receipt (book-scoped or account-wide)
- * A read failure grants nothing.
+ * A read failure grants nothing. The consent table is read only while
+ * `report_issuance` is on: with it off, `archive` is refused as
+ * feature_disabled before any grant is looked at, so the lookup could not
+ * change a decision (and its table may not be migrated yet).
  */
 export async function grantsFor(env, user, book_id = null) {
   let issuance = false;
   try { issuance = JSON.parse(env.PRO_ISSUANCE_ACCOUNTS || "[]").includes(user.id); } catch { issuance = false; }
   let archive_consent = false;
-  try { archive_consent = await activeConsent(env.HEALTH_DB, { user_id: user.id, scope: "archive", book_id }); } catch { archive_consent = false; }
+  if (flagsOf(env).report_issuance) {
+    try { archive_consent = await activeConsent(env.HEALTH_DB, { user_id: user.id, scope: "archive", book_id }); } catch { archive_consent = false; }
+  }
   return { issuance, archive_consent };
 }
 

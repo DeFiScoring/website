@@ -25,7 +25,7 @@ Denial reasons are typed:
 
 ## Routes
 
-Handler: `worker/handlers/reports-v2.js`. **Not routed yet**; the `worker/index.js` line is requested from S03 on #200. Every response is `no-store`.
+Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the CSRF guard (`test/reports-v2-route.mjs`). Every response is `no-store`. While a route's flag is off it answers `404 feature_disabled` before any `pro_*` query, so the routes are safe to serve before the storage migration below has a slot.
 
 | Route | Flag | Auth | Notes |
 |---|---|---|---|
@@ -46,7 +46,7 @@ The SQL is `test/fixtures/pro-reports/proposed-pro-reports.sql`. Its slot is req
 | `pro_reviews`, `pro_review_events` | review state machine, one row per (book, revision digest). Events are **append-only** (triggers). |
 | `pro_consent_receipts` | `sync`, `client_share`, `ai` and `archive`, each with a digest of the exact wording |
 | `pro_issue_jobs`, `pro_issued` | idempotent jobs (`UNIQUE(org_id, idempotency_key)`), at most one artifact per (job, format), `usage_charged` set once |
-| `pro_access_grants`, `pro_access_receipts`, `pro_revocation_log` | recipient tokens (digest only), receipts, and revocations replayed after a restore |
+| `pro_access_grants`, `pro_access_receipts`, `pro_revocation_log` | recipient tokens (digest only), receipts, and revocations replayed after a restore. The log holds grant, artifact (withdrawal), mandate and correction entries; a correction entry's `detail` carries the correction id, replacement and reason, so a restore re-links the superseded copy. |
 | `pro_corrections`, `pro_notices` | correction and withdrawal chain, one notice per active grant |
 | `pro_schedules`, `pro_schedule_periods` | recurring drafts. The primary key `(book_id, schedule_id, schedule_version, period_key)` makes ticks idempotent. |
 

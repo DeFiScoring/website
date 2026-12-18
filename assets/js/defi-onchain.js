@@ -116,94 +116,20 @@
       total_unique_tokens: totalUniqueTokens,
       wallet_age_days: walletAgeDays,
       has_history: !!(history && history.chains),
-      prices,
+      // A worker snapshot that failed is partial, not an empty wallet (#138).
+      partial: !!snap.partial,
     };
   }
 
-  /* Score derived ONLY from real signals available without a paid data provider.
-   * It is intentionally narrow and labeled as "preliminary" in the UI. */
-  function preliminaryScore(snapshot) {
-    const tx = snapshot.total_tx_count;
-    const activeChains = snapshot.chains.filter((c) => c.txCount > 0).length;
-    const hasBalance = snapshot.positions.length > 0;
-    const hasHistory = !!snapshot.has_history;
-    const ageDays = snapshot.wallet_age_days || 0;
-    const uniqContracts = snapshot.total_unique_contracts || 0;
-    const uniqTokens = snapshot.total_unique_tokens || 0;
-
-    // A wallet with no transactions, no balances, and no token history has
-    // no footprint to score. This function used to hand such a wallet
-    // 322 · "Poor" — entirely from the `hasBalance ? 70 : 20` floor below,
-    // which awards 20 liquidity points for HOLDING NOTHING. A thin file is
-    // unscorable, not poor; say so instead of inventing a number.
-    if (tx === 0 && !hasBalance && uniqContracts === 0 && uniqTokens === 0) {
-      return {
-        scored: false,
-        score: null,
-        band: "Not scored",
-        preliminary: true,
-        reason: "no_onchain_history",
-        explanation: "This wallet has no on-chain activity yet — no transactions, " +
-          "balances, or token history on the chains we scanned. There is nothing " +
-          "to score until it's used.",
-        factors: [
-          { name: "On-chain activity",  weight: 0, value: null, real: true, detail: "0 transactions found" },
-          { name: "Balances",           weight: 0, value: null, real: true, detail: "No native or token balances" },
-          { name: "Wallet age",         weight: 0, value: null, real: hasHistory, detail: hasHistory ? "No first transaction found" : "History service unreachable" },
-        ],
-      };
-    }
-
-    // Component scores (0–100)
-    const activity = Math.min(100, Math.round(Math.log10(Math.max(1, tx)) * 33));
-    const diversity = Math.round((activeChains / 3) * 100);
-    const liquidity = hasBalance ? 70 : 20;
-    // Wallet age: 0d=0, 30d=30, 365d=70, 1095d+=100
-    const ageScore = Math.min(100, Math.round((Math.log10(Math.max(1, ageDays + 1)) / Math.log10(1096)) * 100));
-    // Contract diversity: log scale on unique contracts interacted with (caps at ~50)
-    const contractScore = Math.min(100, Math.round(Math.log10(Math.max(1, uniqContracts + 1)) * 58));
-    // Token diversity: log scale on unique ERC-20s touched
-    const tokenScore = Math.min(100, Math.round(Math.log10(Math.max(1, uniqTokens + 1)) * 58));
-
-    let composite, factors;
-    if (hasHistory) {
-      // Full model with history: 25/15/20/15/15/10
-      composite = activity * 0.25 + diversity * 0.15 + liquidity * 0.20 + ageScore * 0.15 + contractScore * 0.15 + tokenScore * 0.10;
-      factors = [
-        { name: "On-chain activity (tx count, Phase 1 chains)", weight: 25, value: activity, real: true, detail: tx + " total transactions" },
-        { name: "Multi-chain diversity",                         weight: 15, value: diversity, real: true, detail: activeChains + " of 3 chains used" },
-        { name: "Native liquidity present",                      weight: 20, value: liquidity, real: true, detail: hasBalance ? "Yes" : "No" },
-        { name: "Wallet age",                                    weight: 15, value: ageScore, real: true, detail: ageDays + " days since first tx" },
-        { name: "Contract interaction diversity",                weight: 15, value: contractScore, real: true, detail: uniqContracts + " unique contracts" },
-        { name: "Token diversity",                               weight: 10, value: tokenScore, real: true, detail: uniqTokens + " unique ERC-20 tokens" },
-      ];
-    } else {
-      // Fallback when Etherscan worker unreachable
-      composite = activity * 0.45 + diversity * 0.25 + liquidity * 0.30;
-      factors = [
-        { name: "On-chain activity (tx count, Phase 1 chains)", weight: 45, value: activity, real: true, detail: tx + " total transactions" },
-        { name: "Multi-chain diversity",                         weight: 25, value: diversity, real: true, detail: activeChains + " of 3 chains used" },
-        { name: "Native liquidity present",                      weight: 30, value: liquidity, real: true, detail: hasBalance ? "Yes" : "No" },
-        { name: "Wallet age / contract & token diversity",       weight: 0, value: null, real: false, detail: "Etherscan worker unreachable" },
-      ];
-    }
-    const score = Math.round(300 + (composite / 100) * 550);
-    return {
-      scored: true,
-      score,
-      // score-bands.js, not dashboard.js: this script must stand alone if a
-      // page ever includes defi-onchain.js without the dashboard bundle, and
-      // score-bands.js is a dependency-free constant table loaded ahead of
-      // both. That is why the thresholds are no longer inlined here.
-      band: window.DefiBands.labelFor(score),
-      preliminary: !hasHistory,
-      factors,
-    };
-  }
+  // S21 (owner decision 2026-12-18): the browser no longer scores a wallet.
+  // preliminaryScore() mapped an unregistered six- or three-factor composite
+  // onto the 300–850 wallet scale under the wallet band names. When the
+  // scoring service is down, dashboard.js now shows the score as unavailable
+  // (docs/models/inventory-reconciliation.md). getWalletSnapshot stays: the
+  // portfolio views read balances and activity from it.
 
   window.DefiOnchain = {
     chains: CHAINS,
     getWalletSnapshot,
-    preliminaryScore,
   };
 })();

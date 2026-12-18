@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Per-PR changelog notes: TRIAL of option A in #598.
 //
-// Every PR that adds a CHANGELOG.md section today inserts it directly under
-// the title, so any two such PRs conflict. In this trial a PR adds one file
-// to _changelog/ instead; this script checks the notes and assembles them
-// into CHANGELOG.md between two marker comments, in a fixed order. Nothing
-// outside the markers is ever changed, and with no notes and no markers the
-// file is returned byte for byte as it is.
+// A shared CHANGELOG.md is not committed: every pull request that edited it
+// conflicted with every other one. Unreleased notes are one file each in
+// _changelog/. Released history is docs/changelog/released.md, which a pull
+// request does not edit. --print assembles the notes above that history on
+// stdout. --release moves the notes into the released file and deletes them.
+// --write still assembles a CHANGELOG.md when that file is the changelog
+// under test; it refuses to create one once the released file is in use.
 //
 // A note:  _changelog/<issue-or-pr-number>-<slug>.md   (the file stem is the ID)
 //   line 1   ## Unreleased — <title> (#N[, more refs])   N = the file's number
@@ -35,9 +36,15 @@
 //       ordinary sections (above the existing ones) and delete the note files
 //   --root <dir> (default: the repository), --dir <notes dir>, --changelog <file>
 //   --order merge|number   merge (default, owner decision on #598): most recently
-//       landed note first on HEAD's first-parent history, notes not yet landed
-//       above them; number: highest number first. Outside a Git work tree,
-//       merge falls back to number.
+//       landed note first on the landing ref's first-parent history, notes not
+//       yet landed there above them; number: highest number first. Outside a
+//       Git work tree, merge falls back to number.
+//   --landed-ref <ref>     the branch whose first-parent history says when each
+//       note landed. Default: origin/main when that ref exists, else HEAD.
+//       Not HEAD on a PR branch: there "Merge origin/main into …" brings every
+//       note landed since the branch point in one commit, so those notes tie
+//       and fall back to number order, and a branch that ran --write would
+//       commit an order main does not have (reproduced on #598, 2026-12-18).
 //
 // Exit: 0 ok, 1 problems, 2 bad arguments or an unreadable --base.
 import fs from "node:fs";
@@ -46,6 +53,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 export const NOTES_DIR = "_changelog";
+export const RELEASED = "docs/changelog/released.md";
 export const START = "<!-- changelog-notes:start (assembled by scripts/changelog.mjs from _changelog/; edit the note files, not this block) -->";
 export const END = "<!-- changelog-notes:end -->";
 export const TITLE = "# Changelog";
@@ -166,6 +174,23 @@ export function mergeOrder(landed) {
     if ((sa < 0) !== (sb < 0)) return sa < 0 ? -1 : 1;
     return (sa - sb) || order(a, b);
   };
+}
+
+// The ref whose first-parent history gives the landing order: the one asked
+// for (it must name a commit), else origin/main when this clone has it, else
+// HEAD. On main and in a pull_request checkout (HEAD is the merge commit,
+// whose first parent is main) HEAD is right; on a PR branch it is not.
+export const DEFAULT_LANDED_REFS = ["origin/main"];
+export function resolveLandedRef(root, explicit = null) {
+  const ok = (ref) => {
+    try { execFileSync("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: root, stdio: "ignore" }); return true; }
+    catch { return false; }
+  };
+  if (explicit) {
+    if (!ok(explicit)) throw new Error(`--landed-ref ${explicit} does not name a commit in this repository`);
+    return explicit;
+  }
+  return DEFAULT_LANDED_REFS.find(ok) ?? "HEAD";
 }
 
 // note file → landing sequence on the first-parent history of `ref`
@@ -292,17 +317,48 @@ function lsTreeSafe(root, ref, dir) {
   catch { return []; } // the directory does not exist at the ref
 }
 
+function showAt(git, ref, file) {
+  return git("show", `${ref}:${file}`);
+}
+
+// The changelog text at a ref: the asked path, else the released history, else
+// an empty changelog. A base that still has CHANGELOG.md keeps that text.
+export function changelogAt(git, ref, changelog = "CHANGELOG.md") {
+  try { return showAt(git, ref, changelog); }
+  catch (e) {
+    if (changelog !== "CHANGELOG.md") throw e;
+    try { return showAt(git, ref, RELEASED); }
+    catch { return TITLE + "\n"; }
+  }
+}
+
 export function readRef(root, ref, dir = NOTES_DIR, changelog = "CHANGELOG.md") {
   const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   git("rev-parse", "--verify", "--quiet", `${ref}^{commit}`);
   const entries = lsTreeSafe(root, ref, dir).sort(byte).map((f) => ({ file: f, text: git("show", `${ref}:${dir}/${f}`) }));
-  return { entries, text: git("show", `${ref}:${changelog}`) };
+  return { entries, text: changelogAt(git, ref, changelog) };
+}
+
+// Where this checkout keeps its changelog. Once the released file exists, a
+// committed CHANGELOG.md is the shared file that makes every pull request conflict.
+export function locateChangelog(root, changelog = "CHANGELOG.md") {
+  const asked = path.join(root, changelog);
+  const released = path.join(root, RELEASED);
+  if (changelog === "CHANGELOG.md" && fs.existsSync(asked) && fs.existsSync(released)) {
+    return { path: asked, text: fs.readFileSync(asked, "utf8"), substituted: false, assembledFile: true };
+  }
+  if (fs.existsSync(asked)) return { path: asked, text: fs.readFileSync(asked, "utf8"), substituted: false, assembledFile: false };
+  if (changelog === "CHANGELOG.md" && fs.existsSync(released)) {
+    return { path: released, text: fs.readFileSync(released, "utf8"), substituted: true, assembledFile: false };
+  }
+  if (changelog === "CHANGELOG.md") return { path: asked, text: TITLE + "\n", substituted: true, assembledFile: false };
+  throw new Error(`cannot read ${changelog}`);
 }
 
 // ------------------------------------------------------------------- CLI
 
 export function parseArgs(argv) {
-  const o = { mode: null, base: null, expect: [], requireCurrent: false, json: false, root: null, dir: NOTES_DIR, changelog: "CHANGELOG.md", order: "merge" };
+  const o = { mode: null, base: null, expect: [], requireCurrent: false, json: false, root: null, dir: NOTES_DIR, changelog: "CHANGELOG.md", order: "merge", landedRef: null };
   const modes = { "--check": "check", "--report": "report", "--print": "print", "--write": "write", "--release": "release" };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -315,19 +371,27 @@ export function parseArgs(argv) {
     else if (a === "--root") o.root = val();
     else if (a === "--dir") o.dir = val();
     else if (a === "--changelog") o.changelog = val();
+    else if (a === "--landed-ref") o.landedRef = val();
     else if (a === "--order") { const v = val(); if (!["merge", "number"].includes(v)) throw new Error(`--order takes merge or number, not ${v}`); o.order = v; }
     else throw new Error(`unknown argument ${a}`);
   }
   if (!o.mode) throw new Error(`choose one of ${Object.keys(modes).join(", ")}`);
+  if (o.landedRef && o.order !== "merge") throw new Error("--landed-ref applies to --order merge only");
   return o;
 }
 
 // The whole check as data: { notes, problems, warnings }.
 export function run(o) {
   const root = o.root;
-  const text = fs.readFileSync(path.join(root, o.changelog), "utf8");
+  const located = locateChangelog(root, o.changelog);
+  const text = located.text;
   const { notes, problems } = validate(readNotes(path.join(root, o.dir)));
-  const landed = o.order === "merge" ? landedOrder(root, "HEAD", o.dir) : null;
+  if (located.assembledFile) problems.push({ code: "assembled-file", file: "CHANGELOG.md", message: "CHANGELOG.md must not be committed beside docs/changelog/released.md; unreleased notes are files in _changelog/" });
+  // Outside a Git work tree there is no history: landedOrder() returns null
+  // and the order falls back to numbers, as before.
+  const landedRef = o.order === "merge" && isWorkTree(root) ? resolveLandedRef(root, o.landedRef) : null;
+  if (o.landedRef && !landedRef) throw new Error(`--landed-ref ${o.landedRef} needs a Git work tree`);
+  const landed = landedRef ? landedOrder(root, landedRef, o.dir) : null;
   const warnings = [];
   // A shallow clone cannot see when each note landed: every note looks added
   // by the oldest fetched commit. Assembling or verifying from it would
@@ -343,7 +407,14 @@ export function run(o) {
     problems.push(...lostEntries(base.entries, notes, text));
     warnings.push(...directSections(base.text, text));
   }
-  return { notes, problems, warnings, text, landed };
+  return { notes, problems, warnings, text, landed, landedRef, changelogPath: located.path, substituted: located.substituted };
+}
+
+const orderText = (r) => (r.landedRef ? `merge order on ${r.landedRef}` : r.landed === null ? "number order" : "merge order");
+
+function isWorkTree(root) {
+  try { return execFileSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "true"; }
+  catch { return false; }
 }
 
 function main() {
@@ -354,20 +425,24 @@ function main() {
   let r;
   try { r = run(o); }
   catch (e) { console.error(`changelog: ${o.base ? `cannot read --base ${o.base} or ` : ""}${e.message.split("\n")[0]}`); process.exit(2); }
-  const file = path.join(o.root, o.changelog);
+  const file = r.changelogPath;
   if (o.mode === "print" || o.mode === "write" || o.mode === "release") {
     if (r.problems.length) { for (const p of r.problems) console.error(`${p.code}  ${p.message}`); process.exit(1); }
+    if (o.mode === "write" && r.substituted) {
+      console.error("changelog: refusing to create CHANGELOG.md. Add a note in _changelog/, or run --print to read the notes with the released history.");
+      process.exit(1);
+    }
     const out = o.mode === "release" ? release(r.notes, r.text, r.landed) : assemble(r.notes, r.text, r.landed);
     if (o.mode === "print") { process.stdout.write(out); return; }
     fs.writeFileSync(file, out);
     if (o.mode === "release") for (const n of r.notes) fs.rmSync(path.join(o.root, o.dir, n.file));
-    console.log(`${o.changelog}: ${r.notes.length} note(s) ${o.mode === "release" ? "released; note files deleted" : "assembled"}`);
+    console.log(`${o.changelog}: ${r.notes.length} note(s) ${o.mode === "release" ? "released; note files deleted" : "assembled"}, ${orderText(r)}`);
     return;
   }
-  const summary = { notes: r.notes.map((n) => n.file), problems: r.problems, warnings: r.warnings };
+  const summary = { notes: r.notes.map((n) => n.file), landed_ref: r.landedRef, problems: r.problems, warnings: r.warnings };
   if (o.json) console.log(JSON.stringify(summary, null, 2));
   else {
-    console.log(`changelog notes: ${r.notes.length} valid in ${o.dir}/, ${r.problems.length} problem(s), ${r.warnings.length} warning(s)`);
+    console.log(`changelog notes: ${r.notes.length} valid in ${o.dir}/, ${r.problems.length} problem(s), ${r.warnings.length} warning(s); ${orderText(r)}`);
     for (const p of r.problems) console.log(`  FAIL  ${p.code}  ${p.message}`);
     for (const w of r.warnings) console.log(`  WARN  ${w.code}  ${w.message}`);
   }

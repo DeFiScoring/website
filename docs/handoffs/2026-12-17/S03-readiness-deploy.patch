@@ -1,0 +1,72 @@
+--- a/.github/workflows/deploy.yml
++++ b/.github/workflows/deploy.yml
+@@ -240,6 +240,7 @@
+       schema: ${{ steps.schema.outputs.state }}
+       evidence_sha256: ${{ steps.schema.outputs.evidence_sha256 }}
+       evidence_taken_at: ${{ steps.schema.outputs.evidence_taken_at }}
++      evidence_json: ${{ steps.schema.outputs.evidence_json }}
+     steps:
+       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+         with:
+@@ -265,11 +266,14 @@
+           D1_EVIDENCE_MAX_AGE_HOURS: ${{ vars.D1_EVIDENCE_MAX_AGE_HOURS || '24' }}
+         run: |
+           set +e
+-          node scripts/release-schema-gate.mjs --manifest release/d1-evidence.json --require --json "$RUNNER_TEMP/schema.json" --summary
++          node scripts/release-schema-gate.mjs --manifest release/d1-evidence.json --require --candidate-commit "$GITHUB_SHA" --json "$RUNNER_TEMP/schema.json" --summary
+           code=$?
+           echo "state=$(node -p 'require(process.argv[1]).state' "$RUNNER_TEMP/schema.json")" >> "$GITHUB_OUTPUT"
+           echo "evidence_sha256=$(node -p 'require(process.argv[1]).evidence?.sha256 ?? ""' "$RUNNER_TEMP/schema.json")" >> "$GITHUB_OUTPUT"
+           echo "evidence_taken_at=$(node -p 'require(process.argv[1]).evidence?.taken_at ?? ""' "$RUNNER_TEMP/schema.json")" >> "$GITHUB_OUTPUT"
++          # The release record's schema_evidence: state, sha256, capture time,
++          # expected schema revision and the candidate commit judged.
++          echo "evidence_json=$(node -p 'const r = require(process.argv[1]); JSON.stringify({ state: r.state, evidence: r.evidence })' "$RUNNER_TEMP/schema.json")" >> "$GITHUB_OUTPUT"
+           exit $code
+ 
+   upload:
+@@ -310,15 +314,6 @@
+       - name: Install Node deps
+         run: npm ci
+ 
+-      # #550: evaluated again here, after any environment approval and before
+-      # anything is uploaded. Evidence that aged past the maximum, or changed,
+-      # while the run waited for approval stops the upload.
+-      - name: D1 schema evidence, re-checked after approval (#550)
+-        env:
+-          D1_EVIDENCE_MAX_AGE_HOURS: ${{ vars.D1_EVIDENCE_MAX_AGE_HOURS || '24' }}
+-          EXPECT: ${{ needs.candidate.outputs.evidence_sha256 }}
+-        run: node scripts/release-schema-gate.mjs --manifest release/d1-evidence.json --require --expect-sha256 "$EXPECT" --summary
+-
+       # Fails before anything is uploaded if Node is not the .node-version
+       # one, or if the wrangler that will run is not the package-lock.json
+       # version.
+@@ -349,6 +344,20 @@
+             --site _site --bundle "$RUNNER_TEMP/bundle" --config wrangler.release.jsonc \
+             --expect-site "$EXPECT_SITE" --expect-bundle "$EXPECT_BUNDLE"
+ 
++      # #550: evaluated again here, after any environment approval and before
++      # anything is uploaded. Evidence that aged past the maximum, or changed,
++      # while the run waited for approval stops the upload. It runs after the
++      # artifact is verified, so the schema evidence and the release artifact
++      # (release-manifest.json) must name the same candidate commit
++      # (`other-candidate` otherwise).
++      - name: D1 schema evidence, re-checked after approval (#550)
++        env:
++          D1_EVIDENCE_MAX_AGE_HOURS: ${{ vars.D1_EVIDENCE_MAX_AGE_HOURS || '24' }}
++          EXPECT: ${{ needs.candidate.outputs.evidence_sha256 }}
++        run: >
++          node scripts/release-schema-gate.mjs --manifest release/d1-evidence.json --require --expect-sha256 "$EXPECT"
++          --candidate-commit "$GITHUB_SHA" --artifact-manifest release-manifest.json --summary
++
+       # Stale-run guard again, as late as possible (main can move while this
+       # job waits for the environment). Only main's current
+       # head is ever uploaded, so a re-run of an old run (or a run whose
+@@ -495,7 +504,7 @@
+             --out "$RUNNER_TEMP/prior-record.json" --github-output "$GITHUB_OUTPUT"
+       - name: Release record and end state
+         env:
+-          EVIDENCE: ${{ format('{{"state":"{0}","evidence":{{"sha256":"{1}","taken_at":"{2}"}}}}', needs.candidate.outputs.schema, needs.candidate.outputs.evidence_sha256, needs.candidate.outputs.evidence_taken_at) }}
++          EVIDENCE: ${{ needs.candidate.outputs.evidence_json }}
+         run: >
+           printf '%s' "$EVIDENCE" > "$RUNNER_TEMP/schema-evidence.json" &&
+           node scripts/release-record.mjs finalize --schema-evidence "$RUNNER_TEMP/schema-evidence.json" --dir "$RUNNER_TEMP/release"

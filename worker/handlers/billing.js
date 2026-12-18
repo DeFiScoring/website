@@ -68,8 +68,18 @@ export async function handleBillingCheckout(request, env) {
     });
     return json({ success: true, url: session.url, session_id: session.id });
   } catch (e) {
-    return json({ success: false, error: "stripe_checkout_failed", detail: e.message }, 502);
+    logStripeFailure("checkout", e);
+    return json({ success: false, error: "stripe_checkout_failed" }, 502);
   }
+}
+
+// Stripe's error message is not returned to the browser (S17, CWE-209): it can
+// name customer and price identifiers, and for a rejected key it quotes the key
+// in masked form. Only Stripe's status and error code are logged, never the
+// message, so the same text does not reach the logs either.
+function logStripeFailure(op, e) {
+  const se = (e && e.stripeError) || {};
+  console.warn(`[billing] ${op} failed: status=${e && e.stripeStatus || "none"} type=${se.type || "none"} code=${se.code || (e && e.stripeStatus ? "none" : "network_or_config")}`);
 }
 
 export async function handleBillingPortal(request, env) {
@@ -103,7 +113,8 @@ export async function handleBillingPortal(request, env) {
     });
     return json({ success: true, url: portal.url });
   } catch (e) {
-    return json({ success: false, error: "stripe_portal_failed", detail: e.message }, 502);
+    logStripeFailure("portal", e);
+    return json({ success: false, error: "stripe_portal_failed" }, 502);
   }
 }
 

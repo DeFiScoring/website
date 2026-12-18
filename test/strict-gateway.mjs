@@ -1,0 +1,287 @@
+// Strict single-source reads, boundaries and the method matrix (#787, pilot #712).
+//
+//   node test/strict-gateway.mjs
+//   UPDATE_QUALIFICATION=1 node test/strict-gateway.mjs   rewrite the fixture record
+//
+// Offline: the gateway is test/sim/gateway-fixture.mjs, in-process. The test
+// and mainnet columns of the method matrix stay `unverified`; only an approved
+// live run (owner action) may fill them.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+import { createHttpsRpcAdapter, READ_METHODS } from "../worker/lib/chain/adapters/https-rpc.js";
+import {
+  ASSURANCE, FAILURE_CLASSES, backoffSchedule, classifyFailure, createStrictReader, planLogRanges,
+  proofAssurance, refineLogRange,
+} from "../worker/lib/chain/strict-gateway.js";
+import { createGatewayFixture } from "./sim/gateway-fixture.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const results = [];
+function check(name, cond, detail) {
+  results.push(!!cond);
+  console.log(`${cond ? "PASS" : "FAIL"}  ${name}${cond ? "" : `  →  ${JSON.stringify(detail)}`}`);
+}
+const admission = JSON.parse(fs.readFileSync(path.join(root, "docs/decisions/cloudflare-network-admission.json"), "utf8"));
+const ETH_GENESIS = admission.production.find((r) => r.slug === "ethereum").genesis.value;
+const SEPOLIA_GENESIS = "0x" + createHash("sha256").update("synthetic-sepolia-genesis").digest("hex");
+const ADDR = "0x" + "ab".repeat(20);
+const TOPIC = "0x" + "11".repeat(32);
+const T0 = Date.parse("2026-12-16T00:00:00Z");
+
+// Deployment at block 400; two incident windows; known logs.
+const DEPLOY = 400;
+const INCIDENTS = [[880, 884], [960, 963]];
+const logsAt = { 400: [{ address: ADDR, topics: [TOPIC] }], 881: [{ address: ADDR, topics: [TOPIC] }, { address: ADDR, topics: [TOPIC] }], 962: [{ address: ADDR, topics: [TOPIC] }] };
+
+function rig({ network = "ethereum", fixture = {}, adapterOpts = {}, readerOpts = {} } = {}) {
+  const gw = createGatewayFixture({
+    chainId: network === "ethereum" ? 1 : 11155111, genesisHash: network === "ethereum" ? ETH_GENESIS : SEPOLIA_GENESIS,
+    seed: network, logsAt, ...fixture,
+  });
+  let t = T0;
+  const { adapter, control } = createHttpsRpcAdapter({
+    endpointId: `cf-gateway:${network}`, readClass: "interactive", clock: () => t,
+    expected: network === "ethereum" ? { networkId: "eip155:1", genesisHash: ETH_GENESIS } : { networkId: "eip155:11155111", genesisHash: SEPOLIA_GENESIS },
+    transport: gw.transport, ...adapterOpts,
+  });
+  const slept = [];
+  const reader = createStrictReader({ adapter, network, sleep: async (ms) => { slept.push(ms); t += ms; }, ...readerOpts });
+  return { gw, adapter, control, reader, slept, tick: (ms) => { t += ms; } };
+}
+
+// ---- construction: fixed source, no alternates, networks kept apart ----
+{
+  const { adapter } = rig();
+  for (const k of ["url", "fallback", "alternates", "endpoint"]) {
+    let threw = false; try { createStrictReader({ adapter, network: "ethereum", [k]: "https://example.invalid" }); } catch { threw = true; }
+    check(`a strict reader refuses a client-supplied ${k}`, threw);
+  }
+  let threw = false; try { createStrictReader({ adapter, network: "base" }); } catch { threw = true; }
+  check("a strict reader exists only for chain 1 and Sepolia", threw);
+  const src = fs.readFileSync(path.join(root, "worker/lib/chain/strict-gateway.js"), "utf8");
+  check("strict-gateway.js imports no router and calls no fetch", !/\bimport\b/.test(src) && !/\bfetch\s*\(/.test(src));
+}
+{
+  // A Sepolia gateway handed to a chain-1 reader is refused by identity.
+  const gw = createGatewayFixture({ chainId: 11155111, genesisHash: SEPOLIA_GENESIS, seed: "sepolia" });
+  const { adapter } = createHttpsRpcAdapter({ endpointId: "cf-gateway:ethereum", readClass: "interactive", expected: { networkId: "eip155:1", genesisHash: ETH_GENESIS }, transport: gw.transport });
+  const r = await createStrictReader({ adapter, network: "ethereum", sleep: async () => {} }).read("getHead", { tag: "latest" });
+  check("a Sepolia source behind a chain-1 reader → wrong_network, not retried", !r.ok && r.failure_class === "wrong_network" && r.attempts === 1, r);
+  const s = rig({ network: "sepolia" });
+  const h = await s.reader.read("getHead", { tag: "latest" });
+  check("the Sepolia reader reads Sepolia under its own identity", h.ok && h.network === "sepolia" && s.reader.networkId === "eip155:11155111", h);
+}
+
+// ---- lookbacks: 1 / 127 / 128 / 129 against a 128-block history window ----
+{
+  const { gw, reader } = rig();
+  const head = gw.head;
+  const out = {};
+  for (const n of [1, 127, 128, 129]) {
+    const r = await reader.read("getBalanceAt", { address: ADDR, block: head - n });
+    out[n] = r.ok ? "ok" : r.failure_class;
+  }
+  check("lookback 1, 127 and 128 blocks are served", out[1] === "ok" && out[127] === "ok" && out[128] === "ok", out);
+  check("lookback 129 blocks → incomplete_history (HTTP 200 with a history error), not retried, not re-routed", out[129] === "incomplete_history", out);
+  const dep = await reader.read("callAt", { to: ADDR, data: "0x", block: DEPLOY });
+  check("a deployment-era state read beyond the window → incomplete_history", !dep.ok && dep.failure_class === "incomplete_history" && dep.attempts === 1 && dep.alternate_provider === false, dep);
+  const arch = rig({ fixture: { archiveDepth: null } });
+  const depArch = await arch.reader.read("callAt", { to: ADDR, data: "0x", block: DEPLOY });
+  check("the same deployment-era read on an archive source is served", depArch.ok, depArch);
+}
+{
+  // With archive probed false, the adapter refuses client-side, and the class is the same.
+  const { control, reader, gw } = rig();
+  await control.probeCapabilities({ archiveBlock: 1 });
+  const before = gw.methodsSeen.length;
+  const r = await reader.read("getBalanceAt", { address: ADDR, block: gw.head - 129 });
+  check("after an archive probe the 129-block read is refused before sending, as incomplete_history",
+    !r.ok && r.failure_class === "incomplete_history" && gw.methodsSeen.slice(before).every((m) => m !== "eth_getBalance"), r);
+}
+
+// ---- logs: incidents, empty and non-empty, 799/800/801 splits ----
+{
+  const { reader, control, gw } = rig();
+  await control.probeCapabilities({ archiveBlock: 1 });
+  const demonstrated = control.capabilities.max_log_range;
+  check("the probe ladder demonstrates 500 against an 800-block gateway limit (never more than observed)", demonstrated === 500, demonstrated);
+  const refined = await refineLogRange(async (span) => (await gw.transport.send({ jsonrpc: "2.0", id: 1, method: "eth_getLogs", params: [{ fromBlock: "0x0", toBlock: "0x" + (span - 1).toString(16) }] })).error == null,
+    { accepted: demonstrated, refused: 1000 });
+  check("binary refinement between 500 (worked) and 1000 (refused) demonstrates exactly 800", refined.max_log_range === 800, refined);
+  // The #212 adapter enforces its own probed ladder value (500), so a query
+  // through it pages at 500; a reader on an adapter that has not narrowed
+  // its range pages at the refined 800.
+  for (const span of [799, 800, 801]) {
+    const r = await reader.getLogsPaged({ fromBlock: 100, toBlock: 100 + span - 1 }, { maxRange: demonstrated });
+    check(`${span}-block log query through the probed adapter → 2 pages at 500`, r.ok && r.pages === 2, r);
+  }
+  const fresh = rig();
+  for (const [span, pages] of [[799, 1], [800, 1], [801, 2]]) {
+    const r = await fresh.reader.getLogsPaged({ fromBlock: 100, toBlock: 100 + span - 1 }, { maxRange: refined.max_log_range });
+    check(`${span}-block log query → ${pages} page(s) at the refined 800`, r.ok && r.pages === pages, r);
+  }
+  check("planLogRanges(0, 800, 800) → [0,799] and [800,800]", JSON.stringify(planLogRanges(0, 800, 800)) === "[[0,799],[800,800]]");
+  let refused = false; try { planLogRanges(0, 10, null); } catch (e) { refused = e.message === "no_demonstrated_range"; }
+  check("no demonstrated range → refused, never guessed", refused);
+  const noRange = await reader.getLogsPaged({ fromBlock: 0, toBlock: 10 }, { maxRange: null });
+  check("a paged read without a demonstrated range is refused as range_too_large", !noRange.ok && noRange.failure_class === "range_too_large", noRange);
+  const tooMany = await reader.getLogsPaged({ fromBlock: 0, toBlock: 999 }, { maxRange: 10 });
+  check("pagination is bounded (more than maxPages pages refused)", !tooMany.ok && tooMany.error.detail === "max_pages", tooMany);
+
+  const [i1, i2] = await Promise.all(INCIDENTS.map(([a, b]) => reader.getLogsPaged({ fromBlock: a, toBlock: b, address: ADDR }, { maxRange: 800 })));
+  check("incident window 1 returns its two known logs", i1.ok && i1.value.length === 2 && i1.value.every((l) => l.blockNumber === 881), i1);
+  check("incident window 2 returns its one known log", i2.ok && i2.value.length === 1 && i2.value[0].blockNumber === 962, i2);
+  const empty = await reader.getLogsPaged({ fromBlock: 500, toBlock: 600, address: ADDR }, { maxRange: 800 });
+  check("a known-empty range returns [] as a value (ok), not an error", empty.ok && Array.isArray(empty.value) && empty.value.length === 0, empty);
+  const wide = await reader.read("getLogs", { fromBlock: 0, toBlock: 899 });
+  check("an unpaged query wider than the gateway limit → range_too_large, not retried", !wide.ok && ["range_too_large"].includes(wide.failure_class) && wide.attempts === 1, wide);
+  const pruned = rig({ fixture: { logHistoryFrom: 300 } });
+  const old = await pruned.reader.getLogsPaged({ fromBlock: 200, toBlock: 450, address: ADDR }, { maxRange: 800 });
+  check("logs before the gateway's log history → incomplete_history, partial result not returned as complete", !old.ok && old.failure_class === "incomplete_history", old);
+}
+
+// ---- failure classes, bounded backoff, no alternate provider ----
+{
+  const cases = [
+    [{ rpcError: -32000 }, "incomplete_history", false],
+    [{ rpcError: -32603 }, "http_200_rpc_error", false],
+    [{ http: 429 }, "http_429", true],
+    [{ rpcError: -32029 }, "rpc_rate_limit", true],
+    [{ rpcError: -32601 }, "unsupported_method", false],
+    [{ malformed: true }, "malformed", false],
+    [{ timeout: true }, "timeout", true],
+  ];
+  for (const [fault, cls, retry] of cases) {
+    const { reader, gw, slept } = rig({ readerOpts: { maxRetries: 3, baseDelayMs: 250, maxDelayMs: 1000 } });
+    await reader.read("getHead", { tag: "latest" }); // verify identity first
+    gw.fault(fault, fault, fault, fault, fault);
+    const r = await reader.read("getHead", { tag: "latest" });
+    check(`${JSON.stringify(fault)} → ${cls}${retry ? ", retried 3 times on the same source with 250/500/1000 ms, then reported" : ", not retried"}`,
+      !r.ok && r.failure_class === cls && r.alternate_provider === false
+        && (retry ? r.attempts === 4 && JSON.stringify(slept) === "[250,500,1000]" && r.exhausted === true : r.attempts === 1 && slept.length === 0), { r, slept });
+  }
+  const { reader, gw, slept } = rig();
+  await reader.read("getHead", { tag: "latest" });
+  gw.fault({ http: 429 });
+  const r = await reader.read("getHead", { tag: "latest" });
+  check("one 429 then success → served on attempt 2 from the same source", r.ok && r.attempts === 2 && JSON.stringify(slept) === "[250]" && r.endpointId === "cf-gateway:ethereum", r);
+  check("backoff is deterministic and capped", JSON.stringify(backoffSchedule(5, 250, 1000)) === "[250,500,1000,1000,1000]");
+  check("every class the classifier returns is in the closed set",
+    ["rate_limited", "timeout", "unsupported", "malformed", "range_too_large", "wrong_network", "unavailable", "other"].every((c) => FAILURE_CLASSES.includes(classifyFailure({ code: c, detail: "x" }))));
+  const budget = rig({ adapterOpts: { budget: { dailyCeiling: 3 } } });
+  await budget.reader.read("getHead", { tag: "latest" });
+  const b2 = await budget.reader.read("getHead", { tag: "latest" });
+  check("the daily ceiling → budget_exhausted, not retried (no sleep past the budget)", !b2.ok && b2.failure_class === "budget_exhausted" && b2.attempts === 1 && budget.slept.length === 0, b2);
+}
+
+// ---- hash pinning and disagreement ----
+{
+  const { reader, gw } = rig();
+  const ok = await reader.pinnedRead("getBalanceAt", { address: ADDR, block: gw.head - 10 });
+  check("a pinned read reads by hash and re-checks the hash after", ok.ok && ok.pinned.rechecked && ok.pinned.hash === gw.hashOf(gw.head - 10) && ok.block.hash === ok.pinned.hash, ok);
+  // Reorg between the read and the re-check: wrap the adapter so the fork lands mid-read.
+  const r2 = rig();
+  const target = r2.gw.head - 5;
+  const wrapped = { ...r2.adapter, getBalanceAt: async (req) => { const v = await r2.adapter.getBalanceAt(req); r2.gw.reorgFrom(target - 1); return v; } };
+  const reader2 = createStrictReader({ adapter: wrapped, network: "ethereum", sleep: async () => {} });
+  const dis = await reader2.pinnedRead("getBalanceAt", { address: ADDR, block: target });
+  check("a before/after hash disagreement refuses the result (hash_disagreement), naming both hashes",
+    !dis.ok && dis.failure_class === "hash_disagreement" && dis.pinned.before !== dis.pinned.after && dis.value === undefined, dis);
+  const gone = await reader2.read("getBalanceAt", { address: ADDR, blockHash: dis.pinned.before });
+  check("the orphaned hash is no longer served", !gone.ok, gone);
+}
+
+// ---- proof assurance ----
+{
+  const same = proofAssurance({ proofSource: "cf-gateway:ethereum", anchorSource: "cf-gateway:ethereum", proofDepth: 8, finalized: true });
+  check("a proof anchored to a header from the same gateway → same_source_consistency, not independent consensus", same.level === "same_source_consistency", same);
+  check("unknown proof depth → unverified", proofAssurance({ proofSource: "a", anchorSource: "b", anchorIndependent: true, finalized: true }).level === "unverified");
+  check("missing finality → unverified", proofAssurance({ proofSource: "a", anchorSource: "b", anchorIndependent: true, proofDepth: 8 }).level === "unverified");
+  check("a different source not marked independent is still same_source_consistency",
+    proofAssurance({ proofSource: "a", anchorSource: "b", proofDepth: 8, finalized: true }).level === "same_source_consistency");
+  check("only an independent, finalized anchor at a known depth is independent_consensus",
+    proofAssurance({ proofSource: "a", anchorSource: "b", anchorIndependent: true, proofDepth: 8, finalized: true }).level === "independent_consensus" && ASSURANCE.length === 3);
+}
+
+// ---- method matrix: fixture column observed here; test and mainnet unverified ----
+const matrixPath = path.join(root, "docs/decisions/gateway-method-matrix.json");
+const matrix = JSON.parse(fs.readFileSync(matrixPath, "utf8"));
+{
+  const { reader, gw, adapter } = rig();
+  await reader.read("getHead", { tag: "latest" });
+  const observe = {
+    eth_chainId: async () => (await reader.read("identifyNetwork", {})).ok,
+    eth_blockNumber: async () => !(await gw.transport.send({ jsonrpc: "2.0", id: 9, method: "eth_blockNumber" })).error,
+    eth_getBlockByNumber: async () => (await reader.read("getBlock", { block: 10 })).ok,
+    eth_getBlockByHash: async () => (await reader.read("getBlock", { blockHash: gw.hashOf(10) })).ok,
+    eth_getBalance: async () => (await reader.read("getBalanceAt", { address: ADDR, block: gw.head })).ok,
+    eth_getTransactionCount: async () => (await reader.read("getNonceAt", { address: ADDR, block: gw.head })).ok,
+    eth_call: async () => (await reader.read("callAt", { to: ADDR, data: "0x", block: gw.head })).ok,
+    eth_getLogs: async () => (await reader.read("getLogs", { fromBlock: 0, toBlock: 10 })).ok,
+  };
+  const observed = {};
+  for (const row of matrix.methods) {
+    if (observe[row.method]) observed[row.method] = (await observe[row.method]()) ? "supported" : "failed";
+    else observed[row.method] = READ_METHODS.includes(row.method) ? "untested" : "refused_by_allowlist";
+  }
+  check("the matrix lists every allowlisted read method", READ_METHODS.every((m) => matrix.methods.some((r) => r.method === m)), READ_METHODS);
+  check("the matrix fixture column equals what this run observed", matrix.methods.every((r) => r.fixture === observed[r.method]),
+    matrix.methods.filter((r) => r.fixture !== observed[r.method]).map((r) => [r.method, r.fixture, observed[r.method]]));
+  check("methods outside the allowlist (receipts, proofs, traces) are refused before sending",
+    matrix.methods.filter((r) => !READ_METHODS.includes(r.method)).every((r) => r.fixture === "refused_by_allowlist") && typeof adapter.sendRaw === "undefined");
+  check("every test and mainnet cell is unverified with no evidence (no live run has happened)",
+    matrix.methods.every((r) => r.test === "unverified" && r.mainnet === "unverified" && r.test_evidence === null && r.mainnet_evidence === null));
+}
+
+// ---- versioned qualification result from the fixture run ----
+async function qualificationRecord() {
+  const { reader, control, gw } = rig();
+  const errors = {};
+  const ident = await reader.read("identifyNetwork", {});
+  const latest = await reader.read("getHead", { tag: "latest" });
+  const fin = await reader.read("getHead", { tag: "finalized" });
+  const splits = {};
+  for (const span of [799, 800, 801]) splits[span] = (await reader.getLogsPaged({ fromBlock: 100, toBlock: 100 + span - 1 }, { maxRange: 800 })).pages;
+  await control.probeCapabilities({ archiveBlock: 1 });
+  const lookbacks = {};
+  for (const n of [1, 127, 128, 129]) {
+    const r = await reader.read("getBalanceAt", { address: ADDR, block: gw.head - n });
+    lookbacks[n] = r.ok ? "served" : r.failure_class;
+  }
+  for (const [fault, label] of [[{ http: 429 }, "http_429"], [{ rpcError: -32603 }, "http_200_rpc_error"], [{ malformed: true }, "malformed"]]) {
+    gw.fault(fault, fault, fault, fault);
+    const r = await reader.read("getHead", { tag: "latest" });
+    gw.clearFaults();
+    errors[label] = { failure_class: r.failure_class, attempts: r.attempts, backoff_ms: r.backoff_ms, alternate_provider: r.alternate_provider };
+  }
+  const size = (v) => Buffer.byteLength(JSON.stringify(v));
+  return {
+    schema: "gateway-qualification/1", issue: 787, kind: "fixture", revision: matrix.revision,
+    note: "Produced offline from test/sim/gateway-fixture.mjs. Not a measurement of any live gateway.",
+    network: { requested: "eip155:1", observed: ident.value?.networkId ?? null, genesis: ident.value?.genesisHash ?? null, genesis_known: ident.value?.genesisHash === ETH_GENESIS },
+    head: { latest: latest.block, finalized: fin.block, latest_minus_finalized: latest.block.number - fin.block.number, head_age_s: 0 },
+    capabilities: control.capabilities,
+    lookbacks, log_splits_at_800: splits, errors,
+    response_bytes: { latest_block: size(latest.value), finalized_block: size(fin.value) },
+    observed_at: latest.observedAt, usage: control.usage,
+  };
+}
+{
+  const recPath = path.join(root, "docs/decisions/gateway-qualification-fixture.json");
+  const rec = await qualificationRecord();
+  const again = await qualificationRecord();
+  check("the fixture qualification run is deterministic", JSON.stringify(rec) === JSON.stringify(again));
+  if (process.env.UPDATE_QUALIFICATION) fs.writeFileSync(recPath, JSON.stringify(rec, null, 2) + "\n");
+  const committed = fs.existsSync(recPath) ? fs.readFileSync(recPath, "utf8") : "";
+  check("the committed fixture qualification record equals this run", committed === JSON.stringify(rec, null, 2) + "\n");
+  check("the record captures identity, genesis, latest vs finalized, lookbacks, splits, errors, sizes and timestamps",
+    rec.network.genesis_known && rec.head.latest_minus_finalized === 64 && rec.lookbacks[129] === "incomplete_history"
+      && rec.log_splits_at_800[801] === 2 && rec.errors.http_429.attempts === 4 && rec.response_bytes.latest_block > 0 && rec.observed_at === rec.observed_at, rec);
+  check("the record says it is a fixture, not a live measurement", rec.kind === "fixture" && /Not a measurement/.test(rec.note));
+}
+
+const failed = results.filter((x) => !x).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);
