@@ -33,7 +33,7 @@
  *     entry, and the answer is 409 stale_version.
  */
 
-import { verifyStored, verifyRegeneration, reportStatus, publicVerify, canonicalJson } from "./report-record.js";
+import { verifyStored, verifyRegeneration, reportStatus, publicVerify, canonicalJson, missingStoredInputs } from "./report-record.js";
 import { applyAction, attribute } from "./incidents.js";
 import { transition, createItem } from "./review-queue.js";
 import { parseIncidentQuery, listIncidents, parseItemQuery, listItems, mayListItems } from "./reviewer-list.js";
@@ -103,9 +103,26 @@ export async function regenerateReport(store, { report_id, session, now, regener
   if (bad) return bad;
   const record = await store.getReport(report_id);
   if (!record || record.deleted_at || !isReviewer(session) || !inScope(session, record.subject.id)) return err(404, "not_found");
+  // Incomplete stored inputs are refused by name (#234): a partial set would
+  // either crash the renderer or rebuild a different report under this id.
+  const missing = missingStoredInputs(record);
+  if (missing.length) {
+    store.append({ report_id, action: "regenerate", actor: session.user_id, at: now, refused: "inputs_incomplete", missing });
+    return err(409, "inputs_incomplete", { missing });
+  }
   const st = reportStatus(record, { retained });
   if (!st.can_regenerate) return err(409, "inputs_not_retained", { reason: st.regenerate_disabled_reason });
-  const regenerated = await regenerate(structuredClone(record.inputs), record.type);
+  let regenerated;
+  try {
+    regenerated = await regenerate(structuredClone(record.inputs), record.type);
+  } catch (e) {
+    store.append({ report_id, action: "regenerate", actor: session.user_id, at: now, refused: "regeneration_failed" });
+    return err(422, "regeneration_failed", { detail: String(e?.message || e).slice(0, 200) });
+  }
+  if (!regenerated || typeof regenerated !== "object") {
+    store.append({ report_id, action: "regenerate", actor: session.user_id, at: now, refused: "regeneration_failed" });
+    return err(422, "regeneration_failed", { detail: "renderer returned no snapshot" });
+  }
   const v = verifyRegeneration(record, regenerated);
   store.append({ report_id, action: "regenerate", actor: session.user_id, at: now,
     matches: v.matches, regenerated_hash: v.regenerated_hash, differences: v.differences.length });

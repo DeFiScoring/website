@@ -94,6 +94,38 @@ These fields are optional. They are added to the digest only when present, so re
 
 The bridge `worker/lib/pro/portfolio-report.js` (`reportInputFromPortfolio`, `portfolio-report/1`) builds these inputs from a sealed view and refuses mixed bases. Its refusals are listed in `docs/handoffs/2026-12-16/pro-acceptance.md`.
 
+### Attached sections (#811, #813–#815, #852, #855)
+
+`input.attachments[]` is optional. It is added to the digest only when non-empty, so revisions made without it keep their digest. Each attachment is a section frozen from another screen and is built by `assets/js/pro/attachments.js`:
+
+| `kind` | Report section | Built from |
+|---|---|---|
+| `incident` | `incidents` | the alert case (`alert-cases.js`, `reportSection`): original time and evidence, replacements, gaps, recoveries, assignment and blocked delivery |
+| `protocol_evidence` | `appendix` | the protocol dossier (`dossier.js`) |
+| `class_section` | `appendix` | the asset-class section (`asset-sections.js`), with peers ranked or unranked by the shared fields |
+| `lookthrough` | `appendix` | the look-through (`exposure.js`): every path, unresolved claims, shared capacity, availability and the tranche waterfall |
+| `flow_trace` | `appendix` | the flow explorer (`flow-view.js` over the reconcile and trace contracts): flows in view with token units, fees, boundary reasons and left-out receipts (#852) |
+| `news_incident` | `incidents` | the news impact view (`news-impact.js`): effective and proposed impacts kept apart, the side-by-side comparison and dissent (#855) |
+
+An attachment has `{id, kind, title, as_of, book_id, source_route, rows[], notes[]}`. A row may hold only `label`, `value`, `state`, `at`, `evidence_id` and `reason`. `buildRevision` refuses the attachment, and so the revision, when any of these is true:
+
+| Problem | Error |
+|---|---|
+| duplicate id | `attachment_duplicate_id` |
+| unknown kind | `attachment_unknown_kind` |
+| `as_of` missing or not ISO | `attachment_undated` |
+| `as_of` after the cutoff | `attachment_after_cutoff` |
+| another book | `attachment_other_book` |
+| no title | `attachment_untitled` |
+| no rows | `attachment_empty` |
+| a row field outside the list | `attachment_row_unknown_field` |
+| a row time not ISO | `attachment_row_invalid_time` |
+| a row time after the cutoff | `attachment_row_after_cutoff` |
+
+An attachment selects its section. `source_route` must be a same-site path, otherwise it is set to `null`. Attachments are sorted by id. The preview keeps only those whose section the layout shows. Every export carries them: the JSON as `attachments`, the CSV as `attachment`, `attachment_row` and `attachment_note` records, and the print HTML as a "frozen in this revision" table. `computedFacts` includes them, so a changed attachment breaks the seal.
+
+The screens hand an attachment to Reports through `sessionStorage["defiscoring.pro.handoff"]` (`attachmentHandoff`) and open `/dashboard/reports/?from=<inbox|dossiers|flows>&template=personal_risk_review`. Where storage is blocked, the screen says so and nothing is saved. Pinned by `test/pro-attachments.mjs` and the browser checks in `test/pro-shell.cjs`.
+
 ### Field-to-evidence map
 
 | Output field | Evidence |
@@ -131,9 +163,10 @@ Preview as recipient removes owner-only notes and `restricted_fields` **before**
 | Format | Shape |
 |---|---|
 | JSON | the preview's figures, exclusions, coverage, model, methods, digest and disclosures |
-| CSV | UTF-8 with a BOM and CRLF, RFC 4180 quoting. Columns are `record_type, section, id, kind, chain, asset, status, reason, value, currency, unit, quantity, unit_scale, as_of, coverage, detail, revision_digest`. Record types are `meta`, `position`, `subtotal`, `scenario`, `exclusion`, `note` and `disclosure`. A text cell starting with `= + - @ \t \r` is prefixed with `'`; decimal values are not. An unvalued row has an empty `value`, never `0`. |
+| CSV | UTF-8 with a BOM and CRLF, RFC 4180 quoting. Columns are `record_type, section, id, kind, chain, asset, status, reason, value, currency, unit, quantity, unit_scale, as_of, coverage, detail, revision_digest`. Record types are `meta`, `position`, `subtotal`, `account_subtotal`, `source`, `flow`, `scenario`, `exclusion`, `note`, `commentary`, `disclosure` and a closing `integrity` row. Flow rows include economic transactions (with `evidence=` source receipts in `detail`) and `cost` rows for fees (#852). A text cell starting with `= + - @ \t \r` is prefixed with `'`; decimal values are not. An unvalued row has an empty `value`, never `0`. |
 | Print | a self-contained HTML document with `@page` A4 or Letter, repeating table headers and no remote fonts, images, scripts or styles. Disclosures sit in a footer that is never clipped. |
 | Filename | `defiscoring-<kind>-<cutoff day>-<digest 12 hex>.<ext>`, with no book, address or name |
+| Seal (#870) | JSON ends with `integrity: { schema: "export-integrity/1", content_digest }`, a SHA-256 over the canonical JSON of everything else. CSV ends with one `integrity` row whose `detail` is `rows=<n>;sha256=<hex>` over every line above it. `verifyExport(text)` returns `ok`, or `modified` or `truncated`, offline and with no key. |
 
 Delivery is recorded only for a saved download. Cancel, blocked or unsupported leaves the draft unchanged and offers the on-screen document. A print dialog never records delivery.
 

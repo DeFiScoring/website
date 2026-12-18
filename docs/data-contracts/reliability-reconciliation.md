@@ -136,6 +136,15 @@ success statistics. The release-evidence gate fails on a missing applicable
 result or an inconsistent revision identity, attaching route verdicts and the
 seeded-clock configuration.
 
+Each hold carries `expected_response`: `{ effect, action, owner_issue }`,
+from `SEMANTIC_RESPONSE`. `effect` is `hold_publication` for a payload
+failure: the last good payload stays up, marked by its age. It is
+`hold_release` for missing evidence or a split revision identity: the
+candidate does not ship. The failing route classes (an API returning HTML, a
+broken rendering, an expired probe session) map to `investigate`: nothing is
+held. Every hold reason and every failing route class has an entry, and
+`test/operational-verification.mjs` checks this.
+
 ## Operator frames
 
 Phone (390 px) and desktop (1440 px) frames for the Health view, the

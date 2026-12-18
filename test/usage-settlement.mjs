@@ -8,8 +8,14 @@ const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" 
 const REV = P.PRICE_BOOK.revision;
 const NOW = 1_000;
 const mk = () => new PayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n });
-const scope = (o = {}) => ({ member_id: "m1", book_id: "b1", tariff_revision: "t5", rate_revision: REV, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
+const scope0 = (o = {}) => ({ member_id: "m1", book_id: "b1", tariff_revision: "t5", rate_revision: REV, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
   permission: true, quote_expires_at: 2_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "plan-a", ...o });
+const scope = (o = {}) => accepted(scope0(o));
+// Explicit price acceptance (price-acceptance.js): fixtures accept exactly the scope they reserve,
+// unless a test passes its own `acceptance` (null for none).
+const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "quote", ref: "fixture-quote", member_id: s.member_id, book_id: s.book_id,
+  max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: Number.MAX_SAFE_INTEGER } });
+
 const VENDOR = 2_902_500n;   // the verified four-call example, list tariff
 const run = (L, key = "k") => { L.reserve({ key, scope: scope(), now: NOW }); L.allocate(key, [{ task: "all", max_nano: 22_950_000n }]); L.dispatch(key); };
 const good = (o = {}) => ({ nano: VENDOR, accepted_digest: "sha256:out", rate_revision: REV, callback_id: "cb1", ...o });
@@ -19,7 +25,7 @@ for (const [name, setup, expectReason] of [
   ["cancellation before dispatch", (L) => { L.reserve({ key: "k", scope: scope(), now: NOW }); return L.cancel("k", NOW + 1); }, "canceled before dispatch"],
   ["internal retry / failed validation (no accepted output)", (L) => { run(L); return L.settle("k", good({ accepted_digest: null }), NOW + 1); }, "no accepted output"],
   ["undelivered partial output", (L) => { run(L); return L.settle("k", good({ accepted_digest: null, callback_id: "cbp" }), NOW + 1); }, "no accepted output"],
-  ["price change between quote and settlement", (L) => { run(L); return L.settle("k", good({ rate_revision: "synthetic-2027-01-01" }), NOW + 1); }, "rate revision changed"],
+  ["price change between quote and settlement", (L) => { run(L); return L.settle("k", good({ rate_revision: "synthetic-2027-01-01" }), NOW + 1); }, "rate revision mismatch"],
 ]) {
   const L = mk();
   const r = setup(L);

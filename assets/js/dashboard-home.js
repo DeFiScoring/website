@@ -214,14 +214,18 @@
       var meta = unscored ? B.UNKNOWN : B.forScore(score.score);
       pill.className = "defi-cred__band " + (unscored ? "" : B.className(score.score));
       pill.style.color = unscored ? B.UNKNOWN.color : "";
-      pill.textContent = meta.glyph + " " + meta.label +
+      pill.textContent = score.unavailable && window.DefiStatus
+        ? window.DefiStatus.STATES.unavailable.icon + " " + window.DefiStatus.STATES.unavailable.label
+        : meta.glyph + " " + meta.label +
         (unscored ? "" : " · " + B.rangeFor(meta.key)) +
         (!unscored && score.preliminary ? " · preliminary" : "");
     }
 
     var head = document.getElementById("score-headline");
     if (head) {
-      head.textContent = unscored
+      head.textContent = score.unavailable
+        ? "Score unavailable — our sources did not answer. This is not a zero."
+        : unscored
         ? "No score yet — nothing has been read on-chain for this wallet."
         : headline(score.score);
     }
@@ -252,17 +256,19 @@
     try {
       var base = (window.DEFI_RISK_WORKER_URL || "").replace(/\/$/, "");
       var res = await fetch(base + "/api/quota", { credentials: "include" });
-      if (!res.ok) return;
+      if (res.status === 401) { statState("stat-watched", "signed-out"); return; }
+      if (!res.ok) { statState("stat-watched", "unavailable"); return; }
       var j = await res.json();
       var q = j && j.quotas && j.quotas["watchlist.size"];
-      if (!q || typeof q.used !== "number") return;
+      if (!q || typeof q.used !== "number") { statState("stat-watched", "unavailable"); return; }
+      val.removeAttribute("data-state");
       val.textContent = q.used;
       if (meta) {
         meta.textContent = typeof q.limit === "number"
           ? "of " + q.limit + (j.tier ? " on " + j.tier[0].toUpperCase() + j.tier.slice(1) : "")
           : "no limit on your plan";
       }
-    } catch (e) { /* the tile just stays at its placeholder */ }
+    } catch (e) { statState("stat-watched", "unavailable"); }
   }
 
   // Text and table equivalent of the trend (#137), built from the same
@@ -274,14 +280,48 @@
     const d = new Date(raw);
     return isNaN(d.getTime()) ? null : d;
   }
+  // Missing time intervals (#534). The trend's x axis is a list of snapshots,
+  // not a time scale, so a stretch of days with no snapshot would be drawn as
+  // one ordinary step and the line would bridge it. Where the spacing between
+  // two snapshots is more than twice the usual spacing (and over two days),
+  // a gap entry is inserted: it plots as a break in the line, appears in the
+  // table as a row of its own, and the summary counts it.
+  const DAY_MS = 86400000;
+  function withGaps(history) {
+    const h = Array.isArray(history) ? history.filter((p) => !(p && p.gap)) : [];
+    if (h.length < 3) return h;
+    const times = h.map(pointTime);
+    if (times.some((t) => !t)) return h;
+    const deltas = [];
+    for (let i = 1; i < times.length; i++) deltas.push(times[i] - times[i - 1]);
+    const sorted = deltas.slice().sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    const limit = Math.max(2 * median, 2 * DAY_MS);
+    const out = [h[0]];
+    for (let i = 1; i < h.length; i++) {
+      const d = deltas[i - 1];
+      if (d > limit) {
+        out.push({ gap: true, score: null, model: null,
+          from: times[i - 1].toISOString().slice(0, 10), to: times[i].toISOString().slice(0, 10),
+          days: Math.round(d / DAY_MS), computed_at: times[i - 1].getTime() + d / 2 });
+      }
+      out.push(h[i]);
+    }
+    return out;
+  }
+
   function trendTable(canvas, history, expanded) {
     if (!window.DefiChartTable) return;
-    const rows = (history || []).map((p) => {
+    const all = (history || []).map((p) => {
+      if (p && p.gap) return { gap: true, date: "No snapshot, " + p.from + " to " + p.to, score: null, model: "no snapshot for " + p.days + " days", days: p.days };
       const t = pointTime(p);
       return { date: t ? t.toISOString().slice(0, 10) : (p.month || null), score: typeof p.score === "number" ? p.score : null, model: p.model || null };
     });
+    const rows = all.filter((r) => !r.gap);
+    const gaps = all.filter((r) => r.gap);
     const vals = rows.map((r) => r.score).filter((v) => typeof v === "number");
-    const last = (history || []).length ? pointTime(history[history.length - 1]) : null;
+    const real = (history || []).filter((p) => !(p && p.gap));
+    const last = real.length ? pointTime(real[real.length - 1]) : null;
     let summary;
     if (!rows.length) summary = "No score snapshots yet for this wallet.";
     else if (!vals.length) summary = rows.length + " snapshots, none with a score value.";
@@ -290,7 +330,9 @@
         (rows[0].date ? " from " + rows[0].date + " to " + rows[rows.length - 1].date : "") +
         ". Latest score " + (rows[rows.length - 1].score == null ? "unavailable" : rows[rows.length - 1].score) +
         "; lowest " + Math.min.apply(null, vals) + ", highest " + Math.max.apply(null, vals) + " on a 300–850 scale." +
-        (rows.length - vals.length ? " " + (rows.length - vals.length) + " snapshot(s) have no value." : "");
+        (rows.length - vals.length ? " " + (rows.length - vals.length) + " snapshot(s) have no value." : "") +
+        (gaps.length ? " " + gaps.length + " interval(s) with no snapshot, the longest " +
+          Math.max.apply(null, gaps.map((g) => g.days)) + " days, shown as a break in the line." : "");
     }
     window.DefiChartTable.attach(canvas, {
       title: "Score trend", unit: "score, 300–850", asOf: last, summary: summary, expanded: expanded,
@@ -300,14 +342,34 @@
         { key: "score", label: "Score", numeric: true },
         { key: "model", label: "Model version", format: (v) => v },
       ],
-      rows: rows.map((r) => Object.assign({}, r, { model: r.model || "not recorded" })),
+      // Gap rows sit in date order, so the table lists what the chart plots.
+      rows: all.map((r) => Object.assign({}, r, { model: r.model || "not recorded" })),
     });
+  }
+
+  // The trend note carries two meanings: "nothing yet" (plain .defi-empty)
+  // and "could not draw" (the shared unavailable state, #138), so a failed
+  // chart never looks like an empty history.
+  function trendNote(note, state, text) {
+    if (!note) return;
+    note.style.display = "";
+    if (state && window.DefiStatus) {
+      note.classList.remove("defi-empty");
+      note.setAttribute("data-state", state);
+      window.DefiStatus.render(note, state, { title: "Score trend", detail: text,
+        rely: "Your score history is unaffected; the table has the same values." });
+    } else {
+      note.classList.add("defi-empty");
+      note.removeAttribute("data-state");
+      note.textContent = text;
+    }
   }
 
   function renderTrend(history, meta) {
     const canvas = document.getElementById("score-trend");
     const note = document.getElementById("score-trend-note");
     if (!canvas) return;
+    history = withGaps(history);
     if (window._trendChart) { window._trendChart.destroy(); window._trendChart = null; }
     const hasChart = typeof Chart !== "undefined";
     trendTable(canvas, history, !hasChart && !!(history && history.length));
@@ -317,25 +379,20 @@
     // as everywhere else here: we could not look is never there is nothing.
     if (typeof Chart === "undefined") {
       canvas.style.display = "none";
-      if (note) {
-        note.style.display = "";
-        note.textContent = "The chart library did not load, so the trend cannot be drawn. " +
-          "Your score history is unaffected — reload to try again.";
-      }
+      trendNote(note, "unavailable", "The chart library did not load, so the trend cannot be drawn. Reload to try again.");
       return;
     }
     if (!history || history.length === 0) {
       canvas.style.display = "none";
-      if (note) {
-        note.style.display = "";
-        note.textContent = "Historical score trend will appear here once the scoring backend has snapshotted this wallet over time.";
-      }
+      trendNote(note, null, "Historical score trend will appear here once the scoring backend has snapshotted this wallet over time.");
       return;
     }
     canvas.style.display = "";
     if (note) {
       if (meta && meta.tier === "free" && meta.tier_cap_days && meta.tier_cap_days < 30) {
         note.style.display = "";
+        note.classList.add("defi-empty");
+        note.removeAttribute("data-state");
         note.innerHTML = 'Showing the last <strong>' + meta.days_applied + ' days</strong>. ' +
           '<a href="/pricing/" style="color:var(--defi-accent)">Upgrade to Pro</a> for full 30-day history.';
       } else {
@@ -345,6 +402,7 @@
     // Build sensible date labels — the history endpoint returns `computed_at`
     // (ms epoch); legacy callers use `date` / `captured_at` / `month`.
     const labels = history.map((p) => {
+      if (p.gap) return "no snapshot (" + p.days + " days)";
       const raw = p.computed_at || p.date || p.captured_at;
       if (raw) {
         try { return new Date(raw).toLocaleDateString(undefined, { month: "short", day: "numeric" }); } catch (e) {}
@@ -357,10 +415,13 @@
     // the model actually changed there, only that we started recording it.
     // Drawing a marker for that would assert a discontinuity we can't confirm.
     const modelMarkers = [];
-    for (let i = 1; i < history.length; i++) {
-      const prev = history[i - 1] && history[i - 1].model;
-      const cur = history[i] && history[i].model;
-      if (prev && cur && prev !== cur) modelMarkers.push({ index: i, label: cur });
+    // Gap entries carry no model: compare with the last real snapshot.
+    let prev = null;
+    for (let i = 0; i < history.length; i++) {
+      if (!history[i] || history[i].gap) continue;
+      const cur = history[i].model;
+      if (i > 0 && prev && cur && prev !== cur) modelMarkers.push({ index: i, label: cur });
+      prev = cur || null;
     }
     const modelChangePlugin = {
       id: "modelChange",
@@ -432,11 +493,41 @@
       console.warn("[dashboard] score trend chart failed:", e);
       window._trendChart = null;
       if (window.DefiChartTable && window.DefiChartTable.fallback) window.DefiChartTable.fallback(canvas);
-      if (note) {
-        note.style.display = "";
-        note.textContent = "The chart could not be drawn. The table below has the same values.";
-      }
+      trendNote(note, "unavailable", "The chart could not be drawn. The table below has the same values.");
     }
+  }
+
+  // Stat cards (#138): a card shows a figure, or a state in words. It never
+  // keeps the placeholder dash once loading ends, and a source that did not
+  // answer never reads as 0 or $0.
+  function statState(id, state, text) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.setAttribute("data-state", state);
+    el.innerHTML = window.DefiStatus
+      ? window.DefiStatus.badge(state, text ? { text: text } : undefined)
+      : (text || (state === "loading" ? "Loading" : "Unavailable"));
+  }
+  function statFigure(id, value, badge) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.removeAttribute("data-state");
+    el.textContent = value;
+    if (badge && window.DefiStatus) {
+      el.insertAdjacentHTML("beforeend", " " + window.DefiStatus.badge(badge.state, badge.text ? { text: badge.text } : undefined));
+      el.setAttribute("data-state", badge.state);
+    }
+  }
+  const STAT_IDS = ["stat-value", "stat-positions", "stat-alerts", "stat-watched"];
+
+  // Portfolio scan state. A payload with no chain list (an older worker)
+  // carries no evidence of failure, so it reads as observed unless flagged.
+  function portfolioState(portfolio) {
+    const p = portfolio || {};
+    const hasChains = Array.isArray(p.chains) || Array.isArray(p.chainSummaries);
+    if (hasChains && window.DefiStatus) return window.DefiStatus.fromScan(p);
+    if (p.partial) return { state: "partial", missing: "Some chains did not answer" };
+    return { state: null };
   }
 
   async function refresh() {
@@ -448,6 +539,9 @@
     grid.style.display = "";
 
     setNotice("home-status", "Loading on-chain data…");
+    const stats = document.getElementById("home-stats");
+    if (stats) stats.setAttribute("aria-busy", "true");
+    STAT_IDS.forEach((id) => statState(id, "loading"));
     try {
       const [score, portfolio, alerts] = await Promise.all([
         window.DefiAPI.getScore(wallet),
@@ -464,26 +558,34 @@
       const total = Number(portfolio.portfolioFiat != null ? portfolio.portfolioFiat
                                                            : portfolio.total_value_usd || 0);
       const fiat = (portfolio.fiat || fiatPref() || "USD").toUpperCase();
-      document.getElementById("stat-value").textContent = fmtFiat(total, fiat);
+      const scan = portfolioState(portfolio);
       const metaEl = document.getElementById("stat-value-meta");
-      if (metaEl) {
-        const activeChains = Number(portfolio.activeChains != null ? portfolio.activeChains
-                                  : (portfolio.chainSummaries || []).filter((c) => (c.total_value_usd || 0) > 0).length);
-        const totalTokens = Number(portfolio.totalTokens != null ? portfolio.totalTokens
-                                  : (portfolio.positions || []).length);
-        metaEl.textContent = "across " + activeChains + " chain" + (activeChains === 1 ? "" : "s") +
-                              " · " + totalTokens + " token" + (totalTokens === 1 ? "" : "s") +
-                              // #73: shown in USD when the requested currency's rate is unavailable.
-                              (portfolio.requested_fiat && portfolio.requested_fiat !== fiat
-                                ? " · in " + fiat + " (" + portfolio.requested_fiat + " rate unavailable)" : "");
+      if (scan.state === "unavailable") {
+        // Every chain failed: no figure at all, not $0 and not a position count.
+        statState("stat-value", "unavailable");
+        statState("stat-positions", "unavailable");
+        if (metaEl) metaEl.textContent = scan.missing || "No chain answered";
+      } else {
+        statFigure("stat-value", fmtFiat(total, fiat),
+          scan.state ? { state: scan.state, text: scan.state === "partial" ? scan.missing : null } : null);
+        if (metaEl) {
+          const activeChains = Number(portfolio.activeChains != null ? portfolio.activeChains
+                                    : (portfolio.chainSummaries || []).filter((c) => (c.total_value_usd || 0) > 0).length);
+          const totalTokens = Number(portfolio.totalTokens != null ? portfolio.totalTokens
+                                    : (portfolio.positions || []).length);
+          metaEl.textContent = "across " + activeChains + " chain" + (activeChains === 1 ? "" : "s") +
+                                " · " + totalTokens + " token" + (totalTokens === 1 ? "" : "s") +
+                                // #73: shown in USD when the requested currency's rate is unavailable.
+                                (portfolio.requested_fiat && portfolio.requested_fiat !== fiat
+                                  ? " · in " + fiat + " (" + portfolio.requested_fiat + " rate unavailable)" : "");
+        }
+        // Defensive: a payload missing `positions` used to throw here and
+        // blank the entire page, turning one absent field into a total outage.
+        statFigure("stat-positions", String((Array.isArray(portfolio.positions) ? portfolio.positions : []).length),
+          scan.state === "partial" ? { state: "partial" } : null);
       }
-      // Both reads are defensive: a payload missing `positions` or `items`
-      // used to throw here and blank the entire page with "Unable to load
-      // on-chain data", turning one absent field into a total outage.
-      document.getElementById("stat-positions").textContent =
-        (Array.isArray(portfolio.positions) ? portfolio.positions : []).length;
-      document.getElementById("stat-alerts").textContent =
-        (alerts && Array.isArray(alerts.items) ? alerts.items : []).length;
+      if (!alerts || alerts.unavailable || !Array.isArray(alerts.items)) statState("stat-alerts", "unavailable");
+      else statFigure("stat-alerts", String(alerts.items.length));
 
       // P2/P3 — per-chain scan status + holdings table.
       renderPortfolioStatus(portfolio);
@@ -517,6 +619,13 @@
     } catch (e) {
       console.error(e);
       setNotice("home-status", "Unable to load on-chain data: " + e.message);
+      // Whatever did not get a figure says so; no card is left on its dash.
+      STAT_IDS.forEach((id) => {
+        const el = document.getElementById(id);
+        if (el && el.getAttribute("data-state") === "loading") statState(id, "unavailable");
+      });
+    } finally {
+      if (stats) stats.removeAttribute("aria-busy");
     }
   }
 

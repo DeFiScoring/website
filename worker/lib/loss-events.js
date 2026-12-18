@@ -116,7 +116,15 @@ export const FIELD_SPECS = Object.freeze({
 const EVENT_ID_RE = /^ele_[0-7][0-9a-hjkmnp-tv-z]{25}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z)?$/;
 const DEC_RE = /^(0|[1-9]\d*)(\.\d+)?$/;
-const isDate = (s) => typeof s === 'string' && DATE_RE.test(s) && Number.isFinite(Date.parse(s));
+// A real calendar date: the day must exist in that month (leap years included). Date.parse
+// would roll 2026-02-30 over to March, and normalizes a valid T24:00Z end of day to the next
+// day, so the day is checked from the digits rather than by a round trip.
+const daysIn = (y, m) => (m === 2 ? ((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 29 : 28) : [4, 6, 9, 11].includes(m) ? 30 : 31);
+const isDate = (s) => {
+  if (typeof s !== 'string' || !DATE_RE.test(s) || !Number.isFinite(Date.parse(s))) return false;
+  const [y, m, d] = s.slice(0, 10).split('-').map(Number);
+  return m >= 1 && m <= 12 && d >= 1 && d <= daysIn(y, m);
+};
 const ms = (s) => Date.parse(s);
 const nonEmpty = (s) => typeof s === 'string' && s.trim().length > 0;
 
@@ -244,6 +252,8 @@ export function taxonomyChangelogProblems(log = TAXONOMY_CHANGELOG, { kinds = EV
   const seenK = new Set(), seenC = new Set();
   for (const e of log || []) {
     for (const f of TAXONOMY_CHANGE_FIELDS) if (!nonEmpty(e?.[f])) p.push(`unattributed:${e?.version ?? '?'}:${f}`);
+    // A present date must be a real calendar date; an empty one is already reported as unattributed.
+    if (nonEmpty(e?.date) && !isDate(e.date)) p.push(`invalid_date:${e?.version ?? '?'}`);
     const v = Number(e?.version);
     if (!(Number.isInteger(v) && v > prev)) p.push(`version_not_increasing:${e?.version}`);
     prev = Number.isInteger(v) ? v : prev;

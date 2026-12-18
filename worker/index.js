@@ -47,13 +47,14 @@
  *                                   the Pro API (higher rate limit).
  */
 
+import { cacheProtocolAbstention, readProtocolAbstention } from "./lib/protocol-abstention.js";
 import { handlePortfolio }       from "./handlers/portfolio.js";
 import { handleDeFi }            from "./handlers/defi.js";
 import { handleNfts }            from "./handlers/nfts.js";
 import { handleWalletScore, scoreAndPersistWallet } from "./handlers/wallet-score.js";
 import { handleRecommendations } from "./handlers/recommendations.js";
 import { handleProtocols }       from "./handlers/protocols.js";
-import { reportTrailer } from "./lib/report-issue.js";
+import { reportTrailer, reportLabels, defuseMentions, upstreamError } from "./lib/report-issue.js";
 
 // T6 / T6.5 — auth, billing, alerts. See worker/lib/{auth,tiers,stripe,email,
 // telegram,alerts}.js for the implementation. Routed below in dispatch().
@@ -101,6 +102,7 @@ import {
 import { scanAlertRules } from "./handlers/cron.js";
 import { runScheduledIngest } from "./handlers/ingest.js";
 import { runScheduledJob } from "./lib/scheduled-run.js";
+import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
 import { pruneJobRuns } from "./lib/jobs.js";
 import { optionalSession, requireSession, buildLogoutCookie, isCrossSiteRequest } from "./lib/auth.js";
 import { getSubscription, tierLimit } from "./lib/tiers.js";
@@ -116,6 +118,7 @@ import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
 import { handleAdminBackfill } from "./handlers/admin/backfill.js";
 import { handleV1 } from "./handlers/v1/index.js";
+import { handleReportsV2 } from "./handlers/reports-v2.js";
 import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
 import { isInternalPath } from "./lib/internal-paths.js";
 
@@ -660,7 +663,9 @@ async function protocolUnavailableOrStale(env, slug, reason, error) {
       });
     }
   }
-  return protocolUnavailable(reason, error);
+  const response = protocolUnavailable(reason, error);
+  await cacheProtocolAbstention(env, slug, await response.clone().json(), response.status);
+  return response;
 }
 
 // Does the stored labelled entry describe a later observation than `t` (ms)?
@@ -681,6 +686,8 @@ async function handleProtocolScore(slug, env) {
     // value (#124): it is ignored and the score is recomputed.
     if (hit && isLabelledEntry(hit)) return json({ ...hit, cached: true });
   }
+  const abstention = await readProtocolAbstention(env, slug);
+  if (abstention) return json({ ...abstention.body, cached: true }, abstention.http_status);
 
   let llama;
   try {
@@ -770,10 +777,10 @@ async function handleProtocolScore(slug, env) {
   };
   payload.as_of = new Date(observedAt).toISOString(); // Date.now so a test clock governs age
 
-  // Only a score is cached (SCORE_CACHE_TTL_SECONDS, 6h; a partial one 120 s,
-  // #551). A withheld score is not written, like every other answer without a
-  // number here, so the next request reads the upstream again. Brief abstention
-  // caching is an open decision (docs/data-status.md). Last-good is unchanged.
+  // A number is cached as a score (6h, a partial one 120s, #551). A withheld
+  // score is not a score or a last-good copy; it is a brief numeric-free
+  // abstention so the labelled answer can be replayed. Last-good is unchanged.
+  if (result.score === null) await cacheProtocolAbstention(env, slug, payload, 200);
   if (env.DEFI_CACHE && result.score != null) {
     const ttl = Number(result.status === "partial" ? env.PARTIAL_CACHE_TTL_SECONDS || "120" : env.SCORE_CACHE_TTL_SECONDS || "21600");
     // An older observation never replaces a newer stored one: two refreshes
@@ -1608,22 +1615,22 @@ async function handleReportIssue(request, env) {
   try { data = await request.json(); }
   catch { return json({ success: false, error: "Invalid JSON" }, 400); }
 
-  const title = (data.title || "").toString().trim();
-  const userBody = (data.body || "").toString().trim();
-  if (!title || !userBody) {
+  const titleRaw = (data.title || "").toString().trim();
+  const bodyRaw = (data.body || "").toString().trim();
+  if (!titleRaw || !bodyRaw) {
     return json({ success: false, error: "title and body are required" }, 400);
   }
-  if (title.length > 200) {
+  if (titleRaw.length > 200) {
     return json({ success: false, error: "title must be ≤ 200 characters" }, 400);
   }
-  if (userBody.length > 8000) {
+  if (bodyRaw.length > 8000) {
     return json({ success: false, error: "body must be ≤ 8000 characters" }, 400);
   }
-
-  const labels = Array.isArray(data.labels) && data.labels.length
-    ? data.labels.filter((l) => typeof l === "string").slice(0, 10)
-    : ["user-report"];
-
+  // Mentions are defused and labels stay on the allowlist. The public issue
+  // still carries only the page path: wallet and User-Agent are not sent.
+  const title = defuseMentions(titleRaw);
+  const userBody = defuseMentions(bodyRaw);
+  const labels = reportLabels(data);
   const trailer = reportTrailer(data);
 
   const ghRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/issues`, {
@@ -1639,8 +1646,8 @@ async function handleReportIssue(request, env) {
   });
 
   if (!ghRes.ok) {
-    const text = await ghRes.text();
-    return json({ success: false, error: "GitHub API error", status: ghRes.status, detail: text.slice(0, 400) }, 502);
+    await ghRes.text();
+    return json(upstreamError(ghRes.status), 502);
   }
 
   const issue = await ghRes.json();
@@ -2105,7 +2112,7 @@ export default {
     }
   },
   // Cron Trigger handler. Configured in wrangler.jsonc `triggers.crons`:
-  //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4)
+  //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4), sanctions refresh, review-queue producers (#235)
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
   //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
   //   "*/30 * * * *"  — every 30 min: runScheduledIngest (asset ingestion, #144; off by default)
@@ -2134,9 +2141,8 @@ export default {
 
     if (event.cron === "17 3 * * *") {
       track("retention-prune", () => runRetentionPrune(env));
-      // Same daily tick refreshes the sanctions overlay. Independent of the
-      // prune: a failure in either must not skip the other, and the refresh
-      // reports rather than throws.
+      // Same tick: sanctions overlay and review-queue producers, each independent (a failure skips no other).
+      track("review-queue", () => runReviewQueueProducers(env));
       track("sanctions-refresh", () =>
         refreshSanctionsList(env).then((r) => {
           if (!r.ok && !r.skipped) console.warn("[sanctions] refresh failed:", JSON.stringify(r));
@@ -2530,6 +2536,10 @@ async function dispatch(request, env, peekedAddr) {
       if (res) return res;
     }
 
+    // Pro reports (#774; docs/data-contracts/reports-v2.md): each route but capabilities is off until its PRO_REPORT_FLAGS flag.
+    if (url.pathname === "/api/v2/reports" || url.pathname.startsWith("/api/v2/reports/")) {
+      return handleReportsV2(request, env, { session: requireSession, r2: env.PRO_REPORTS_R2, queue: env.PRO_REPORTS_QUEUE });
+    }
     if (request.method === "GET" && url.pathname.startsWith("/onchain/")) {
       return handleOnchain(url.pathname.slice("/onchain/".length), env);
     }

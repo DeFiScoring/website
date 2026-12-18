@@ -1,0 +1,112 @@
+// Risk R7 (#766): restricted cash and shared liquidity, allocated once. Synthetic treasury.
+import { allocate, exhaustiveCoverage, settledCashAt, localInstant, freezeDecision, measureOutcomes } from "../worker/lib/risk/cash-allocator.js";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const D = (d, h = 0) => new Date(Date.UTC(2026, 11, d, h)).toISOString();
+const H = (h) => new Date(Date.UTC(2026, 11, 1, 0) + h * 3.6e6).toISOString();
+const bill = (r, id) => r.bills.find((b) => b.id === id);
+
+// Case 1: payroll-only cash, unrestricted cash, a later receipt.
+const case1 = {
+  currency: "USD", settlement_tz: "UTC",
+  sources: [
+    { id: "cash_payroll", kind: "cash", amount: "50000", uses: ["payroll"] },
+    { id: "cash_free", kind: "cash", amount: "60000" },
+    { id: "rcpt_day4", kind: "receipt", amount: "30000", bank_credit_at: D(4) },
+    { id: "rcpt_early", kind: "receipt", amount: "30000", bank_credit_at: D(2, 12), scenario: "early_receipt" },
+  ],
+  bills: [
+    { id: "payroll", category: "payroll", amount: "80000", due_at: D(1, 17) },
+    { id: "debt", category: "debt", amount: "60000", due_at: D(3, 17) },
+  ],
+};
+{
+  const r = allocate(case1);
+  check("payroll 80k on day 1 is covered", bill(r, "payroll").shortfall === "0", r.bills);
+  check("…using the 50k payroll-only cash first", bill(r, "payroll").sources.find((s) => s.id === "cash_payroll")?.amount === "50000");
+  check("debt 60k on day 3 is short 30k", bill(r, "debt").shortfall === "30000", r.bills);
+  check("the day-4 receipt does not cover a day-3 bill", !bill(r, "debt").sources.some((s) => s.id === "rcpt_day4"));
+  const s = allocate(case1, { scenarios: ["early_receipt"] });
+  check("a permitted receipt before the day-3 cutoff closes the gap only in its scenario", bill(s, "debt").shortfall === "0" && bill(r, "debt").shortfall === "30000");
+  const ex = exhaustiveCoverage(case1);
+  check("lexicographic coverage equals exhaustive enumeration (case 1)", ex.every((e) => bill(r, e.id).covered === e.covered), ex);
+  const ex2 = exhaustiveCoverage(case1, { scenarios: ["early_receipt"] });
+  check("…and with the early-receipt scenario", ex2.every((e) => bill(s, e.id).covered === e.covered), ex2);
+  const used = new Map();
+  for (const b of r.bills) for (const x of b.sources) used.set(x.id, (used.get(x.id) || 0) + Number(x.amount));
+  check("no source is spent twice", used.get("cash_free") <= 60000 && used.get("cash_payroll") <= 50000, [...used]);
+  const flipped = allocate(case1, { priority: { version: "priority/debt-first", order: ["debt", "payroll"] } });
+  check("changing priority moves the shortfall: debt-first covers debt, payroll short 30k",
+    bill(flipped, "debt").shortfall === "0" && bill(flipped, "payroll").shortfall === "30000" && flipped.priority_version === "priority/debt-first", flipped.bills);
+  const exF = exhaustiveCoverage(case1, { priority: { order: ["debt", "payroll"] } });
+  check("…which also matches exhaustive enumeration", exF.every((e) => bill(flipped, e.id).covered === e.covered), exF);
+}
+
+// Case 2: cash, two claims securing a nonrenewable facility, one bill.
+const case2 = (over = {}) => ({
+  currency: "USD",
+  sources: [
+    { id: "cash", kind: "cash", amount: "20000" },
+    { id: "claim_A", kind: "claim", reviewed: true, amount: "50000", available_at: H(6) },
+    { id: "claim_B", kind: "claim", reviewed: true, amount: "50000", available_at: over.b_at ?? H(18) },
+    { id: "facility", kind: "facility", limit: over.limit === undefined ? "60000" : over.limit, secured_by: ["claim_A", "claim_B"], available_at: H(0) },
+  ],
+  bills: [{ id: "bill_100k", category: "ops", amount: "100000", due_at: H(24) }],
+});
+{
+  const r = allocate(case2());
+  check("20k cash + 60k facility against 100k → shortfall 20k (claims repay the facility; never counted twice)", r.bills[0].shortfall === "20000", r);
+  check("the claims are excluded as pledged_to_facility", r.excluded_sources.filter((x) => x.reason === "pledged_to_facility").length === 2);
+  const late = allocate(case2({ b_at: H(30) }));
+  check("delaying claim B beyond the deadline → shortfall 30k", late.bills[0].shortfall === "30000", late.bills);
+  const unk = allocate(case2({ limit: null }));
+  check("unknown facility capacity → gap range 0–80k", unk.bills[0].shortfall_range.low === "0" && unk.bills[0].shortfall_range.high === "80000" && unk.bills[0].status === "unresolved_bound", unk.bills);
+  const zero = allocate(case2({ limit: "0" }));
+  check("observed zero capacity → gap 80k", zero.bills[0].shortfall === "80000" && zero.bills[0].shortfall_range.low === "80000");
+}
+
+// Case 3: provider completion is not bank credit; time zones, fees, ineligible recipients.
+{
+  const src = [{ id: "rcpt", kind: "receipt", amount: "10000", provider_complete_at: H(9), bank_credit_at: H(16) }];
+  check("provider complete at h9, bank credit at h16 → zero settled bank cash at h12", settledCashAt(src, H(12)) === "0");
+  check("…and 10k at h16", settledCashAt(src, H(16)) === "10000");
+  check("a receipt with only provider completion is never settled", settledCashAt([{ id: "r", kind: "receipt", amount: "5", provider_complete_at: H(1) }], H(100)) === "0");
+  const r = allocate({ currency: "USD", sources: src, bills: [{ id: "b", category: "ops", amount: "10000", due_at: H(12) }] });
+  check("so a h12 bill is not covered by it", r.bills[0].shortfall === "10000");
+  // Same instant in two offsets → same answer.
+  const a = allocate({ currency: "USD", sources: src, bills: [{ id: "b", category: "ops", amount: "10000", due_at: "2026-12-01T16:00:00+00:00" }] });
+  const b = allocate({ currency: "USD", sources: src, bills: [{ id: "b", category: "ops", amount: "10000", due_at: "2026-12-01T11:00:00-05:00" }] });
+  check("the same cutoff written in two time zones gives the same result", a.bills[0].shortfall === "0" && b.bills[0].shortfall === "0");
+  // DST: 17:00 New York cutoff on the US spring-forward day.
+  check("17:00 New York before DST (2026-03-07) = 22:00Z", localInstant("2026-03-07", "17:00", "America/New_York") === "2026-03-07T22:00:00.000Z");
+  check("17:00 New York after DST (2026-03-09) = 21:00Z", localInstant("2026-03-09", "17:00", "America/New_York") === "2026-03-09T21:00:00.000Z");
+  const dst = { currency: "USD", settlement_tz: "America/New_York",
+    sources: [{ id: "r", kind: "receipt", amount: "1000", bank_credit_at: "2026-03-09T21:30:00Z" }],
+    bills: [{ id: "b", category: "ops", amount: "1000", due_at: localInstant("2026-03-09", "17:00", "America/New_York") }] };
+  check("a 21:30Z credit misses a 17:00 New York cutoff after DST", allocate(dst).bills[0].shortfall === "1000");
+  const fee = allocate({ currency: "USD", sources: [{ id: "r", kind: "receipt", amount: "1000", fee: "15", bank_credit_at: H(1) }], bills: [{ id: "b", category: "ops", amount: "1000", due_at: H(2) }] });
+  check("fees reduce the usable receipt: 1,000 less 15 leaves a 15 gap", fee.bills[0].shortfall === "15");
+  const inel = allocate({ currency: "USD", sources: [{ id: "c", kind: "cash", amount: "500" }],
+    bills: [{ id: "x", category: "ops", amount: "500", due_at: H(1), beneficiary_eligible: false }, { id: "y", category: "ops", amount: "500", due_at: H(2) }] });
+  check("an explicitly ineligible recipient is excluded with a reason, and its cash goes to the next bill",
+    inel.excluded_bills[0]?.reason === "recipient_ineligible" && inel.bills.length === 1 && inel.bills[0].shortfall === "0");
+}
+
+// Frozen predictions measured at maturity.
+{
+  const r = allocate(case1);
+  const f = freezeDecision(r, { decided_at: D(1) });
+  let threw = false; try { f.predictions[0].status = "x"; } catch { threw = true; }
+  check("the decision record is immutable", Object.isFrozen(f.predictions[0]) && (threw || f.predictions[0].status !== "x"));
+  const m = measureOutcomes(f, { payroll: { status: "short", due_at: D(1, 17) }, debt: { status: "unresolved" } });
+  check("false coverage and unresolved are counted separately", m.false_coverage.join() === "payroll" && m.unresolved.join() === "debt");
+  const m2 = measureOutcomes(f, { payroll: { status: "paid", paid_at: D(1, 20), due_at: D(1, 17) }, debt: { status: "short", due_at: D(3, 17) } });
+  check("late settlement is its own count; a predicted shortfall that was short is correct", m2.late_settlement.join() === "payroll" && m2.correct.join() === "debt" && m2.false_coverage.length === 0);
+}
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

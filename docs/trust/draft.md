@@ -1,5 +1,7 @@
 # Security and trust page: draft and confirmation record (#541)
 
+> **Superseded for the register (S17, 2026-12-17).** The statements, confirmation rows and processor list now live in `_data/trust_register.json`, and `scripts/trust-register.mjs` checks them (`test/trust-register.mjs`). The generated record is [`confirmation-record.md`](confirmation-record.md). `processors.json` is removed. Its 13 rows were re-derived from the Worker's call sites and the browser CSP at `a0141620`. That added Telegram, GitHub (the in-app issue form) and the static CDNs, and confirmed that The Graph is not called. This draft is kept for its history and the status-page resolution.
+
 Status: **draft, not published.** Prepared by S15 on 2026-12-14 at `df2de95`. Publishing needs:
 - the owner's attestation of each row marked "owner";
 - a security review of the text;
@@ -40,7 +42,7 @@ No statement below may be softened into a weaker one. A statement that cannot be
 | C6 | Retention as in privacy.md §6; profile download and erasure on the account page | privacy.md; `test/dsar.mjs` | confirmed (policy + test) |
 | C7 | Vulnerability reporting route | SECURITY.md uses GitHub private vulnerability reporting. A public page must not link the source repository (`test/claims.mjs` rule) | **owner decision**: a contact route that can be stated on the page (e.g. a security mailbox) |
 | C8 | Incident communication | none recorded | **owner decision**; omit the section until decided |
-| C9 | Processor list | `docs/trust/processors.json` (13 rows from code + privacy.md) | **owner** attests per row. See the mismatches below |
+| C9 | Processor list | `docs/trust/processors.json` (13 rows from code + privacy.md; superseded by `_data/trust_register.json`) | **owner** attests per row. See the mismatches below |
 
 Excluded by rule: certification, "audited", uptime and compliance wording; internal hostnames, secret names, control detail. No encryption-at-rest or tenant-isolation statement is included, because neither has been confirmed (#541 research basis).
 

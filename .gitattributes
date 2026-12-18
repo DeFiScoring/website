@@ -6,3 +6,9 @@ docs/validation/residual/patches/**/*.patch whitespace=-blank-at-eol,-blank-at-e
 test/fixtures/changelog/conflict-changelog/CHANGELOG.md -whitespace conflict-marker-size=64
 test/fixtures/changelog/conflict-note/notes/47-x.md -whitespace conflict-marker-size=64
 test/fixtures/changelog/empty-body/notes/46-x.md -whitespace
+# Browser evidence (2026-12-15) keeps the bytes the site produced: exported CSVs
+# end lines in CRLF (RFC 4180), TSV rows end in an empty tab-separated field,
+# and PDFs are binary. Rewriting them would change the evidence.
+docs/handoffs/2026-12-15/browser-evidence/**/*.csv -whitespace
+docs/handoffs/2026-12-15/browser-evidence/**/*.tsv -whitespace
+docs/handoffs/2026-12-15/browser-evidence/**/*.pdf binary
