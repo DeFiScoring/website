@@ -52,7 +52,9 @@ export async function getRecommendations(env, {
 
     // Base score from DeFiLlama TVL (log-scaled so a $1B protocol doesn't
     // 1000x outscore a $1M one). Defaults to 30 if no DeFiLlama data.
-    const tvl = p.defillama?.tvlUsd || 0;
+    // An unknown TVL stays null in the output and is never shown as $0 (#580).
+    const tvlRaw = p.defillama?.tvlUsd;
+    const tvl = typeof tvlRaw === 'number' && Number.isFinite(tvlRaw) ? tvlRaw : null;
     const tvlScore = tvl > 0 ? Math.min(100, 30 + Math.log10(tvl) * 8) : 30;
 
     // Audits boost.

@@ -68,6 +68,7 @@ const server = http.createServer((req, res) => {
       if (faults.methods === "html404") return send(404, "text/html", "<html><title>Page not found</title></html>");
       if (faults.methods === "json404") return send(404, JSON_T, JSON.stringify({ wallet: true, email: false, google: false }), NO_STORE);
       if (faults.methods === "html200") return send(200, "text/html", "<html><title>DeFi Scoring</title></html>");
+      if (faults.methods === "walletFalse") return send(200, JSON_T, JSON.stringify({ wallet: false, email: false, google: false }), NO_STORE);
       if (faults.methods === "noKeys") return send(200, JSON_T, JSON.stringify({ ok: true }), NO_STORE);
       if (faults.methods === "wrongType") return send(200, JSON_T, JSON.stringify({ wallet: true, email: "no", google: false }), NO_STORE);
       if (faults.methods === "cacheable") return send(200, JSON_T, JSON.stringify({ wallet: true, email: false, google: false }), { "cache-control": "public, max-age=60" });
@@ -218,6 +219,8 @@ r = await go({ bound: true, methods: "noKeys" }, [], BOUND);
 check("bound: /api/auth/methods as JSON without the expected keys fails the api check", onlyFails(r, "api", /no boolean wallet, email, google/), r.out);
 r = await go({ bound: true, methods: "wrongType" }, [], BOUND);
 check("bound: /api/auth/methods with a non-boolean key fails the api check", onlyFails(r, "api", /no boolean email:/), r.out);
+r = await go({ bound: true, methods: "walletFalse" }, [], BOUND);
+check("bound: wallet:false fails even when every method is boolean", onlyFails(r, "api", /wallet must be true/), r.out);
 r = await go({ bound: true, methods: "cacheable" }, [], BOUND);
 check("bound: /api/auth/methods without no-store fails the api check", onlyFails(r, "api", /not no-store \(cache-control: public, max-age=60\)/), r.out);
 

@@ -55,7 +55,7 @@ const { buildSnapshot, persistSnapshot, replaySnapshot, diffSnapshots } = await 
 const { handleV1Directory } = await imp("worker/handlers/v1/assets.js");
 const { handleV1Rankings, MEASURE_KEY } = await imp("worker/handlers/v1/rankings.js");
 const { nettedSupply } = await imp("worker/lib/supply-netting.js");
-const { NETTING_RULES_VERSION } = await imp("worker/lib/supply-netting.js");
+const { NETTING_RULES_VERSION, UNRECONCILED_POLICY } = await imp("worker/lib/supply-netting.js");
 
 const MIG = path.join(root, "migrations");
 const H = 3_600_000, DAY = 24 * H;
@@ -263,10 +263,25 @@ console.log("\n── 4-stale-floor and 5-spam-collection");
   check("integrated", "API (5): the spam collection is excluded with its reason and absent from ranked rows", sp && sp.rank_status === "excluded" && sp.reason === "excluded-spam");
   await publish(db, "nft", T2, [fresh], { maxAge: 3 * DAY });
   const r2 = await api(db, "/api/v1/rankings/nft");
-  gap("#172: NFT indicative value is never published under a capitalization key",
-    !(r2.text.includes(MEASURE_KEY) || r2.text.includes("circulating_market_cap")),
-    "worker/lib/rank-snapshot.js measure is fixed to circulating_market_cap (#165); worker/handlers/v1/rankings.js serves every cohort under MEASURE_KEY (#166)", rowOf(r2.body, col));
-  gap("#172: the NFT row is labelled 'indicative'", /indicative/.test(r2.text), "worker/handlers/v1/rankings.js (#166) / #172");
+  // #172 (owner decision, 15 Dec): own key `indicative_value`, labelled on every row.
+  check("integrated", "API (#172): NFT indicative value is never published under a capitalization key",
+    !(r2.text.includes(MEASURE_KEY) || r2.text.includes("circulating_market_cap")), rowOf(r2.body, col));
+  const nr = rowOf(r2.body, col);
+  check("integrated", "API (#172): the ranked NFT row carries indicative_value, measure 'indicative' and its label",
+    nr && nr.indicative_value?.value != null && nr.indicative_value.measure === "indicative" && /not market cap/.test(nr.indicative_value.label), nr);
+  check("integrated", "API (#172): snapshot meta names the NFT measure and label", r2.body.meta.coverage?.snapshot?.measure === "indicative_value" && /not market cap/.test(r2.body.meta.coverage.snapshot.label), r2.body.meta);
+  const cd = await api(db, `/api/v1/assets/${col}/capitalization`);
+  check("integrated", "API (#172): collection capitalization detail uses indicative_value, never the cap key",
+    cd?.status === 200 && cd.body.data.indicative_value?.measure === "indicative" && !cd.text.includes("circulating_market_cap"), cd?.body);
+  const ch = await api(db, `/api/v1/assets/${col}/capitalization/history`);
+  check("integrated", "API (#172): collection history points use indicative_value with the label",
+    ch?.status === 200 && ch.body.data.length > 0 && ch.body.data.every((x) => x.indicative_value?.measure === "indicative") && !ch.text.includes("circulating_market_cap"), ch?.body);
+  const wd = await handleV1Rankings(new Request(`https://defiscoring.test/api/v1/assets/${col}/capitalization`), { HEALTH_DB: db }, { now: () => NOW, withheldFields: ["indicative_value"] });
+  const wb = JSON.parse(await wd.text());
+  check("integrated", "API (#172): licence withholding by name applies to indicative_value", wb.data.indicative_value.value === null && wb.data.indicative_value.reason === "licence", wb.data);
+  const fx = await api(db, "/api/v1/rankings/fungible");
+  check("integrated", "API (#172): the fungible cohort still uses circulating_market_cap with no indicative label",
+    fx.status === 200 && !fx.text.includes("indicative_value"), fx.body?.meta);
   let recErr = null;
   try {
     await recordDecision(db, { subject: S(spam, "nft_collection"), result: evaluate({ identity: "unresolved", class: "nft_collection", independent_sources: 0, supply_attributable: false, data_age_s: 3600, duplicate_of: null, licence_restricted: false, symbol: "SPAM", name: "Spam collection" }), decided_at: T1 - DAY, decided_by: "job:fixture", class: "nft_collection", chains: ["eip155:1"] });
@@ -330,12 +345,18 @@ console.log("\n── 7-cross-chain-stablecoin");
   const sum = legs.filter((l) => l.counted).reduce((acc, l) => acc + BigInt(l.supply.base) * 10n ** BigInt(18 - l.supply.decimals), 0n);
   check("fixture-only", "API: per-chain legs in representations_netted sum to the asset's counted supply (leg content written by the fixture assembler)",
     sum === 1375000n * 10n ** 18n, sum.toString());
-  // Unreconciled policy: #164 rules v1 'flag' vs #165 FLAG_REASONS 'withhold'.
+  // Unreconciled policy. The owner decided on withhold (#164 rules 1.1.0, matching
+  // #165 FLAG_REASONS). With an older #164 kernel ('flag') this stays a named gap.
   const short = { ...escrow, base: "30000" + E6 };
   const memU = await member(db, x, T1, { cls: "stablecoin", depSupply: true, nettingRelationships: rels, extraLegObs: [short] });
   const bU = await buildSnapshot({ cohort_id: "fungible", snapshot_at: iso(T1), max_observation_age_s: 86400, policies: POLICIES, crawl: { complete: true }, members: [memU] });
-  gap("#164/#165: an unreconciled bridge follows one policy (#164 rules v1: flag and keep the cap; #165: withheld unreconciled-representation)",
-    bU.rows[0].row_status === "ranked", "decision between docs/methodology/capitalization-double-counting.md rule 4 (#164, session 09) and worker/lib/rank-snapshot.js FLAG_REASONS (#165, session 04)", bU.rows[0]);
+  if (UNRECONCILED_POLICY === "withhold") {
+    check("integrated", `unreconciled bridge (escrow 30,000 < minted 40,000): #164 ${NETTING_RULES_VERSION} withholds and #165 withholds as unreconciled-representation — one policy`,
+      memU.inputs.netting_status === "unreconciled" && !memU.supply && bU.rows[0].row_status === "withheld" && bU.rows[0].reason === "unreconciled-representation", { netting: memU.inputs.netting_status, row: bU.rows[0] });
+  } else {
+    gap(`#164/#165: an unreconciled bridge follows one policy (#164 ${NETTING_RULES_VERSION}: ${UNRECONCILED_POLICY}; #165: withheld unreconciled-representation)`,
+      bU.rows[0].row_status === "ranked", "#164 rules 1.1.0 (withhold) not in this tree: worker/lib/supply-netting.js (session 09, PR #420)", bU.rows[0]);
+  }
 }
 
 // ---- 8. rank replay ----------------------------------------------------------------------

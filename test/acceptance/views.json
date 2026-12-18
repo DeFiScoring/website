@@ -46,7 +46,7 @@
     },
     {
       "path": "/dashboard/market-intel/",
-      "heading": "Market Intelligence",
+      "heading": "Usage telemetry",
       "present": true,
       "data": true
     },
@@ -115,27 +115,5 @@
     }
   },
   "known_failures": [
-    {
-      "check": "focused control visible with indicator",
-      "detail": "select#defi-fiat-pref-select",
-      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)",
-      "views": [
-        "/audits/",
-        "/audits/aave-v3-openzeppelin/",
-        "/dashboard/",
-        "/dashboard/score/",
-        "/dashboard/portfolio/",
-        "/dashboard/market-intel/"
-      ]
-    },
-    {
-      "check": "no horizontal scroll",
-      "detail": "> 390",
-      "issue": "#139 (methodology.md:16-19 score table, no horizontal-scroll wrapper)",
-      "views": [
-        "/methodology/"
-      ],
-      "note": "431px at bc3abb1 (four columns); 543px at main 727df06 after #174 added a fifth column. Same table."
-    }
   ]
 }

@@ -76,6 +76,27 @@ eligibility.
 ## Not in this slice
 
 - No HTTP routes or `worker/index.js` wiring (coordinated on #200); the admin console is #244.
-- Step-up for approve/apply is #242; permissions come from #239 (`routing.*` actions to be added there).
+- ~~Step-up for approve/apply is #242; permissions come from #239.~~ Done 2026-12-18 (S24), see below.
 - Durable audit (#236) consumes `routing_events` as an outbox; the relay is not built here.
 - Health-driven drain and failback are #259; enrollment transitions are #214.
+
+## Authorization (2026-12-18, S24; S12 criterion 44)
+
+Worker code changes routing only through `routingAdmin` (`propose`, `proposeRollback`, `reject`, `approve`,
+`apply`). Each call takes the `requirePrincipal` context (`{ user, principal, mode }`) and refuses before
+writing anything:
+
+| Operation | Permission (scope = env × chain × capability × workload) | Step-up (`routing.publish`, class `routing`) |
+|---|---|---|
+| propose, proposeRollback, reject | `routing.publish` | — |
+| approve | `routing.publish` | grant bound to `{ op: "approve", revision_id, content_hash }` |
+| apply | `routing.publish` | grant bound to `{ op: "apply", revision_id, content_hash, expected_active_id }` |
+
+- Refusals: `forbidden` (detail is the `authorize()` reason), `step_up_required`, `step_up_unavailable`.
+  Proposer ≠ approver (`self_approval`) is unchanged and does not consume the grant.
+- The grant's consumption is appended to the same D1 batch as the status change or pointer move (`extra`). A grant
+  consumed by a competing request aborts the change: no approval, no event.
+- `routing.publish` is `planned`, so in `AUTHZ_MODE=legacy` no one can publish through `routingAdmin`.
+- The raw functions keep their signatures for tests and the simulator. `test/control-plane-adversarial.mjs` fails if
+  a module under `worker/` imports `propose`, `approve`, `apply`, `reject` or `proposeRollback`.
+- Record: `docs/verification/2026-12-18-s24-control-plane-defects.md`.

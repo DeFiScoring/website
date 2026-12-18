@@ -20,8 +20,12 @@
 //      primary key and column, #594; only REVIEWED_TRANSFORMS may change a
 //      value, drop or rename a column), and the queries the 0014-era Worker
 //      runs (old-Worker compatibility probes) return the same answers. A
-//      third seed stage after 0021 puts rows in job, registry and lineage
-//      tables; tables that never hold rows are listed as not compared.
+//      third seed stage after 0021 puts rows in job, registry, lineage and
+//      model-registry tables, and a fourth after 0027 in the observation and
+//      cap/fdv tables. A migration that alters, drops, guards (trigger or
+//      unique index) or rewrites an existing table with no seeded rows fails
+//      (#82); tables no later migration touches and that never hold rows are
+//      listed as not compared.
 //
 // Usage:
 //   node test/migrations-order.mjs              # working tree's migrations/
@@ -49,6 +53,12 @@ export const SEED_STAGES = [
   // Job state (0016), registry (0018) and lineage (0020) tables, so the
   // migrations after 0021 are compared against rows in them too (#594).
   { after: 21, file: "populated-0021.sql" },
+  // Observation and derived-row tables (0027), so 0042's guards are created
+  // over existing cap/fdv rows (#82).
+  { after: 27, file: "populated-0027.sql" },
+  // Staff role assignments (0029), so 0031's last-owner guards are created
+  // over existing rows (#239, #243).
+  { after: 30, file: "populated-0030.sql" },
 ];
 
 // Reviewed transformations (#594): the only value changes a post-baseline
@@ -310,6 +320,13 @@ export function checkPopulatedUpgrade(migrations, opts = {}) {
       rows = snapshot(db);
       for (const [t, v] of Object.entries(rows)) { seen.add(t); if (v.rows.length) populated.add(t); }
     }
+    if (rows) {
+      // A table this migration changes must hold rows when it runs, or the
+      // change is checked against nothing (#82): seed it in a stage.
+      for (const t of changedTables(m.sql)) {
+        if (t in rows && !rows[t].rows.length) notes.push(`changes table ${t}, which has no seeded rows before it: add rows to a populated-*.sql stage`);
+      }
+    }
     try { db.exec(m.sql); }
     catch (e) {
       const msg = `${m.name}: failed on the populated database: ${e.message}`;
@@ -346,6 +363,29 @@ export function checkPopulatedUpgrade(migrations, opts = {}) {
   db.close();
   const uncompared = [...seen].filter((t) => !populated.has(t)).sort();
   return { errors, steps, tables, compared, uncompared };
+}
+
+/**
+ * Existing tables a migration alters, drops, rebuilds, guards with a trigger
+ * or a unique index, or rewrites with UPDATE/DELETE. Tables it creates itself
+ * are not "existing". Comments are ignored.
+ * @param {string} sql
+ * @returns {string[]}
+ */
+export function changedTables(sql) {
+  const body = sql.replace(/--[^\n]*/g, "");
+  const created = new Set([...body.matchAll(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`]?(\w+)/gi)].map((x) => x[1]));
+  const out = new Set();
+  const PATTERNS = [
+    /ALTER\s+TABLE\s+["`]?(\w+)/gi,
+    /DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?["`]?(\w+)/gi,
+    /CREATE\s+TRIGGER\b[^;]*?\bON\s+["`]?(\w+)/gi,
+    /CREATE\s+UNIQUE\s+INDEX\b[^;]*?\bON\s+["`]?(\w+)/gi,
+    /(?:^|;)\s*UPDATE\s+["`]?(\w+)/gi,
+    /(?:^|;)\s*DELETE\s+FROM\s+["`]?(\w+)/gi,
+  ];
+  for (const re of PATTERNS) for (const x of body.matchAll(re)) if (!created.has(x[1])) out.add(x[1]);
+  return [...out].sort();
 }
 
 export function loadDir(dir) {
@@ -528,6 +568,14 @@ function selfTest() {
     const full = checkPopulatedUpgrade(all);
     ok(full.uncompared.length > 0 && !full.uncompared.includes("job_runs") && full.uncompared.includes("risk_snapshots"),
        "tables with no seeded rows are reported as not compared");
+    // #82: a later migration that guards or alters an unseeded table fails.
+    ok(changedTables("CREATE TABLE a (x); CREATE TRIGGER t BEFORE INSERT ON b BEGIN SELECT 1; END; ALTER TABLE c ADD COLUMN y; CREATE INDEX i ON d (x);").join() === "b,c",
+       "changedTables: a trigger or ALTER on an existing table counts; a new table and a plain index do not");
+    const unseeded = checkPopulatedUpgrade([...all, { name: next, sql: "ALTER TABLE risk_snapshots ADD COLUMN fixture_note TEXT;" }]);
+    ok(unseeded.errors.some((e) => e.startsWith(`${next}: changes table risk_snapshots, which has no seeded rows`)),
+       "a migration that alters a table with no seeded rows fails, named");
+    ok(full.errors.length === 0 && ["cap_observations", "fdv_observations", "model_transitions"].every((t) => !full.uncompared.includes(t)),
+       "every table a later migration guards or alters is seeded before it (cap/fdv before 0042, model_transitions before 0025)");
   }
   ok(add("0015_broken.sql", "CREATE TABLE x (").errors.some((e) => /failed on the populated database/.test(e)),
      "a migration that errors fails");

@@ -78,6 +78,17 @@ defi:
 # Rollback: set false, or delete this key and the blocks guarded by it.
 research_entry: false
 
+# Pro reports (#743, #809). Shows the Reports item in the dashboard sidebar.
+# The page itself only creates reports when /api/v2/reports/capabilities
+# allows it, so the flag controls discoverability, not access. Off until the
+# owner releases it and S03 routes /api/v2/reports (#200).
+# Rollback: set false.
+pro_reports: false
+
+# Responsive product shell (#809): phone bottom bar with Overview, Positions,
+# Alerts, Reports (needs pro_reports) and More. Off: layout unchanged.
+pro_shell: false
+
 # Build settings
 plugins:
   - jekyll-feed
@@ -139,6 +150,5 @@ exclude:
   # The Cloudflare Pages build (scripts/build-site.mjs) and its sources. Only
   # needed while Jekyll's _site is kept as the parity baseline.
   - dist
+  - "test-dist-*"
   - functions-src
-  - test-dist-build
-  - test-dist-pages

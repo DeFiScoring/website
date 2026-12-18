@@ -11,7 +11,9 @@ const env = {
   PROFILE_CACHE: new KV(),
   SESSION_HMAC_KEY: "test-hmac-key-0123456789",
   ALLOWED_ORIGINS: "https://defiscoring.com,http://localhost:5000",
-  ADMIN_BOOTSTRAP_ADDRESS: "0x1003EAAf88a7Ab1af230029FA9531584e3f217b0",
+  // A throwaway fixture key's address, never the deployed value (#237,
+  // S12 criterion 49). Key 9 is used by no other step.
+  ADMIN_BOOTSTRAP_ADDRESS: null,
 };
 
 const ORIGIN = "https://defiscoring.com";
@@ -20,6 +22,8 @@ function addrFor(n) {
   const pub = secp256k1.getPublicKey(keyFor(n), false);
   return "0x" + Buffer.from(keccak_256(pub.slice(1))).toString("hex").slice(-40);
 }
+const ADMIN_KEY = 9;
+env.ADMIN_BOOTSTRAP_ADDRESS = toChecksumAddress(addrFor(ADMIN_KEY));
 function personalSign(msg, n) {
   const enc = new TextEncoder();
   const mb = enc.encode(msg);
@@ -161,8 +165,15 @@ async function login(n) {
 
   // ---- 12. admin bootstrap
   COOKIE = null;
-  const adminIdx = 9;
-  console.log("\n(admin bootstrap address in env is a fixed constant; skipping key-derived check)\n");
+  const adm = await login(ADMIN_KEY);
+  check("bootstrap: the fixture-key address signs in", adm.verifyRes?.json?.success, adm.verifyRes);
+  const meAdm = await call("GET", "/api/auth/me");
+  check("bootstrap: the first sign-in of the bootstrap address is an admin", meAdm.json.user?.is_admin === true, meAdm.json);
+  await call("POST", "/api/auth/logout");
+  COOKIE = null;
+  await login(1);
+  const meOther = await call("GET", "/api/auth/me");
+  check("bootstrap: any other address is not an admin", meOther.json.success && meOther.json.user?.is_admin === false, meOther.json);
 
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);

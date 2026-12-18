@@ -16,6 +16,23 @@ Input is archive entries in the `pit-archive/1` format from #245 (session 10). O
 | Reproducibility | `report_version` hashes the harness, outcome definitions, model id/version/params hash, regimes, folds, windows and minimums. `content_hash` hashes the canonical report. Rerunning on the same export, in any delivery order, gives the same bytes. |
 | Language | Report text is linted against forward-looking and guarantee phrases. |
 
+## Warning rule
+
+`warning_rule.min_severity` is a finite number, or `null` for a run that issues no warnings (every decision that does not abstain is silent). A non-finite value (`Infinity`, `-Infinity`, `NaN`) is refused by `runWalkForward` and `reportVersion` with `invalid_spec` and a message naming the field. It has no canonical form in the report, and `null` is the explicit way to state "no warnings". The test covers each refused value and the `null` run.
+
+## Tail-risk block (optional, #511)
+
+When the spec carries `tail_risk: { subjects, method, level, dataset?, params? }`, each fold gets a `tail_risk` block in the `walk-forward-tail/1` format, and the report gets a top-level `tail_risk` entry with the settings and their limitations. Without the option, neither key is present. The report keeps the format `walk-forward-report/1`, because the change is additive and optional, and its bytes are unchanged. The test pins the content hash and report version of the fixture run from before the block existed. With the option, the settings enter `report_version`.
+
+Per subject and fold, the block carries:
+- `horizon_days`, `level`, `method`, `sample_size` (scored one-step decisions), `decisions`, `abstained_decisions`, `exceedances` and `expected_exceedances`;
+- when assessed: the Wilson interval of the exceedance rate, the Kupiec likelihood ratio and p-value, and the Christoffersen independence and conditional-coverage results with the transition counts, all from `exceedanceBacktest` in [`tail-risk.mjs`](../../scripts/validation/tail-risk.mjs);
+- when abstained: `abstention` with the tail-risk state and reason, the observation count and the minimum, and no test statistic. The reason comes from the short-history rule in `tail-risk.mjs` at the fold's first decision (`insufficient_history`, `withheld` for pegged assets or gaps, `stale_input`). Otherwise it is `below_backtest_min_obs` when fewer decisions were scored than `backtest_min_obs`.
+
+**Point in time.** The fold's `as_of` is its test end. Each figure is computed from an as-of view at its decision date. The realized loss is read at the next decision date, and the last decision date is the test end, so nothing observed or ingested after the fold's `as_of` is read. The test checks that a late restatement and a later observation leave a fold's block unchanged.
+
+Minimums, horizons and levels are the tail-risk reference values, pending baseline measurement. The test uses a fixture-only backtest minimum of 25, so that a 30-day synthetic fold can be assessed. The block describes historical exceedances and is not a forecast. Every series in the test is synthetic.
+
 ## Attribution of events to cells
 
 An event counts in every class × regime cell in which the subject had a decision within the horizon before the event's start. Abstentions are counted per cell and never as correct silence. Warnings follow the model version's stated rule (here: severity at or above a threshold, deduplicated per subject).
