@@ -271,6 +271,20 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
   const small = await run({ ...DEFAULT_POLICY, digest_max_items: 50 });
   check("a cap above the digest size changes nothing", small.sender.sent[0].items.length === 12 && !("overflow" in small.sender.sent[0]));
 }
+{
+  // A policy override that leaves digest_max_items out keeps the default cap
+  // of 50 (Codex review on #897): 60 deferred items become two digests, not one.
+  const at = Z("2026-03-08T05:00:00Z");
+  const evs = Array.from({ length: 60 }, (_, i) => ev(`r_part${i}`, "breached", at + i * 1000));
+  const partial = { rate_ceiling_per_hour: 1000 };
+  const ledger = new Ledger(), sender = new Sender();
+  await tick(ledger, sender, { events: evs, now: at + 60 * 1000, prefs: NY, channels: [CHANNELS[0]], policy: { ...DEFAULT_POLICY, ...partial } });
+  const sentBefore = sender.sent.length;
+  await tick(ledger, sender, { now: Z("2026-03-08T11:00:00Z"), prefs: NY, channels: [CHANNELS[0]], policy: partial });
+  const digests = sender.sent.slice(sentBefore);
+  check("a partial policy without digest_max_items keeps the default cap: 60 items → digests of 50 and 10",
+    sentBefore === 0 && eq(digests.map((m) => m.items.length).sort((a, b) => a - b), [10, 50]), digests.map((m) => m.items.length));
+}
 
 /* ---------- grouping and rate ceiling ---------- */
 {

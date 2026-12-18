@@ -6,13 +6,18 @@ from **watched wallets** (`watched_wallets`, 0012) and from the **legacy
 wallet-keyed list** (`watchlists`, 0002). Neither of those tables is read or
 written here.
 
-**Status: fixture-only.** No route uses the store. Its tables are a proposal,
-`test/fixtures/asset-watchlists/proposed-asset-watchlists.sql`, until session 03
-allocates a migration slot on #200. Tests: `test/asset-watchlist-store-d1.mjs`
-(node:sqlite shim, proposed schema on top of every landed migration) and the
-watchlist case of `test/alert-store-workerd.mjs` (workerd D1).
+**Status: tables in migration 0060; routes behind a variable.** The routes are
+in `worker/handlers/account-risk-v1.js` (contract
+`docs/data-contracts/account-risk-v1.md`). They are mounted in `handleV1` and
+answer only when `ACCOUNT_RISK_API_ENABLED` is `"true"`, which is off until 0060
+is applied. Tests: `test/asset-watchlist-store-d1.mjs` (node:sqlite shim, 0060
+on top of every earlier migration), `test/account-risk-v1.mjs` (the routes) and
+the watchlist case of `test/alert-store-workerd.mjs` (workerd D1).
 
-## Tables (proposed)
+`deleteForUser` deletes the items explicitly before the lists, so the result
+does not depend on foreign-key enforcement.
+
+## Tables (migration 0060)
 
 | Table | Key | Notes |
 |---|---|---|
@@ -86,11 +91,11 @@ line 3044 on main `cabd152a`), used only by `assets/js/watchlist.js` on the
 dashboard home (`<div id="defi-watchlist">`), and included in the address
 export and deletion (`worker/index.js` 2447 and 2527). Steps, each its own PR:
 
-1. **Ship the new tables and routes** (S03: migration slot and route mount; the
-   handler calls this store). Add the `asset_watchlists` section to
-   `worker/lib/account-export.js` in the same PR as the migration (a section
-   for a table that does not exist would make every export incomplete), and
-   the tables to the account deletion path.
+1. **Ship the new tables and routes.** Done in the 0060 PR: tables, routes
+   (behind `ACCOUNT_RISK_API_ENABLED`), and the `asset_watchlists` and
+   `asset_watchlist_visits` sections of `worker/lib/account-export.js`. Still
+   open (S03): explicit deletes in `handleAccountDelete` (`worker/index.js`),
+   which relies on the users(id) cascade for these tables today.
 2. **Read-only window.** `PUT` and `DELETE /api/watchlist/{wallet}` answer
    `410 { error: "legacy_watchlist_read_only", successor: "/api/v1/watchlists/assets" }`;
    `GET` keeps answering. The widget shows a banner linking to

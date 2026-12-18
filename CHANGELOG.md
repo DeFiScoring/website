@@ -9,27 +9,116 @@
 - **#157:** the `/api/v1/excluded` list now states `matched` (rows under its filters) and the catalogue wording beside the queue totals, like the directory list. `excluded.json` is re-pinned; the change is additive.
 - **#166:** `handleV1` takes an optional `readRateLimit` (the router's per-IP limiter). A refused read gets the typed v1 `rate_limited` error with 429, `Retry-After` and `no-store`. Reads fail open, and corrections keep their own limit. The router line is for session 03.
 
+## Unreleased — First-cohort collection and feature-computation schedule (#182)
+
+- New `worker/lib/cohort-schedule.js`: `COHORT_SCHEDULE` defines a daily run (the #170 rule of seven daily snapshots) in four stages: `collect`, `curated_review`, `compute`, `publish`.
+  - Every stage evaluates at one `as_of`. There is one attempt per input per tick, and nothing is carried forward as fresh.
+  - Budgets are unset until measured.
+- Helpers:
+  - `planRun(manifest, tick)` builds the deterministic plan for one tick;
+  - `scheduleProblems` checks that every manifest entry is scheduled exactly once and that the stages run in order;
+  - `budgetFitsCadence` refuses a freshness budget shorter than a day.
+- New doc: `docs/models/first-cohort-schedule.md`.
+- New test: `test/cohort-schedule.mjs` (24/24). Its SUITES line is requested from S03.
+- Not wired: the daily tick `17 3 * * *` would run it once S03 routes it. No collector is built.
+
+## Unreleased — Restore exports are versioned and checksummed; identity links survive a rehearsed restore; revocations kept in R2 (#751, #531)
+
+- `scripts/restore-rehearsal.mjs`: a dump used for restore carries an export
+  manifest (`restore-export/1`): schema version, migration ledger head read
+  from the dump's `d1_migrations`, restore point, row count and
+  order-independent SHA-256 per table, and a checksum of the whole dump.
+  `rehearse()` refuses before loading anything when the manifest is missing
+  (`export_manifest_missing`) or does not match (`export_manifest_mismatch`,
+  with kinds and table names, never row values), or names another schema
+  version or ledger head than the restoring code expects. The CLI reads the
+  committed `test/fixtures/restore-rehearsal/export-manifest.json`, so the
+  trusted immutable hashes no longer come from the dump being restored.
+- The synthetic fixture adds wallet links and account identities with
+  cascading foreign keys and audit actors. New post-restore checks:
+  `relationship_orphaned`, `link_rerevoked` (links revoked before or after
+  the restore point, identities unlinked after it) and
+  `audit_actor_unattributable`. A naive restore without the corrective ledger
+  now fails four named checks. Fixture-only; no deployed database is read.
+- Revocation ledger in R2 (owner decision 2026-12-16): new
+  `worker/lib/revocation-ledger.js`. Revocations of sessions, API keys,
+  wallet links and identity links are appended as create-only,
+  content-addressed objects under `revocations/`. Each key holds the
+  revocation time and the SHA-256 of the canonical entry. Entries carry no
+  secrets and no personal data: session ids and identity subjects are stored
+  as digests, and emails, credentials and raw keys are refused. A write
+  failure is returned, not dropped. After a restore, every object is
+  re-hashed, tampered ones are reported, and the verified revocations are
+  re-applied to D1 idempotently. `scripts/restore-rehearsal.mjs
+  --revocations r2` rehearses it against an in-memory R2 fake. The R2 binding
+  is provisioned by the owner; there is no wrangler change.
+
+## Unreleased — The legacy score payloads state their scale (#180)
+
+- `GET /api/wallet-score` now adds `quantity` and `scale { min, max, direction, bands_ref }`, whether or not the wallet is scored.
+- `GET /api/score/{slug}` now adds `scale` and `model { family_id: "protocol-safety", version: "legacy-2026", superseded_by: null }` to every score-shaped answer, `unavailable` (502) included. An invalid slug or an unknown protocol gets none of them.
+- Additive only. No legacy key is removed, renamed, retyped or given a new value. A body that already has one of these keys is refused, never overwritten (`worker/lib/legacy-additive.js`).
+- The protocol fields are added when the answer is served. The score cache, last-good and abstention cache hold the handler's own payload, so a replay carries the fields once, with the same values.
+- `test/api-legacy-additive.mjs` now checks the real router's HTTP responses (55 checks). That is the follow-up #562 recorded. Reverting either wiring fails the suite: 38/48 for the wallet route, 46/52 for the protocol route.
+- The protocol payload gets no `quantity`. The #174 inventory names it `risk_severity`, and `test/api-legacy-shapes.mjs` refuses an asset-severity value on an unversioned route. The owner ruled on 2026-12-18 that the legacy protocol payload carries no `quantity`.
+- Updated: `test/protocol-score-status.mjs` and `test/status-matrix.mjs` kept `model` free for this descriptor. They now require it to be exactly the registered one, the same on a fresh answer and a stale replay.
+- Not changed: `POST /api/health-score` (#173), and the protocol `subject` (#159).
+
+## Unreleased — A truncated provider list is unavailable, not complete (#119)
+
+- Owner ruling (2026-12-18): a list whose answer says more pages exist is unavailable.
+- `worker/lib/nft.js`: an Alchemy `pageKey`, Moralis `cursor` or Reservoir `continuation` fails that tier with reason `truncated`. The next tier is asked; if none answers in full, the chain is `unavailable` with `collections: null`. A truncated page is never labelled `observed` and never cached.
+  - Before: the first page was returned and cached as the wallet's complete NFT list.
+- `worker/lib/providers.js` `getErc20Balances`: an Alchemy `pageKey` fails the Alchemy tier, and Moralis, then Etherscan, are asked.
+  - Before: the first page of token balances was returned as the full list.
+- `test/provider-scenarios.mjs`: the four pagination cases now check the fixed behaviour, and their entries are retired from `test/known-failures.json` (9 → 5). Undoing the fix fails all four.
+- Not changed: the reader's own caps (Alchemy ERC-20 at 100 tokens, the Etherscan tier at 8) still drop rows without saying so. They are a budget decision (#144).
+
 ## Unreleased — Asset-watchlist store, alert metric catalogue, quiet-hour DST fixes (#226, #227, #228)
 
-Fixture-only: no route, migration or cron is changed.
+Off by default: the routes answer only when `ACCOUNT_RISK_API_ENABLED` is
+`"true"`. They need migration 0060 applied first.
+
+- Migration `0060_asset_watchlists_alert_preferences.sql` (additive) creates:
+  - the three asset-watchlist tables from #897's proposal, unchanged;
+  - `subject_alert_rules`, which stores threshold rules on assets, watchlists
+    and portfolios;
+  - `alert_preferences`, which stores quiet periods and per-channel overrides.
+- `worker/handlers/account-risk-v1.js` serves `/api/v1/watchlists/assets…`,
+  `/api/v1/alerts/{metrics,rules,rules/dry-run,rules/{id},preferences}`. These
+  are the paths the existing asset-watchlist and threshold-rule pages already
+  call. Every route needs a session, and owner scope is enforced in SQL.
+- `worker/lib/alert-rules-store-d1.js` is the D1 repository behind the
+  existing `alert-rules-v1` service. It gives the same answers as the
+  in-memory repository, and updates are conditional on the version.
+- `worker/lib/alert-preferences.js` refuses an unknown time zone, an equal
+  start and end, and a channel the user does not own. Writes need `If-Match`.
+- `worker/lib/asset-registry-resolver.js` checks watchlist items against the
+  canonical registry:
+  - a retired asset is refused with its successor;
+  - an ambiguous ticker is not guessed;
+  - a missing registry is answered 503.
+- Account export includes the new tables. The asset-watchlist store's delete
+  no longer relies on foreign-key cascade.
+- The alert metric catalogue is `alert-rules-v1.js`. #897's
+  `alert-metrics.js`, its test and its contract are removed, because they
+  duplicated it and nothing imports them.
+
+Also from #897 (S10R):
 
 - #226: `worker/lib/asset-watchlist-store-d1.js`, a D1 store for asset
-  watchlists on a proposed schema (`test/fixtures/asset-watchlists/proposed-asset-watchlists.sql`).
+  watchlists  (now migration 0060).
   It is owner-scoped and stores canonical ids only. Tombstoned items are kept.
   The quota key `asset_watchlist.size` is independent of watched wallets and
   refuses writes until a value is approved. Import is two-step and all or
   none. The contract and the legacy-list retirement plan are in
   `docs/data-contracts/asset-watchlist-store.md`.
-- #227: `worker/lib/alert-metrics.js`, the server metric catalogue (only
-  metrics with a live source are listed; `400 unsupported_metric` for the
-  rest), rule validation against each metric's direction, evaluation over
-  the #221 state machine (withheld or stale data loses coverage but never
-  breaches), notification content with a model-version-change flag, and a dry
-  run labelled as a replay of past data.
 - #228: two daylight-saving bugs in quiet hours are fixed. A window ending in
   the repeated hour was quiet again during the repeat. A window that opened
   in the first pass of a repeated hour closed early. There is now an optional
-  digest size cap with an overflow summary. The dashboard's "Recent triggers"
+  digest size cap with an overflow summary. A policy override that leaves
+  `digest_max_items` out keeps the default cap of 50; only an explicit `null`
+  sends one uncapped digest. The dashboard's "Recent triggers"
   list shows `sent` as success with readable reasons. A standalone
   `test/alert-store-workerd.mjs` runs the `json_each` claim path on workerd's D1.
 

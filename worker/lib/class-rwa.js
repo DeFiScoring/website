@@ -225,15 +225,16 @@ export function evaluateRwa(d, P, { as_of }) {
   if (nav.latest) {
     const f = nav.latest.finding || {};
     const at = f.valuation_at || nav.latest.document_date;
-    // Limits are compared on the exact age; the rounded figure is for display only (#621), as for attestations.
-    const navAge = days(at, as_of);
-    nav_age_days = Math.round(navAge * 100) / 100;
+    // Limits compare the exact age; only the published figure is rounded (#621, #190), as for attestations.
+    // Rounding first let a NAV up to about 7 minutes past a limit pass as within it (3 d 5 min = 3.0035 → 3.00).
+    const age = days(at, as_of);
+    nav_age_days = Math.round(age * 100) / 100;
     const freq = Number.isFinite(f.frequency_days) && f.frequency_days > 0 ? f.frequency_days : null;
     const lag = Number.isFinite(f.publication_lag_days) && f.publication_lag_days >= 0 ? f.publication_lag_days : 0;
     nav_disclosure = { frequency_days: freq, publication_lag_days: freq === null ? null : lag, bound_days: freq === null ? null : freq + lag };
-    if (navAge > P.nav.abstain_age_days) { nav.state = 'stale'; nav_stale_reason = 'nav_age_past_abstention_limit'; }
-    else if (freq !== null && navAge > freq + lag) { nav.state = 'stale'; nav_stale_reason = 'nav_overdue_vs_disclosed_frequency'; }
-    else if (navAge > P.nav.confidence_age_days) { lower++; notes.push('nav_age_past_confidence_limit'); }
+    if (age > P.nav.abstain_age_days) { nav.state = 'stale'; nav_stale_reason = 'nav_age_past_abstention_limit'; }
+    else if (freq !== null && age > freq + lag) { nav.state = 'stale'; nav_stale_reason = 'nav_overdue_vs_disclosed_frequency'; }
+    else if (age > P.nav.confidence_age_days) { lower++; notes.push('nav_age_past_confidence_limit'); }
     if (freq === null) { lower++; notes.push('nav_disclosed_frequency_unstated'); }
     if (nav_stale_reason) notes.push(nav_stale_reason);
   }

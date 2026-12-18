@@ -2,9 +2,8 @@
  * worker/lib/asset-watchlist-store-d1.js — D1 persistence for asset
  * watchlists (#226), separate from watched wallets (#226 scope; 0012).
  *
- * Not wired: no route uses it, and its tables are a proposal
- * (test/fixtures/asset-watchlists/proposed-asset-watchlists.sql) until
- * session 03 allocates a migration slot on #200.
+ * Tables: migration 0060. Routes: worker/handlers/account-risk-v1.js (the
+ * router line is a session 03 request on #200).
  * Contract: docs/data-contracts/asset-watchlist-store.md.
  *
  * Rules (each pinned by test/asset-watchlist-store-d1.mjs):
@@ -276,7 +275,10 @@ export class D1AssetWatchlistStore {
   /** Removes every list, item and visit row of the user; returns counts. */
   async deleteForUser(userId) {
     const n = await this.used(userId);
-    const [lists, , ] = await this.db.batch([
+    // Items first and explicitly: the outcome does not depend on foreign-key
+    // enforcement (the same rule as the account delete handler, #255).
+    const [, lists] = await this.db.batch([
+      this.db.prepare(`DELETE FROM asset_watchlist_items WHERE list_id IN (SELECT id FROM asset_watchlists WHERE user_id = ?)`).bind(userId),
       this.db.prepare(`DELETE FROM asset_watchlists WHERE user_id = ?`).bind(userId),
       this.db.prepare(`DELETE FROM asset_watchlist_visits WHERE user_id = ?`).bind(userId),
     ]);

@@ -240,7 +240,9 @@ export function plan({ events = [], channels = [], prefs = {}, rows = [], now, p
   // most digest_max_items each, oldest first.
   const due = [...byId.values()].filter((r) => r.status === STATUS.DEFERRED && r.until <= now);
   const messages = [];
-  const rawCap = policy.digest_max_items;
+  // A partial policy override that does not name digest_max_items keeps the
+  // default cap; only an explicit null means one uncapped digest.
+  const rawCap = policy.digest_max_items === undefined ? DEFAULT_POLICY.digest_max_items : policy.digest_max_items;
   const summary = policy.digest_overflow === true && Number.isInteger(rawCap) && rawCap > 0;
   for (const [chId, list] of groupBy(due, (r) => r.channel_id)) {
     const items = list.sort((a, b) => a.occurred_at - b.occurred_at || cmp(a.id, b.id));

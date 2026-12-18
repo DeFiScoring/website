@@ -9,7 +9,7 @@
  *   insertDeliveries(150), claim(150) as one atomic statement, a refused
  *   re-claim, finish(150), listDeliveries over 150 event ids, getEvents(150),
  *   and an all-or-none claim with one row not claimable.
- * The proposed asset-watchlist store (#226) uses the same pattern for its
+ * The asset-watchlist store (#226, migration 0060) uses the same pattern for its
  * quota-guarded insert; its 150-id import runs here too.
  *
  * Standalone, so no shared file changes: test/workerd-runtime.mjs (group M)
@@ -28,7 +28,6 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
 
-const PROPOSAL = path.join(H.ROOT, "test/fixtures/asset-watchlists/proposed-asset-watchlists.sql");
 const SEED = [
   "INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('usr_test_1', '0x00000000000000000000000000000000000000a2', 1, 1)",
   "INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, created_at, updated_at) VALUES ('rul_test_hf', 'usr_test_1', '0x000000000000000000000000000000000000beef', 'health_factor', '{}', 1, 1)",
@@ -61,7 +60,7 @@ async function scenario(db) {
     const still = (await db.prepare("SELECT COUNT(*) AS n FROM alert_deliveries WHERE id LIKE 'dlv_par_%' AND status = 'queued'").first()).n;
     return { claimed: ok, still_queued: still };
   });
-  // Asset watchlists (#226, proposed schema): a 150-id import is one quota-guarded statement.
+  // Asset watchlists (#226, migration 0060): a 150-id import is one quota-guarded statement.
   await t("watchlist", async () => {
     const asset = (id) => /^ast_\d{26}$/.test(id) ? { asset_id: id, name: id, symbol: "S", lifecycle: { status: "active" } } : null;
     const s = new D1AssetWatchlistStore(db, { resolver: { byId: asset }, clock: () => 1, random: () => new Uint8Array(16).fill(7) });
@@ -96,13 +95,11 @@ try {
   const db = await mf.getD1Database("HEALTH_DB");
   const m = await H.applyMigrations(db, H.migrationFiles());
   check(`every migration applies on workerd D1 (${m.applied.length})`, !m.failedAt, m);
-  await H.execSqlFile(db, PROPOSAL);
   workerd = await scenario(db);
 } finally {
   await mf.dispose();
 }
 const shimDb = new D1(path.join(H.ROOT, "migrations"));
-shimDb.db.exec(fs.readFileSync(PROPOSAL, "utf8"));
 const shim = await scenario(shimDb);
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
