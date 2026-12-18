@@ -130,7 +130,7 @@ check("a ticker is not accepted as an identifier", !r.ok && r.reason === "not-fo
 check("a malformed identifier is quoted back", /'KEL' is not an asset identifier/.test(r.message), r.message);
 r = await SRC.asset("");
 check("no identifier at all says so instead of quoting an empty string (#1039)",
-  !r.ok && r.reason === "not-found" && r.message === "This link has no asset identifier.", r.message);
+  !r.ok && r.reason === "not-found" && r.message === "This link has no asset identifier. Search by name or ticker on the research index.", r.message);
 r = await SRC.asset(tomb.asset.asset_id);
 check("tombstoned identifier answers with its lifecycle and no snapshot", r.ok && r.asset.lifecycle.status === "tombstoned" && r.snapshot === null);
 fail = true;

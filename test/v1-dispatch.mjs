@@ -10,6 +10,7 @@ import { handleV1Corrections } from "../worker/handlers/v1/corrections.js";
 import { handleV1Rankings } from "../worker/handlers/v1/rankings.js";
 import { handleV1Coverage } from "../worker/handlers/v1/coverage.js";
 import { handleV1Directory } from "../worker/handlers/v1/assets.js";
+import { handleV1Evidence } from "../worker/handlers/v1/evidence.js";
 import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from "../worker/handlers/account-risk-v1.js";
 import { mintId } from "../worker/lib/ids.js";
 
@@ -23,7 +24,7 @@ const db = new D1(path.join(root, "migrations"));
 const A = mintId("asset"), E = mintId("entity");
 const fill = (p) => p.replace("{list_id}", "awl_" + "0".repeat(26)).replace("{asset_id}", "ast_" + "0".repeat(26))
   .replace("/alerts/rules/{id}", "/alerts/rules/sar_1").replace("{id}", A).replace("{cohort}", "fungible").replace("/entities/" + A, "/entities/" + E);
-const HANDLERS = { handleV1Corrections, handleV1Rankings, handleV1Coverage, handleV1Directory, handleAccountRiskV1 };
+const HANDLERS = { handleV1Corrections, handleV1Rankings, handleV1Coverage, handleV1Directory, handleV1Evidence, handleAccountRiskV1 };
 const ALL_ROUTES = [...V1_ROUTES, ...ACCOUNT_RISK_ROUTES.map((r) => ({ ...r, handler: "handleAccountRiskV1" }))];
 // The signed-in routes (#226–#228) answer only with this variable set; the
 // probes below are signed out, so they get the session check's 401.
