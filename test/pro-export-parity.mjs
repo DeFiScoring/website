@@ -36,9 +36,25 @@ check("matrix: every template × state × audience × presentation builds and pr
   CASES.filter((c) => !c.ok).map((c) => c.spec));
 
 /* ---------- parsing helpers (independent of export.js renderers) ---------- */
-// One pass: a tag is dropped and an entity decoded in the same scan, so decoded text is never re-read as markup.
+// Cell text of generated print HTML. A character scanner, not a regex replace:
+// markup between '<' and '>' is skipped, entities are decoded as they are read,
+// and decoded characters are appended to the output only, never re-scanned.
 const ENTITY = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&amp;": "&" };
-const unesc = (s) => s.replace(/<[^>]*>|&(?:lt|gt|quot|#39|amp);/g, (m) => ENTITY[m] ?? "").trim();
+function unesc(s) {
+  let out = "", inTag = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inTag) { if (ch === ">") inTag = false; continue; }
+    if (ch === "<") { inTag = true; continue; }
+    if (ch === "&") {
+      const end = s.indexOf(";", i);
+      const ent = end > i ? s.slice(i, end + 1) : "";
+      if (ENTITY[ent]) { out += ENTITY[ent]; i = end; continue; }
+    }
+    out += ch;
+  }
+  return out.trim();
+}
 /** Rows (array of cell texts) of every table whose caption starts with `prefix`. */
 function tableRows(html, prefix) {
   const out = [];
