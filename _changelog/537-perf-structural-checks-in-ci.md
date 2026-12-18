@@ -1,7 +1,18 @@
-## Unreleased — Route weight checks run in CI (#537)
+## Unreleased — Route weight checks in CI; research pages stop jumping when data arrives; proposed budgets (#537)
 
 - `test/perf-baseline.cjs` runs in the CI browser job. It fails when the
   chart library is requested on a route that draws no chart, or when a route
   asks for a third-party host not listed in `test/fixtures/perf-hosts.json`.
-  Its regression fixture is an injected third-party script. Timings are
-  reported only; no budget is set before the baseline is reviewed.
+  Its regression fixture is an injected third-party script.
+- Fixed: the research index, asset detail and comparison pages moved by
+  0.40–0.58 of the screen (cumulative layout shift) when their data landed.
+  Measured after the fix: 0.02–0.09 at 1280px and 390px. The pages now
+  reserve one screen, the index filters appear with the first answer, and the
+  asset page stays busy until its content is written.
+- Fixed: a hidden, empty status strip drew a bordered box on the research index
+  while loading and when the data was unavailable.
+- Added: per-route budgets for weight, requests, layout shift and the "good"
+  timing thresholds, set from a measured run (`test/fixtures/perf-budgets.json`,
+  `docs/validation/perf-budgets.md`). They are proposed: a breach is reported,
+  and fails only once the owner approves them. A heavy-script fixture checks the
+  evaluator on every run.
