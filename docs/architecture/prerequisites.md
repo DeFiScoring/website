@@ -68,8 +68,8 @@ These are not register rows and need no owner decision: fixture work depends onl
 | #199 | Synthetic replay datasets | `test/datasets/` | yes |
 | #212 | Scoped HTTPS adapter tested against the shim | `test/https-rpc-adapter.mjs` | yes |
 | #213 | Outbound connector reference implementation rehearsed on the simulator | `test/connector.mjs` | yes |
-| #210 | Credential references, rotation and revocation on fake credentials | `test/chain-credentials.mjs` | no: PR #360, merged into the PR #359 branch |
-| #214 | Enrollment state machine on simulator endpoints | `test/endpoint-enrollment.mjs` | no: PR #359 |
+| #210 | Credential references, rotation and revocation on fake credentials | `test/chain-credentials.mjs` | yes |
+| #214 | Enrollment state machine on simulator endpoints | `test/endpoint-enrollment.mjs` | yes |
 | #215 | Node acceptance suite on the fixture chain | `test/node-acceptance.mjs` | yes |
 
 ## Pending before a gate

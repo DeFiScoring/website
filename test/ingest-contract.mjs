@@ -327,6 +327,13 @@ const ALLOWED_WRITERS = new Map([
   [path.join("worker", "lib", "observations.js"), DYNAMIC_WRITE_RE],
   // registry tables through an interpolated UPDATE (no observations table)
   [path.join("worker", "lib", "registry.js"), DYNAMIC_WRITE_RE],
+  // Carried by #359. Interpolated names, none an observations table:
+  // chains, providers, provider_endpoints (versioned UPDATE, #204)
+  [path.join("worker", "lib", "provider-registry.js"), DYNAMIC_WRITE_RE],
+  // owner_recovery_requests (RECOVERY_TABLE, #243)
+  [path.join("worker", "lib", "owner.js"), DYNAMIC_WRITE_RE],
+  // endpoint_health_daily (HEALTH_TABLE, #209)
+  [path.join("worker", "lib", "chain", "health-store-d1.js"), DYNAMIC_WRITE_RE],
   // session, API key, wallet and identity tables named by a validated table
   // map (#531 revocation ledger; observations tables are refused there)
   [path.join("worker", "lib", "revocation-ledger.js"), DYNAMIC_WRITE_RE],

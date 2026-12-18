@@ -334,15 +334,13 @@
       "issue": "#210",
       "deliverable": "Credential references, rotation and revocation on fake credentials",
       "evidence": "test/chain-credentials.mjs",
-      "on_main": false,
-      "where": "PR #360, merged into the PR #359 branch"
+      "on_main": true
     },
     {
       "issue": "#214",
       "deliverable": "Enrollment state machine on simulator endpoints",
       "evidence": "test/endpoint-enrollment.mjs",
-      "on_main": false,
-      "where": "PR #359"
+      "on_main": true
     },
     {
       "issue": "#215",

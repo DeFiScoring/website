@@ -498,7 +498,22 @@
   {"id":"universe-change","file":"test/universe-change.mjs","lane":"deferred","prerequisites":[],"owner":"#241","exit":{"code":0,"total":"count"},"budget_s":30,"deferred":{"reason":"universe configuration gate, fixture-only (54 checks, exit 0, offline); runner line requested from session 03","issue":"#200"}},
   {"id":"workflow-guards","file":"test/workflow-guards.mjs","lane":"runner","prerequisites":[],"owner":"#582","exit":{"code":0,"total":"count"},"budget_s":30},
   {"id":"workload-isolation","file":"test/workload-isolation.mjs","lane":"runner","prerequisites":[],"owner":"#144","exit":{"code":0,"total":"count"},"budget_s":60},
-  {"id":"write-order-d1","file":"test/write-order-d1.mjs","lane":"deferred","prerequisites":["node-sqlite"],"owner":"#197","exit":{"code":0,"total":"count"},"budget_s":30,"deferred":{"reason":"delivery order and replay on the D1 observation store: reversed/shuffled pages give identical rows, latest by effective time, replays add no row (8 checks, exit 0, offline); runner line requested from session 03","issue":"#200"}}
-
+  {"id":"write-order-d1","file":"test/write-order-d1.mjs","lane":"deferred","prerequisites":["node-sqlite"],"owner":"#197","exit":{"code":0,"total":"count"},"budget_s":30,"deferred":{"reason":"delivery order and replay on the D1 observation store: reversed/shuffled pages give identical rows, latest by effective time, replays add no row (8 checks, exit 0, offline); runner line requested from session 03","issue":"#200"}},
+  {"id":"admin-acceptance-s08","file":"test/admin-acceptance-s08.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#117","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"admin-authz","file":"test/admin-authz.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#240","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"admin-stack-upgrade","file":"test/admin-stack-upgrade.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#117","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"authz-identity-fields","file":"test/authz-identity-fields.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#238","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"chain-credentials","file":"test/chain-credentials.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#210","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"endpoint-enrollment","file":"test/endpoint-enrollment.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#214","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"enrollment-actions-conformance","file":"test/enrollment-actions-conformance.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#214","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"owner-lifecycle","file":"test/owner-lifecycle.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#243","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"restore-guards","file":"test/restore-guards.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#257","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"roles","file":"test/roles.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#239","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"roles-restore","file":"test/roles-restore.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#239","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"step-up","file":"test/step-up.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#242","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"control-plane-adversarial","file":"test/control-plane-adversarial.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#258","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"admin-incidents-view","file":"test/admin-incidents-view.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#244","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"admin-models-view","file":"test/admin-models-view.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#244","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"admin-universe-view","file":"test/admin-universe-view.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#241","exit":{"code":0,"total":"count"},"budget_s":60}
  ]
 }
