@@ -16,7 +16,7 @@
  * exercised directly by test/admin-evidence.mjs.
  */
 
-import { requireAdmin } from "../../lib/admin.js";
+import { requirePermission } from "../../lib/admin.js";
 import { readObject, publicReference, verifyReplayManifest } from "../../lib/evidence-store.js";
 import { createD1EvidenceManifest, evidenceStoreFromEnv } from "../../lib/evidence-runtime.js";
 
@@ -40,7 +40,7 @@ export function evidenceRefFromUrl(url) {
 
 export async function handleAdminEvidence(request, env, url) {
   if (request.method !== "GET") return json({ success: false, error: "method_not_allowed" }, 405);
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "registry.read");
   if (auth instanceof Response) return auth;
   const ref = evidenceRefFromUrl(url);
   if (!ref || !REF_RE.test(ref)) return json({ success: false, error: "bad_ref", expected: "sha256:<64 lowercase hex>" }, 400);

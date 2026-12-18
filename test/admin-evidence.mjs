@@ -116,7 +116,7 @@ check("lookups wrote nothing: manifest row count and bucket put count unchanged"
   const src = fs.readFileSync(new URL("../worker/handlers/admin/evidence.js", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
   check("handler source has no write path (no SQL write verb, putObject, expire, freeze or audited mutation)",
     !/\b(INSERT|UPDATE|DELETE|REPLACE)\b/.test(src) && !/putObject|expire\(|freezeReplayManifest|recordAudited|\.put\(|\.delete\(/.test(src));
-  check("handler uses the shared admin gate (requireAdmin)", /requireAdmin\(request, env\)/.test(src));
+  check("handler authorizes the declared read action registry.read", /requirePermission\(request, env, "registry\.read"\)/.test(src));
 }
 
 const failed = results.filter((x) => !x.ok);
