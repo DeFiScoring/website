@@ -1,5 +1,5 @@
 
- ⛅️ wrangler 4.172.1
+ ⛅️ wrangler 4.173.1
 ────────────────────
 [custom build] Running: bundle exec jekyll build
 [custom build] Configuration file: <repo>/_config.yml
