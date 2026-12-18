@@ -7,7 +7,7 @@
   "status": 202,
   "headers": {
     "content-type": "application/json; charset=utf-8",
-    "cache-control": "public, max-age=60, must-revalidate",
+    "cache-control": "no-store",
     "etag": "\"fee753f694f1b43be1c97dd1b376472c\""
   },
   "body": {

@@ -31,14 +31,29 @@ export const ASSET_KINDS = Object.freeze({
 export const FACT_FIELDS = Object.freeze(["subject", "attribute", "source", "observed_at", "effective_at", "restriction", "reviewer", "verification", "recheck_at"]);
 export const VERIFICATION = Object.freeze(["verified", "unverified", "conflicting"]);
 export const MODEL_KINDS = Object.freeze(["deterministic_reconciliation", "statistical_model", "ai_explanation"]);
-const LEGAL_IMPLICATION = /\b(enforceab|bankruptcy[- ]remote|investor protection|legal(ly)? immun|accounting treatment|insured|guaranteed)\w*/i;
+// Text that would let a name or description imply a legal or accounting status (#808, S18-F11):
+// enforceability, insolvency remoteness, investor protection, legal immunity or accounting treatment.
+// A word list cannot be complete; it is applied to every string in a value, and the annex states
+// that classification remains with the reviewer.
+const LEGAL_IMPLICATION = new RegExp([
+  "enforceab", "legally[- ]binding", "binding claim",
+  "bankruptcy[- ]remote", "insolvency[- ]remote", "ring[- ]fenced", "creditor[- ]proof",
+  "legal(?:ly)?[- ]immun", "immune from",
+  "investor[- ]protect", "protected investors?", "deposit[- ]protect", "insured", "guaranteed",
+  "accounting treatment", "off[- ]balance[- ]sheet", "cash[- ]equivalents?",
+].map((t) => `\\b${t}`).join("|"), "i");
+// Every string inside a value, however nested, so an object cannot carry an implication past the check.
+const textOf = (v) => (v == null ? "" : typeof v === "string" ? v : typeof v === "object" ? Object.values(v).map(textOf).join(" ") : String(v));
+const DATE_FIELDS = ["observed_at", "effective_at", "recheck_at"];
 
 export function validateFact(kind, f) {
   const errs = [];
-  for (const k of FACT_FIELDS) if (f[k] === undefined) errs.push(`missing_${k}`);
+  // A null or empty value is as missing as an absent one (S18-F12).
+  for (const k of FACT_FIELDS) if (f[k] === undefined || f[k] === null || f[k] === "") errs.push(`missing_${k}`);
   if (!ASSET_KINDS[kind]?.includes(f.attribute)) errs.push("attribute_not_typed_for_kind");
-  if (f.verification && !VERIFICATION.includes(f.verification)) errs.push("bad_verification");
-  if (LEGAL_IMPLICATION.test(String(f.value ?? "")) && !f.reviewed_legal_statement) errs.push("legal_implication_from_name");
+  if (f.verification != null && f.verification !== "" && !VERIFICATION.includes(f.verification)) errs.push("bad_verification");
+  for (const k of DATE_FIELDS) if (f[k] != null && f[k] !== "" && !Number.isFinite(Date.parse(f[k]))) errs.push(`bad_date_${k}`);
+  if (LEGAL_IMPLICATION.test(textOf(f.value)) && !f.reviewed_legal_statement) errs.push("legal_implication_from_name");
   return errs;
 }
 
@@ -82,7 +97,7 @@ export function buildAnnex({ subjects, facts, inventory, as_of, revision, supers
 
 /** Two renderings of the same annex. */
 export function renderPdfModel(annex) {
-  return { title: "Institutional diligence (optional appendix)", revision: annex.revision, as_of: annex.as_of, pages: annex.sections.map((s) => ({ heading: `${s.subject} (${s.kind})`, lines: s.rows.map((r) => [r.attribute, r.state, r.value ?? "", r.limitation ?? r.reason ?? r.note ?? ""]) })), inventory: annex.inventory.map((m) => [m.id, m.kind, m.version, m.validation_state, m.approved_use, m.owner]) };
+  return { title: "Institutional diligence (optional appendix)", revision: annex.revision, as_of: annex.as_of, supersedes: annex.supersedes ?? null, pages: annex.sections.map((s) => ({ heading: `${s.subject} (${s.kind})`, lines: s.rows.map((r) => [r.attribute, r.state, r.value ?? "", r.limitation ?? r.reason ?? r.note ?? ""]) })), inventory: annex.inventory.map((m) => [m.id, m.kind, m.version, m.validation_state, m.approved_use, m.owner]) };
 }
 export function renderPackage(annex) {
   return JSON.stringify({ revision: annex.revision, as_of: annex.as_of, supersedes: annex.supersedes, sections: annex.sections, inventory: annex.inventory });
@@ -92,11 +107,19 @@ export function exportParity(pdf, pkg) {
   const p = JSON.parse(pkg);
   const diffs = [];
   if (pdf.revision !== p.revision || pdf.as_of !== p.as_of) diffs.push("header");
+  // The correction link must be in both renderings (S18-F13).
+  if ((pdf.supersedes ?? null) !== (p.supersedes ?? null)) diffs.push("supersedes");
+  if ((pdf.pages?.length ?? 0) !== p.sections.length) diffs.push("pages");
   p.sections.forEach((s, i) => s.rows.forEach((r, j) => {
     const l = pdf.pages[i]?.lines[j];
     if (!l || l[0] !== r.attribute || l[1] !== r.state || l[2] !== (r.value ?? "") || l[3] !== (r.limitation ?? r.reason ?? r.note ?? "")) diffs.push(`${s.subject}.${r.attribute}`);
   }));
+  // The model inventory is compared cell by cell, not by count (S18-F13).
   if (pdf.inventory.length !== p.inventory.length) diffs.push("inventory");
+  p.inventory.forEach((m, i) => {
+    const row = pdf.inventory[i] ?? [];
+    ["id", "kind", "version", "validation_state", "approved_use", "owner"].forEach((k, j) => { if (row[j] !== m[k]) diffs.push(`inventory.${m.id}.${k}`); });
+  });
   return { equal: diffs.length === 0, diffs };
 }
 

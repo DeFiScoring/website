@@ -687,7 +687,7 @@ A value that is not known is `null`, and its reason is in `null_reasons` or `rea
 
 **Errors.** Branch on the HTTP status and on `data.error.code`, not on the message text. Codes include `invalid_parameter`, `invalid_as_of`, `invalid_id`, `invalid_cursor`, `not_found`, `method_not_allowed`, `payload_too_large`, `rate_limited` and `registry_unavailable`. A path in this namespace that no route owns is a JSON `404`, never an HTML page. Storage that cannot be read is a `503` with `cache-control: no-store`, never an empty list.
 
-**Time travel.** Reads take `as_of`, the time to describe, and `known_at`, what had been recorded by then. Both are ISO 8601 and default to now. A read whose answer can no longer change, such as one addressed by `snapshot=` or fully pinned in time, is cached for a day. Other reads are cached for 60 seconds and carry an `ETag`.
+**Time travel.** Reads take `as_of`, the time to describe, and `known_at`, what had been recorded by then. Both are ISO 8601 and default to now. A read whose answer can no longer change, such as one addressed by `snapshot=` or fully pinned in time, is cached for a day. Other reads are cached for 60 seconds and carry an `ETag`. The answer to `POST /api/v1/corrections`, every `429` and every `503` are `no-store`.
 
 **Pagination.** List responses are ordered by canonical id, or by rank for rankings. Pass `limit` (1–200), then follow `links.next`. The cursor carries the `as_of` and `known_at` of the first page, so a walk sees one consistent view, even if rows are added during it.
 
@@ -1127,7 +1127,7 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization
     "representations_netted": [],
     "fully_diluted_valuation": null,
     "protocol_tvl": null,
-    "null_reasons": { "protocol_tvl": "not-applicable", "fx": "not-applicable" }
+    "null_reasons": { "protocol_tvl": "not-applicable", "fully_diluted_valuation": "not-recorded", "fx": "not-applicable" }
   },
   "status": "populated"
 }

@@ -21,7 +21,7 @@
     .defi-scanner__actions{display:flex;gap:8px;flex-wrap:wrap}
     .defi-scanner .defi-btn{padding:8px 14px;border-radius:8px;font:600 13px/1 inherit;border:1px solid transparent;cursor:pointer;transition:opacity .15s}
     .defi-scanner .defi-btn:disabled{opacity:.5;cursor:not-allowed}
-    .defi-scanner .defi-btn--primary{background:#5b8cff;color:#fff;border-color:#5b8cff}
+    .defi-scanner .defi-btn--primary{background:#5b8cff;color:#05060a;border-color:#5b8cff}
     .defi-scanner .defi-btn--primary:hover:not(:disabled){background:#4574e6}
     .defi-scanner .defi-btn--ghost{background:transparent;color:var(--defi-text,#e6ebff);border-color:var(--defi-border,rgba(148,163,184,.4))}
     .defi-scanner .defi-btn--ghost:hover:not(:disabled){background:rgba(148,163,184,.08)}

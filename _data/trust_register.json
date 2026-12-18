@@ -82,7 +82,8 @@
       "section": "Where data is processed",
       "text": "Reports sent with the in-app \"Report an issue\" form are filed in a public issue tracker on GitHub, together with the path of the page they were sent from and the time. Your wallet address and your browser's user agent are not sent.",
       "confirmations": [
-        { "kind": "code", "ref": "worker/index.js#const trailer = reportTrailer(data);", "checked_at": "8894387d" },
+        { "kind": "code", "ref": "worker/index.js#const built = buildIssue(data", "checked_at": "15bf3b4e" },
+        { "kind": "code", "ref": "worker/lib/report-issue.js#const trailer = reportTrailer(data, now);", "checked_at": "15bf3b4e" },
         { "kind": "code", "ref": "worker/lib/report-issue.js#Server-written trailer: page path and time only", "checked_at": "8894387d" },
         { "kind": "test", "ref": "test/report-issue.mjs#router: the issue has no wallet address, User-Agent or query string", "checked_at": "8894387d" },
         { "kind": "code", "ref": "dashboard/report.html#public GitHub repository", "checked_at": "8894387d" }

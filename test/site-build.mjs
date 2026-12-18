@@ -53,6 +53,11 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   check("every audit report page is built", AUDITS.every((a) => exists(`audits/${a}/index.html`)),
     AUDITS.filter((a) => !exists(`audits/${a}/index.html`)));
   check("feed, sitemap, robots, 404, manifest, release stamp and router are built", FILES.every(exists), FILES.filter((f) => !exists(f)));
+  // #1036: the dashboard layout appends the brand, so a title that already
+  // ended in it was announced as "Reports – DeFi Scoring — DeFi Scoring".
+  const doubled = fs.readdirSync(DIST, { recursive: true }).filter((f) => f.endsWith(".html"))
+    .filter((f) => /<title>[^<]*DeFi Scoring[^<]*DeFi Scoring[^<]*<\/title>/.test(read(f)));
+  check("no page title names the brand twice", doubled.length === 0, doubled);
   const built = fs.readdirSync(DIST, { recursive: true }).filter((f) => f.endsWith("index.html")).length;
   check("no page exists that the manifest does not list", built === DASHBOARD.length + PUBLIC.length + AUDITS.length,
     { built, listed: DASHBOARD.length + PUBLIC.length + AUDITS.length });
