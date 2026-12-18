@@ -372,3 +372,80 @@ export function createHttpsRpcAdapter({
   };
   return { adapter, control };
 }
+
+// ---- ETH_RPC_URL compatibility profile (#212, scope item 7) --------------------
+// The legacy environment overrides are represented as registry endpoints, so a
+// read that used to go straight to `env.ETH_RPC_URL` can go through the registry
+// row, egress (#210) and this adapter instead. The overrides are mapped, not
+// removed: until a caller is moved onto the profile and the endpoint is enrolled,
+// the existing fallback in lib/providers.js stays as it is.
+//
+// Two providers keep the (provider_id, chain_id) key unique and mirror the order
+// lib/providers.js publicRpcFor() uses for the sign-in fallback: a per-chain
+// RPC_URL_<chainId> first, then the legacy ETH_RPC_URL (chain 1 only). The gas
+// reader's ARB_RPC_URL / POLY_RPC_URL are legacy bindings too. Every entry
+// names the binding only; nothing here reads or returns its value.
+export const COMPAT_PROVIDERS = Object.freeze({ perChain: "env-rpc", legacy: "env-rpc-legacy" });
+export const COMPAT_LEGACY_BINDINGS = Object.freeze({ ethereum: "ETH_RPC_URL", arbitrum: "ARB_RPC_URL", polygon: "POLY_RPC_URL" });
+// After the managed providers (10/20/30 in migration 0017), as in providers.ethCall.
+export const COMPAT_PRIORITY = Object.freeze({ perChain: 40, legacy: 41 });
+
+const bindingSet = (env, name) => !!env && Object.prototype.hasOwnProperty.call(env, name) && typeof env[name] === "string" && env[name].length > 0;
+
+/**
+ * compatProfile(env, chains) → endpoint descriptors for the overrides that are
+ * set, most preferred first within a chain. `chains` are registry chain rows
+ * ({ id, expected_network_id }). A descriptor:
+ *   { endpoint_id, provider_id, chain_id, binding, locator_ref: "bind:<NAME>", priority, read_class }
+ */
+export function compatProfile(env, chains) {
+  const out = [];
+  for (const c of chains || []) {
+    const m = /^eip155:(\d+)$/.exec(String(c.expected_network_id || ""));
+    if (!m) continue;
+    const perChain = "RPC_URL_" + m[1];
+    const legacy = COMPAT_LEGACY_BINDINGS[c.id];
+    if (bindingSet(env, perChain)) out.push({ endpoint_id: COMPAT_PROVIDERS.perChain + ":" + c.id, provider_id: COMPAT_PROVIDERS.perChain, chain_id: c.id, binding: perChain, locator_ref: "bind:" + perChain, priority: COMPAT_PRIORITY.perChain, read_class: "interactive" });
+    if (legacy && bindingSet(env, legacy)) out.push({ endpoint_id: COMPAT_PROVIDERS.legacy + ":" + c.id, provider_id: COMPAT_PROVIDERS.legacy, chain_id: c.id, binding: legacy, locator_ref: "bind:" + legacy, priority: COMPAT_PRIORITY.legacy, read_class: "interactive" });
+  }
+  return out;
+}
+
+/** The binding lib/providers.js would use for the sign-in fallback on `chain` (null = none). */
+export function compatSignInBinding(env, chain) {
+  const m = /^eip155:(\d+)$/.exec(String(chain && chain.expected_network_id || ""));
+  if (!m) return null;
+  const first = compatProfile(env, [chain]).find((d) => d.binding === "RPC_URL_" + m[1] || d.binding === "ETH_RPC_URL");
+  return first ? first.binding : null;
+}
+
+/**
+ * createCompatAdapter(env, descriptor, { rpcCall, expected, fetch, budget, clock })
+ * → { adapter, control } for one profile entry: #210 egress (registry-fixed
+ * host from the binding, https only, no redirects, budgets) under this adapter
+ * (identity gate, read allowlist). Interactive read class: the legacy calls read
+ * the head, not a finalized block.
+ */
+export function createCompatAdapter(env, descriptor, { rpcCall, expected, fetch, budget, clock } = {}) {
+  if (!descriptor || typeof rpcCall !== "function") throw new TypeError("descriptor and rpcCall required");
+  return createHttpsRpcAdapter({
+    endpointId: descriptor.endpoint_id, expected, readClass: descriptor.read_class || "interactive",
+    transport: egressTransport(rpcCall, env, descriptor.endpoint_id, { ...(fetch ? { fetch } : {}), ...(budget ? { budget } : {}) }),
+    ...(clock ? { clock } : {}),
+  });
+}
+
+/**
+ * compatEthCall(adapter)(to, data) → the legacy `eth_call` at "latest", as the
+ * typed callAt at the head block the adapter just read. Answers
+ * { ok: true, value, block } or { ok: false, error: { code, detail } }; on
+ * !ok a caller keeps its previous fallback, as #212's rollback note requires.
+ */
+export function compatEthCall(adapter) {
+  return async (to, data) => {
+    const head = await adapter.getHead({ tag: "latest" });
+    if (!head.ok) return { ok: false, error: head.error };
+    const r = await adapter.callAt({ to, data, block: head.value.number });
+    return r.ok ? { ok: true, value: r.value, block: r.block } : { ok: false, error: r.error };
+  };
+}

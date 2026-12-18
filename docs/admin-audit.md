@@ -1,5 +1,7 @@
 # Admin audit contract (#236)
 
+Version 2 (2026-12-15). History is at the end.
+
 Code: `worker/lib/audit.js` (contract, classification, redaction, chain),
 `worker/lib/admin.js` (`recordAudited`, `readReason`) · Migration:
 `0028_admin_audit_durable.sql` · Test: `test/admin-audit.mjs`
@@ -8,8 +10,8 @@ Code: `worker/lib/audit.js` (contract, classification, redaction, chain),
 
 | Field | Meaning |
 |---|---|
-| `actor_id`, `actor_wallet` | the signed-in principal (SIWE session) |
-| `actor_role` | role in force; `NULL` until roles exist (#239) |
+| `actor_id`, `actor_wallet` | the acting principal. `actor_wallet` is `NULL` when the actor has no wallet: a walletless account, or a system actor (`actor_id` `system:…`). Readers get `actor_wallet_status` (`present`, `system` or `none`) from `presentAuditRow`. See "Actor without a wallet". |
+| `actor_role` | role in force (#292): live role ids joined with `+` in roles mode, `legacy_admin` for the legacy flag, both in dual mode, `system` for the expiry job, `bootstrap_nominee` for the owner ceremony (#358), whose actor holds no role yet. `NULL` on rows written before #292. |
 | `scope_env`, `target_type`, `target_id` | environment (`AUDIT_ENV`, else `unspecified`), resource class, resource id |
 | `action`, `criticality` | from `ACTIONS` in `worker/lib/audit.js` |
 | `before_json`, `after_json` | allowlisted and redacted snapshots |
@@ -23,6 +25,33 @@ Code: `worker/lib/audit.js` (contract, classification, redaction, chain),
 Rows written before migration 0028 have none of the new fields. The API
 returns them with `recorded: false` and nulls, and the console shows them as
 "not recorded". Nothing is backfilled.
+
+## Actor without a wallet
+
+A walletless account and a system actor (`system:expiry`, `system:guard`,
+`system:restore-guard`) have no wallet. `buildAuditRow` sets `actor_wallet`
+to `NULL` for them, never `""`, and `actorWalletStatus` says why:
+
+| `actor_wallet_status` | When |
+|---|---|
+| `present` | the actor has a wallet |
+| `system` | `actor_id` starts with `system:` |
+| `none` | a signed-in account without a wallet |
+
+Storage depends on the column. Migration 0009 declared
+`actor_wallet NOT NULL`. Until the proposed migration
+(`test/fixtures/admin-audit/proposed-actor-wallet-nullable.sql`, requested
+from S03) is applied, a missing wallet is still stored, and hashed, as `""`.
+After it is applied, `commitAudited` reads the column's nullability once per
+database binding and stores and hashes `NULL`. Rows written before keep `""`,
+so their hashes still verify, and `presentAuditRow` shows `""` and `NULL`
+alike as `null` with a status. `test/admin-audit.mjs` runs the proposed SQL on
+top of the real migrations: every row is kept, the chain verifies across the
+change, and the indexes and append-only triggers are re-created.
+
+`GET /api/admin/audit` returns stored rows as they are today. Mapping its
+entries through `presentAuditRow` is requested from the owner of
+`worker/handlers/admin/audit.js`.
 
 ## Classification
 
@@ -86,6 +115,15 @@ reference, so occurrences can be correlated without storing the value.
 `POST /api/account/retention/run` (header `X-Admin-Token`) mutates with no
 attributable principal. **Decision: retire it** in favour of the session-gated
 `POST /api/admin/retention/run`, which is audited. The route lives in
-`worker/index.js`, which open PRs #86 and #256 also edit. Removing it is a
-follow-up once that file is free (#200). Until then it remains the one
+`worker/index.js`, which belongs to S03. Removal is requested from S03 (the
+contract index already lists "retire shared-secret POST
+/api/account/retention/run" as requested). `ADMIN_TOKEN` stays, because
+`/api/intel/*` still uses it. Until the route is removed it is the one
 unattributed mutation path, and it is listed here so it is not forgotten.
+
+## History
+
+- Version 2 (2026-12-15, S09): `actor_wallet` is `NULL` with
+  `actor_wallet_status` for walletless and system actors; proposed migration
+  to make the column nullable; retention route removal requested from S03.
+- Version 1 (#357): durable, attributable, hash-chained audit.

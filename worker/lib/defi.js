@@ -38,6 +38,8 @@ const SEL_COMET_GET_ASSET_INFO   = '0xc8c7fe6b'; // getAssetInfo(uint8)
 const SEL_COMET_USER_COLLATERAL  = '0x2b92a07d'; // userCollateral(address,address)
 const SEL_COMET_GET_PRICE        = '0x41976e09'; // getPrice(address)
 const SEL_COMET_IS_LIQUIDATABLE  = '0x042e02cf'; // isLiquidatable(address)
+const SEL_COMET_BASE_PRICE_FEED  = '0xe7dad6bd'; // baseTokenPriceFeed()
+const SEL_COMET_USER_BASIC       = '0xdc4abafd'; // userBasic(address) — signed principal first
 
 // Comet quotes every price feed against USD with 8 decimals, and stores
 // collateral factors as 18-decimal fractions.
@@ -155,6 +157,28 @@ async function cometAssetMeta(chain, env, marketAddr) {
   return assets;
 }
 
+/**
+ * Observed USD price of a Comet market's base token, from the market's own
+ * price feed (#189). A stablecoin base token is never valued at par: when the
+ * feed or the price cannot be read, this returns null and the position is
+ * reported unpriced.
+ */
+async function cometBasePrice(chain, env, marketAddr) {
+  // The feed address is immutable per Comet deployment, so it is cached; the
+  // price itself is read on every scan.
+  const key = `comet:basefeed:v1:${chain.id}:${marketAddr.toLowerCase()}`;
+  let feed = env.DEFI_CACHE ? await env.DEFI_CACHE.get(key).catch(() => null) : null;
+  if (!feed) {
+    const feedHex = await ethCall(chain, env, marketAddr, SEL_COMET_BASE_PRICE_FEED).catch(() => null);
+    feed = feedHex && feedHex !== '0x' ? wordToAddress(feedHex, 0) : null;
+    if (!feed) return null;
+    if (env.DEFI_CACHE) await env.DEFI_CACHE.put(key, feed, { expirationTtl: 2592000 }).catch(() => {});
+  }
+  const priceHex = await ethCall(chain, env, marketAddr, abiEncodeSingleAddr(SEL_COMET_GET_PRICE, feed)).catch(() => null);
+  const price = priceHex && priceHex !== '0x' ? Number(abiHexWord(priceHex, 0)) / COMET_PRICE_SCALE : NaN;
+  return Number.isFinite(price) && price > 0 ? { price, feed } : null;
+}
+
 function wordToAddress(hex, wordIndex) {
   const w = abiHexWord(hex, wordIndex);
   if (w === 0n) return null;
@@ -231,9 +255,18 @@ export async function getCompoundV3Positions(chain, env, wallet) {
   const out = await Promise.all(markets.map(async (m) => {
     const supplyData = abiEncodeSingleAddr(SEL_COMET_BALANCE_OF, wallet);
     const borrowData = abiEncodeSingleAddr(SEL_COMET_BORROW_BALANCE, wallet);
+    // userBasic's signed principal says which side the account is on (or that
+    // it has no base position), so an empty market costs one read, not two,
+    // and a position costs only the read for its own side. That headroom pays
+    // for the base-price reads below (#189). If userBasic cannot be read, both
+    // balances are read as before.
+    const basicHex = await ethCall(chain, env, m.address,
+      abiEncodeSingleAddr(SEL_COMET_USER_BASIC, wallet)).catch(() => null);
+    const basicOk = typeof basicHex === 'string' && basicHex.length >= 66;
+    const principal = basicOk ? BigInt.asIntN(256, abiHexWord(basicHex, 0)) : null;
     const [supplyHex, borrowHex] = await Promise.all([
-      ethCall(chain, env, m.address, supplyData),
-      ethCall(chain, env, m.address, borrowData),
+      principal == null || principal > 0n ? ethCall(chain, env, m.address, supplyData) : '0x' + '0'.repeat(64),
+      principal == null || principal < 0n ? ethCall(chain, env, m.address, borrowData) : '0x' + '0'.repeat(64),
     ]);
     const supplyRaw = abiHexWord(supplyHex || '0x', 0);
     const borrowRaw = abiHexWord(borrowHex || '0x', 0);
@@ -242,6 +275,11 @@ export async function getCompoundV3Positions(chain, env, wallet) {
     const decimals = 6;
     const supply = Number(supplyRaw) / 10 ** decimals;
     const borrow = Number(borrowRaw) / 10 ** decimals;
+    // Value the base token at its observed price (#189), never at par.
+    const base = supplyRaw > 0n || borrowRaw > 0n ? await cometBasePrice(chain, env, m.address) : null;
+    const priced = !(supplyRaw > 0n || borrowRaw > 0n) || base != null;
+    const supplyUsd = supplyRaw === 0n ? 0 : base ? supply * base.price : null;
+    const borrowUsd = borrowRaw === 0n ? 0 : base ? borrow * base.price : null;
 
     // Comet stores one signed principal per account, so balanceOf and
     // borrowBalanceOf are mutually exclusive: a borrower always reads
@@ -250,7 +288,7 @@ export async function getCompoundV3Positions(chain, env, wallet) {
     // the collateral side explicitly to say anything about risk.
     let collateral = null;
     if (borrowRaw > 0n) {
-      collateral = await getCompoundV3Collateral(chain, env, m.address, wallet, borrow)
+      collateral = await getCompoundV3Collateral(chain, env, m.address, wallet, borrowUsd ?? 0)
         .catch(() => ({ read: false }));
     }
 
@@ -264,9 +302,17 @@ export async function getCompoundV3Positions(chain, env, wallet) {
       marketAddr:  m.address,
       deployed:    true,
       hasPosition: supplyRaw > 0n || borrowRaw > 0n,
-      supplyUsd:   supply,                        // base token IS USD-pegged for cUSDCv3
-      borrowUsd:   borrow,
-      netUsd:      supply - borrow,
+      // Token quantities are always reported; USD values only when the base
+      // token's price was observed from the market's own feed.
+      supplyAmount: supply,
+      borrowAmount: borrow,
+      priced,
+      basePriceUsd: base ? base.price : null,
+      basePriceSource: base ? 'comet:getPrice(baseTokenPriceFeed)' : null,
+      ...(priced ? {} : { priceError: 'base_price_unavailable' }),
+      supplyUsd,
+      borrowUsd,
+      netUsd:      supplyUsd != null && borrowUsd != null ? supplyUsd - borrowUsd : null,
       // Present only when the wallet borrows here. `healthFactor` is derived
       // on Aave's definition (risk-adjusted collateral / debt) so the score
       // engine can band it identically.
@@ -578,6 +624,9 @@ export async function getAllDeFiPositions(env, wallet, chains) {
         collateralUsd,
         debtUsd,
         netUsd:      collateralUsd - debtUsd,
+        // Positions held but not valued (no observed price): the totals above
+        // exclude them, so they are named rather than counted as zero (#189).
+        unpricedPositions: protocols.filter((p) => p && p.priced === false).map((p) => `${p.protocol}:${p.market || ''}`),
       };
     } catch (e) {
       return { chain: chain.id, chainName: chain.name, chainId: chain.chainId, protocols: [], error: String(e.message || e) };

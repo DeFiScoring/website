@@ -1,6 +1,6 @@
 # Cohort transforms: RWA and NFT valuation bases, coverage and evidence safety
 
-This note covers rules version `COHORT_TRANSFORMS_VERSION` 1.0.0, implemented in `worker/lib/cohort-transforms.js` (#171, #172). It describes only what the pure transforms do. It does not define the real-world-asset frameworks referenced in #171, and it does not set any budget or threshold value: the tests use fixture budgets until a baseline is measured.
+This note covers rules version `COHORT_TRANSFORMS_VERSION` 2.0.0, implemented in `worker/lib/cohort-transforms.js` (#171, #172). It describes only what the pure transforms do. The RWA definitions and their sources are in `docs/methodology/rwa-cohorts.md`. No budget or threshold value is set here: the tests use fixture budgets until a baseline is measured.
 
 ## One cohort, one valuation basis
 
@@ -8,17 +8,17 @@ Each cohort ranks exactly one measure:
 
 | Cohort | Measure | Meaning in this transform |
 |---|---|---|
-| `rwa-distributed` | `rwa_distributed` | chain-observed token supply × price; curated figures are refused |
-| `rwa-represented` | `rwa_represented` | value the token states it represents, with evidence |
-| `rwa-nav` | `rwa_nav` | net asset value with its valuation date, withheld when older than the NAV budget |
+| `rwa-distributed` | `rwa_nav_value` | assets whose tokens can move to wallets outside the issuing platform; supply × issuer NAV per token |
+| `rwa-represented` | `rwa_nav_value` | assets whose tokens cannot; same value basis |
 | `nft-indicative` | `nft_indicative_value` | floor × eligible supply, always labelled *indicative* |
 
-A row with any other measure makes `rankCohort` throw. That includes `circulating_market_cap` and `fully_diluted_valuation`, which stay with the fungible snapshot (#165). Market cap and FDV are therefore never mixed into, or compared within, these cohorts. Distributed, represented and NAV values for the same asset appear only side by side, in the divergence block. That block is a comparison, not a total.
+A row with any other measure makes `rankCohort` throw. That includes `circulating_market_cap` and `fully_diluted_valuation`, which stay with the fungible snapshot (#165). Market cap and FDV are therefore never mixed into, or compared within, these cohorts. For RWAs, the market value (`rwa_market_value`, supply × market price) and a reported fund-level NAV (`rwa_fund_nav`) are comparison measures only. They appear in `comparisons` beside the ranked value, never ranked and never totalled.
 
 ## Coverage (aligned with #167)
 
 - **Denominator:** the eligible rows, meaning ranked plus withheld.
-- **`catalogued`:** eligible plus excluded rows (`excluded-spam`, `identity-unresolved`).
+- **`catalogued`:** eligible plus excluded rows (`excluded-spam`, `identity-unresolved`, `excluded-stablecoin`).
+- **RWA assets with no evidenced tokenization type** are listed in `unclassified`, outside both RWA cohorts.
 - **`not-applicable` rows** (a measure the asset does not have) count in neither.
 - **`remainder`:** counts every non-ranked row by `status:reason`, so each reason for being excluded or unranked is visible.
 - **Ratios** (`ratio`, `cataloguedRatio`, the reference ratio) are floored to 6 dp, so coverage is never overstated by rounding.

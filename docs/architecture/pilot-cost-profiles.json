@@ -1,0 +1,188 @@
+{
+  "schema": "pilot-cost-profiles/1",
+  "issue": 793,
+  "pilot": 712,
+  "revision": "2026-12-16.1",
+  "$comment": "Synthetic usage only. Prices come from docs/architecture/load-prices.json (dated by the owner); a unit with no dated price there is a variable and makes totals a lower bound. No bill, quote or account figure is recorded here.",
+  "profiles": [
+    {
+      "id": "development",
+      "monthly_growth": "0",
+      "ramp_start_month": 1,
+      "usage": {
+        "worker_requests": "2000000",
+        "d1_rows_read": "50000000",
+        "d1_rows_written": "1000000",
+        "kv_reads": "1000000",
+        "do_requests": "100000",
+        "queue_operations": "200000",
+        "r2_class_a": "50000",
+        "r2_class_b": "500000",
+        "rpc_calls": "300000"
+      }
+    },
+    {
+      "id": "initial",
+      "monthly_growth": "0.05",
+      "ramp_start_month": 1,
+      "usage": {
+        "worker_requests": "10000000",
+        "d1_rows_read": "250000000",
+        "d1_rows_written": "5000000",
+        "kv_reads": "5000000",
+        "do_requests": "500000",
+        "queue_operations": "1000000",
+        "r2_class_a": "250000",
+        "r2_class_b": "2500000",
+        "rpc_calls": "1500000"
+      }
+    },
+    {
+      "id": "medium",
+      "monthly_growth": "0.04",
+      "ramp_start_month": 1,
+      "usage": {
+        "worker_requests": "40000000",
+        "d1_rows_read": "1000000000",
+        "d1_rows_written": "20000000",
+        "kv_reads": "20000000",
+        "do_requests": "2000000",
+        "queue_operations": "4000000",
+        "r2_class_a": "1000000",
+        "r2_class_b": "10000000",
+        "rpc_calls": "6000000"
+      }
+    },
+    {
+      "id": "high",
+      "monthly_growth": "0.03",
+      "ramp_start_month": 1,
+      "usage": {
+        "worker_requests": "160000000",
+        "d1_rows_read": "4000000000",
+        "d1_rows_written": "80000000",
+        "kv_reads": "80000000",
+        "do_requests": "8000000",
+        "queue_operations": "16000000",
+        "r2_class_a": "4000000",
+        "r2_class_b": "40000000",
+        "rpc_calls": "24000000"
+      }
+    }
+  ],
+  "cases": {
+    "zero_credit": {
+      "grant": null
+    },
+    "delayed_ramp": {
+      "profile": "initial",
+      "ramp_start_month": 7
+    },
+    "grant_example": {
+      "amount_usd": "500",
+      "expires_after_month": 12,
+      "note": "synthetic grant for the arithmetic tests; the real grant terms are private (#786)"
+    }
+  },
+  "fx": {
+    "usd_chf": null,
+    "read_on": null,
+    "source": null,
+    "note": "owner records a dated rate; until then CHF totals are not computed"
+  },
+  "unit_vectors": {
+    "wallet_scores_1000": {
+      "worker_requests": 1000,
+      "d1_rows_read": 200000,
+      "d1_rows_written": 3000,
+      "kv_reads": 2000,
+      "rpc_calls": 8000
+    },
+    "protocol_assessment": {
+      "worker_requests": 50,
+      "d1_rows_read": 500000,
+      "d1_rows_written": 2000,
+      "r2_class_b": 200
+    },
+    "monitored_wallet_month": {
+      "worker_requests": 1440,
+      "d1_rows_read": 43200,
+      "queue_operations": 2880,
+      "rpc_calls": 1440
+    },
+    "pro_report": {
+      "worker_requests": 20,
+      "d1_rows_read": 100000,
+      "r2_class_a": 5,
+      "r2_class_b": 40,
+      "browser_seconds": 30
+    },
+    "replay_1000_blocks": {
+      "rpc_calls": 1008,
+      "batch_compute_s": 20,
+      "workflow_steps": 8,
+      "r2_class_a": 8,
+      "d1_rows_written": 1000,
+      "queue_operations": 16
+    }
+  },
+  "measurements": {
+    "p50_latency_ms": {
+      "development": "not_measured",
+      "initial": "not_measured",
+      "medium": "not_measured",
+      "high": "not_measured"
+    },
+    "p95_latency_ms": {
+      "development": "not_measured",
+      "initial": "not_measured",
+      "medium": "not_measured",
+      "high": "not_measured"
+    },
+    "storage_high_water_gb": {
+      "development": "not_measured",
+      "initial": "not_measured",
+      "medium": "not_measured",
+      "high": "not_measured"
+    },
+    "queue_age_s": {
+      "development": "not_measured",
+      "initial": "not_measured",
+      "medium": "not_measured",
+      "high": "not_measured"
+    },
+    "calls_per_block": {
+      "development": "not_measured",
+      "initial": "not_measured",
+      "medium": "not_measured",
+      "high": "not_measured"
+    },
+    "retry_amplification": {
+      "development": "not_measured",
+      "initial": "not_measured",
+      "medium": "not_measured",
+      "high": "not_measured"
+    },
+    "restore_time_s": {
+      "development": "not_measured",
+      "initial": "not_measured",
+      "medium": "not_measured",
+      "high": "not_measured"
+    }
+  },
+  "thresholds": {
+    "status": "proposed",
+    "pause_ingestion_when": {
+      "queue_age_s": 600,
+      "retry_amplification": "1.5"
+    },
+    "shard_when": {
+      "d1_rows_read_per_query": 1000000,
+      "storage_gb_per_database": 8
+    },
+    "rollback_when": "a threshold change raises p95 latency or net monthly cost above the approved ceiling; revert to the previous threshold set"
+  },
+  "unit_vector_notes": {
+    "replay_1000_blocks": "Proposed, not measured (#789 range runner, #793 task 16): 1,000 header reads plus 8 log pages of 128 blocks, one workflow step and one R2 object per page, 1,000 projection rows. Replace with C5 calls per recovered block once D09 allows a metered run."
+  }
+}

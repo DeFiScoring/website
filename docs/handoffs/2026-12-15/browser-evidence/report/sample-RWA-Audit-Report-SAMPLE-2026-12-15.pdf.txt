@@ -1,0 +1,80 @@
+RWA Research Export
+DeFi Scoring · Real-World Asset Risk Assessment
+
+
+
+
+ SAMPLE DATA — illustrative portfolio, not a wallet and not an observation
+
+Generated: 2026-12-15T23:52:56.997Z
+Schema: rwa-report/1
+Subject: Sample portfolio (demo)
+Report status: demo
+Currency: USD
+Total RWA exposure: $346,000 (sample)
+Unpriced holdings: 0
+
+
+
+
+   COMPOSITE PORTFOLIO RISK SCORE · INSUFFICIENT
+
+   withheld                                                                                           0 of 8 modules included
+
+
+
+
+ Module                                         Score     Grade    Status         As      Source                  Model
+                                                                                  of
+
+ Module 1 · Asset & Protocol Risk               —         —        insufficient   —       rwa-evidence:2026.12    rwa-asset-2
+
+ Module 2 · Issuer & Protocol Due               —         —        insufficient   —       —                       rwa-research-1
+ Diligence
+
+ Module 3 · Legal & Regulatory                  —         —        insufficient   —       —                       rwa-research-1
+ Compliance
+
+ Module 4 · Custody & Proof-of-Reserves         —         —        insufficient   —       —                       rwa-research-1
+
+ Module 5 · Oracle & Data Integrity             —         —        insufficient   —       —                       rwa-research-1
+
+ Module 6 · Liquidity & Redemption Risk         —         —        insufficient   —       —                       rwa-research-1
+
+ Module 7 · Yield & Risk-Adjusted               —         —        insufficient   —       —                       rwa-research-1
+ Performance
+
+ Module 8 · Portfolio Exposure Aggregator       —         —        demo           —       —                       portfolio-rwa-2
+
+
+Portfolio Holdings
+ Asset              Issuer                        Contract     Quantity (base units)        Value (USD)     % of total    Status
+
+ BUIDL              BlackRock / Securitize        —            —                            $124,000        35.84%        demo
+
+ OUSG               Ondo Finance                  —            —                            $87,000         25.14%        demo
+
+ USDC               Circle                        —            —                            $62,000         17.92%        demo
+
+ sUSDS              MakerDAO / Sky                —            —                            $41,000         11.85%        demo
+
+ Centrifuge Pool    Centrifuge                    —            —                            $32,000         9.25%         demo
+
+
+
+
+                             DeFi Scoring · 2026-12-15T23:52:56.997Z · rwa-report/1 · SAMPLE · Page 1 / 2
+Methodology
+Composite is the unweighted mean of the module scores whose status is observed; modules that did not report, withheld their
+score or failed are listed with their status and excluded, and the report states how many were included. With no observed
+module the composite is withheld. Holdings come only from the connected wallet's RWA scan: a scan that found nothing is an
+empty report, a holding with no price is listed as unpriced and excluded from every total and share, and a scan that could not
+run is unavailable. With no wallet connected the report is a watermarked sample and carries no wallet. Values are USD. Tiers:
+750+ Low Risk · 650+ Moderate Risk · 550+ Elevated Risk · <550 High Risk. Module figures are curated research summaries
+with their own review dates, not live feeds. Informational only; not investment advice. Full methodology at /methodology/.
+
+
+
+
+                           DeFi Scoring · 2026-12-15T23:52:56.997Z · rwa-report/1 · SAMPLE · Page 2 / 2
+

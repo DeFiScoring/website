@@ -222,3 +222,21 @@ export function report(results, { env = process.env, log = console.log } = {}) {
   }
   return bad.length;
 }
+
+// Machine-readable totals for validation evidence (#571): one row per suite
+// with its verdict and counts, and the run totals. test/run.mjs writes it to
+// $RUN_SUMMARY_JSON when that is set; scripts/validation-evidence.mjs reads it.
+export function summaryRecord(results) {
+  const rows = results.map((r) => ({ ...r, ...verdict(r) }));
+  const names = (s) => rows.filter((r) => r.status === s).map((r) => r.name);
+  return {
+    schema: "run-summary/1",
+    suites: rows.length,
+    suites_passed: names("passed").length,
+    failed_suites: names("failed"),
+    incomplete_suites: names("incomplete"),
+    checks_passed: rows.reduce((a, r) => a + (r.passed || 0), 0),
+    checks_total: rows.reduce((a, r) => a + (r.total || 0), 0),
+    rows: rows.map((r) => ({ name: r.name, status: r.status, passed: r.passed ?? null, total: r.total ?? null })),
+  };
+}
