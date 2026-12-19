@@ -21,7 +21,9 @@ import { DatabaseSync } from "node:sqlite";
 import { appendRevocation, listRevocationsSince, reapplyAfterRestore, revocationId, ENTRY_FIELDS } from "../worker/lib/revocation-ledger.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-export const TARGETS = Object.freeze(["local", "isolated", "production"]);
+// local-d1 runs the same checks on a dump that went through Wrangler's local
+// D1 (seed, export, import into a fresh database): scripts/restore-rehearsal-d1.mjs.
+export const TARGETS = Object.freeze(["local", "local-d1", "isolated", "production"]);
 export const CHECKS = Object.freeze([
   "immutable_hash_mismatch", "append_only_not_enforced", "snapshot_evidence_missing", "audit_gap",
   "credential_rerevoked", "account_redeleted", "billing_not_reapplied",
@@ -76,7 +78,7 @@ function ledgerHead(db) {
   if (!has) return null;
   return db.prepare(`SELECT name FROM ${LEDGER_TABLE} ORDER BY id DESC LIMIT 1`).get()?.name ?? null;
 }
-function userTables(db) {
+export function userTables(db) {
   return db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name);
 }
 
@@ -152,7 +154,7 @@ function classTimer(tLoaded, clock) {
  * anything is loaded. `skipLedger` is a naive restore without the corrective
  * ledger; tests use it to show the checks are not vacuous.
  */
-function preflight({ fixture, exportManifest: exp, expect, target }) {
+export function preflight({ fixture, exportManifest: exp, expect, target }) {
   if (!TARGETS.includes(target)) return { status: "refused", reason: "unknown_target", target };
   if (target === "production") return { status: "refused", reason: "production_target", target };
   if (target === "isolated" && !isolatedApproved()) return { status: "refused", reason: "isolated_environment_not_approved", target };
@@ -322,10 +324,23 @@ function outcome(checks, target, fixture, t0, tLoaded, tc, classMs, extra = {}) 
 export function rehearse({ fixture, manifest, exportManifest: exp, expect = {}, target = "local", skipLedger = false, clock = () => performance.now() }) {
   const refused = preflight({ fixture, exportManifest: exp, expect, target });
   if (refused) return refused;
+  // The in-memory form never stands in for the Wrangler round trip.
+  if (target === "local-d1") return { status: "refused", reason: "local_d1_needs_runner", target };
   const t0 = clock();
   const db = load(fixture);
   const before = load(fixture); // the dump as restored, before the corrective ledger
   const tLoaded = clock();
+  return rehearseRestored({ db, before, fixture, manifest, target, skipLedger, clock, t0, tLoaded });
+}
+
+/**
+ * The corrective ledger and the post-restore checks on a database that has
+ * already been restored (`db`), with `before` a second copy of the same
+ * restore that the ledger does not touch. Used by rehearse() on an
+ * in-memory load and by the local-d1 target on the database Wrangler
+ * restored. `extra` is merged into the outcome.
+ */
+export function rehearseRestored({ db, before, fixture, manifest, target, skipLedger = false, clock = () => performance.now(), t0, tLoaded, extra = {}, extraChecks = [] }) {
   const timer = classTimer(tLoaded, clock);
   const fullLedger = fixture.ledger_after_restore_point ?? [];
   // Immutable tables against the trusted manifest, before the ledger runs.
@@ -333,8 +348,8 @@ export function rehearse({ fixture, manifest, exportManifest: exp, expect = {}, 
   // Corrective ledger: what happened after the restore point, re-applied.
   applyCorrective(db, skipLedger ? [] : fullLedger);
   timer.lap([1, 2]);
-  const checks = postRestoreChecks({ db, before, fixture, manifest, fullLedger, immutableBad, lap: timer.lap });
-  return outcome(checks, target, fixture, t0, tLoaded, timer.end(), timer.classMs);
+  const checks = [...extraChecks, ...postRestoreChecks({ db, before, fixture, manifest, fullLedger, immutableBad, lap: timer.lap })];
+  return outcome(checks, target, fixture, t0, tLoaded, timer.end(), timer.classMs, extra);
 }
 
 // ---- the R2 revocation ledger (#531, #751; owner decision 2026-12-16) ----
@@ -432,7 +447,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const manifest = exp ? Object.fromEntries(fixture.immutable_tables.map((t) => [t, exp.tables?.[t]?.sha256])) : {};
   const target = opt("--target", "local");
   let out;
-  if (opt("--revocations", null) === "r2") {
+  if (target === "local-d1") {
+    // Seed, export and import through Wrangler's local D1: its own entry
+    // point (it imports this module), run as a child with the same arguments.
+    const { spawnSync } = await import("node:child_process");
+    const r = spawnSync(process.execPath, [path.join(root, "scripts/restore-rehearsal-d1.mjs"), ...process.argv.slice(2)], { stdio: "inherit" });
+    process.exit(r.status ?? 1);
+  } else if (opt("--revocations", null) === "r2") {
     // The R2 form, offline: the fixture's revocations are appended to an
     // in-memory R2 fake (the replay suite's bucket, which honours the
     // create-only condition), then read back, verified and re-applied.
