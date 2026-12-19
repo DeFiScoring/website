@@ -29,7 +29,7 @@ Status: **beta; handler module only.**
 - `as_of` is valid time: what was true then.
 - `known_at` is record time: what the registry knew then. A read is reproducible for a fixed (`as_of`, `known_at`) pair.
 - Times are ISO-8601 UTC.
-- **Absent values are `null`, never `0`.** Each item has `null_reasons: { field: reason }`, where reason is one of `not-recorded`, `licence`, `not-applicable`, `not-available` or `unknown`.
+- **Absent values are `null`, never `0`.** Each item has `null_reasons: { field: reason }`, where reason is one of `not-recorded`, `licence`, `not-applicable`, `not-available` or `unknown`. `lifecycle` is never null: it is always one of the `registry_assets.status` values (`candidate`, `active`, `delisted`, `migrated`, `redenominated`, `merged`, `retired`). `test/v1-payloads.mjs` reads the nullable fields from the schema and requires a reason for every null in every pinned directory item (#157).
 - **Data-status words** are #119's (`STATUS_VERSION "1"`). They are pinned in `read-envelope.js` until #265 merges `worker/lib/data-status.js`; the test compares them with that module whenever it is present.
 
 ## Routes
@@ -118,7 +118,7 @@ Row fields: `rank`, `rank_status` (`ranked` / `withheld` / `excluded` / `tombsto
 - Exact ties are ordered by subject id.
 - A 7-row cursor walk visits every rank once, in order.
 
-Row `inputs` convention, written by the snapshot's caller: `{ price_obs_id, supply_obs_id, fx_obs_id?, source_verdict?, netted?: [...], licence?: {price?, supply?, fx?} }`.
+Row `inputs` convention, written by the snapshot's caller: `{ price_obs_id, supply_obs_id, fx_obs_id?, source_verdict?, netted?: [...], licence?: {price?, supply?, fx?} }`. Each ranking row in a response also gives, for every cited observation, `price_source_id`, `price_observed_at`, `supply_source_id`, `supply_observed_at`, `fx_source_id` and `fx_observed_at` (#166). They are read from the cited observation rows (one query per observation table per page) and are `null` when nothing is cited. `test/read-api-v1-caps.mjs` walks each ranked row's ids to the stored observations and checks the subject, source and time.
 
 ## Asset evidence (#222)
 
