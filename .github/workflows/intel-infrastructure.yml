@@ -13,10 +13,14 @@ name: Intel infrastructure
 #
 # deploy: only on a manual dispatch from main, in the `intel-production`
 #   environment, whose required reviewers approve each run on GitHub's side.
-#   scripts/intel-deploy-gate.mjs then refuses unless the operator typed the
-#   confirmation phrase for the exact config bytes (`node
-#   scripts/intel-infra-check.mjs --confirm-phrase`), no placeholder id is
-#   left, and the intel credential and account are set. Until the owner
+#   Those reviewers and the environment's main-only deployment branch rule are
+#   the authorization; the owner sets both on GitHub. scripts/intel-deploy-
+#   gate.mjs then refuses unless the operator typed the confirmation phrase
+#   for the exact config bytes and commit (`node scripts/intel-infra-check.mjs
+#   --confirm-phrase --commit <main SHA>`), no placeholder id is left, the
+#   config path wrangler is given (INTEL_DEPLOY_CONFIG) is the one the deploy
+#   contract pins, and the intel credential and account are set. The phrase
+#   guards against a mistaken dispatch; it is not an approval. Until the owner
 #   provisions the resources (docs/intel/infrastructure.md) every deploy is
 #   refused before Cloudflare is called. Remote D1 migrations are not applied
 #   here: as for production (test/toolchain.mjs), the owner applies them.
@@ -26,20 +30,26 @@ on:
     paths:
       - "tools/intel/**"
       - "docs/intel/**"
+      - "wrangler.jsonc"
+      - "migrations/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".node-version"
       - "scripts/intel-*.mjs"
       - "test/intel-*.mjs"
       - ".github/workflows/intel-infrastructure.yml"
   workflow_dispatch:
     inputs:
       confirm:
-        description: "Type: deploy intel-ingest-endpoint <sha256 of tools/intel/infra/wrangler.intel.jsonc>"
+        description: "Type the output of: node scripts/intel-infra-check.mjs --confirm-phrase --commit <main SHA>"
         required: true
         type: string
 
 permissions:
   contents: read
 
-# Deploys never cancel each other; a second dispatch waits for the first.
+# A running deploy is never cancelled. While one runs, one more run per ref
+# may wait; a newer run replaces a waiting one (GitHub's concurrency rule).
 concurrency:
   group: intel-infrastructure-${{ github.ref }}
   cancel-in-progress: false
@@ -52,6 +62,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ""
       WRANGLER_SEND_METRICS: "false"
+      INTEL_DEPLOY_CONFIG: tools/intel/infra/wrangler.intel.jsonc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,7 +88,7 @@ jobs:
           node test/intel-infra.mjs
 
       - name: Deploy dry-run (no credential)
-        run: npx --no-install wrangler deploy --dry-run --config tools/intel/infra/wrangler.intel.jsonc --outdir "$RUNNER_TEMP/intel-dry-run"
+        run: npx --no-install wrangler deploy --dry-run --config "$INTEL_DEPLOY_CONFIG" --outdir "$RUNNER_TEMP/intel-dry-run"
 
   deploy:
     name: Deploy intel infrastructure
@@ -91,6 +102,9 @@ jobs:
       contents: read
     env:
       WRANGLER_SEND_METRICS: "false"
+      # The one path both the gate and wrangler read; the gate refuses unless
+      # it is the path the deploy contract pins.
+      INTEL_DEPLOY_CONFIG: tools/intel/infra/wrangler.intel.jsonc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,4 +132,4 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.INTEL_CLOUDFLARE_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.INTEL_CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --no-install wrangler deploy --config tools/intel/infra/wrangler.intel.jsonc --message "intel-infrastructure.yml ${GITHUB_SHA} run ${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}"
+        run: npx --no-install wrangler deploy --config "$INTEL_DEPLOY_CONFIG" --message "intel-infrastructure.yml ${GITHUB_SHA} run ${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}"

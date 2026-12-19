@@ -44,11 +44,22 @@ imports from `worker/`.
 - Vars are `INTEL_` names with string values that do not look like a secret.
   The kill switch `INTEL_INGEST_STATE` ships `stopped`.
 - Every queue consumer has a dead-letter queue and at most 10 retries.
-- Migrations:
-  - they are named `NNNN_name.sql` and numbered from 0001 without a gap;
-  - there is no `ATTACH`, `DETACH`, `PRAGMA` or `VACUUM`;
-  - every object created, indexed, altered, dropped, inserted into, updated,
-    deleted from or referenced is an `intel_` object;
+- Migrations are read as SQL tokens, so a comment marker inside a string,
+  a keyword inside a quoted name or a quoted name with a space cannot hide a
+  statement or a target. Unreadable SQL (an unterminated string or comment)
+  is refused (`sql-unreadable`).
+  - They are named `NNNN_name.sql` and numbered from 0001 without a gap.
+  - Every statement is one of `CREATE TABLE`, `CREATE [UNIQUE] INDEX … ON`,
+    `ALTER TABLE … ADD/DROP`, `DROP TABLE/INDEX`, `INSERT/REPLACE INTO`,
+    `UPDATE` or `DELETE FROM` (`statement-not-allowed`).
+  - None of these words appears outside a string (`forbidden-statement`):
+    `ATTACH`, `DETACH`, `PRAGMA`, `VACUUM`, `TRIGGER`, `VIEW`, `RENAME`,
+    `SELECT`, `WITH`, `TEMP`, `TEMPORARY`, `VIRTUAL`, `BEGIN`, `COMMIT`,
+    `END`, `SAVEPOINT`, `RELEASE`, `REINDEX`, `ANALYZE`. That rules out
+    triggers, views, renames, copying from another table and transactions.
+  - No name is schema-qualified (`qualified-name`).
+  - Every object created, indexed, altered, dropped, inserted into, updated,
+    deleted from or referenced is a plain `intel_[a-z0-9_]+` name;
   - no object shares a name with one created by the production `migrations/`.
     Production already has `intel_events` and `intel_daily_aggregates`, from
     the customer-facing market-intelligence feature. The two systems are
@@ -60,6 +71,15 @@ imports from `worker/`.
     credential or verifier;
   - the credential is held as a GitHub environment secret of the deploy
     environment, rotates within 180 days and carries no value field.
+  - its `config`, `migrations_dir`, `workflow` and `deploy_job` are exactly
+    the paths `INTEL_DEPLOY_PATHS` pins in `tools/intel/lib/infra.mjs`
+    (`config-not-pinned` and so on). The workflow gives wrangler the same
+    config path, so the file the check and the gate read is the file wrangler
+    deploys.
+- `tools/intel/` holds no symlink (`symlink-in-intel`): path checks are
+  lexical, and a link could point a checked path at production code.
+- No `.env` or `.dev.vars` sits beside the config (`env-file-beside-config`):
+  wrangler would read it.
 - The Worker name equals the deploy contract's name. It is also the Worker
   that every `cloudflare-worker-secret` verifier in the identity contract names.
 
@@ -67,6 +87,15 @@ Placeholder ids (`00000000-0000-0000-0000-000000000000`) are not an error
 here. They are listed as "not provisioned", and the deploy gate refuses them.
 
 ## The deploy path and why an unauthorized deploy is denied
+
+**The authorization is the `intel-production` environment's protection, not
+anything in this repository.** The owner sets two rules on GitHub (owner
+actions below): required reviewers, who approve each deploy run, and a
+deployment branch rule of `main` only. The branch rule matters because a
+workflow file on any branch can name the `intel-production` environment and
+leave the gate out; only the branch rule stops that run from getting the
+environment's secret. The gate and its confirmation phrase guard against a
+mistaken or altered dispatch. Neither is an approval.
 
 A deploy needs every one of these. Each missing condition is refused with the
 reason in brackets:
@@ -77,23 +106,31 @@ reason in brackets:
 2. From `refs/heads/main` (`wrong-ref`): not a branch, tag or pull-request ref.
 3. Approval in the `intel-production` GitHub environment. GitHub applies this
    before the job starts, once the owner has configured required reviewers
-   (owner action below).
-4. The typed confirmation equal to `deploy intel-ingest-endpoint <sha256>`,
-   where `<sha256>` is the digest of the exact config bytes on main
-   (`confirm-missing`, `confirm-mismatch`). Print it with:
+   and the main-only branch rule (owner action below).
+4. The config path the job gives wrangler (`INTEL_DEPLOY_CONFIG`, set once at
+   job level and used by both the gate and `wrangler deploy --config`) is the
+   path the deploy contract names, and both equal the pinned path
+   (`config-path-mismatch`).
+5. The typed confirmation equal to
+   `deploy intel-ingest-endpoint <sha256> <commit>`, where `<sha256>` is the
+   digest of the exact config bytes and `<commit>` is the full 40-character
+   SHA the run deploys (`GITHUB_SHA`) (`confirm-missing`, `confirm-mismatch`,
+   `commit-unknown`). The commit binds the phrase to the Worker code and the
+   migrations as well as the config. Print it for the main commit you will
+   dispatch on:
 
    ```bash
-   node scripts/intel-infra-check.mjs --confirm-phrase
+   node scripts/intel-infra-check.mjs --confirm-phrase --commit <main SHA>
    ```
 
-   A confirmation for an older config, another Worker, a bare "yes" or a
-   different case is refused. Any change to the config needs a new
+   A confirmation for an older config, another commit, another Worker, a bare
+   "yes" or a different case is refused. Any new commit on main needs a new
    confirmation.
-5. A config and migrations that pass the infrastructure check
+6. A config and migrations that pass the infrastructure check
    (`config-invalid`, `migrations-invalid`).
-6. No placeholder id left (`placeholders-present`). This is the condition
+7. No placeholder id left (`placeholders-present`). This is the condition
    that refuses every deploy today.
-7. The `INTEL_CLOUDFLARE_DEPLOY_TOKEN` secret and the
+8. The `INTEL_CLOUDFLARE_DEPLOY_TOKEN` secret and the
    `INTEL_CLOUDFLARE_ACCOUNT_ID` variable both set in `intel-production`
    (`credential-missing`, `account-missing`). The gate reads only whether they
    are set. It prints reasons, never values.
@@ -160,7 +197,9 @@ These require the owner. None is authorized by this pull request.
    #1073.
 2. **Create the environment.** Create the GitHub environment
    `intel-production` with required reviewers and a deployment branch rule of
-   `main` only.
+   `main` only, before storing any secret in it. These two rules are the
+   deploy authorization; without the branch rule, a workflow on any branch
+   could use the environment's secret.
 3. **Create the token.** Create `INTEL_CLOUDFLARE_DEPLOY_TOKEN` with Workers
    Scripts edit, D1 edit, Queues edit and Workers R2 Storage edit, on the
    intel account only. Store it as that environment's secret, and set the
@@ -191,7 +230,15 @@ These require the owner. None is authorized by this pull request.
 
 - The ingestion endpoint is a placeholder. The Worker refuses every request.
 - The tests check the GitHub environment's approval by its name in the
-  workflow. Whether the environment has reviewers is a repository setting
-  that this repository cannot test.
+  workflow. Whether the environment has reviewers and the main-only branch
+  rule is a repository setting that this repository cannot test; the owner
+  confirms it on #1073 before storing the token.
+- The D1 database is bound by id, and the token's account scope is what keeps
+  the deploy off production. A separate Cloudflare account (owner action 1)
+  makes that boundary hold even if a production id were mistyped; the check
+  already refuses every production id it knows.
+- wrangler 4.173.1 has no flag to turn off resource auto-creation. Every
+  deploy is refused while a placeholder id remains, and the token's
+  permissions bound what it could create.
 - The dry-run proves that the config bundles and that its bindings parse. It
   does not prove that the resources exist.

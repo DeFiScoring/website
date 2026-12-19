@@ -9,8 +9,18 @@
 // present. It reads only whether the credential is set, never its value, and
 // prints the reasons, never a value.
 //
-// Inputs (environment): GITHUB_EVENT_NAME, GITHUB_REF, INTEL_DEPLOY_CONFIRM,
-// CLOUDFLARE_API_TOKEN (presence only), CLOUDFLARE_ACCOUNT_ID (presence only).
+// The gate checks the file at INTEL_DEPLOY_CONFIG, the same variable the
+// deploy step passes to wrangler, and refuses unless it is the path the deploy
+// contract names and INTEL_DEPLOY_PATHS pins. The confirmation phrase names
+// GITHUB_SHA, so it approves one commit's code, migrations and config.
+//
+// The phrase is a guard against a mistaken dispatch, not the authorization.
+// The authorization is the intel-production environment's required reviewers
+// and its main-only deployment branch rule, which the owner sets on GitHub.
+//
+// Inputs (environment): GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA,
+// INTEL_DEPLOY_CONFIG, INTEL_DEPLOY_CONFIRM, CLOUDFLARE_API_TOKEN (presence
+// only), CLOUDFLARE_ACCOUNT_ID (presence only).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,13 +32,16 @@ const env = process.env;
 let decision;
 try {
   const contract = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/infra/deploy.v1.json"), "utf8"));
-  const configText = fs.readFileSync(path.join(root, contract.config), "utf8");
+  const configPath = env.INTEL_DEPLOY_CONFIG;
+  const configText = typeof configPath === "string" && configPath === contract.config ? fs.readFileSync(path.join(root, configPath), "utf8") : null;
   const r = runCheck(root);
   decision = deployDecision({
     contract,
     event: env.GITHUB_EVENT_NAME,
     ref: env.GITHUB_REF,
+    commit: env.GITHUB_SHA,
     confirm: env.INTEL_DEPLOY_CONFIRM,
+    configPath,
     configText,
     configCheck: { ok: r.configErrors.length === 0, placeholders: r.placeholders },
     migrationsCheck: { ok: r.migrationErrors.length === 0 },

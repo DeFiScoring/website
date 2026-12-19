@@ -3,7 +3,7 @@
   "version": 1,
   "issue": 1073,
   "status": "proposed",
-  "_comment": "How the isolated intel infrastructure may be deployed. Names only: no credential value, account id or resource id belongs in this file. scripts/intel-deploy-gate.mjs refuses a deploy unless every condition here holds; the GitHub environment named below adds the owner's approval on GitHub's side. Nothing is provisioned by this repository: every resource id in the config is a placeholder until the owner creates the resources (docs/intel/infrastructure.md).",
+  "_comment": "How the isolated intel infrastructure may be deployed. Names only: no credential value, account id or resource id belongs in this file. scripts/intel-deploy-gate.mjs refuses a deploy unless every condition here holds; the GitHub environment named below, with its required reviewers and main-only branch rule, is the authorization; the gate and its confirmation phrase only guard against a mistaken or altered dispatch. config, migrations_dir, workflow and deploy_job are pinned by INTEL_DEPLOY_PATHS in tools/intel/lib/infra.mjs. Nothing is provisioned by this repository: every resource id in the config is a placeholder until the owner creates the resources (docs/intel/infrastructure.md).",
   "worker": "intel-ingest-endpoint",
   "config": "tools/intel/infra/wrangler.intel.jsonc",
   "migrations_dir": "tools/intel/migrations",
@@ -12,7 +12,7 @@
   "environment": "intel-production",
   "allowed_event": "workflow_dispatch",
   "allowed_ref": "refs/heads/main",
-  "confirm_format": "deploy <worker> <sha256 of the config file bytes>",
+  "confirm_format": "deploy <worker> <sha256 of the config file bytes> <full commit SHA being deployed>",
   "credential": {
     "name": "INTEL_CLOUDFLARE_DEPLOY_TOKEN",
     "purpose": "Cloudflare API token for the intel account only: Workers Scripts edit, D1 edit, Queues edit, Workers R2 Storage edit. Not a runtime identity: no intel identity holds it, and it never reaches the Worker.",

@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import * as yaml from "js-yaml";
 import {
   DEPLOY_CONTRACT_VERSION, DEPLOY_REASONS, PLACEHOLDER_ID, parseJsonc, configDigest, confirmPhrase, productionIdentifiers,
-  checkConfig, checkMigrations, createdObjects, deployDecision, validateDeployContract,
+  checkConfig, checkMigrations, createdObjects, deployDecision, validateDeployContract, INTEL_DEPLOY_PATHS, tokenizeSql,
 } from "../tools/intel/lib/infra.mjs";
 import { runCheck } from "../scripts/intel-infra-check.mjs";
 
@@ -133,6 +133,44 @@ check("migrations: creating or writing a name the production schema uses is refu
   && checkMigrations([ok1, { name: "0002_b.sql", sql: "CREATE TABLE intel_b (id TEXT);\nDELETE FROM intel_daily_aggregates;" }], { productionObjects: PROD_OBJECTS }).errors.some((e) => e.rule === "production-object-name"));
 check("migrations: no shipped intel object shares a production name", [...createdObjects(MIGS)].every((n) => !PROD_OBJECTS.has(n)), [...createdObjects(MIGS)]);
 check("migrations: an empty migration is refused", migRefuses([{ name: "0001_a.sql", sql: "-- nothing\n" }], "migration-empty"));
+// Bypasses the independent review found in the regex checker, each refused now.
+const BYPASS = [
+  ["a comment marker inside a string hiding a DROP", "INSERT INTO intel_a (id) VALUES ('--');\nDROP TABLE users;", "object-not-intel"],
+  ["a block-comment opener inside a string hiding an ATTACH", "INSERT INTO intel_a (id) VALUES ('/*');\nATTACH DATABASE 'x' AS y; -- */", "forbidden-statement"],
+  ["a trigger on a production table", "CREATE TRIGGER intel_t AFTER INSERT ON users BEGIN DELETE FROM users; END;", "forbidden-statement"],
+  ["REPLACE INTO a production table", "REPLACE INTO users (id) VALUES ('x');", "object-not-intel"],
+  ["INSERT OR REPLACE INTO a production table", "INSERT OR REPLACE INTO users (id) VALUES ('x');", "object-not-intel"],
+  ["renaming an intel table to a production name", "ALTER TABLE intel_a RENAME TO users;", "forbidden-statement"],
+  ["renaming an intel table to intel_events", "ALTER TABLE intel_a RENAME TO intel_events;", "forbidden-statement"],
+  ["a quoted name with a space", 'CREATE TABLE "intel_a users" (id TEXT);', "object-not-intel"],
+  ["a bracket-quoted production name", "DELETE FROM [users];", "object-not-intel"],
+  ["a schema-qualified name", "CREATE TABLE main.intel_q (id TEXT);", "qualified-name"],
+  ["a schema-qualified index target", "CREATE INDEX intel_i ON main.users (id);", "qualified-name"],
+  ["copying another table with SELECT", "INSERT INTO intel_a SELECT * FROM users;", "forbidden-statement"],
+  ["CREATE TABLE AS SELECT", "CREATE TABLE intel_c AS SELECT * FROM users;", "forbidden-statement"],
+  ["a view", "CREATE VIEW intel_v AS SELECT 1;", "forbidden-statement"],
+  ["a temporary table", "CREATE TEMP TABLE intel_t (id TEXT);", "forbidden-statement"],
+  ["a virtual table", "CREATE VIRTUAL TABLE intel_f USING fts5(x);", "forbidden-statement"],
+  ["a transaction", "BEGIN; CREATE TABLE intel_c (id TEXT); COMMIT;", "forbidden-statement"],
+  ["an unknown statement form", "REINDEX intel_a;", "forbidden-statement"],
+  ["an unlisted statement", "ANALYZE;", "forbidden-statement"],
+  ["a statement that is not one of the allowed forms", "INSERT INTO intel_a DEFAULT VALUES; CREATE UNIQUE TABLE intel_x (id TEXT);", "statement-not-allowed"],
+  ["an unterminated string", "CREATE TABLE intel_c (id TEXT DEFAULT 'x);", "sql-unreadable"],
+  ["an unterminated comment", "CREATE TABLE intel_c (id TEXT); /* DROP TABLE users;", "sql-unreadable"],
+  ["a reference to a production table", "CREATE TABLE intel_c (id TEXT REFERENCES users(id));", "object-not-intel"],
+  ["an index on a quoted production table", 'CREATE INDEX intel_i ON "users" (id);', "object-not-intel"],
+];
+for (const [what, sql, rule] of BYPASS) {
+  const r = checkMigrations([ok1, { name: "0002_b.sql", sql }]);
+  check(`migrations: ${what} is refused (${rule})`, r.errors.some((e) => e.rule === rule), r.errors);
+}
+check("migrations: a trigger is refused for the word TRIGGER itself, not only its BEGIN body",
+  checkMigrations([ok1, { name: "0002_b.sql", sql: "CREATE TRIGGER intel_t AFTER INSERT ON users BEGIN DELETE FROM users; END;" }]).errors.some((e) => /TRIGGER$/.test(e.detail)));
+check("migrations: strings, quoted intel names and comments with keywords are read correctly",
+  checkMigrations([ok1, { name: "0002_b.sql", sql: "/* SELECT * FROM users; */ CREATE TABLE \"intel_q\" (id TEXT DEFAULT 'DROP TABLE users; -- x', n REAL DEFAULT 1.5);\nINSERT INTO intel_q (id) VALUES ('it''s');\nALTER TABLE intel_q ADD COLUMN note TEXT;\nCREATE UNIQUE INDEX IF NOT EXISTS intel_q_id ON intel_q (id);" }]).ok,
+  checkMigrations([ok1, { name: "0002_b.sql", sql: "/* SELECT * FROM users; */ CREATE TABLE \"intel_q\" (id TEXT DEFAULT 'DROP TABLE users; -- x', n REAL DEFAULT 1.5);" }]).errors);
+check("tokenizer: a doubled quote stays inside the string", JSON.stringify(tokenizeSql("'a''b' x").map((t) => t.kind)) === JSON.stringify(["string", "word"]));
+check("createdObjects reads quoted and qualified names", JSON.stringify([...createdObjects([{ name: "x.sql", sql: 'CREATE TABLE IF NOT EXISTS "intel_events" (x); CREATE INDEX main.idx ON t (x);' }])].sort()) === JSON.stringify(["idx", "intel_events"]));
 
 // ---------------------------------------------------------------- deploy contract
 const dc = validateDeployContract(DEPLOY, IDS);
@@ -155,14 +193,16 @@ check("deploy contract: a variable marked secret, or without INTEL_, is refused"
 // ---------------------------------------------------------------- deploy decision
 const PROVISIONED_TEXT = CONFIG_TEXT.replace(PLACEHOLDER_ID, randomUUID());
 const provisioned = checkConfig(parseJsonc(PROVISIONED_TEXT), ctx);
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+const OTHER_SHA = "fedcba9876543210fedcba9876543210fedcba98";
 const good = () => ({
-  contract: DEPLOY, event: "workflow_dispatch", ref: "refs/heads/main", confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT),
-  configText: PROVISIONED_TEXT, configCheck: provisioned, migrationsCheck: mig, credentialPresent: true, accountPresent: true,
+  contract: DEPLOY, event: "workflow_dispatch", ref: "refs/heads/main", commit: SHA, confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, SHA),
+  configPath: DEPLOY.config, configText: PROVISIONED_TEXT, configCheck: provisioned, migrationsCheck: mig, credentialPresent: true, accountPresent: true,
 });
 check("decision: a provisioned config, main, dispatch, exact confirmation, credential and account → allowed",
   provisioned.ok && provisioned.placeholders.length === 0 && deployDecision(good()).allowed === true, deployDecision(good()));
-check("decision: the confirmation is `deploy <worker> <sha256 of the config bytes>`",
-  confirmPhrase(DEPLOY.worker, "x") === `deploy ${DEPLOY.worker} ${configDigest("x")}` && /^[0-9a-f]{64}$/.test(configDigest("x")));
+check("decision: the confirmation is `deploy <worker> <sha256 of the config bytes> <commit>`",
+  confirmPhrase(DEPLOY.worker, "x", SHA) === `deploy ${DEPLOY.worker} ${configDigest("x")} ${SHA}` && /^[0-9a-f]{64}$/.test(configDigest("x")));
 const DENY = [
   ["a push", { event: "push" }, "wrong-event"],
   ["a pull request", { event: "pull_request" }, "wrong-event"],
@@ -172,11 +212,19 @@ const DENY = [
   ["a tag", { ref: "refs/tags/v1" }, "wrong-ref"],
   ["a pull request merge ref", { ref: "refs/pull/1/merge" }, "wrong-ref"],
   ["no confirmation", { confirm: "" }, "confirm-missing"],
-  ["a confirmation of other config bytes", { confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT + " ") }, "confirm-mismatch"],
-  ["a confirmation naming another Worker", { confirm: confirmPhrase("defiscoring", PROVISIONED_TEXT) }, "confirm-mismatch"],
+  ["a confirmation of other config bytes", { confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT + " ", SHA) }, "confirm-mismatch"],
+  ["a confirmation naming another Worker", { confirm: confirmPhrase("defiscoring", PROVISIONED_TEXT, SHA) }, "confirm-mismatch"],
+  ["a confirmation typed for another commit", { confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, OTHER_SHA) }, "confirm-mismatch"],
+  ["the old phrase without a commit", { confirm: `deploy ${DEPLOY.worker} ${configDigest(PROVISIONED_TEXT)}` }, "confirm-mismatch"],
+  ["no commit", { commit: undefined }, "commit-unknown"],
+  ["a short commit", { commit: SHA.slice(0, 12), confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, SHA.slice(0, 12)) }, "commit-unknown"],
+  ["an upper-case commit", { commit: SHA.toUpperCase(), confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, SHA.toUpperCase()) }, "commit-unknown"],
+  ["a config path other than the pinned one", { configPath: "tools/intel/infra/other.jsonc" }, "config-path-mismatch"],
+  ["no config path", { configPath: undefined }, "config-path-mismatch"],
+  ["a contract naming another config, even matching the path given", { contract: { ...DEPLOY, config: "tools/intel/infra/benign.jsonc" }, configPath: "tools/intel/infra/benign.jsonc" }, "config-path-mismatch"],
   ["a bare `yes`", { confirm: "yes" }, "confirm-mismatch"],
-  ["a confirmation in different case", { confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT).toUpperCase() }, "confirm-mismatch"],
-  ["the shipped config (placeholder id)", { configText: CONFIG_TEXT, confirm: confirmPhrase(DEPLOY.worker, CONFIG_TEXT), configCheck: shipped }, "placeholders-present"],
+  ["a confirmation in different case", { confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, SHA).toUpperCase() }, "confirm-mismatch"],
+  ["the shipped config (placeholder id)", { configText: CONFIG_TEXT, confirm: confirmPhrase(DEPLOY.worker, CONFIG_TEXT, SHA), configCheck: shipped }, "placeholders-present"],
   ["an invalid config", { configCheck: { ok: false, placeholders: [] } }, "config-invalid"],
   ["invalid migrations", { migrationsCheck: { ok: false } }, "migrations-invalid"],
   ["no credential", { credentialPresent: false }, "credential-missing"],
@@ -192,15 +240,18 @@ check("decision: no input, a missing contract or missing checks → denied",
   && !deployDecision({ ...good(), configCheck: undefined }).allowed);
 check("decision: a fork-style run (pull_request on a branch, no credential) lists every reason",
   JSON.stringify(deployDecision({ ...good(), event: "pull_request", ref: "refs/pull/9/merge", confirm: "", credentialPresent: false, accountPresent: false }).reasons)
-  === JSON.stringify(["wrong-event", "wrong-ref", "confirm-missing", "credential-missing", "account-missing"]));
+  === JSON.stringify(["wrong-event", "wrong-ref", "confirm-missing", "credential-missing", "account-missing"]), deployDecision({ ...good(), event: "pull_request", ref: "refs/pull/9/merge", confirm: "", credentialPresent: false, accountPresent: false }).reasons);
 check("decision: every reason is a declared reason", DENY.every(([, , r]) => DEPLOY_REASONS.includes(r)));
 
 // ---------------------------------------------------------------- scripts
 const node = (args, env = {}) => spawnSync(process.execPath, args, { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
 const chk = node(["scripts/intel-infra-check.mjs"]);
 check("intel-infra-check: exits 0 on this tree and lists the placeholder", chk.status === 0 && /not provisioned.*d1:INTEL_DB/.test(chk.stdout), chk.stdout + chk.stderr);
-const phrase = node(["scripts/intel-infra-check.mjs", "--confirm-phrase"]).stdout.trim();
-check("intel-infra-check --confirm-phrase prints the phrase for the current config bytes", phrase === confirmPhrase(DEPLOY.worker, CONFIG_TEXT), phrase);
+const phrase = node(["scripts/intel-infra-check.mjs", "--confirm-phrase", "--commit", SHA]).stdout.trim();
+check("intel-infra-check --confirm-phrase --commit prints the phrase for the current config bytes at that commit", phrase === confirmPhrase(DEPLOY.worker, CONFIG_TEXT, SHA), phrase);
+const head = spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+check("intel-infra-check --confirm-phrase defaults to git HEAD", node(["scripts/intel-infra-check.mjs", "--confirm-phrase"]).stdout.trim() === confirmPhrase(DEPLOY.worker, CONFIG_TEXT, head));
+check("intel-infra-check --confirm-phrase refuses a short commit (2)", node(["scripts/intel-infra-check.mjs", "--confirm-phrase", "--commit", SHA.slice(0, 7)]).status === 2);
 check("intel-infra-check: an unknown argument is a usage error (2)", node(["scripts/intel-infra-check.mjs", "--deploy"]).status === 2);
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "intel-infra-"));
@@ -217,13 +268,37 @@ check("intel-infra-check: an unknown argument is a usage error (2)", node(["scri
     const badMig = node(["scripts/intel-infra-check.mjs", "--root", tmp]);
     check("intel-infra-check: a non-intel table in a new migration exits 1", badMig.status === 1 && /object-not-intel/.test(badMig.stdout), badMig.stdout);
     check("runCheck separates config errors from migration errors", (() => { const r = runCheck(tmp); return r.configErrors.length === 0 && r.migrationErrors.length > 0; })());
+    fs.rmSync(path.join(tmp, DEPLOY.migrations_dir, "0002_bad.sql"));
+    // The review's exploit: point the contract at a benign file while the
+    // deployed path holds something else. The contract no longer validates.
+    const dep = JSON.parse(fs.readFileSync(path.join(tmp, "tools/intel/infra/deploy.v1.json"), "utf8"));
+    fs.writeFileSync(path.join(tmp, "tools/intel/infra/benign.jsonc"), CONFIG_TEXT);
+    fs.writeFileSync(path.join(tmp, "tools/intel/infra/deploy.v1.json"), JSON.stringify({ ...dep, config: "tools/intel/infra/benign.jsonc" }));
+    const repointed = runCheck(tmp);
+    check("runCheck: a deploy contract pointing at another config file is refused (config-not-pinned)",
+      !repointed.ok && repointed.configErrors.some((e) => e.rule === "config-not-pinned"), repointed.configErrors);
+    fs.writeFileSync(path.join(tmp, "tools/intel/infra/deploy.v1.json"), JSON.stringify(dep));
+    fs.rmSync(path.join(tmp, "tools/intel/infra/benign.jsonc"));
+    check("runCheck: the restored copy passes", runCheck(tmp).ok, runCheck(tmp).errors);
+    fs.symlinkSync(path.join(root, "migrations"), path.join(tmp, "tools/intel/prod"));
+    const linked = runCheck(tmp);
+    check("runCheck: a symlink under tools/intel is refused (symlink-in-intel)", !linked.ok && linked.configErrors.some((e) => e.rule === "symlink-in-intel"), linked.configErrors);
+    fs.rmSync(path.join(tmp, "tools/intel/prod"));
+    fs.writeFileSync(path.join(tmp, "tools/intel/infra/.dev.vars"), "INTEL_X=1\n");
+    check("runCheck: a .dev.vars beside the config is refused", runCheck(tmp).configErrors.some((e) => e.rule === "env-file-beside-config"));
+    fs.rmSync(path.join(tmp, "tools/intel/infra/.dev.vars"));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 const TOKEN = ["synthetic", "deploy", "token", randomUUID()].join("-");
-const gateEnv = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main", INTEL_DEPLOY_CONFIRM: phrase, CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: "synthetic-account" };
+const gateEnv = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main", GITHUB_SHA: SHA, INTEL_DEPLOY_CONFIG: DEPLOY.config, INTEL_DEPLOY_CONFIRM: phrase, CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: "synthetic-account" };
 const gate = node(["scripts/intel-deploy-gate.mjs"], gateEnv);
 check("intel-deploy-gate: the shipped tree is DENIED today even with every other condition met (placeholders-present)",
   gate.status === 1 && /DENIED \(placeholders-present\)/.test(gate.stdout), gate.stdout);
+const gateOther = node(["scripts/intel-deploy-gate.mjs"], { ...gateEnv, INTEL_DEPLOY_CONFIG: "wrangler.jsonc" });
+check("intel-deploy-gate: a config path other than the contract's is DENIED (config-path-mismatch)",
+  gateOther.status === 1 && /config-path-mismatch/.test(gateOther.stdout), gateOther.stdout);
+const gateSha = node(["scripts/intel-deploy-gate.mjs"], { ...gateEnv, GITHUB_SHA: OTHER_SHA });
+check("intel-deploy-gate: a phrase typed for another commit is DENIED (confirm-mismatch)", gateSha.status === 1 && /confirm-mismatch/.test(gateSha.stdout), gateSha.stdout);
 check("intel-deploy-gate: never prints the credential or account value", !(gate.stdout + gate.stderr).includes(TOKEN) && !(gate.stdout + gate.stderr).includes("synthetic-account"));
 const gatePr = node(["scripts/intel-deploy-gate.mjs"], { ...gateEnv, GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "refs/pull/1/merge", CLOUDFLARE_API_TOKEN: "" });
 check("intel-deploy-gate: a pull request without a credential is DENIED with its reasons",
@@ -265,8 +340,10 @@ const WF_PATH = DEPLOY.workflow;
 const WF_TEXT = read(WF_PATH);
 const WF = yaml.load(WF_TEXT);
 const triggers = Object.keys(WF.on || {});
-check("workflow: triggers are pull_request (path-filtered to intel files) and workflow_dispatch only",
-  JSON.stringify(triggers.sort()) === JSON.stringify(["pull_request", "workflow_dispatch"]) && WF.on.pull_request.paths.every((p) => /intel/.test(p)), triggers);
+const DEP_PATHS = ["wrangler.jsonc", "migrations/**", "package.json", "package-lock.json", ".node-version"];
+check("workflow: triggers are pull_request (path-filtered to intel files and what they depend on) and workflow_dispatch only",
+  JSON.stringify(triggers.sort()) === JSON.stringify(["pull_request", "workflow_dispatch"])
+  && WF.on.pull_request.paths.every((p) => /intel/.test(p) || DEP_PATHS.includes(p)) && DEP_PATHS.every((p) => WF.on.pull_request.paths.includes(p)), WF.on.pull_request.paths);
 check("workflow: read-only token at workflow and job level", JSON.stringify(WF.permissions) === JSON.stringify({ contents: "read" })
   && Object.values(WF.jobs).every((j) => j.permissions === undefined || JSON.stringify(j.permissions) === JSON.stringify({ contents: "read" })));
 check("workflow: deploys never cancel one another", WF.concurrency?.["cancel-in-progress"] === false);
@@ -276,7 +353,13 @@ check("workflow: every checkout drops its credentials", Object.values(WF.jobs).e
 const V = WF.jobs.validate, D = WF.jobs[DEPLOY.deploy_job];
 check("workflow: validate holds no secret, no environment, and runs the dry-run with an empty token",
   !JSON.stringify(V).includes("secrets.") && !V.environment && V.env?.CLOUDFLARE_API_TOKEN === ""
-  && V.steps.some((s) => /wrangler deploy --dry-run --config tools\/intel\/infra\/wrangler\.intel\.jsonc/.test(s.run || "")));
+  && V.steps.some((s) => /wrangler deploy --dry-run --config "\$INTEL_DEPLOY_CONFIG"/.test(s.run || "")));
+// The gate checks one file and wrangler deploys one file: the same one.
+const wranglerRuns = Object.values(WF.jobs).flatMap((j) => j.steps.filter((s) => /\bwrangler\b/.test(s.run || "")).map((s) => ({ job: j, run: s.run })));
+check("workflow: every wrangler command takes --config \"$INTEL_DEPLOY_CONFIG\" and nothing else as its config",
+  wranglerRuns.length === 2 && wranglerRuns.every(({ run }) => (run.match(/--config\b/g) || []).length === 1 && /--config "\$INTEL_DEPLOY_CONFIG"( |$)/.test(run) && !/\s-c\s/.test(run)), wranglerRuns.map((w) => w.run));
+check("workflow: INTEL_DEPLOY_CONFIG is set at job level in both jobs to the pinned config path, and no step overrides it",
+  [V, D].every((j) => j.env?.INTEL_DEPLOY_CONFIG === DEPLOY.config && DEPLOY.config === INTEL_DEPLOY_PATHS.config && j.steps.every((s) => s.env?.INTEL_DEPLOY_CONFIG === undefined)));
 check("workflow: validate runs the infra check, the secret scan and this test",
   ["scripts/intel-infra-check.mjs", "scripts/intel-secret-scan.mjs", "test/intel-infra.mjs"].every((f) => V.steps.some((s) => (s.run || "").includes(f))));
 check("workflow: deploy needs validate and runs only on a dispatch from main",
@@ -321,6 +404,19 @@ const imports = code.flatMap((f) => [...read(f).matchAll(/(?:from|import)\s*\(?\
   .map((m) => m[1].startsWith(".") ? path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1])) : m[1]));
 check("isolation: intel modules import only node: built-ins and files inside tools/intel (never worker/)",
   code.length >= 3 && imports.every((i) => i.startsWith("node:") || i.startsWith("tools/intel/")), imports);
+// Every other way to load code: require, createRequire, an import whose
+// specifier is not a plain string literal (template, variable, concatenation).
+const otherLoads = code.flatMap((f) => {
+  const t = read(f);
+  return [
+    ...[...t.matchAll(/\b(?:require|createRequire)\s*\(/g)].map(() => `${f}: require`),
+    ...[...t.matchAll(/\bimport\s*\(\s*(?!["'][^"'`$]+["']\s*\))/g)].map(() => `${f}: dynamic import without a literal`),
+    ...[...t.matchAll(/\bfrom\s*`/g)].map(() => `${f}: template specifier`),
+  ];
+});
+check("isolation: no intel module loads code by require, createRequire or a non-literal import", otherLoads.length === 0, otherLoads);
+const links = (function walk(dir) { return fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => e.isSymbolicLink() ? [`${dir}/${e.name}`] : e.isDirectory() ? walk(`${dir}/${e.name}`) : []); })("tools/intel");
+check("isolation: tools/intel holds no symlink", links.length === 0, links);
 check("isolation: the Jekyll build excludes tools/ and the publish manifest does not list it",
   /^\s*-\s*tools\s*$/m.test(read("_config.yml")) && !JSON.parse(read("scripts/publish-manifest.json")).top_level.includes("tools"));
 const doc = read("docs/intel/infrastructure.md");

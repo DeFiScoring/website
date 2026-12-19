@@ -15,6 +15,8 @@ export const DEPLOY_CONTRACT_VERSION = 1;
 export const DEPLOY_REASONS = Object.freeze([
   "wrong-event",
   "wrong-ref",
+  "config-path-mismatch",
+  "commit-unknown",
   "confirm-missing",
   "confirm-mismatch",
   "config-invalid",
@@ -51,7 +53,16 @@ export function parseJsonc(text) {
       i++;
     }
   }
-  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+  // Trailing commas, outside strings only.
+  let clean = "";
+  for (let k = 0; k < out.length; k++) {
+    const ch = out[k];
+    if (ch === '"') { let j = k + 1; while (j < out.length && out[j] !== '"') j += out[j] === "\\" ? 2 : 1; clean += out.slice(k, j + 1); k = j; continue; }
+    if (ch === ",") { let j = k + 1; while (/\s/.test(out[j] || "")) j++; if (out[j] === "}" || out[j] === "]") continue; }
+    clean += ch;
+  }
+  // A key wrangler and this checker could read differently is refused.
+  return JSON.parse(clean, (key, value) => { if (key === "__proto__" || key === "constructor" || key === "prototype") throw new Error(`refused key ${key}`); return value; });
 }
 
 /** sha256 hex of the config text: the value an operator types to confirm a deploy. */
@@ -59,10 +70,29 @@ export function configDigest(text) {
   return createHash("sha256").update(String(text), "utf8").digest("hex");
 }
 
-/** The exact confirmation phrase for one config text and Worker name. */
-export function confirmPhrase(workerName, text) {
-  return `deploy ${workerName} ${configDigest(text)}`;
+/**
+ * The exact confirmation phrase for one Worker, config text and commit. The
+ * commit (the full 40-character SHA of the run, GITHUB_SHA) binds the phrase
+ * to the Worker code and migrations as well as to the config bytes: a phrase
+ * typed for one commit does not approve a later one.
+ */
+export function confirmPhrase(workerName, text, commit) {
+  return `deploy ${workerName} ${configDigest(text)} ${commit}`;
 }
+
+/**
+ * The paths the deploy contract must name. The workflow passes the config
+ * path to wrangler through the job's INTEL_DEPLOY_CONFIG variable, and the
+ * gate refuses unless that variable, the contract and these values agree, so
+ * the file the gate checks is the file wrangler deploys.
+ */
+export const INTEL_DEPLOY_PATHS = Object.freeze({
+  config: "tools/intel/infra/wrangler.intel.jsonc",
+  migrations_dir: "tools/intel/migrations",
+  workflow: ".github/workflows/intel-infrastructure.yml",
+  deploy_job: "deploy",
+});
+const COMMIT = /^[0-9a-f]{40}$/;
 
 // ---------------------------------------------------------------- production identifiers
 /**
@@ -195,26 +225,113 @@ export function checkConfig(cfg, ctx) {
 
 // ---------------------------------------------------------------- migrations
 const MIGRATION_NAME = /^(\d{4})_[a-z0-9_]+\.sql$/;
-const FORBIDDEN_SQL = /\b(ATTACH|DETACH|PRAGMA|VACUUM)\b/i;
 
-function stripSql(sql) {
-  return String(sql).replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+// SQL is read as tokens, not with regular expressions over the raw text, so a
+// comment marker inside a string, a keyword inside a quoted identifier or a
+// quoted name with spaces cannot hide a statement or a target.
+//
+// Token kinds: word (bare keyword or name), ident (quoted name, unquoted
+// content), string, number, punct. Comments and whitespace are dropped.
+export function tokenizeSql(sql) {
+  const text = String(sql);
+  const tokens = [];
+  let i = 0;
+  const closeQuoted = (open, close, kind) => {
+    let j = i + 1, out = "";
+    for (;;) {
+      if (j >= text.length) throw new Error(`unterminated ${kind} at offset ${i}`);
+      if (text[j] === close) {
+        if (close !== "]" && text[j + 1] === close) { out += close; j += 2; continue; }
+        break;
+      }
+      out += text[j++];
+    }
+    tokens.push({ kind, value: out });
+    i = j + 1;
+  };
+  while (i < text.length) {
+    const c = text[i];
+    if (/\s/.test(c)) { i++; continue; }
+    if (c === "-" && text[i + 1] === "-") { const n = text.indexOf("\n", i); i = n < 0 ? text.length : n + 1; continue; }
+    if (c === "/" && text[i + 1] === "*") { const n = text.indexOf("*/", i + 2); if (n < 0) throw new Error(`unterminated comment at offset ${i}`); i = n + 2; continue; }
+    if (c === "'") { closeQuoted("'", "'", "string"); continue; }
+    if (c === '"') { closeQuoted('"', '"', "ident"); continue; }
+    if (c === "`") { closeQuoted("`", "`", "ident"); continue; }
+    if (c === "[") { closeQuoted("[", "]", "ident"); continue; }
+    const w = /^[A-Za-z_][A-Za-z0-9_$]*/.exec(text.slice(i, i + 256));
+    if (w) { tokens.push({ kind: "word", value: w[0] }); i += w[0].length; continue; }
+    const n = /^(?:0[xX][0-9A-Fa-f]+|\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)/.exec(text.slice(i, i + 256));
+    if (n) { tokens.push({ kind: "number", value: n[0] }); i += n[0].length; continue; }
+    tokens.push({ kind: "punct", value: c });
+    i++;
+  }
+  return tokens;
 }
+
+const isWord = (t, ...words) => t?.kind === "word" && words.includes(t.value.toUpperCase());
+const isName = (t) => t?.kind === "word" || t?.kind === "ident";
 
 /** Names of every table, index, view and trigger the given SQL files create. */
 export function createdObjects(files) {
   const names = new Set();
-  for (const f of files) for (const m of stripSql(f.sql).matchAll(/\bCREATE\s+(?:UNIQUE\s+)?(?:TEMP\w*\s+)?(?:VIRTUAL\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([A-Za-z0-9_.]+)/gi)) names.add(m[1].toLowerCase());
+  for (const f of files) {
+    let t;
+    try { t = tokenizeSql(f.sql); } catch { continue; }
+    for (let i = 0; i < t.length; i++) {
+      if (!isWord(t[i], "CREATE")) continue;
+      let j = i + 1;
+      while (isWord(t[j], "UNIQUE", "TEMP", "TEMPORARY", "VIRTUAL")) j++;
+      if (!isWord(t[j], "TABLE", "INDEX", "VIEW", "TRIGGER")) continue;
+      j++;
+      if (isWord(t[j], "IF") && isWord(t[j + 1], "NOT") && isWord(t[j + 2], "EXISTS")) j += 3;
+      if (isName(t[j])) names.add((t[j + 1]?.value === "." && isName(t[j + 2]) ? t[j + 2] : t[j]).value.toLowerCase());
+    }
+  }
   return names;
 }
 
+// Words refused anywhere outside a string: they attach or alter other
+// databases, run code later (triggers), read other tables (SELECT, views),
+// move a name (RENAME) or open transactions D1 manages itself.
+const FORBIDDEN_WORDS = new Set(["ATTACH", "DETACH", "PRAGMA", "VACUUM", "TRIGGER", "VIEW", "RENAME", "SELECT", "WITH", "TEMP", "TEMPORARY", "VIRTUAL", "BEGIN", "COMMIT", "END", "SAVEPOINT", "RELEASE", "REINDEX", "ANALYZE", "LOAD_EXTENSION"]);
+const INTEL_NAME = /^intel_[a-z0-9_]+$/;
+
+// The statement forms a migration may use, each naming its target object.
+// Returns [targetTokenIndexes] or null when the statement is not one of them.
+function statementTargets(t) {
+  let j = 0;
+  const ifNotExists = () => { if (isWord(t[j], "IF") && isWord(t[j + 1], "NOT") && isWord(t[j + 2], "EXISTS")) j += 3; };
+  const ifExists = () => { if (isWord(t[j], "IF") && isWord(t[j + 1], "EXISTS")) j += 2; };
+  if (isWord(t[0], "CREATE")) {
+    j = 1;
+    if (isWord(t[j], "TABLE")) { j++; ifNotExists(); return isName(t[j]) && t[j + 1]?.value === "(" ? [j] : null; }
+    if (isWord(t[j], "UNIQUE")) j++;
+    if (isWord(t[j], "INDEX")) { j++; ifNotExists(); const n = j; return isName(t[n]) && isWord(t[n + 1], "ON") && isName(t[n + 2]) && t[n + 3]?.value === "(" ? [n, n + 2] : null; }
+    return null;
+  }
+  if (isWord(t[0], "ALTER") && isWord(t[1], "TABLE")) return isName(t[2]) && isWord(t[3], "ADD", "DROP") ? [2] : null;
+  if (isWord(t[0], "DROP") && isWord(t[1], "TABLE", "INDEX")) { j = 2; ifExists(); return isName(t[j]) && t.length === j + 1 ? [j] : null; }
+  if (isWord(t[0], "INSERT", "REPLACE")) {
+    j = 1;
+    if (isWord(t[0], "INSERT") && isWord(t[1], "OR")) j = 3;
+    return isWord(t[j], "INTO") && isName(t[j + 1]) ? [j + 1] : null;
+  }
+  if (isWord(t[0], "UPDATE")) { j = isWord(t[1], "OR") ? 3 : 1; return isName(t[j]) && isWord(t[j + 1], "SET") ? [j] : null; }
+  if (isWord(t[0], "DELETE") && isWord(t[1], "FROM")) return isName(t[2]) ? [2] : null;
+  return null;
+}
+
 /**
- * Validate the intel migrations: contiguous NNNN_name.sql from 0001, no
- * ATTACH/DETACH/PRAGMA/VACUUM, every object created or changed is an intel_
- * object, and none shares a name with a production object. The production
- * schema already has intel_events and intel_daily_aggregates (the
- * customer-facing market-intelligence feature); reusing those names would
- * make the two systems easy to confuse in a query, a backup or a review.
+ * Validate the intel migrations: contiguous NNNN_name.sql from 0001; every
+ * statement one of CREATE TABLE, CREATE [UNIQUE] INDEX, ALTER TABLE ADD/DROP,
+ * DROP TABLE/INDEX, INSERT/REPLACE INTO, UPDATE, DELETE FROM; no attach,
+ * pragma, trigger, view, rename, select, temporary or virtual object, schema
+ * qualifier or transaction; every object created, changed, indexed, written or
+ * referenced is a plain intel_ name; and none shares a name with a production
+ * object. The production schema already has intel_events and
+ * intel_daily_aggregates (the customer-facing market-intelligence feature);
+ * reusing those names would make the two systems easy to confuse in a query, a
+ * backup or a review.
  *
  * @param files [{ name, sql }]
  * @param opts { productionObjects: Set<string> } names from migrations/
@@ -229,16 +346,24 @@ export function checkMigrations(files, opts = {}) {
     const m = MIGRATION_NAME.exec(f.name);
     if (!m) return err("migration-name", f.name);
     if (Number(m[1]) !== i + 1) err("migration-not-contiguous", f.name);
-    const sql = stripSql(f.sql);
-    if (FORBIDDEN_SQL.test(sql)) err("forbidden-statement", `${f.name}: ${FORBIDDEN_SQL.exec(sql)[1].toUpperCase()}`);
-    const targets = [
-      ...sql.matchAll(/\bCREATE\s+(?:UNIQUE\s+)?(?:TEMP\w*\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([A-Za-z0-9_.]+)/gi),
-      ...sql.matchAll(/\bON\s+(?!CONFLICT\b)["`[]?([A-Za-z0-9_.]+)["`\]]?\s*\(/gi),
-      ...sql.matchAll(/\b(?:ALTER\s+TABLE|DROP\s+(?:TABLE|INDEX|VIEW|TRIGGER)(?:\s+IF\s+EXISTS)?|INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REFERENCES)\s+["`[]?([A-Za-z0-9_.]+)/gi),
-    ].map((x) => x[1]);
-    for (const t of targets) if (!/^intel_[a-z0-9_]+$/.test(t)) err("object-not-intel", `${f.name}: ${t}`);
-    for (const t of new Set(targets)) if (prodObjects.has(t.toLowerCase())) err("production-object-name", `${f.name}: ${t}`);
-    if (!/\bCREATE\b/i.test(sql) && !/\bALTER\b/i.test(sql)) err("migration-empty", f.name);
+    let tokens;
+    try { tokens = tokenizeSql(f.sql); } catch (e) { return err("sql-unreadable", `${f.name}: ${e.message}`); }
+    const statements = [[]];
+    for (const t of tokens) if (t.kind === "punct" && t.value === ";") statements.push([]); else statements.at(-1).push(t);
+    const stmts = statements.filter((s) => s.length);
+    if (!stmts.length) return err("migration-empty", f.name);
+    for (const st of stmts) {
+      const head = st.slice(0, 3).map((x) => x.value).join(" ");
+      const bad = st.find((x) => x.kind === "word" && FORBIDDEN_WORDS.has(x.value.toUpperCase()));
+      if (bad) { err("forbidden-statement", `${f.name}: ${bad.value.toUpperCase()}`); continue; }
+      if (st.some((x) => x.kind === "punct" && x.value === ".")) { err("qualified-name", `${f.name}: ${head}`); continue; }
+      const idx = statementTargets(st);
+      if (!idx) { err("statement-not-allowed", `${f.name}: ${head}`); continue; }
+      const targets = idx.map((k) => st[k].value);
+      st.forEach((x, k) => { if (isWord(x, "REFERENCES") && isName(st[k + 1])) targets.push(st[k + 1].value); });
+      for (const tname of targets) if (!INTEL_NAME.test(tname)) err("object-not-intel", `${f.name}: ${tname}`);
+      for (const tname of new Set(targets)) if (prodObjects.has(tname.toLowerCase())) err("production-object-name", `${f.name}: ${tname}`);
+    }
   });
   return { ok: errors.length === 0, errors, count: sorted.length };
 }
@@ -252,7 +377,9 @@ export function checkMigrations(files, opts = {}) {
  *   contract,                        deploy.v1.json
  *   event, ref,                      GITHUB_EVENT_NAME, GITHUB_REF
  *   confirm,                         the operator's typed confirmation
- *   configText,                      the exact bytes being deployed
+ *   commit,                          GITHUB_SHA, the commit being deployed
+ *   configPath,                      INTEL_DEPLOY_CONFIG, the path wrangler is given
+ *   configText,                      the exact bytes at that path
  *   configCheck, migrationsCheck,    results of checkConfig / checkMigrations
  *   credentialPresent, accountPresent  booleans only
  * }
@@ -263,7 +390,10 @@ export function deployDecision(input) {
   if (!input || typeof input !== "object") return { allowed: false, reasons: ["config-invalid"] };
   if (input.event !== c.allowed_event) reasons.push("wrong-event");
   if (input.ref !== c.allowed_ref) reasons.push("wrong-ref");
-  const expected = typeof input.configText === "string" && c.worker ? confirmPhrase(c.worker, input.configText) : null;
+  if (input.configPath !== c.config || input.configPath !== INTEL_DEPLOY_PATHS.config) reasons.push("config-path-mismatch");
+  const commit = typeof input.commit === "string" && COMMIT.test(input.commit) ? input.commit : null;
+  if (!commit) reasons.push("commit-unknown");
+  const expected = typeof input.configText === "string" && c.worker && commit ? confirmPhrase(c.worker, input.configText, commit) : null;
   const confirm = typeof input.confirm === "string" ? input.confirm.trim() : "";
   if (!confirm) reasons.push("confirm-missing");
   else if (!expected || confirm !== expected) reasons.push("confirm-mismatch");
@@ -295,5 +425,6 @@ export function validateDeployContract(d, identities) {
   if (Object.keys(cred).some((k) => /value|secret_value|token_value/i.test(k))) err("credential-value-field", Object.keys(cred));
   for (const v of d?.variables || []) if (!pattern.test(v.name || "") || v.secret !== false) err("variable", v.name);
   if (typeof d?.worker !== "string" || !d.worker.startsWith(identities.resource_prefix)) err("worker", d?.worker);
+  for (const [k, v] of Object.entries(INTEL_DEPLOY_PATHS)) if (d?.[k] !== v) err(`${k.replace(/_/g, "-")}-not-pinned`, `${d?.[k]} != ${v}`);
   return { ok: errors.length === 0, errors };
 }
