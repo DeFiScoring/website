@@ -136,7 +136,11 @@ check("no workflow or job grants a write permission (write-all, read-all or any 
   perms.every(([, p]) => typeof p === "object" && Object.values(p).every((v) => v === "read" || v === "none")), perms);
 
 // ---------------------------------------------------------------- 3. secrets and environments
-const CRED = { "deploy.yml:upload": "production", "pages.yml:preview": "pages-preview", "pages.yml:rc": "pages-production", "pages.yml:production": "pages-production" };
+// intel-infrastructure.yml:deploy is the isolated internal intelligence
+// system's deploy (#1073): its own environment and its own INTEL_ credential,
+// held to the same rules as the production publishers below.
+const CRED = { "deploy.yml:upload": "production", "pages.yml:preview": "pages-preview", "pages.yml:rc": "pages-production", "pages.yml:production": "pages-production",
+  "intel-infrastructure.yml:deploy": "intel-production" };
 const secretJobs = files.flatMap((f) => jobsOf(f).filter(([, x]) => has(x, "secrets.")).map(([j]) => `${f}:${j}`)).sort();
 check("only publisher jobs and the external attestation heartbeat reference secrets", JSON.stringify(secretJobs) === JSON.stringify([...Object.keys(CRED), "attest.yml:attest"].sort()), secretJobs);
 const envName = (x) => (typeof x.environment === "string" ? x.environment : x.environment?.name);
@@ -153,6 +157,13 @@ check("pages.yml references only the Pages token; deploy.yml only the Worker dep
   [...TEXT["pages.yml"].matchAll(/secrets\.([A-Za-z_]+)/g)].every((m) => m[1] === "CLOUDFLARE_PAGES_API_TOKEN") &&
     [...TEXT["deploy.yml"].matchAll(/secrets\.([A-Za-z_]+)/g)].every((m) => m[1] === "CLOUDFLARE_API_TOKEN"));
 for (const f of ["tests.yml", "security-quality.yml"]) check(`${f} references no secret`, !TEXT[f].includes("secrets."));
+check("intel-infrastructure.yml references only INTEL_ secrets and variables, and only in its main-only dispatch deploy job (#1073)", (() => {
+  const t = TEXT["intel-infrastructure.yml"], w = W["intel-infrastructure.yml"];
+  if (!t) return false;
+  const names = [...t.matchAll(/\b(?:secrets|vars)\.([A-Za-z_]+)/g)].map((m) => m[1]);
+  return names.length > 0 && names.every((n) => /^INTEL_[A-Z0-9_]+$/.test(n)) && !has(w.jobs.validate, "secrets.")
+    && String(w.jobs.deploy.if).replace(/\s+/g, " ").trim() === "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'";
+})());
 check("attest.yml uses only the external heartbeat secret in its completion step", (() => {
   const job = W["attest.yml"].jobs.attest;
   const secretSteps = (job.steps || []).filter((step) => has(step, "secrets."));
