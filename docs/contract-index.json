@@ -4507,7 +4507,8 @@
    "entry": "intel-isolation",
    "test": "test/intel-isolation.mjs",
    "status": "requested",
-   "note": "DFS-20261219-INT-S01: requested on #200; anchor after intel-resources"
+   "note": "DFS-20261219-INT-S01: requested on #200; anchor after intel-resources",
+   "pr": 1146
   }
  ]
 }
