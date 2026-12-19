@@ -1,14 +1,16 @@
 /* Repair retrieval and held-out historical replay (INT-042, #1110).
  *   node --import ./test/lib/net-guard.mjs test/intel-repair-replay.mjs
- * Offline. Runs the full held-out evaluation once (about 20 s).
+ * Offline. Runs the full held-out evaluation once (about 35 s: one restricted process per case).
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { retrieve, visible, tokens, METHODS } from "../tools/intel/replay/retrieve.mjs";
-import { evaluate, contamination, scoreCase, pairedDelta, tuneDigest, retrievalReadSet, runRetrieval, ANSWER_KEY } from "../tools/intel/replay/evaluate.mjs";
-import { build, readCommits, splitOf, CANARY } from "../tools/intel/replay/build-corpus.mjs";
+import { evaluate, contamination, scoreCase, pairedDelta, tuneDigest, retrievalReadSet, probeRead, caseInput, loadRejected, ANSWER_KEY, DATA_FILES } from "../tools/intel/replay/evaluate.mjs";
+import { runCase } from "../tools/intel/replay/run-retrieval.mjs";
+import { build, readHistory, splitOf, CANARY, BASE } from "../tools/intel/replay/build-corpus.mjs";
 import { createMemory, contentDigest } from "../tools/intel/memory/negative-knowledge.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -24,19 +26,50 @@ const cases = casesDoc.cases;
 
 /* ---------- frozen data ---------- */
 {
-  check("corpus: 546 repair records, each a commit touching worker/", corpus.records.length === 546 && corpus.records.every((r) => r.id === "rp1:" + r.commit && r.files.some((f) => f.startsWith("worker/"))));
+  check("corpus: 545 repair records, each a commit touching worker/", corpus.records.length === 545 && corpus.records.every((r) => r.id === "rp1:" + r.commit && r.files.some((f) => f.startsWith("worker/"))));
   check("corpus records are knowledge candidates for evaluation, not admitted knowledge", corpus.knowledge_state === "knowledge-candidate");
   check("cases: 321 (259 heldout, 62 tune), ids sequential", cases.length === 321 && cases.filter((c) => c.split === "heldout").length === 259 && cases.every((c, i) => c.id === "case-" + String(i + 1).padStart(4, "0")));
   check("cases carry no fix commit and no gold files", cases.every((c) => Object.keys(c).sort().join() === "cutoff,id,issue,query,split"));
   check("the answer key covers every case and nothing else", Object.keys(key.cases).sort().join() === cases.map((c) => c.id).sort().join());
   check("split follows the issue digest rule", cases.every((c) => c.split === splitOf(Number(c.issue.slice(1)))));
   check("canary recorded only in the answer key", key.canary === CANARY && !JSON.stringify(corpus).includes(CANARY) && !JSON.stringify(casesDoc).includes(CANARY));
-  const commits = readCommits();
-  if (commits) {
-    const re = build(commits, issues.issues);
+  check("the range base (a graft root in shallow clones) is not a record", !corpus.records.some((r) => r.commit === BASE) && corpus.range.startsWith(BASE + ".."));
+  const h = readHistory();
+  if (!h.error) {
+    const re = build(h.commits, issues.issues);
     check("committed corpus, cases and answer key rebuild identically from local history", JSON.stringify(re.corpus) === JSON.stringify(corpus) &&
       JSON.stringify(re.cases) === JSON.stringify(casesDoc) && JSON.stringify(re.answerKey) === JSON.stringify(key));
-  } else check("audited commit not in local history: rebuild skipped (recorded, not passed silently)", true);
+  } else check(`history not usable (${h.error}): rebuild skipped (recorded, not passed silently)`, true);
+}
+
+/* ---------- the build does not depend on clone depth ---------- */
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "int042-git-"));
+  const g = (cwd, ...a) => spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "synthetic", GIT_AUTHOR_EMAIL: "synthetic", GIT_COMMITTER_NAME: "synthetic", GIT_COMMITTER_EMAIL: "synthetic" } });
+  try {
+    const src = path.join(tmp, "src");
+    fs.mkdirSync(path.join(src, "worker"), { recursive: true });
+    g(src, "init", "-q");
+    const revs = [];
+    for (let i = 1; i <= 6; i++) {
+      fs.writeFileSync(path.join(src, "worker", `m${i}.js`), `// ${i}\n`);
+      g(src, "add", "-A");
+      const env = `2026-01-0${i}T00:00:00Z`;
+      spawnSync("git", ["-C", src, "commit", "-q", "-m", `fix m${i} (#${i})`], { env: { ...process.env, GIT_AUTHOR_NAME: "synthetic", GIT_AUTHOR_EMAIL: "synthetic", GIT_COMMITTER_NAME: "synthetic", GIT_COMMITTER_EMAIL: "synthetic", GIT_AUTHOR_DATE: env, GIT_COMMITTER_DATE: env } });
+      revs.push(g(src, "rev-parse", "HEAD").stdout.trim());
+    }
+    const head = revs[5], base = revs[1];
+    const full = readHistory(head, src, base);
+    const shallow = path.join(tmp, "shallow");
+    g(tmp, "clone", "-q", "--depth", "4", "file://" + src, shallow); // keeps revs[2..5]; revs[2] becomes a graft root
+    const sh = readHistory(head, shallow, base);
+    check("synthetic repo: a full history yields exactly the commits after the base", full.commits?.length === 4 && !full.commits.some((c) => c.commit === base), full);
+    check("synthetic repo: a clone that lacks the base is refused, not silently rebuilt from less history", /not in the local history/.test(sh.error || "") && !sh.commits, sh);
+    const deep = path.join(tmp, "deep");
+    g(tmp, "clone", "-q", "--depth", "5", "file://" + src, deep); // keeps revs[1..5]; the base is the graft root
+    const dh = readHistory(head, deep, base);
+    check("synthetic repo: a clone whose graft root is the base rebuilds identically to the full history", JSON.stringify(dh.commits) === JSON.stringify(full.commits), dh);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
 /* ---------- retrieval unit ---------- */
@@ -63,7 +96,7 @@ const cases = casesDoc.cases;
   const s1 = retrieve(c, corpus), s2 = retrieve(c, corpus);
   check("retrieval is deterministic", JSON.stringify(s1) === JSON.stringify(s2));
   const strict = cases.find((x) => corpus.records.some((r) => r.issues.includes(x.issue) && Date.parse(r.time) < Date.parse(x.cutoff)));
-  check("strict mode removes earlier records of the same issue", retrieve(strict, corpus, { strict: true, k: 546 }).repairs.every((x) => !corpus.records.find((r) => r.id === x.id).issues.includes(strict.issue)) &&
+  check("strict mode removes earlier records of the same issue", retrieve(strict, corpus, { strict: true, k: 545 }).repairs.every((x) => !corpus.records.find((r) => r.id === x.id).issues.includes(strict.issue)) &&
     retrieve(strict, corpus, { strict: true }).considered < retrieve(strict, corpus).considered);
 }
 
@@ -95,55 +128,83 @@ const cases = casesDoc.cases;
   check("pairedDelta: an all-zero difference has a zero interval", JSON.stringify(pairedDelta([{ issue: "#1", delta: 0 }, { issue: "#2", delta: 0 }]).ci95) === "[0,0]");
 }
 
-/* ---------- answer-key isolation ---------- */
+/* ---------- retriever isolation ---------- */
 {
-  check("the retrieval read set does not include the answer key", !retrievalReadSet().includes(ANSWER_KEY));
-  check("runtime: the retrieval process cannot read the answer key", runRetrieval(["--probe-read", ANSWER_KEY]).readable === false);
-  check("runtime control: the same probe can read the corpus (the probe works)", runRetrieval(["--probe-read", D("corpus.json")]).readable === true);
+  check("the retrieval read set is code only: no data file, no records directory", retrievalReadSet().every((p) => p.endsWith(".mjs")) && !retrievalReadSet().some((p) => DATA_FILES.includes(p)));
+  for (const p of DATA_FILES) check(`runtime: the retrieval process cannot read ${path.basename(p)}`, probeRead(p) === false);
+  check("runtime control: the same probe can read its own code (the probe works)", probeRead(path.join(root, "tools/intel/replay/run-retrieval.mjs")) === true);
+  check("control: granting the answer key makes the probe report it readable (so the check can fail)", probeRead(ANSWER_KEY, [...retrievalReadSet(), ANSWER_KEY]) === true);
   const src = ["retrieve.mjs", "run-retrieval.mjs"].map((f) => fs.readFileSync(path.join(root, "tools/intel/replay", f), "utf8")).join("\n");
   check("static: the retriever code never names the answer key or the canary", !/answer-key|answerKey|CANARY/.test(src));
+  const rejected = loadRejected();
+  const c = cases.find((x) => x.split === "heldout");
+  const inp = caseInput(c, corpus, rejected, { k1: 1.2, b: 0.75, w_subject: 1, w_path: 1 });
+  check("caseInput: only records strictly before the cutoff, never the fix commit", inp.records.length > 0 && inp.records.every((r) => Date.parse(r.time) < Date.parse(c.cutoff)) &&
+    !inp.records.some((r) => r.commit === key.cases[c.id].fix_commit) && inp.records.length === corpus.records.filter((r) => Date.parse(r.time) < Date.parse(c.cutoff)).length);
+  check("caseInput: the fix commit's time equals the cutoff, so a non-strict comparison would leak it", corpus.records.find((r) => r.commit === key.cases[c.id].fix_commit)?.time === c.cutoff);
+  check("caseInput: rejected solutions recorded after the cutoff are withheld", inp.rejected.every((r) => Date.parse(r.provenance.recorded_at) < Date.parse(c.cutoff)) &&
+    caseInput({ ...c, cutoff: "2027-01-01T00:00:00Z" }, corpus, rejected, {}).rejected.length === rejected.length);
+  const ln = fs.mkdtempSync(path.join(os.tmpdir(), "int042-rej-"));
+  try {
+    fs.symlinkSync("/etc/hostname", path.join(ln, "x.json"));
+    check("loadRejected: a symbolic link in the records directory is refused", (() => { try { loadRejected(ln); return false; } catch (e) { return /not a regular file/.test(e.message); } })());
+  } finally { fs.rmSync(ln, { recursive: true, force: true }); }
 }
 
 /* ---------- held-out evaluation ---------- */
 const rep = evaluate();
 {
   check("every contamination check passes", rep.contamination.every((c) => c.ok), rep.contamination.filter((c) => !c.ok));
-  check("eleven checks reported, including the disclosure", rep.contamination.length === 11);
+  check("fourteen checks reported, including two disclosures", rep.contamination.length === 14);
+  const same = rep.contamination.find((x) => x.id === "disclosure_same_issue_history").detail;
+  check("same-issue history is disclosed with counts", same.of === 259 && same.cases_with_earlier_same_issue_commit > 0 && same.of_which_a_same_issue_commit_is_relevant <= same.cases_with_earlier_same_issue_commit, same);
   const committed = read(path.join(root, "docs/intel/repair-replay-report.json"));
   check("the committed report equals this run (deterministic)", JSON.stringify(committed) === JSON.stringify(rep));
   check("all six method/mode rows and twelve comparisons are reported", Object.keys(rep.summary).length === 6 && Object.keys(rep.comparisons).length === 12);
   check("the report says it is not a qualified capability", /Not a qualified capability/.test(rep.statement));
   check("held-out only: 259 cases over 127 issues", rep.corpus.cases === 259 && rep.corpus.issues === 127);
+  check("strict-mode comparisons are listed first", Object.keys(rep.comparisons)[0].startsWith("system:strict"));
 }
 
 /* ---------- planted contamination is caught ---------- */
 {
   const ho = cases.filter((c) => c.split === "heldout");
   const prm = read(path.join(root, "tools/intel/replay/params.json"));
+  const rejected = loadRejected();
+  const RUN = path.join(root, "tools/intel/replay/run-retrieval.mjs");
+  const stubProbe = (p) => p === RUN;
+  const chosen = prm.grid.find((g) => JSON.stringify(g.params) === JSON.stringify(prm.params));
   const fake = (mut) => {
-    const rs = ho.slice(0, 3).map((c) => ({ case: c.id, method: "system", strict: false, considered: corpus.records.filter((r) => Date.parse(r.time) < Date.parse(c.cutoff)).length, repairs: [], rejected: [], retired: [] }));
-    const ctx = { results: rs, cases: ho, allCases: cases, corpus, key, issues, params: prm, retrievalText: JSON.stringify(rs) };
+    const inputs = new Map(ho.slice(0, 3).map((c) => [c.id, caseInput(c, corpus, rejected, prm.params)]));
+    const rs = [...inputs.values()].flatMap(runCase);
+    const ctx = { results: rs, inputs, cases: ho.slice(0, 3), allCases: cases, corpus, key, issues, params: prm, tuneReplay: { mrr10: chosen.mrr10 }, retrievalText: JSON.stringify(rs), probe: stubProbe };
     mut(ctx); return Object.fromEntries(contamination(ctx).map((c) => [c.id, c.ok]));
   };
-  check("control: an empty planted run passes every check", Object.values(fake(() => {})).every(Boolean));
+  check("control: a planted run of real results passes every check", Object.values(fake(() => {})).every(Boolean), fake(() => {}));
   const fut = corpus.records.find((r) => Date.parse(r.time) > Date.parse(ho[0].cutoff));
   check("a future record in the results fails no_future_records", fake((x) => { x.results[0].repairs = [{ id: fut.id, commit: fut.commit, time: fut.time }]; }).no_future_records === false);
   const fix = corpus.records.find((r) => r.commit === key.cases[ho[0].id].fix_commit);
   check("the fix commit in the results fails fix_commit_never_retrieved", fake((x) => { x.results[0].repairs = [{ id: fix.id, commit: fix.commit, time: fix.time }]; }).fix_commit_never_retrieved === false);
-  check("statistics over the full corpus fail statistics_from_records_before_cutoff_only", fake((x) => { x.results[0].considered = corpus.records.length; }).statistics_from_records_before_cutoff_only === false);
+  check("the fix commit in a retriever's input fails retriever_given_only_records_before_cutoff", fake((x) => { x.inputs.get(ho[0].id).records.push(fix); }).retriever_given_only_records_before_cutoff === false);
+  check("a later record in a retriever's input fails retriever_given_only_records_before_cutoff", fake((x) => { x.inputs.get(ho[0].id).records.push(fut); }).retriever_given_only_records_before_cutoff === false);
+  check("an edited record in a retriever's input fails retriever_given_only_records_before_cutoff", fake((x) => { const r = x.inputs.get(ho[0].id).records; r[0] = { ...r[0], subject: "edited" }; }).retriever_given_only_records_before_cutoff === false);
+  check("a reported pool larger than the input fails considered_equals_input", fake((x) => { x.results[0].considered = corpus.records.length; }).considered_equals_input === false);
+  check("results that differ from an in-process re-run fail rankings_reproduce_in_process", fake((x) => { x.results[0].repairs = [...x.results[0].repairs].reverse(); }).rankings_reproduce_in_process === false);
+  check("a readable data file fails retriever_cannot_read_data_files", fake((x) => { x.probe = (p) => p === RUN || p === ANSWER_KEY; }).retriever_cannot_read_data_files === false);
+  check("a probe that cannot read its own code fails retriever_cannot_read_data_files (the probe must work)", fake((x) => { x.probe = () => false; }).retriever_cannot_read_data_files === false);
   check("the canary in retrieval output fails canary_absent_outside_answer_key", fake((x) => { x.retrievalText += key.canary; }).canary_absent_outside_answer_key === false);
-  check("parameters tuned on another set fail params_tuned_on_tune_split_only", fake((x) => { x.params = { ...prm, tuning_cases_digest: tuneDigest(cases.map((c) => ({ ...c, split: "tune" }))) }; }).params_tuned_on_tune_split_only === false);
+  check("parameters tuned on another set fail params_reproduce_on_tune_split", fake((x) => { x.params = { ...prm, tuning_cases_digest: tuneDigest(cases.map((c) => ({ ...c, split: "tune" }))) }; }).params_reproduce_on_tune_split === false);
+  check("a recorded tune score that a re-run does not reproduce fails params_reproduce_on_tune_split", fake((x) => { x.tuneReplay = { mrr10: chosen.mrr10 + 0.01 }; }).params_reproduce_on_tune_split === false);
+  check("parameters that are not the grid's best fail params_reproduce_on_tune_split", fake((x) => { x.params = { ...prm, params: prm.grid[1].params }; x.tuneReplay = { mrr10: prm.grid[1].mrr10 }; }).params_reproduce_on_tune_split === false);
   check("a held-out case sharing a tune issue fails split_disjoint_by_issue", fake((x) => { const t = cases.find((c) => c.split === "tune"); x.allCases = [...cases, { ...ho[0], issue: t.issue }]; }).split_disjoint_by_issue === false);
   check("a query written after its fix fails query_written_before_fix", fake((x) => { x.issues = { issues: issues.issues.map((i) => "#" + i.n === ho[0].issue ? { ...i, created_at: "2099-01-01T00:00:00Z" } : i) }; }).query_written_before_fix === false);
   check("the fix commit in a query fails fix_commit_not_in_query", fake((x) => { x.cases = x.cases.map((c, i) => (i === 0 ? { ...c, query: c.query + " " + key.cases[c.id].fix_commit.slice(0, 7) } : c)); }).fix_commit_not_in_query === false);
   const strictCase = ho.find((c) => corpus.records.some((r) => r.issues.includes(c.issue) && Date.parse(r.time) < Date.parse(c.cutoff)));
   const same = corpus.records.find((r) => r.issues.includes(strictCase.issue) && Date.parse(r.time) < Date.parse(strictCase.cutoff));
   check("a same-issue record in strict results fails strict_mode_excludes_same_issue", fake((x) => {
-    x.results = [{ case: strictCase.id, method: "system", strict: true, considered: corpus.records.filter((r) => Date.parse(r.time) < Date.parse(strictCase.cutoff) && !r.issues.includes(strictCase.issue)).length, repairs: [{ id: same.id, commit: same.commit, time: same.time }], rejected: [], retired: [] }];
+    x.cases = [strictCase]; x.inputs = new Map([[strictCase.id, caseInput(strictCase, corpus, rejected, prm.params)]]);
+    x.results = runCase(x.inputs.get(strictCase.id)); x.results.find((r) => r.strict).repairs.unshift({ id: same.id, commit: same.commit, time: same.time });
   }).strict_mode_excludes_same_issue === false);
-  const leak = spawnSync(process.execPath, ["--no-warnings", "--permission", ...[...retrievalReadSet(), ANSWER_KEY].map((p) => "--allow-fs-read=" + p),
-    path.join(root, "tools/intel/replay/run-retrieval.mjs"), "--probe-read", ANSWER_KEY], { encoding: "utf8" });
-  check("control: granting the answer key makes the probe report it readable (so the check can fail)", JSON.parse(leak.stdout).readable === true);
 }
 
 /* ---------- static ---------- */
@@ -153,6 +214,9 @@ const rep = evaluate();
   check("no replay tool opens a socket or fetches a URL", srcs.every((s) => !/\bfetch\s*\(/.test(s) && !/node:(net|http|https|tls|dgram)/.test(s)));
   const doc = fs.readFileSync(path.join(root, "docs/intel/repair-replay.md"), "utf8");
   check("docs name every contamination check", rep.contamination.every((c) => doc.includes("`" + c.id + "`")));
+  const contract = read(path.join(root, "tools/intel/contracts/repair-replay.v1.json"));
+  check("the contract lists exactly the checks the evaluator reports", JSON.stringify(contract.evaluation.contamination_checks) === JSON.stringify(rep.contamination.map((c) => c.id)));
+  check("docs and contract record the explicit range", doc.includes("fe61a09b..681edb54") && contract.range.startsWith(BASE + ".."));
   check("docs record the provisional dependencies INT-036, INT-039, INT-040 and INT-041", ["INT-036", "INT-039", "INT-040", "INT-041"].every((x) => doc.includes(x)));
 }
 

@@ -1,28 +1,29 @@
 {
- "schema": "intel.replay-report/1",
+ "schema": "intel.replay-report/2",
  "split": "heldout",
  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+ "range": "fe61a09bd530068f0d98c868c6a81aea9ea6a888..681edb54f7464e1d98710e9273fdd44efe4f5d99 (ancestry path, base excluded)",
  "corpus": {
-  "records": 546,
+  "records": 545,
   "cases": 259,
   "issues": 127
  },
  "params": {
-  "k1": 0.9,
-  "b": 0.5,
+  "k1": 1.6,
+  "b": 0.75,
   "w_subject": 1,
-  "w_path": 2
+  "w_path": 1
  },
  "summary": {
   "lexical": {
-   "hit1": 0.3514,
-   "hit5": 0.4788,
-   "mrr10": 0.4005
+   "hit1": 0.3552,
+   "hit5": 0.4826,
+   "mrr10": 0.4063
   },
   "lexical:strict": {
-   "hit1": 0.1004,
-   "hit5": 0.2278,
-   "mrr10": 0.1505
+   "hit1": 0.1042,
+   "hit5": 0.2355,
+   "mrr10": 0.1538
   },
   "recency": {
    "hit1": 0.0425,
@@ -35,162 +36,164 @@
    "mrr10": 0.0574
   },
   "system": {
-   "hit1": 0.3822,
-   "hit5": 0.5019,
-   "mrr10": 0.4332
+   "hit1": 0.4015,
+   "hit5": 0.4865,
+   "mrr10": 0.4387
   },
   "system:strict": {
-   "hit1": 0.1622,
-   "hit5": 0.3012,
-   "mrr10": 0.2198
+   "hit1": 0.1544,
+   "hit5": 0.2471,
+   "mrr10": 0.2018
   }
  },
  "comparisons": {
-  "system vs lexical (hit1)": {
-   "mean_delta": 0.0309,
-   "ci95": [
-    -0.0074,
-    0.0717
-   ],
-   "wins": 16,
-   "losses": 8,
-   "ties": 235,
-   "cases": 259,
-   "issues": 127
-  },
-  "system vs lexical (hit5)": {
-   "mean_delta": 0.0232,
-   "ci95": [
-    -0.0125,
-    0.0602
-   ],
-   "wins": 13,
-   "losses": 7,
-   "ties": 239,
-   "cases": 259,
-   "issues": 127
-  },
-  "system vs lexical (mrr10)": {
-   "mean_delta": 0.0327,
-   "ci95": [
-    0.0045,
-    0.0636
-   ],
-   "wins": 42,
-   "losses": 20,
-   "ties": 197,
-   "cases": 259,
-   "issues": 127
-  },
-  "system vs recency (hit1)": {
-   "mean_delta": 0.3398,
-   "ci95": [
-    0.2561,
-    0.4215
-   ],
-   "wins": 94,
-   "losses": 6,
-   "ties": 159,
-   "cases": 259,
-   "issues": 127
-  },
-  "system vs recency (hit5)": {
-   "mean_delta": 0.332,
-   "ci95": [
-    0.259,
-    0.3993
-   ],
-   "wins": 101,
-   "losses": 15,
-   "ties": 143,
-   "cases": 259,
-   "issues": 127
-  },
-  "system vs recency (mrr10)": {
-   "mean_delta": 0.3404,
-   "ci95": [
-    0.266,
-    0.4133
-   ],
-   "wins": 127,
-   "losses": 22,
-   "ties": 110,
-   "cases": 259,
-   "issues": 127
-  },
   "system:strict vs lexical:strict (hit1)": {
-   "mean_delta": 0.0618,
+   "mean_delta": 0.0502,
    "ci95": [
-    0.015,
-    0.1096
+    0.0077,
+    0.0973
    ],
-   "wins": 22,
-   "losses": 6,
-   "ties": 231,
+   "wins": 18,
+   "losses": 5,
+   "ties": 236,
    "cases": 259,
    "issues": 127
   },
   "system:strict vs lexical:strict (hit5)": {
-   "mean_delta": 0.0734,
+   "mean_delta": 0.0116,
    "ci95": [
-    0.0253,
-    0.1236
+    -0.0315,
+    0.0618
    ],
-   "wins": 29,
-   "losses": 10,
-   "ties": 220,
+   "wins": 17,
+   "losses": 14,
+   "ties": 228,
    "cases": 259,
    "issues": 127
   },
   "system:strict vs lexical:strict (mrr10)": {
-   "mean_delta": 0.0693,
+   "mean_delta": 0.0481,
    "ci95": [
-    0.0311,
-    0.1089
+    0.0129,
+    0.085
    ],
-   "wins": 60,
-   "losses": 19,
-   "ties": 180,
+   "wins": 40,
+   "losses": 23,
+   "ties": 196,
    "cases": 259,
    "issues": 127
   },
   "system:strict vs recency:strict (hit1)": {
-   "mean_delta": 0.1351,
+   "mean_delta": 0.1274,
    "ci95": [
-    0.0757,
-    0.1975
+    0.0722,
+    0.1871
    ],
-   "wins": 41,
+   "wins": 39,
    "losses": 6,
-   "ties": 212,
+   "ties": 214,
    "cases": 259,
    "issues": 127
   },
   "system:strict vs recency:strict (hit5)": {
-   "mean_delta": 0.2085,
+   "mean_delta": 0.1544,
    "ci95": [
-    0.1462,
-    0.2723
+    0.0897,
+    0.2253
    ],
-   "wins": 65,
-   "losses": 11,
-   "ties": 183,
+   "wins": 53,
+   "losses": 13,
+   "ties": 193,
    "cases": 259,
    "issues": 127
   },
   "system:strict vs recency:strict (mrr10)": {
-   "mean_delta": 0.1624,
+   "mean_delta": 0.1444,
    "ci95": [
-    0.1033,
-    0.2248
+    0.0884,
+    0.2043
    ],
-   "wins": 83,
-   "losses": 20,
-   "ties": 156,
+   "wins": 73,
+   "losses": 22,
+   "ties": 164,
+   "cases": 259,
+   "issues": 127
+  },
+  "system vs lexical (hit1)": {
+   "mean_delta": 0.0463,
+   "ci95": [
+    0.0076,
+    0.0886
+   ],
+   "wins": 17,
+   "losses": 5,
+   "ties": 237,
+   "cases": 259,
+   "issues": 127
+  },
+  "system vs lexical (hit5)": {
+   "mean_delta": 0.0039,
+   "ci95": [
+    -0.0216,
+    0.0303
+   ],
+   "wins": 7,
+   "losses": 6,
+   "ties": 246,
+   "cases": 259,
+   "issues": 127
+  },
+  "system vs lexical (mrr10)": {
+   "mean_delta": 0.0324,
+   "ci95": [
+    0.0039,
+    0.0625
+   ],
+   "wins": 27,
+   "losses": 26,
+   "ties": 206,
+   "cases": 259,
+   "issues": 127
+  },
+  "system vs recency (hit1)": {
+   "mean_delta": 0.3591,
+   "ci95": [
+    0.2846,
+    0.4308
+   ],
+   "wins": 99,
+   "losses": 6,
+   "ties": 154,
+   "cases": 259,
+   "issues": 127
+  },
+  "system vs recency (hit5)": {
+   "mean_delta": 0.3166,
+   "ci95": [
+    0.2383,
+    0.3915
+   ],
+   "wins": 98,
+   "losses": 16,
+   "ties": 145,
+   "cases": 259,
+   "issues": 127
+  },
+  "system vs recency (mrr10)": {
+   "mean_delta": 0.3459,
+   "ci95": [
+    0.2728,
+    0.4139
+   ],
+   "wins": 123,
+   "losses": 22,
+   "ties": 114,
    "cases": 259,
    "issues": 127
   }
  },
+ "rejected_solutions_listed": 0,
+ "statement": "Measured on this repository's own history with a file-overlap relevance proxy. Not a qualified capability; no model is involved.",
  "contamination": [
   {
    "id": "no_future_records",
@@ -207,10 +210,26 @@
    }
   },
   {
-   "id": "statistics_from_records_before_cutoff_only",
+   "id": "retriever_given_only_records_before_cutoff",
+   "ok": true,
+   "detail": {
+    "cases_with_later_input": 0,
+    "cases_given_the_fix": 0,
+    "records_not_from_corpus": 0
+   }
+  },
+  {
+   "id": "considered_equals_input",
    "ok": true,
    "detail": {
     "mismatched_pools": 0
+   }
+  },
+  {
+   "id": "rankings_reproduce_in_process",
+   "ok": true,
+   "detail": {
+    "diverging_cases": 0
    }
   },
   {
@@ -221,11 +240,12 @@
    }
   },
   {
-   "id": "answer_key_unreadable_by_retriever",
+   "id": "retriever_cannot_read_data_files",
    "ok": true,
    "detail": {
-    "runtime_readable": false,
-    "named_in_retriever_source": false
+    "readable_data_files": [],
+    "probe_control_reads_own_code": true,
+    "data_file_named_in_retriever_source": false
    }
   },
   {
@@ -244,11 +264,13 @@
    }
   },
   {
-   "id": "params_tuned_on_tune_split_only",
+   "id": "params_reproduce_on_tune_split",
    "ok": true,
    "detail": {
-    "recorded": "sha256:7db46820453fbfff3bc3ef224a5316a518deae3a91eb0e21e6dc87dee0ec8a03",
-    "expected": "sha256:7db46820453fbfff3bc3ef224a5316a518deae3a91eb0e21e6dc87dee0ec8a03"
+    "digest_matches": true,
+    "recorded_tune_mrr10": 0.3404,
+    "grid_best": 0.3404,
+    "replayed_tune_mrr10": 0.3404
    }
   },
   {
@@ -272,8 +294,15 @@
     "cases": 55,
     "of": 259
    }
+  },
+  {
+   "id": "disclosure_same_issue_history",
+   "ok": true,
+   "detail": {
+    "cases_with_earlier_same_issue_commit": 151,
+    "of_which_a_same_issue_commit_is_relevant": 111,
+    "of": 259
+   }
   }
- ],
- "rejected_solutions_listed": 0,
- "statement": "Measured on this repository's own history with a file-overlap relevance proxy. Not a qualified capability; no model is involved."
+ ]
 }

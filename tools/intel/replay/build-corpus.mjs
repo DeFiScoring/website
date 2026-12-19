@@ -1,12 +1,19 @@
 #!/usr/bin/env node
 /* Build the frozen repair-replay corpus (INT-042, #1110) from local git history.
  *
- *   node tools/intel/replay/build-corpus.mjs --issues <issues.json> [--at <rev>] [--write]
- *   node tools/intel/replay/build-corpus.mjs --check
+ *   node tools/intel/replay/build-corpus.mjs --issues <issues.json> [--at <rev>] [--repo <dir>] [--write]
+ *   node tools/intel/replay/build-corpus.mjs --check [--repo <dir>]
  *
  * Internal engineering-intelligence tooling; offline. Inputs are this
- * repository's own non-merge commits up to --at (default the audited commit)
- * and a snapshot of its issue titles (number, title, created_at only).
+ * repository's own non-merge commits in the fixed range BASE..--at (default
+ * the audited commit; --ancestry-path, so only descendants of BASE) and a
+ * snapshot of its issue titles (number, title, created_at only).
+ *
+ * The range is explicit so that the frozen data does not depend on clone
+ * depth. BASE itself is excluded: in a shallow clone it is a graft root, and
+ * git reports its whole tree as its change (339 files here), which would make
+ * it a fake repair. The build refuses when BASE is missing or when any commit
+ * in the range is itself a shallow graft (its parents not present).
  *
  * Writes four files under tools/intel/replay/data/, kept apart on purpose:
  *   corpus.json      repair records (commits that touch worker/): what a
@@ -34,6 +41,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(HERE, "../../..");
 export const DATA_DIR = path.join(HERE, "data");
 export const AUDITED = "681edb54f7464e1d98710e9273fdd44efe4f5d99";
+export const BASE = "fe61a09bd530068f0d98c868c6a81aea9ea6a888"; // excluded; see above
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const iso = (t) => new Date(t * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 export const splitOf = (issue) => (parseInt(sha("int042-split:" + issue).slice(0, 2), 16) < 64 ? "tune" : "heldout");
@@ -43,17 +51,31 @@ const SOURCE = (f) => f.startsWith("worker/");
 // (with an at-sign before "2x") look like addresses to the intelligence tree's privacy scan.
 const TEXTUAL = (f) => !/\.(png|jpe?g|webp|gif|svg|ico|avif|woff2?|ttf|otf|pdf|zip|gz)$/i.test(f) && !f.includes("@");
 
-export function readCommits(at = AUDITED, repo = REPO_ROOT) {
-  const r = spawnSync("git", ["-C", repo, "log", at, "--no-merges", "--format=@@%H%x09%ct%x09%s", "--name-only"], { encoding: "utf8", maxBuffer: 1 << 28 });
-  if (r.status !== 0) return null;
+const git = (repo, args) => spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 1 << 28 });
+
+/** Commits in BASE..at (descendants of BASE only). { commits } or { error }. */
+export function readHistory(at = AUDITED, repo = REPO_ROOT, base = BASE) {
+  for (const rev of [base, at]) if (git(repo, ["cat-file", "-e", rev + "^{commit}"]).status !== 0) return { error: `revision ${rev.slice(0, 12)} is not in the local history` };
+  const range = git(repo, ["rev-list", "--ancestry-path", `${base}..${at}`]);
+  if (range.status !== 0) return { error: "git rev-list failed" };
+  const inRange = new Set(range.stdout.split("\n").filter(Boolean));
+  const shallowFile = git(repo, ["rev-parse", "--git-path", "shallow"]).stdout.trim();
+  const shallowPath = path.isAbsolute(shallowFile) ? shallowFile : path.join(repo, shallowFile);
+  const grafts = fs.existsSync(shallowPath) ? fs.readFileSync(shallowPath, "utf8").split("\n").filter(Boolean) : [];
+  const cut = grafts.filter((h) => inRange.has(h));
+  if (cut.length) return { error: `history is cut inside the range (shallow graft ${cut[0].slice(0, 12)}); fetch more history` };
+  const r = git(repo, ["log", "--ancestry-path", `${base}..${at}`, "--no-merges", "--format=@@%H%x09%ct%x09%s", "--name-only"]);
+  if (r.status !== 0) return { error: "git log failed" };
   const commits = [];
   let cur = null;
   for (const l of r.stdout.split("\n")) {
     if (l.startsWith("@@")) { const [h, t, ...s] = l.slice(2).split("\t"); cur = { commit: h, t: Number(t), subject: s.join("\t"), files: [] }; commits.push(cur); }
     else if (l && cur) cur.files.push(l);
   }
-  return commits;
+  return { commits, range_commits: inRange.size };
 }
+/** Back-compatible: the commits, or null when the history is not usable. */
+export function readCommits(at = AUDITED, repo = REPO_ROOT) { return readHistory(at, repo).commits || null; }
 
 export function build(commits, issues) {
   const byN = new Map(issues.map((i) => [i.n, i]));
@@ -77,7 +99,7 @@ export function build(commits, issues) {
   const used = new Set(cases.map((c) => Number(c.issue.slice(1))));
   for (const r of records) for (const i of r.issues) used.add(Number(i.slice(1)));
   return {
-    corpus: { schema: "intel.repair-corpus/1", audited_commit: AUDITED, knowledge_state: "knowledge-candidate",
+    corpus: { schema: "intel.repair-corpus/1", audited_commit: AUDITED, range: `${BASE}..${AUDITED} (ancestry path, base excluded)`, knowledge_state: "knowledge-candidate",
       note: "Commits from this repository's history that touch worker/. Evaluation corpus only; not admitted knowledge (INT-025).", records },
     cases: { schema: "intel.replay-cases/1", audited_commit: AUDITED, split_rule: "sha256('int042-split:'+issue) first byte < 64 -> tune, else heldout", cases },
     answerKey: { schema: "intel.replay-answer-key/1", audited_commit: AUDITED, canary: CANARY,
@@ -97,20 +119,21 @@ const dump = (o) => "{\n" + Object.entries(o).map(([k, v]) => {
 }).join(",\n") + "\n}\n";
 
 async function main(argv) {
-  let issuesPath = path.join(DATA_DIR, "issues.json"), at = AUDITED, write = false, check = false;
+  let issuesPath = path.join(DATA_DIR, "issues.json"), at = AUDITED, repo = REPO_ROOT, write = false, check = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--issues") issuesPath = argv[++i];
     else if (a === "--at") at = argv[++i];
+    else if (a === "--repo") repo = path.resolve(argv[++i]);
     else if (a === "--write") write = true;
     else if (a === "--check") check = true;
     else { console.error(`unknown argument ${a}`); return 2; }
   }
   const raw = JSON.parse(fs.readFileSync(issuesPath, "utf8"));
   const issues = Array.isArray(raw) ? raw : raw.issues;
-  const commits = readCommits(at);
-  if (!commits) { console.error(`revision ${at} is not in the local history`); return 1; }
-  const out = build(commits, issues);
+  const h0 = readHistory(at, repo);
+  if (h0.error) { console.error(h0.error); return 1; }
+  const out = build(h0.commits, issues);
   if (check) {
     const diff = Object.entries(FILES).filter(([k, f]) => fs.readFileSync(path.join(DATA_DIR, f), "utf8") !== dump(out[k])).map(([, f]) => f);
     console.log(diff.length ? `differs: ${diff.join(", ")}` : "committed data matches a rebuild from local history");
