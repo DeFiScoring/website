@@ -41,7 +41,9 @@ jobs:
   worker-tests:
     name: Worker integration suite
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Suites finish inside this window; the extra minutes are the checkout
+    # cleanup after the last suite. A 10-minute cap cancelled a green run.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -359,6 +361,9 @@ jobs:
 
       - name: Design network admission test modes (browser, #739)
         run: node test/prototype-713-o24-test-modes.cjs
+
+      - name: Design P26 methodology and recovery boards (browser, #741)
+        run: node test/prototype-713-t26.cjs
 
       - name: Performance budgets and structure (browser, #537)
         run: node test/perf-baseline.cjs

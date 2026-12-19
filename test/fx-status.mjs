@@ -6,6 +6,7 @@
 // Now the portfolio is priced in USD and says so (fiat, requested_fiat,
 // fx.status), and the dashboards format in the response's currency.
 import fs from "node:fs";
+import vm from "node:vm";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { getUsdFxRate } from "../worker/lib/fx.js";
@@ -22,7 +23,8 @@ function check(name, cond, detail) {
 }
 
 // fx: "up" | "down" (non-USD CoinGecko quotes 429) | "rate-only-down" (usd-coin fails,
-// ethereum quoted) | "natives-down" (ethereum fails in fiat, usd-coin ok)
+// ethereum quoted) | "natives-down" (ethereum fails in fiat, usd-coin ok) |
+// "prices-down" (every price feed fails, in any currency; the rate still answers)
 let mode = "up";
 let nextAddr = 1;
 const holdings = new Map();
@@ -47,6 +49,7 @@ globalThis.fetch = async (input, init) => {
     const q = new URL(u).searchParams;
     const vs = (q.get("vs_currencies") || "").toLowerCase();
     const ids = (q.get("ids") || "").split(",");
+    if (mode === "prices-down" && !ids.includes("usd-coin")) return new Response("down", { status: 503 });
     if (vs !== "usd" && mode === "down") return new Response("rate limited", { status: 429 });
     if (vs !== "usd" && mode === "rate-only-down" && ids.includes("usd-coin")) return new Response("oops", { status: 503 });
     if (vs !== "usd" && mode === "natives-down" && ids.includes("ethereum")) return J({});
@@ -58,6 +61,7 @@ globalThis.fetch = async (input, init) => {
     return J(out);
   }
   if (host === "llama.fi" || host.endsWith(".llama.fi")) {
+    if (mode === "prices-down") return new Response("down", { status: 503 });
     const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
     const coins = {};
     for (const k of keys) if (k === "coingecko:ethereum") coins[k] = { price: ETH_USD, symbol: "ETH" };
@@ -177,6 +181,144 @@ for (const [name, stub, reason] of [
     /data\.fiat/.test(port) && /rate is unavailable/.test(port) && /requested_fiat/.test(port));
   const dash = fs.readFileSync(new URL("../assets/js/dashboard.js", import.meta.url), "utf8");
   check("dashboard.js: the USD snapshot fallback declares fiat USD", /fiat:\s*"USD",\s*\n\s*total_value_usd: snap\.total_native_value_usd/.test(dash));
+}
+
+// --- the reverse mislabel: requested-currency figures shown as "$" (S01 audit, #73) ----------
+// charts.js heatmap() used to hard-code "$" on value_usd while the risk profiler
+// fetched the portfolio in the preferred currency, so ¥ figures rendered as $.
+function loadCharts() {
+  const el = () => ({ className: "", style: {}, title: "", innerHTML: "", children: [],
+    classList: { add() {} }, appendChild(c) { this.children.push(c); return c; } });
+  const sb = { window: {}, document: { createElement: el }, console, Intl, Number, Math, String };
+  vm.createContext(sb);
+  vm.runInContext(fs.readFileSync(new URL("../assets/js/charts.js", import.meta.url), "utf8"), sb);
+  return { charts: sb.window.DefiCharts, el };
+}
+{
+  const { charts, el } = loadCharts();
+  const draw = (positions, opts) => { const c = el(); charts.heatmap(c, positions, opts); return c.children.map((x) => x.title + " " + x.innerHTML); };
+  const pos = [{ name: "Native ETH", chain: "Ethereum", risk: 40, value_usd: 75000 }];
+  const jpy = draw(pos, { currency: "JPY" });
+  check("charts.heatmap formats with the response currency (JPY → ¥), never a literal $",
+    jpy.length === 1 && /[¥￥]/.test(jpy[0]) && !jpy[0].includes("$") && jpy[0].includes("75,000"), jpy);
+  const usd = draw(pos, { currency: "USD" });
+  check("charts.heatmap: FX unavailable (response fiat USD) shows $", /\$75,000/.test(usd[0]) && !/[¥￥]/.test(usd[0]), usd);
+  const none = draw(pos);
+  check("charts.heatmap: no currency given is USD, not a preference", /\$75,000/.test(none[0]), none);
+  const junk = draw(pos, { currency: "J<P" });
+  check("charts.heatmap: a malformed currency formats as USD", /\$75,000/.test(junk[0]) && !junk[0].includes("J<P"), junk);
+  const unpriced = draw([{ name: "X", chain: "Ethereum", risk: 10, value_usd: null }], { currency: "JPY" });
+  check("charts.heatmap: an unpriced position says unpriced, not 0", /unpriced/.test(unpriced[0]) && !/[¥￥$]\s*0/.test(unpriced[0]), unpriced);
+}
+{
+  const risk = fs.readFileSync(new URL("../assets/js/dashboard-risk.js", import.meta.url), "utf8");
+  check("dashboard-risk: the heatmap is drawn in the portfolio response's currency",
+    /DefiCharts\.heatmap\(c, positions, \{ currency: portfolioCurrency\(lastPortfolio\) \}\)/.test(risk) &&
+    /\(p && p\.fiat\) \|\| "USD"/.test(risk), null);
+  check("dashboard-risk: notes when the requested currency's rate was unavailable",
+    /rate is unavailable right now/.test(risk) && /requested_fiat/.test(risk) &&
+    /id="risk-fx-note"/.test(fs.readFileSync(new URL("../dashboard/risk-profiler.html", import.meta.url), "utf8")), null);
+  for (const f of ["dashboard-home.js", "dashboard-portfolio.js", "dashboard-risk.js"]) {
+    const src = fs.readFileSync(new URL("../assets/js/" + f, import.meta.url), "utf8");
+    check(`${f}: a response without fiat is USD, never the local preference`,
+      !/fiatPref\(\)/.test(src) && !/\.fiat \|\| (?!"USD")/.test(src) && !/localStorage/.test(src), null);
+  }
+}
+
+// --- /api/defi: every figure is USD, so it says USD --------------------------------------------
+async function defi(fiat) {
+  const a = wallet(0);
+  const res = await worker.fetch(new Request(`${ORIGIN}/api/defi?wallet=${a}&chains=ethereum${fiat ? "&fiat=" + encodeURIComponent(fiat) : ""}`), mkEnv(), { waitUntil() {} });
+  return res.json();
+}
+{
+  const d = await defi("JPY");
+  check("/api/defi?fiat=JPY reports fiat USD (its totals are USD), requested_fiat JPY",
+    d.success === true && d.fiat === "USD" && d.requested_fiat === "JPY" && typeof d.totalNetUsd === "number", { fiat: d.fiat, requested: d.requested_fiat });
+  check("/api/defi?fiat=JPY: fx says the conversion did not happen (unavailable, usd_only), rate null",
+    d.fx && d.fx.status === "unavailable" && d.fx.reason === "usd_only" && d.fx.rate === null && d.fx.requested_fiat === "JPY", d.fx);
+  check("/api/defi fx object is in the status vocabulary", findVocabularyViolations({ fx: d.fx }).length === 0, d.fx);
+  const u = await defi(null);
+  check("/api/defi USD: fiat USD, fx identity", u.fiat === "USD" && u.requested_fiat === "USD" && u.fx.status === "observed" &&
+    u.fx.rate === 1 && u.fx.source === "identity", u.fx);
+  const j = await defi("J<P");
+  check("/api/defi: a malformed ?fiat= is not reflected", j.fiat === "USD" && j.requested_fiat === "USD" && !JSON.stringify(j).includes("J<P"), j.requested_fiat);
+}
+
+// --- /api/onchain/snapshot?fiat=: price_usd is dollars; unavailable is unpriced, never 0 -----
+async function snapshot(addr, fiat) {
+  const res = await worker.fetch(new Request(`${ORIGIN}/api/onchain/snapshot?wallet=${addr}&chains=ethereum${fiat ? "&fiat=" + fiat : ""}`), mkEnv(), { waitUntil() {} });
+  return res.json();
+}
+{
+  const s = await snapshot(wallet(500), "JPY");
+  const p = s.positions[0] || {};
+  check("snapshot ?fiat=JPY, rate observed: price_usd/value_usd stay USD, price/value are JPY under fiat JPY",
+    s.fiat === "JPY" && s.requested_fiat === "JPY" && s.fx.status === "observed" && s.fx.rate === 150 &&
+    p.price_usd === ETH_USD && Math.round(p.value_usd) === 500 && Math.round(p.price) === ETH_USD * 150 && Math.round(p.value) === 75000 &&
+    p.price_status === "priced", { fiat: s.fiat, fx: s.fx, p });
+}
+{
+  mode = "down";
+  const s = await snapshot(wallet(500), "JPY");
+  const p = s.positions[0] || {};
+  check("snapshot ?fiat=JPY, rate unavailable: labelled USD with requested_fiat and fx unavailable",
+    s.fiat === "USD" && s.requested_fiat === "JPY" && s.fx.status === "unavailable" && s.fx.rate === null && s.fx.reason === "http_429",
+    { fiat: s.fiat, fx: s.fx });
+  check("snapshot ?fiat=JPY, rate unavailable: $500 of ETH is 500 in both price fields, never ¥500 or 0",
+    Math.round(p.value_usd) === 500 && Math.round(p.value) === 500 && p.price === p.price_usd, p);
+  check("snapshot fx object is in the status vocabulary", findVocabularyViolations({ fx: s.fx }).length === 0, s.fx);
+  mode = "up";
+}
+{
+  mode = "prices-down";
+  const s = await snapshot(wallet(500), "JPY");
+  const p = s.positions[0] || {};
+  check("snapshot: no usable price leaves the holding unpriced (null + status), never 0",
+    s.positions.length === 1 && p.price_status === "unpriced" && p.unpriced_reason === "native_price_unavailable" && p.price_usd === null && p.value_usd === null &&
+    p.price === null && p.value === null && s.priced === false, p);
+  mode = "up";
+}
+{
+  const s = await snapshot(wallet(500), null);
+  const p = s.positions[0] || {};
+  check("snapshot without ?fiat (the browser client): USD, fx identity, unchanged price_usd/value_usd",
+    s.fiat === "USD" && s.requested_fiat === "USD" && s.fx.source === "identity" && p.price_usd === ETH_USD &&
+    Math.round(p.value_usd) === 500 && p.value === p.value_usd, { fiat: s.fiat, p });
+}
+
+// --- FX-unavailable row of the #124 matrix: API · UI · alert · export ---------------------------
+{
+  mode = "down";
+  const p = await portfolio(wallet(500), "JPY");
+  mode = "up";
+  const port = fs.readFileSync(new URL("../assets/js/dashboard-portfolio.js", import.meta.url), "utf8");
+  const home = fs.readFileSync(new URL("../assets/js/dashboard-home.js", import.meta.url), "utf8");
+  const cron = fs.readFileSync(new URL("../worker/handlers/cron.js", import.meta.url), "utf8");
+  const rwa = fs.readFileSync(new URL("../assets/js/rwa-report-snapshot.js", import.meta.url), "utf8");
+  const exposure = fs.readFileSync(new URL("../assets/js/portfolio-rwa-exposure.js", import.meta.url), "utf8");
+  check("matrix FX-unavailable · API: /api/portfolio fiat USD, requested_fiat JPY, fx.status unavailable",
+    p.fiat === "USD" && p.requested_fiat === "JPY" && p.fx.status === "unavailable", p.fx);
+  check("matrix FX-unavailable · UI: portfolio page notes the USD fallback; home formats in the response currency",
+    /rate is unavailable right now/.test(port) && /function ccyOf\(portfolio\)\s*\{\s*return \(\(portfolio && portfolio\.fiat\) \|\| "USD"\)/.test(home), null);
+  check("matrix FX-unavailable · alert: price rules are priced in USD, so FX cannot reach them",
+    /priceTokensWithFallback\(\s*chain, env, \[\.\.\.tokens\]\.map\(\(t\) => \(\{ contract: t \}\)\), "USD",?\s*\)/.test(cron) && /Number\(priced\[t\]\.usd\)/.test(cron), null);
+  check("matrix FX-unavailable · export: RWA report and exposure declare currency USD",
+    /currency: "USD"/.test(rwa) && /currency: "USD"/.test(exposure), null);
+}
+
+// --- Portfolio page: an unpriced position is "unpriced", never 0 in any currency (#73, #124) -----
+{
+  const port = fs.readFileSync(new URL("../assets/js/dashboard-portfolio.js", import.meta.url), "utf8");
+  const src = port.match(/function fmtFiat\(n, currency\) \{[\s\S]*?\n  \}/);
+  const fmtFiat = src ? new Function(src[0] + "; return fmtFiat;")() : null;
+  check("dashboard-portfolio fmtFiat: null, NaN and undefined are 'unpriced', not 0",
+    !!fmtFiat && ["unpriced", "unpriced", "unpriced"].every((v, i) => fmtFiat([null, NaN, undefined][i], "JPY") === v),
+    fmtFiat && [fmtFiat(null, "JPY"), fmtFiat(NaN, "JPY")]);
+  check("dashboard-portfolio fmtFiat: a real 0 still formats as 0 in the response currency",
+    !!fmtFiat && /0/.test(fmtFiat(0, "JPY")) && fmtFiat(0, "JPY") !== "unpriced", fmtFiat && fmtFiat(0, "JPY"));
+  check("dashboard-portfolio: a missing total is not coerced to 0",
+    !/total_value_usd \|\| 0/.test(port) && /rawTotal == null \? null/.test(port), null);
 }
 
 const failed = results.filter((r) => !r.ok).length;

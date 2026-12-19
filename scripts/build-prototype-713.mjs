@@ -168,12 +168,20 @@ const BAR = `<style>
 .p713-bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 16px;background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;font:14px/1.4 Inter,system-ui,sans-serif}
 .p713-bar a{color:#FDE68A;min-height:32px;display:inline-flex;align-items:center}
 .p713-stage{padding:16px 0}
+html{scroll-padding-top:64px}
+@media (max-width:760px){.p713-bar{position:static}html{scroll-padding-top:0}}
 .p713-fixed{margin:0 auto;width:max-content}
+.p713-fixed.p713-phone{max-width:100%}
+.p713-fixed.p713-phone>*{max-width:100%}
+.p713-stage.p713-wide{overflow-x:auto;position:relative}
 </style>`;
 
 function page({ pass, name, b, meta, deps }) {
   // reflow: the board sizes itself (max-width) instead of being drawn at a fixed width.
+  // Phone frames reflow to the viewport (320 CSS px check); a desktop or tablet
+  // frame scrolls inside its own focusable stage, never the document.
   const fixed = meta.expand !== "fill" && !meta.reflow;
+  const wide = !fixed || meta.w > 430;
   const defs = deps.map((d) => `<script>DC.define(${json(d.name)}, (function () {\n${script(d.b.code, d.name)}\nreturn Component;\n})(), ${json(d.b.tree)}, ${json(d.b.defaults)});</script>`).join("\n");
   return `<!doctype html>
 <html lang="en">
@@ -187,7 +195,7 @@ ${BAR}
 </head>
 <body>
 <div class="p713-bar" role="note"><strong>Research prototype</strong><span>Simulated data · not the DeFi Scoring product · issue #713</span><a href="../screens.html">All prototype screens</a><a href="Main.html">${esc(PASSES.find((p) => p.id === pass).name.split(" · ")[0])} hub</a></div>
-<main class="p713-stage" aria-label="${esc(meta.title || b.title)}"><div id="dc-root"${fixed ? ` class="p713-fixed" style="width: ${meta.w}px"` : ""}></div></main>
+<main class="p713-stage${wide ? " p713-wide" : ""}" aria-label="${esc(meta.title || b.title)}"${wide ? ' tabindex="0"' : ""}><div id="dc-root"${fixed ? ` class="p713-fixed${meta.w <= 430 ? " p713-phone" : ""}" style="width: ${meta.w}px"` : ""}></div></main>
 <script src="../dc-lite.js"></script>
 <script>DC.links(${json(Object.fromEntries(PASSES.filter((p) => p.canvas).map((p) => [p.canvas, p.id])))}, ${json(pass)});</script>
 ${defs}

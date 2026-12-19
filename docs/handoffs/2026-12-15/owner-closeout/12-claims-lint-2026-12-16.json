@@ -1,0 +1,3214 @@
+{
+ "generated_at": "2026-12-16",
+ "commit": "7dff89b1 (branch claude/gifted-keller-ye8t5b, main merged)",
+ "command": "node scripts/build-site.mjs && node scripts/claims-lint.mjs dist --today 2026-12-16 --json",
+ "summary": {
+  "files": 309,
+  "hits": 320,
+  "failures": 0,
+  "register_problems": 0,
+  "unused_rows": []
+ },
+ "hits": [
+  {
+   "file": "404.html",
+   "line": 8,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "404.html"
+  },
+  {
+   "file": "404.html",
+   "line": 22,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "404.html"
+  },
+  {
+   "file": "404.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "404.html"
+  },
+  {
+   "file": "404.html",
+   "line": 30,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "404.html"
+  },
+  {
+   "file": "404.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "404.html"
+  },
+  {
+   "file": "404.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "404.html"
+  },
+  {
+   "file": "404.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "404.html"
+  },
+  {
+   "file": "404.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "404.html"
+  },
+  {
+   "file": "404.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "404.html"
+  },
+  {
+   "file": "404.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "404.html"
+  },
+  {
+   "file": "account/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "account/index.html"
+  },
+  {
+   "file": "account/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "account/index.html"
+  },
+  {
+   "file": "account/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "account/index.html"
+  },
+  {
+   "file": "account/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "account/index.html"
+  },
+  {
+   "file": "account/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "account/index.html"
+  },
+  {
+   "file": "account/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "account/index.html"
+  },
+  {
+   "file": "account/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "account/index.html"
+  },
+  {
+   "file": "account/privacy/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "account/privacy.html"
+  },
+  {
+   "file": "account/privacy/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "account/privacy.html"
+  },
+  {
+   "file": "account/privacy/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "account/privacy.html"
+  },
+  {
+   "file": "account/privacy/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "account/privacy.html"
+  },
+  {
+   "file": "account/privacy/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "account/privacy.html"
+  },
+  {
+   "file": "account/privacy/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "account/privacy.html"
+  },
+  {
+   "file": "account/privacy/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "account/privacy.html"
+  },
+  {
+   "file": "api/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "api.md"
+  },
+  {
+   "file": "api/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "api.md"
+  },
+  {
+   "file": "api/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "api.md"
+  },
+  {
+   "file": "api/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "api.md"
+  },
+  {
+   "file": "api/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "api.md"
+  },
+  {
+   "file": "api/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "api.md"
+  },
+  {
+   "file": "api/index.html",
+   "line": 95,
+   "class": "credit_rating",
+   "text": "creditworthy",
+   "context": "page",
+   "ok": true,
+   "row": "creditworthy-frozen-scale",
+   "source": "api.md"
+  },
+  {
+   "file": "api/index.html",
+   "line": 709,
+   "class": "credit_rating",
+   "text": "creditworthy",
+   "context": "page",
+   "ok": true,
+   "row": "creditworthy-frozen-scale",
+   "source": "api.md"
+  },
+  {
+   "file": "api/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "api.md"
+  },
+  {
+   "file": "api/migration/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "api/migration.md"
+  },
+  {
+   "file": "api/migration/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "api/migration.md"
+  },
+  {
+   "file": "api/migration/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "api/migration.md"
+  },
+  {
+   "file": "api/migration/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "api/migration.md"
+  },
+  {
+   "file": "api/migration/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "api/migration.md"
+  },
+  {
+   "file": "api/migration/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "api/migration.md"
+  },
+  {
+   "file": "api/migration/index.html",
+   "line": 113,
+   "class": "credit_rating",
+   "text": "creditworthy",
+   "context": "page",
+   "ok": true,
+   "row": "creditworthy-frozen-scale",
+   "source": "api/migration.md"
+  },
+  {
+   "file": "api/migration/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "api/migration.md"
+  },
+  {
+   "file": "assets/data/rwa-provenance.json",
+   "line": 6,
+   "class": "immediacy",
+   "text": "live feed",
+   "context": "data",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "assets/data/rwa-provenance.json"
+  },
+  {
+   "file": "assets/data/rwa-provenance.json",
+   "line": 40,
+   "class": "immediacy",
+   "text": "live feed",
+   "context": "data",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "assets/data/rwa-provenance.json"
+  },
+  {
+   "file": "assets/data/rwa-provenance.json",
+   "line": 58,
+   "class": "immediacy",
+   "text": "live feed",
+   "context": "data",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "assets/data/rwa-provenance.json"
+  },
+  {
+   "file": "assets/data/rwa-provenance.json",
+   "line": 67,
+   "class": "immediacy",
+   "text": "live feed",
+   "context": "data",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "assets/data/rwa-provenance.json"
+  },
+  {
+   "file": "assets/data/rwa-provenance.json",
+   "line": 86,
+   "class": "immediacy",
+   "text": "live feed",
+   "context": "data",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "assets/data/rwa-provenance.json"
+  },
+  {
+   "file": "assets/data/rwa-provenance.json",
+   "line": 139,
+   "class": "immediacy",
+   "text": "live feed",
+   "context": "data",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "assets/data/rwa-provenance.json"
+  },
+  {
+   "file": "assets/data/rwa-provenance.json",
+   "line": 54,
+   "class": "certification",
+   "text": "SOC 2",
+   "context": "data",
+   "ok": true,
+   "row": "third-party-soc2-source",
+   "source": "assets/data/rwa-provenance.json"
+  },
+  {
+   "file": "assets/js/api-keys.js",
+   "line": 99,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "script",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "assets/js/api-keys.js"
+  },
+  {
+   "file": "assets/js/custody-por.js",
+   "line": 49,
+   "class": "certification",
+   "text": "SOC 2",
+   "context": "script",
+   "ok": true,
+   "row": "third-party-soc2-source",
+   "source": "assets/js/custody-por.js"
+  },
+  {
+   "file": "assets/js/custody-por.js",
+   "line": 153,
+   "class": "certification",
+   "text": "SOC 2",
+   "context": "script",
+   "ok": true,
+   "row": "third-party-soc2-source",
+   "source": "assets/js/custody-por.js"
+  },
+  {
+   "file": "assets/js/dashboard-score.js",
+   "line": 297,
+   "class": "probability",
+   "text": "probability of default",
+   "context": "script",
+   "ok": true,
+   "row": "not-a-probability-negation",
+   "source": "assets/js/dashboard-score.js"
+  },
+  {
+   "file": "assets/js/dashboard.js",
+   "line": 181,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "script",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "assets/js/dashboard.js"
+  },
+  {
+   "file": "assets/js/dashboard.js",
+   "line": 186,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "script",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "assets/js/dashboard.js"
+  },
+  {
+   "file": "assets/js/dashboard.js",
+   "line": 304,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "script",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "assets/js/dashboard.js"
+  },
+  {
+   "file": "assets/js/dashboard.js",
+   "line": 310,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "script",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "assets/js/dashboard.js"
+  },
+  {
+   "file": "assets/js/dashboard.js",
+   "line": 159,
+   "class": "coverage",
+   "text": "full coverage",
+   "context": "script",
+   "ok": true,
+   "row": "full-coverage-code-comment",
+   "source": "assets/js/dashboard.js"
+  },
+  {
+   "file": "assets/js/issuer-due-diligence.js",
+   "line": 26,
+   "class": "grade_audit",
+   "text": "Institutional-grade",
+   "context": "script",
+   "ok": true,
+   "row": "rwa-issuer-descriptions",
+   "source": "assets/js/issuer-due-diligence.js"
+  },
+  {
+   "file": "assets/js/issuer-due-diligence.js",
+   "line": 40,
+   "class": "compliance",
+   "text": "MiCA compliant",
+   "context": "script",
+   "ok": true,
+   "row": "rwa-issuer-compliance-text",
+   "source": "assets/js/issuer-due-diligence.js"
+  },
+  {
+   "file": "assets/js/issuer-due-diligence.js",
+   "line": 89,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "script",
+   "ok": true,
+   "row": "lending-use-rwa-issuer",
+   "source": "assets/js/issuer-due-diligence.js"
+  },
+  {
+   "file": "assets/js/legal-compliance.js",
+   "line": 5,
+   "class": "compliance",
+   "text": "compliance grade",
+   "context": "script",
+   "ok": true,
+   "row": "legal-compliance-grade",
+   "source": "assets/js/legal-compliance.js"
+  },
+  {
+   "file": "assets/js/legal-compliance.js",
+   "line": 40,
+   "class": "compliance",
+   "text": "SEC-compliant",
+   "context": "script",
+   "ok": true,
+   "row": "rwa-issuer-compliance-text",
+   "source": "assets/js/legal-compliance.js"
+  },
+  {
+   "file": "assets/js/legal-compliance.js",
+   "line": 331,
+   "class": "compliance",
+   "text": "Compliance score",
+   "context": "script",
+   "ok": true,
+   "row": "legal-compliance-grade",
+   "source": "assets/js/legal-compliance.js"
+  },
+  {
+   "file": "assets/js/liquidity-redemption.js",
+   "line": 38,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "script",
+   "ok": true,
+   "row": "instant-rwa-redemption-term",
+   "source": "assets/js/liquidity-redemption.js"
+  },
+  {
+   "file": "assets/js/liquidity-redemption.js",
+   "line": 47,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "script",
+   "ok": true,
+   "row": "instant-rwa-redemption-term",
+   "source": "assets/js/liquidity-redemption.js"
+  },
+  {
+   "file": "assets/js/liquidity-redemption.js",
+   "line": 56,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "script",
+   "ok": true,
+   "row": "instant-rwa-redemption-term",
+   "source": "assets/js/liquidity-redemption.js"
+  },
+  {
+   "file": "assets/js/liquidity-redemption.js",
+   "line": 92,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "script",
+   "ok": true,
+   "row": "instant-rwa-redemption-term",
+   "source": "assets/js/liquidity-redemption.js"
+  },
+  {
+   "file": "assets/js/research-index.js",
+   "line": 102,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "script",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "assets/js/research-index.js"
+  },
+  {
+   "file": "assets/js/risk-badge.js",
+   "line": 39,
+   "class": "probability",
+   "text": "probability of default",
+   "context": "script",
+   "ok": true,
+   "row": "not-a-probability-negation",
+   "source": "assets/js/risk-badge.js"
+  },
+  {
+   "file": "assets/js/rwa-provenance.js",
+   "line": 4,
+   "class": "immediacy",
+   "text": "live feed",
+   "context": "script",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "assets/js/rwa-provenance.js"
+  },
+  {
+   "file": "assets/js/rwa-provenance.js",
+   "line": 25,
+   "class": "immediacy",
+   "text": "live feed",
+   "context": "script",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "assets/js/rwa-provenance.js"
+  },
+  {
+   "file": "assets/js/rwa-report-snapshot.js",
+   "line": 67,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "script",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "assets/js/rwa-report-snapshot.js"
+  },
+  {
+   "file": "assets/js/score-breakdown.js",
+   "line": 26,
+   "class": "coverage",
+   "text": "across every protocol",
+   "context": "script",
+   "ok": true,
+   "row": "method-scope-coverage",
+   "source": "assets/js/score-breakdown.js"
+  },
+  {
+   "file": "assets/js/score-credential.js",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "script",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "assets/js/score-credential.js"
+  },
+  {
+   "file": "assets/js/score-credential.js",
+   "line": 115,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "script",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "assets/js/score-credential.js"
+  },
+  {
+   "file": "assets/js/score-credential.js",
+   "line": 123,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "script",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "assets/js/score-credential.js"
+  },
+  {
+   "file": "assets/js/state.js",
+   "line": 93,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "script",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "assets/js/state.js"
+  },
+  {
+   "file": "assets/js/state.js",
+   "line": 136,
+   "class": "immediacy",
+   "text": "instant",
+   "context": "script",
+   "ok": true,
+   "row": "instant-rwa-redemption-term",
+   "source": "assets/js/state.js"
+  },
+  {
+   "file": "assets/js/states-gallery.js",
+   "line": 25,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "script",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "assets/js/states-gallery.js"
+  },
+  {
+   "file": "audits/aave-v3-openzeppelin/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "_audits/aave-v3-openzeppelin.md"
+  },
+  {
+   "file": "audits/aave-v3-openzeppelin/index.html",
+   "line": 228,
+   "class": "grade_audit",
+   "text": "Audited",
+   "context": "page",
+   "ok": true,
+   "row": "audited-by-third-party-report",
+   "source": "_audits/aave-v3-openzeppelin.md"
+  },
+  {
+   "file": "audits/aave-v3-trail-of-bits/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "_audits/aave-v3-trail-of-bits.md"
+  },
+  {
+   "file": "audits/aave-v3-trail-of-bits/index.html",
+   "line": 228,
+   "class": "grade_audit",
+   "text": "Audited",
+   "context": "page",
+   "ok": true,
+   "row": "audited-by-third-party-report",
+   "source": "_audits/aave-v3-trail-of-bits.md"
+  },
+  {
+   "file": "audits/compound-v3-chainsecurity/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "_audits/compound-v3-chainsecurity.md"
+  },
+  {
+   "file": "audits/compound-v3-chainsecurity/index.html",
+   "line": 228,
+   "class": "grade_audit",
+   "text": "Audited",
+   "context": "page",
+   "ok": true,
+   "row": "audited-by-third-party-report",
+   "source": "_audits/compound-v3-chainsecurity.md"
+  },
+  {
+   "file": "audits/compound-v3-openzeppelin/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "_audits/compound-v3-openzeppelin.md"
+  },
+  {
+   "file": "audits/compound-v3-openzeppelin/index.html",
+   "line": 228,
+   "class": "grade_audit",
+   "text": "Audited",
+   "context": "page",
+   "ok": true,
+   "row": "audited-by-third-party-report",
+   "source": "_audits/compound-v3-openzeppelin.md"
+  },
+  {
+   "file": "audits/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "audits/index.html"
+  },
+  {
+   "file": "audits/index.html",
+   "line": 235,
+   "class": "lending_use",
+   "text": "underwrite",
+   "context": "page",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "audits/index.html"
+  },
+  {
+   "file": "audits/uniswap-v3-abdk/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "_audits/uniswap-v3-abdk.md"
+  },
+  {
+   "file": "audits/uniswap-v3-abdk/index.html",
+   "line": 228,
+   "class": "grade_audit",
+   "text": "Audited",
+   "context": "page",
+   "ok": true,
+   "row": "audited-by-third-party-report",
+   "source": "_audits/uniswap-v3-abdk.md"
+  },
+  {
+   "file": "audits/uniswap-v3-trail-of-bits/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "_audits/uniswap-v3-trail-of-bits.md"
+  },
+  {
+   "file": "audits/uniswap-v3-trail-of-bits/index.html",
+   "line": 228,
+   "class": "grade_audit",
+   "text": "Audited",
+   "context": "page",
+   "ok": true,
+   "row": "audited-by-third-party-report",
+   "source": "_audits/uniswap-v3-trail-of-bits.md"
+  },
+  {
+   "file": "badge/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "badge/index.html"
+  },
+  {
+   "file": "badge/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "badge/index.html"
+  },
+  {
+   "file": "badge/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "badge/index.html"
+  },
+  {
+   "file": "badge/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "badge/index.html"
+  },
+  {
+   "file": "badge/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "badge/index.html"
+  },
+  {
+   "file": "badge/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "badge/index.html"
+  },
+  {
+   "file": "badge/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "badge/index.html"
+  },
+  {
+   "file": "dashboard/alerts/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/alerts.html"
+  },
+  {
+   "file": "dashboard/approvals/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/approvals.html"
+  },
+  {
+   "file": "dashboard/audit-toolkit/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/audit-toolkit.html"
+  },
+  {
+   "file": "dashboard/audits/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/audits.html"
+  },
+  {
+   "file": "dashboard/audits/index.html",
+   "line": 715,
+   "class": "immediacy",
+   "text": "real-time",
+   "context": "page",
+   "ok": true,
+   "row": "realtime-third-party-product",
+   "source": "dashboard/audits.html"
+  },
+  {
+   "file": "dashboard/custody-por/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/custody-por.html"
+  },
+  {
+   "file": "dashboard/inbox/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/inbox.html"
+  },
+  {
+   "file": "dashboard/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/index.html"
+  },
+  {
+   "file": "dashboard/index.html",
+   "line": 391,
+   "class": "immediacy",
+   "text": "Real-time",
+   "context": "page",
+   "ok": true,
+   "row": "realtime-tvl-dashboard",
+   "source": "dashboard/index.html"
+  },
+  {
+   "file": "dashboard/index.html",
+   "line": 228,
+   "class": "ai_quality",
+   "text": "AI-powered",
+   "context": "page",
+   "ok": true,
+   "row": "ai-powered-dashboard-badge",
+   "source": "dashboard/index.html"
+  },
+  {
+   "file": "dashboard/issuer-due-diligence/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/issuer-due-diligence.html"
+  },
+  {
+   "file": "dashboard/legal-compliance/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/legal-compliance.html"
+  },
+  {
+   "file": "dashboard/legal-compliance/index.html",
+   "line": 188,
+   "class": "compliance",
+   "text": "compliance grade",
+   "context": "page",
+   "ok": true,
+   "row": "legal-compliance-grade",
+   "source": "dashboard/legal-compliance.html"
+  },
+  {
+   "file": "dashboard/liquidity-redemption/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/liquidity-redemption.html"
+  },
+  {
+   "file": "dashboard/market-intel/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/market-intel.html"
+  },
+  {
+   "file": "dashboard/oracle-integrity/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/oracle-integrity.html"
+  },
+  {
+   "file": "dashboard/portfolio-rwa-exposure/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/portfolio-rwa-exposure.html"
+  },
+  {
+   "file": "dashboard/portfolio/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/portfolio.html"
+  },
+  {
+   "file": "dashboard/report-issue/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/report-issue/index.html (generated)"
+  },
+  {
+   "file": "dashboard/reports/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/reports.html"
+  },
+  {
+   "file": "dashboard/risk-chatbot/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/risk-chatbot.html"
+  },
+  {
+   "file": "dashboard/risk-profiler/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/risk-profiler.html"
+  },
+  {
+   "file": "dashboard/rwa-asset-score/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/rwa-asset-score.html"
+  },
+  {
+   "file": "dashboard/rwa-chatbot/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/rwa-chatbot.html"
+  },
+  {
+   "file": "dashboard/scanner/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/scanner.html"
+  },
+  {
+   "file": "dashboard/score/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/score.html"
+  },
+  {
+   "file": "dashboard/score/index.html",
+   "line": 246,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "page",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "dashboard/score.html"
+  },
+  {
+   "file": "dashboard/settings/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/settings.html"
+  },
+  {
+   "file": "dashboard/watchlist/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/watchlist.html"
+  },
+  {
+   "file": "dashboard/workspace/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/workspace.html"
+  },
+  {
+   "file": "dashboard/yield-risk-adjusted/index.html",
+   "line": 100,
+   "class": "immediacy",
+   "text": "live feeds",
+   "context": "page",
+   "ok": true,
+   "row": "not-live-feed-negation",
+   "source": "dashboard/yield-risk-adjusted.html"
+  },
+  {
+   "file": "disclaimer/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "disclaimer.md"
+  },
+  {
+   "file": "disclaimer/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "disclaimer.md"
+  },
+  {
+   "file": "disclaimer/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "disclaimer.md"
+  },
+  {
+   "file": "disclaimer/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "disclaimer.md"
+  },
+  {
+   "file": "disclaimer/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "disclaimer.md"
+  },
+  {
+   "file": "disclaimer/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "disclaimer.md"
+  },
+  {
+   "file": "disclaimer/index.html",
+   "line": 103,
+   "class": "ai_quality",
+   "text": "AI-driven",
+   "context": "page",
+   "ok": true,
+   "row": "ai-driven-disclaimer",
+   "source": "disclaimer.md"
+  },
+  {
+   "file": "disclaimer/index.html",
+   "line": 112,
+   "class": "grade_audit",
+   "text": "audited",
+   "context": "page",
+   "ok": true,
+   "row": "audited-input-description",
+   "source": "disclaimer.md"
+  },
+  {
+   "file": "disclaimer/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "disclaimer.md"
+  },
+  {
+   "file": "feed.xml",
+   "line": 1,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "feed",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "feed.xml"
+  },
+  {
+   "file": "index.html",
+   "line": 7,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "page",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 21,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 29,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 163,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "page",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 168,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "page",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 270,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "page",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 93,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "jsonld",
+   "ok": true,
+   "row": "fico-landing-copy",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 356,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "page",
+   "ok": true,
+   "row": "fico-landing-copy",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 113,
+   "class": "lending_use",
+   "text": "Lenders pricing risk",
+   "context": "jsonld",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 113,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "jsonld",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 347,
+   "class": "lending_use",
+   "text": "underwrite",
+   "context": "page",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 384,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "page",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "index.html"
+  },
+  {
+   "file": "index.html",
+   "line": 487,
+   "class": "lending_use",
+   "text": "underwrite",
+   "context": "page",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "index.html"
+  },
+  {
+   "file": "methodology/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "methodology.md"
+  },
+  {
+   "file": "methodology/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "methodology.md"
+  },
+  {
+   "file": "methodology/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "methodology.md"
+  },
+  {
+   "file": "methodology/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "methodology.md"
+  },
+  {
+   "file": "methodology/index.html",
+   "line": 140,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "page",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "methodology.md"
+  },
+  {
+   "file": "methodology/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "methodology.md"
+  },
+  {
+   "file": "methodology/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "methodology.md"
+  },
+  {
+   "file": "methodology/index.html",
+   "line": 110,
+   "class": "credit_rating",
+   "text": "creditworthy",
+   "context": "page",
+   "ok": true,
+   "row": "creditworthy-frozen-scale",
+   "source": "methodology.md"
+  },
+  {
+   "file": "methodology/index.html",
+   "line": 126,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "page",
+   "ok": true,
+   "row": "fico-methodology-index",
+   "source": "methodology.md"
+  },
+  {
+   "file": "methodology/index.html",
+   "line": 552,
+   "class": "credit_rating",
+   "text": "creditworthiness",
+   "context": "page",
+   "ok": true,
+   "row": "creditworthiness-negation",
+   "source": "methodology.md"
+  },
+  {
+   "file": "methodology/index.html",
+   "line": 606,
+   "class": "grade_audit",
+   "text": "audited",
+   "context": "page",
+   "ok": true,
+   "row": "audited-input-description",
+   "source": "methodology.md"
+  },
+  {
+   "file": "methodology/index.html",
+   "line": 152,
+   "class": "coverage",
+   "text": "across all chains",
+   "context": "page",
+   "ok": true,
+   "row": "method-scope-coverage",
+   "source": "methodology.md"
+  },
+  {
+   "file": "methodology/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "methodology.md"
+  },
+  {
+   "file": "pricing/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "pricing/index.html"
+  },
+  {
+   "file": "pricing/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "pricing/index.html"
+  },
+  {
+   "file": "pricing/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "pricing/index.html"
+  },
+  {
+   "file": "pricing/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "pricing/index.html"
+  },
+  {
+   "file": "pricing/index.html",
+   "line": 249,
+   "class": "immediacy",
+   "text": "instantly",
+   "context": "page",
+   "ok": true,
+   "row": "instantly-free-score",
+   "source": "pricing/index.html"
+  },
+  {
+   "file": "privacy/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "privacy.md"
+  },
+  {
+   "file": "privacy/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "privacy.md"
+  },
+  {
+   "file": "privacy/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "privacy.md"
+  },
+  {
+   "file": "privacy/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "privacy.md"
+  },
+  {
+   "file": "privacy/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "privacy.md"
+  },
+  {
+   "file": "privacy/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "privacy.md"
+  },
+  {
+   "file": "privacy/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "privacy.md"
+  },
+  {
+   "file": "prototype/713/pass1/More.html",
+   "line": 54,
+   "class": "immediacy",
+   "text": "Live data",
+   "context": "page",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "prototype/713/pass1/More.html"
+  },
+  {
+   "file": "prototype/713/pass1/More.html",
+   "line": 54,
+   "class": "immediacy",
+   "text": "Live data",
+   "context": "page",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "prototype/713/pass1/More.html"
+  },
+  {
+   "file": "prototype/713/pass1/More.html",
+   "line": 54,
+   "class": "immediacy",
+   "text": "Live data",
+   "context": "page",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "prototype/713/pass1/More.html"
+  },
+  {
+   "file": "prototype/713/pass1/More.html",
+   "line": 54,
+   "class": "immediacy",
+   "text": "Live data",
+   "context": "page",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "prototype/713/pass1/More.html"
+  },
+  {
+   "file": "prototype/713/pass2/ConnectionsChat.html",
+   "line": 33,
+   "class": "lending_use",
+   "text": "Loan approval",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-not-credit-decision",
+   "source": "prototype/713/pass2/ConnectionsChat.html"
+  },
+  {
+   "file": "prototype/713/pass2/ConnectionsChat.html",
+   "line": 48,
+   "class": "lending_use",
+   "text": "credit decisions",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-not-credit-decision",
+   "source": "prototype/713/pass2/ConnectionsChat.html"
+  },
+  {
+   "file": "prototype/713/pass2/ConnectionsChat.html",
+   "line": 48,
+   "class": "lending_use",
+   "text": "Credit decisions",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-not-credit-decision",
+   "source": "prototype/713/pass2/ConnectionsChat.html"
+  },
+  {
+   "file": "prototype/713/pass2/ConnectionsChat.html",
+   "line": 71,
+   "class": "lending_use",
+   "text": "credit decision",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-not-credit-decision",
+   "source": "prototype/713/pass2/ConnectionsChat.html"
+  },
+  {
+   "file": "prototype/713/pass3/B21Desk.html",
+   "line": 99,
+   "class": "lending_use",
+   "text": "credit decision",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-not-credit-decision",
+   "source": "prototype/713/pass3/B21Desk.html"
+  },
+  {
+   "file": "prototype/713/pass3/C16Depeg.html",
+   "line": 96,
+   "class": "immediacy",
+   "text": "instant",
+   "context": "page",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "prototype/713/pass3/C16Depeg.html"
+  },
+  {
+   "file": "prototype/713/pass3/C16Desk.html",
+   "line": 51,
+   "class": "immediacy",
+   "text": "Live price",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-withheld-live-price",
+   "source": "prototype/713/pass3/C16Desk.html"
+  },
+  {
+   "file": "prototype/713/pass3/C16Desk.html",
+   "line": 106,
+   "class": "immediacy",
+   "text": "Live price",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-withheld-live-price",
+   "source": "prototype/713/pass3/C16Desk.html"
+  },
+  {
+   "file": "prototype/713/pass3/C16Phone.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Live price",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-withheld-live-price",
+   "source": "prototype/713/pass3/C16Phone.html"
+  },
+  {
+   "file": "prototype/713/pass3/Coverage3.html",
+   "line": 37,
+   "class": "immediacy",
+   "text": "live prices",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-withheld-live-price",
+   "source": "prototype/713/pass3/Coverage3.html"
+  },
+  {
+   "file": "prototype/713/pass3/Coverage3.html",
+   "line": 37,
+   "class": "immediacy",
+   "text": "live price",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-withheld-live-price",
+   "source": "prototype/713/pass3/Coverage3.html"
+  },
+  {
+   "file": "prototype/713/pass3/Coverage3.html",
+   "line": 37,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "page",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "prototype/713/pass3/Coverage3.html"
+  },
+  {
+   "file": "prototype/713/pass3/Q12Handoff.html",
+   "line": 90,
+   "class": "coverage",
+   "text": "complete coverage",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-no-coverage-claim",
+   "source": "prototype/713/pass3/Q12Handoff.html"
+  },
+  {
+   "file": "prototype/713/pass3/R13Desk.html",
+   "line": 153,
+   "class": "immediacy",
+   "text": "Live prices",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-withheld-live-price",
+   "source": "prototype/713/pass3/R13Desk.html"
+  },
+  {
+   "file": "prototype/713/pass3/R13Desk.html",
+   "line": 244,
+   "class": "immediacy",
+   "text": "Live prices",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-withheld-live-price",
+   "source": "prototype/713/pass3/R13Desk.html"
+  },
+  {
+   "file": "prototype/713/pass3/R13Phone.html",
+   "line": 150,
+   "class": "immediacy",
+   "text": "Live prices",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-withheld-live-price",
+   "source": "prototype/713/pass3/R13Phone.html"
+  },
+  {
+   "file": "prototype/713/pass3/S17Dossier.html",
+   "line": 64,
+   "class": "lending_use",
+   "text": "credit decision",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-not-credit-decision",
+   "source": "prototype/713/pass3/S17Dossier.html"
+  },
+  {
+   "file": "prototype/713/pass3/S17Nft.html",
+   "line": 44,
+   "class": "immediacy",
+   "text": "live price",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-withheld-live-price",
+   "source": "prototype/713/pass3/S17Nft.html"
+  },
+  {
+   "file": "prototype/713/pass3/T26Help.html",
+   "line": 55,
+   "class": "lending_use",
+   "text": "credit decision",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-not-credit-decision",
+   "source": "prototype/713/pass3/T26Help.html"
+  },
+  {
+   "file": "prototype/713/pass3/T26Phone.html",
+   "line": 65,
+   "class": "lending_use",
+   "text": "credit decision",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-not-credit-decision",
+   "source": "prototype/713/pass3/T26Phone.html"
+  },
+  {
+   "file": "prototype/713/pass3/T26Status.html",
+   "line": 56,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "page",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "prototype/713/pass3/T26Status.html"
+  },
+  {
+   "file": "prototype/713/pass3/T26Status.html",
+   "line": 81,
+   "class": "lending_use",
+   "text": "credit decision",
+   "context": "page",
+   "ok": true,
+   "row": "prototype-713-not-credit-decision",
+   "source": "prototype/713/pass3/T26Status.html"
+  },
+  {
+   "file": "prototype/713/pass3/W14Desk.html",
+   "line": 112,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "page",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "prototype/713/pass3/W14Desk.html"
+  },
+  {
+   "file": "prototype/713/pass3/W14Desk.html",
+   "line": 195,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "page",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "prototype/713/pass3/W14Desk.html"
+  },
+  {
+   "file": "prototype/713/pass3/W14Phone.html",
+   "line": 108,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "page",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "prototype/713/pass3/W14Phone.html"
+  },
+  {
+   "file": "prototype/713/pass3/W14Phone.html",
+   "line": 189,
+   "class": "immediacy",
+   "text": "live data",
+   "context": "page",
+   "ok": true,
+   "row": "live-data-coverage-label",
+   "source": "prototype/713/pass3/W14Phone.html"
+  },
+  {
+   "file": "research/alerts/rule/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/alerts/rule/index.html"
+  },
+  {
+   "file": "research/alerts/rule/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/alerts/rule/index.html"
+  },
+  {
+   "file": "research/alerts/rule/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/alerts/rule/index.html"
+  },
+  {
+   "file": "research/alerts/rule/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/alerts/rule/index.html"
+  },
+  {
+   "file": "research/alerts/rule/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/alerts/rule/index.html"
+  },
+  {
+   "file": "research/alerts/rule/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/alerts/rule/index.html"
+  },
+  {
+   "file": "research/alerts/rule/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "research/alerts/rule/index.html"
+  },
+  {
+   "file": "research/asset/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/asset/index.html"
+  },
+  {
+   "file": "research/asset/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/asset/index.html"
+  },
+  {
+   "file": "research/asset/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/asset/index.html"
+  },
+  {
+   "file": "research/asset/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/asset/index.html"
+  },
+  {
+   "file": "research/asset/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/asset/index.html"
+  },
+  {
+   "file": "research/asset/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/asset/index.html"
+  },
+  {
+   "file": "research/asset/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "research/asset/index.html"
+  },
+  {
+   "file": "research/changelog/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/changelog/index.html"
+  },
+  {
+   "file": "research/changelog/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/changelog/index.html"
+  },
+  {
+   "file": "research/changelog/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/changelog/index.html"
+  },
+  {
+   "file": "research/changelog/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/changelog/index.html"
+  },
+  {
+   "file": "research/changelog/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/changelog/index.html"
+  },
+  {
+   "file": "research/changelog/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/changelog/index.html"
+  },
+  {
+   "file": "research/changelog/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "research/changelog/index.html"
+  },
+  {
+   "file": "research/compare/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/compare/index.html"
+  },
+  {
+   "file": "research/compare/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/compare/index.html"
+  },
+  {
+   "file": "research/compare/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/compare/index.html"
+  },
+  {
+   "file": "research/compare/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/compare/index.html"
+  },
+  {
+   "file": "research/compare/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/compare/index.html"
+  },
+  {
+   "file": "research/compare/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/compare/index.html"
+  },
+  {
+   "file": "research/compare/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "research/compare/index.html"
+  },
+  {
+   "file": "research/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/index.html"
+  },
+  {
+   "file": "research/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/index.html"
+  },
+  {
+   "file": "research/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/index.html"
+  },
+  {
+   "file": "research/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/index.html"
+  },
+  {
+   "file": "research/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/index.html"
+  },
+  {
+   "file": "research/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/index.html"
+  },
+  {
+   "file": "research/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "research/index.html"
+  },
+  {
+   "file": "research/portfolio/import/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/portfolio/import/index.html"
+  },
+  {
+   "file": "research/portfolio/import/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/portfolio/import/index.html"
+  },
+  {
+   "file": "research/portfolio/import/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/portfolio/import/index.html"
+  },
+  {
+   "file": "research/portfolio/import/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/portfolio/import/index.html"
+  },
+  {
+   "file": "research/portfolio/import/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/portfolio/import/index.html"
+  },
+  {
+   "file": "research/portfolio/import/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/portfolio/import/index.html"
+  },
+  {
+   "file": "research/portfolio/import/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "research/portfolio/import/index.html"
+  },
+  {
+   "file": "research/portfolio/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/portfolio/index.html"
+  },
+  {
+   "file": "research/portfolio/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/portfolio/index.html"
+  },
+  {
+   "file": "research/portfolio/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/portfolio/index.html"
+  },
+  {
+   "file": "research/portfolio/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/portfolio/index.html"
+  },
+  {
+   "file": "research/portfolio/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/portfolio/index.html"
+  },
+  {
+   "file": "research/portfolio/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/portfolio/index.html"
+  },
+  {
+   "file": "research/portfolio/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "research/portfolio/index.html"
+  },
+  {
+   "file": "research/rating/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/rating/index.html"
+  },
+  {
+   "file": "research/rating/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/rating/index.html"
+  },
+  {
+   "file": "research/rating/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/rating/index.html"
+  },
+  {
+   "file": "research/rating/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/rating/index.html"
+  },
+  {
+   "file": "research/rating/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/rating/index.html"
+  },
+  {
+   "file": "research/rating/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/rating/index.html"
+  },
+  {
+   "file": "research/rating/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "research/rating/index.html"
+  },
+  {
+   "file": "research/review/incident/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/review/incident/index.html"
+  },
+  {
+   "file": "research/review/incident/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/review/incident/index.html"
+  },
+  {
+   "file": "research/review/incident/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/review/incident/index.html"
+  },
+  {
+   "file": "research/review/incident/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/review/incident/index.html"
+  },
+  {
+   "file": "research/review/incident/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/review/incident/index.html"
+  },
+  {
+   "file": "research/review/incident/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/review/incident/index.html"
+  },
+  {
+   "file": "research/review/incident/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "research/review/incident/index.html"
+  },
+  {
+   "file": "research/review/report/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/review/report/index.html"
+  },
+  {
+   "file": "research/review/report/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/review/report/index.html"
+  },
+  {
+   "file": "research/review/report/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/review/report/index.html"
+  },
+  {
+   "file": "research/review/report/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/review/report/index.html"
+  },
+  {
+   "file": "research/review/report/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/review/report/index.html"
+  },
+  {
+   "file": "research/review/report/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/review/report/index.html"
+  },
+  {
+   "file": "research/review/report/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "research/review/report/index.html"
+  },
+  {
+   "file": "research/review/verify/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/review/verify/index.html"
+  },
+  {
+   "file": "research/review/verify/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/review/verify/index.html"
+  },
+  {
+   "file": "research/review/verify/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/review/verify/index.html"
+  },
+  {
+   "file": "research/review/verify/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/review/verify/index.html"
+  },
+  {
+   "file": "research/review/verify/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/review/verify/index.html"
+  },
+  {
+   "file": "research/review/verify/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/review/verify/index.html"
+  },
+  {
+   "file": "research/review/verify/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "research/review/verify/index.html"
+  },
+  {
+   "file": "research/views/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/views/index.html"
+  },
+  {
+   "file": "research/views/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/views/index.html"
+  },
+  {
+   "file": "research/views/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/views/index.html"
+  },
+  {
+   "file": "research/views/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/views/index.html"
+  },
+  {
+   "file": "research/views/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/views/index.html"
+  },
+  {
+   "file": "research/views/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/views/index.html"
+  },
+  {
+   "file": "research/views/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "research/views/index.html"
+  },
+  {
+   "file": "research/watchlists/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/watchlists/index.html"
+  },
+  {
+   "file": "research/watchlists/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/watchlists/index.html"
+  },
+  {
+   "file": "research/watchlists/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/watchlists/index.html"
+  },
+  {
+   "file": "research/watchlists/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "research/watchlists/index.html"
+  },
+  {
+   "file": "research/watchlists/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/watchlists/index.html"
+  },
+  {
+   "file": "research/watchlists/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "research/watchlists/index.html"
+  },
+  {
+   "file": "research/watchlists/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "research/watchlists/index.html"
+  },
+  {
+   "file": "terms/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "terms.md"
+  },
+  {
+   "file": "terms/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "terms.md"
+  },
+  {
+   "file": "terms/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "terms.md"
+  },
+  {
+   "file": "terms/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "terms.md"
+  },
+  {
+   "file": "terms/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "terms.md"
+  },
+  {
+   "file": "terms/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "terms.md"
+  },
+  {
+   "file": "terms/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "terms.md"
+  },
+  {
+   "file": "trust/index.html",
+   "line": 25,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "trust/index.html"
+  },
+  {
+   "file": "trust/index.html",
+   "line": 32,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "meta",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "trust/index.html"
+  },
+  {
+   "file": "trust/index.html",
+   "line": 50,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "trust/index.html"
+  },
+  {
+   "file": "trust/index.html",
+   "line": 58,
+   "class": "immediacy",
+   "text": "Instant",
+   "context": "jsonld",
+   "ok": true,
+   "row": "instant-site-tagline",
+   "source": "trust/index.html"
+  },
+  {
+   "file": "trust/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "trust/index.html"
+  },
+  {
+   "file": "trust/index.html",
+   "line": 9,
+   "class": "credit_rating",
+   "text": "FICO",
+   "context": "meta",
+   "ok": true,
+   "row": "fico-site-keywords",
+   "source": "trust/index.html"
+  },
+  {
+   "file": "trust/index.html",
+   "line": 9,
+   "class": "lending_use",
+   "text": "underwriting",
+   "context": "meta",
+   "ok": true,
+   "row": "lending-use-existing-copy",
+   "source": "trust/index.html"
+  }
+ ]
+}

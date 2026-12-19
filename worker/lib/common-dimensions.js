@@ -15,6 +15,7 @@
  *  - Ladders, windows and limits are parameters of a model version (#176).
  */
 
+import { seriesVolatility, seriesDrawdown } from './return-series.js';
 
 export const COMMON_DIMENSIONS = Object.freeze([
   'liquidity', 'volatility_drawdown', 'concentration', 'governance', 'operational_dependencies', 'data_oracle_quality',
@@ -37,15 +38,17 @@ export const FEATURES = Object.freeze([
   { key: 'venue_coverage', dimension: 'liquidity', unit: 'count of venues read', window: 'point_in_time', availability: 'M1-external', needs_own_node: false,
     sources: ['market_feed', 'indexer'], formula: 'number of venues with a usable book or pool', staleness_limit_seconds: null },
   { key: 'realized_volatility', dimension: 'volatility_drawdown', unit: 'annualized standard deviation of log returns (fraction)', window: 'parameter (e.g. P30D)', availability: 'M1-external', needs_own_node: false,
-    sources: ['market_feed'], formula: 'realizedVolatility', staleness_limit_seconds: null },
+    sources: ['market_feed'], formula: 'realizedVolatility over a buildReturnSeries series (seriesVolatility, #512)', staleness_limit_seconds: null },
   { key: 'max_drawdown', dimension: 'volatility_drawdown', unit: 'fraction of running peak', window: 'parameter (e.g. P90D)', availability: 'M1-external', needs_own_node: false,
-    sources: ['market_feed'], formula: 'maxDrawdown', staleness_limit_seconds: null },
+    sources: ['market_feed'], formula: 'maxDrawdown over a buildReturnSeries series (seriesDrawdown, #512)', staleness_limit_seconds: null },
   { key: 'max_peg_deviation', dimension: 'volatility_drawdown', unit: 'fraction of reference value', window: 'parameter (e.g. P7D)', availability: 'M1-external', needs_own_node: false,
     sources: ['market_feed', 'indexer'], formula: 'maxPegDeviation (pegged assets, instead of raw return)', staleness_limit_seconds: null },
   { key: 'top_n_holder_share', dimension: 'concentration', unit: 'fraction of non-excluded supply', window: 'point_in_time', availability: 'M2-external', needs_own_node: false,
     sources: ['indexer'], formula: 'topNShare over holders after stated exclusions', staleness_limit_seconds: null },
   { key: 'top_n_venue_share', dimension: 'concentration', unit: 'fraction of measured volume', window: 'parameter (e.g. P30D)', availability: 'M1-external', needs_own_node: false,
     sources: ['market_feed'], formula: 'topNShare over venue volumes', staleness_limit_seconds: null },
+  { key: 'top_n_lp_share', dimension: 'concentration', unit: 'fraction of measured pool liquidity', window: 'point_in_time', availability: 'M2-external', needs_own_node: false,
+    sources: ['indexer'], formula: 'topNShare over liquidity-provider positions after stated exclusions', staleness_limit_seconds: null },
   { key: 'control_facets', dimension: 'governance', unit: 'list of {facet, holder_type, delay_seconds}', window: 'point_in_time', availability: 'later-first-party', needs_own_node: true,
     sources: ['node_rpc', 'curated_research'], formula: 'governanceFacets (control facets from #110)', staleness_limit_seconds: null },
   { key: 'min_change_delay_seconds', dimension: 'governance', unit: 'seconds', window: 'point_in_time', availability: 'later-first-party', needs_own_node: true,
@@ -169,8 +172,25 @@ export function liquidityAtLadder(venueResults, ladder, { min_venues = 1 } = {})
   return { state: 'assessed', venue_coverage: usable.length, steps };
 }
 
-/** Annualized realized volatility: sample standard deviation of log returns × sqrt(periods_per_year). */
+// The realized_volatility and max_drawdown features take a series from the
+// return-series builder (#512): an outage gap is reported, never bridged, and
+// a redenomination is applied as a ratio, so it makes no artificial return.
+// A bare price array keeps the reference behaviour below (gap-free by
+// construction); any other object must be a builder series or is refused.
+const isSeriesInput = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+function fromSeries(fn, series, opts) {
+  try { return fn(series, opts); } catch (e) {
+    if (e instanceof TypeError) return { state: 'insufficient', reason: 'series_not_from_builder' };
+    throw e;
+  }
+}
+
+/**
+ * Annualized realized volatility: sample standard deviation of log returns × sqrt(periods_per_year).
+ * Given a buildReturnSeries() series, delegates to seriesVolatility (adjacent usable intervals only, with lineage).
+ */
 export function realizedVolatility(prices, { periods_per_year }) {
+  if (isSeriesInput(prices)) return fromSeries(seriesVolatility, prices, { periods_per_year });
   if (!Array.isArray(prices) || prices.length < 3 || prices.some((p) => !finite(p) || p <= 0) || !finite(periods_per_year)) return { state: 'insufficient', reason: 'need_three_positive_prices' };
   const r = prices.slice(1).map((p, i) => Math.log(p / prices[i]));
   const mean = r.reduce((s, x) => s + x, 0) / r.length;
@@ -178,8 +198,12 @@ export function realizedVolatility(prices, { periods_per_year }) {
   return { state: 'assessed', realized_volatility: Math.sqrt(variance) * Math.sqrt(periods_per_year), returns: r.length };
 }
 
-/** Maximum peak-to-trough decline as a fraction of the running peak. */
+/**
+ * Maximum peak-to-trough decline as a fraction of the running peak.
+ * Given a buildReturnSeries() series, delegates to seriesDrawdown (usable points only; reports spans_gap).
+ */
 export function maxDrawdown(prices) {
+  if (isSeriesInput(prices)) return fromSeries(seriesDrawdown, prices);
   if (!Array.isArray(prices) || prices.length < 2 || prices.some((p) => !finite(p) || p <= 0)) return { state: 'insufficient', reason: 'need_two_positive_prices' };
   let peak = prices[0], peakI = 0, best = { max_drawdown: 0, peak_index: 0, trough_index: 0 };
   prices.forEach((p, i) => {

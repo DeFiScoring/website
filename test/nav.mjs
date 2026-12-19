@@ -230,6 +230,7 @@ const UNLINKED = {
   "/research/review/incident/": { reason: "reviewer view: reached only by a shared link today; no in-product entry until the #536 map places it", from: [] },
   "/research/review/report/": { reason: "reviewer report record: reached only by a shared link today; no in-product entry until the #536 map places it", from: [] },
   "/research/review/verify/": { reason: "public report verification: opened from a report record", from: ["assets/js/reviewer-report.js"] },
+  "/research/dependencies/": { reason: "recorded-dependency explorer: noindex, reached only by a direct link until asset and portfolio pages link to it", from: [] },
 };
 {
   const navPaths = new Set(items.map((it) => it.path));

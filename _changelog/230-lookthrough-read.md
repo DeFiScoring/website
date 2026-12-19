@@ -1,0 +1,7 @@
+## Unreleased — Look-through read API shapes, stored runs, #230 page states and #522 measures (#230, #522)
+
+- `worker/lib/lookthrough-read.js` (pure, not routed): the `GET /api/v1/portfolios/{id}/lookthrough` and `/concentration` shapes as v1 envelopes. Nodes and edges include issuers, bridges, custodians and opaque remainders. Each concentration row and index has a #227 metric id. The denominator states the opaque share. Flags name the #230 states. A bridged holding with no bridge id is "Bridge unknown", not "Not bridged".
+- `worker/lib/portfolio-store-d1.js`: `saveLookthroughRun`, `loadLookthroughRun`, `latestLookthroughRun` and `recomputeLookthroughRun` work on the proposed `portfolio_lookthrough_runs` and `portfolio_exposures` tables (`test/fixtures/portfolio-d1/proposed-portfolios.sql`; no migration file). Saving is idempotent, a recompute gives identical rows, and deletes cascade. Holder references are stored hashed.
+- `assets/js/portfolio-analysis.js`: the page now names all held directly, relationships unavailable or stale, each cycle (shown and cut), the depth limit, bridge or issuer unknown, the custodian and class tables, and a historical as-of.
+- `worker/lib/portfolio-measures.js` (#522, research): exit capacity on a size ladder, gross, net and leverage with reuse chains reconciled to the look-through total, an additivity rule per figure, a reconciliation gate, and the tail-measure decision table (all deferred).
+- Gross and net: look-through legs stay net. Gross and debt come from `lending` fields. The look-through contract is unchanged.

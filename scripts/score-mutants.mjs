@@ -68,18 +68,18 @@ for (const [area, variable, op, limits, tail] of [
 flip("Wallet band", SCORE, "score >= b.floor");
 flip("Asset band", "worker/lib/asset-bands.js", "severity >= b.floor");
 flip("Quote age", "worker/lib/freshness.js", "age < -CLOCK_SKEW_MS");
-flip("Quote age", "worker/lib/freshness.js", "a < b.stale_after_ms");
+flip("Quote age", "worker/lib/freshness.js", "a <= b.stale_after_ms"); // inclusive budget (#759)
 flip("Quote age", "worker/lib/freshness.js", "a < b.withhold_after_ms");
 flip("Alarm HF", "worker/lib/alert-state.js", "v < cfg.trigger");
 flip("Clear HF", "worker/lib/alert-state.js", "v >= cfg.clear");
 
 // C01..C06: the composite changes listed in #592. C07..C11: the clamp
-// ceiling and the other four weights.
+// ceiling and the other four weights. C12: the 2026.12 candidate's rule.
 for (const [before, after] of [
   ["Lr.lowestHealthFactor > 2.0)", "Lr.lowestHealthFactor >= 2.0)"],
   ["if (Ph.activeChains >= 3) {", "if (Ph.activeChains > 3) {"],
   ["Lr.lowestHealthFactor < 1.0)", "Lr.lowestHealthFactor <= 1.0)"],
-  ["Ph.topPositionShare > 0.80)", "Ph.topPositionShare >= 0.80)"],
+  ["ph.topPositionShare > 0.80,", "ph.topPositionShare >= 0.80,"],
   ["Math.max(300, Math.min(850, baseScore))", "Math.max(301, Math.min(850, baseScore))"],
   ["(0.35 * Lr.value)", "(0.34 * Lr.value)"],
   ["Math.max(300, Math.min(850, baseScore))", "Math.max(300, Math.min(849, baseScore))"],
@@ -87,6 +87,8 @@ for (const [before, after] of [
   ["(0.15 * Lp.value)", "(0.14 * Lp.value)"],
   ["(0.10 * Gv.value)", "(0.09 * Gv.value)"],
   ["(0.15 * Ag.value)", "(0.14 * Ag.value)"],
+  // C12: the candidate's exact-share comparison (#760).
+  ["ph[EXACT_TOP_BP] > 8000,", "ph[EXACT_TOP_BP] >= 8000,"],
 ]) add("C", "Composite", SCORE, before, after);
 
 // R01..R13: found when the suite was reviewed. How the account age is rounded
@@ -147,6 +149,10 @@ export function runMutants({ root, mutants = MUTANTS } = {}) {
   try {
     if (!path.relative(base, tmp).startsWith("..")) throw new Error(`temporary directory ${tmp} is inside the checkout`);
     for (const f of COPIED) fs.cpSync(path.join(base, f), path.join(tmp, f), { recursive: true });
+    // The suite imports the model registry (frozen table hashes, #592), which
+    // needs the installed packages: linked, not copied, and never mutated.
+    const modules = path.join(base, "node_modules");
+    if (fs.existsSync(modules)) fs.symlinkSync(fs.realpathSync(modules), path.join(tmp, "node_modules"), "dir");
 
     const clean = runSuite(tmp);
     if (clean.code !== 0 || clean.fails.length) {

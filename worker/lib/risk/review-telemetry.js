@@ -16,8 +16,9 @@
 // withdrawn decision stays in history and is never counted as a new valid
 // decision.
 //
-// The D1 projection table is proposed in the contract doc; migrations go
-// through S03 (#200).
+// D1 storage: migration 0055 (review_events, review_decisions) and the store
+// in worker/lib/risk/review-telemetry-d1.js, which persists validated events
+// and rebuilds the projection with project() below. Not bound or routed.
 // Contract: docs/data-contracts/risk-review-telemetry.md.
 // ----------------------------------------------------------------------------
 

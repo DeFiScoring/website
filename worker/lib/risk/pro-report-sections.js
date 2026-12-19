@@ -16,6 +16,7 @@ import { canonicalJson } from "../report-record.js";
 import { TIER_RANK } from "../tiers.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Q } from "./liquidation-journal.js";
+import { csvCell } from "../../../assets/js/pro/export.js";
 
 export const PRO_SECTION_VERSION = "pro-report-section/1";
 const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -108,8 +109,10 @@ export function correctSection(old, rebuild) {
 /** Machine-readable rows as CSV text (RFC 4180 quoting). Identical amounts are written as given. */
 export function rowsCsv(section) {
   const cols = [...new Set(section.rows.flatMap((r) => Object.keys(r)))];
-  const cell = (v) => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  return [cols.join(","), ...section.rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\n") + "\n";
+  // The shared #778 cell rule (assets/js/pro/export.js csvCell): formula-safe
+  // text (=, +, -, @, tab, CR prefixed with '), decimals kept numeric, and
+  // quoting for comma, quote, CR and LF. One rule for every Pro export.
+  return [cols.map(csvCell).join(","), ...section.rows.map((r) => cols.map((c) => csvCell(r[c])).join(","))].join("\n") + "\n";
 }
 
 /**

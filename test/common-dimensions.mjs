@@ -12,6 +12,7 @@ import {
   topNShare, governanceFacets, dependencyList, observationQuality,
 } from "../worker/lib/common-dimensions.js";
 import { DIMENSION_KEYS } from "../worker/lib/quantity.js";
+import { buildReturnSeries, seriesVolatility, seriesDrawdown, FLAGS as MQ_FLAGS } from "../worker/lib/return-series.js";
 import * as F from "./fixtures/common-dimensions/fixtures.mjs";
 import {
   LEVELS, ATTRIBUTION_METHODS, measureConcentration, concentrationOutputProblems, attributionProblems,
@@ -64,6 +65,66 @@ const round12 = (x) => Math.round(x * 1e12) / 1e12;
   check("no reference → insufficient", maxPegDeviation(F.PEG_PRICES, undefined).state === "insufficient");
 }
 
+// ── 2b. volatility and drawdown over a return series (#512) ─────────────────
+{
+  // Limits for this fixture only (the shape test/return-series.mjs uses);
+  // shipped limits stay null and the builder would call the series insufficient.
+  const CFG = { version: "market-quality-config/fixture", change_ref: "test/common-dimensions.mjs fixture (not a production limit)",
+    limits: { repeated_stale_max_repeats: null, thin_liquidity_min_volume: null, inflated_volume_max_turnover: null,
+      cross_source_max_deviation: null, cross_source_min_agreeing: null, min_points: 3 } };
+  const H = 3600_000, T0 = Date.UTC(2026, 11, 1);
+  const at = (i) => new Date(T0 + i * H).toISOString();
+  const obs = (vals, subject = () => "asset:a") => vals.map((v, i) => v === null ? null : ({ observation_id: `o${i}`, subject_id: subject(i), source_id: "src:p",
+    observed_at: new Date(T0 + i * H + 300_000).toISOString(), value_text: String(v) })).filter(Boolean);
+  const spec = (n, extra = {}) => ({ subject_id: "asset:a", primary_source: "src:p", window_start: at(0), window_end: at(n - 1), interval_seconds: 3600, lifecycle_edges: [], config: CFG, ...extra });
+  const P = { periods_per_year: 8760 };
+
+  // (1) gap-free: the dimension equals the series feature and the bare-array reference.
+  const prices = [100, 104, 99, 101, 97, 103];
+  const s = buildReturnSeries(spec(prices.length), obs(prices));
+  const v = realizedVolatility(s, P), sv = seriesVolatility(s, P), av = realizedVolatility(prices, P);
+  const d = maxDrawdown(s), sd = seriesDrawdown(s), ad = maxDrawdown(prices);
+  check("series: realized_volatility on a gap-free builder series equals seriesVolatility and the bare-array value (1e-12)",
+    v.state === "assessed" && v.realized_volatility === sv.realized_volatility && close(v.realized_volatility, av.realized_volatility) && v.returns === av.returns && v.lineage.gaps.intervals === 0, { v, av });
+  check("series: max_drawdown on a gap-free builder series equals seriesDrawdown and the bare-array value (1e-12)",
+    d.state === "assessed" && d.max_drawdown === sd.max_drawdown && close(d.max_drawdown, ad.max_drawdown)
+    && d.peak_at === at(ad.peak_index) && d.trough_at === at(ad.trough_index) && d.spans_gap === false, { d, ad });
+
+  // (2) outage gap: reported in lineage, and no return or drawdown bridges it.
+  const gapped = [100, 102, null, null, 95, 97, 96, 99];
+  const g = buildReturnSeries(spec(gapped.length), obs(gapped));
+  const gv = realizedVolatility(g, P), gd = maxDrawdown(g);
+  const bridged = realizedVolatility(gapped.filter((x) => x !== null), P);
+  const adjacentOnly = Math.sqrt(((r) => { const m = r.reduce((a, x) => a + x, 0) / r.length; return r.reduce((a, x) => a + (x - m) ** 2, 0) / (r.length - 1); })(
+    [[100, 102], [95, 97], [97, 96], [96, 99]].map(([a, b]) => Math.log(b / a)))) * Math.sqrt(8760);
+  check("series: an outage gap is reported (venue_outage_gap, 2 intervals in one run) and volatility uses adjacent returns only",
+    gv.state === "assessed" && gv.returns === 4 && gv.lineage.gaps.intervals === 2 && gv.lineage.gaps.runs === 1
+    && g.points.filter((p) => p.state === "gap").every((p) => p.flags.includes(MQ_FLAGS.VENUE_OUTAGE_GAP))
+    && close(gv.realized_volatility, adjacentOnly) && !close(gv.realized_volatility, bridged.realized_volatility), { gv, bridged, adjacentOnly });
+  check("series: drawdown across the gap is reported as spanning it, from observed prices only",
+    gd.state === "assessed" && close(gd.max_drawdown, (102 - 95) / 102) && gd.spans_gap === true && gd.lineage.gaps.intervals === 2, gd);
+
+  // Redenomination: 1 old = 100 new at interval 3. Old prints are divided by the
+  // ratio, so the edge makes no return; the bare array sees a 99% fall.
+  const redenom = [10000, 10100, 10200, 103, 104, 105];
+  const edge = [{ id: "e1", kind: "redenominated_to", from: "asset:a", to: "asset:b", ratio: "100", effective_at: at(3) }];
+  const r = buildReturnSeries(spec(redenom.length, { lifecycle_edges: edge }), obs(redenom, (i) => (i < 3 ? "asset:a" : "asset:b")));
+  const rv = realizedVolatility(r, P), rd = maxDrawdown(r);
+  check("series: a redenomination produces no artificial return (drawdown 0, volatility equals the rescaled prices')",
+    rv.state === "assessed" && rd.state === "assessed" && rd.max_drawdown === 0 && rv.lineage.applied_edges.join() === "e1"
+    && close(rv.realized_volatility, realizedVolatility([100, 101, 102, 103, 104, 105], P).realized_volatility) && maxDrawdown(redenom).max_drawdown > 0.98, { rv, rd });
+
+  // (3) bare arrays unchanged; a hand-made object is refused, never computed.
+  check("series: bare-array calls keep their reference results",
+    close(realizedVolatility(F.VOL_PRICES, { periods_per_year: 365 }).realized_volatility, F.VOL_EXPECT)
+    && maxDrawdown(F.DD_PRICES).peak_index === 3 && !("lineage" in maxDrawdown(F.DD_PRICES)) && !("lineage" in realizedVolatility(prices, P)));
+  const forged = { ...s };
+  check("series: an object not returned by buildReturnSeries is insufficient, never computed",
+    realizedVolatility(forged, P).reason === "series_not_from_builder" && maxDrawdown(forged).reason === "series_not_from_builder");
+  check("series: with the shipped (null) limits the series is insufficient and no value is given",
+    realizedVolatility(buildReturnSeries({ ...spec(prices.length), config: undefined }, obs(prices)), P).state === "insufficient");
+}
+
 // ── 3. concentration ────────────────────────────────────────────────────────
 {
   const E = { chain_namespace: F.HOLDER_CHAIN, checksum: toChecksumAddress };
@@ -72,6 +133,14 @@ const round12 = (x) => Math.round(x * 1e12) / 1e12;
   check("top-1 share: 0.4 with the custodial exclusion, 0.5 without it (the exclusion is applied)",
     topNShare(F.HOLDERS, { n: 1, excluded: F.HOLDER_EXCLUSIONS, ...E }).share === 0.4 && topNShare(F.HOLDERS, { n: 1, ...E }).share === 0.5);
   check("exclusion without a reason is refused", topNShare(F.HOLDERS, { n: 2, excluded: [{ address: F.HOLDERS[1].address }], ...E }).reason === "exclusion_without_reason");
+  {
+    const lp = topNShare(F.LP_POSITIONS, { n: 2, excluded: F.LP_EXCLUSIONS, ...E });
+    check("#177 top-2 LP share 0.875 after excluding a router contract; 0.85 without the exclusion",
+      lp.state === "assessed" && lp.share === F.LP_EXPECT && lp.excluded[0].reason === "contract" && topNShare(F.LP_POSITIONS, { n: 2, ...E }).share === 0.85, lp);
+    const f = FEATURES.find((x) => x.key === "top_n_lp_share");
+    check("#177 top_n_lp_share is a concentration feature computed by topNShare, not collected (M2)",
+      f && f.dimension === "concentration" && /topNShare/.test(f.formula) && f.availability === "M2-external" && f.needs_own_node === false);
+  }
   check("fewer holders than n → insufficient", topNShare(F.HOLDERS.slice(0, 2), { n: 3, excluded: F.HOLDER_EXCLUSIONS, ...E }).state === "insufficient");
   // #621: an observation dated after as_of is not known yet; a negative age is not fresh.
   {
@@ -143,6 +212,7 @@ const round12 = (x) => Math.round(x * 1e12) / 1e12;
   }
   check("spec lists the five dimension states and says insufficient never defaults to a mid value",
     DIMENSION_STATES.every((x) => DOC.includes("`" + x + "`")) && /never defaults to a mid value/.test(DOC));
+  check("#177 spec states a horizon rule: backward-looking windows, no forecast", /\*\*Horizon\.\*\*/.test(DOC) && /never forward/.test(DOC) && /No dimension is a forecast/.test(DOC));
   check("spec claims no collection today", /No feature on this page is collected by a running job today/.test(DOC) && !/Collected today: yes/.test(DOC));
   const tracks = ["stablecoin", "rwa", "native_crypto", "protocol_token", "derivative_position", "nft_collection"];
   check("every class track has a mapping entry", tracks.every((t) => t in CLASS_MAPPINGS));
