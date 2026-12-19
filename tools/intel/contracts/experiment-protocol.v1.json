@@ -1,0 +1,27 @@
+{
+  "$comment": "Controlled fine-tuning and adapter experiment protocol (INT-071, DeFiScoring/website#1139). DESIGN ONLY: no training, no model acquisition or download, no compute provisioning and no spending happen in this repository; authorize() only answers whether an action may happen. tools/intel/experience/experiment-protocol.mjs implements it; test/intel-experiment-protocol.mjs fails when the two disagree.",
+  "contract": "intel.experiment-protocol",
+  "contract_version": "1",
+  "status": "provisional",
+  "design_only": true,
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "schema_name": "intel.experiment-protocol/1",
+  "digest": "sha256 over canonical JSON of the protocol without digest, status and results (the design)",
+  "statuses": ["proposed", "approved_design", "withdrawn"],
+  "methods": ["lora_adapter", "full_finetune", "prompt_only", "rag_generation"],
+  "actions": ["acquire_model", "download_weights", "use_dataset_for_training", "provision_compute", "spend", "train", "run_evaluation"],
+  "resource_actions": ["acquire_model", "download_weights", "use_dataset_for_training", "provision_compute", "spend", "train"],
+  "mandatory_gates": ["INT-064 qualification", "INT-066 negative tests", "INT-040 regression fixtures"],
+  "approval": "{ action, protocol_digest, approver, role: owner, approved_at, expires_at, budget_usd?, gpu_hours? }; approver is not the protocol author (case- and space-insensitive)",
+  "design_approval": "{ protocol_digest, approver, role: owner, approved_at } required for status approved_design",
+  "refusals": ["unknown_action", "protocol_invalid", "protocol_not_approved", "approval_missing", "approval_for_other_digest", "approval_expired", "approval_not_owner", "approver_is_author", "rights_not_cleared", "disjointness_not_checked", "budget_zero", "budget_exceeds_approval", "method_not_trainable", "evaluation_not_isolated"],
+  "consumes": [
+    { "interface": "intel.experience-generation.v1", "from": "INT-070", "issue": 1138, "status": "provisional", "use": "training source (consolidated entries only); PR #1199" },
+    { "interface": "intel-rights/1", "from": "INT-023", "issue": 1091, "status": "provisional", "use": "use training must be granted, with evidence digests" },
+    { "interface": "restricted held-out set", "from": "INT-062", "issue": 1130, "status": "provisional", "use": "evaluation by digest only; answers never in the protocol; not built at audit" },
+    { "interface": "intel.longitudinal-eval.v1", "from": "INT-067", "issue": 1135, "status": "provisional", "use": "paired comparison against baselines; PR #1189" },
+    { "interface": "intel.qualification.v1", "from": "INT-064", "issue": 1132, "status": "provisional", "use": "mandatory gate; PR #1185" },
+    { "interface": "negative test registry", "from": "INT-066", "issue": 1134, "status": "provisional", "use": "mandatory gate; PR #1194" },
+    { "interface": "model registry", "from": "INT-051", "issue": 1119, "status": "provisional", "use": "base model reference and licence status; PR #1181" }
+  ]
+}
