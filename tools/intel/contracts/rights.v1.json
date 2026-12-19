@@ -1,0 +1,160 @@
+{
+  "version": "intel-rights/1",
+  "issue": "#1091",
+  "description": "Usage rights for the isolated internal engineering-intelligence system. Six uses are tracked separately per canonical item (INT-022 crosswalk); unresolved uses are denied; derived items are capped by their parents; revocation is an append-only event that returns a purge and re-check plan.",
+  "module": "tools/intel/lib/rights.js",
+  "uses": [
+    "storage",
+    "indexing",
+    "rag",
+    "training",
+    "commercial",
+    "redistribution"
+  ],
+  "states": [
+    "granted",
+    "denied",
+    "unresolved"
+  ],
+  "sources": [
+    "licence",
+    "contract",
+    "owner_decision",
+    "internal_authored"
+  ],
+  "requires": {
+    "storage": [],
+    "indexing": [
+      "storage"
+    ],
+    "rag": [
+      "storage",
+      "indexing"
+    ],
+    "training": [
+      "storage"
+    ],
+    "commercial": [
+      "storage"
+    ],
+    "redistribution": [
+      "storage"
+    ]
+  },
+  "revocation_actions": {
+    "storage": "delete_stored_copies",
+    "indexing": "purge_from_index",
+    "rag": "exclude_from_retrieval",
+    "training": "exclude_from_training_sets",
+    "commercial": "halt_commercial_use",
+    "redistribution": "halt_redistribution"
+  },
+  "reasons": [
+    "granted",
+    "no_record",
+    "explicitly_unresolved",
+    "denied",
+    "revoked",
+    "expired",
+    "requirement_not_met",
+    "parent_not_permitted",
+    "identity_pending",
+    "identity_unknown",
+    "derivation_cycle",
+    "invalid_use",
+    "invalid_time"
+  ],
+  "rejections": [
+    "invalid_use",
+    "invalid_state",
+    "invalid_source",
+    "invalid_field",
+    "invalid_time",
+    "invalid_window",
+    "missing_licence_ref",
+    "identity_pending",
+    "identity_unknown",
+    "not_authorized",
+    "derivation_cycle",
+    "self_derivation",
+    "regrant_not_after_revocation",
+    "licence_ref_revoked"
+  ],
+  "right_record": {
+    "required": [
+      "subject",
+      "use",
+      "state",
+      "source",
+      "grantor",
+      "valid_from",
+      "recorded_by",
+      "recorded_at"
+    ],
+    "required_when_granted": [
+      "licence_ref"
+    ],
+    "optional": [
+      "valid_until",
+      "licence_ref",
+      "note"
+    ],
+    "window": "valid_from inclusive, valid_until exclusive, ISO 8601 UTC"
+  },
+  "events": [
+    "right_recorded",
+    "derivation_recorded",
+    "revocation_recorded"
+  ],
+  "evaluation_order": [
+    "identity resolves to exactly one canonical (pending or unknown: deny)",
+    "every REQUIRES use is permitted",
+    "own records across the merged group at time t: revoked > denied > unresolved > granted; ties at the same instant go to the stricter",
+    "every parent permits the use (recursively)",
+    "a child with parents and no own record inherits; otherwise its own valid grant is needed"
+  ],
+  "invariants": [
+    "Default deny: a use with no record is unresolved and not permitted.",
+    "No use implies another; a use may require others.",
+    "An alias cannot escape a denial on its canonical; a copy at another uri inherits nothing until merged.",
+    "A derived item never exceeds any parent.",
+    "A revocation denies from its time on and lists every canonical id, alias and derived item to purge or re-check.",
+    "Answers are a pure function of (ledger log, crosswalk, time)."
+  ],
+  "authorization": "injected authorize(actor) callback for recording, derivation and revocation; default denies. Rights-steward role is owned by INT-026 (#1094).",
+  "migration_owner": "#1087",
+  "proposed_d1_tables": [
+    {
+      "name": "ei_rights_events",
+      "purpose": "append-only ledger (source of truth)",
+      "columns": [
+        "seq INTEGER PRIMARY KEY",
+        "type TEXT NOT NULL",
+        "subject TEXT NOT NULL",
+        "body TEXT NOT NULL",
+        "effective_at TEXT NOT NULL",
+        "recorded_at TEXT NOT NULL"
+      ]
+    },
+    {
+      "name": "ei_rights_derivations",
+      "purpose": "projection: child to parent edges",
+      "columns": [
+        "child TEXT NOT NULL",
+        "parent TEXT NOT NULL",
+        "seq INTEGER NOT NULL"
+      ],
+      "unique": [
+        [
+          "child",
+          "parent"
+        ]
+      ]
+    }
+  ],
+  "depends_on": {
+    "crosswalk": "#1090 (resolve, namesOf)",
+    "revocation_propagation": "#1097 consumes the plan returned by revoke()"
+  },
+  "regrant": "owner decision 2026-12-19: any authorised steward may re-enable a revoked use with a grant whose valid_from is after the latest revocation of that use on the merged group (regrant_not_after_revocation) and whose licence_ref was not granted for that use before it (licence_ref_revoked)."
+}
