@@ -96,6 +96,16 @@ Limits: the list is targeted, not every possible edit. Not pinned:
 
 The candidate `CANDIDATE_MODEL_VERSION = '2026.12'` in `worker/lib/score.js` compares the exact share in basis points. Above 8000 bp the penalty applies and exactly 8000 bp it does not, so 80.004%, 80.04% and 80.06% give 614 and 80.00% gives 678. Its table is `score_model["2026.12"]` in `test/fixtures/score-boundaries.json`, which also checks every case with the inputs in reverse order. Some wallets just above 80% drop 50 points under it.
 
+**Added to the candidate (#146, owner decision 2026-12-19): expired-input exclusion.** Under 2026.12, `computeWalletScore` runs every dated input through `excludeExpiredInputs()` (`worker/lib/score-freshness.js`). This happens before the honest-score gate, the composite, the adjustments and coverage. An input that `freshness()` does not call usable (expired, unknown-age or invalid-age) turns its pillar into a neutral 50 (`real: false`, `excluded: <reason>`). Its weight then leaves coverage, and no adjustment reads it; for example, an excluded portfolio takes neither `multichain_user` nor `over_concentrated`. An excluded portfolio is not a footprint, either.
+
+Which inputs are dated:
+- **Governance:** the Snapshot read made by the call, dated at the read (`governance_votes`).
+- **Caller-supplied inputs:** `computeWalletScore(..., { model, inputs: [{ input, pillar, dataset, as_of }], now })`, for callers that score from stored observations.
+
+The other pillars carry no observation time yet, so they are reported as `undated`, not excluded. Their sources are read live by the call (portfolio, DeFi positions), or they are an immutable fact (first-transaction time).
+
+The result carries a top-level `input_freshness: { excluded, stale, undated }`, under the candidate only. Pillar objects keep their shape. With every input in budget the candidate scores exactly as before. On the live route this rule therefore changes nothing until a pillar is fed from stored observations. Tests are in `test/score-boundaries.mjs` (`Exclusion:` checks), and mutants X01–X05 are in `scripts/score-mutants.mjs`.
+
 It is **not served**. `computeWalletScore` evaluates it only when called with `{ model: '2026.12' }`, and every route still scores, stores and labels 2026.11. To serve it, the owner takes it through change control (#185) and the code then follows:
 
 1. Register `wallet-credit@2026.12` in the registry (a `LEGACY_MODELS` entry with the 2026.11 parameter document plus `concentration_penalty: { threshold_bp: 8000, share: "exact" }`).
