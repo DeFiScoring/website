@@ -1885,6 +1885,12 @@
    "owner_issue": 1088,
    "status": "draft",
    "doc": "docs/intel/r2-cas.md"
+  },
+  {
+   "id": "intel-register-export",
+   "owner_issue": 1089,
+   "status": "draft",
+   "doc": "docs/intel/master-register.md"
   }
  ],
  "shared_files": [
@@ -4495,6 +4501,14 @@
    "status": "requested",
    "note": "DFS-20261219-INT-S07: requested on #200; anchor after intel-d1-schema",
    "pr": 1147
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-master-register",
+   "test": "test/intel-master-register.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S07: requested on #200; anchor after intel-r2-cas",
+   "pr": 1152
   },
   {
    "file": "test/run.mjs",
