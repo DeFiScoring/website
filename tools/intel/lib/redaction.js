@@ -1,32 +1,35 @@
-// workers/intelligence-ingest/classify.js — secret detection, redaction and
-// data classification (INT-015, #1083)
+// tools/intel/lib/redaction.js — secret detection, redaction and data
+// classification (INT-015, #1083; intel.redaction.v1)
 // ----------------------------------------------------------------------------
-// Internal engineering-intelligence ingestion only; not customer-facing and
+// Internal engineering-intelligence pipeline only; not customer-facing and
 // not imported by the production Worker (worker/). Self-contained: the
 // patterns follow worker/lib/request-identity.js, worker/lib/chain/egress.js
 // and scripts/node-manifest-check.mjs, re-stated here so this module has no
-// import.
+// import. Contract: tools/intel/contracts/redaction.v1.json.
 //
 // classifyRecord(record) / classifyText(text) → {
-//   class:        "internal" | "personal" | "secret"   (highest found)
-//   disposition:  "accept" | "accept_redacted" | "quarantine"
+//   class:        data class of the architecture (#1069), highest found:
+//                 "ci-public" < "ci-internal" < "restricted" < "customer-data"
+//   disposition:  "accept" | "accept_redacted" | "quarantine" | "refuse"
 //   value:        the redacted copy (never the input object itself)
 //   findings:     [{ detector, class, action, path }]   (never a value)
 // }
 //
-//   * a definite credential or personal datum is REDACTED in place;
-//   * a value that looks like a credential but matches no known format
-//     (long, high-entropy) puts the whole record in QUARANTINE for review,
-//     redacted as well, so even a reviewer's view does not show it;
-//   * a secret-looking object KEY quarantines the record (a key cannot be
-//     redacted without changing the record's meaning).
+//   * a credential (definite or uncertain) makes the record "restricted":
+//     redacted, and quarantined; a restricted record is never released;
+//   * customer data (an e-mail address, a public IP) is "refused": the
+//     architecture stores it nowhere, so the batch must not be stored;
+//   * an on-chain address is redacted and stays "ci-internal";
+//   * a finding in an object KEY quarantines (or refuses) the record: a key
+//     cannot be redacted without changing the record's meaning.
 // Nothing here logs, and no result carries a matched value. createLogger()
 // is the only logging path for the ingestion Worker and refuses anything that
 // could be payload.
 // ----------------------------------------------------------------------------
 
-export const CONTRACT_VERSION = "intel-ingest-classification/1";
-export const CLASSES = Object.freeze(["public", "internal", "personal", "secret"]);
+export const CONTRACT_VERSION = "intel-redaction/1";
+export const CLASSES = Object.freeze(["ci-public", "ci-internal", "restricted", "customer-data"]);
+export const DISPOSITIONS = Object.freeze(["accept", "accept_redacted", "quarantine", "refuse"]);
 const RANK = Object.fromEntries(CLASSES.map((c, i) => [c, i]));
 const maxClass = (a, b) => (RANK[a] >= RANK[b] ? a : b);
 
@@ -34,20 +37,20 @@ const maxClass = (a, b) => (RANK[a] >= RANK[b] ? a : b);
 // matches; each replacement is a fixed marker, so a later detector never
 // re-matches an earlier marker.
 export const DETECTORS = Object.freeze([
-  { id: "private_key", class: "secret", re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g },
-  { id: "github_token", class: "secret", re: /\b(?:gh[pousr]_[A-Za-z0-9]{30,255}|github_pat_[A-Za-z0-9_]{20,255})\b/g },
-  { id: "aws_access_key_id", class: "secret", re: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g },
-  { id: "slack_token", class: "secret", re: /\bxox[abeoprs]-[A-Za-z0-9-]{10,}\b/g },
-  { id: "stripe_key", class: "secret", re: /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g },
-  { id: "google_api_key", class: "secret", re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
-  { id: "npm_token", class: "secret", re: /\bnpm_[A-Za-z0-9]{36}\b/g },
-  { id: "jwt", class: "secret", re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
-  { id: "url_credentials", class: "secret", re: /\b([a-z][a-z0-9+.-]{1,15}:\/\/)[^\s/@:"']+:[^\s/@"']+@/gi, keep: 1 },
-  { id: "authorization_header", class: "secret", re: /\b(authorization\s*[:=]\s*(?:bearer|basic|token)?\s*|bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, keep: 1 },
-  { id: "secret_assignment", class: "secret", re: /\b([A-Za-z0-9_.-]*(?:secret|token|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|credential)[A-Za-z0-9_.-]*\s*[:=]\s*["']?)(?!\[REDACTED:[a-z_]+\](?:[\s"',;]|$))[^\s"',;]{6,}/gi, keep: 1 },
-  { id: "email", class: "personal", re: /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b/g, allow: (m) => /@(?:[a-z0-9-]+\.)*(?:example\.(?:com|org|net)|invalid|test|localhost)$/i.test(m) },
-  { id: "ipv4_public", class: "personal", re: /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g, allow: (m) => !isPublicIPv4(m) },
-  { id: "wallet_address", class: "personal", re: /\b0x[0-9a-fA-F]{40}\b/g },
+  { id: "private_key", class: "restricted", re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g },
+  { id: "github_token", class: "restricted", re: /\b(?:gh[pousr]_[A-Za-z0-9]{30,255}|github_pat_[A-Za-z0-9_]{20,255})\b/g },
+  { id: "aws_access_key_id", class: "restricted", re: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g },
+  { id: "slack_token", class: "restricted", re: /\bxox[abeoprs]-[A-Za-z0-9-]{10,}\b/g },
+  { id: "stripe_key", class: "restricted", re: /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g },
+  { id: "google_api_key", class: "restricted", re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
+  { id: "npm_token", class: "restricted", re: /\bnpm_[A-Za-z0-9]{36}\b/g },
+  { id: "jwt", class: "restricted", re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
+  { id: "url_credentials", class: "restricted", re: /\b([a-z][a-z0-9+.-]{1,15}:\/\/)[^\s/@:"']+:[^\s/@"']+@/gi, keep: 1 },
+  { id: "authorization_header", class: "restricted", re: /\b(authorization\s*[:=]\s*(?:bearer|basic|token)?\s*|bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, keep: 1 },
+  { id: "secret_assignment", class: "restricted", re: /\b([A-Za-z0-9_.-]*(?:secret|token|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|credential)[A-Za-z0-9_.-]*\s*[:=]\s*["']?)(?!\[REDACTED:[a-z_]+\](?:[\s"',;]|$))[^\s"',;]{6,}/gi, keep: 1 },
+  { id: "email", class: "customer-data", re: /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b/g, allow: (m) => /@(?:[a-z0-9-]+\.)*(?:example\.(?:com|org|net)|invalid|test|localhost)$/i.test(m) },
+  { id: "ipv4_public", class: "customer-data", re: /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g, allow: (m) => !isPublicIPv4(m) },
+  { id: "wallet_address", class: "ci-internal", re: /\b0x[0-9a-fA-F]{40}\b/g },
 ]);
 
 // Field names whose string value is a credential whatever it looks like.
@@ -101,7 +104,7 @@ function scanString(s, path, out, allow) {
     d.re.lastIndex = 0;
     t = t.replace(d.re, (m, ...g) => {
       if (d.allow && d.allow(m)) return m;
-      if (d.class !== "secret" && waived(allow, d.id, path)) return m;
+      if (d.class !== "restricted" && waived(allow, d.id, path)) return m;
       out.push({ detector: d.id, class: d.class, action: "redact", path });
       return (d.keep ? g[0] : "") + marker(d.id);
     });
@@ -109,7 +112,7 @@ function scanString(s, path, out, allow) {
   CANDIDATE.lastIndex = 0;
   t = t.replace(CANDIDATE, (m) => {
     if (!uncertain(m) || waived(allow, "high_entropy", path)) return m;
-    out.push({ detector: "high_entropy", class: "secret", action: "quarantine", path });
+    out.push({ detector: "high_entropy", class: "restricted", action: "quarantine", path });
     return marker("high_entropy");
   });
   return t;
@@ -122,7 +125,7 @@ function waived(allow, detector, path) {
 const COUNTER_KEY = /(?:count|total|size|length|len|ms|seconds|bytes|limit|ttl|age)$/i;
 const MAX_WALK_DEPTH = 32;
 function walk(v, path, out, allow, depth) {
-  if (depth > MAX_WALK_DEPTH) { out.push({ detector: "too_deep", class: "secret", action: "quarantine", path }); return "[REDACTED:too_deep]"; }
+  if (depth > MAX_WALK_DEPTH) { out.push({ detector: "too_deep", class: "restricted", action: "quarantine", path }); return "[REDACTED:too_deep]"; }
   if (typeof v === "string") return scanString(v, path, out, allow);
   if (Array.isArray(v)) return v.map((x, i) => walk(x, `${path}[${i}]`, out, allow, depth + 1));
   if (v && typeof v === "object") {
@@ -144,7 +147,7 @@ function walk(v, path, out, allow, depth) {
       // Counters named after a secret (token_count, session_ms) are metrics.
       const scalar = typeof x === "string" || (typeof x === "number" && !COUNTER_KEY.test(k));
       if (isSecretKey(k) && scalar && x !== "" && !/^\[REDACTED:[a-z_]+\]$/.test(x)) {
-        out.push({ detector: "secret_field", class: "secret", action: "redact", path: p });
+        out.push({ detector: "secret_field", class: "restricted", action: "redact", path: p });
         o[shown] = marker("secret_field");
       } else {
         o[shown] = walk(x, p, out, allow, depth + 1);
@@ -158,16 +161,19 @@ function walk(v, path, out, allow, depth) {
 function finish(value, findings, base) {
   let cls = base;
   for (const f of findings) cls = maxClass(cls, f.class);
-  const disposition = findings.some((f) => f.action === "quarantine") ? "quarantine" : findings.length ? "accept_redacted" : "accept";
+  const disposition =
+    findings.some((f) => f.class === "customer-data") ? "refuse"
+    : findings.some((f) => f.class === "restricted" || f.action === "quarantine") ? "quarantine"
+    : findings.length ? "accept_redacted" : "accept";
   return { class: cls, disposition, value, findings, contract: CONTRACT_VERSION };
 }
 
 /**
  * Classify and redact one validated record (a JSON object). opts.base is the
- * class the data has when nothing is found ("internal" for CI artifacts).
+ * class the data has when nothing is found ("ci-internal" for CI artifacts).
  * opts.allow: reviewed waivers, see docs/intelligence/ingest-classification.md.
  */
-export function classifyRecord(record, { base = "internal", allow = [] } = {}) {
+export function classifyRecord(record, { base = "ci-internal", allow = [] } = {}) {
   if (!CLASSES.includes(base)) throw new RangeError(`unknown class ${base}`);
   const findings = [];
   const value = walk(record, "", findings, allow, 0);
@@ -175,7 +181,7 @@ export function classifyRecord(record, { base = "internal", allow = [] } = {}) {
 }
 
 /** Classify and redact free text (a log excerpt, an error message). */
-export function classifyText(text, { base = "internal", allow = [] } = {}) {
+export function classifyText(text, { base = "ci-internal", allow = [] } = {}) {
   if (typeof text !== "string") throw new TypeError("classifyText needs a string");
   const findings = [];
   const value = scanString(text, "text", findings, allow);

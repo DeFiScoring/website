@@ -1,15 +1,15 @@
-// INT-015 (#1083): secret detection, redaction and data classification.
+// INT-015 (#1083): secret detection, redaction and data classification (intel.redaction.v1).
 //
 // Synthetic only. Every token-shaped canary is assembled at run time from
 // parts and random characters, so this file holds no literal that a secret
 // scanner (or a reader) would take for a credential.
 //
-//   node test/intel-classify.mjs
+//   node test/intel-redaction.mjs
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { classifyRecord, classifyText, releasable, createLogger, isSecretKey, DETECTORS, CLASSES, LOG_FIELDS, CONTRACT_VERSION } from "../workers/intelligence-ingest/classify.js";
+import { classifyRecord, classifyText, releasable, createLogger, isSecretKey, DETECTORS, CLASSES, DISPOSITIONS, LOG_FIELDS, CONTRACT_VERSION } from "../tools/intel/lib/redaction.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -50,8 +50,8 @@ const mkpw = () => { const v = pw(); issued.add(v); return v; };
 const leaks = (s) => [...issued].filter((c) => s.includes(c) || s.includes(c.slice(4, 24)));
 
 // ---------------------------------------------------------------- contract
-check("contract version is stable", CONTRACT_VERSION === "intel-ingest-classification/1", CONTRACT_VERSION);
-check("classes are ordered public < internal < personal < secret", CLASSES.join(",") === "public,internal,personal,secret", CLASSES);
+check("contract version is stable", CONTRACT_VERSION === "intel-redaction/1", CONTRACT_VERSION);
+check("classes are the architecture's, ordered ci-public < ci-internal < restricted < customer-data", CLASSES.join(",") === "ci-public,ci-internal,restricted,customer-data", CLASSES);
 check("every detector id is unique and lowercase", new Set(DETECTORS.map((d) => d.id)).size === DETECTORS.length && DETECTORS.every((d) => /^[a-z0-9_]+$/.test(d.id)));
 
 const clean = { record_type: "synthetic_case", record_id: "case-1", name: "renders the score card", outcome: "passed", duration_ms: 41,
@@ -60,10 +60,10 @@ const clean = { record_type: "synthetic_case", record_id: "case-1", name: "rende
   path: "test/fixtures/intel/validate/ok.jsonl", tags: ["unit", "smoke"], count: 12, token_count: 3, flag: true };
 {
   const r = classifyRecord(clean);
-  check("clean CI record: accept, internal, no findings", r.disposition === "accept" && r.class === "internal" && r.findings.length === 0, r);
+  check("clean CI record: accept, internal, no findings", r.disposition === "accept" && r.class === "ci-internal" && r.findings.length === 0, r);
   check("clean CI record: value unchanged", JSON.stringify(r.value) === JSON.stringify(clean), r.value);
-  check("base class is respected when nothing is found", classifyRecord({ a: "b" }, { base: "public" }).class === "public");
-  let threw = false; try { classifyRecord({}, { base: "top-secret" }); } catch { threw = true; }
+  check("base class is respected when nothing is found", classifyRecord({ a: "b" }, { base: "ci-public" }).class === "ci-public");
+  let threw = false; try { classifyRecord({}, { base: "secret" }); } catch { threw = true; }
   check("an unknown base class is refused", threw);
   threw = false; try { classifyText(42); } catch { threw = true; }
   check("classifyText refuses a non-string", threw);
@@ -75,7 +75,7 @@ for (const k of definite) {
   const id = k === "github_pat" ? "github_token" : k;
   const c = mk(k);
   const r = classifyText(`step failed: using ${c} for upload`);
-  check(`${k}: detected as ${id}, secret, redacted`, r.findings.some((f) => f.detector === id) && r.class === "secret" && !r.value.includes(c) && r.value.includes(`[REDACTED:${id}]`), r);
+  check(`${k}: detected as ${id}, secret, redacted`, r.findings.some((f) => f.detector === id) && r.class === "restricted" && !r.value.includes(c) && r.value.includes(`[REDACTED:${id}]`), r);
   check(`${k}: surrounding text kept`, r.value.startsWith("step failed: using ") && r.value.endsWith(" for upload"), r.value);
 }
 {
@@ -98,7 +98,7 @@ for (const k of definite) {
 }
 {
   let r = classifyText("contact alice.smith@corp-mail.io about the flake");
-  check("email: real domain redacted, personal", r.class === "personal" && r.disposition === "accept_redacted" && r.value === "contact [REDACTED:email] about the flake", r);
+  check("email: real domain is customer-data → refuse, redacted in the copy", r.class === "customer-data" && r.disposition === "refuse" && r.value === "contact [REDACTED:email] about the flake", r);
   for (const ok of ["ci@example.com", "a@sub.example.org", "x@thing.invalid", "y@host.test", "bot@localhost.localhost"]) {
     r = classifyText(`by ${ok}`);
     check(`email: reserved domain allowed (${ok})`, r.findings.length === 0, r);
@@ -107,7 +107,7 @@ for (const k of definite) {
   check("ipv4_public: only the public address is redacted", r.findings.length === 1 && r.findings[0].detector === "ipv4_public" && r.value.includes("10.1.2.3") && !r.value.includes("8.8.4.4"), r);
   check("ipv4: version strings like 1.2.3 are not addresses", classifyText("node 20.11.1 and v1.2.3").findings.length === 0);
   r = classifyText("deployer 0x" + "aB".repeat(20) + " signed");
-  check("wallet_address: 0x + 40 hex redacted, personal", r.findings[0]?.detector === "wallet_address" && r.class === "personal", r);
+  check("wallet_address: 0x + 40 hex redacted, stays ci-internal (accept_redacted)", r.findings[0]?.detector === "wallet_address" && r.class === "ci-internal" && r.disposition === "accept_redacted", r);
   check("wallet_address: a 64-hex tx hash is not a wallet", classifyText("tx 0x" + "ab".repeat(32)).findings.length === 0);
 }
 
@@ -155,7 +155,7 @@ for (const k of definite) {
   check("secret-named field: empty string and exact marker left alone", r.value.password === "" && r.value.token === "[REDACTED:secret_field]", r.value);
   check("non-secret sibling and secret-named counter kept", r.value.config.retries === 3 && r.value.name === "ok" && r.value.token_count === 7, r.value);
   check("nested array value scanned", r.value.steps[0].log === "push with [REDACTED:github_token]", r.value);
-  check("record: secret class, accept_redacted", r.class === "secret" && r.disposition === "accept_redacted", r);
+  check("record: restricted, quarantined (never released, even redacted)", r.class === "restricted" && r.disposition === "quarantine" && releasable([r]).length === 0, r);
   check("record: no canary in redacted value", leaks(v).length === 0, leaks(v));
   check("record: paths name fields only", r.findings.map((f) => f.path).sort().join(",") === "api_key,config.clientSecret,config.pin_password,steps[0].log", r.findings);
   check("record: input not mutated", rec.api_key === s1 && rec.steps[0].log.includes(gh));
@@ -163,10 +163,12 @@ for (const k of definite) {
 {
   const gh = mk("github_token");
   const r = classifyRecord({ meta: { [gh]: 1, inner: { [gh + "x"]: { deep: "mail owner@corp-mail.io" } } } });
-  check("secret-looking key: quarantined", r.disposition === "quarantine" && r.findings.some((f) => f.detector === "key_github_token"), r);
+  check("secret-looking key: held (customer data beneath makes it refuse)", r.disposition === "refuse" && r.findings.some((f) => f.detector === "key_github_token" && f.action === "quarantine"), r);
+  const k2 = classifyRecord({ meta: { [mk("github_token")]: 1 } });
+  check("secret-looking key alone: quarantined", k2.disposition === "quarantine" && k2.class === "restricted", k2);
   check("secret-looking key: never in a path (also of a finding below it) or the value", r.findings.some((f) => f.detector === "email") && leaks(JSON.stringify(r.findings) + JSON.stringify(r.value)).length === 0, r);
   const e = classifyRecord({ "someone@corp-mail.io": "x" });
-  check("personal key: quarantined at the root", e.disposition === "quarantine" && e.findings[0].path === "(root)" && !JSON.stringify(e).includes("corp-mail"), e);
+  check("customer-data key: refused, finding at the root", e.disposition === "refuse" && e.findings[0].path === "(root)" && !JSON.stringify(e).includes("corp-mail"), e);
 }
 {
   let deep = "leaf"; for (let i = 0; i < 40; i++) deep = { d: deep };
@@ -183,14 +185,14 @@ for (const k of definite) {
   const a = classifyRecord({ owner: "maintainer@corp-mail.io" }, { allow: [{ detector: "email", path: "owner" }] });
   check("allow: email waived at its reviewed path", a.disposition === "accept" && a.value.owner === "maintainer@corp-mail.io", a);
   const b = classifyRecord({ other: "maintainer@corp-mail.io" }, { allow: [{ detector: "email", path: "owner" }] });
-  check("allow: waiver does not spread to other paths", b.disposition === "accept_redacted", b);
+  check("allow: waiver does not spread to other paths", b.disposition === "refuse", b);
   const c = mk("high_entropy");
   const d = classifyRecord({ fixtures: [{ seed: c }] }, { allow: [{ detector: "high_entropy", path: /^fixtures\[\d+\]\.seed$/ }] });
   check("allow: uncertain finding waived by a regex path", d.disposition === "accept" && d.findings.length === 0, d);
   issued.delete(c); // waived on purpose: it is allowed to be released
   const gh = mk("github_token");
   const e = classifyRecord({ log: gh }, { allow: [{ detector: "github_token", path: "log" }, { detector: "github_token", path: /.*/ }] });
-  check("allow: a secret detector can never be waived", e.value.log === "[REDACTED:github_token]" && e.class === "secret", e);
+  check("allow: a secret detector can never be waived", e.value.log === "[REDACTED:github_token]" && e.class === "restricted", e);
   const s = mkpw();
   const f = classifyRecord({ api_key: s }, { allow: [{ detector: "secret_field", path: "api_key" }] });
   check("allow: a secret-named field can never be waived", f.value.api_key === "[REDACTED:secret_field]", f);
@@ -198,10 +200,11 @@ for (const k of definite) {
 
 // ---------------------------------------------------------------- releasable
 {
-  const rs = [classifyRecord(clean), classifyRecord({ log: "x " + mk("aws_access_key_id") }), classifyRecord({ blob: mk("high_entropy") }), classifyRecord({ [mk("npm_token")]: 1 })];
+  const rs = [classifyRecord(clean), classifyRecord({ log: "deployer 0x" + "Ab".repeat(20) }), classifyRecord({ log: "x " + mk("aws_access_key_id") }), classifyRecord({ blob: mk("high_entropy") }), classifyRecord({ [mk("npm_token")]: 1 }), classifyRecord({ who: "person@corp-mail.io" })];
   const out = releasable(rs);
-  check("releasable: accept and accept_redacted only", out.length === 2 && rs[2].disposition === "quarantine" && rs[3].disposition === "quarantine", rs.map((r) => r.disposition));
-  check("releasable: redacted values only, no canary", leaks(JSON.stringify(out)).length === 0, leaks(JSON.stringify(out)));
+  check("releasable: accept and accept_redacted only", out.length === 2 && rs.map((r) => r.disposition).join(",") === "accept,accept_redacted,quarantine,quarantine,quarantine,refuse", rs.map((r) => r.disposition));
+  check("releasable: redacted values only, no canary, no customer data", leaks(JSON.stringify(out)).length === 0 && !JSON.stringify(out).includes("corp-mail") && !JSON.stringify(out).includes("Ab".repeat(20)), out);
+  check("every disposition is a documented one", rs.every((r) => DISPOSITIONS.includes(r.disposition)));
 }
 
 // ---------------------------------------------------------------- logger
@@ -265,11 +268,22 @@ check("isSecretKey: does not match", !["name", "tokenizer_version", "description
   check(`no canary reached any log line (${sinkLines.length} lines, ${issued.size} canaries)`, found.length === 0, found.length);
 }
 
+// ---------------------------------------------------------------- contract drift
+{
+  const c = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/redaction.v1.json"), "utf8"));
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  check("contract: version, classes and dispositions match the module", c.contract_version === CONTRACT_VERSION && same(c.classes, CLASSES) && same(c.dispositions, DISPOSITIONS), c);
+  const ids = DETECTORS.map((d) => ({ id: d.id, class: d.class }));
+  check("contract: every definite detector and its class is listed", same(c.detectors.slice(0, ids.length), ids), { contract: c.detectors, module: ids });
+  check("contract: log field allowlist matches", same(c.log_fields, LOG_FIELDS), c.log_fields);
+  check("contract: classes are the architecture's data classes", ["ci-public", "ci-internal", "restricted", "customer-data"].every((k) => fs.readFileSync(path.join(root, "docs/intel/redaction.md"), "utf8").includes("`" + k + "`")));
+}
+
 // ---------------------------------------------------------------- isolation
 {
-  const src = fs.readFileSync(path.join(root, "workers/intelligence-ingest/classify.js"), "utf8");
-  check("classify.js imports nothing", !/^\s*import\s/m.test(src) && !/\brequire\(/.test(src) && !/\bimport\(/.test(src));
-  check("classify.js holds no token-shaped literal", classifyText(src.replace(/\/[^\n]*\/[gimsuy]*,/g, "")).findings.filter((f) => f.class === "secret" && f.detector !== "secret_assignment").length === 0);
+  const src = fs.readFileSync(path.join(root, "tools/intel/lib/redaction.js"), "utf8");
+  check("redaction.js imports nothing", !/^\s*import\s/m.test(src) && !/\brequire\(/.test(src) && !/\bimport\(/.test(src));
+  check("redaction.js holds no token-shaped literal", classifyText(src.replace(/\/[^\n]*\/[gimsuy]*,/g, "")).findings.filter((f) => f.class === "restricted" && f.detector !== "secret_assignment").length === 0);
   const prod = fs.readdirSync(path.join(root, "worker"), { recursive: true }).filter((f) => /\.m?js$/.test(f));
   check("production worker/ never imports the intelligence modules", prod.every((f) => !fs.readFileSync(path.join(root, "worker", f), "utf8").includes("intelligence-ingest")));
 }
