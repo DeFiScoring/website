@@ -1873,6 +1873,12 @@
    "owner_issue": 241,
    "status": "draft",
    "doc": "docs/data-contracts/universe-change.md"
+  },
+  {
+   "id": "intel-d1-schema",
+   "owner_issue": 1087,
+   "status": "draft",
+   "doc": "docs/intel/d1-schema.md"
   }
  ],
  "shared_files": [
@@ -4467,6 +4473,14 @@
    "status": "requested",
    "note": "DFS-20261218-S27: requested on #200 with the 0060 claim; anchor after account-export",
    "pr": 1009
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-d1-schema",
+   "test": "test/intel-d1-schema.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S07: requested on #200; anchor after intel-architecture (or preview-isolation if #1141 has not landed)",
+   "pr": null
   }
  ]
 }
