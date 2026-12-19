@@ -179,7 +179,7 @@ for (const be of [memory, await miniflare().catch((e) => { check("Miniflare R2 s
 
 // ── 7. D1 integration and admitted evidence ───────────────────────────────
 async function intelDb() {
-  const db = new D1(path.join(root, "tools/intel/migrations"));
+  const db = new D1(path.join(root, "tools/intel/infra/migrations"));
   return db;
 }
 {

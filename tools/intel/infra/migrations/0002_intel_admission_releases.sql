@@ -1,4 +1,4 @@
--- tools/intel/migrations/0002_intel_admission_releases.sql  (INT-019, #1087)
+-- tools/intel/infra/migrations/0002_intel_admission_releases.sql  (INT-019, #1087)
 -- Candidates (proposed knowledge), their evidence, independent admission
 -- decisions, and versioned releases built only from admitted candidates.
 -- Admission semantics follow INT-025 (#1093) / INT-026 (#1094) when those

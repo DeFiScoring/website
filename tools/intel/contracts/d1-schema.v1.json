@@ -5,24 +5,24 @@
   "status": "provisional",
   "issue": "#1087",
   "database": "INTEL_DB: a separate D1 database for engineering intelligence; never HEALTH_DB",
-  "migrations_dir": "tools/intel/migrations",
+  "migrations_dir": "tools/intel/infra/migrations",
   "table_prefix": "ei_",
   "current_schema_version": 3,
   "migrations": [
     {
       "version": 1,
       "file": "0001_intel_core.sql",
-      "sha256": "7227c0db32ecc046525a6d40b12f546c731f05886216af1229eb5a5960980458"
+      "sha256": "caaafb8f09ae1b1fd563f4812d4a9ef2fd68447b637ceed713dd39514a377423"
     },
     {
       "version": 2,
       "file": "0002_intel_admission_releases.sql",
-      "sha256": "639c103931dda3d8d3abb93f88bb8c5e305aa05729588b498050c7fb76de7d76"
+      "sha256": "8b82795181a16999aaae50c7ab7a4c0856746e1eee083cec4c056b3c1ef59a90"
     },
     {
       "version": 3,
       "file": "0003_intel_register.sql",
-      "sha256": "e6d579ab45992c9877deec72c1180a6bca6c084fbc2a81c4636610fff6a94a97"
+      "sha256": "6b0caa3c5744ff20cad1554a8d76acad2f0900467b0517ccc38270f84f4d936d"
     }
   ],
   "identities": {

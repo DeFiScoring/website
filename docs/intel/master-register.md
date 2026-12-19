@@ -7,7 +7,7 @@ internal engineering intelligence system only.
 |---|---|
 | Importer | `tools/intel/lib/register.mjs` |
 | Contract | `tools/intel/contracts/master-register.v1.json` (expected sheets, columns, types, deviation severities, row policy) |
-| Storage | migration `tools/intel/migrations/0003_intel_register.sql` (`ei_register_*`); raw bytes via `cas.mjs` (#1088) in the evidence bucket |
+| Storage | migration `tools/intel/infra/migrations/0003_intel_register.sql` (`ei_register_*`); raw bytes via `cas.mjs` (#1088) in the evidence bucket |
 | Tests | `test/intel-master-register.mjs`; fixtures in `test/fixtures/intel-register/{v1,v2,deviant}` |
 
 ## What is and is not known about the register

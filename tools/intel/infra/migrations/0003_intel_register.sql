@@ -1,4 +1,4 @@
--- tools/intel/migrations/0003_intel_register.sql  (INT-021, #1089)
+-- tools/intel/infra/migrations/0003_intel_register.sql  (INT-021, #1089)
 -- Master Register snapshots imported from approved offline exports (one CSV
 -- per sheet plus a manifest). The raw bytes of every snapshot are kept in the
 -- evidence bucket (ei_artifacts, #1088). Rows are versioned: a re-import of

@@ -1,4 +1,4 @@
--- tools/intel/migrations/0001_intel_core.sql  (INT-019, #1087)
+-- tools/intel/infra/migrations/0001_intel_core.sql  (INT-019, #1087)
 -- Separate D1 database for the internal Local AI Engineering Intelligence
 -- system. It is NOT the production HEALTH_DB: these files are never applied
 -- by the site's `migrations/` pipeline and their numbering is independent.

@@ -1,4 +1,4 @@
-/* INT-019 (#1087): the intelligence D1 schema, tools/intel/migrations/.
+/* INT-019 (#1087): the intelligence D1 schema, tools/intel/infra/migrations/.
  *
  * Migrates from empty and from the prior schema (0001 only, with data)
  * keeping that data; foreign keys, unique keys and CHECKs refuse bad rows;
@@ -21,7 +21,7 @@ import { D1 } from "./d1.mjs";
 import { buildContract, serialize, describeTables, CONTRACT_PATH } from "../tools/intel/lib/d1-schema.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const DIR = path.join(root, "tools", "intel", "migrations");
+const DIR = path.join(root, "tools", "intel", "infra", "migrations");
 const CONTRACT = JSON.parse(readFileSync(path.join(root, "tools", "intel", "contracts", "d1-schema.v1.json"), "utf8"));
 const FILES = readdirSync(DIR).filter((f) => f.endsWith(".sql")).sort();
 

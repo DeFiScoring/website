@@ -15,7 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-export const MIGRATIONS_DIR = path.resolve(here, "..", "migrations");
+export const MIGRATIONS_DIR = path.resolve(here, "..", "infra", "migrations"); // migrations_dir of tools/intel/infra/wrangler.jsonc (INT-002, #1070)
 export const CONTRACT_PATH = path.resolve(here, "..", "contracts", "d1-schema.v1.json");
 export const TABLE_PREFIX = "ei_";
 
@@ -60,7 +60,7 @@ export function buildContract(dir = MIGRATIONS_DIR) {
     status: "provisional",
     issue: "#1087",
     database: "INTEL_DB: a separate D1 database for engineering intelligence; never HEALTH_DB",
-    migrations_dir: "tools/intel/migrations",
+    migrations_dir: "tools/intel/infra/migrations",
     table_prefix: TABLE_PREFIX,
     current_schema_version: migrations.length,
     migrations,

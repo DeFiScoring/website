@@ -29,7 +29,7 @@ import { parseCsv, loadExport, planImport, importSnapshot, canonicalJson, isForm
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FIX = path.join(root, "test/fixtures/intel-register");
-const MIG = path.join(root, "tools/intel/migrations");
+const MIG = path.join(root, "tools/intel/infra/migrations");
 const CONTRACT = JSON.parse(readFileSync(path.join(root, "tools/intel/contracts/master-register.v1.json"), "utf8"));
 const SRC = readFileSync(path.join(root, "tools/intel/lib/register.mjs"), "utf8");
 
