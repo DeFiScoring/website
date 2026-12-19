@@ -14,12 +14,16 @@
  *   - Strict message contract v1; anything malformed is poison: dead-lettered at
  *     once with a reason, never retried, never blocks the rest of the batch.
  *   - Idempotency on two keys: message_id (duplicate delivery) and the effect key
- *     "<kind>:<digest>" (the same artifact enqueued twice). A compare-and-set
- *     claim with a lease means exactly one holder runs the handler; a duplicate
- *     of finished work is acknowledged without running the handler again.
+ *     "<kind>:<digest>:<provenance_id>" ("admit this artifact under this
+ *     provenance", enqueued twice). A compare-and-set claim with a lease means
+ *     exactly one holder runs the handler; a duplicate of finished work is
+ *     acknowledged without running the handler again. A duplicate of dead work is
+ *     acknowledged only once a DLQ record exists for that message (never silent).
  *   - Interrupted processing (crash, lost lease) is re-claimed after the lease
  *     expires and converges to the same final state as a clean run. A stale
- *     holder can never overwrite the outcome (owner-checked completion).
+ *     holder can never overwrite the outcome or the DLQ row (owner-checked
+ *     completion; the ledger CAS runs before the DLQ write). Leases are NOT
+ *     renewed: a handler slower than lease_s runs twice and uses two attempts.
  *   - Bounded retry: transient errors back off exponentially with deterministic
  *     jitter up to max_attempts (hard cap 10); then dead-letter. Permanent errors
  *     dead-letter immediately. A handler that crashes the consumer every time is
@@ -27,11 +31,14 @@
  *   - Dead-letter records carry the message, error class, truncated and redacted
  *     error text, attempts and first/last seen.
  *   - Replay is reviewer-only (default deny, hard refusal of local clients),
- *     needs a reason, is audited BEFORE the message is re-enqueued, is limited
- *     per lineage and keeps lineage (replay_of, replay_count).
+ *     needs a reason, is audited BEFORE any state change, is limited per effect,
+ *     only runs when the effect is dead, keeps lineage (replay_of, replay_count)
+ *     and is compensated or resumable when a step fails. Lineage fields on a
+ *     message are only accepted when the ledger recorded that replay.
  *   - Reconciliation reports objects without manifest rows (never deletes, never
- *     invents provenance), dead-letters work whose object is missing, and
- *     releases stale leases. Running it again changes nothing more.
+ *     invents provenance), dead-letters work whose object is missing (under the
+ *     effect's current message id), and releases stale leases. An incomplete
+ *     inventory listing changes nothing. Running it again changes nothing more.
  *
  * Worker compatible: no node: imports, no network. Uses globalThis.crypto and
  * TextEncoder/TextDecoder only. The contract is
@@ -59,7 +66,7 @@ export const QUEUE_PATTERNS = Object.freeze({
   provenance_id: "^prov_[0-9a-f]{32}$",
   timestamp: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,3})?Z$",
   producer: Q_PATTERNS.collector,
-  effect_key: "^artifact\\.ingested:sha256:[0-9a-f]{64}$",
+  effect_key: "^artifact\\.ingested:sha256:[0-9a-f]{64}:prov_[0-9a-f]{32}$",
   error_class: "^[A-Za-z][A-Za-z0-9_]{0,63}$",
 });
 const RX = Object.fromEntries(Object.entries(QUEUE_PATTERNS).map(([k, v]) => [k, new RegExp(v)]));
@@ -91,6 +98,8 @@ export const TRANSITIONS = Object.freeze([
   ["retry", "dead", "reconcile: object missing / platform dead letter"],
   ["processing*", "dead", "reconcile: object missing / platform dead letter"],
   ["dead", "received", "replay (reviewer, audited)"],
+  ["(none)", "received", "replay of a record with no ledger row (reviewer, audited)"],
+  ["received", "dead", "replay compensation: enqueue failed (unrevive)"],
 ].map((t) => Object.freeze(t)));
 
 export const OUTCOMES = Object.freeze({
@@ -103,6 +112,7 @@ export const OUTCOMES = Object.freeze({
   POISON: "poison",
   LEASE_LOST: "lease_lost",
   STORE_ERROR: "store_error",
+  SUPERSEDED: "superseded",
 });
 
 export const REASONS = Object.freeze({
@@ -121,6 +131,7 @@ export const REASONS = Object.freeze({
   BAD_PRODUCER: "bad_producer",
   BAD_REPLAY: "bad_replay",
   MESSAGE_ID_CONFLICT: "message_id_conflict",
+  LINEAGE_FORGED: "lineage_forged",
   // dead-letter causes
   PERMANENT_ERROR: "permanent_error",
   MAX_ATTEMPTS_EXCEEDED: "max_attempts_exceeded",
@@ -128,6 +139,8 @@ export const REASONS = Object.freeze({
   ARTIFACT_MISSING: "artifact_missing",
   ARTIFACT_REJECTED: "artifact_rejected",
   PLATFORM_DEAD_LETTER: "platform_dead_letter",
+  // error classification
+  UNREADABLE_ERROR: "unreadable_error",
   // replay / reconcile refusals
   DENIED: "denied",
   LOCAL_CLIENT_DENIED: "local_client_denied",
@@ -138,6 +151,9 @@ export const REASONS = Object.freeze({
   NOT_REPLAYABLE: "not_replayable",
   REPLAY_LIMIT: "replay_limit",
   EFFECT_DONE: "effect_done",
+  EFFECT_IN_FLIGHT: "effect_in_flight",
+  REPLAY_INCOMPLETE: "replay_incomplete",
+  INVENTORY_INCOMPLETE: "inventory_incomplete",
   AUDIT_FAILED: "audit_failed",
   ENQUEUE_FAILED: "enqueue_failed",
   STORE_ERROR: "store_error",
@@ -166,7 +182,9 @@ export const QUARANTINE_MISSING = Object.freeze([Q_REASONS.MISSING, Q_REASONS.NO
 
 export const DLQ_FIELDS = Object.freeze(["dlq_id", "message_id", "effect_key", "poison", "body", "raw", "reason", "error_class", "error_message", "attempts", "platform_attempts", "first_seen_at", "last_seen_at", "dead_at", "state", "replayed_by", "replayed_at", "replay_message_id"]);
 export const DLQ_STATES = Object.freeze(["dead", "replayed", "superseded"]);
-export const AUDIT_FIELDS = Object.freeze(["audit_id", "action", "actor_role", "actor_id", "at", "reason", "message_id", "effect_key", "prior_state", "replay_count", "new_message_id", "outcome"]);
+export const AUDIT_FIELDS = Object.freeze(["audit_id", "action", "actor_role", "actor_id", "at", "reason", "message_id", "effect_key", "prior_state", "replay_count", "new_message_id", "outcome", "step"]);
+/* Ordered replay steps; a queue.replay.result row names the step that failed. */
+export const REPLAY_STEPS = Object.freeze(["revive", "send", "mark_replayed"]);
 export const AUDIT_ACTIONS = Object.freeze(["queue.replay", "queue.replay.denied", "queue.replay.result"]);
 export const FINDING_KINDS = Object.freeze(["orphan_object", "missing_object", "missing_after_done", "foreign_key"]);
 
@@ -203,7 +221,14 @@ function snapIdentity(identity) {
 export const IDENTITY_ID_PATTERN = Q_PATTERNS.identity_id;
 const RX_ID = new RegExp(IDENTITY_ID_PATTERN);
 
-const SECRET_RULES = [
+/* Keyword names whose value is a secret. Matched anywhere inside an identifier
+ * (access_token, client_secret, aws_secret_access_key, x-api-key, ...). */
+const SECRET_WORDS = "secret|token|passw(?:or)?d|pwd|api[_-]?key|apikey|access[_-]?key|auth|authorization|cookie|credential|private[_-]?key|privkey|signature|mnemonic|seed";
+/* Header-style names that are also used with a bare space separator ("X-Api-Key abc"). */
+const SECRET_HEADERS = "(?:x-)?api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|secret[_-]?key|private[_-]?key|privkey";
+/* Each rule is independently tested: test/intel-queue.mjs has a fixture that only
+ * that rule catches (the mutation check comments each rule out in turn). */
+export const SECRET_RULES = Object.freeze([
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[redacted]"],
   [/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, "[redacted]"],
   [/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, "[redacted]"],
@@ -211,15 +236,26 @@ const SECRET_RULES = [
   [/\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}/g, "[redacted]"],
   [/\b((?:sk|rk|pk)_(?:live|test)_)[A-Za-z0-9]{8,}/g, "[redacted]"],
   [/([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi, "$1[redacted]@"],
+  // Provider RPC URLs carry the key as a path segment (alchemy /v2/<key>, infura /v3/<key>).
+  [/(\/v[0-9]{1,2}\/)(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{8,}/g, "$1[redacted]"],
   [/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{6,}/gi, "$1 [redacted]"],
-  [/\b((?:secret|token|password|passwd|pwd|api[_-]?key|access[_-]?key|auth|authorization|cookie|credential|private[_-]?key|signature)[A-Za-z0-9_-]*)(\s*["']?\s*[:=]\s*["']?)[^\s"',;&]+/gi, "$1$2[redacted]"],
-];
-/* Strips secret-looking substrings. Long opaque runs are redacted unless they are
- * plain lowercase hex (digests, commit SHAs), which carry no secret. */
+  // Seed phrases: the words after a mnemonic/seed keyword (best effort, 12 to 24 words).
+  [/\b(mnemonic|seed[ _-]?phrase|recovery[ _-]?phrase|seed[ _-]?words|seed)(\s*["']?\s*[:=]?\s*["']?\s*)(?:[a-z]+[\s,]+){11,23}[a-z]+/gi, "$1$2[redacted]"],
+  [new RegExp(`\\b([A-Za-z0-9_.-]*(?:${SECRET_WORDS})[A-Za-z0-9_.-]*)(\\s*["']?\\s*[:=]\\s*["']?)[^\\s"',;&]+`, "gi"), "$1$2[redacted]"],
+  [new RegExp(`\\b(${SECRET_HEADERS})(\\s+)[^\\s"',;&:=]{6,}`, "gi"), "$1$2[redacted]"],
+]);
+const GIT_SHA = /^[0-9a-f]{40}$/;
+/* Strips secret-looking substrings. JSON \uXXXX escapes are decoded first so an
+ * escaped key name cannot hide a secret. Then every opaque run of 32+ characters
+ * is redacted, which covers any 64-hex run (0x optional: the shape of a raw
+ * private key; digests in free text included). The only exemption is a
+ * 40-character lowercase hex git commit SHA. Structured fields (effect_key,
+ * body.digest) are never passed through redact(). */
 export function redact(text) {
   let s = String(text).slice(0, 8192);
+  s = s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
   for (const [re, rep] of SECRET_RULES) s = s.replace(re, rep);
-  s = s.replace(/[A-Za-z0-9+/_=-]{32,}/g, (m) => (/^[0-9a-f]+$/.test(m) ? m : "[redacted]"));
+  s = s.replace(/[A-Za-z0-9+/_=-]{32,}/g, (m) => (GIT_SHA.test(m) ? m : "[redacted]"));
   return s;
 }
 function truncate(s, n) {
@@ -228,6 +264,8 @@ function truncate(s, n) {
 }
 const cleanText = (s, n) => truncate(redact(s), n);
 
+/* Classification reads arbitrary thrown values; a hostile one (throwing getters,
+ * Proxy traps) makes these throw. classifyError() contains that. */
 function errorClassOf(e) {
   if (!(e instanceof Error) && !(e && typeof e === "object")) return "NonError";
   const n = e && typeof e.name === "string" ? e.name : "Error";
@@ -236,6 +274,21 @@ function errorClassOf(e) {
 function errorMessageOf(e) {
   if (e instanceof Error || (e && typeof e === "object" && "message" in e)) return cleanText(e.message, MAX_ERROR_CHARS);
   try { return cleanText(String(e), MAX_ERROR_CHARS); } catch { return "(unprintable)"; }
+}
+/* { permanent, reason, error_class, error_message }. Never throws: an error that
+ * cannot be read is transient ("unreadable_error"), bounded by max_attempts. */
+function classifyError(e) {
+  try {
+    const permanent = isPermanent(e);
+    const r = permanent ? e.reason : undefined;
+    const reason = permanent ? (typeof r === "string" && DEAD_REASONS.has(r) ? r : REASONS.PERMANENT_ERROR) : null;
+    const error_class = errorClassOf(e);
+    const error_message = errorMessageOf(e);
+    if (typeof error_class !== "string" || typeof error_message !== "string") throw new TypeError("unreadable");
+    return { permanent, reason, error_class, error_message };
+  } catch {
+    return { permanent: false, reason: null, error_class: "UnreadableError", error_message: REASONS.UNREADABLE_ERROR };
+  }
 }
 
 /* ---------------- policy and backoff ---------------- */
@@ -313,7 +366,15 @@ export function validateMessage(body) {
   return { ok: true, value: Object.freeze(v) };
 }
 
-export const effectKeyOf = (m) => `${m.kind}:${m.digest}`;
+/* The unit of work: admit this artifact (kind, digest) under this provenance. Two
+ * messages for the same digest with different provenance ids are different
+ * effects, so a message with bad provenance can never dead-letter a good one. */
+export const effectKeyOf = (m) => `${m.kind}:${m.digest}:${m.provenance_id}`;
+const RX_EFFECT_PARTS = /^([^:]+):(sha256:[0-9a-f]{64}):(prov_[0-9a-f]{32})$/;
+export function parseEffectKey(effect_key) {
+  const x = typeof effect_key === "string" ? RX_EFFECT_PARTS.exec(effect_key) : null;
+  return x ? { kind: x[1], digest: x[2], provenance_id: x[3] } : null;
+}
 
 /* Builds a v1 message for producers (the collector side, INT-013/014). */
 export function buildMessage({ message_id, digest, provenance_id, producer, enqueued_at, kind = "artifact.ingested" }) {
@@ -365,13 +426,25 @@ function gateFor(identity, action, authorize) {
   return null;
 }
 
-function dlqRecord({ dlq_id, message_id = null, effect_key = null, poison = false, body = null, raw = null, reason, error_class = null, error_message = null, attempts = 0, platform_attempts = null, at }) {
+function dlqRecord({ dlq_id, message_id = null, effect_key = null, poison = false, body = null, raw = null, reason, error_class = null, error_message = null, attempts = 0, platform_attempts = null, at, state = "dead" }) {
   return {
     dlq_id, message_id, effect_key, poison, body: body ? clone(body) : null, raw,
     reason, error_class, error_message, attempts, platform_attempts,
-    first_seen_at: at, last_seen_at: at, dead_at: at, state: "dead",
+    first_seen_at: at, last_seen_at: at, dead_at: at, state,
     replayed_by: null, replayed_at: null, replay_message_id: null,
   };
+}
+const platformAttempts = (msg) => (Number.isInteger(msg && msg.attempts) ? msg.attempts : null);
+
+/* Create-only: a dead effect's current message has a replayable DLQ row, rebuilt
+ * from the ledger row if a writer died between markDead and the DLQ write. */
+async function ensureEffectDeadRow(dlq, e, at, platform_attempts = null) {
+  if (!e || e.state !== "dead" || typeof e.message_id !== "string" || !e.body) return false;
+  if (await dlq.get(e.message_id)) return false;
+  return dlq.insert(dlqRecord({
+    dlq_id: e.message_id, message_id: e.message_id, effect_key: e.effect_key, body: e.body, reason: e.dead_reason || REASONS.PERMANENT_ERROR,
+    error_class: e.last_error_class || "Error", error_message: e.last_error, attempts: e.attempts, platform_attempts, at,
+  }));
 }
 
 /* ---------------- consumer ---------------- */
@@ -387,7 +460,8 @@ function dlqRecord({ dlq_id, message_id = null, effect_key = null, poison = fals
  *   producer  : { send(body, opts) } (Cloudflare Queue binding shape); required for replay
  *   quarantine: optional createQuarantine() instance; enables ctx.readArtifact()
  *   authorize : (identity, action) => true to allow replay/reconcile. Absent = deny.
- *   policy    : { max_attempts, base_delay_s, max_delay_s, lease_s } (bounded)
+ *   policy    : { max_attempts, base_delay_s, max_delay_s, lease_s } (bounded).
+ *               Leases are not renewed: keep lease_s above the p99 handler time.
  *   now       : () => ISO timestamp; random: () => [0,1); ids: () => new message id
  *   identity  : the consumer's own { role: "processor", id } used for quarantine reads;
  *               quarantine's authorize must bind it to the Worker's authenticated principal.
@@ -415,40 +489,89 @@ export function createConsumer({ ledger, dlq, handler, audit = null, producer = 
     await dlq.put(dlqRecord({
       dlq_id, message_id, poison: true, raw: cleanText(raw, MAX_RAW_CHARS), reason,
       error_class: "PoisonMessage", error_message: detail === undefined ? null : cleanText(typeof detail === "string" ? detail : JSON.stringify(detail), MAX_ERROR_CHARS),
-      attempts: 0, platform_attempts: Number.isInteger(msg.attempts) ? msg.attempts : null, at,
+      attempts: 0, platform_attempts: platformAttempts(msg), at,
     }));
     msg.ack();
     return { outcome: OUTCOMES.POISON, reason };
   }
 
-  async function settleUnclaimed(msg, entry, t) {
+  /* replay_of / replay_count are only accepted on a message the replay path made:
+   * the ledger must have recorded this message id as replay number replay_count
+   * of this effect, and replay_of must be a dead-letter record of the same effect. */
+  async function lineageForged(m, effect_key) {
+    if (m.replay_of === undefined) return null;
+    const e = await ledger.getEffect(effect_key);
+    const log = e && Array.isArray(e.replay_log) ? e.replay_log : [];
+    const entry = log.find((x) => x && x.message_id === m.message_id);
+    if (!entry || entry.count !== m.replay_count || entry.root !== m.replay_of) return "no replay of this message_id is recorded for the effect";
+    const root = await dlq.get(m.replay_of);
+    if (!root || root.poison || root.effect_key !== effect_key) return "replay_of is not a dead-letter record of this effect";
+    return null;
+  }
+
+  /* Best-effort trail of what a holder that lost its lease saw; never touches the
+   * outcome or the DLQ row. */
+  async function logAttempt(rec) {
+    if (typeof ledger.logAttempt !== "function") return;
+    try { await ledger.logAttempt(rec); } catch { /* informational only */ }
+  }
+
+  /* Before a duplicate of dead work is acknowledged, a DLQ row for this message must
+   * exist. Create-only: an existing row (dead, replayed or superseded) is never
+   * changed. The effect's current message gets a replayable "dead" row rebuilt from
+   * the ledger (covers a crash between markDead and the DLQ write); any other
+   * message gets a "superseded" row pointing at the effect's dead-letter. */
+  async function ensureDeadRecord(msg, m, effect_key, e, at) {
+    await ensureEffectDeadRow(dlq, e, at, platformAttempts(msg));
+    if (await dlq.get(m.message_id)) return;
+    await dlq.insert(dlqRecord({
+      dlq_id: m.message_id, message_id: m.message_id, effect_key, body: m, reason: e.dead_reason || REASONS.PERMANENT_ERROR,
+      error_class: "DeadDuplicate", error_message: `effect already dead-lettered under message ${e.message_id}`,
+      attempts: 0, platform_attempts: platformAttempts(msg), at, state: "superseded",
+    }));
+  }
+
+  async function settleUnclaimed(msg, m, effect_key, c, t, at) {
+    const entry = c.entry;
+    if (c.superseded) { msg.ack(); return { outcome: OUTCOMES.SUPERSEDED, effect_state: entry.state }; }
     if (entry.state === "done") { msg.ack(); return { outcome: OUTCOMES.DUPLICATE }; }
-    if (entry.state === "dead") { msg.ack(); return { outcome: OUTCOMES.DEAD_DUPLICATE, reason: entry.dead_reason }; }
+    if (entry.state === "dead") {
+      await ensureDeadRecord(msg, m, effect_key, entry, at);
+      msg.ack();
+      return { outcome: OUTCOMES.DEAD_DUPLICATE, reason: entry.dead_reason };
+    }
     const remaining = entry.lease_until ? Math.ceil((Date.parse(entry.lease_until) - t) / 1000) : pol.base_delay_s;
     const delay = Math.min(pol.max_delay_s, Math.max(1, remaining));
     msg.retry({ delaySeconds: delay });
     return { outcome: OUTCOMES.BUSY, delay_s: delay };
   }
 
-  async function leaseLost(msg, effect_key) {
+  async function leaseLost(msg, m, effect_key, owner, info) {
+    const { at } = clock();
+    await logAttempt({ effect_key, message_id: m.message_id, owner, outcome: OUTCOMES.LEASE_LOST, error_class: info ? info.error_class : null, error_message: info ? info.error_message : null, at });
     const e = await ledger.getEffect(effect_key);
-    if (e && (e.state === "done" || e.state === "dead")) { msg.ack(); return { outcome: OUTCOMES.LEASE_LOST, final_state: e.state }; }
+    if (e && e.state === "done") { msg.ack(); return { outcome: OUTCOMES.LEASE_LOST, final_state: e.state }; }
+    if (e && e.state === "dead") {
+      await ensureDeadRecord(msg, m, effect_key, e, at);
+      msg.ack();
+      return { outcome: OUTCOMES.LEASE_LOST, final_state: e.state };
+    }
     msg.retry({ delaySeconds: pol.base_delay_s });
     return { outcome: OUTCOMES.LEASE_LOST, final_state: e ? e.state : null, delay_s: pol.base_delay_s };
   }
 
+  /* Owner check first (CAS on owner + lease), then the DLQ row, then the ack. A
+   * holder that lost its lease never writes the row. A crash between the CAS and
+   * the row leaves the message unacked; its redelivery is a dead_duplicate that
+   * rebuilds the row from the ledger before acking. */
   async function deadLetter(msg, m, effect_key, owner, entry, { reason, error_class, error_message }) {
     const { at } = clock();
-    const rec = dlqRecord({
-      dlq_id: m.message_id, message_id: m.message_id, effect_key, body: m, reason, error_class, error_message,
-      attempts: entry.attempts, platform_attempts: Number.isInteger(msg.attempts) ? msg.attempts : null, at,
-    });
-    await dlq.put(rec); // record first: an ack never happens without a dead-letter record
     const ok = await ledger.markDead({ effect_key, owner, reason, error_class, error_message, at });
-    if (!ok) {
-      await dlq.put({ ...rec, state: "superseded" });
-      return leaseLost(msg, effect_key);
-    }
+    if (!ok) return leaseLost(msg, m, effect_key, owner, { error_class, error_message });
+    await dlq.put(dlqRecord({
+      dlq_id: m.message_id, message_id: m.message_id, effect_key, body: m, reason, error_class, error_message,
+      attempts: entry.attempts, platform_attempts: platformAttempts(msg), at,
+    }));
     msg.ack();
     return { outcome: OUTCOMES.DEAD, reason, attempts: entry.attempts };
   }
@@ -477,6 +600,24 @@ export function createConsumer({ ledger, dlq, handler, audit = null, producer = 
     return Object.freeze(ctx);
   }
 
+  /* Reads a handler result once; a hostile value (throwing getters, Proxy traps,
+   * cycles, oversize) is a permanent bad_result, never a consumer crash. */
+  function inspectResult(result) {
+    try {
+      if (result && typeof result === "object" && result.permanent === true) {
+        const msgText = result.message, reason = result.reason;
+        return { err: new PermanentError(typeof msgText === "string" ? msgText : "handler reported a permanent failure", { reason: typeof reason === "string" ? reason : undefined }) };
+      }
+      const s = JSON.stringify(result === undefined ? null : result);
+      if (typeof s !== "string" || byteLen(s) > MAX_RESULT_BYTES) throw new Error("result too large");
+      return { stored: JSON.parse(s) };
+    } catch (e) {
+      let why = "unreadable";
+      try { why = String(e && e.message); } catch { /* keep default */ }
+      return { err: new PermanentError("handler result is not storable: " + why, { reason: REASONS.BAD_RESULT }) };
+    }
+  }
+
   async function processMessage(msg) {
     let at, t;
     try { ({ at, t } = clock()); } catch (e) { msg.retry({ delaySeconds: pol.base_delay_s }); return { outcome: OUTCOMES.STORE_ERROR }; }
@@ -487,10 +628,12 @@ export function createConsumer({ ledger, dlq, handler, audit = null, producer = 
       const effect_key = effectKeyOf(m);
       const idx = await ledger.indexMessage({ message_id: m.message_id, effect_key, at });
       if (!idx.ok) return await poison(msg, REASONS.MESSAGE_ID_CONFLICT, "message_id already bound to another effect", at, m.message_id);
+      const forged = await lineageForged(m, effect_key);
+      if (forged) return await poison(msg, REASONS.LINEAGE_FORGED, forged, at, m.message_id);
 
       const owner = `${instance}:${++seq}`;
       const c = await ledger.claim({ effect_key, message_id: m.message_id, owner, now: at, lease_until: iso(t + pol.lease_s * 1000), body: m });
-      if (!c.ok) return Object.assign(await settleUnclaimed(msg, c.entry, t), { message_id: m.message_id });
+      if (!c.ok) return Object.assign(await settleUnclaimed(msg, m, effect_key, c, t, at), { message_id: m.message_id });
       const entry = c.entry;
       if (entry.attempts > pol.max_attempts) {
         return Object.assign(await deadLetter(msg, m, effect_key, owner, entry, {
@@ -501,42 +644,33 @@ export function createConsumer({ ledger, dlq, handler, audit = null, producer = 
 
       let result, err = null;
       try { result = await handler(contextFor(m, effect_key, entry.attempts)); } catch (e) { err = e === undefined || e === null ? new Error("handler threw " + String(e)) : e; }
-      if (!err && result && typeof result === "object" && result.permanent === true) {
-        err = new PermanentError(typeof result.message === "string" ? result.message : "handler reported a permanent failure", { reason: result.reason });
-      }
       let stored = null;
-      if (!err) {
-        try {
-          const s = JSON.stringify(result === undefined ? null : result);
-          if (typeof s !== "string" || byteLen(s) > MAX_RESULT_BYTES) throw new Error("result too large");
-          stored = JSON.parse(s);
-        } catch (e) {
-          err = new PermanentError("handler result is not storable: " + (e && e.message), { reason: REASONS.BAD_RESULT });
-        }
-      }
+      if (!err) ({ err = null, stored = null } = inspectResult(result));
       if (!err) {
         const ok = await ledger.complete({ effect_key, owner, result: stored, at: clock().at });
-        if (!ok) return Object.assign(await leaseLost(msg, effect_key), { message_id: m.message_id });
+        if (!ok) return Object.assign(await leaseLost(msg, m, effect_key, owner, null), { message_id: m.message_id });
         msg.ack();
         return { outcome: OUTCOMES.DONE, message_id: m.message_id, attempts: entry.attempts };
       }
-      const info = { error_class: errorClassOf(err), error_message: errorMessageOf(err) };
-      if (isPermanent(err)) {
-        const reason = DEAD_REASONS.has(err.reason) ? err.reason : REASONS.PERMANENT_ERROR;
-        return Object.assign(await deadLetter(msg, m, effect_key, owner, entry, { reason, ...info }), { message_id: m.message_id });
+      const k = classifyError(err);
+      const info = { error_class: k.error_class, error_message: k.error_message };
+      if (k.permanent) {
+        return Object.assign(await deadLetter(msg, m, effect_key, owner, entry, { reason: k.reason, ...info }), { message_id: m.message_id });
       }
       if (entry.attempts >= pol.max_attempts) {
         return Object.assign(await deadLetter(msg, m, effect_key, owner, entry, { reason: REASONS.MAX_ATTEMPTS_EXCEEDED, ...info }), { message_id: m.message_id });
       }
       const rel = await ledger.release({ effect_key, owner, ...info, at: clock().at });
-      if (!rel) return Object.assign(await leaseLost(msg, effect_key), { message_id: m.message_id });
+      if (!rel) return Object.assign(await leaseLost(msg, m, effect_key, owner, info), { message_id: m.message_id });
       const delay = backoffDelay(entry.attempts, pol, random);
       msg.retry({ delaySeconds: delay });
-      return { outcome: OUTCOMES.RETRY, message_id: m.message_id, attempts: entry.attempts, delay_s: delay };
+      return { outcome: OUTCOMES.RETRY, message_id: m.message_id, attempts: entry.attempts, delay_s: delay, error_class: info.error_class };
     } catch (e) {
       // An adapter failed. Never ack: the platform redelivers and the ledger converges.
       try { msg.retry({ delaySeconds: pol.base_delay_s }); } catch { /* platform retries the batch */ }
-      return { outcome: OUTCOMES.STORE_ERROR, error: cleanText(e && e.message || e, MAX_ERROR_CHARS) };
+      let error = "store error";
+      try { error = cleanText(e && e.message || e, MAX_ERROR_CHARS); } catch { /* keep default */ }
+      return { outcome: OUTCOMES.STORE_ERROR, error };
     }
   }
 
@@ -553,7 +687,9 @@ export function createConsumer({ ledger, dlq, handler, audit = null, producer = 
 
   /* Consumer for the platform dead-letter queue (messages Cloudflare gave up on
    * after max_retries, e.g. a consumer that kept crashing). Records them in the
-   * DLQ store so replay and reporting see one place. */
+   * DLQ store so replay and reporting see one place. Same rules as the consumer:
+   * ledger CAS before the DLQ row, the dead row is keyed by the effect's current
+   * message id, and every acked message has a DLQ row. */
   async function intakeDeadLetters(batch) {
     const messages = batch && Array.isArray(batch.messages) ? batch.messages : [];
     const results = [];
@@ -563,16 +699,34 @@ export function createConsumer({ ledger, dlq, handler, audit = null, producer = 
         const v = validateMessage(msg.body);
         if (!v.ok) { results.push({ id: msg.id, ...(await poison(msg, v.reason, v.detail, at)) }); continue; }
         const m = v.value, effect_key = effectKeyOf(m);
+        const forged = await lineageForged(m, effect_key);
+        if (forged) { results.push({ id: msg.id, ...(await poison(msg, REASONS.LINEAGE_FORGED, forged, at, m.message_id)), message_id: m.message_id }); continue; }
         const e = await ledger.getEffect(effect_key);
-        if (e && e.state === "done") { msg.ack(); results.push({ id: msg.id, outcome: OUTCOMES.DUPLICATE, message_id: m.message_id }); continue; }
-        const rec = dlqRecord({ dlq_id: m.message_id, message_id: m.message_id, effect_key, body: m, reason: REASONS.PLATFORM_DEAD_LETTER, error_class: "PlatformDeadLetter", error_message: "delivered to the platform dead-letter queue", attempts: e ? e.attempts : 0, platform_attempts: Number.isInteger(msg.attempts) ? msg.attempts : null, at });
-        await dlq.put(rec);
-        if (e && e.state !== "dead") {
-          const ok = await ledger.markDead({ effect_key, owner: null, reason: REASONS.PLATFORM_DEAD_LETTER, error_class: "PlatformDeadLetter", error_message: rec.error_message, at, now: at });
-          if (!ok) await dlq.put({ ...rec, state: "superseded" });
+        const done = (outcome, extra = {}) => { msg.ack(); results.push({ id: msg.id, outcome, message_id: m.message_id, ...extra }); };
+        if (e && e.state === "done") { done(OUTCOMES.DUPLICATE); continue; }
+        if (e && Array.isArray(e.replay_log) && e.replay_log.some((x) => x && x.parent === m.message_id)) { done(OUTCOMES.SUPERSEDED); continue; }
+        if (e && e.state === "dead") { await ensureDeadRecord(msg, m, effect_key, e, at); done(OUTCOMES.DEAD_DUPLICATE, { reason: e.dead_reason }); continue; }
+        const error_message = "delivered to the platform dead-letter queue";
+        const base = { effect_key, reason: REASONS.PLATFORM_DEAD_LETTER, error_class: "PlatformDeadLetter", error_message, platform_attempts: platformAttempts(msg), at };
+        if (!e) {
+          // No ledger row (e.g. the ledger was down for every delivery): the DLQ row is the only record.
+          await dlq.put(dlqRecord({ ...base, dlq_id: m.message_id, message_id: m.message_id, body: m, attempts: 0 }));
+          done(OUTCOMES.DEAD, { reason: REASONS.PLATFORM_DEAD_LETTER });
+          continue;
         }
-        msg.ack();
-        results.push({ id: msg.id, outcome: OUTCOMES.DEAD, reason: REASONS.PLATFORM_DEAD_LETTER, message_id: m.message_id });
+        const ok = await ledger.markDead({ effect_key, owner: null, reason: REASONS.PLATFORM_DEAD_LETTER, error_class: "PlatformDeadLetter", error_message, at, now: at });
+        if (!ok) {
+          // A live holder owns the effect; it records the outcome. Keep a trail for this message.
+          if (!(await dlq.get(m.message_id))) await dlq.insert(dlqRecord({ ...base, dlq_id: m.message_id, message_id: m.message_id, body: m, attempts: 0, state: "superseded" }));
+          done(OUTCOMES.SUPERSEDED, { effect_state: e.state });
+          continue;
+        }
+        const cur = e.message_id || m.message_id;
+        await dlq.put(dlqRecord({ ...base, dlq_id: cur, message_id: cur, body: e.body || m, attempts: e.attempts }));
+        if (cur !== m.message_id && !(await dlq.get(m.message_id))) {
+          await dlq.insert(dlqRecord({ ...base, dlq_id: m.message_id, message_id: m.message_id, body: m, attempts: 0, state: "superseded", error_message: `effect dead-lettered under message ${cur}` }));
+        }
+        done(OUTCOMES.DEAD, { reason: REASONS.PLATFORM_DEAD_LETTER });
       } catch (e) {
         try { msg.retry({ delaySeconds: pol.base_delay_s }); } catch { /* ignore */ }
         results.push({ id: msg.id, outcome: OUTCOMES.STORE_ERROR });
@@ -586,7 +740,13 @@ export function createConsumer({ ledger, dlq, handler, audit = null, producer = 
   }
 
   /* replay({ identity, message_id, reason }): reviewer-only, audited re-enqueue of a
-   * dead-lettered message under a new message_id that keeps lineage. */
+   * dead-lettered message under a new message_id that keeps lineage.
+   * Order: gate -> checks -> audit(queue.replay) -> ledger.revive (CAS dead -> received
+   * under the new id) -> producer.send -> dlq.markReplayed -> audit(result). A failed
+   * step is compensated where possible and always audited (outcome "failed", step).
+   * A replay interrupted after revive is finished by calling replay again on the
+   * same record (resume): it re-sends if the replay message was never claimed and
+   * marks the record, without a second revive or a second replay count. */
   async function replay({ identity, message_id, reason } = {}) {
     const { at } = clock();
     const who = snapIdentity(identity);
@@ -606,6 +766,7 @@ export function createConsumer({ ledger, dlq, handler, audit = null, producer = 
     if (typeof message_id !== "string" || !RX.message_id.test(message_id)) return deny(fail(REASONS.BAD_MESSAGE_ID));
     if (!audit) return fail(REASONS.AUDIT_FAILED, "no audit adapter");
     if (!producer || typeof producer.send !== "function") return deny(fail(REASONS.ENQUEUE_FAILED, "no producer"));
+    const result = (new_message_id, outcome, step = null, extra = {}) => auditSafe({ action: "queue.replay.result", ...base, new_message_id, outcome, step, ...extra });
     try {
       const rec = await dlq.get(message_id);
       if (!rec) return deny(fail(REASONS.NOT_IN_DLQ));
@@ -613,36 +774,76 @@ export function createConsumer({ ledger, dlq, handler, audit = null, producer = 
       if (rec.state !== "dead") return deny(fail(REASONS.NOT_IN_DLQ, rec.state));
       if (rec.poison || !rec.body) return deny(fail(REASONS.NOT_REPLAYABLE));
       const prev = validateMessage(rec.body);
-      if (!prev.ok) return deny(fail(REASONS.NOT_REPLAYABLE));
-      const count = (prev.value.replay_count || 0) + 1;
-      if (count > MAX_REPLAYS) return deny(fail(REASONS.REPLAY_LIMIT, { max: MAX_REPLAYS }));
+      if (!prev.ok || effectKeyOf(prev.value) !== rec.effect_key) return deny(fail(REASONS.NOT_REPLAYABLE));
       const effect = await ledger.getEffect(rec.effect_key);
+      const log = effect && Array.isArray(effect.replay_log) ? effect.replay_log : [];
+      const why = cleanText(reason.trim(), MAX_REASON_CHARS);
+      const prior_state = { dlq: rec.state, effect: effect ? effect.state : null, dead_reason: rec.reason, attempts: rec.attempts };
+
+      // Resume: this record was already replayed (revive happened) but a later step did not finish.
+      const pending = log.find((x) => x && x.parent === message_id);
+      if (pending) {
+        const audit_id = await auditSafe({ action: "queue.replay", ...base, reason: why, effect_key: rec.effect_key, prior_state, replay_count: pending.count, new_message_id: pending.message_id, outcome: "resume" });
+        if (!audit_id) return fail(REASONS.AUDIT_FAILED);
+        const unsent = effect.state === "received" && effect.message_id === pending.message_id && effect.attempts === 0;
+        if (unsent) {
+          try { await producer.send(clone(effect.body)); } catch {
+            await result(pending.message_id, "failed", "send", { replay_count: pending.count });
+            return fail(REASONS.ENQUEUE_FAILED, "resume: send failed; call replay again");
+          }
+        }
+        let marked = false;
+        try { marked = await dlq.markReplayed(message_id, { replayed_by: pending.audit_id || audit_id, replayed_at: at, replay_message_id: pending.message_id }); } catch { marked = false; }
+        if (!marked) {
+          await result(pending.message_id, "failed", "mark_replayed", { replay_count: pending.count });
+          return fail(REASONS.REPLAY_INCOMPLETE, { new_message_id: pending.message_id, step: "mark_replayed" });
+        }
+        await result(pending.message_id, "resumed", null, { replay_count: pending.count });
+        return { ok: true, resumed: true, audit_id, message_id, new_message_id: pending.message_id, replay_of: effect.body && effect.body.replay_of, replay_count: pending.count, resent: unsent };
+      }
+
       if (effect && effect.state === "done") return deny(fail(REASONS.EFFECT_DONE));
+      if (effect && effect.state !== "dead") return deny(fail(REASONS.EFFECT_IN_FLIGHT, effect.state));
+      if (effect && effect.message_id && effect.message_id !== message_id) return deny(fail(REASONS.NOT_REPLAYABLE, "not the effect's current dead-letter record"));
+      const count = (effect && Number.isInteger(effect.replays) ? effect.replays : 0) + 1;
+      if (count > MAX_REPLAYS) return deny(fail(REASONS.REPLAY_LIMIT, { max: MAX_REPLAYS }));
       const new_message_id = nextId();
-      const body = validateMessage({ ...prev.value, message_id: new_message_id, enqueued_at: at, replay_of: prev.value.replay_of || prev.value.message_id, replay_count: count });
+      const root = prev.value.replay_of || prev.value.message_id;
+      const body = validateMessage({ ...prev.value, message_id: new_message_id, enqueued_at: at, replay_of: root, replay_count: count });
       if (!body.ok) return fail(REASONS.STORE_ERROR, "replay body invalid: " + body.reason);
-      const auditRow = {
-        action: "queue.replay", ...base, reason: cleanText(reason.trim(), MAX_REASON_CHARS), effect_key: rec.effect_key,
-        prior_state: { dlq: rec.state, effect: effect ? effect.state : null, dead_reason: rec.reason, attempts: rec.attempts },
-        replay_count: count, new_message_id, outcome: "authorized",
-      };
       let audit_id;
-      try { audit_id = await audit.append(auditRow); } catch (e) { return fail(REASONS.AUDIT_FAILED); }
+      try {
+        audit_id = await audit.append({ action: "queue.replay", ...base, reason: why, effect_key: rec.effect_key, prior_state, replay_count: count, new_message_id, outcome: "authorized" });
+      } catch (e) { return fail(REASONS.AUDIT_FAILED); }
       if (!audit_id) return fail(REASONS.AUDIT_FAILED);
-      // The audit record exists; only now change state and re-enqueue.
-      const marked = await dlq.markReplayed(message_id, { replayed_by: audit_id, replayed_at: at, replay_message_id: new_message_id });
-      if (!marked) { await auditSafe({ action: "queue.replay.result", ...base, new_message_id, outcome: REASONS.ALREADY_REPLAYED }); return fail(REASONS.ALREADY_REPLAYED); }
-      if (effect && effect.state === "dead") await ledger.revive({ effect_key: rec.effect_key, at });
+
+      // Step 1: revive (CAS: dead or absent -> received under the new message id, replay count + 1).
+      let revived = false;
+      try {
+        revived = await ledger.revive({ effect_key: rec.effect_key, expect: effect ? "dead" : "absent", replay_count: count, message_id: new_message_id, body: body.value, parent: message_id, root, audit_id, at });
+      } catch { revived = false; }
+      if (!revived) {
+        await result(new_message_id, "failed", "revive", { replay_count: count });
+        return fail(REASONS.STORE_ERROR, "revive failed or the effect changed; nothing was enqueued");
+      }
+      // Step 2: send. On failure undo step 1 (best effort; if that fails too, replay again resumes).
       try {
         await producer.send({ ...body.value });
       } catch (e) {
-        await dlq.revertReplay(message_id);
-        if (effect && effect.state === "dead") await ledger.markDead({ effect_key: rec.effect_key, owner: null, reason: rec.reason, error_class: rec.error_class, error_message: rec.error_message, at, now: at });
-        await auditSafe({ action: "queue.replay.result", ...base, new_message_id, outcome: REASONS.ENQUEUE_FAILED });
-        return fail(REASONS.ENQUEUE_FAILED);
+        let undone = false;
+        try { undone = await ledger.unrevive({ effect_key: rec.effect_key, message_id: new_message_id, at }); } catch { undone = false; }
+        await result(new_message_id, "failed", "send", { replay_count: count, prior_state: { compensated: undone } });
+        return fail(REASONS.ENQUEUE_FAILED, undone ? undefined : "effect left received; call replay again to resume");
       }
-      await auditSafe({ action: "queue.replay.result", ...base, new_message_id, outcome: "enqueued" });
-      return { ok: true, audit_id, message_id, new_message_id, replay_of: body.value.replay_of, replay_count: count };
+      // Step 3: mark the record. The message is already enqueued; on failure replay again resumes.
+      let marked = false;
+      try { marked = await dlq.markReplayed(message_id, { replayed_by: audit_id, replayed_at: at, replay_message_id: new_message_id }); } catch { marked = false; }
+      if (!marked) {
+        await result(new_message_id, "failed", "mark_replayed", { replay_count: count });
+        return fail(REASONS.REPLAY_INCOMPLETE, { new_message_id, step: "mark_replayed" });
+      }
+      await result(new_message_id, "enqueued", null, { replay_count: count });
+      return { ok: true, audit_id, message_id, new_message_id, replay_of: root, replay_count: count };
     } catch (e) {
       return fail(REASONS.STORE_ERROR, cleanText(e && e.message || e, MAX_ERROR_CHARS));
     }
@@ -657,12 +858,28 @@ export function createConsumer({ ledger, dlq, handler, audit = null, producer = 
 
 /* ---------------- reconciliation ---------------- */
 
+/* An inventory lister returns an array (complete) or { keys|rows, complete }.
+ * Anything else, a throw, or complete !== true is an incomplete listing. */
+async function readListing(fn, field) {
+  let out;
+  try { out = await fn(); } catch (e) { return { ok: false, detail: `${field} listing failed` }; }
+  let items = out, complete = true;
+  if (out && !Array.isArray(out) && typeof out === "object") { items = out[field]; complete = out.complete === true; }
+  if (!Array.isArray(items)) return { ok: false, detail: `${field} listing is not a list` };
+  if (!complete) return { ok: false, detail: `${field} listing is truncated or incomplete` };
+  return { ok: true, items: [...items] };
+}
+
 /**
  * reconcile({ identity, authorize, inventory, ledger, dlq, now })
- *   inventory: { listObjectKeys() -> string[], listObjectRows() -> [{ digest, key, size }] }
- * (c) stale leases -> retry; (a) objects without manifest rows -> orphan findings
- * (never deleted, no provenance invented); (b) rows without objects -> finding,
- * and pending work on that digest is dead-lettered (artifact_missing). Idempotent.
+ *   inventory: { listObjectKeys() -> string[] | { keys, complete }, listObjectRows() -> [{ digest, key, size }] | { rows, complete } }
+ * The inventory is read first; if either listing failed or is incomplete nothing is
+ * changed and the result is inventory_incomplete (a partial listing would make
+ * every unlisted object look missing). Then: (c) stale leases -> retry;
+ * (a) objects without manifest rows -> orphan findings (never deleted, no
+ * provenance invented); (b) rows without objects -> finding, and pending work on
+ * that digest is dead-lettered (artifact_missing) under the effect's current
+ * message id as a new row. Idempotent.
  */
 export async function reconcile({ identity, authorize, inventory, ledger, dlq, now = () => new Date().toISOString() } = {}) {
   const g = gateFor(identity, QUEUE_ACTIONS.RECONCILE, authorize);
@@ -673,6 +890,14 @@ export async function reconcile({ identity, authorize, inventory, ledger, dlq, n
   const t = Date.parse(now());
   if (!Number.isFinite(t)) return fail(REASONS.STORE_ERROR, "bad clock");
   const at = iso(t);
+  const lk = await readListing(() => inventory.listObjectKeys(), "keys");
+  if (!lk.ok) return fail(REASONS.INVENTORY_INCOMPLETE, lk.detail);
+  const lr = await readListing(() => inventory.listObjectRows(), "rows");
+  if (!lr.ok) return fail(REASONS.INVENTORY_INCOMPLETE, lr.detail);
+  const keys = lk.items, rows = lr.items;
+  if (!keys.every((k) => typeof k === "string") || !rows.every((r) => r && typeof r.digest === "string" && typeof r.key === "string")) {
+    return fail(REASONS.INVENTORY_INCOMPLETE, "inventory entries are malformed");
+  }
   const report = {
     ok: true, at,
     stale_leases: { found: 0, released: 0 },
@@ -686,8 +911,6 @@ export async function reconcile({ identity, authorize, inventory, ledger, dlq, n
     report.stale_leases.found = released.length;
     report.stale_leases.released = released.length;
 
-    const keys = [...(await inventory.listObjectKeys())];
-    const rows = [...(await inventory.listObjectRows())];
     const keySet = new Set(keys);
     const rowDigests = new Set(rows.map((r) => r.digest));
 
@@ -715,15 +938,18 @@ export async function reconcile({ identity, authorize, inventory, ledger, dlq, n
       report.missing.items.push(row.digest);
       if (await ledger.recordFinding({ kind: "missing_object", key: row.key, digest: row.digest, at })) report.missing.recorded++;
       for (const e of effects.filter((x) => x.digest === row.digest)) {
-        if (e.state === "dead") continue;
+        if (e.state === "dead") { await ensureEffectDeadRow(dlq, e, at); continue; }
         if (e.state === "done") {
           if (await ledger.recordFinding({ kind: "missing_after_done", key: e.effect_key, digest: row.digest, at })) report.missing.after_done++;
           continue;
         }
         if (e.state === "processing" && Date.parse(e.lease_until) > t) { report.missing.deferred++; continue; }
         const message = "quarantine object missing for a registered digest";
-        await dlq.put(dlqRecord({ dlq_id: e.message_id, message_id: e.message_id, effect_key: e.effect_key, body: e.body, reason: REASONS.ARTIFACT_MISSING, error_class: "ArtifactMissing", error_message: message, attempts: e.attempts, at }));
-        if (await ledger.markDead({ effect_key: e.effect_key, owner: null, reason: REASONS.ARTIFACT_MISSING, error_class: "ArtifactMissing", error_message: message, at, now: at })) report.missing.dead_lettered++;
+        // Ledger CAS first; the row goes under the effect's CURRENT message id (after a
+        // replay that is the replay's id), as a new row: a replayed row is never touched.
+        if (!(await ledger.markDead({ effect_key: e.effect_key, owner: null, reason: REASONS.ARTIFACT_MISSING, error_class: "ArtifactMissing", error_message: message, at, now: at }))) continue;
+        report.missing.dead_lettered++;
+        await ensureEffectDeadRow(dlq, { ...e, state: "dead", dead_reason: REASONS.ARTIFACT_MISSING, last_error_class: "ArtifactMissing", last_error: message }, at);
       }
     }
     return report;
@@ -738,20 +964,35 @@ export async function reconcile({ identity, authorize, inventory, ledger, dlq, n
  * its read and its write, so each call is an atomic compare-and-set here. The D1
  * implementation (INT-019, #1087) maps each to one conditional statement, e.g.
  *   claim:    INSERT ... ON CONFLICT(effect_key) DO UPDATE SET state='processing', attempts=attempts+1, owner=?, lease_until=?
- *             WHERE state IN ('received','retry') OR (state='processing' AND lease_until <= ?) RETURNING *
+ *             WHERE (state IN ('received','retry') OR (state='processing' AND lease_until <= ?))
+ *               AND NOT EXISTS (SELECT 1 FROM intel_queue_replays WHERE effect_key=? AND parent=?) RETURNING *
  *   complete: UPDATE intel_queue_effects SET state='done', result=?, owner=NULL WHERE effect_key=? AND state='processing' AND owner=?
+ *   revive:   UPDATE intel_queue_effects SET state='received', attempts=0, replays=?, message_id=?, body=?
+ *             WHERE effect_key=? AND state='dead' AND replays=?-1 (plus INSERT into intel_queue_replays in the same batch)
  * Proposed tables (no migration here):
  *   intel_queue_messages(message_id PK, effect_key, first_seen_at, last_seen_at, deliveries)
- *   intel_queue_effects(effect_key PK, kind, digest, state, attempts, owner, lease_until, message_id, body,
- *                       result, last_error_class, last_error, dead_reason, first_seen_at, updated_at, done_at)
+ *   intel_queue_effects(effect_key PK, kind, digest, provenance_id, state, attempts, owner, lease_until, message_id, body,
+ *                       result, last_error_class, last_error, dead_reason, replays, first_seen_at, updated_at, done_at)
+ *   intel_queue_replays(effect_key, message_id, count, parent, root, audit_id, at; PK(effect_key, count))
+ *   intel_queue_attempts(effect_key, message_id, owner, outcome, error_class, error_message, at) append-only
  *   intel_queue_findings(kind, key, digest, first_seen_at, PRIMARY KEY(kind, key)) */
 export function memoryLedger() {
   const effects = new Map();
   const messages = new Map();
   const findings = new Map();
+  const attempts = [];
   const expired = (e, nowIso) => e.state === "processing" && Date.parse(e.lease_until) <= Date.parse(nowIso);
   let failing = false;
   const guard = () => { if (failing) throw new Error("ledger unavailable"); };
+  const isParent = (e, message_id) => e.replay_log.some((x) => x.parent === message_id);
+  function newEffect(effect_key, at) {
+    const p = parseEffectKey(effect_key) || { kind: null, digest: null, provenance_id: null };
+    return {
+      effect_key, kind: p.kind, digest: p.digest, provenance_id: p.provenance_id, state: "received", attempts: 0, owner: null, lease_until: null,
+      message_id: null, body: null, result: null, last_error_class: null, last_error: null, dead_reason: null,
+      replays: 0, replay_log: [], first_seen_at: at, updated_at: at, done_at: null,
+    };
+  }
   return {
     async indexMessage({ message_id, effect_key, at }) {
       guard();
@@ -763,19 +1004,17 @@ export function memoryLedger() {
     },
     async getMessage(message_id) { guard(); return clone(messages.get(message_id)); },
     async getEffect(effect_key) { guard(); return clone(effects.get(effect_key)); },
+    /* A message whose DLQ record was replayed (a replay parent) can no longer claim:
+     * the replay message carries the effect. */
     async claim({ effect_key, message_id, owner, now, lease_until, body }) {
       guard();
       const e = effects.get(effect_key);
       if (!e) {
-        const sep = effect_key.indexOf(":");
-        const n = {
-          effect_key, kind: effect_key.slice(0, sep), digest: effect_key.slice(sep + 1), state: "processing", attempts: 1, owner, lease_until,
-          message_id, body: clone(body), result: null, last_error_class: null, last_error: null, dead_reason: null,
-          first_seen_at: now, updated_at: now, done_at: null,
-        };
+        const n = Object.assign(newEffect(effect_key, now), { state: "processing", attempts: 1, owner, lease_until, message_id, body: clone(body) });
         effects.set(effect_key, n);
         return { ok: true, entry: clone(n), prior_state: null };
       }
+      if (isParent(e, message_id)) return { ok: false, entry: clone(e), superseded: true };
       if (!(CLAIMABLE_STATES.includes(e.state) || expired(e, now))) return { ok: false, entry: clone(e) };
       const prior_state = e.state;
       Object.assign(e, { state: "processing", attempts: e.attempts + 1, owner, lease_until, message_id, body: clone(body), updated_at: now });
@@ -807,11 +1046,40 @@ export function memoryLedger() {
       Object.assign(e, { state: "dead", owner: null, lease_until: null, dead_reason: reason, last_error_class: error_class, last_error: error_message, updated_at: at });
       return true;
     },
-    async revive({ effect_key, at }) {
+    /* CAS: (expect "dead": state dead) or (expect "absent": no row), and replays ===
+     * replay_count - 1. Sets received under the replay's message id and records the
+     * replay (message_id, count, parent, root, audit_id). */
+    async revive({ effect_key, expect, replay_count, message_id, body, parent, root, audit_id = null, at }) {
+      guard();
+      let e = effects.get(effect_key);
+      if (expect === "absent") {
+        if (e) return false;
+        e = newEffect(effect_key, at);
+      } else if (!e || e.state !== "dead") {
+        return false;
+      }
+      if (!Number.isInteger(replay_count) || e.replays !== replay_count - 1 || replay_count > MAX_REPLAYS) return false;
+      const prior = clone({ ...e, replay_log: undefined });
+      Object.assign(e, {
+        state: "received", attempts: 0, owner: null, lease_until: null, dead_reason: null, message_id, body: clone(body), replays: replay_count, updated_at: at,
+      });
+      e.replay_log.push({ message_id, count: replay_count, parent, root, audit_id, at, prior: expect === "absent" ? null : prior });
+      effects.set(effect_key, e);
+      return true;
+    },
+    /* Compensation for a replay whose send failed. CAS: still received under that
+     * replay's message id and never claimed. Restores the dead row (or removes a row
+     * the replay created) and forgets the replay. */
+    async unrevive({ effect_key, message_id, at }) {
       guard();
       const e = effects.get(effect_key);
-      if (!e || e.state !== "dead") return false;
-      Object.assign(e, { state: "received", attempts: 0, dead_reason: null, updated_at: at });
+      if (!e || e.state !== "received" || e.message_id !== message_id || e.attempts !== 0) return false;
+      const last = e.replay_log.at(-1);
+      if (!last || last.message_id !== message_id) return false;
+      if (last.prior === null) { effects.delete(effect_key); return true; }
+      e.replay_log.pop();
+      const { replay_log: _ignored, ...prior } = last.prior;
+      Object.assign(e, { ...prior, updated_at: at });
       return true;
     },
     async releaseExpired({ now }) {
@@ -825,6 +1093,8 @@ export function memoryLedger() {
       return out;
     },
     async listEffects() { guard(); return [...effects.values()].map(clone); },
+    async logAttempt(rec) { guard(); attempts.push(clone(rec)); return true; },
+    async listAttempts() { guard(); return attempts.map(clone); },
     async recordFinding({ kind, key, digest, at }) {
       guard();
       const id = kind + "|" + key;
@@ -838,23 +1108,29 @@ export function memoryLedger() {
   };
 }
 
-/* In-memory dead-letter store. put() upserts by dlq_id, keeping first_seen_at and
- * replay state. D1 (INT-019): intel_queue_dlq(dlq_id PK, ...DLQ_FIELDS). */
+/* In-memory dead-letter store. D1 (INT-019): intel_queue_dlq(dlq_id PK, ...DLQ_FIELDS).
+ *   insert(rec): create-only; false if the dlq_id exists.
+ *   put(rec):    upsert keeping first_seen_at; refuses (false) to change a replayed
+ *                row or to downgrade a dead row to superseded.
+ *   markReplayed: CAS dead -> replayed. */
 export function memoryDlq() {
   const rows = new Map();
   let failing = false;
   const guard = () => { if (failing) throw new Error("dlq unavailable"); };
   return {
+    async insert(rec) {
+      guard();
+      if (rows.has(rec.dlq_id)) return false;
+      rows.set(rec.dlq_id, clone(rec));
+      return true;
+    },
     async put(rec) {
       guard();
       const prev = rows.get(rec.dlq_id);
       if (!prev) { rows.set(rec.dlq_id, clone(rec)); return true; }
-      const keepReplay = prev.state === "replayed";
-      rows.set(rec.dlq_id, {
-        ...clone(rec), first_seen_at: prev.first_seen_at,
-        state: keepReplay ? "replayed" : rec.state,
-        replayed_by: prev.replayed_by, replayed_at: prev.replayed_at, replay_message_id: prev.replay_message_id,
-      });
+      if (prev.state === "replayed") return false;
+      if (prev.state === "dead" && rec.state !== "dead") return false;
+      rows.set(rec.dlq_id, { ...clone(rec), first_seen_at: prev.first_seen_at });
       return true;
     },
     async get(dlq_id) { guard(); return clone(rows.get(dlq_id)); },
@@ -863,13 +1139,6 @@ export function memoryDlq() {
       const r = rows.get(dlq_id);
       if (!r || r.state !== "dead") return false;
       Object.assign(r, { state: "replayed", replayed_by, replayed_at, replay_message_id });
-      return true;
-    },
-    async revertReplay(dlq_id) {
-      guard();
-      const r = rows.get(dlq_id);
-      if (!r || r.state !== "replayed") return false;
-      Object.assign(r, { state: "dead", replayed_by: null, replayed_at: null, replay_message_id: null });
       return true;
     },
     list() { return [...rows.values()].map(clone); },
@@ -903,18 +1172,22 @@ export function memoryInventory(objects, manifest) {
 
 /* Inventory over an R2 bucket binding (paginated list on the quarantine prefix)
  * and a row lister supplied by the D1 manifest (INT-019). */
-export function r2Inventory(bucket, listObjectRows, prefix = "quarantine/") {
+export function r2Inventory(bucket, listObjectRows, prefix = "quarantine/", maxPages = 10000) {
   return {
+    /* { keys, complete }: complete is false when a page has no objects list, the
+     * cursor is missing, or the page cap is hit; reconcile then changes nothing. */
     async listObjectKeys() {
-      const out = [];
+      const keys = [];
       let cursor;
-      for (let i = 0; i < 10000; i++) {
+      for (let i = 0; i < maxPages; i++) {
         const page = await bucket.list({ prefix, cursor });
-        for (const o of page.objects || []) out.push(o.key);
-        if (!page.truncated) break;
+        if (!page || !Array.isArray(page.objects)) return { keys, complete: false };
+        for (const o of page.objects) keys.push(o && o.key);
+        if (!page.truncated) return { keys, complete: true };
+        if (typeof page.cursor !== "string" || !page.cursor) return { keys, complete: false };
         cursor = page.cursor;
       }
-      return out;
+      return { keys, complete: false };
     },
     listObjectRows,
   };

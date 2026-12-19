@@ -72,20 +72,21 @@
       "replay_of": {
         "type": "string",
         "pattern": "^(?:[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
-        "description": "optional; root message_id of the replay lineage; present only with replay_count"
+        "description": "optional; root message_id of the replay lineage; present only with replay_count; only accepted when the ledger recorded this message_id as that replay of the effect and replay_of is a dead-letter record of the same effect (else poison lineage_forged)"
       },
       "replay_count": {
         "type": "integer",
         "minimum": 1,
         "maximum": 3,
-        "description": "optional; 1-based replay number in the lineage"
+        "description": "optional; 1-based replay number of the effect (counted per effect key, across lineages)"
       }
     },
     "malformed_handling": "poison: dead-lettered at once with a reason, acknowledged, never retried"
   },
   "effect_key": {
-    "format": "<kind>:<digest>",
-    "pattern": "^artifact\\.ingested:sha256:[0-9a-f]{64}$"
+    "format": "<kind>:<digest>:<provenance_id>",
+    "pattern": "^artifact\\.ingested:sha256:[0-9a-f]{64}:prov_[0-9a-f]{32}$",
+    "meaning": "admit this artifact under this provenance; a message with a bad provenance_id is a different effect and cannot dead-letter a valid one"
   },
   "ledger": {
     "states": [
@@ -159,9 +160,19 @@
         "dead",
         "received",
         "replay (reviewer, audited)"
+      ],
+      [
+        "(none)",
+        "received",
+        "replay of a record with no ledger row (reviewer, audited)"
+      ],
+      [
+        "received",
+        "dead",
+        "replay compensation: enqueue failed (unrevive)"
       ]
     ],
-    "lease": "processing holds owner + lease_until; an expired lease may be re-claimed and the previous owner can no longer complete, release or dead-letter",
+    "lease": "processing holds owner + lease_until; an expired lease may be re-claimed and the previous owner can no longer complete, release or dead-letter (it never writes the DLQ row; its failure goes to the attempts log). Leases are not renewed: a handler slower than lease_s runs twice and uses two attempts; keep lease_s above the p99 handler time",
     "proposed_tables": {
       "$comment": "Intended D1 shape; the schema is owned by INT-019 (DeFiScoring/website#1087). No migration in this change.",
       "intel_queue_messages": [
@@ -175,6 +186,7 @@
         "effect_key",
         "kind",
         "digest",
+        "provenance_id",
         "state",
         "attempts",
         "owner",
@@ -185,9 +197,28 @@
         "last_error_class",
         "last_error",
         "dead_reason",
+        "replays",
         "first_seen_at",
         "updated_at",
         "done_at"
+      ],
+      "intel_queue_replays": [
+        "effect_key",
+        "message_id",
+        "count",
+        "parent",
+        "root",
+        "audit_id",
+        "at"
+      ],
+      "intel_queue_attempts": [
+        "effect_key",
+        "message_id",
+        "owner",
+        "outcome",
+        "error_class",
+        "error_message",
+        "at"
       ],
       "intel_queue_findings": [
         "kind",
@@ -227,7 +258,8 @@
         "prior_state",
         "replay_count",
         "new_message_id",
-        "outcome"
+        "outcome",
+        "step"
       ]
     }
   },
@@ -269,7 +301,8 @@
     "DEAD": "dead",
     "POISON": "poison",
     "LEASE_LOST": "lease_lost",
-    "STORE_ERROR": "store_error"
+    "STORE_ERROR": "store_error",
+    "SUPERSEDED": "superseded"
   },
   "dlq_record": {
     "fields": [
@@ -299,7 +332,8 @@
     ],
     "max_error_chars": 512,
     "max_raw_chars": 512,
-    "redaction": "error text and raw poison bodies are redacted (tokens, keys, credentials, opaque runs of 32+ characters other than lowercase hex) before truncation"
+    "redaction": "error text and raw poison bodies are redacted before truncation: JSON \\uXXXX escapes decoded first; GitHub, Slack, AWS, JWT, Stripe-style keys; PEM private keys; URL credentials; provider RPC path keys (/v2/<key>, /v3/<key>); bearer/basic tokens; key=value or key: value secrets for any identifier containing secret, token, password, api key, auth, cookie, credential, private key, privkey, signature, mnemonic or seed; header-style names with a space separator (X-Api-Key <v>); seed phrases after mnemonic/seed keywords; any 64-hex run (0x optional); opaque runs of 32+ characters except a 40-hex git commit SHA. Structured fields (effect_key, body.digest) are not redacted",
+    "write_rules": "the ledger compare-and-set runs before the DLQ row is written and the row before the ack; a holder that lost its lease never writes the row; insert is create-only; put never changes a replayed row and never downgrades dead to superseded; every acknowledged dead_duplicate, superseded or lease_lost-on-dead message has a DLQ row"
   },
   "audit_record": {
     "fields": [
@@ -314,7 +348,8 @@
       "prior_state",
       "replay_count",
       "new_message_id",
-      "outcome"
+      "outcome",
+      "step"
     ],
     "actions": [
       "queue.replay",
@@ -322,11 +357,32 @@
       "queue.replay.result"
     ],
     "max_reason_chars": 500,
-    "order": "the queue.replay record is appended before any state change or re-enqueue; failure to append refuses the replay"
+    "order": "the queue.replay record (outcome authorized, or resume) is appended before any state change or re-enqueue; failure to append refuses the replay. Every replay that passed the audit ends with a queue.replay.result row: enqueued, resumed, or failed with step",
+    "result_outcomes": [
+      "enqueued",
+      "resumed",
+      "failed"
+    ],
+    "steps": [
+      "revive",
+      "send",
+      "mark_replayed"
+    ]
   },
   "replay": {
     "max_replays": 3,
-    "lineage": "new message_id; replay_of = root message_id; replay_count increments"
+    "limit_scope": "per effect key, across lineages",
+    "requires_effect_state": "dead (or no ledger row); received, processing or retry is effect_in_flight; done is effect_done",
+    "lineage": "new message_id; replay_of = root message_id; replay_count = the effect replay number",
+    "order": [
+      "audit queue.replay (authorized)",
+      "ledger.revive: CAS dead -> received under the new message_id, replays + 1, replay recorded",
+      "producer.send",
+      "dlq.markReplayed: CAS dead -> replayed",
+      "audit queue.replay.result"
+    ],
+    "compensation": "revive failure: nothing changed; send failure: ledger.unrevive restores the dead row; mark_replayed failure: the message is enqueued and the record stays dead; calling replay again on the record resumes (re-sends if the replay message was never claimed, then marks) without a second revive",
+    "superseded_messages": "a message whose DLQ record was replayed can no longer claim the effect; its redelivery is acked as superseded"
   },
   "reconcile": {
     "finding_kinds": [
@@ -334,7 +390,9 @@
       "missing_object",
       "missing_after_done",
       "foreign_key"
-    ]
+    ],
+    "inventory": "listObjectKeys/listObjectRows return an array (complete) or { keys|rows, complete }; a throw, a non-list or complete !== true is inventory_incomplete and reconcile changes nothing",
+    "dead_letter": "pending work on a missing object is dead-lettered with a new row under the effect current message_id; a replayed row is never changed"
   },
   "identity": {
     "shape": "plain object { role, id } read once via quarantine snapshotPlain; string roles are invalid_identity",
@@ -391,12 +449,14 @@
     "BAD_PRODUCER": "bad_producer",
     "BAD_REPLAY": "bad_replay",
     "MESSAGE_ID_CONFLICT": "message_id_conflict",
+    "LINEAGE_FORGED": "lineage_forged",
     "PERMANENT_ERROR": "permanent_error",
     "MAX_ATTEMPTS_EXCEEDED": "max_attempts_exceeded",
     "BAD_RESULT": "bad_result",
     "ARTIFACT_MISSING": "artifact_missing",
     "ARTIFACT_REJECTED": "artifact_rejected",
     "PLATFORM_DEAD_LETTER": "platform_dead_letter",
+    "UNREADABLE_ERROR": "unreadable_error",
     "DENIED": "denied",
     "LOCAL_CLIENT_DENIED": "local_client_denied",
     "INVALID_IDENTITY": "invalid_identity",
@@ -406,8 +466,15 @@
     "NOT_REPLAYABLE": "not_replayable",
     "REPLAY_LIMIT": "replay_limit",
     "EFFECT_DONE": "effect_done",
+    "EFFECT_IN_FLIGHT": "effect_in_flight",
+    "REPLAY_INCOMPLETE": "replay_incomplete",
+    "INVENTORY_INCOMPLETE": "inventory_incomplete",
     "AUDIT_FAILED": "audit_failed",
     "ENQUEUE_FAILED": "enqueue_failed",
     "STORE_ERROR": "store_error"
+  },
+  "error_classification": {
+    "unreadable": "an error whose class, message or permanence cannot be read (throwing getters, Proxy traps) is transient with error_class UnreadableError and last_error unreadable_error, bounded by max_attempts",
+    "hostile_result": "a handler result that cannot be read or serialised is a permanent bad_result"
   }
 }

@@ -55,7 +55,7 @@ mutation cannot change what was validated.
 | `provenance_id` | `prov_<32 hex>`; must be recorded in quarantine for `digest` |
 | `enqueued_at` | UTC ISO-8601 ending in `Z`, a real date |
 | `producer` | collector instance id |
-| `replay_of`, `replay_count` | optional, together only: root message id of a replay lineage and 1-based replay number (max 3) |
+| `replay_of`, `replay_count` | optional, together only: root message id of a replay lineage and the effect's 1-based replay number (max 3). Only the replay path may set them: see "Lineage verification" |
 
 Body size limit: 2048 bytes. Keys `__proto__`, `constructor` and `prototype` are
 `forbidden_key`. Bodies may arrive as objects, JSON strings or UTF-8 bytes.
@@ -70,11 +70,30 @@ in the batch. Re-delivered poison updates the same record.
 | Key | Purpose |
 | --- | --- |
 | `message_id` | Duplicate-delivery index. A `message_id` reused with a different `(kind, digest)` is poison (`message_id_conflict`); the first binding stands. |
-| effect key `<kind>:<digest>` | The unit of work. Two different messages for the same artifact are one effect: the second is acknowledged as a duplicate. |
+| effect key `<kind>:<digest>:<provenance_id>` | The unit of work: "admit this artifact under this provenance". Two messages for the same artifact and provenance are one effect: the second is acknowledged as a duplicate. A message with a wrong `provenance_id` is a different effect, so it can never dead-letter the valid message for the same digest. |
 
 The handler receives `ctx.effect_key` and must be idempotent for it (upsert keyed
-by digest, create-only writes). The ledger result, not the handler's side store,
-is the authoritative outcome.
+by digest, create-only writes); the same digest can be processed once per
+provenance id. The ledger result, not the handler's side store, is the
+authoritative outcome.
+
+Nothing is acknowledged silently. A duplicate of `done` work is acknowledged
+(same artifact and provenance by construction). A duplicate of `dead` work
+(`dead_duplicate`), a holder that lost its lease to a dead outcome
+(`lease_lost`), and a message whose DLQ record was already replayed
+(`superseded`) are acknowledged only after a DLQ row exists for that message:
+the effect's own message gets a replayable `dead` row rebuilt from the ledger if
+it is missing, any other message gets a `superseded` row naming the effect's
+dead-letter.
+
+### Lineage verification
+
+`replay_of` and `replay_count` are accepted only on messages made by `replay()`.
+Before claiming, the consumer (and `intakeDeadLetters`) checks that the ledger
+recorded this `message_id` as replay number `replay_count` of this effect with
+root `replay_of`, and that `replay_of` is a non-poison DLQ row of the same effect.
+Anything else is poison `lineage_forged`, so a producer cannot spoof lineage or
+burn the replay budget.
 
 ## Ledger state machine
 
@@ -89,11 +108,24 @@ States: `received`, `processing`, `retry`, `done`, `dead`.
 | `processing` | `dead` | permanent error, max attempts, bad result (owner only) |
 | `processing` with expired lease | `retry` | reconcile: stale lease released |
 | `received` / `retry` / expired `processing` | `dead` | reconcile (object missing) or platform dead-letter intake |
-| `dead` | `received` | replay (reviewer, audited); attempts reset |
+| `dead` / (none) | `received` | replay (reviewer, audited); attempts reset; message id and body become the replay's |
+| `received` | `dead` | replay compensation when the send failed (`unrevive`) |
 
 Every write is a compare-and-set. Completion, release and dead-lettering check
 that the caller still owns the lease, so a holder that was presumed dead and
-returns late gets `lease_lost` and cannot overwrite the outcome. A delivery that
+returns late gets `lease_lost` and cannot overwrite the outcome. The ledger
+compare-and-set runs **before** the DLQ row is written, so a stale holder never
+writes or downgrades the newer holder's DLQ row; what it saw is appended to the
+attempts log (`intel_queue_attempts`) instead. A crash between the
+compare-and-set and the DLQ write leaves the message unacknowledged; its
+redelivery is a `dead_duplicate` that rebuilds the row from the ledger before
+acknowledging.
+
+**Leases are not renewed.** A handler that runs longer than `lease_s` loses its
+lease: the next delivery re-claims the effect, so the handler runs twice and
+uses two attempts (a consistently slow handler can exhaust `max_attempts`). Set
+`lease_s` above the p99 handler time (the default 120 s assumes handlers finish
+in well under two minutes). A delivery that
 finds a live lease held by someone else is retried after the remaining lease time
 (`busy`); a delivery that finds `done` or `dead` is acknowledged without running
 the handler.
@@ -137,6 +169,8 @@ Error classes:
 | throws `PermanentError` or returns `{ permanent: true, reason }` | dead-letter now (`permanent_error`, or `artifact_missing` / `artifact_rejected` / `bad_result` when given) |
 | returns something not storable (too large, cyclic) | dead-letter now (`bad_result`) |
 | throws anything else (including `TransientError`, `null`) | retry with backoff until `max_attempts` |
+| throws something unreadable (throwing `message`/`name` getters, Proxy traps) | transient, `error_class` `UnreadableError`, `last_error` `unreadable_error`; bounded by `max_attempts` |
+| returns something unreadable (throwing getters, Proxy) | dead-letter now (`bad_result`) |
 
 `ctx.readArtifact()` (when a quarantine instance is passed) reads as the
 consumer's own identity `{ role: "processor", id }` (default id
@@ -160,6 +194,7 @@ is `artifact_rejected`.
 | `poison` | ack after the DLQ record is written | malformed message |
 | `lease_lost` | ack if the effect is done or dead, else retry | this holder's lease expired and someone else took over |
 | `store_error` | retry (never ack) | ledger, DLQ or clock failed; nothing is lost |
+| `superseded` | ack after a DLQ row exists | this message's DLQ record was replayed (the replay message carries the effect), or a platform dead letter arrived while a live holder owns the effect |
 
 ## Dead-letter records
 
@@ -170,13 +205,27 @@ Fields: `dlq_id`, `message_id`, `effect_key`, `poison`, `body`, `raw`, `reason`,
 
 - The record is written **before** the message is acknowledged. If the write
   fails, the message is retried, not acknowledged.
-- `error_message` and `raw` are redacted (GitHub, Slack, AWS, JWT, Stripe-style
-  keys, bearer/basic tokens, `key=value` secrets, URL credentials, private key
-  blocks, and opaque runs of 32+ characters other than lowercase hex) and then
-  truncated to 512 characters. `error_class` must match
+- The ledger compare-and-set comes first; a holder that lost its lease never
+  writes the row. `insert` is create-only; `put` never changes a `replayed` row
+  and never downgrades `dead` to `superseded`.
+- `error_message` and `raw` are redacted and then truncated to 512 characters.
+  JSON `\uXXXX` escapes are decoded first. Redacted: GitHub, Slack, AWS, JWT and
+  Stripe-style keys; PEM private keys; URL credentials; provider RPC path keys
+  (`/v2/<key>`, `/v3/<key>`); bearer/basic tokens; `key=value` and `key: value`
+  where the key name contains `secret`, `token`, `password`, `api key`, `auth`,
+  `cookie`, `credential`, `private key`, `privkey`, `signature`, `mnemonic` or
+  `seed` (so `access_token`, `client_secret`, `aws_secret_access_key`); header
+  names with a space separator (`X-Api-Key <value>`); seed phrases after a
+  `mnemonic` / `seed phrase` keyword (best effort, 12 to 24 words); any run of 64
+  hex characters, `0x` optional (the shape of a raw private key; digests in free
+  text are redacted too, the record's structured `effect_key` and `body.digest`
+  are not); and opaque runs of 32+ characters except a 40-character git commit
+  SHA. Each rule has a test fixture only it catches. `error_class` must match
   `^[A-Za-z][A-Za-z0-9_]{0,63}$` or is recorded as `Error`.
-- `superseded`: the record was written but another holder finished the work
-  first; it is kept for the trail and cannot be replayed.
+- `superseded`: a trail row for a message that did not carry the effect's
+  outcome (a duplicate of dead work, or a platform dead letter while another
+  holder owned the effect). It names the effect's dead-letter and cannot be
+  replayed; replay the effect's `dead` row.
 
 Platform dead letters (Cloudflare gave up after `max_retries`, e.g. during a
 ledger outage) are consumed by `intakeDeadLetters(batch)`, recorded with reason
@@ -208,16 +257,34 @@ Steps:
 2. Call `replay({ identity: { role: "reviewer", id }, message_id, reason })` with
    a specific reason (1 to 500 characters, no control characters).
 3. The consumer, in this order: checks the gate and inputs; requires the record to
-   be `dead` and not poison; refuses when the lineage already has 3 replays
-   (`replay_limit`) or the effect is already `done` (`effect_done`); **appends the
-   `queue.replay` audit record** (who, when, why, message id, prior DLQ and ledger
-   state, replay number, new message id); only then marks the record `replayed`,
-   resets the effect to `received` and sends a new message with a new
-   `message_id`, `replay_of` = root id and `replay_count` + 1.
-4. If the audit write fails the replay is refused (`audit_failed`) and nothing
-   changes. If the send fails the record and effect go back to `dead` and a
-   `queue.replay.result` row records `enqueue_failed`.
-5. Refused attempts are audited as `queue.replay.denied`.
+   be `dead`, not poison, and the effect's current dead-letter; requires the
+   effect to be `dead` (or to have no ledger row): `received`, `processing` and
+   `retry` are refused with `effect_in_flight`, `done` with `effect_done`; refuses
+   when the **effect** already has 3 replays (`replay_limit`, counted per effect
+   key across lineages); then:
+   1. **appends the `queue.replay` audit record** (who, when, why, message id,
+      prior DLQ and ledger state, replay number, new message id; outcome
+      `authorized`);
+   2. `revive`: compare-and-set `dead` -> `received` under the new message id,
+      replay count + 1, replay recorded in the ledger (`intel_queue_replays`);
+   3. sends the new message (`replay_of` = root id, `replay_count` = the effect's
+      replay number);
+   4. marks the record `replayed`;
+   5. appends `queue.replay.result` with outcome `enqueued`.
+4. Failures. Audit write fails: refused (`audit_failed`), nothing changed.
+   `revive` fails: nothing enqueued, result `failed` / step `revive`. Send fails:
+   `unrevive` puts the effect back to `dead` and undoes the replay count, result
+   `failed` / step `send`, `enqueue_failed`. Marking fails: the message is already
+   enqueued, result `failed` / step `mark_replayed`, `replay_incomplete`. Every
+   replay that passed step 1 has a `queue.replay.result` row.
+5. Resume. If a replay stopped after `revive` (mark failed, or send and its
+   compensation both failed), call `replay` again on the same record: it audits
+   `queue.replay` with outcome `resume`, re-sends the recorded replay message if
+   it was never claimed (a duplicate send is harmless), marks the record and
+   writes result `resumed`. It never revives twice or uses another replay.
+6. After a replay, the old message can no longer claim the effect; its
+   redeliveries are acknowledged as `superseded`.
+7. Refused attempts are audited as `queue.replay.denied`.
 
 The audit store is append-only (`intel_queue_audit`; no UPDATE/DELETE grants).
 
@@ -226,7 +293,15 @@ The audit store is append-only (`intel_queue_audit`; no UPDATE/DELETE grants).
 `reconcile({ identity, authorize, inventory, ledger, dlq, now })` (or
 `consumer.reconcile({ identity, inventory })`) for processor or reviewer
 identities. `inventory` lists object keys under `quarantine/` (`r2Inventory`
-pages the R2 binding) and manifest object rows. In order:
+pages the R2 binding) and manifest object rows. Each lister returns an array
+(complete) or `{ keys | rows, complete }`.
+
+Reconcile trusts the inventory to say what is missing, so it reads it first: if
+either listing throws, is not a list, has malformed entries or is not complete
+(`r2Inventory` reports incomplete when a page has no `objects`, a truncated page
+has no cursor, or the page cap is hit), reconcile returns `inventory_incomplete`
+and changes **nothing** (no lease release, no finding, no dead-letter). Re-run it
+when the listing is complete. Then, in order:
 
 1. **Stale leases** (`processing` past `lease_until`): released to `retry`; the
    claim already counted towards `max_attempts`.
@@ -237,8 +312,11 @@ pages the R2 binding) and manifest object rows. In order:
    run claims the bytes, treat as an incident (something wrote outside quarantine).
 3. **Manifest row without object** (`missing`): recorded as `missing_object`.
    Pending work for the digest (`received`, `retry`) is dead-lettered with
-   `artifact_missing`; work with a live lease is left alone and counted as
-   deferred; work already `done` is flagged `missing_after_done` and not changed.
+   `artifact_missing` under the effect's **current** message id (after a replay,
+   the replay's id) as a new `dead` row; a `replayed` row is never changed, so
+   the record stays replayable. Work with a live lease is left alone and counted
+   as deferred; work already `done` is flagged `missing_after_done` and not
+   changed.
    Operator: incident (object lost after registration); restore from the run's
    artifact if still retained, then replay.
 4. Keys under the prefix that are not quarantine keys: `foreign_key` finding.
@@ -252,25 +330,30 @@ a second run reports the same `found` counts and changes nothing.
 Poison: `malformed_body`, `too_large`, `forbidden_key`, `unknown_field`,
 `missing_field`, `bad_version`, `bad_message_id`, `bad_kind`, `bad_digest`,
 `bad_provenance_id`, `bad_timestamp`, `bad_producer`, `bad_replay`,
-`message_id_conflict`.
+`message_id_conflict`, `lineage_forged`.
 
 Dead-letter causes: `permanent_error`, `max_attempts_exceeded`, `bad_result`,
 `artifact_missing`, `artifact_rejected`, `platform_dead_letter`.
 
+Error classification: `unreadable_error` (recorded as `last_error`; transient).
+
 Replay and reconcile refusals: `denied`, `local_client_denied`,
 `invalid_identity`, `reason_required`, `not_in_dlq`, `already_replayed`,
-`not_replayable`, `replay_limit`, `effect_done`, `audit_failed`,
-`enqueue_failed`, `store_error`.
+`not_replayable`, `replay_limit`, `effect_done`, `effect_in_flight`,
+`audit_failed`, `enqueue_failed`, `replay_incomplete`, `inventory_incomplete`,
+`store_error`.
 
 ## Intended D1 shape (owned by INT-019, DeFiScoring/website#1087; no migration here)
 
 | Table | Columns |
 | --- | --- |
 | `intel_queue_messages` | `message_id` (PK), `effect_key`, `first_seen_at`, `last_seen_at`, `deliveries` |
-| `intel_queue_effects` | `effect_key` (PK), `kind`, `digest`, `state`, `attempts`, `owner`, `lease_until`, `message_id`, `body`, `result`, `last_error_class`, `last_error`, `dead_reason`, `first_seen_at`, `updated_at`, `done_at` |
+| `intel_queue_effects` | `effect_key` (PK), `kind`, `digest`, `provenance_id`, `state`, `attempts`, `owner`, `lease_until`, `message_id`, `body`, `result`, `last_error_class`, `last_error`, `dead_reason`, `replays`, `first_seen_at`, `updated_at`, `done_at` |
+| `intel_queue_replays` | `effect_key`, `message_id`, `count`, `parent`, `root`, `audit_id`, `at`; PK `(effect_key, count)` |
+| `intel_queue_attempts` | `effect_key`, `message_id`, `owner`, `outcome`, `error_class`, `error_message`, `at`; append-only |
 | `intel_queue_findings` | `kind`, `key`, `digest`, `first_seen_at`; PK `(kind, key)` |
 | `intel_queue_dlq` | the dead-letter record fields; PK `dlq_id` |
-| `intel_queue_audit` | `audit_id`, `action`, `actor_role`, `actor_id`, `at`, `reason`, `message_id`, `effect_key`, `prior_state`, `replay_count`, `new_message_id`, `outcome`; append-only |
+| `intel_queue_audit` | `audit_id`, `action`, `actor_role`, `actor_id`, `at`, `reason`, `message_id`, `effect_key`, `prior_state`, `replay_count`, `new_message_id`, `outcome`, `step`; append-only |
 
 Each ledger method maps to one conditional statement, for example claim:
 `INSERT ... ON CONFLICT(effect_key) DO UPDATE SET state='processing',
@@ -314,6 +397,9 @@ owner, the intended consumer configuration is:
 | Clock unreadable | `store_error`, retried |
 | Poison flood | each poison message is one DLQ upsert and an ack; valid messages keep flowing |
 | Audit store down | replay refused |
+| Replay interrupted after revive | `replay_incomplete` or `enqueue_failed`; calling replay again resumes |
+| Handler slower than `lease_s` | runs twice (no lease renewal), two attempts used; raise `lease_s` |
+| Inventory listing truncated or failed | `inventory_incomplete`, nothing changed |
 
 ## Limitations
 
@@ -322,8 +408,11 @@ owner, the intended consumer configuration is:
   statements must be verified against D1 in that work.
 - The Worker `queue()` entry point and producer wiring belong to the authenticated
   ingest Worker (DeFiScoring/website#1081); this module is the library it calls.
-- Leases are wall-clock based; clock skew between consumers shortens or extends
-  them. Keep `lease_s` well above the longest handler run.
+- Leases are wall-clock based and never renewed; clock skew between consumers
+  shortens or extends them. Keep `lease_s` above the p99 handler run time.
+- Redaction is pattern based (best effort). It over-redacts (any 64-hex run,
+  `/v2/<token-with-a-digit>` paths) rather than under-redacts, and cannot catch a
+  secret with no recognisable shape or keyword.
 - Identities follow the proposed identity contract (DeFiScoring/website#1072), which
   is not merged; authentication happens in the Worker, not here.
 - Queue creation, `max_retries` and the dead-letter queue are owner actions.

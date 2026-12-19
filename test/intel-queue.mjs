@@ -12,7 +12,7 @@ import {
   CLAIMABLE_STATES, TRANSITIONS, OUTCOMES, REASONS, QUEUE_ACTIONS, QUEUE_POLICY, QUARANTINE_TRANSIENT, QUARANTINE_MISSING,
   DLQ_FIELDS, DLQ_STATES, AUDIT_FIELDS, AUDIT_ACTIONS, FINDING_KINDS, IDENTITY_ID_PATTERN, DEFAULT_CONSUMER_IDENTITY,
   PermanentError, TransientError, createConsumer, reconcile, validateMessage, validatePolicy, backoffDelay, redact, buildMessage,
-  newMessageId, effectKeyOf, defaultQueuePolicy, memoryLedger, memoryDlq, memoryAudit, memoryQueue, memoryInventory, r2Inventory,
+  newMessageId, effectKeyOf, parseEffectKey, defaultQueuePolicy, SECRET_RULES, REPLAY_STEPS, memoryLedger, memoryDlq, memoryAudit, memoryQueue, memoryInventory, r2Inventory,
 } from "../tools/intel/lib/queue.js";
 import { createQuarantine, defaultQuarantinePolicy, memoryObjects, memoryManifest, keyFor, PATTERNS as Q_PATTERNS } from "../tools/intel/lib/quarantine.js";
 
@@ -139,7 +139,8 @@ const tickOnce = () => new Promise((r) => setTimeout(r, 1));
   check("buildMessage refuses an invalid message and builds a valid one", threw && validateMessage(buildMessage({ message_id: ULID(), digest: DIG(1), provenance_id: PROVID, producer: "p", enqueued_at: "2026-12-19T11:59:00Z" })).ok);
   const ids = new Set(Array.from({ length: 200 }, () => newMessageId(T0)));
   check("newMessageId produces unique, valid ULIDs", ids.size === 200 && [...ids].every((x) => new RegExp(QUEUE_PATTERNS.message_id).test(x)));
-  check("effect key is kind:digest", effectKeyOf(good) === "artifact.ingested:" + DIG(1) && new RegExp(QUEUE_PATTERNS.effect_key).test(effectKeyOf(good)));
+  check("effect key is kind:digest:provenance_id", effectKeyOf(good) === "artifact.ingested:" + DIG(1) + ":" + PROVID && new RegExp(QUEUE_PATTERNS.effect_key).test(effectKeyOf(good)));
+  check("parseEffectKey splits the effect key", eq(parseEffectKey(effectKeyOf(good)), { kind: "artifact.ingested", digest: DIG(1), provenance_id: PROVID }) && parseEffectKey("artifact.ingested:" + DIG(1)) === null);
 }
 
 /* ---------- retry policy bounds and backoff ---------- */
@@ -188,7 +189,7 @@ const tickOnce = () => new Promise((r) => setTimeout(r, 1));
   check("10x redelivery: handler still ran exactly once and final state is identical", eff.runs() === 1 && eq(finalState(ledger, eff), clean));
   const other = cfMsg(msgBody({ digest: DIG(1) }));
   const r3 = await consumer.processBatch({ messages: [other] });
-  check("a different message_id for the same effect (kind, digest) is a duplicate by effect key", r3.results[0].outcome === OUTCOMES.DUPLICATE && eff.runs() === 1, r3);
+  check("a different message_id for the same effect (kind, digest, provenance_id) is a duplicate by effect key", r3.results[0].outcome === OUTCOMES.DUPLICATE && eff.runs() === 1, r3);
   check("message index counts deliveries per message_id", (await ledger.getMessage(body.message_id)).deliveries === 13);
 }
 {
@@ -426,7 +427,8 @@ const tickOnce = () => new Promise((r) => setTimeout(r, 1));
   ];
   const leaks = cases.filter(([s, core]) => redact("context " + s + " tail").includes(core));
   check("redact strips token, key, credential and opaque-blob shapes", leaks.length === 0, leaks.map(([s]) => redact(s)));
-  check("redact keeps digests and commit SHAs (lowercase hex) readable", redact("digest sha256:" + HEX(255) + " commit " + "0fb0165a".repeat(5)).includes(HEX(255)));
+  check("redact keeps a 40-hex git commit SHA readable", redact("commit " + "0fb0165a".repeat(5) + " failed").includes("0fb0165a".repeat(5)));
+  check("redact does not exempt 64-hex runs in free text (raw private key shape), digest-prefixed or not", !redact("digest sha256:" + HEX(255)).includes(HEX(255)) && !redact("k " + "ab".repeat(32)).includes("ab".repeat(32)));
   const tok = "ghp_" + "Z".repeat(36);
   const env = mk({ handler: async () => { throw new PermanentError("auth failed with token " + tok + " and Authorization: Bearer " + "q".repeat(40) + " " + "y".repeat(2000)); } });
   const body = msgBody({ digest: DIG(30) });
@@ -537,16 +539,26 @@ async function deadLettered(opts = {}) {
   const env = await deadLettered();
   const broken = createConsumer({ ledger: env.ledger, dlq: env.dlq, audit: env.audit, producer: { send: async () => { throw new Error("queue down"); } }, handler: async () => 1, now: env.clock.now, authorize: defaultQueuePolicy, ids: ULID });
   const r = await broken.replay({ identity: REVIEWER, message_id: env.body.message_id, reason: "retry" });
-  check("enqueue failure: replay refused, DLQ and ledger restored to dead, outcome audited",
-    !r.ok && r.reason === REASONS.ENQUEUE_FAILED && (await env.dlq.get(env.body.message_id)).state === "dead" && (await env.ledger.getEffect(effectKeyOf(env.body))).state === "dead"
-      && env.audit.entries().at(-1).outcome === REASONS.ENQUEUE_FAILED, r);
+  const effAfter = await env.ledger.getEffect(effectKeyOf(env.body));
+  check("enqueue failure: replay refused, DLQ and ledger restored to dead (replay count undone), outcome audited with the step",
+    !r.ok && r.reason === REASONS.ENQUEUE_FAILED && (await env.dlq.get(env.body.message_id)).state === "dead" && effAfter.state === "dead" && effAfter.replays === 0
+      && effAfter.message_id === env.body.message_id && env.audit.entries().at(-1).action === "queue.replay.result" && env.audit.entries().at(-1).outcome === "failed" && env.audit.entries().at(-1).step === "send", { r, effAfter, a: env.audit.entries().at(-1) });
   const noAudit = createConsumer({ ledger: env.ledger, dlq: env.dlq, producer: env.queue, handler: async () => 1, now: env.clock.now, authorize: defaultQueuePolicy });
   check("replay without an audit adapter is refused", (await noAudit.replay({ identity: REVIEWER, message_id: env.body.message_id, reason: "x" })).reason === REASONS.AUDIT_FAILED);
-  await env.ledger.revive({ effect_key: effectKeyOf(env.body), at: env.clock.now() });
-  env.heal();
-  await env.consumer.processBatch({ messages: [cfMsg(msgBody({ digest: env.body.digest }))] });
-  const rd = await env.consumer.replay({ identity: REVIEWER, message_id: env.body.message_id, reason: "x" });
-  check("replay refused when the effect is already done", rd.reason === REASONS.EFFECT_DONE, rd);
+}
+{
+  // A dead DLQ row whose effect later completed through another message: the
+  // platform dead letter was recorded while the ledger had no row, then a second
+  // message for the same effect finished the work.
+  const env = mk();
+  const body = msgBody({ digest: DIG(41) });
+  env.ledger.setFailing(true);
+  await env.consumer.processBatch({ messages: [cfMsg(body)] });
+  env.ledger.setFailing(false);
+  await env.consumer.intakeDeadLetters({ messages: [cfMsg(body)] });
+  await env.consumer.processBatch({ messages: [cfMsg(msgBody({ digest: DIG(41) }))] });
+  const rd = await env.consumer.replay({ identity: REVIEWER, message_id: body.message_id, reason: "x" });
+  check("replay refused when the effect is already done", (await env.ledger.getEffect(effectKeyOf(body))).state === "done" && rd.reason === REASONS.EFFECT_DONE, rd);
 }
 
 /* ---------- platform dead-letter intake and store failures ---------- */
@@ -657,8 +669,12 @@ async function deadLettered(opts = {}) {
   const pages = [{ objects: [{ key: "quarantine/sha256/" + HEX(1) }], truncated: true, cursor: "c1" }, { objects: [{ key: "quarantine/sha256/" + HEX(2) }], truncated: false }];
   const calls = [];
   const inv = r2Inventory({ async list(o) { calls.push(o); return pages[calls.length - 1]; } }, async () => []);
-  const keys = await inv.listObjectKeys();
-  check("r2Inventory follows the list cursor on the quarantine prefix", keys.length === 2 && calls[0].prefix === "quarantine/" && calls[1].cursor === "c1");
+  const listed = await inv.listObjectKeys();
+  check("r2Inventory follows the list cursor on the quarantine prefix and reports a complete listing", listed.complete === true && listed.keys.length === 2 && calls[0].prefix === "quarantine/" && calls[1].cursor === "c1", listed);
+  const noObjects = await r2Inventory({ async list() { return { truncated: false }; } }, async () => []).listObjectKeys();
+  const capped = await r2Inventory({ async list() { return { objects: [{ key: "quarantine/sha256/" + HEX(3) }], truncated: true, cursor: "c" }; } }, async () => [], "quarantine/", 3).listObjectKeys();
+  const noCursor = await r2Inventory({ async list() { return { objects: [], truncated: true }; } }, async () => []).listObjectKeys();
+  check("r2Inventory marks the listing incomplete: page without objects, page cap hit, truncated without cursor", noObjects.complete === false && capped.complete === false && capped.keys.length === 3 && noCursor.complete === false, [noObjects, capped, noCursor]);
 }
 
 /* ---------- integration with the real quarantine module ---------- */
@@ -714,6 +730,327 @@ async function deadLettered(opts = {}) {
   check("queue identity id pattern is quarantine's identity_id pattern", IDENTITY_ID_PATTERN === Q_PATTERNS.identity_id);
 }
 
+/* ---------- review regressions (independent review of #1085) ---------- */
+const PROV_B = "prov_" + "b".repeat(32);
+/* F1: the effect key includes provenance; nothing dead is acked without a DLQ row. */
+{
+  const env = mk({ handler: async (ctx) => { if (ctx.provenance_id !== PROVID) throw new PermanentError("provenance not recorded", { reason: REASONS.ARTIFACT_REJECTED }); env.eff.store.set(ctx.digest, { digest: ctx.digest }); return { ok: 1 }; } });
+  const bad = msgBody({ digest: DIG(200), provenance_id: PROV_B }), good = msgBody({ digest: DIG(200) });
+  const mb = cfMsg(bad), mg = cfMsg(good);
+  const r = await env.consumer.processBatch({ messages: [mb, mg] });
+  check("F1: a bad-provenance message for a digest cannot dead-letter a valid message for the same digest (separate effects)",
+    r.results[0].outcome === OUTCOMES.DEAD && r.results[1].outcome === OUTCOMES.DONE && (await env.ledger.getEffect(effectKeyOf(good))).state === "done" && (await env.ledger.getEffect(effectKeyOf(bad))).state === "dead" && mg.st.acked === 1, r.results);
+  const dupSame = cfMsg(bad), dupOther = cfMsg(msgBody({ digest: DIG(200), provenance_id: PROV_B }));
+  const before = await env.dlq.get(bad.message_id);
+  const r2 = await env.consumer.processBatch({ messages: [dupSame, dupOther] });
+  const other = await env.dlq.get(dupOther.body.message_id);
+  check("F1: every dead_duplicate has a DLQ row: same message keeps its row unchanged, another message gets a superseded row naming the dead-letter",
+    r2.results.every((x) => x.outcome === OUTCOMES.DEAD_DUPLICATE) && eq(await env.dlq.get(bad.message_id), before) && other && other.state === "superseded" && other.error_class === "DeadDuplicate"
+      && other.error_message.includes(bad.message_id) && dupSame.st.acked === 1 && dupOther.st.acked === 1, { r2: r2.results, other });
+  const rs = await env.consumer.replay({ identity: REVIEWER, message_id: dupOther.body.message_id, reason: "x" });
+  check("F1: a superseded row is not replayable", !rs.ok && rs.reason === REASONS.NOT_IN_DLQ, rs);
+
+  // Crash between the ledger CAS and the DLQ write: the row is rebuilt from the ledger on redelivery.
+  const crash = mk({ handler: async () => { throw new PermanentError("schema rejected"); } });
+  const cb = msgBody({ digest: DIG(201) });
+  const realPut = crash.dlq.put;
+  crash.dlq.put = async () => { throw new Error("dlq write lost"); };
+  const m1 = cfMsg(cb);
+  const c1 = await crash.consumer.processBatch({ messages: [m1] });
+  crash.dlq.put = realPut;
+  check("F1: DLQ write failure after the ledger marked dead: message not acked (retried)", c1.results[0].outcome === OUTCOMES.STORE_ERROR && m1.st.acked === 0 && m1.st.retries.length === 1 && !(await crash.dlq.get(cb.message_id)), c1);
+  const m2 = cfMsg(cb);
+  const c2 = await crash.consumer.processBatch({ messages: [m2] });
+  const rebuilt = await crash.dlq.get(cb.message_id);
+  check("F1: its redelivery rebuilds a replayable dead row from the ledger before acking", c2.results[0].outcome === OUTCOMES.DEAD_DUPLICATE && m2.st.acked === 1 && rebuilt && rebuilt.state === "dead"
+    && rebuilt.reason === REASONS.PERMANENT_ERROR && rebuilt.error_class === "PermanentError" && rebuilt.error_message === "schema rejected" && eq(rebuilt.body, cb), rebuilt);
+  const rr = await crash.consumer.replay({ identity: REVIEWER, message_id: cb.message_id, reason: "fixed" });
+  check("F1: the rebuilt row is replayable", rr.ok, rr);
+}
+/* F2: r1 G — stale holder must not overwrite the newer claimant's DLQ row. */
+{
+  let call = 0;
+  const gate = deferred();
+  const env = mk({ handler: async () => { call++; if (call === 1) { await gate.p; throw new PermanentError("stale A fails"); } throw new PermanentError("B legit permanent failure"); } });
+  const b = msgBody({ digest: DIG(210) });
+  const mA = cfMsg(b), mB = cfMsg(b);
+  const pA = env.consumer.processBatch({ messages: [mA] });
+  await tickOnce();
+  env.clock.tick((POLICY_DEFAULTS.lease_s + 1) * 1000);
+  const rB = await env.consumer.processBatch({ messages: [mB] });
+  const afterB = await env.dlq.get(b.message_id);
+  gate.resolve();
+  const rA = await pA;
+  const afterA = await env.dlq.get(b.message_id);
+  check("F2: the newer claimant dead-letters (row dead, its error)", rB.results[0].outcome === OUTCOMES.DEAD && afterB.state === "dead" && afterB.error_message === "B legit permanent failure", { rB, afterB });
+  check("F2: the stale holder gets lease_lost, is acked (effect dead) and leaves the row untouched", rA.results[0].outcome === OUTCOMES.LEASE_LOST && rA.results[0].final_state === "dead" && mA.st.acked === 1 && eq(afterA, afterB), { rA, afterA });
+  const log = await env.ledger.listAttempts();
+  check("F2: the stale holder's failure is in the attempts log instead", log.length === 1 && log[0].outcome === OUTCOMES.LEASE_LOST && log[0].error_message === "stale A fails" && log[0].message_id === b.message_id, log);
+  const rp = await env.consumer.replay({ identity: REVIEWER, message_id: b.message_id, reason: "retry" });
+  check("F2: the record stays replayable", rp.ok, rp);
+  check("dlq.put refuses to downgrade a dead row to superseded and never changes a replayed row",
+    (await env.dlq.put({ ...afterB, state: "superseded", error_message: "x" })) === false && (await env.dlq.get(b.message_id)).state === "replayed" && (await env.dlq.put({ ...afterB, error_message: "y" })) === false);
+}
+/* F3: replay failure at each step is compensated, audited and resumable. */
+async function replayFixture() {
+  const env = await deadLettered();
+  env.heal();
+  return env;
+}
+const resultRows = (env) => env.audit.entries().filter((a) => a.action === "queue.replay.result");
+const authorizedHaveResults = (env) => env.audit.entries().filter((a) => a.action === "queue.replay").every((a) => resultRows(env).some((r) => r.new_message_id === a.new_message_id));
+{
+  const env = await replayFixture();
+  const id = env.body.message_id, key = effectKeyOf(env.body);
+  const orig = env.ledger.revive;
+  env.ledger.revive = async () => { throw new Error("D1 blip"); };
+  const r1 = await env.consumer.replay({ identity: REVIEWER, message_id: id, reason: "retry" });
+  env.ledger.revive = orig;
+  const last = resultRows(env).at(-1);
+  check("F3 revive throws: refused, record and effect still dead, nothing sent, result audited failed/revive",
+    !r1.ok && (await env.dlq.get(id)).state === "dead" && (await env.ledger.getEffect(key)).state === "dead" && env.queue.pendingCount() === 0 && last.outcome === "failed" && last.step === "revive", { r1, last });
+  const r2 = await env.consumer.replay({ identity: REVIEWER, message_id: id, reason: "retry again" });
+  await env.queue.drain(env.consumer, env.clock.tick);
+  check("F3 revive throws: a second replay succeeds and the effect completes", r2.ok && r2.replay_count === 1 && (await env.ledger.getEffect(key)).state === "done", r2);
+  check("F3: every authorized replay has a result row", authorizedHaveResults(env));
+}
+{
+  const env = await replayFixture();
+  const id = env.body.message_id, key = effectKeyOf(env.body);
+  const flaky = { send: async () => { throw new Error("queue down"); } };
+  const brokenBoth = createConsumer({ ledger: env.ledger, dlq: env.dlq, audit: env.audit, producer: flaky, handler: async () => 1, now: env.clock.now, authorize: defaultQueuePolicy, ids: ULID });
+  const origUn = env.ledger.unrevive;
+  env.ledger.unrevive = async () => { throw new Error("D1 blip"); };
+  const r1 = await brokenBoth.replay({ identity: REVIEWER, message_id: id, reason: "retry" });
+  env.ledger.unrevive = origUn;
+  const eff = await env.ledger.getEffect(key);
+  check("F3 send and unrevive both throw: enqueue_failed, audited failed/send, effect left received under the replay id (recoverable)",
+    !r1.ok && r1.reason === REASONS.ENQUEUE_FAILED && resultRows(env).at(-1).step === "send" && eff.state === "received" && eff.replays === 1 && (await env.dlq.get(id)).state === "dead" && env.queue.pendingCount() === 0, { r1, eff });
+  const r2 = await env.consumer.replay({ identity: REVIEWER, message_id: id, reason: "resume" });
+  check("F3 resume: re-sends the recorded replay message, marks the record, same replay number (no second revive)",
+    r2.ok && r2.resumed === true && r2.resent === true && r2.replay_count === 1 && env.queue.pendingCount() === 1 && env.queue.pending()[0].body.message_id === eff.message_id
+      && (await env.dlq.get(id)).state === "replayed" && resultRows(env).at(-1).outcome === "resumed" && env.audit.entries().filter((a) => a.action === "queue.replay").at(-1).outcome === "resume", r2);
+  await env.queue.drain(env.consumer, env.clock.tick);
+  check("F3 resume: the replay completes", (await env.ledger.getEffect(key)).state === "done");
+  check("F3: every authorized replay has a result row (send path)", authorizedHaveResults(env));
+}
+{
+  for (const drainFirst of [false, true]) {
+    const env = await replayFixture();
+    const id = env.body.message_id, key = effectKeyOf(env.body);
+    const orig = env.dlq.markReplayed;
+    env.dlq.markReplayed = async () => { throw new Error("D1 blip"); };
+    const r1 = await env.consumer.replay({ identity: REVIEWER, message_id: id, reason: "retry" });
+    env.dlq.markReplayed = orig;
+    check(`F3 markReplayed throws${drainFirst ? " (then drained)" : ""}: replay_incomplete with the enqueued id, audited failed/mark_replayed, record still dead`,
+      !r1.ok && r1.reason === REASONS.REPLAY_INCOMPLETE && r1.detail.step === "mark_replayed" && env.queue.pendingCount() === 1 && (await env.dlq.get(id)).state === "dead" && resultRows(env).at(-1).step === "mark_replayed", r1);
+    if (drainFirst) await env.queue.drain(env.consumer, env.clock.tick);
+    const r2 = await env.consumer.replay({ identity: REVIEWER, message_id: id, reason: "resume" });
+    check(`F3 markReplayed resume${drainFirst ? " after the replay ran: no re-send" : " before delivery: re-send is a harmless duplicate"}`,
+      r2.ok && r2.resumed && r2.resent === !drainFirst && r2.new_message_id === r1.detail.new_message_id && (await env.dlq.get(id)).state === "replayed" && (await env.dlq.get(id)).replay_message_id === r1.detail.new_message_id, r2);
+    await env.queue.drain(env.consumer, env.clock.tick);
+    check(`F3 markReplayed${drainFirst ? " (drained)" : ""}: effect done, handler ran once for the replay`, (await env.ledger.getEffect(key)).state === "done" && env.eff.store.size === 1);
+    const r3 = await env.consumer.replay({ identity: REVIEWER, message_id: id, reason: "again" });
+    check(`F3 markReplayed${drainFirst ? " (drained)" : ""}: after resume the record is already_replayed`, r3.reason === REASONS.ALREADY_REPLAYED, r3);
+  }
+  const env = await replayFixture();
+  const id = env.body.message_id;
+  const orig = env.dlq.markReplayed;
+  env.dlq.markReplayed = async () => false;
+  const r = await env.consumer.replay({ identity: REVIEWER, message_id: id, reason: "retry" });
+  env.dlq.markReplayed = orig;
+  check("F3 markReplayed returns false (concurrent change): replay_incomplete, resumable", r.reason === REASONS.REPLAY_INCOMPLETE && (await env.consumer.replay({ identity: REVIEWER, message_id: id, reason: "resume" })).resumed === true, r);
+  check("REPLAY_STEPS are revive, send, mark_replayed", eq(REPLAY_STEPS, ["revive", "send", "mark_replayed"]));
+}
+/* F4: r1 I — reconcile after an undelivered replay writes a new row under the replay's id. */
+{
+  const env = mk({ handler: async () => { throw new PermanentError("x"); } });
+  const hex = HEX(220);
+  const b = msgBody({ digest: DIG(220) });
+  await env.consumer.processBatch({ messages: [cfMsg(b)] });
+  const rp = await env.consumer.replay({ identity: REVIEWER, message_id: b.message_id, reason: "retry" });
+  const oldRow = await env.dlq.get(b.message_id);
+  const inv = { listObjectKeys: async () => [], listObjectRows: async () => [{ digest: DIG(220), key: "quarantine/sha256/" + hex, size: 1 }] };
+  const rr = await env.consumer.reconcile({ identity: REVIEWER, inventory: inv });
+  const newRow = await env.dlq.get(rp.new_message_id);
+  check("F4: reconcile dead-letters the revived effect under the replay's message id as a new dead row",
+    rr.ok && rr.missing.dead_lettered === 1 && newRow && newRow.state === "dead" && newRow.reason === REASONS.ARTIFACT_MISSING && newRow.body.message_id === rp.new_message_id && newRow.body.replay_of === b.message_id, { rr, newRow });
+  check("F4: the replayed row is not changed (reason, state)", eq(await env.dlq.get(b.message_id), oldRow) && oldRow.state === "replayed" && oldRow.reason === REASONS.PERMANENT_ERROR);
+  const late = cfMsg(env.queue.pending()[0].body);
+  const rl = await env.consumer.processBatch({ messages: [late] });
+  check("F4: the late replay message is a dead_duplicate of its own (existing) row", rl.results[0].outcome === OUTCOMES.DEAD_DUPLICATE && late.st.acked === 1 && eq(await env.dlq.get(rp.new_message_id), newRow), rl);
+  const rp2 = await env.consumer.replay({ identity: REVIEWER, message_id: rp.new_message_id, reason: "object restored" });
+  const rpOld = await env.consumer.replay({ identity: REVIEWER, message_id: b.message_id, reason: "again" });
+  check("F4: the new row is replayable (replay 2 of the effect); the old one is already_replayed", rp2.ok && rp2.replay_count === 2 && rp2.replay_of === b.message_id && rpOld.reason === REASONS.ALREADY_REPLAYED, [rp2, rpOld]);
+  const snap = JSON.stringify({ l: env.ledger.snapshot(), d: env.dlq.list() });
+  await env.consumer.reconcile({ identity: REVIEWER, inventory: { listObjectKeys: async () => ["quarantine/sha256/" + hex], listObjectRows: inv.listObjectRows } });
+  check("F4: reconcile with the object present changes nothing", snap === JSON.stringify({ l: env.ledger.snapshot(), d: env.dlq.list() }));
+}
+/* F5: redaction gaps from the review, plus short fixtures so each rule is load-bearing. */
+{
+  const cases = [
+    ["access_token=abcd1234efgh", "abcd1234efgh"], ["client_secret=s3cr3tValue99", "s3cr3tValue99"], ["aws_secret_access_key=wJalrXUtnFEMI/K7MDENG", "wJalrXUtnFEMI"],
+    ["https://mainnet.infura.io/v3/9aa3d95b3bc440fa88ea12eaa4456161", "9aa3d95b3bc440fa"], ["https://eth-mainnet.g.alchemy.com/v2/abcDEF123", "abcDEF123"],
+    ["X-Api-Key abcd1234efgh5678", "abcd1234efgh5678"], ["api_key abcd1234efgh5678", "abcd1234efgh5678"], ["apikey: " + HEX(7), HEX(7)],
+    ["{\"\\u0070assword\":\"hunter2x\"}", "hunter2x"], ["{\"pass\\u0077ord\":\"hunter3y\"}", "hunter3y"],
+    ["mnemonic: abandon ability able about above absent absorb abstract absurd abuse access accident", "absorb abstract"],
+    ["seed phrase is abandon ability able about above absent absorb abstract absurd abuse access accident", "absurd abuse"],
+    ["0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318", "4c0883a69102937d"], ["4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318", "4c0883a69102937d"],
+    ["privkey=Kx1shortkey", "Kx1shortkey"], ["private_key: abc123def", "abc123def"], ["seed=wordwordword", "wordwordword"],
+    // Shorter than 32 characters: only the specific rule catches these.
+    ["-----BEGIN PRIVATE KEY-----\nMIIBshort\n-----END PRIVATE KEY-----", "MIIBshort"],
+    ["ghp_" + "A1b2C3d4E5f6G7h8I9j0", "A1b2C3d4E5f6"],
+    ["eyJhbGciOi.eyJzdWIiOi.sig4567", "eyJzdWIiOi"],
+    ["xoxb-12345-abcde", "12345-abcde"], ["AKIA" + "ABCDEFGHIJKLMNOP", "ABCDEFGHIJKLMNOP"], ["sk_live_" + "abcd1234", "abcd1234"],
+    ["https://u:pw12345@host.invalid/", "pw12345"], ["Bearer abc.def-ghi_jkl", "abc.def-ghi"], ["password=hunter2hunter2", "hunter2"],
+  ];
+  const leaks = cases.filter(([s, core]) => redact("context " + s + " tail").includes(core));
+  check("F5: redaction covers access_token, client_secret, space-separated api keys, provider URL keys, 64-hex keys (0x optional), \\u-escaped keys, privkey/seed/mnemonic, and short PEM/ghp_/JWT", leaks.length === 0, leaks.map(([s]) => redact("context " + s + " tail")));
+  check("F5: redaction keeps ordinary text and a git commit SHA", redact("upstream 503 after 3 tries at commit " + "0fb0165a".repeat(5)) === "upstream 503 after 3 tries at commit " + "0fb0165a".repeat(5));
+  check("F5: SECRET_RULES is frozen", Object.isFrozen(SECRET_RULES));
+  const env = mk({ handler: async () => { throw new PermanentError("rpc https://eth-mainnet.g.alchemy.com/v2/abcDEF123 failed; access_token=abcd1234efgh"); } });
+  const b = msgBody({ digest: DIG(230) });
+  await env.consumer.processBatch({ messages: [cfMsg(b)] });
+  const rec = await env.dlq.get(b.message_id);
+  check("F5: DLQ free text is redacted but the structured digest fields stay readable", !rec.error_message.includes("abcDEF123") && !rec.error_message.includes("abcd1234efgh") && rec.body.digest === DIG(230) && rec.effect_key === effectKeyOf(b), rec);
+}
+/* F6: lineage fields are only accepted from the replay path. */
+{
+  const env = mk({ handler: async () => { throw new PermanentError("x"); } });
+  const forged = msgBody({ digest: DIG(240), replay_of: ULID(), replay_count: 3 });
+  const mf = cfMsg(forged);
+  const r = await env.consumer.processBatch({ messages: [mf] });
+  check("F6: a producer-sent message with replay_of/replay_count is poison lineage_forged; no effect is created", r.results[0].outcome === OUTCOMES.POISON && r.results[0].reason === REASONS.LINEAGE_FORGED && mf.st.acked === 1
+    && !(await env.ledger.getEffect(effectKeyOf(forged))) && env.dlq.list().some((x) => x.poison && x.reason === REASONS.LINEAGE_FORGED && x.message_id === forged.message_id), r);
+  const legit = msgBody({ digest: DIG(241) });
+  await env.consumer.processBatch({ messages: [cfMsg(legit)] });
+  const okR = await env.consumer.replay({ identity: REVIEWER, message_id: legit.message_id, reason: "first" });
+  check("F6: a forged message cannot burn the replay budget (the effect's first replay is replay 1)", okR.ok && okR.replay_count === 1, okR);
+  const sent = env.queue.pending()[0].body;
+  const wrongCount = cfMsg({ ...sent, replay_count: 2 });
+  const otherRoot = cfMsg({ ...sent, replay_of: forged.message_id });
+  const unknownId = cfMsg({ ...sent, message_id: ULID() });
+  const rx = await env.consumer.processBatch({ messages: [wrongCount, otherRoot, unknownId] });
+  check("F6: wrong replay_count, a replay_of from another effect, and an unrecorded message id are lineage_forged", rx.results.every((x) => x.outcome === OUTCOMES.POISON && x.reason === REASONS.LINEAGE_FORGED), rx.results);
+  const ri = await env.consumer.intakeDeadLetters({ messages: [cfMsg(msgBody({ digest: DIG(242), replay_of: ULID(), replay_count: 1 }))] });
+  check("F6: platform dead-letter intake applies the same lineage check", ri.results[0].outcome === OUTCOMES.POISON && ri.results[0].reason === REASONS.LINEAGE_FORGED, ri);
+  const real = cfMsg(sent);
+  const rr = await env.consumer.processBatch({ messages: [real] });
+  check("F6: the genuine replay message passes the lineage check", rr.results[0].outcome === OUTCOMES.DEAD && rr.results[0].message_id === sent.message_id, rr);
+  const r2 = await env.consumer.replay({ identity: REVIEWER, message_id: sent.message_id, reason: "second" });
+  const again = cfMsg(sent);
+  const ra = await env.consumer.processBatch({ messages: [again] });
+  check("F6: a late redelivery of an earlier replay message is not forged; it is superseded (acked, its row exists) and does not run", r2.ok && ra.results[0].outcome === OUTCOMES.SUPERSEDED && again.st.acked === 1 && (await env.dlq.get(sent.message_id)).state === "replayed", ra);
+  const orig = cfMsg(legit);
+  const ro = await env.consumer.processBatch({ messages: [orig] });
+  check("F6: a redelivery of the original (replayed) message cannot claim the effect", ro.results[0].outcome === OUTCOMES.SUPERSEDED && orig.st.acked === 1, ro);
+}
+/* F7: replays are counted per effect and refused while the effect is in flight. */
+{
+  const env = mk({ handler: async () => { throw new PermanentError("x"); } });
+  const dg = DIG(250);
+  const b1 = msgBody({ digest: dg }), b2 = msgBody({ digest: dg });
+  await env.consumer.processBatch({ messages: [cfMsg(b1)] });
+  const ri = await env.consumer.intakeDeadLetters({ messages: [cfMsg(b2)] });
+  const a = await env.consumer.replay({ identity: REVIEWER, message_id: b1.message_id, reason: "a" });
+  const b = await env.consumer.replay({ identity: REVIEWER, message_id: b2.message_id, reason: "b" });
+  check("F7: r1 L — a platform dead letter of an already-dead effect gets a superseded row; only one replay of the effect is sent",
+    ri.results[0].outcome === OUTCOMES.DEAD_DUPLICATE && (await env.dlq.get(b2.message_id)).state === "superseded" && a.ok && !b.ok && b.reason === REASONS.NOT_IN_DLQ && env.queue.pendingCount() === 1, [ri.results, a, b]);
+  const c = await env.consumer.replay({ identity: REVIEWER, message_id: b1.message_id, reason: "c" });
+  check("F7: replaying again while the replay is pending is refused (already_replayed)", c.reason === REASONS.ALREADY_REPLAYED, c);
+
+  // Dead row with no ledger row (ledger outage), then another message for the effect is in flight.
+  const gate = deferred();
+  const env2 = mk({ handler: async () => { await gate.p; return { ok: 1 }; } });
+  const x = msgBody({ digest: DIG(251) });
+  env2.ledger.setFailing(true);
+  await env2.consumer.processBatch({ messages: [cfMsg(x)] });
+  env2.ledger.setFailing(false);
+  await env2.consumer.intakeDeadLetters({ messages: [cfMsg(x)] });
+  const z = msgBody({ digest: DIG(251) });
+  const pz = env2.consumer.processBatch({ messages: [cfMsg(z)] });
+  await tickOnce();
+  const rProc = await env2.consumer.replay({ identity: REVIEWER, message_id: x.message_id, reason: "x" });
+  gate.resolve(); await pz;
+  check("F7: replay refused while the effect is processing (effect_in_flight)", rProc.reason === REASONS.EFFECT_IN_FLIGHT && rProc.detail === "processing" && env2.queue.pendingCount() === 0, rProc);
+  const env3 = mk({ handler: async () => { throw new TransientError("flaky"); } });
+  const y = msgBody({ digest: DIG(252) });
+  env3.ledger.setFailing(true);
+  await env3.consumer.processBatch({ messages: [cfMsg(y)] });
+  env3.ledger.setFailing(false);
+  await env3.consumer.intakeDeadLetters({ messages: [cfMsg(y)] });
+  await env3.consumer.processBatch({ messages: [cfMsg(msgBody({ digest: DIG(252) }))] });
+  const rRetry = await env3.consumer.replay({ identity: REVIEWER, message_id: y.message_id, reason: "x" });
+  check("F7: replay refused while the effect is waiting to retry (effect_in_flight)", rRetry.reason === REASONS.EFFECT_IN_FLIGHT && rRetry.detail === "retry", rRetry);
+  const rAbsent = await (async () => { const e4 = mk(); const w = msgBody({ digest: DIG(253) }); e4.ledger.setFailing(true); await e4.consumer.processBatch({ messages: [cfMsg(w)] }); e4.ledger.setFailing(false); await e4.consumer.intakeDeadLetters({ messages: [cfMsg(w)] });
+    const r = await e4.consumer.replay({ identity: REVIEWER, message_id: w.message_id, reason: "x" }); const eff = await e4.ledger.getEffect(effectKeyOf(w)); return { r, eff }; })();
+  check("F7: a record with no ledger row is replayable and creates the effect as received (replay 1)", rAbsent.r.ok && rAbsent.eff.state === "received" && rAbsent.eff.replays === 1, rAbsent);
+}
+/* F8: hostile error objects and results. */
+{
+  const hostile = () => { const err = new Error("x"); Object.defineProperty(err, "message", { get() { throw new Error("boom"); } }); return err; };
+  const proxyErr = () => new Proxy({}, { getPrototypeOf() { throw new Error("trap"); }, get() { throw new Error("trap"); }, has() { throw new Error("trap"); } });
+  for (const [name, make] of [["throwing message getter", hostile], ["Proxy with throwing traps", proxyErr], ["object whose message toString throws", () => ({ message: { toString() { throw new Error("t"); } } })]]) {
+    let runs = 0;
+    const env = mk({ handler: async () => { runs++; throw make(); }, policy: { max_attempts: 2 } });
+    const b = msgBody({ digest: DIG(260 + runs + name.length) });
+    env.queue.send(b);
+    const rounds = await env.queue.drain(env.consumer, env.clock.tick);
+    const outs = rounds.flatMap((r) => r.results);
+    const rec = await env.dlq.get(b.message_id);
+    check(`F8: ${name}: classified as transient unreadable_error, retried, then dead-lettered at max_attempts (no store_error loop)`,
+      outs[0].outcome === OUTCOMES.RETRY && outs[0].error_class === "UnreadableError" && outs.at(-1).outcome === OUTCOMES.DEAD && outs.at(-1).reason === REASONS.MAX_ATTEMPTS_EXCEEDED && runs === 2
+        && rec.error_message === REASONS.UNREADABLE_ERROR && rec.error_class === "UnreadableError" && !outs.some((o) => o.outcome === OUTCOMES.STORE_ERROR), outs);
+  }
+  // "then" must read as undefined or the promise machinery itself rejects (a transient throw).
+  const env = mk({ handler: async () => new Proxy({}, { get(_, k) { if (k === "then") return undefined; throw new Error("trap"); }, ownKeys() { throw new Error("trap"); } }) });
+  const r = await env.consumer.processBatch({ messages: [cfMsg(msgBody({ digest: DIG(270) }))] });
+  check("F8: a hostile handler result is a permanent bad_result, not a consumer error", r.results[0].outcome === OUTCOMES.DEAD && r.results[0].reason === REASONS.BAD_RESULT, r);
+}
+/* Reconcile never acts on an incomplete inventory. */
+{
+  const clock = mkClock();
+  const ledger = memoryLedger(), dlq = memoryDlq();
+  const body = msgBody({ digest: DIG(280) });
+  await ledger.claim({ effect_key: effectKeyOf(body), message_id: body.message_id, owner: "x", now: clock.now(), lease_until: new Date(T0 + 10000).toISOString(), body });
+  await ledger.release({ effect_key: effectKeyOf(body), owner: "x", error_class: "Error", error_message: "e", at: clock.now() });
+  const stale = msgBody({ digest: DIG(281) });
+  await ledger.claim({ effect_key: effectKeyOf(stale), message_id: stale.message_id, owner: "y", now: clock.now(), lease_until: new Date(T0 + 10000).toISOString(), body: stale });
+  clock.tick(60000);
+  const rows = async () => [{ digest: DIG(280), key: "quarantine/sha256/" + HEX(280), size: 1 }];
+  const base = { identity: PROCESSOR, authorize: defaultQueuePolicy, ledger, dlq, now: clock.now };
+  const before = JSON.stringify({ l: ledger.snapshot(), d: dlq.list() });
+  const variants = [
+    ["keys listing marked incomplete", { listObjectKeys: async () => ({ keys: [], complete: false }), listObjectRows: rows }],
+    ["keys listing throws", { listObjectKeys: async () => { throw new Error("R2 down"); }, listObjectRows: rows }],
+    ["keys listing not a list", { listObjectKeys: async () => undefined, listObjectRows: rows }],
+    ["rows listing incomplete", { listObjectKeys: async () => [], listObjectRows: async () => ({ rows: [], complete: false }) }],
+    ["malformed entries", { listObjectKeys: async () => [42], listObjectRows: rows }],
+    ["r2Inventory page without objects", r2Inventory({ async list() { return { truncated: false }; } }, rows)],
+    ["r2Inventory page cap hit", r2Inventory({ async list() { return { objects: [], truncated: true, cursor: "c" }; } }, rows, "quarantine/", 2)],
+  ];
+  for (const [name, inventory] of variants) {
+    const r = await reconcile({ ...base, inventory });
+    check(`reconcile: ${name} -> inventory_incomplete and nothing changed`, !r.ok && r.reason === REASONS.INVENTORY_INCOMPLETE && before === JSON.stringify({ l: ledger.snapshot(), d: dlq.list() }), r);
+  }
+  const ok = await reconcile({ ...base, inventory: r2Inventory({ async list() { return { objects: [], truncated: false }; } }, rows) });
+  check("reconcile: a complete r2Inventory listing proceeds (dead-letters the pending work, releases the stale lease)", ok.ok && ok.missing.dead_lettered === 1 && ok.stale_leases.released === 1, ok);
+}
+/* No lease renewal (documented): a handler slower than lease_s runs twice and uses two attempts. */
+{
+  const gate = deferred();
+  let runs = 0;
+  const env = mk({ handler: async () => { runs++; if (runs === 1) await gate.p; return { ok: 1 }; }, policy: { lease_s: 10 } });
+  const b = msgBody({ digest: DIG(290) });
+  const p1 = env.consumer.processBatch({ messages: [cfMsg(b)] });
+  await tickOnce();
+  env.clock.tick(11000);
+  const r2 = await env.consumer.processBatch({ messages: [cfMsg(b)] });
+  gate.resolve();
+  const r1 = await p1;
+  check("no lease renewal: a handler slower than lease_s runs twice, uses two attempts, one outcome is recorded", runs === 2 && r2.results[0].outcome === OUTCOMES.DONE && r2.results[0].attempts === 2 && r1.results[0].outcome === OUTCOMES.LEASE_LOST, { r1, r2 });
+}
+
 /* ---------- contract file agrees with the module ---------- */
 {
   const c = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/queue-message.v1.json"), "utf8"));
@@ -735,6 +1072,8 @@ async function deadLettered(opts = {}) {
   check("only reviewer may replay; sync and release get nothing", Object.entries(QUEUE_POLICY).every(([r, a]) => (r === "reviewer") === a.includes("queue.replay")) && QUEUE_POLICY.sync.length === 0 && QUEUE_POLICY.release.length === 0);
   check("defaultQueuePolicy ignores string identities", defaultQueuePolicy("reviewer", "queue.replay") === false && defaultQueuePolicy(REVIEWER, "queue.replay") === true);
   check("proposed tables cover the DLQ and audit fields", eq(c.ledger.proposed_tables.intel_queue_dlq, DLQ_FIELDS) && eq(c.ledger.proposed_tables.intel_queue_audit, AUDIT_FIELDS));
+  check("contract replay steps, scope and new tables match", eq(c.audit_record.steps, REPLAY_STEPS) && c.replay.max_replays === MAX_REPLAYS && /per effect/.test(c.replay.limit_scope)
+    && eq(c.ledger.proposed_tables.intel_queue_replays, ["effect_key", "message_id", "count", "parent", "root", "audit_id", "at"]) && c.ledger.proposed_tables.intel_queue_effects.includes("provenance_id") && c.effect_key.format === "<kind>:<digest>:<provenance_id>");
 }
 
 /* ---------- static: Worker-compatible, no network, docs rules ---------- */
@@ -743,7 +1082,7 @@ async function deadLettered(opts = {}) {
   check("module has no node: imports and no require()", !/from\s+["']node:/.test(src) && !/import\(\s*["']node:/.test(src) && !/\brequire\s*\(/.test(src));
   check("module makes no network calls (no fetch, no connect, no WebSocket)", !/\bfetch\s*\(/.test(src) && !/\bconnect\s*\(/.test(src) && !/WebSocket/.test(src));
   check("module imports only the quarantine module", eq([...src.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]), ["./quarantine.js"]));
-  check("module never deletes from the object store", !/\.delete\s*\(/.test(src));
+  check("module never deletes from the object store (no delete on objects, bucket or quarantine)", !/\b(?:objects|bucket|quarantine|env\.[A-Z_]+|BUCKET|R2)\.delete\s*\(/.test(src) && [...src.matchAll(/\.delete\s*\(/g)].length === 1 && /effects\.delete\(effect_key\)/.test(src));
   const doc = fs.readFileSync(path.join(root, "docs/intel/queue.md"), "utf8");
   check("docs/intel/queue.md has no github.com links and no 'real-time' wording", !/github\.com/i.test(doc) && !/real[- ]time/i.test(doc));
   check("docs name every reason and outcome", [...Object.values(REASONS), ...Object.values(OUTCOMES)].every((r) => doc.includes("`" + r + "`")), [...Object.values(REASONS), ...Object.values(OUTCOMES)].filter((r) => !doc.includes("`" + r + "`")));
