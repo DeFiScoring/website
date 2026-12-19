@@ -49,7 +49,7 @@ Evidence has four parts, each digest-bound (the digest covers every other field)
 | `candidate_invalid` | Unknown kind, malformed, digest mismatch, or the generation fails verification for a reason other than revocation |
 | `candidate_contains_revoked` | The candidate, one of its lessons, a lesson's source, the adapter's protocol or its training generation is revoked |
 | `evidence_missing` | One of the four evidence parts is absent |
-| `evidence_invalid` | An evidence part's digest does not match its content (edited after digesting) |
+| `evidence_invalid` | An evidence part's digest does not match its content (edited after digesting), or its list of gates, tests or fixtures is not a list of objects |
 | `evidence_revoked` | An evidence part's digest is in the revocation notice |
 | `evidence_stale` | Evidence older than 90 days (INT-064 `max_age_days`), dated in the future, or the clock is unparseable |
 | `evidence_for_other_candidate` | Evidence names another candidate, or the comparison names another baseline |
@@ -57,14 +57,15 @@ Evidence has four parts, each digest-bound (the digest covers every other field)
 | `comparison_regressed` | The INT-067 verdict is `regressed` |
 | `comparison_not_improved` | The verdict is `no_significant_change`, `insufficient_data`, `drift_detected`, `stable` or anything other than `improved` |
 | `gate_failed` | A mandatory INT-064 gate failed |
-| `gate_not_run` | A mandatory INT-064 gate did not run |
+| `gate_not_run` | A mandatory INT-064 gate did not run, or the qualification lists no gates at all |
 | `negative_test_failed` | A mandatory INT-066 negative test failed |
 | `negative_test_not_run` | A mandatory negative test did not run, or the suite is empty |
 | `fixture_not_passing` | An INT-040 fixture is `regressed_at_head`, `fix_not_verified`, `invalid` or similar, or there are no fixtures |
 | `approval_missing` | No approval |
 | `approval_for_other_decision` | The approval names another decision digest, or the role is not `owner` |
 | `approval_expired` | Outside `approved_at` … `expires_at`, or dated after now |
-| `approver_not_independent` | The approver is empty, or is the builder, the evaluator or the requester (case and surrounding spaces ignored) |
+| `approver_not_independent` | The approver is empty, or is the builder, the evaluator or the requester (case and surrounding spaces ignored), or one of those three is unknown and so could be the approver |
+| `notice_invalid` | The revocation notice is malformed (for example `revoked` not a list). It fails closed: nothing is promoted under a notice that cannot be read |
 | `contract_provisional` | The INT-064 contract is not `qualified`. The decision can still be `promote`, but `effective` is false: a rehearsal at most |
 
 Every blocker except `contract_provisional` makes the decision `blocked`. Today INT-064 keeps its
@@ -72,26 +73,53 @@ contract provisional and its `promote()` refuses, so **no decision made today is
 
 ## Promotion log
 
-`newLog(mode)` creates a log in mode `effective` or `rehearsal`. Each entry carries `seq`, `prev`
-(the previous entry's hash) and `hash` over its canonical JSON; `verifyLog` reports any edit,
-reorder or removal.
+`newLog(mode)` creates a log in mode `effective` or `rehearsal`. Each entry carries:
+- `seq`;
+- `prev`, the previous entry's hash;
+- the log's `mode`;
+- `effective`;
+- `hash`, over the entry's JSON-normalised canonical form, so a log survives a JSON round trip.
 
-`promote(log, decision, candidate, at)` refuses:
+`verifyLog(log, anchor?)` reports:
+- any edit, reordering or removal inside the chain;
+- an entry whose mode differs from the log's, which catches a rehearsal log relabelled as
+  effective;
+- a non-effective promotion in an effective log;
+- malformed entries.
+
+**Limit:** the chain is not keyed. Removing trailing entries, or rewriting the whole chain with
+recomputed hashes, is detected only against an **anchor**: a `head(log)` (`length`, `hash`)
+recorded outside the log. Signing that head belongs to INT-029 and the identity work.
+
+`promote(log, input, at, { anchor? })` takes the same input as `decide()` and **runs `decide()`
+itself**, so a hand-made decision object cannot be recorded. It refuses:
 
 | Refusal | Meaning |
 |---|---|
-| `log_invalid` | The log fails `verifyLog` |
+| `log_invalid` | The log fails `verifyLog` (against the anchor, when given) |
+| `at_invalid` | The time is missing or not ISO UTC |
 | `decision_blocked` | The decision is `blocked` |
 | `decision_not_effective` | An effective log was given a rehearsal (provisional) decision |
-| `candidate_mismatch` | The candidate is not the one the decision was made for |
 | `baseline_not_current` | The decision's baseline is not the entry currently in force |
+
+Each promote entry records the baseline it replaced.
 
 ## Rollback
 
-`rollback(log, { notice, reason, at })` moves to the most recent earlier promoted entry that is
-still eligible under the notice: its candidate verifies, nothing in it is revoked and none of its
-evidence is revoked. Ineligible entries are skipped and listed. When none is eligible it goes to
-the baseline. At the baseline it refuses with `already_at_baseline`.
+`rollback(log, { notice, reason, at, anchor? })` follows the entries **actually in force**: from
+the current entry to the one it replaced, then the one that one replaced, and so on. It stops at
+the first entry still eligible under the notice: its candidate verifies, nothing in it is
+revoked, and none of its evidence is revoked. Ineligible entries are skipped and listed. When none
+is eligible, it goes to the baseline.
+
+An entry that was itself rolled away from is never a target. For example, after g1 → g2 →
+rollback to g1 → g3, rolling back g3 goes to g1, not g2.
+
+It refuses:
+- `already_at_baseline`;
+- `notice_invalid`;
+- `at_invalid`;
+- `log_invalid`.
 
 `reconcile(log, notice, at)` applies a newer notice: when the entry in force is no longer
 eligible it rolls back and logs the reason, the notice sequence and the skipped entries;
@@ -129,6 +157,11 @@ approvals. No comparison has been run against a real model or a real generation.
   to INT-064 and INT-029.
 - **The approval is a record, not a signature.** Binding it to a verified identity belongs to the
   identity and signing work.
-- **The log is a value.** Where it is stored and who may append to it is out of scope.
+- **The log is a value.** Where it is stored, who may append to it and where its head is anchored
+  are out of scope.
+- **Evidence producers declare which gates and tests are mandatory.** An entry marked
+  `mandatory: false` is not required. A fixed list of required ids belongs to INT-064 and INT-066.
+- **The caller supplies `now`, and `rollback()` accepts whatever notice it is given.** Using the
+  newest signed notice and a trusted clock is the caller's duty until INT-029 exists.
 - **The linked architecture and register documents were not reachable from this session.**
 - **Independent review is still required.** A same-session review agent does not count.

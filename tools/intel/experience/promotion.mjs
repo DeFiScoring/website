@@ -27,7 +27,7 @@
  * revoked, its evidence not revoked), or the baseline when none is.
  */
 import { createHash } from "node:crypto";
-import { verifyGeneration } from "./consolidate.mjs";
+import { verifyGeneration, validateNotice } from "./consolidate.mjs";
 
 export const DECISION_SCHEMA = "intel.promotion-decision/1";
 export const LOG_SCHEMA = "intel.promotion-log/1";
@@ -37,12 +37,14 @@ export const BLOCKERS = Object.freeze([
   "evidence_for_other_candidate", "comparison_not_measured", "comparison_regressed", "comparison_not_improved",
   "gate_failed", "gate_not_run", "negative_test_failed", "negative_test_not_run", "fixture_not_passing",
   "approval_missing", "approval_for_other_decision", "approval_expired", "approver_not_independent", "contract_provisional",
+  "notice_invalid",
 ]);
 export const MAX_EVIDENCE_AGE_DAYS = 90; // INT-064 evidence.max_age_days
 const OK_FIXTURE = new Set(["reproduced", "open", "pending"]);
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/, DIG = /^sha256:[0-9a-f]{64}$/;
 const plain = (o) => o !== null && typeof o === "object" && !Array.isArray(o) && Object.getPrototypeOf(o) === Object.prototype;
 const snapshot = (o) => { try { return JSON.parse(JSON.stringify(o)); } catch { return null; } };
+const arrOfPlain = (a) => Array.isArray(a) && a.every(plain);
 const same = (a, b) => typeof a === "string" && typeof b === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export function canonicalJson(v) {
@@ -61,7 +63,7 @@ export function candidateInfo(c) {
   if (!plain(c) || !CANDIDATE_KINDS.includes(c.kind)) return { ok: false };
   if (c.kind === "experience_generation") {
     const g = c.generation;
-    if (!plain(g) || !Array.isArray(g.lessons)) return { ok: false };
+    if (!plain(g) || !arrOfPlain(g.lessons) || !g.lessons.every((e) => typeof e.id === "string" && Array.isArray(e.sources))) return { ok: false };
     return { ok: true, digest: g.digest, label: `generation ${g.generation}`, builder: g.built_by,
       revocable: [g.digest, ...g.lessons.flatMap((e) => [e.id, ...e.sources])] };
   }
@@ -72,6 +74,7 @@ export function candidateInfo(c) {
 
 /** Problems with a candidate under a notice. Empty = eligible. */
 export function eligibility(candidate, notice = null) {
+  if (validateNotice(notice).length) return ["notice_invalid"];
   const info = candidateInfo(candidate);
   if (!info.ok) return ["candidate_invalid"];
   const out = [];
@@ -101,14 +104,17 @@ export function decide(input) {
   const blockers = [];
   const block = (code, detail) => blockers.push(detail === undefined ? { code } : { code, detail });
   const nowMs = typeof now === "string" && ISO.test(now) ? Date.parse(now) : NaN;
+  const noticeOk = validateNotice(notice).length === 0;
   for (const p of eligibility(candidate, notice)) block(p);
   const info = candidateInfo(candidate);
-  const revoked = new Set(notice?.revoked || []);
+  const revoked = new Set(noticeOk ? notice?.revoked || [] : []);
   const parts = ["comparison", "qualification", "negative_tests", "regression_fixtures"];
   for (const k of parts) {
     const e = evidence[k];
     if (!e) { block("evidence_missing", k); continue; }
     if (!evDigestOk(e)) { block("evidence_invalid", k); continue; }
+    const listKey = { qualification: "gates", negative_tests: "details", regression_fixtures: "results" }[k];
+    if (listKey && !arrOfPlain(e[listKey])) { block("evidence_invalid", k); continue; }
     if (revoked.has(e.digest)) block("evidence_revoked", k);
     if (!(typeof e.produced_at === "string" && ISO.test(e.produced_at) && Number.isFinite(nowMs) && Date.parse(e.produced_at) <= nowMs &&
       nowMs - Date.parse(e.produced_at) <= MAX_EVIDENCE_AGE_DAYS * 86400000)) block("evidence_stale", k);
@@ -122,23 +128,24 @@ export function decide(input) {
     else if (c.verdict !== "improved") block("comparison_not_improved", c.verdict);
   }
   const q = evidence.qualification;
-  if (evDigestOk(q)) {
-    for (const g of (q.gates || []).filter((g) => g.mandatory !== false)) {
+  if (evDigestOk(q) && arrOfPlain(q.gates)) {
+    if (!q.gates.length) block("gate_not_run", "no gates");
+    for (const g of q.gates.filter((g) => g.mandatory !== false)) {
       if (g.status === "failed") block("gate_failed", g.id);
       else if (g.status !== "passed") block("gate_not_run", g.id);
     }
   }
   const n = evidence.negative_tests;
-  if (evDigestOk(n)) {
-    for (const t of (n.details || []).filter((t) => t.mandatory !== false)) {
+  if (evDigestOk(n) && arrOfPlain(n.details)) {
+    for (const t of n.details.filter((t) => t.mandatory !== false)) {
       if (t.status === "failed") block("negative_test_failed", t.id);
       else if (t.status !== "passed") block("negative_test_not_run", t.id);
     }
     if (!(n.details || []).length) block("negative_test_not_run", "empty suite");
   }
   const f = evidence.regression_fixtures;
-  if (evDigestOk(f)) {
-    for (const r of f.results || []) if (!OK_FIXTURE.has(r.verdict)) block("fixture_not_passing", r.slug);
+  if (evDigestOk(f) && arrOfPlain(f.results)) {
+    for (const r of f.results) if (!OK_FIXTURE.has(r.verdict)) block("fixture_not_passing", r.slug);
     if (!(f.results || []).length) block("fixture_not_passing", "no fixtures");
   }
   const body = { schema: DECISION_SCHEMA, candidate_digest: info.ok ? info.digest : null, candidate_label: info.ok ? info.label : null, baseline_digest: baseline?.digest ?? null,
@@ -149,8 +156,10 @@ export function decide(input) {
   if (!plain(a)) block("approval_missing");
   else {
     if (a.decision_digest !== decision_digest || a.role !== "owner") block("approval_for_other_decision");
-    const others = [info.builder, c?.evaluator, requester].filter(Boolean);
-    if (!(typeof a.approver === "string" && a.approver.trim()) || others.some((o) => same(o, a.approver))) block("approver_not_independent");
+    // builder, evaluator and requester must all be known; an unknown party could be the approver
+    const others = [info.builder, plain(c) ? c.evaluator : undefined, requester];
+    const known = others.every((o) => typeof o === "string" && o.trim());
+    if (!(typeof a.approver === "string" && a.approver.trim()) || !known || others.some((o) => same(o, a.approver))) block("approver_not_independent", known ? undefined : "builder, evaluator or requester unknown");
     if (!(Number.isFinite(nowMs) && ISO.test(a.approved_at || "") && ISO.test(a.expires_at || "") && Date.parse(a.approved_at) <= nowMs && nowMs < Date.parse(a.expires_at))) block("approval_expired");
   }
   const provisional = !evDigestOk(q) || q.contract_status !== "qualified";
@@ -169,33 +178,57 @@ export function newLog(mode) {
   if (!["effective", "rehearsal"].includes(mode)) throw new RangeError("mode is effective or rehearsal");
   return { schema: LOG_SCHEMA, mode, entries: [] };
 }
-const entryHash = (e) => "sha256:" + sha(canonicalJson({ ...e, hash: undefined }));
+// The hash covers the JSON-normalised entry, so a log survives a JSON round trip.
+const entryHash = (e) => { const { hash, ...rest } = snapshot(e) || {}; return "sha256:" + sha(canonicalJson(rest)); };
 function append(log, e) {
   const prev = log.entries.length ? log.entries[log.entries.length - 1].hash : null;
-  const entry = { seq: log.entries.length + 1, prev, ...e };
+  const entry = snapshot({ seq: log.entries.length + 1, prev, mode: log.mode, ...e });
   entry.hash = entryHash(entry);
   return { ...log, entries: [...log.entries, entry] };
 }
-export function verifyLog(log) {
+/** The log head, to be kept outside the log (with its signature, once INT-029 exists). */
+export const head = (log) => ({ length: log.entries.length, hash: log.entries.length ? log.entries[log.entries.length - 1].hash : null });
+
+/**
+ * Problems with a log. Edits, reordering and removal inside the chain are always reported.
+ * Removal of trailing entries, or a rewrite of the whole chain, is reported only against an
+ * anchor: a head recorded earlier outside the log.
+ */
+export function verifyLog(log, anchor = null) {
   const p = [];
-  if (!plain(log) || log.schema !== LOG_SCHEMA || !Array.isArray(log.entries)) return ["log: malformed"];
+  if (!plain(log) || log.schema !== LOG_SCHEMA || !["effective", "rehearsal"].includes(log.mode) || !Array.isArray(log.entries)) return ["log: malformed"];
   log.entries.forEach((e, i) => {
+    if (!plain(e)) { p.push(`entry ${i + 1}: malformed`); return; }
     if (e.seq !== i + 1) p.push(`entry ${i + 1}: sequence`);
-    if (e.prev !== (i ? log.entries[i - 1].hash : null)) p.push(`entry ${i + 1}: chain broken`);
+    if (e.prev !== (i && plain(log.entries[i - 1]) ? log.entries[i - 1].hash : null)) p.push(`entry ${i + 1}: chain broken`);
     if (e.hash !== entryHash(e)) p.push(`entry ${i + 1}: hash`);
+    if (e.mode !== log.mode) p.push(`entry ${i + 1}: mode`);
+    if (e.action === "promote" && log.mode === "effective" && e.effective !== true) p.push(`entry ${i + 1}: not effective`);
   });
+  if (anchor) {
+    const at = log.entries[anchor.length - 1];
+    if (!(Number.isInteger(anchor.length) && anchor.length <= log.entries.length && (anchor.length === 0 ? anchor.hash === null : at?.hash === anchor.hash))) p.push("log: does not extend the recorded head");
+  }
   return p;
 }
 
-/** Record a promotion. An effective log accepts only effective decisions; a rehearsal log accepts promote decisions only. */
-export function promote(log, decision, candidate, at) {
-  if (verifyLog(log).length) return { ok: false, refusal: "log_invalid" };
-  if (decision.decision !== "promote") return { ok: false, refusal: "decision_blocked" };
-  if (log.mode === "effective" && !decision.effective) return { ok: false, refusal: "decision_not_effective" };
-  if (candidateInfo(candidate).digest !== decision.candidate_digest) return { ok: false, refusal: "candidate_mismatch" };
-  if (current(log)?.candidate_digest !== decision.baseline_digest && !(current(log) === null && decision.baseline_digest === BASELINE.digest)) return { ok: false, refusal: "baseline_not_current" };
-  return { ok: true, log: append(log, { action: "promote", at, candidate_digest: decision.candidate_digest, label: decision.candidate_label,
-    decision_digest: decision.decision_digest, evidence_digests: decision.evidence_digests, candidate: snapshot(candidate) }) };
+/**
+ * Record a promotion. promote() runs decide() itself on the given inputs, so a decision object
+ * cannot be forged. An effective log accepts only effective decisions; a rehearsal log accepts
+ * promote decisions. The decision's baseline must be the entry in force.
+ */
+export function promote(log, input, at, { anchor = null } = {}) {
+  if (verifyLog(log, anchor).length) return { ok: false, refusal: "log_invalid" };
+  if (typeof at !== "string" || !ISO.test(at)) return { ok: false, refusal: "at_invalid" };
+  const x = snapshot(input) || {};
+  const decision = decide(x);
+  if (decision.decision !== "promote") return { ok: false, refusal: "decision_blocked", decision };
+  if (log.mode === "effective" && !decision.effective) return { ok: false, refusal: "decision_not_effective", decision };
+  const cur = current(log);
+  if ((cur ? cur.candidate_digest : BASELINE.digest) !== decision.baseline_digest) return { ok: false, refusal: "baseline_not_current", decision };
+  return { ok: true, decision, log: append(log, { action: "promote", at, candidate_digest: decision.candidate_digest, label: decision.candidate_label,
+    baseline_digest: decision.baseline_digest, decision_digest: decision.decision_digest, effective: decision.effective,
+    evidence_digests: decision.evidence_digests, candidate: x.candidate }) };
 }
 
 export const BASELINE = Object.freeze({ digest: "baseline:unchanged", label: "baseline (no experience, unchanged base model)" });
@@ -218,27 +251,37 @@ export function entryEligible(e, notice) {
   return !Object.values(e.evidence_digests).some((d) => rev.has(d));
 }
 
-/** Roll back to the most recent earlier promoted entry that is still eligible, else the baseline. */
-export function rollback(log, { notice = null, reason, at }) {
-  if (verifyLog(log).length) return { ok: false, refusal: "log_invalid" };
+/**
+ * Roll back along the chain of entries actually in force: from the current entry to the one it
+ * replaced (its baseline), and so on, to the first that is still eligible, else the baseline.
+ */
+export function rollback(log, { notice = null, reason, at, anchor = null } = {}) {
+  if (verifyLog(log, anchor).length) return { ok: false, refusal: "log_invalid" };
+  if (typeof at !== "string" || !ISO.test(at)) return { ok: false, refusal: "at_invalid" };
+  if (validateNotice(notice).length) return { ok: false, refusal: "notice_invalid" };
   const cur = current(log);
   if (!cur) return { ok: false, refusal: "already_at_baseline" };
-  const seen = new Set([cur.candidate_digest]);
-  const prior = log.entries.filter((e) => e.action === "promote" && e.seq < cur.seq).reverse();
-  let target = BASELINE.digest, skipped = [];
-  for (const e of prior) {
-    if (seen.has(e.candidate_digest)) continue;
-    seen.add(e.candidate_digest);
-    if (entryEligible(e, notice)) { target = e.candidate_digest; break; }
-    skipped.push(e.candidate_digest);
+  // the latest promotion of a digest before a given position
+  const promotionOf = (digest, before) => log.entries.filter((e) => e.action === "promote" && e.candidate_digest === digest && e.seq < before).at(-1) || null;
+  let target = BASELINE.digest;
+  const skipped = [], visited = new Set([cur.candidate_digest]);
+  let e = cur;
+  while (e.baseline_digest !== BASELINE.digest) {
+    const prev = promotionOf(e.baseline_digest, e.seq);
+    if (!prev || visited.has(prev.candidate_digest)) break;
+    visited.add(prev.candidate_digest);
+    if (entryEligible(prev, notice)) { target = prev.candidate_digest; break; }
+    skipped.push(prev.candidate_digest);
+    e = prev;
   }
   return { ok: true, to: target, skipped, log: append(log, { action: "rollback", at, from: cur.candidate_digest, to: target, reason: String(reason || "unspecified"), notice_sequence: notice?.sequence ?? 0, skipped }) };
 }
 
 /** Apply a newer notice: if the entry in force is no longer eligible, roll back. */
-export function reconcile(log, notice, at) {
+export function reconcile(log, notice, at, { anchor = null } = {}) {
+  if (validateNotice(notice).length) return { ok: false, refusal: "notice_invalid" };
   const cur = current(log);
   if (!cur || entryEligible(cur, notice)) return { ok: true, changed: false, log };
-  const r = rollback(log, { notice, reason: "current entry no longer eligible under revocation notice", at });
+  const r = rollback(log, { notice, reason: "current entry no longer eligible under revocation notice", at, anchor });
   return r.ok ? { ...r, changed: true } : r;
 }

@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeLesson, build } from "../tools/intel/experience/consolidate.mjs";
 import {
-  BLOCKERS, CANDIDATE_KINDS, MAX_EVIDENCE_AGE_DAYS, BASELINE, decide, newLog, promote, rollback, reconcile, current, verifyLog,
+  BLOCKERS, CANDIDATE_KINDS, MAX_EVIDENCE_AGE_DAYS, BASELINE, decide, newLog, promote, rollback, reconcile, current, verifyLog, head,
   eligibility, entryEligible, digestOf, canonicalJson,
 } from "../tools/intel/experience/promotion.mjs";
 
@@ -45,10 +45,9 @@ function evidenceFor(g, baseDigest, o = {}) {
 }
 function approvalFor(d, o = {}) { return { decision_digest: d.decision_digest, approver: "synthetic-owner", role: "owner", approved_at: "2026-12-20T06:00:00Z", expires_at: "2026-12-27T00:00:00Z", ...o }; }
 /** decide twice: first to learn the decision digest, then with an approval bound to it. */
-function decideApproved(args, approvalOverrides = {}) {
-  const d0 = decide({ ...args, approval: null });
-  return decide({ ...args, approval: approvalFor(d0, approvalOverrides) });
-}
+/** decide() inputs with an approval bound to their decision digest. */
+function approved(args, approvalOverrides = {}) { return { ...args, approval: approvalFor(decide({ ...args, approval: null }), approvalOverrides) }; }
+function decideApproved(args, approvalOverrides = {}) { return decide(approved(args, approvalOverrides)); }
 const codes = (d) => d.blockers.map((b) => b.code);
 
 /* ---------- contract and docs ---------- */
@@ -67,8 +66,16 @@ const d1 = decideApproved(args1);
   check("control: a clean candidate with independent approval is promoted and effective", d1.decision === "promote" && d1.effective === true && d1.blockers.length === 0, d1);
   const prov = decideApproved({ ...args1, evidence: evidenceFor(gens[0], BASELINE.digest, { qualification: { contract_status: "provisional" } }) });
   check("a provisional INT-064 contract allows a rehearsal at most (promote, not effective)", prov.decision === "promote" && prov.effective === false && codes(prov).join() === "contract_provisional", prov);
-  check("an effective log refuses a rehearsal decision", promote(newLog("effective"), prov, cand(gens[0]), NOW).refusal === "decision_not_effective");
-  check("a rehearsal log records it", promote(newLog("rehearsal"), prov, cand(gens[0]), NOW).ok === true);
+  const provArgs = approved({ ...args1, evidence: evidenceFor(gens[0], BASELINE.digest, { qualification: { contract_status: "provisional" } }) });
+  check("an effective log refuses a rehearsal decision", promote(newLog("effective"), provArgs, NOW).refusal === "decision_not_effective");
+  const reh = promote(newLog("rehearsal"), provArgs, NOW);
+  check("a rehearsal log records it, marked not effective", reh.ok === true && reh.log.entries[0].effective === false && reh.log.entries[0].mode === "rehearsal");
+  const forged = clone(reh.log); forged.mode = "effective";
+  check("relabelling a rehearsal log as effective is detected (mode is in every entry's hash)", verifyLog(forged).length > 0, verifyLog(forged));
+  const forged2 = clone(reh.log); forged2.mode = "effective"; forged2.entries.forEach((e) => { e.mode = "effective"; });
+  check("re-labelling every entry too still breaks the hash", verifyLog(forged2).some((x) => /hash/.test(x)));
+  const rehEff = promote(newLog("rehearsal"), approved(args1), NOW).log; rehEff.mode = "effective";
+  check("relabelling a rehearsal log of effective decisions is still detected (entry mode)", verifyLog(rehEff).some((x) => /mode/.test(x)), verifyLog(rehEff));
   check("decide() is deterministic", JSON.stringify(decideApproved(args1)) === JSON.stringify(d1));
 }
 
@@ -105,6 +112,14 @@ const d1 = decideApproved(args1);
   const badGen = clone(gens[0]); badGen.built_by = "tampered";
   blocked("a tampered generation", { ...args1, candidate: cand(badGen) }, "candidate_invalid");
   blocked("an unknown candidate kind", { ...args1, candidate: { kind: "prompt", x: 1 } }, "candidate_invalid");
+  blocked("a qualification with no gates at all", E({ qualification: { gates: [] } }), "gate_not_run");
+  blocked("a malformed notice (revoked as a string) fails closed", { ...args1, notice: { schema: "intel.revocation-notice.v1", sequence: 1, issued_at: NOW, revoked: LS[0].id } }, "notice_invalid");
+  blocked("a notice without a revoked list fails closed", { ...args1, notice: { schema: "intel.revocation-notice.v1", sequence: 1, issued_at: NOW } }, "notice_invalid");
+  blocked("gates given as an object", E({ qualification: { gates: { a: 1 } } }), "evidence_invalid");
+  blocked("a null gate", E({ qualification: { gates: [null] } }), "evidence_invalid");
+  blocked("fixture results given as an object", E({ regression_fixtures: { results: { a: 1 } } }), "evidence_invalid");
+  const g0 = clone(gens[0]); g0.lessons = [{}];
+  blocked("a generation holding a malformed lesson", { ...args1, candidate: cand(g0) }, "candidate_invalid");
 }
 
 /* ---------- independent approval ---------- */
@@ -115,6 +130,8 @@ const d1 = decideApproved(args1);
   blocked("approval by the evaluator", decideApproved(args1, { approver: "synthetic-evaluator" }), "approver_not_independent");
   blocked("approval by the requester", decideApproved(args1, { approver: "synthetic-requester" }), "approver_not_independent");
   blocked("approval with an empty approver", decideApproved(args1, { approver: " " }), "approver_not_independent");
+  blocked("approval when the requester is unknown (it could be the approver)", decideApproved({ ...args1, requester: null }, { approver: "synthetic-requester" }), "approver_not_independent");
+  blocked("approval when the evaluator is unknown", decideApproved({ ...args1, evidence: evidenceFor(gens[0], BASELINE.digest, { comparison: { evaluator: undefined } }) }), "approver_not_independent");
   blocked("approval by a non-owner role", decideApproved(args1, { role: "reviewer" }), "approval_for_other_decision");
   blocked("approval for another decision (different evidence)", decide({ ...args1, approval: approvalFor(decide({ ...args1, evidence: evidenceFor(gens[0], BASELINE.digest, { comparison: { evaluator: "other" } }) })) }), "approval_for_other_decision");
   blocked("expired approval", decideApproved(args1, { expires_at: "2026-12-20T00:00:00Z" }), "approval_expired");
@@ -128,34 +145,49 @@ const d1 = decideApproved(args1);
 let log = newLog("effective");
 {
   let base = BASELINE;
+  const P = (g, b) => approved({ candidate: cand(g), baseline: b, evidence: evidenceFor(g, b.digest), notice: null, now: NOW, requester: "synthetic-requester" });
   for (const g of gens) {
-    const d = decideApproved({ candidate: cand(g), baseline: base, evidence: evidenceFor(g, base.digest), notice: null, now: NOW, requester: "synthetic-requester" });
-    const r = promote(log, d, cand(g), NOW);
+    const r = promote(log, P(g, base), NOW);
     check(`promote generation ${g.generation}`, r.ok, r); log = r.log; base = { digest: g.digest };
   }
   check("the log verifies and generation 3 is current", verifyLog(log).length === 0 && current(log).candidate_digest === gens[2].digest);
-  const stale = decideApproved({ candidate: cand(gens[1]), baseline: BASELINE, evidence: evidenceFor(gens[1], BASELINE.digest), now: NOW });
-  check("promotion against a baseline that is not current is refused", promote(log, stale, cand(gens[1]), NOW).refusal === "baseline_not_current");
-  const blockedD = decideApproved({ ...args1, evidence: evidenceFor(gens[0], BASELINE.digest, { comparison: { verdict: "regressed" } }) });
-  check("a blocked decision cannot be recorded", promote(newLog("effective"), blockedD, cand(gens[0]), NOW).refusal === "decision_blocked");
-  check("a decision cannot be recorded for a different candidate", promote(newLog("effective"), d1, cand(gens[1]), NOW).refusal === "candidate_mismatch");
+  check("promotion against a baseline that is not current is refused", promote(log, P(gens[1], BASELINE), NOW).refusal === "baseline_not_current");
+  check("a blocked decision cannot be recorded", promote(newLog("effective"), approved({ ...args1, evidence: evidenceFor(gens[0], BASELINE.digest, { comparison: { verdict: "regressed" } }) }), NOW).refusal === "decision_blocked");
+  const forgedDecision = { decision: "promote", effective: true, candidate_digest: gens[0].digest, baseline_digest: BASELINE.digest, decision_digest: "sha256:" + "0".repeat(64), blockers: [] };
+  check("promote() decides itself: a hand-made decision object is not accepted", promote(newLog("effective"), forgedDecision, NOW).ok === false);
+  check("promote() refuses a missing or non-ISO time", promote(newLog("effective"), P(gens[0], BASELINE), undefined).refusal === "at_invalid");
+  const rt = JSON.parse(JSON.stringify(log));
+  check("a log survives a JSON round trip", verifyLog(rt).length === 0);
   const t = clone(log); t.entries[1].label = "edited";
-  check("an edited log entry breaks the chain", verifyLog(t).length > 0 && promote(t, d1, cand(gens[0]), NOW).refusal === "log_invalid");
+  check("an edited log entry breaks the chain", verifyLog(t).length > 0 && promote(t, P(gens[0], BASELINE), NOW).refusal === "log_invalid");
   const t2 = clone(log); t2.entries.splice(1, 1);
   check("a removed log entry breaks the chain", verifyLog(t2).length > 0);
   // re-sequence and re-hash every entry after a removal: only the prev chain can catch it
-  const rehash = (e) => "sha256:" + createHash("sha256").update(canonicalJson({ ...e, hash: undefined })).digest("hex");
+  const rehash = (e) => { const { hash, ...rest } = e; return "sha256:" + createHash("sha256").update(canonicalJson(rest)).digest("hex"); };
   const t3 = clone(log); t3.entries.splice(1, 1); t3.entries.forEach((e, i) => { e.seq = i + 1; e.hash = rehash(e); });
   check("a removed entry with re-sequenced, re-hashed successors still breaks the chain", verifyLog(t3).some((x) => /chain/.test(x)), verifyLog(t3));
+  const h = head(log);
+  const cut = clone(log); cut.entries.pop();
+  check("trailing truncation passes verifyLog alone (disclosed limit) but fails against a recorded head", verifyLog(cut).length === 0 && verifyLog(cut, h).length > 0 && verifyLog(log, h).length === 0);
+  check("promote() refuses a log that does not extend the recorded head", promote(cut, P(gens[2], { digest: gens[1].digest }), NOW, { anchor: h }).refusal === "log_invalid");
+  check("malformed entries are reported, not thrown", verifyLog({ ...clone(log), entries: [null] }).length > 0);
   {
     // g1 → g2 → rollback to g1 → g2 promoted again: a rollback must not "return" to g2's older entry
     let l = newLog("effective");
-    const P2 = (g, b) => promote(l, decideApproved({ candidate: cand(g), baseline: b, evidence: evidenceFor(g, b.digest), now: NOW, requester: "synthetic-requester" }), cand(g), NOW).log;
+    const P2 = (g, b) => promote(l, P(g, b), NOW).log;
     l = P2(gens[0], BASELINE); l = P2(gens[1], { digest: gens[0].digest });
     l = rollback(l, { reason: "manual", at: NOW }).log; l = P2(gens[1], { digest: gens[0].digest });
     const rr = rollback(l, { reason: "manual", at: NOW });
     check("rollback after a re-promotion skips the same candidate's earlier entry", current(l).candidate_digest === gens[1].digest && rr.to === gens[0].digest, rr.to);
+    // g1 → g2 → rollback to g1 → g3 (replacing g1): rolling back g3 goes to g1, never to the rolled-away g2
+    let m = newLog("effective");
+    const P3 = (g, b) => promote(m, P(g, b), NOW).log;
+    m = P3(gens[0], BASELINE); m = P3(gens[1], { digest: gens[0].digest });
+    m = rollback(m, { reason: "manual", at: NOW }).log; m = P3(gens[2], { digest: gens[0].digest });
+    const r5 = rollback(m, { reason: "manual", at: NOW });
+    check("rollback follows what was in force: from g3 (which replaced g1) to g1, not the rolled-away g2", current(m).candidate_digest === gens[2].digest && r5.to === gens[0].digest, r5.to);
   }
+  check("rollback refuses a malformed notice", rollback(log, { notice: { schema: "intel.revocation-notice.v1", sequence: 1, issued_at: NOW, revoked: LS[2].id }, reason: "x", at: NOW }).refusal === "notice_invalid");
 
   const N = (revoked, sequence = 1) => ({ schema: "intel.revocation-notice.v1", sequence, issued_at: NOW, revoked });
   const r0 = reconcile(log, N([LS[3].id]), NOW);
