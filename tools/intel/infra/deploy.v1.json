@@ -1,0 +1,33 @@
+{
+  "schema": "intel.deploy",
+  "version": 1,
+  "issue": 1073,
+  "status": "proposed",
+  "_comment": "How the isolated intel infrastructure may be deployed. Names only: no credential value, account id or resource id belongs in this file. scripts/intel-deploy-gate.mjs refuses a deploy unless every condition here holds; the GitHub environment named below adds the owner's approval on GitHub's side. Nothing is provisioned by this repository: every resource id in the config is a placeholder until the owner creates the resources (docs/intel/infrastructure.md).",
+  "worker": "intel-ingest-endpoint",
+  "config": "tools/intel/infra/wrangler.intel.jsonc",
+  "migrations_dir": "tools/intel/migrations",
+  "workflow": ".github/workflows/intel-infrastructure.yml",
+  "deploy_job": "deploy",
+  "environment": "intel-production",
+  "allowed_event": "workflow_dispatch",
+  "allowed_ref": "refs/heads/main",
+  "confirm_format": "deploy <worker> <sha256 of the config file bytes>",
+  "credential": {
+    "name": "INTEL_CLOUDFLARE_DEPLOY_TOKEN",
+    "purpose": "Cloudflare API token for the intel account only: Workers Scripts edit, D1 edit, Queues edit, Workers R2 Storage edit. Not a runtime identity: no intel identity holds it, and it never reaches the Worker.",
+    "store": "github-environment-secret",
+    "holder": "intel-production",
+    "rotation_days": 90
+  },
+  "variables": [
+    { "name": "INTEL_CLOUDFLARE_ACCOUNT_ID", "store": "github-environment-variable", "holder": "intel-production", "secret": false }
+  ],
+  "owner_actions": [
+    "Decide whether the intel system runs on a separate Cloudflare account (recommended) or the production account; record it on #1073.",
+    "Create the GitHub environment intel-production with required reviewers and a deployment branch rule of main only.",
+    "Create the token named in credential with only the listed permissions, scoped to the intel account, and store it as that environment's secret.",
+    "Provision intel-metadata-db, intel-quarantine, intel-artifact-store, intel-work-queue and intel-work-queue-dlq, and replace the placeholder ids in the config by pull request.",
+    "Authorise any spend separately (tools/intel/contracts/limits.v1.json, #1074): deploying is not a spending authorisation."
+  ]
+}

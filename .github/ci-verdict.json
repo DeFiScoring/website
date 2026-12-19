@@ -42,6 +42,11 @@
       "workflow": "deploy.yml",
       "reason": "Runs on push to main and on manual dispatch only; never on a pull request or a queue commit.",
       "issue": "#572"
+    },
+    {
+      "workflow": "intel-infrastructure.yml",
+      "reason": "Isolated internal intelligence infrastructure (#1073). Its pull_request trigger is path-filtered to the intel files, so it cannot be a required prerequisite, and it gates no production change.",
+      "issue": "#1073"
     }
   ]
 }

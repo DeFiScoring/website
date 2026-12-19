@@ -4475,6 +4475,13 @@
    "status": "requested",
    "note": "DFS-20261219-INT-S02: requested on #200; anchor: any (standalone, no migration, no binding)",
    "pr": 1142
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-infra",
+   "test": "test/intel-infra.mjs",
+   "status": "requested",
+   "note": "Intel infrastructure checks, deploy gate and offline dry-run (#1073)"
   }
  ]
 }

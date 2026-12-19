@@ -1,0 +1,45 @@
+#!/usr/bin/env node
+// Deploy gate for the isolated intel infrastructure (#1073, INT-005).
+//
+// Runs in the deploy job of .github/workflows/intel-infrastructure.yml before
+// any Cloudflare call. Refuses (exit 1) unless the run is a workflow_dispatch
+// on refs/heads/main, the operator typed the confirmation phrase for the exact
+// config bytes being deployed, the config and migrations pass the infra
+// check, no placeholder id remains, and the deploy credential and account are
+// present. It reads only whether the credential is set, never its value, and
+// prints the reasons, never a value.
+//
+// Inputs (environment): GITHUB_EVENT_NAME, GITHUB_REF, INTEL_DEPLOY_CONFIRM,
+// CLOUDFLARE_API_TOKEN (presence only), CLOUDFLARE_ACCOUNT_ID (presence only).
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { deployDecision } from "../tools/intel/lib/infra.mjs";
+import { runCheck } from "./intel-infra-check.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const env = process.env;
+let decision;
+try {
+  const contract = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/infra/deploy.v1.json"), "utf8"));
+  const configText = fs.readFileSync(path.join(root, contract.config), "utf8");
+  const r = runCheck(root);
+  decision = deployDecision({
+    contract,
+    event: env.GITHUB_EVENT_NAME,
+    ref: env.GITHUB_REF,
+    confirm: env.INTEL_DEPLOY_CONFIRM,
+    configText,
+    configCheck: { ok: r.configErrors.length === 0, placeholders: r.placeholders },
+    migrationsCheck: { ok: r.migrationErrors.length === 0 },
+    credentialPresent: typeof env.CLOUDFLARE_API_TOKEN === "string" && env.CLOUDFLARE_API_TOKEN.length > 0,
+    accountPresent: typeof env.CLOUDFLARE_ACCOUNT_ID === "string" && env.CLOUDFLARE_ACCOUNT_ID.length > 0,
+  });
+  if (!r.ok) for (const e of r.errors) console.log(`infra check: ${e.rule}: ${e.detail}`);
+  if (r.placeholders.length) console.log(`not provisioned: ${r.placeholders.join(", ")}`);
+} catch (e) {
+  console.log(`intel deploy gate: cannot evaluate (${e.message}); refusing`);
+  decision = { allowed: false, reasons: ["config-invalid"] };
+}
+console.log(`intel deploy gate: ${decision.allowed ? "ALLOWED" : "DENIED"}${decision.reasons.length ? ` (${decision.reasons.join(", ")})` : ""}`);
+process.exit(decision.allowed ? 0 : 1);
