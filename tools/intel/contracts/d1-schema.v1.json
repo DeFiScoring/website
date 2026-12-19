@@ -1,0 +1,232 @@
+{
+  "schema": "intel.d1-schema",
+  "interface": "intel.d1-schema",
+  "version": 1,
+  "status": "provisional",
+  "issue": "#1087",
+  "database": "INTEL_DB: a separate D1 database for engineering intelligence; never HEALTH_DB",
+  "migrations_dir": "tools/intel/migrations",
+  "table_prefix": "ei_",
+  "current_schema_version": 2,
+  "migrations": [
+    {
+      "version": 1,
+      "file": "0001_intel_core.sql",
+      "sha256": "7227c0db32ecc046525a6d40b12f546c731f05886216af1229eb5a5960980458"
+    },
+    {
+      "version": 2,
+      "file": "0002_intel_admission_releases.sql",
+      "sha256": "639c103931dda3d8d3abb93f88bb8c5e305aa05729588b498050c7fb76de7d76"
+    }
+  ],
+  "identities": {
+    "collector": "writes ei_artifacts and ei_provenance; stages ei_evidence",
+    "processor": "proposes ei_candidates",
+    "reviewer": "records ei_admission_decisions (never the proposer)",
+    "release": "signs ei_releases built from admitted candidates"
+  },
+  "tables": {
+    "ei_admission_decisions": {
+      "columns": [
+        "id",
+        "candidate_id",
+        "seq",
+        "decision",
+        "reviewer_role",
+        "reviewer_id",
+        "reason",
+        "decided_at"
+      ],
+      "foreign_keys": [
+        "candidate_id -> ei_candidates.id"
+      ],
+      "unique": [
+        "candidate_id,seq"
+      ],
+      "indexes": [],
+      "triggers": [
+        "trg_ei_decisions_no_delete",
+        "trg_ei_decisions_no_update",
+        "trg_ei_decisions_separation",
+        "trg_ei_decisions_sequence"
+      ]
+    },
+    "ei_artifacts": {
+      "columns": [
+        "digest",
+        "bucket",
+        "object_key",
+        "size_bytes",
+        "media_type",
+        "schema_id",
+        "stored_at"
+      ],
+      "foreign_keys": [],
+      "unique": [],
+      "indexes": [
+        "idx_ei_artifacts_digest"
+      ],
+      "triggers": [
+        "trg_ei_artifacts_no_delete",
+        "trg_ei_artifacts_no_update"
+      ]
+    },
+    "ei_candidate_evidence": {
+      "columns": [
+        "candidate_id",
+        "evidence_id"
+      ],
+      "foreign_keys": [
+        "evidence_id -> ei_evidence.id",
+        "candidate_id -> ei_candidates.id"
+      ],
+      "unique": [],
+      "indexes": [
+        "idx_ei_candidate_evidence_evidence"
+      ],
+      "triggers": [
+        "trg_ei_candidate_evidence_admitted",
+        "trg_ei_candidate_evidence_no_delete",
+        "trg_ei_candidate_evidence_no_update"
+      ]
+    },
+    "ei_candidates": {
+      "columns": [
+        "id",
+        "kind",
+        "content_bucket",
+        "content_digest",
+        "proposer_role",
+        "proposer_id",
+        "proposed_at"
+      ],
+      "foreign_keys": [
+        "content_bucket -> ei_artifacts.bucket",
+        "content_digest -> ei_artifacts.digest"
+      ],
+      "unique": [
+        "kind,content_digest"
+      ],
+      "indexes": [],
+      "triggers": [
+        "trg_ei_candidates_no_delete",
+        "trg_ei_candidates_no_update"
+      ]
+    },
+    "ei_evidence": {
+      "columns": [
+        "id",
+        "bucket",
+        "artifact_digest",
+        "provenance_id",
+        "kind",
+        "state",
+        "staged_at",
+        "decided_at"
+      ],
+      "foreign_keys": [
+        "bucket -> ei_artifacts.bucket",
+        "artifact_digest -> ei_artifacts.digest",
+        "provenance_id -> ei_provenance.id"
+      ],
+      "unique": [
+        "artifact_digest,kind"
+      ],
+      "indexes": [
+        "idx_ei_evidence_state"
+      ],
+      "triggers": [
+        "trg_ei_evidence_no_delete",
+        "trg_ei_evidence_transition"
+      ]
+    },
+    "ei_provenance": {
+      "columns": [
+        "id",
+        "bucket",
+        "artifact_digest",
+        "repository",
+        "commit_sha",
+        "workflow_run_id",
+        "run_attempt",
+        "artifact_name",
+        "collector_identity",
+        "received_at"
+      ],
+      "foreign_keys": [
+        "bucket -> ei_artifacts.bucket",
+        "artifact_digest -> ei_artifacts.digest"
+      ],
+      "unique": [
+        "repository,workflow_run_id,run_attempt,artifact_name"
+      ],
+      "indexes": [
+        "idx_ei_provenance_artifact",
+        "idx_ei_provenance_commit"
+      ],
+      "triggers": [
+        "trg_ei_provenance_no_delete",
+        "trg_ei_provenance_no_update"
+      ]
+    },
+    "ei_release_members": {
+      "columns": [
+        "release_id",
+        "candidate_id",
+        "decision_id"
+      ],
+      "foreign_keys": [
+        "decision_id -> ei_admission_decisions.id",
+        "candidate_id -> ei_candidates.id",
+        "release_id -> ei_releases.id"
+      ],
+      "unique": [],
+      "indexes": [
+        "idx_ei_release_members_candidate"
+      ],
+      "triggers": [
+        "trg_ei_release_members_admitted",
+        "trg_ei_release_members_no_delete",
+        "trg_ei_release_members_no_update"
+      ]
+    },
+    "ei_releases": {
+      "columns": [
+        "id",
+        "version",
+        "manifest_bucket",
+        "manifest_digest",
+        "signer_role",
+        "signer_key_id",
+        "created_at"
+      ],
+      "foreign_keys": [
+        "manifest_bucket -> ei_artifacts.bucket",
+        "manifest_digest -> ei_artifacts.digest"
+      ],
+      "unique": [
+        "manifest_digest",
+        "version"
+      ],
+      "indexes": [],
+      "triggers": [
+        "trg_ei_releases_no_delete",
+        "trg_ei_releases_no_update"
+      ]
+    },
+    "ei_schema_versions": {
+      "columns": [
+        "version",
+        "name",
+        "applied_note"
+      ],
+      "foreign_keys": [],
+      "unique": [
+        "name"
+      ],
+      "indexes": [],
+      "triggers": []
+    }
+  }
+}
