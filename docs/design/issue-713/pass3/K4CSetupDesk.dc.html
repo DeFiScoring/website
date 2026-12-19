@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pass 4 desktop · mandate editing and AI client setup</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t th,.t td{border-bottom:1px solid #222;padding:8px 10px;vertical-align:top;text-align:left}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; font-variant-numeric: tabular-nums; padding: 32px 4%">
+  <div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
+    <header style="display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; justify-content: space-between">
+      <div style="min-width: 0; flex: 1 1 520px">
+        <h1 style="margin: 0; font-size: 28px; letter-spacing: -0.02em">Mandate editing and AI client setup</h1>
+        <div style="margin-top: 4px; font-size: 14px; color: #A3A3A3">Research prototype · simulated data · simulated clock 15 Dec 2026 12:10:00 UTC · signed in as {{ who }}</div>
+        <div style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px">
+          <span style="color: #A855F7; font-size: 14px; border: 1px dashed #A855F7; border-radius: 4px; padding: 1px 6px">Proposed</span>
+          <span style="color: #C4C4C4">Both flows are proposals. No AI client integration exists today, and no client below has been tested against the endpoint.</span>
+        </div>
+      </div>
+      <nav aria-label="Boards" style="display: flex; flex-wrap: wrap; gap: 8px">
+        <a href="Main.dc.html" style="min-height: 44px; padding: 0 12px; display: flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 4px; text-decoration: none">Journey hub</a>
+        <a href="https://claude.ai/artifact/Pf2TDCdGSNkda7Y4UmWFnP#artboard-AdvisorDesk" style="min-height: 44px; padding: 0 12px; display: flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 4px; text-decoration: none">Advisor workspace</a>
+        <a href="https://claude.ai/artifact/Pf2TDCdGSNkda7Y4UmWFnP#artboard-Connections" style="min-height: 44px; padding: 0 12px; display: flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 4px; text-decoration: none">Connections 390</a>
+        <a href="I20Settings.dc.html" style="min-height: 44px; padding: 0 12px; display: flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 4px; text-decoration: none">Consent receipts 390</a>
+      </nav>
+    </header>
+
+    <section aria-labelledby="mdH" style="background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+      <div style="display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; justify-content: space-between">
+        <h2 id="mdH" style="margin: 0; font-size: 20px">1 · Edit a client mandate</h2>
+        <div style="display: flex; flex-wrap: wrap; gap: 14px">
+          <div role="group" aria-label="Signed in as" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
+            <span style="font-size: 13px; color: #A3A3A3">Role</span>
+            <sc-for list="{{ roles }}" as="r" hint-placeholder-count="3">
+              <button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 10px; cursor: pointer; color: {{ r.fg }}; background: {{ r.bg }}; border: 1px solid {{ r.bd }}">{{ r.label }}</button>
+            </sc-for>
+          </div>
+          <div role="group" aria-label="Save scenario" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
+            <span style="font-size: 13px; color: #A3A3A3">Save</span>
+            <sc-for list="{{ mscens }}" as="r" hint-placeholder-count="3">
+              <button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 10px; cursor: pointer; color: {{ r.fg }}; background: {{ r.bg }}; border: 1px solid {{ r.bd }}">{{ r.label }}</button>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+      <p style="margin: 0; color: #C4C4C4">A mandate says what DeFi Scoring may read and share for one client book. Narrowing it applies at once. Widening it never applies until the client accepts through their own consent page; the current version stays in force meanwhile. Clients are aliases; no personal name is collected.</p>
+      <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+        <nav aria-label="Client books" style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+          <sc-for list="{{ books }}" as="b" hint-placeholder-count="3">
+            <button type="button" onClick="{{ b.pick }}" aria-current="{{ b.cur }}" style="min-height: 60px; font: inherit; text-align: left; padding: 8px 12px; border-radius: 6px; cursor: pointer; background: {{ b.bg }}; color: {{ b.fg }}; border: 1px solid {{ b.bd }}; display: flex; flex-direction: column">
+              <strong>{{ b.name }} · {{ b.id }}</strong>
+              <span style="font-size: 13px; color: {{ b.sub }}">{{ b.note }}</span>
+            </button>
+          </sc-for>
+        </nav>
+        <div style="flex: 3 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline">
+            <h3 style="margin: 0; font-size: 18px">{{ book.name }} · {{ book.id }}</h3>
+            <span style="font-size: 14px; color: #A3A3A3">{{ book.ver }}</span>
+          </div>
+          <sc-if value="{{ book.expired }}" hint-placeholder-val="{{ false }}">
+            <div style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 12px; color: #FDE68A; display: flex; flex-direction: column; gap: 8px">
+              <span>Consent expired on 2 Dec 2026. Monitoring is paused, and the mandate cannot be edited while the client is out of consent. Earlier reports stay in the library with their dates.</span>
+              <button type="button" onClick="{{ renew }}" disabled="{{ renewOff }}" style="align-self: flex-start; min-height: 44px; font: inherit; border-radius: 6px; cursor: pointer; padding: 0 14px; background: transparent; color: #F5F5F5; border: 1px solid #3A3A3A">{{ renewLabel }}</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{ readOnly }}" hint-placeholder-val="{{ false }}">
+            <p style="margin: 0; padding: 10px 12px; background: #141414; border: 1px solid #3A3A3A; border-radius: 6px">You are a viewer. You can read the mandate; editing is for analysts and reviewers on the advisor team. A client accepts or declines widening on their own consent page.</p>
+          </sc-if>
+          <sc-if value="{{ editable }}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; flex-wrap: wrap; gap: 12px">
+              <sc-for list="{{ fields }}" as="f" hint-placeholder-count="5">
+                <div style="flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+                  <label for="{{ f.fid }}" style="font-size: 14px; color: #C4C4C4">{{ f.label }}</label>
+                  <select id="{{ f.fid }}" onChange="{{ f.on }}" disabled="{{ f.off }}" style="min-height: 44px; font: inherit; font-size: 15px; background: #141414; color: #F5F5F5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 8px">
+                    <sc-for list="{{ f.opts }}" as="o" hint-placeholder-count="3">
+                      <option value="{{ o.v }}" selected="{{ o.sel }}">{{ o.v }}</option>
+                    </sc-for>
+                  </select>
+                </div>
+              </sc-for>
+            </div>
+          </sc-if>
+          <div style="overflow-x: auto">
+            <table class="t" style="width: 100%; min-width: 680px; font-size: 14px">
+              <caption style="text-align: left; color: #A3A3A3; font-size: 13px; padding-bottom: 6px">Current mandate compared with your edit, and what each change does</caption>
+              <thead><tr><th scope="col" style="width: 20%; color: #A3A3A3; font-weight: 500">Field</th><th scope="col" style="width: 26%; color: #A3A3A3; font-weight: 500">In force ({{ book.cur }})</th><th scope="col" style="width: 26%; color: #A3A3A3; font-weight: 500">Your edit</th><th scope="col" style="width: 28%; color: #A3A3A3; font-weight: 500">Effect</th></tr></thead>
+              <tbody>
+                <sc-for list="{{ diff }}" as="d" hint-placeholder-count="5">
+                  <tr><th scope="row" style="font-weight: 500">{{ d.k }}</th><td>{{ d.a }}</td><td>{{ d.b }}</td><td style="color: {{ d.fg }}">{{ d.eff }}</td></tr>
+                </sc-for>
+              </tbody>
+            </table>
+          </div>
+          <sc-if value="{{ editable }}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+              <button type="button" onClick="{{ save }}" disabled="{{ saveOff }}" style="min-height: 48px; font: inherit; font-weight: 600; padding: 0 18px; border-radius: 6px; cursor: pointer; border: 0; background: {{ saveBg }}; color: {{ saveFg }}">{{ saveLabel }}</button>
+              <button type="button" onClick="{{ discard }}" disabled="{{ noEdits }}" style="min-height: 48px; font: inherit; padding: 0 14px; border-radius: 6px; cursor: pointer; background: transparent; color: #E5E5E5; border: 1px solid #3A3A3A">Discard edits</button>
+              <span style="font-size: 14px; color: #A3A3A3">{{ saveHint }}</span>
+            </div>
+          </sc-if>
+          <sc-if value="{{ hasMsg }}" hint-placeholder-val="{{ false }}">
+            <div role="status" style="padding: 10px 12px; border-radius: 6px; background: {{ mBg }}; border: 1px solid {{ mBd }}; color: {{ mFg }}; display: flex; flex-direction: column; gap: 8px">
+              <span>{{ msg }}</span>
+              <sc-if value="{{ canRetry }}" hint-placeholder-val="{{ false }}">
+                <button type="button" onClick="{{ retrySave }}" style="align-self: flex-start; min-height: 44px; font: inherit; padding: 0 14px; border-radius: 6px; cursor: pointer; background: transparent; color: #F5F5F5; border: 1px solid #3A3A3A">{{ retryLabel }}</button>
+              </sc-if>
+            </div>
+          </sc-if>
+          <div>
+            <h4 style="margin: 0 0 6px 0; font-size: 15px">Version history · {{ book.name }}</h4>
+            <ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 3px; color: #C4C4C4; font-size: 14px">
+              <sc-for list="{{ hist }}" as="h" hint-placeholder-count="3">
+                <li>{{ h }}</li>
+              </sc-for>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="aiH" style="background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+      <div style="display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; justify-content: space-between">
+        <h2 id="aiH" style="margin: 0; font-size: 20px">2 · Set up an AI client</h2>
+        <div role="group" aria-label="Client" style="display: flex; flex-wrap: wrap; gap: 6px">
+          <sc-for list="{{ clients }}" as="c" hint-placeholder-count="3">
+            <button type="button" onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="min-height: 44px; font: inherit; font-size: 15px; border-radius: 4px; padding: 0 14px; cursor: pointer; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}">{{ c.label }}</button>
+          </sc-for>
+        </div>
+      </div>
+      <div role="group" aria-label="Grant state" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
+        <span style="font-size: 13px; color: #A3A3A3">Grant state</span>
+        <sc-for list="{{ gstates }}" as="g" hint-placeholder-count="6">
+          <button type="button" onClick="{{ g.pick }}" aria-pressed="{{ g.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 10px; cursor: pointer; color: {{ g.fg }}; background: {{ g.bg }}; border: 1px solid {{ g.bd }}">{{ g.label }}</button>
+        </sc-for>
+      </div>
+      <div role="status" style="display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 6px; background: {{ gBg }}; border: 1px solid {{ gBd }}; color: {{ gFg }}">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 1px"><path d="{{ gIcon }}"></path></svg>
+        <span style="display: flex; flex-direction: column; gap: 2px"><strong>{{ gTitle }}</strong><span>{{ gBody }}</span></span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+        <ol aria-label="Setup steps for {{ cname }}" style="flex: 2 1 560px; min-width: 0; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px">
+          <sc-for list="{{ steps }}" as="s" hint-placeholder-count="5">
+            <li style="background: #141414; border: 1px {{ s.bs }} {{ s.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+              <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+                <strong style="font-size: 16px">{{ s.n }} · {{ s.title }}</strong>
+                <span style="font-size: 12px; border: 1px {{ s.bs }} {{ s.tagFg }}; color: {{ s.tagFg }}; border-radius: 4px; padding: 1px 6px">{{ s.where }}</span>
+                <span style="font-size: 13px; color: {{ s.stFg }}">{{ s.state }}</span>
+              </div>
+              <span style="color: #C4C4C4">{{ s.body }}</span>
+              <sc-if value="{{ s.hasCode }}" hint-placeholder-val="{{ false }}">
+                <code style="display: block; font-size: 14px; background: #0A0A0A; border: 1px solid #262626; border-radius: 4px; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere">{{ s.code }}</code>
+              </sc-if>
+            </li>
+          </sc-for>
+        </ol>
+        <div style="flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+          <div style="background: #141414; border: 1px solid #3A3A3A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+            <div style="font-size: 13px; color: #A3A3A3">Step 3 · consent screen shown by DeFi Scoring</div>
+            <strong style="font-size: 16px">{{ cname }} wants to connect</strong>
+            <div style="font-size: 14px; color: #C4C4C4">The client name comes from the client's own registration. Grant G-08 · Book North · C-017 only</div>
+            <div style="font-size: 13px; color: #A3A3A3">It may read</div>
+            <ul style="margin: 0; padding-left: 18px; font-size: 14px">
+              <li>Public protocol and asset ratings</li>
+              <li>One aggregate record for Book North · C-017: positions 3, lowest HF 1.25, data gaps 1, unsupported 1, evidence EX-104</li>
+              <li>Until 22 Dec 2026 19:00 UTC (7 days)</li>
+            </ul>
+            <div style="font-size: 13px; color: #A3A3A3">It cannot</div>
+            <ul style="margin: 0; padding-left: 18px; font-size: 14px; color: #C4C4C4">
+              <li>See raw addresses, client identities, internal notes or review comments</li>
+              <li>Trade, move funds, sign, change alerts, approve reports or make credit decisions</li>
+            </ul>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px">
+              <button type="button" onClick="{{ approve }}" disabled="{{ apOff }}" style="flex: 1 1 160px; min-height: 48px; font: inherit; font-weight: 600; border-radius: 6px; cursor: pointer; border: 0; background: {{ apBg }}; color: {{ apFg }}">{{ apLabel }}</button>
+              <button type="button" onClick="{{ cancel }}" disabled="{{ cancelOff }}" style="flex: 1 1 120px; min-height: 48px; font: inherit; border-radius: 6px; cursor: pointer; background: transparent; color: #E5E5E5; border: 1px solid #3A3A3A">Cancel</button>
+            </div>
+            <sc-if value="{{ hasCMsg }}" hint-placeholder-val="{{ false }}">
+              <p role="status" style="margin: 0; font-size: 14px; color: #C4C4C4">{{ cMsg }}</p>
+            </sc-if>
+          </div>
+          <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+            <div style="font-size: 13px; color: #A3A3A3">Step 4 · test question and what the tool returns</div>
+            <div>"What changes if collateral drops 15%?"</div>
+            <sc-if value="{{ answerOn }}" hint-placeholder-val="{{ true }}">
+              <ul style="margin: 0; padding-left: 18px; font-size: 14px; display: flex; flex-direction: column; gap: 3px">
+                <li>P-01 collateral 12,500 × (1 − 0.15) = USD 10,625</li>
+                <li>HF = 10,625 × 80% ÷ 8,000 = 1.0625, down from 1.25 · less room</li>
+                <li>Debt and threshold fixed; no fees or interest; illustrative</li>
+                <li>P-02 Unavailable (missing oracle price), P-03 on Base excluded · 1 of 3 positions computable</li>
+                <li>Evidence EX-104 · block 24,000,000 · 12:00:00 UTC · model hf-demo.1</li>
+              </ul>
+              <span style="font-size: 13px; color: #A3A3A3">Computed by DeFi Scoring, not by the chat model. The client only words it.</span>
+            </sc-if>
+            <sc-if value="{{ answerOff }}" hint-placeholder-val="{{ false }}">
+              <p style="margin: 0; font-size: 14px; color: #FDE68A">{{ answerNote }}</p>
+            </sc-if>
+          </div>
+          <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+            <div style="font-size: 13px; color: #A3A3A3">Step 5 · activity log · tool reads</div>
+            <ol style="margin: 0; padding-left: 18px; font-size: 14px; color: #C4C4C4; display: flex; flex-direction: column; gap: 2px">
+              <sc-for list="{{ log }}" as="l" hint-placeholder-count="3">
+                <li>{{ l }}</li>
+              </sc-for>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="stK" style="background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+      <h2 id="stK" style="margin: 0; font-size: 17px">State table · mandate and AI client setup</h2>
+      <div style="overflow-x: auto">
+        <table class="t" style="width: 100%; min-width: 760px; font-size: 14px">
+          <caption style="text-align: left; color: #A3A3A3; font-size: 13px; padding-bottom: 6px">Mandate and AI client states, what is shown, and recovery</caption>
+          <thead><tr><th scope="col" style="width: 20%; color: #A3A3A3; font-weight: 500">State</th><th scope="col" style="width: 26%; color: #A3A3A3; font-weight: 500">Condition</th><th scope="col" style="width: 30%; color: #A3A3A3; font-weight: 500">Shown</th><th scope="col" style="width: 24%; color: #A3A3A3; font-weight: 500">Recovery</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Narrowing saved</th><td>Every change reduces access</td><td>New version in force now, receipt issued</td><td>None needed</td></tr>
+            <tr><th scope="row">Pending client consent</th><td>Any change widens access</td><td>Old version stays in force; request to the client viewer</td><td>Client accepts or declines; analyst may withdraw</td></tr>
+            <tr><th scope="row">Save failed</th><td>Server error on save</td><td>Not saved; edits kept; old version in force</td><td>Retry with the same request id</td></tr>
+            <tr><th scope="row">Conflict</th><td>Another person saved first</td><td>Not applied; both versions named</td><td>Reload and re-apply</td></tr>
+            <tr><th scope="row">Consent expired</th><td>Book Ridge, 2 Dec 2026</td><td>Editing off; monitoring paused</td><td>Request renewed consent</td></tr>
+            <tr><th scope="row">Viewer</th><td>Read-only role</td><td>Mandate visible, controls absent</td><td>Ask an analyst</td></tr>
+            <tr><th scope="row">No grant</th><td>Client connects before step 1</td><td>Client gets 401 grant_required</td><td>Create a grant in Connections</td></tr>
+            <tr><th scope="row">Cloudflare-only</th><td>Workspace sharing off</td><td>Approve disabled with the reason</td><td>Workspace owner changes the mode</td></tr>
+            <tr><th scope="row">Grant expired</th><td>Past the expiry time</td><td>401 grant_expired; nothing read</td><td>Approve a new grant</td></tr>
+            <tr><th scope="row">Grant revoked</th><td>Owner withdrew G-07</td><td>403 grant_revoked; withdrawal receipt CR-213</td><td>Approve a new grant if wanted</td></tr>
+            <tr><th scope="row">Endpoint not live</th><td>Illustrative endpoint only</td><td>Client shows its own connection error</td><td>None in this prototype</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="enK" style="background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 8px">
+      <h2 id="enK" style="margin: 0; font-size: 17px">Notes for engineering</h2>
+      <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; color: #C4C4C4">
+        <li>Mandate {book_id, version, data_scope, recipients, external_ai, consent_until, cadence, status: in_force | pending_consent | superseded, row_version}. Classify each field change as narrow, widen or internal on the server; the UI label is a mirror.</li>
+        <li>PUT /v2/books/{id}/mandate with row_version and Idempotency-Key → 200 in_force, 202 pending_consent with consent_request_id, 409 conflict, 423 consent_expired. A widening never changes reads until the client accepts.</li>
+        <li>Every saved version and every client decision writes an immutable receipt; the in-force version is the one reads and AI grants are checked against.</li>
+        <li>MCP endpoint https://mcp.defiscoring.com/mcp is illustrative. Grants are OAuth-style, one book, read-only tools, expiry required; errors grant_required, grant_expired, grant_revoked, scope_exceeded. Tool results carry evidence id, model id and as-of time.</li>
+        <li>Client-side steps vary by client and plan and are not verified. Do not document a client integration as available until it has been tested. All flows untested.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2900}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { role: 'analyst', mscen: 'normal', book: 'C-017', edit: {}, msg: '', saved: {}, renewed: false, client: 'Claude', g: 'none', cmsg: '' }; }
+  renderVals() {
+    const s = this.state, W = '#FDE68A';
+    const pill = on => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
+    const roles = [['analyst', 'Analyst 2'], ['reviewer', 'Reviewer 1'], ['viewer', 'Viewer']].map(([k, label]) => ({ label, ...pill(s.role === k), pick: () => this.setState({ role: k, msg: '' }) }));
+    const mscens = [['normal', 'Succeeds'], ['fail', 'Fails once'], ['conflict', 'Conflict']].map(([k, label]) => ({ label, ...pill(s.mscen === k), pick: () => this.setState({ mscen: k, msg: '' }) }));
+    // field definitions: options ordered narrow → wide
+    const FD = [
+      ['scope', 'Data read', ['Aggregate only', 'Public addresses on Ethereum, per position']],
+      ['recip', 'Reports go to', ['Advisor team only', 'Advisor team and the client viewer']],
+      ['ai', 'External AI', ['Off', 'Public ratings only', 'Book aggregate']],
+      ['until', 'Consent until', ['31 Mar 2027', '30 Jun 2027', '31 Dec 2027']],
+      ['cad', 'Review cadence', ['Daily', 'Weekly']]];
+    const BK = {
+      'C-017': { name: 'Book North', id: 'C-017', cur: 'M-3', note: 'Mandate M-3 · consent until 30 Jun 2027', expired: false, m: { scope: 'Public addresses on Ethereum, per position', recip: 'Advisor team only', ai: 'Off', until: '30 Jun 2027', cad: 'Daily' }, hist: ['M-1 · 1 Jun 2026 · created by Analyst 2, accepted by the client (receipt CR-101)', 'M-2 · 1 Sep 2026 · external AI turned off (narrowing, in force at once)', 'M-3 · 1 Dec 2026 · consent extended to 30 Jun 2027, accepted by the client (CR-188)'] },
+      'C-021': { name: 'Book Harbor', id: 'C-021', cur: 'M-2', note: 'Mandate M-2 · consent until 31 Mar 2027', expired: false, m: { scope: 'Aggregate only', recip: 'Advisor team and the client viewer', ai: 'Public ratings only', until: '31 Mar 2027', cad: 'Weekly' }, hist: ['M-1 · 2 Jul 2026 · created by Analyst 4, accepted by the client', 'M-2 · 1 Nov 2026 · client viewer added as a recipient, accepted by the client'] },
+      'C-034': { name: 'Book Ridge', id: 'C-034', cur: 'M-1', note: 'Consent expired 2 Dec 2026', expired: true, m: { scope: 'Public addresses on Ethereum, per position', recip: 'Advisor team only', ai: 'Off', until: '2 Dec 2026 (expired)', cad: 'Weekly' }, hist: ['M-1 · 2 Jun 2026 · created by Analyst 4', '2 Dec 2026 · consent expired; reads stopped'] } };
+    const b = BK[s.book];
+    const saved = s.saved[s.book];
+    const base = saved && saved.inForce ? saved.m : b.m;
+    const edit = s.edit;
+    const viewer = s.role === 'viewer';
+    const editable = !b.expired && !viewer;
+    const val = k => edit[k] !== undefined ? edit[k] : base[k];
+    const diff = FD.map(([k, label, opts]) => {
+      const a = base[k], v = val(k);
+      let eff = 'No change', fg = '#C4C4C4';
+      if (v !== a) {
+        if (k === 'cad') { eff = 'Internal · applies on save, logged'; fg = '#E5E5E5'; }
+        else { const ia = opts.indexOf(a), iv = opts.indexOf(v); if (iv > ia) { eff = 'Widens access · needs client consent'; fg = W; } else { eff = 'Narrows access · applies on save'; fg = '#E5E5E5'; } }
+      }
+      return { k: label, key: k, a, b: v, eff, fg, changed: v !== a, widen: eff.indexOf('Widens') === 0 };
+    });
+    const changed = diff.filter(d => d.changed), widen = changed.some(d => d.widen);
+    const fields = FD.map(([k, label, opts]) => ({ label, fid: 'k4cm-' + k, off: !editable, on: e => this.setState({ edit: { ...s.edit, [k]: e.target.value }, msg: s.msg === 'fail' ? 'fail' : '' }), opts: (opts.indexOf(base[k]) < 0 ? [base[k]].concat(opts) : opts).map(v => ({ v, sel: v === val(k) })) }));
+    const books = Object.values(BK).map(x => { const on = x.id === s.book; const sv = s.saved[x.id]; return { name: x.name, id: x.id, note: sv ? (sv.inForce ? 'Mandate ' + sv.ver + ' in force' : sv.ver + ' pending client consent · ' + x.cur + ' in force') : x.note, cur: on ? 'page' : 'false', bg: on ? '#F5F5F5' : 'transparent', fg: on ? '#0A0A0A' : '#F5F5F5', sub: on ? '#404040' : (x.expired ? '#FACC15' : '#A3A3A3'), bd: on ? '#F5F5F5' : '#262626', pick: () => this.setState({ book: x.id, edit: {}, msg: '' }) }; });
+    const nextVer = 'M-' + (Number((saved ? saved.ver : b.cur).slice(2)) + 1);
+    const doSave = (retry) => {
+      if (!changed.length) return;
+      if (s.mscen === 'fail' && !retry) { this.setState({ msg: 'fail' }); return; }
+      if (s.mscen === 'conflict' && !retry) { this.setState({ msg: 'conflict' }); return; }
+      const m = {}; FD.forEach(([k]) => { m[k] = val(k); });
+      this.setState({ saved: { ...s.saved, [s.book]: { ver: nextVer, inForce: !widen, m: widen ? b.m : m, widen } }, edit: {}, msg: widen ? 'pending' : 'ok', mscen: 'normal', lastVer: nextVer });
+    };
+    const MS = {
+      ok: ['Mandate ' + (s.lastVer || nextVer) + ' is in force from 12:10:05 UTC. Receipt CR-230 records the narrowing. Reads and AI grants for ' + b.name + ' are checked against it now.', '#141414', '#3A3A3A', '#F5F5F5', false, ''],
+      pending: ['Saved ' + (s.lastVer || nextVer) + ' as pending client consent. ' + b.cur + ' stays in force until the client accepts. Request CRQ-019 is waiting on the client viewer\'s consent page and expires after [CONSENT WINDOW].', '#141414', '#6B5A0A', W, false, ''],
+      fail: ['Not saved (simulated 503 at 12:10:02 UTC). ' + b.cur + ' is unchanged and still in force. Your edits are kept below.', '#1C1A0C', '#6B5A0A', W, true, 'Retry save with request MQ-0040'],
+      conflict: ['Not applied. Reviewer 3 saved a mandate change for ' + b.name + ' at 12:09:40 UTC, before you. Your edits are kept; reload to compare and apply them on top.', '#1C1A0C', '#6B5A0A', W, true, 'Reload and apply my edits'] };
+    const mm = MS[s.msg];
+    const hist = b.hist.concat(saved ? [saved.ver + ' · 15 Dec 2026 12:10 UTC · ' + (saved.inForce ? 'in force, receipt CR-230' : 'pending client consent (CRQ-019)')] : []);
+
+    // AI client
+    const CL = {
+      ChatGPT: 'Where ChatGPT offers custom connectors for remote MCP servers, add one and paste the endpoint below. Whether this is available depends on the client\'s own plan and settings; it is not verified here.',
+      Claude: 'Where Claude lets you add a custom connector by URL, add one and paste the endpoint below. Whether this is available depends on the client\'s own plan and settings; it is not verified here.',
+      'Other MCP client': 'Any client that supports remote MCP over HTTPS with an OAuth-style sign-in. Add a remote server and paste the endpoint below. The name shown at consent comes from the client itself.' };
+    const cname = s.client === 'Other MCP client' ? 'Synthetic MCP client 3' : s.client;
+    const clients = Object.keys(CL).map(k => ({ label: k, ...pill(s.client === k), pick: () => this.setState({ client: k, cmsg: '' }) }));
+    const G = [['none', 'Not granted'], ['granted', 'Granted G-08'], ['cf', 'Cloudflare-only'], ['expired', 'Expired'], ['revoked', 'Revoked G-07'], ['offline', 'Endpoint not live']];
+    const gstates = G.map(([k, label]) => ({ label, ...pill(s.g === k), pick: () => this.setState({ g: k, cmsg: '' }) }));
+    const I = { info: 'M12 16v-4m0-4h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', ok: 'M20 6 9 17l-5-5', warn: 'M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z' };
+    const GS = {
+      none: ['No grant yet', 'If ' + cname + ' connects now it gets 401 grant_required and reads nothing. Start at step 1, or approve the consent screen at step 3.', 'n', I.info],
+      granted: ['Grant G-08 active', cname + ' · public ratings and the Book North C-017 aggregate · read only · ends 22 Dec 2026 19:00 UTC. Revoke at any time in Connections or the activity log.', 'n', I.ok],
+      cf: ['Cloudflare-only mode is on', 'External AI sharing is off for this workspace, so no grant can be approved and the endpoint refuses external clients. Analysis stays inside DeFi Scoring.', 'w', I.warn],
+      expired: ['Grant G-08 expired at 22 Dec 2026 19:00 UTC', cname + ' now gets 401 grant_expired. Nothing was read after expiry. Approve a new grant to continue.', 'w', I.warn],
+      revoked: ['Grant G-07 revoked on 15 Dec 2026 at 12:06:00 UTC', 'Reads stopped at once; the client gets 403 grant_revoked. Withdrawal receipt CR-213 is in Privacy Preferences. Approve a new grant only if you want to reconnect.', 'w', I.warn],
+      offline: ['Endpoint is illustrative', 'No server answers https://mcp.defiscoring.com/mcp in this prototype. A real client would show its own connection error; nothing is shared.', 'w', I.warn] };
+    const gs = GS[s.g];
+    const warn = gs[2] === 'w';
+    const gOk = s.g === 'granted';
+    const st = (done, blockedTxt) => done ? ['Done', '#C4C4C4'] : [blockedTxt, blockedTxt === 'To do' ? '#A3A3A3' : W];
+    const step1 = s.g === 'cf' ? st(false, 'Blocked · Cloudflare-only') : st(s.g !== 'none', 'To do');
+    const steps = [
+      { n: 1, title: 'Prepare the grant in DeFi Scoring', where: 'In DeFi Scoring · Connections', body: 'Choose ' + s.client + ', one book (Book North · C-017), what it may read (public ratings by default; aggregate only when chosen) and an expiry. Preview exactly what leaves DeFi Scoring.', code: '', state: step1[0], stFg: step1[1], prop: false },
+      { n: 2, title: 'Add the server in the client', where: 'In the client · proposed, not verified', body: CL[s.client], code: 'https://mcp.defiscoring.com/mcp  (Proposed · illustrative)', state: s.g === 'offline' ? 'No server answers' : (gOk ? 'Done' : 'To do'), stFg: s.g === 'offline' ? W : (gOk ? '#C4C4C4' : '#A3A3A3'), prop: true },
+      { n: 3, title: 'Sign in and approve', where: 'In DeFi Scoring · consent screen', body: 'The client opens a DeFi Scoring page. Sign in there, read the consent screen on the right, and approve or cancel. The client never sees your password or other books.', code: '', state: gOk ? 'Approved 12:10:04 UTC' : (s.g === 'cf' ? 'Blocked · sharing off' : (s.g === 'expired' || s.g === 'revoked' ? 'Approve a new grant' : 'To do')), stFg: gOk ? '#C4C4C4' : (s.g === 'none' ? '#A3A3A3' : W), prop: false },
+      { n: 4, title: 'Ask a test question', where: 'In the client · proposed, not verified', body: 'Ask "What changes if collateral drops 15%?". The answer must show the arithmetic, the assumptions and evidence EX-104. A request to buy an asset or approve a loan gets education and a human review offer, never an action.', code: '', state: gOk ? 'Expected answer shown' : 'Waits for a grant', stFg: gOk ? '#C4C4C4' : '#A3A3A3', prop: true },
+      { n: 5, title: 'Check the activity log', where: 'In DeFi Scoring · activity log', body: 'Every tool read is listed with time, grant, book and evidence. Revoke from here; the client is refused from the next call.', code: '', state: gOk ? '2 reads logged' : 'No reads', stFg: '#C4C4C4', prop: false }
+    ].map(x => ({ ...x, hasCode: !!x.code, bs: x.prop ? 'dashed' : 'solid', bd: x.prop ? '#A855F7' : '#262626', tagFg: x.prop ? '#A855F7' : '#C4C4C4' }));
+    const canApprove = s.g === 'none' || s.g === 'expired' || s.g === 'revoked';
+    const log = gOk ? ['12:10:04 UTC · G-08 approved by Analyst 2 · Book North C-017 aggregate · ends 22 Dec 2026 19:00 UTC', '12:10:06 UTC · G-08 · get_book_aggregate · C-017 · EX-104', '12:10:07 UTC · G-08 · run_scenario collateral −15% · P-01 only · EX-104'] : (s.g === 'revoked' ? ['15 Dec 12:06:00 UTC · G-07 revoked by Owner 1 · receipt CR-213', '15 Dec 12:06:12 UTC · G-07 · call refused · 403 grant_revoked'] : (s.g === 'expired' ? ['22 Dec 19:00 UTC · G-08 expired', '22 Dec 19:04 UTC · G-08 · call refused · 401 grant_expired'] : ['No tool reads. Nothing has left DeFi Scoring.']));
+    return {
+      who: { analyst: 'Analyst 2', reviewer: 'Reviewer 1', viewer: 'Viewer 1' }[s.role], roles, mscens, books,
+      book: { name: b.name, id: b.id, cur: saved && saved.inForce ? saved.ver : b.cur, expired: b.expired, ver: (saved && saved.inForce ? saved.ver : b.cur) + ' in force' + (saved && !saved.inForce ? ' · ' + saved.ver + ' pending client consent' : '') },
+      renew: () => this.setState({ renewed: true }), renewOff: s.renewed, renewLabel: s.renewed ? 'Renewal request CRQ-020 sent at 12:10:01 UTC' : 'Request renewed consent from the client',
+      readOnly: viewer && !b.expired, editable, fields, diff,
+      save: () => doSave(false), saveOff: !changed.length || s.msg === 'fail' || s.msg === 'conflict', saveBg: changed.length && s.msg !== 'fail' && s.msg !== 'conflict' ? '#00F5FF' : '#262626', saveFg: changed.length && s.msg !== 'fail' && s.msg !== 'conflict' ? '#0A0A0A' : '#C4C4C4',
+      saveLabel: !changed.length ? 'No edits to save' : (widen ? 'Save ' + nextVer + ' and ask the client' : 'Save ' + nextVer), noEdits: !changed.length, discard: () => this.setState({ edit: {}, msg: '' }),
+      saveHint: !changed.length ? 'Change a field to see its effect.' : changed.length + ' change' + (changed.length === 1 ? '' : 's') + (widen ? ' · includes a widening, so the client must accept' : ' · narrowing or internal only'),
+      hasMsg: !!mm, msg: mm ? mm[0] : '', mBg: mm ? mm[1] : '#141414', mBd: mm ? mm[2] : '#3A3A3A', mFg: mm ? mm[3] : '#F5F5F5', canRetry: !!(mm && mm[4]), retryLabel: mm ? mm[5] : '', retrySave: () => doSave(true), hist,
+      clients, cname, gstates, gTitle: gs[0], gBody: gs[1], gIcon: gs[3], gBg: warn ? '#1C1A0C' : '#141414', gBd: warn ? '#6B5A0A' : '#3A3A3A', gFg: warn ? W : '#F5F5F5', steps,
+      approve: () => { if (canApprove) this.setState({ g: 'granted', cmsg: '' }); }, apOff: !canApprove, apBg: canApprove ? '#00F5FF' : '#262626', apFg: canApprove ? '#0A0A0A' : '#C4C4C4',
+      apLabel: s.g === 'cf' ? 'External sharing is off' : (gOk ? 'Approved' : (s.g === 'offline' ? 'Endpoint not live' : 'Approve for 7 days')), cancelOff: !canApprove,
+      cancel: () => this.setState({ cmsg: 'Cancelled at 12:10:03 UTC. No grant was created and nothing was shared. The client gets access_denied.' }), hasCMsg: !!s.cmsg, cMsg: s.cmsg,
+      answerOn: gOk, answerOff: !gOk, answerNote: s.g === 'cf' ? 'Not answered through the external client: Cloudflare-only mode keeps analysis inside DeFi Scoring.' : (s.g === 'offline' ? 'No answer: the endpoint is illustrative.' : 'No answer until a grant is active. The client must not guess figures.'), log
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,6 +1,14 @@
 # Licence classes (provisional, #194)
 
-The licence register (#195) is awaiting an owner decision. Until it is approved, code that must decide whether raw data may be committed or stored uses one of these classes, from `worker/lib/licence-class.js`:
+**Owner decision, 15 Dec 2026 (#195): defer.** M1 publishes only fields permitted today. No price, supply or FX feed is licensed for redistribution, so:
+- live capitalization and rank values stay withheld with reason `licence`;
+- the register lists today's feeds (the CoinGecko free tier and Pro key, and DefiLlama `coins.llama.fi`) as wallet display only;
+- synthetic fixtures are the only published cohort data;
+- nothing is bought, signed or switched on.
+
+A licence can be chosen later by a new recorded decision.
+
+The licence register itself (#195) is not yet in this repository. Until it is, code that must decide whether raw data may be committed or stored uses one of these classes, from `worker/lib/licence-class.js`:
 
 | Class | Meaning | Committable to this repo | Default archive `storage_class` (#245) |
 |---|---|---|---|
@@ -18,7 +26,7 @@ The licence register (#195) is awaiting an owner decision. Until it is approved,
 
 ## Redistribution channels (provisional, #195)
 
-**No licence is approved.** The channel classes below are provisional, pending the #195 owner decision on the licence register. They decide nothing about what any real source allows; they fix only how code asks the question.
+**No licence is approved.** The owner deferred the choice on 15 Dec 2026, see above. The channel classes below are provisional until a licence is chosen. They decide nothing about what any real source allows; they fix only how code asks the question.
 
 `fieldPermitted({ redistribution_class, expires_at }, channel, at)` in `worker/lib/licence-class.js` is pure and returns `{ permitted, reason, attribution_required, attribution }`. Channels are `page`, `export` and `api`.
 

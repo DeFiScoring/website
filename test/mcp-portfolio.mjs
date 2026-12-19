@@ -25,8 +25,11 @@ const before = JSON.stringify(ledger.snapshot());
 
 const gs = G.emptyGrantStore();
 const tenants = new Map([["ten_fixture_a", { id: "ten_fixture_a", strict: false }], ["ten_fixture_b", { id: "ten_fixture_b", strict: false }]]);
-const server = createMcpServer({ resource: "https://mcp.invalid/mcp", authorizationServers: ["https://auth.invalid"], allowedOrigins: [],
-  store, grants: gs, tenants, quota: quotaCounter({ limit: 1000 }), now: () => clock, portfolio: { pstore, dataQuota }, AI });
+const opts = { resource: "https://mcp.invalid/mcp", authorizationServers: ["https://auth.invalid"], allowedOrigins: [],
+  store, grants: gs, tenants, quota: quotaCounter({ limit: 1000 }), now: () => clock, portfolio: { pstore, dataQuota } };
+let aiRefused = false;
+try { createMcpServer({ ...opts, AI }); } catch (e) { aiRefused = /refuses a AI dependency/.test(e.message); }
+const server = createMcpServer(opts);
 const rpc = async (token, method, params) => {
   const res = await server.fetch(new Request("https://mcp.invalid/mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({ jsonrpc: "2.0", id: ++seq, method, params }) }));
@@ -90,7 +93,7 @@ const rcpt = (await call(tok, "get_analysis_receipt", { run_id: "run_fixture_1" 
 check("receipt visible to the payer owner, without analysis text", rcpt.total === "0.0029025" && !JSON.stringify(rcpt).includes("analysis text"), rcpt);
 check("every pure read moved the data quota and nothing else", dataQuota.used.get(g1.grant_id) > 0, dataQuota.used);
 check("zero inference-ledger movement across all reads, pages and retries", JSON.stringify(ledger.snapshot()) === before && ledger.journal.length === 0, null);
-check("the AI binding was never touched", aiTouches === 0, aiTouches);
+check("a server given an AI binding is refused at construction, and the binding was never touched", aiRefused && aiTouches === 0, { aiRefused, aiTouches });
 
 console.log("policy on every call");
 const flowCursor = p1.next_cursor;
@@ -102,7 +105,7 @@ pstore.payerRoles.get("pay_a").set("usr_viewer", "viewer");
 check("a non-payer cannot read the usage receipt", (await call(viewer.token_for_oauth_layer, "get_analysis_receipt", { run_id: "run_fixture_1" })).structuredContent.error.code === "not_payer", null);
 check("another grant cannot use this grant's cursor", (await call(viewer.token_for_oauth_layer, "get_trade_flows", { book: "book_north", cursor: flowCursor })).structuredContent.error.code === "invalid_cursor", null);
 check("restricted client: refused", (await call(tok, "get_portfolio_snapshot", { book: "book_south" })).structuredContent.error.code === "restricted_client", null);
-check("a book outside the grant: denied", (await call(tok, "get_portfolio_snapshot", { book: "book_east" })).structuredContent.error.code === "not_found", null);
+check("a book outside the grant (another tenant's): denied with the masked code", (await call(tok, "get_portfolio_snapshot", { book: "book_east" })).structuredContent.error.code === "not_available", null);
 pstore.books.get("book_north").holders.delete("usr_a");
 check("access removed after grant time → refused on the next call", (await call(tok, "get_portfolio_snapshot", { book: "book_north" })).structuredContent.error.code === "access_withdrawn", null);
 check("…and its old cursor recovers nothing", (await call(tok, "get_trade_flows", { book: "book_north", cursor: flowCursor })).structuredContent.error.code === "access_withdrawn", null);

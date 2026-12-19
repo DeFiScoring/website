@@ -37,6 +37,20 @@ Snapshots, items and pointer events refuse `UPDATE` and `DELETE`. Readers also c
 
 Any of these answers `integrity_error` (500, `no-store`) when the stored snapshot fails the read checks above.
 
+An item's `reasons` holds codes from the abstention contract (`REASONS` in `worker/lib/asset-bands.js`; meanings in [bands and abstention](bands-and-abstention.md)). The first code is the primary reason. The set is closed. Adding a code is a versioned contract change.
+
+| Code | Meaning |
+| :--- | :--- |
+| `subject_tombstoned` | The subject was merged, migrated or removed. |
+| `subject_excluded` | The subject matches an exclusion in the class model card. |
+| `subject_model_mismatch` | The model version does not declare this subject type or class. |
+| `override_withholding` | An active, expiring override withholds the rating. |
+| `class_model_not_ready` | No active, gate-passed model version exists for the class, or its thresholds are not set. |
+| `below_onboarding_threshold` | The subject does not yet meet the minimum evidence to be rated. |
+| `required_dimension_insufficient` | A required dimension could not be assessed. |
+| `sources_in_conflict` | Sources disagree beyond tolerance and the conflict is unresolved. |
+| `input_stale` | A required input is older than its maximum age. |
+
 Payload tags are added at read time. They are not in the stored item or its hash, so published hashes are unchanged:
 - every `subject` carries `subject_type` and `subject_id` beside `type` and `id`. The library read model (`getSnapshot`, `getItem`) has these too;
 - `overall` and each entry of `dimensions` carry `quantity: "risk_severity"` in the handler's response bodies (items and the reconstruct body's `published` and `recomputed`). The library read model leaves them untagged, because reviewers' export recomputation compares `overall` with it byte for byte.

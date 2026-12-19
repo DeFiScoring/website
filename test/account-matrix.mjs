@@ -22,6 +22,16 @@
 // foreign-key enforcement is on"). Rows a handler-level delete misses are
 // reported per table.
 //
+// Then, per combination (S09, #255):
+//   explicit delete list  worker/lib/account-delete.js alone with foreign keys
+//                         OFF leaves nothing, and a schema guard checks every
+//                         user_id table and foreign-key descendant is listed
+//   unlink                handleIdentityUnlink: email and Google removal, the
+//                         last-method refusal, recency, other walletless
+//                         sessions ending, the removed identity starting anew
+//   sign out everywhere   handleSignOutAll ends every session of the account
+// The handlers are called directly until their routes exist (S03, #200).
+//
 // Built here vs proposed in #255: see the "built" section printed at the end.
 // Synthetic identities only (example.test, fixed test keys). No network.
 //   node test/account-matrix.mjs
@@ -30,7 +40,8 @@ import { keccak_256 } from "@noble/hashes/sha3.js";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { eip191Digest, verifySessionToken } from "../worker/lib/auth.js";
-import { createIdentityCookie } from "../worker/handlers/account-session.js";
+import { createIdentityCookie, handleIdentityUnlink, handleSignOutAll } from "../worker/handlers/account-session.js";
+import { accountWallets, eraseAccount, hashedWallet, RETAINED, USER_SCOPED, WALLET_SCOPED } from "../worker/lib/account-delete.js";
 
 const results = [];
 function check(name, ok, detail) {
@@ -133,6 +144,13 @@ function seed(h, uid, wallet) {
   h.run("INSERT INTO portfolios (id, user_id, name, created_at, updated_at) VALUES (?, ?, 'fixture', ?, ?)", pf, uid, now, now);
   h.run("INSERT INTO portfolio_sources (id, portfolio_id, type, ref, created_at) VALUES (?, ?, 'address', ?, ?)", src, pf, w, now);
   h.run("INSERT INTO admin_notes (id, user_id, author_id, body, created_at, updated_at) VALUES (?, ?, 'staff-fixture', 'fixture note', ?, ?)", id("an"), uid, now, now);
+  // Per-rule alert state and portfolio contents: children of the rows above.
+  h.run("INSERT INTO alert_events (id, rule_id, type, at, event_json, created_at) VALUES (?, ?, 'fired', ?, '{}', ?)", id("ae"), rule, now, now);
+  h.run("INSERT INTO alert_observations (rule_id, at, obs_json) VALUES (?, ?, '{}')", rule, now);
+  h.run("INSERT INTO alert_rule_state (rule_id, version, memory_json, write_token, updated_at) VALUES (?, 1, '{}', 'fixture-token', ?)", rule, now);
+  const run = id("pr");
+  h.run("INSERT INTO portfolio_import_runs (id, portfolio_id, source_id, status, preview_json, created_at) VALUES (?, ?, ?, 'confirmed', '{}', ?)", run, pf, src, now);
+  h.run("INSERT INTO portfolio_positions (position_id, portfolio_id, source_id, run_id, raw_ref, quantity, provenance_json, created_at) VALUES (?, ?, ?, ?, 'fixture', '1', '{}', ?)", id("pp"), pf, src, run, now);
   if (wallet) {
     h.run("INSERT INTO health_scores (wallet, score, computed_at) VALUES (?, 700, ?)", wallet, now);
     h.run("INSERT INTO watchlists (wallet, item, kind, added_at) VALUES (?, 'aave', 'protocol', ?)", wallet, now);
@@ -152,7 +170,10 @@ const COMBOS = [
 // default) they go by ON DELETE CASCADE. The fix is a worker/index.js change
 // requested from S03 (#255, #200). Ratchet: a table missed that is not listed
 // here fails; when the fix lands, the note below asks for this list to shrink.
-const FK_OFF_KNOWN = new Set(["watched_wallets", "api_keys", "api_key_usage", "portfolios", "portfolio_sources", "admin_notes"]);
+// worker/lib/account-delete.js is the complete list (checked below with
+// foreign keys off); the handler calls it once S03 wires it in.
+const FK_OFF_KNOWN = new Set(["watched_wallets", "api_keys", "api_key_usage", "portfolios", "portfolio_sources", "admin_notes",
+  "alert_events", "alert_observations", "alert_rule_state", "portfolio_positions", "portfolio_import_runs"]);
 const built = { linking: new Set(), export: new Set(), delete: new Set() };
 const misses = { fkOn: {}, fkOff: {} };
 
@@ -253,6 +274,147 @@ for (const fkOn of [true, false]) {
   }
 }
 
+// ── Explicit delete list (worker/lib/account-delete.js), foreign keys OFF ──
+// The helper alone, with no cascade to help it, must leave nothing behind.
+console.log("\n── explicit delete list (worker/lib/account-delete.js), foreign keys OFF");
+{
+  const h = harness(true);
+  const covered = new Set([...USER_SCOPED.map(([t]) => t), ...WALLET_SCOPED.map(([t]) => t), ...Object.keys(RETAINED)]);
+  const scoped = new Set(userTables(h));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const { name } of h.q("SELECT name FROM sqlite_master WHERE type='table'")) {
+      if (!scoped.has(name) && h.q(`PRAGMA foreign_key_list("${name}")`).some((fk) => scoped.has(fk.table))) { scoped.add(name); grew = true; }
+    }
+  }
+  const uncovered = [...scoped].filter((t) => !covered.has(t));
+  check("every user_id table and every foreign-key descendant is in the explicit delete list or RETAINED", !uncovered.length, uncovered);
+}
+const SALT = "fixture-intel-salt";
+for (const [ci, combo] of COMBOS.entries()) {
+  const h = harness(false);
+  const label = combo.join("+");
+  const n = 10 + ci;
+  const subj = { email: `erase${ci}@example.test`, google: `google-erase-${ci}` };
+  const bystander = await h.providerSignIn("email", `erase-bystander${ci}@example.test`);
+  const byId = await h.me(bystander);
+  seed(h, byId, null);
+  const byWallet = addrFor(90 + ci);
+  h.run("INSERT INTO intel_events (id, hashed_wallet, event_type, created_at) VALUES (?, ?, 'score_render', ?)", "ie-by-" + ci, await hashedWallet(byWallet, SALT), Date.now());
+  let cookie = combo[0] === "wallet" ? await h.walletSignIn(n) : await h.providerSignIn(combo[0], subj[combo[0]]);
+  const uid = await h.me(cookie);
+  for (const method of combo.slice(1)) {
+    if (method === "wallet") await h.walletLink(cookie, n); else await h.providerLink(cookie, method, subj[method]);
+  }
+  const wallet = combo.includes("wallet") ? addrFor(n) : null;
+  seed(h, uid, wallet);
+  if (wallet) h.run("INSERT INTO intel_events (id, hashed_wallet, event_type, created_at) VALUES (?, ?, 'score_render', ?)", "ie-" + ci, await hashedWallet(wallet, SALT), Date.now());
+  const user = h.one("SELECT id, primary_wallet FROM users WHERE id = ?", uid);
+  const wallets = await accountWallets(h.db, user);
+  const report = await eraseAccount(h.db, { userId: uid, wallets, intelSalt: SALT });
+  const left = {};
+  for (const t of userTables(h)) { const c = h.one(`SELECT COUNT(*) AS n FROM "${t}" WHERE user_id = ?`, uid).n; if (c) left[t] = c; }
+  for (const [t] of WALLET_SCOPED) if (wallet) { const c = h.one(`SELECT COUNT(*) AS n FROM ${t} WHERE wallet = ? COLLATE NOCASE`, wallet).n; if (c) left[t] = c; }
+  if (wallet) { const c = h.one("SELECT COUNT(*) AS n FROM intel_events WHERE id = ?", "ie-" + ci).n; if (c) left.intel_events = c; }
+  Object.assign(left, orphans(h));
+  check(`${label} [helper, FK off]: no row tied to the account remains, cascade not needed`, !Object.keys(left).length && !Object.keys(report.errors).length, { left, errors: report.errors });
+  const want = ["watched_wallets", "api_keys", "api_key_usage", "portfolios", "portfolio_sources", "portfolio_positions", "portfolio_import_runs", "admin_notes", "alert_events", "alert_observations", "alert_rule_state", "users"];
+  check(`${label} [helper, FK off]: the report counts the tables the handler used to leave to cascade`, want.every((t) => report.deleted[t] === 1) && (!wallet || report.deleted.intel_events === 1), report.deleted);
+  check(`${label} [helper, FK off]: the bystander account, its data and its intel row are untouched`,
+    (await h.me(bystander)) === byId && h.one("SELECT COUNT(*) AS n FROM portfolio_positions p JOIN portfolios f ON f.id = p.portfolio_id WHERE f.user_id = ?", byId).n === 1 &&
+    h.one("SELECT COUNT(*) AS n FROM alert_rule_state s JOIN alert_rules r ON r.id = s.rule_id WHERE r.user_id = ?", byId).n === 1 &&
+    h.one("SELECT COUNT(*) AS n FROM intel_events WHERE id = ?", "ie-by-" + ci).n === 1, null);
+  check(`${label} [helper, FK off]: the old session no longer resolves`, (await h.me(cookie)) === null, null);
+}
+
+// ── Unlink (email, Google) and sign out everywhere ──
+// Driven through the exported handlers until the routes exist (S03, #200).
+console.log("\n── unlink and sign out everywhere (handlers in worker/handlers/account-session.js)");
+const unlink = async (h, cookie, provider) => {
+  const res = await handleIdentityUnlink(new Request(ORIGIN + "/api/auth/identities/" + provider, { method: "DELETE", headers: { cookie, origin: ORIGIN } }), h.env, provider);
+  return { status: res.status, json: await res.json(), cache: res.headers.get("cache-control") };
+};
+const signOutAll = async (h, cookie) => {
+  const res = await handleSignOutAll(new Request(ORIGIN + "/api/auth/sessions/revoke-all", { method: "POST", headers: { cookie, origin: ORIGIN } }), h.env);
+  return { status: res.status, json: await res.json(), setCookie: res.headers.get("set-cookie") };
+};
+const sessionIdOf = (cookie) => verifySessionToken(cookie.slice("ds_session=".length), KEY);
+for (const [ci, combo] of COMBOS.entries()) {
+  const h = harness(true);
+  const label = combo.join("+");
+  const n = 40 + ci;
+  const subj = { email: `unlink${ci}@example.test`, google: `google-unlink-${ci}` };
+  const bystander = await h.providerSignIn("email", `unlink-bystander${ci}@example.test`);
+  let cookie = combo[0] === "wallet" ? await h.walletSignIn(n) : await h.providerSignIn(combo[0], subj[combo[0]]);
+  const uid = await h.me(cookie);
+  for (const method of combo.slice(1)) {
+    if (method === "wallet") await h.walletLink(cookie, n); else await h.providerLink(cookie, method, subj[method]);
+  }
+  // Another session per method, as from a second device.
+  const others = {};
+  for (const method of combo) others[method] = method === "wallet" ? await h.walletSignIn(n) : await h.providerSignIn(method, subj[method]);
+
+  // Refusals that change nothing.
+  const bad = await unlink(h, cookie, "wallet");
+  check(`${label}: unlink refuses a provider it does not handle (wallets use DELETE /api/wallets/{address}): 400 invalid_provider`, bad.status === 400 && bad.json.error === "invalid_provider", bad);
+  const absent = ["email", "google"].find((p) => !combo.includes(p));
+  if (absent) {
+    const r = await unlink(h, cookie, absent);
+    check(`${label}: unlinking ${absent}, which is not linked: 404 identity_not_linked`, r.status === 404 && r.json.error === "identity_not_linked", r);
+  }
+  const provider = combo.find((p) => p !== "wallet");
+  if (provider) {
+    h.run("UPDATE sessions SET created_at = ? WHERE id = ?", Date.now() - 11 * 60 * 1000, sessionIdOf(cookie));
+    const stale = await unlink(h, cookie, provider);
+    check(`${label}: unlink from a session older than 10 minutes: 403 recent_signin_required, nothing removed`,
+      stale.status === 403 && stale.json.error === "recent_signin_required" && h.one("SELECT COUNT(*) AS n FROM account_identities WHERE user_id = ? AND provider = ?", uid, provider).n === 1, stale);
+    cookie = combo[0] === "wallet" ? await h.walletSignIn(n) : await h.providerSignIn(combo[0], subj[combo[0]]);
+  }
+
+  // Remove email and Google in turn; the last way in is refused.
+  const providers = combo.filter((p) => p !== "wallet");
+  for (const [i, p] of providers.entries()) {
+    const last = i === providers.length - 1 && !combo.includes("wallet");
+    const walletlessBefore = h.one("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND wallet_address IS NULL", uid).n;
+    const r = await unlink(h, cookie, p);
+    const linked = h.one("SELECT COUNT(*) AS n FROM account_identities WHERE user_id = ? AND provider = ?", uid, p).n;
+    if (last) {
+      check(`${label}: removing ${p}, the last sign-in method: 409 last_signin_method, still linked, no session ended`,
+        r.status === 409 && r.json.error === "last_signin_method" && linked === 1 &&
+        h.one("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND wallet_address IS NULL", uid).n === walletlessBefore, r);
+      continue;
+    }
+    check(`${label}: removing ${p}: 200 no-store, the identity is gone`, r.status === 200 && r.json.success && r.json.removed === p && /no-store/.test(r.cache || "") && linked === 0, r);
+    const ident = (await h.call("GET", "/api/auth/identities", cookie)).json;
+    check(`${label}: after removing ${p} the account no longer lists it, and the current session still works`, ident[p] === false && (await h.me(cookie)) === uid, ident);
+    const walletSession = combo.includes("wallet") ? await h.me(others.wallet) : uid;
+    check(`${label}: after removing ${p} other walletless sessions end; wallet sessions and the bystander stay`,
+      r.json.sessions_ended === walletlessBefore - (combo[0] === "wallet" ? 0 : 1) &&
+      h.one("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND wallet_address IS NULL AND id <> ?", uid, sessionIdOf(cookie)).n === 0 &&
+      walletSession === uid && (await h.me(bystander)) !== null, { ended: r.json.sessions_ended, walletlessBefore });
+    const again = await h.me(await h.providerSignIn(p, subj[p]));
+    check(`${label}: signing in with the removed ${p} identity now starts a separate account`, again && again !== uid, { again, uid });
+  }
+
+  // Sign out everywhere.
+  const cookies = [cookie, ...Object.values(others)];
+  for (const method of combo.filter((m) => m === "wallet" || h.one("SELECT COUNT(*) AS n FROM account_identities WHERE user_id = ? AND provider = ?", uid, m).n)) {
+    cookies.push(method === "wallet" ? await h.walletSignIn(n) : await h.providerSignIn(method, subj[method]));
+  }
+  const live = h.one("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?", uid).n;
+  const out = await signOutAll(h, cookie);
+  const still = [];
+  for (const c of cookies) if ((await h.me(c)) !== null) still.push(c.slice(0, 20));
+  check(`${label}: sign out everywhere ends all ${live} sessions of the account and clears the cookie`,
+    out.status === 200 && out.json.sessions_ended === live && /Max-Age=0/.test(out.setCookie || "") && !still.length &&
+    h.one("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?", uid).n === 0, { out, still });
+  check(`${label}: sign out everywhere leaves the account, its methods and other accounts' sessions alone`,
+    (await h.me(bystander)) !== null && h.one("SELECT COUNT(*) AS n FROM users WHERE id = ?", uid).n === 1 &&
+    (await h.me(combo.includes("wallet") ? await h.walletSignIn(n) : await h.providerSignIn(providers[providers.length - 1], subj[providers[providers.length - 1]]))) === uid, null);
+  const after = await signOutAll(h, cookie);
+  check(`${label}: sign out everywhere with the ended session: 401`, after.status === 401, after.status);
+}
+
 console.log("\n── built on this revision");
 console.log(`linking: ${built.linking.size}/${COMBOS.length} combinations; export: ${built.export.size}/${COMBOS.length}; deletion (FK on): ${built.delete.size}/${COMBOS.length}`);
 for (const tag of ["fkOn", "fkOff"]) {
@@ -261,11 +423,13 @@ for (const tag of ["fkOn", "fkOff"]) {
 }
 {
   const missed = new Set(Object.keys(misses.fkOff).map((t) => t.split(".")[0]));
-  const closed = [...FK_OFF_KNOWN].filter((t) => !missed.has(t) && t !== "api_key_usage" && t !== "portfolio_sources");
+  const children = ["api_key_usage", "portfolio_sources", "alert_events", "alert_observations", "alert_rule_state", "portfolio_positions", "portfolio_import_runs"];
+  const closed = [...FK_OFF_KNOWN].filter((t) => !missed.has(t) && !children.includes(t));
   if (closed.length) console.log(`note  the delete handler now erases ${closed.join(", ")} itself: remove ${closed.length === 1 ? "it" : "them"} from FK_OFF_KNOWN`);
 }
 console.log(`export covers: ${misses.exportSections || "profile, sign-in identities, linked wallets (personal-feature data once worker/lib/account-export.js is wired in, #255)"}; the wallet DSAR export (?address=) covers health scores, watchlists, votes and intel events.`);
-console.log("proposed in #255, not built here: unlinking an email or Google method; protecting the last sign-in method; sign out of all sessions; account recovery for a lost method; identity-collision recovery flow.");
+console.log("built as handlers, routes requested from S03 (#200): unlinking an email or Google method with the last-method guard (handleIdentityUnlink); sign out of all sessions (handleSignOutAll); the complete explicit delete list (worker/lib/account-delete.js).");
+console.log("proposed in #255, not built: account recovery for a lost method; identity-collision recovery (docs/account-sign-in-methods.md).");
 
 const failed = results.filter((x) => !x).length;
 console.log(`\naccount-matrix: ${results.length - failed}/${results.length} passed`);

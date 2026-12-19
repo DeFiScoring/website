@@ -1,0 +1,5 @@
+## Unreleased — Structured test results from npm test (#1076)
+
+- With `CI_INTEL_JSONL` set, `npm test` (`test/run.mjs`) writes one validated record per suite, check and failure, plus provenance, after the verdict. The exit code and the console output do not change, and a failure to write records cannot fail the run.
+- `tests.yml` sets `CI_INTEL_JSONL` on the test step and adds an upload step that runs on failure too and cannot fail the job (`continue-on-error`). No job or check name is added or changed.
+- A check has the same name whether it passed or failed; absolute paths in failure text become `<path>`. Notes in `docs/intel/ci-instrumentation.md`. Status: provisional until INT-001 (#1069) is accepted.

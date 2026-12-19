@@ -26,9 +26,45 @@ import { send as sendEmail, isConfigured as emailConfigured } from "../lib/email
 import { send as sendTelegram, isConfigured as telegramConfigured } from "../lib/telegram.js";
 import { send as sendWebhook, validateWebhookUrl } from "../lib/webhook.js";
 import { newId } from "../lib/auth.js";
+import { sha256Hex } from "../lib/audit.js";
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 
 const RULE_BATCH = 100;          // process up to 100 rules per scan
+// D1 call accounting for an explicit per-tick budget (#757). Estimates of
+// the most each step can spend; test/alert-claim-cron.mjs checks that a
+// budgeted tick never exceeds its budget.
+const D1_RESERVE = 4;      // checkpoint write (up to 2) + oldest-waiting read + slack
+const RULE_MIN_D1 = 2;     // channel lookup, reference/cooldown write
+const STATE_MAX_D1 = 3;    // stored score read, approval cursor read + write
+const CHANNEL_MAX_D1 = 3;  // claim insert, held-claim check, completion write
+
+/** Counts D1 calls made through the wrapped binding against a budget. */
+export function d1Meter(budget) {
+  const n = Number(budget);
+  const limit = budget != null && budget !== "" && Number.isFinite(n) && n >= 0 ? n : Infinity;
+  let used = 0;
+  const count = (fn) => (...a) => { used++; return fn(...a); };
+  const stmt = (st) => ({
+    bind: (...a) => stmt(st.bind(...a)),
+    run: count((...a) => st.run(...a)),
+    all: count((...a) => st.all(...a)),
+    first: count((...a) => st.first(...a)),
+    raw: count((...a) => st.raw(...a)),
+  });
+  return {
+    limit,
+    used: () => used,
+    left: () => limit - used,
+    wrap: (db) => db && new Proxy(db, {
+      get(t, k) {
+        if (k === "prepare") return (sql) => stmt(t.prepare(sql));
+        if (k === "batch") return count((...a) => t.batch(...a));
+        const v = t[k];
+        return typeof v === "function" ? v.bind(t) : v;
+      },
+    }),
+  };
+}
 const MAX_RULES_PER_RUN = 1000;  // hard cap to bound CPU per cron tick
 
 const TIER1 = CHAINS.filter((c) => c.tier === 1);
@@ -71,12 +107,20 @@ function makeBudget(env) {
 const CURSOR_JOB = "alert-scan";
 const CURSOR_PARTITION = "rules";
 
-export async function scanAlertRules(env, ctx, opts = {}) {
-  if (!env.HEALTH_DB) return { ok: false, error: "db_unavailable" };
+export async function scanAlertRules(rawEnv, ctx, opts = {}) {
+  if (!rawEnv.HEALTH_DB) return { ok: false, error: "db_unavailable" };
   const maxRules = opts.maxRules ?? MAX_RULES_PER_RUN;
+  // #757: an explicit D1 call budget for the tick (opts.d1Budget, else the
+  // optional ALERT_SCAN_D1_BUDGET variable; unset = unbounded, as before).
+  // Every D1 call the scan makes is metered; pages are sized to what is
+  // left after the reserve, and a channel that would overrun is deferred.
+  const meter = d1Meter(opts.d1Budget ?? rawEnv.ALERT_SCAN_D1_BUDGET);
+  const env = { ...rawEnv, HEALTH_DB: meter.wrap(rawEnv.HEALTH_DB) };
+  const tickStart = Date.now();
 
   let processed = 0;
   let fired = 0;
+  let deferredRules = 0;
   let capped = false;
 
   const checkpoint = await readCheckpoint(env, CURSOR_JOB, CURSOR_PARTITION).catch(() => ({ available: false }));
@@ -89,44 +133,59 @@ export async function scanAlertRules(env, ctx, opts = {}) {
   // (prices are global, not per-wallet), one block-tip cache per chain.
   const shared = { budget: makeBudget(env), prices: {}, blockNums: new Map() };
 
+  let budgetStop = false;
   for (const pass of passes) {
     let cursor = pass.after;
     while (true) {
+      // Size the page to the allowance left after the reserve (#757).
+      const allowance = meter.left() - D1_RESERVE - 1;
+      if (allowance < RULE_MIN_D1 + CHANNEL_MAX_D1 + STATE_MAX_D1) { capped = true; budgetStop = true; break; }
+      const pageLimit = Math.max(1, Math.min(RULE_BATCH, Math.floor(allowance / RULE_MIN_D1)));
       const { results } = await env.HEALTH_DB.prepare(
         `SELECT id, user_id, wallet_address, kind, params_json, channels_json,
                 cooldown_secs, last_fired_at, last_value
          FROM alert_rules WHERE is_active = 1 AND id > ? AND (? IS NULL OR id <= ?)
          ORDER BY id ASC LIMIT ?`
-      ).bind(String(cursor), pass.upTo, pass.upTo, RULE_BATCH).all();
+      ).bind(String(cursor), pass.upTo, pass.upTo, pageLimit).all();
 
       const rows = results || [];
       if (!rows.length) break;
       // Cap reached with rules still waiting: stop before this batch.
       if (processed >= maxRules) { capped = true; break; }
       cursor = rows[rows.length - 1].id;
-      lastId = cursor;
 
       await prefetchPrices(env, rows, shared);
 
-      // Group by wallet to amortize state-fetch cost
-      const byWallet = new Map();
+      // Rules are handled in id order so a budget stop leaves a clean
+      // prefix for the cursor; wallet state is still fetched once per
+      // wallet per page (kinds = every kind that wallet's rules need here).
+      const kindsByWallet = new Map();
       for (const r of rows) {
-        const list = byWallet.get(r.wallet_address) || [];
-        list.push(r);
-        byWallet.set(r.wallet_address, list);
+        const k = kindsByWallet.get(r.wallet_address) || new Set();
+        k.add(r.kind);
+        kindsByWallet.set(r.wallet_address, k);
       }
+      const stateByWallet = new Map();
 
-      for (const [wallet, walletRules] of byWallet) {
-        const kinds = new Set(walletRules.map((r) => r.kind));
-        let state;
-        try {
-          state = await fetchWalletState(env, wallet, kinds, shared);
-        } catch (e) {
-          // can't fetch state — skip this wallet's rules this tick
-          console.warn(`[cron] state fetch failed for ${wallet}:`, e.message);
-          continue;
+      for (const row of rows) {
+        const wallet = row.wallet_address;
+        // Room for the rule, its wallet state if not fetched yet, and one
+        // channel, so a firing rule is not routinely deferred at the edge.
+        const need = RULE_MIN_D1 + CHANNEL_MAX_D1 + (stateByWallet.has(wallet) ? 0 : STATE_MAX_D1);
+        if (meter.left() < D1_RESERVE + need) { capped = true; budgetStop = true; break; }
+        lastId = row.id;
+        if (!stateByWallet.has(wallet)) {
+          try {
+            stateByWallet.set(wallet, await fetchWalletState(env, wallet, kindsByWallet.get(wallet), shared));
+          } catch (e) {
+            // can't fetch state — skip this wallet's rules this tick
+            console.warn(`[cron] state fetch failed for ${wallet}:`, e.message);
+            stateByWallet.set(wallet, null);
+          }
         }
-        for (const row of walletRules) {
+        const state = stateByWallet.get(wallet);
+        if (state == null) continue;
+        {
           processed++;
           try {
             const rule = {
@@ -136,32 +195,48 @@ export async function scanAlertRules(env, ctx, opts = {}) {
               last_value: row.last_value,
             };
             const evalRes = evaluateRule(rule, state);
-            // Always update last_value so next tick has reference
-            await env.HEALTH_DB.prepare(
+            const snapshot = JSON.stringify(evalRes.snapshot || null);
+            // Update last_value so the next tick has a reference — except
+            // for a fired rule that ends up deferred (below): its reference
+            // must stay where it was, or the next tick would see no change
+            // and the event would be lost (#757).
+            const writeReference = () => env.HEALTH_DB.prepare(
               "UPDATE alert_rules SET last_value = ?, updated_at = ? WHERE id = ?"
-            ).bind(JSON.stringify(evalRes.snapshot || null), Date.now(), row.id).run().catch(() => {});
+            ).bind(snapshot, Date.now(), row.id).run().catch(() => {});
 
-            if (!evalRes.fire) continue;
+            if (!evalRes.fire) { await writeReference(); continue; }
 
             // Cooldown
             const now = Date.now();
             if (row.last_fired_at && now - row.last_fired_at < (row.cooldown_secs || 3600) * 1000) {
+              await writeReference();
               continue;
             }
 
             fired++;
-            await dispatchRule(env, rule, evalRes);
+            const dispatch = await dispatchRule(env, rule, evalRes, meter);
 
+            // #757: the cooldown starts only when every eligible channel
+            // reached a durable claim. An unclaimed channel (failed insert,
+            // a claim another tick holds, an in-flight claim from an
+            // interrupted tick) leaves the rule due, so the next tick tries
+            // again; channels already claimed refuse a second claim, so the
+            // retry cannot send twice.
+            if (dispatch.deferred.length) {
+              deferredRules++;
+              console.warn(`[cron] rule ${row.id}: ${dispatch.deferred.length} channel(s) deferred before claim`);
+              continue;
+            }
             await env.HEALTH_DB.prepare(
-              "UPDATE alert_rules SET last_fired_at = ? WHERE id = ?"
-            ).bind(now, row.id).run().catch(() => {});
+              "UPDATE alert_rules SET last_value = ?, updated_at = ?, last_fired_at = ? WHERE id = ?"
+            ).bind(snapshot, Date.now(), now, row.id).run().catch(() => {});
           } catch (e) {
             console.warn(`[cron] rule ${row.id} failed:`, e.message);
           }
         }
       }
 
-      if (rows.length < RULE_BATCH) break;
+      if (rows.length < pageLimit) break;
     }
     if (capped) break;
   }
@@ -182,10 +257,25 @@ export async function scanAlertRules(env, ctx, opts = {}) {
     }
   }
 
+  // Oldest waiting rule (#757): active rules this tick did not evaluate,
+  // by the time they were last evaluated or edited (updated_at).
+  let waiting = null;
+  try {
+    const w = await env.HEALTH_DB.prepare(
+      "SELECT COUNT(*) AS n, MIN(updated_at) AS t FROM alert_rules WHERE is_active = 1 AND updated_at < ?"
+    ).bind(tickStart).first();
+    waiting = { not_evaluated_this_tick: Number(w?.n || 0), oldest_waiting_ms: w?.t != null ? Math.max(0, Date.now() - Number(w.t)) : null };
+  } catch (e) {
+    console.warn("[cron] could not read the waiting backlog:", e.message);
+  }
+
   // A capped tick reports `aborted` (budget exhausted, carried to the next
   // tick) so the lag view shows `capped` instead of a silent success.
   return {
-    ok: true, processed, fired, capped,
+    ok: true, processed, fired, deferred: deferredRules, capped,
+    ...(budgetStop ? { stopped_on: "d1_budget" } : {}),
+    d1_calls: meter.used(), ...(Number.isFinite(meter.limit) ? { d1_budget: meter.limit } : {}),
+    waiting,
     outcome: capped ? "aborted" : "ok",
     attempted: processed, succeeded: processed,
     ...(capped ? { resume_after: lastId } : {}),
@@ -194,7 +284,19 @@ export async function scanAlertRules(env, ctx, opts = {}) {
 
 /* ---------- per-rule dispatch ---------- */
 
-async function dispatchRule(env, rule, evalRes) {
+/**
+ * Sends a fired rule to its verified channels. Returns
+ * { sent, rejected, unknown, deferred, skipped } lists of channel ids.
+ *
+ * #757: no channel is sent without a durable claim. The claim is a row
+ * whose primary key is derived from (rule, channel, the cooldown anchor the
+ * tick read), so two overlapping ticks, or a retry after an interrupted
+ * tick, compute the same key and only one INSERT can succeed. A failed or
+ * rejected claim defers the channel: zero sends, and the caller keeps the
+ * rule's cooldown where it was.
+ */
+async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
+  const out = { sent: [], rejected: [], unknown: [], deferred: [], skipped: [] };
   // Load this user's verified channels matching the rule's channel kinds
   const placeholders = rule.channels.map(() => "?").join(",");
   const { results } = await env.HEALTH_DB.prepare(
@@ -205,7 +307,7 @@ async function dispatchRule(env, rule, evalRes) {
   if (!results || !results.length) {
     // No verified channel — record a suppressed delivery for audit
     await logDelivery(env, rule, null, "suppressed", evalRes, "no_verified_channel");
-    return;
+    return out;
   }
 
   const html  = formatAlertHtml(rule, evalRes);
@@ -216,22 +318,35 @@ async function dispatchRule(env, rule, evalRes) {
   for (const ch of results) {
     let delivery;
     let deliveryId = null;
+    // #757: a channel costs up to CHANNEL_MAX_D1 calls (claim, claim check,
+    // completion) plus the rule's cooldown write. Without that allowance it
+    // is deferred, unclaimed, rather than overrunning the reserve.
+    if (meter.left() < D1_RESERVE + CHANNEL_MAX_D1 + 1) {
+      out.deferred.push({ channel: ch.id, reason: "d1_budget" });
+      continue;
+    }
     try {
       if (ch.kind === "email") {
         if (!emailConfigured(env)) {
           await logDelivery(env, rule, ch, "failed", evalRes, "email_not_configured");
+          out.skipped.push(ch.id);
           continue;
         }
         // Audit-first: write a 'pending' row BEFORE the network call so a
         // worker timeout / crash mid-send still leaves a recoverable trail.
-        deliveryId = await startDelivery(env, rule, ch, evalRes);
+        const claim = await startDelivery(env, rule, ch, evalRes);
+        if (!claim.id) { (claim.done ? out.skipped : out.deferred).push({ channel: ch.id, reason: claim.reason }); continue; }
+        deliveryId = claim.id;
         delivery = await sendEmail(env, { to: ch.destination, subject, html, text });
       } else if (ch.kind === "telegram") {
         if (!telegramConfigured(env)) {
           await logDelivery(env, rule, ch, "failed", evalRes, "telegram_not_configured");
+          out.skipped.push(ch.id);
           continue;
         }
-        deliveryId = await startDelivery(env, rule, ch, evalRes);
+        const claim = await startDelivery(env, rule, ch, evalRes);
+        if (!claim.id) { (claim.done ? out.skipped : out.deferred).push({ channel: ch.id, reason: claim.reason }); continue; }
+        deliveryId = claim.id;
         delivery = await sendTelegram(env, { chatId: ch.destination, text: tgMsg });
       } else if (ch.kind === "webhook") {
         // Re-validate at send time: the row could predate the creation-time
@@ -239,13 +354,17 @@ async function dispatchRule(env, rule, evalRes) {
         const guard = validateWebhookUrl(ch.destination);
         if (!guard.ok) {
           await logDelivery(env, rule, ch, "failed", evalRes, `unsafe_webhook_url:${guard.error}`);
+          out.skipped.push(ch.id);
           continue;
         }
         if (!ch.secret) {
           await logDelivery(env, rule, ch, "failed", evalRes, "webhook_secret_missing");
+          out.skipped.push(ch.id);
           continue;
         }
-        deliveryId = await startDelivery(env, rule, ch, evalRes);
+        const claim = await startDelivery(env, rule, ch, evalRes);
+        if (!claim.id) { (claim.done ? out.skipped : out.deferred).push({ channel: ch.id, reason: claim.reason }); continue; }
+        deliveryId = claim.id;
         delivery = await sendWebhook(env, {
           url: guard.url,
           secret: ch.secret,
@@ -258,47 +377,100 @@ async function dispatchRule(env, rule, evalRes) {
       // Status determined by the actual delivery result. The crash-safe
       // path (see startDelivery) wrote a "pending" row first, so even an
       // exception below leaves an auditable trail.
+      if (!delivery.ok && !knownRejection(delivery)) {
+        // A timeout or a connection error after the request left: the
+        // receiver may have acted on it. Not a known failure (#757).
+        await markOutcomeUnknown(env, deliveryId, delivery.error);
+        out.unknown.push(ch.id);
+        continue;
+      }
       await finishDelivery(env, deliveryId, delivery.ok ? "sent" : "failed", delivery.error || null);
+      (delivery.ok ? out.sent : out.rejected).push(ch.id);
     } catch (e) {
-      // Promote whatever pending row we have to "failed" with the error.
-      if (deliveryId) await finishDelivery(env, deliveryId, "failed", e.message);
-      else await logDeliveryDirect(env, rule, ch, "failed", evalRes, e.message);
+      if (deliveryId) {
+        // Claimed, then the send threw: the provider may or may not have
+        // accepted it. Leave the claim in 'sending' marked outcome_unknown
+        // for reconciliation; its key refuses an automatic resend.
+        await markOutcomeUnknown(env, deliveryId, e.message);
+        out.unknown.push(ch.id);
+      } else {
+        await logDeliveryDirect(env, rule, ch, "failed", evalRes, e.message);
+        out.skipped.push(ch.id);
+      }
     }
   }
+  return out;
 }
 
 /**
- * Pre-write a "queued" audit row BEFORE making the network call, so an
- * uncaught exception or worker timeout still leaves a record we can
- * reconcile or expose in the user-facing "recent triggers" view. Returns
- * the delivery row id (or null if D1 is unavailable; caller then degrades
- * to fire-and-log at the end).
- *
- * The status MUST be one of the four the alert_deliveries CHECK constraint
- * allows ('queued','sent','failed','suppressed'). This previously inserted
- * 'pending', which the constraint rejected — the INSERT threw, was swallowed
- * by the catch below, and every successful send therefore left no audit row
- * at all. 'queued' is the constraint's name for exactly this state.
+ * The durable claim (#757). Inserts the delivery row BEFORE the network
+ * call, in status 'sending' with claimed_at set, under a deterministic
+ * primary key: sha256 of (rule, channel, the rule's last_fired_at as this
+ * tick read it). Returns { id } when this tick holds the claim, otherwise
+ * { id: null, reason } with reason
+ *   claim_exists        another tick (or an interrupted earlier one) holds it
+ *   claim_done          an earlier tick finished it (sent or failed); no resend
+ *   claim_insert_failed D1 refused or failed the insert
+ *   db_unavailable      no binding
+ * The caller sends nothing without an id. (Before #757 a null id fell
+ * through to the send: a fire-and-log branch.)
  */
+export function claimKey(rule, channel) {
+  const anchor = rule.last_fired_at == null ? 0 : Number(rule.last_fired_at);
+  return "alc_" + sha256Hex(`alert-claim/1|${rule.id}|${channel?.id ?? ""}|${anchor}`).slice(0, 32);
+}
+
 async function startDelivery(env, rule, channel, evalRes) {
-  if (!env.HEALTH_DB) return null;
-  const id = newId();
+  if (!env.HEALTH_DB) return { id: null, reason: "db_unavailable" };
+  const id = claimKey(rule, channel);
   const now = Date.now();
   try {
     await env.HEALTH_DB.prepare(
       `INSERT INTO alert_deliveries
-         (id, rule_id, channel_id, user_id, fired_at, status, payload_json, error_message, delivered_at)
-       VALUES (?, ?, ?, ?, ?, 'queued', ?, NULL, NULL)`
+         (id, rule_id, channel_id, user_id, fired_at, status, payload_json, error_message, delivered_at,
+          event_id, claimed_at)
+       VALUES (?, ?, ?, ?, ?, 'sending', ?, NULL, NULL, ?, ?)`
     ).bind(
       // NULL, not a 'none' sentinel — the FK would reject a fabricated id and
       // the row (a suppression, usually) would be lost. See 0011.
       id, rule.id, channel?.id ?? null, rule.user_id, now,
       JSON.stringify({ kind: rule.kind, reason: evalRes.reason, snapshot: evalRes.snapshot }),
+      `${rule.id}:${rule.last_fired_at == null ? 0 : Number(rule.last_fired_at)}`, now,
     ).run();
-    return id;
+    return { id };
   } catch (e) {
-    console.warn("[cron] startDelivery failed:", e.message);
-    return null;
+    // Distinguish "someone holds this claim" from "the write failed": both
+    // defer, but only the first is expected under overlapping ticks.
+    const held = await env.HEALTH_DB.prepare("SELECT status FROM alert_deliveries WHERE id = ?")
+      .bind(id).first().catch(() => null);
+    // A terminal claim (sent, failed) means this logical event already had
+    // its known outcome on this channel, e.g. the cooldown write after it
+    // was lost: nothing to send, and nothing left to wait for.
+    if (held && (held.status === "sent" || held.status === "failed")) return { id: null, reason: "claim_done", done: true };
+    if (held) return { id: null, reason: "claim_exists" };
+    console.warn("[cron] claim insert failed:", e.message);
+    return { id: null, reason: "claim_insert_failed" };
+  }
+}
+
+/**
+ * A transport result is a known rejection when the receiver answered (an
+ * HTTP status, a provider error body) or the send was refused before any
+ * request left. Anything else (timeout, reset, DNS) is outcome unknown.
+ */
+export function knownRejection(delivery) {
+  if (delivery.status != null) return true;
+  return /^(gmail_send_failed|telegram_send_failed|telegram_api_error|unsafe_url|missing_|signing_failed|[a-z]+_not_configured)/
+    .test(String(delivery.error || ""));
+}
+
+async function markOutcomeUnknown(env, id, error) {
+  try {
+    await env.HEALTH_DB.prepare(
+      `UPDATE alert_deliveries SET error_message = ? WHERE id = ? AND status = 'sending'`
+    ).bind(`outcome_unknown:${String(error || "").slice(0, 200)}`, id).run();
+  } catch (e) {
+    console.warn("[cron] could not mark outcome unknown:", e.message);
   }
 }
 

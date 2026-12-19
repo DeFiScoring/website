@@ -66,6 +66,29 @@ function toBytes(body) {
   throw new TypeError("evidence body must be bytes or a string");
 }
 
+/**
+ * Compare the bucket object at `key` with the expected hash. Returns
+ * "match", "manifest_object_missing", "manifest_object_mismatch" or
+ * "bucket_read_failed". Uses R2's stored SHA-256 checksum when head()
+ * returns one (put() records it), else reads and hashes the bytes.
+ */
+async function verifyBucketObject(bucket, key, hex) {
+  try {
+    const head = await bucket.head(key);
+    if (!head) return "manifest_object_missing";
+    const sum = head.checksums && head.checksums.sha256;
+    if (sum) {
+      const have = [...new Uint8Array(sum)].map((b) => b.toString(16).padStart(2, "0")).join("");
+      return have === hex ? "match" : "manifest_object_mismatch";
+    }
+    const obj = await bucket.get(key);
+    if (!obj) return "manifest_object_missing";
+    return (await sha256Hex(toBytes(await obj.arrayBuffer()))) === hex ? "match" : "manifest_object_mismatch";
+  } catch {
+    return "bucket_read_failed";
+  }
+}
+
 /** Object key for a class and hash: "<prefix>sha256/<2 hex>/<64 hex>". */
 export function objectKey(cls, hex) {
   const c = OBJECT_CLASSES[cls];
@@ -103,7 +126,16 @@ export async function putObject({ bucket, manifest }, input, { now }) {
   const ref = "sha256:" + hex;
 
   const existing = await manifest.get(ref);
-  if (existing && existing.state !== OBJECT_STATE.EXPIRED) return { state: OBJECT_STATE.DUPLICATE, ref, key };
+  if (existing && existing.state !== OBJECT_STATE.EXPIRED) {
+    // #755: a manifest row is a claim about the bucket, not proof. After a
+    // D1 restore the row can describe an object that is gone or different.
+    // Reuse only bytes that are there and hash to the ref; otherwise
+    // withhold with a distinct reason and write nothing: diagnosis must not
+    // overwrite conflicting bytes, and reconciliation is a separate step.
+    const v = await verifyBucketObject(bucket, existing.key || key, hex);
+    if (v === "match") return { state: OBJECT_STATE.DUPLICATE, ref, key };
+    return { state: OBJECT_STATE.WRITE_FAILED, ref, key, reason: v };
+  }
   if (existing && existing.state === OBJECT_STATE.EXPIRED) return { state: OBJECT_STATE.REJECTED, ref, reason: "expired_hash_not_rewritten" };
 
   try {

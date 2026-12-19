@@ -29,7 +29,7 @@ Status: **beta; handler module only.**
 - `as_of` is valid time: what was true then.
 - `known_at` is record time: what the registry knew then. A read is reproducible for a fixed (`as_of`, `known_at`) pair.
 - Times are ISO-8601 UTC.
-- **Absent values are `null`, never `0`.** Each item has `null_reasons: { field: reason }`, where reason is one of `not-recorded`, `licence`, `not-applicable`, `not-available` or `unknown`.
+- **Absent values are `null`, never `0`.** Each item has `null_reasons: { field: reason }`, where reason is one of `not-recorded`, `licence`, `not-applicable`, `not-available` or `unknown`. `lifecycle` is never null: it is always one of the `registry_assets.status` values (`candidate`, `active`, `delisted`, `migrated`, `redenominated`, `merged`, `retired`). `test/v1-payloads.mjs` reads the nullable fields from the schema and requires a reason for every null in every pinned directory item (#157).
 - **Data-status words** are #119's (`STATUS_VERSION "1"`). They are pinned in `read-envelope.js` until #265 merges `worker/lib/data-status.js`; the test compares them with that module whenever it is present.
 
 ## Routes
@@ -118,7 +118,44 @@ Row fields: `rank`, `rank_status` (`ranked` / `withheld` / `excluded` / `tombsto
 - Exact ties are ordered by subject id.
 - A 7-row cursor walk visits every rank once, in order.
 
-Row `inputs` convention, written by the snapshot's caller: `{ price_obs_id, supply_obs_id, fx_obs_id?, source_verdict?, netted?: [...], licence?: {price?, supply?, fx?} }`.
+Row `inputs` convention, written by the snapshot's caller: `{ price_obs_id, supply_obs_id, fx_obs_id?, source_verdict?, netted?: [...], licence?: {price?, supply?, fx?} }`. Each ranking row in a response also gives, for every cited observation, `price_source_id`, `price_observed_at`, `supply_source_id`, `supply_observed_at`, `fx_source_id` and `fx_observed_at` (#166). They are read from the cited observation rows (one query per observation table per page) and are `null` when nothing is cited. `test/read-api-v1-caps.mjs` walks each ranked row's ids to the stored observations and checks the subject, source and time.
+
+## Asset evidence (#222)
+
+Module `worker/handlers/v1/evidence.js`, `handleV1Evidence(request, env, opts{now, register, licenceRegister})`. It returns `null` for any other path. Tests: `test/v1-evidence.mjs`.
+
+| Route | Answers |
+|---|---|
+| `GET /api/v1/assets/{id}/evidence` | The evidence of one asset in one published risk snapshot (#179): the item, each driver (dimension) with its severity, band and status, the features behind it and the observations behind each feature. Default: the cohort's current snapshot (its pointer). `?snapshot=` addresses one published snapshot; `?as_of=` picks the latest snapshot whose as-of and publication are both at or before that time. `?format=json` or `?format=csv` returns the export file instead of the envelope. |
+
+Body (`data`), in the shape the browser export reads (`assets/js/research-export.js` `build()`), so the page, the JSON export and the CSV export use one builder:
+- `asset` `{ subject_type, asset_id, name: null, symbol: null, name_reason: "not-recorded", classes }`. A risk snapshot holds no display name.
+- `snapshot` `{ snapshot_id, cohort_id, as_of, published_at, content_hash, revision_of, item_hash, model_version, model_role, model_card_url, aggregation, rating, dimensions, unattributed_features, evidence, links, critical_condition }`.
+  - `rating` `{ status (lifecycle word), value (severity or null), band, label, direction, horizon, as_of, confidence, coverage, withheld_reason, reasons }`. No value or band is invented for an item that is not rated.
+  - `dimensions[]` `{ key, label, required, state, status (#119 word), reason, severity, band, as_of, weight, contribution, evidence_ids, features[] }`. `weight` is `null` when the model aggregates without weights (`worst_of`); the export labels it `unavailable` with reason `not_weighted: worst_of`.
+  - `features[]` `{ key, value, unit, status, feature_status, reason, observed_at (window end), computed_at, age_seconds, source (array), sources, window, definition_version, missingness, observations[] }`. A value whose window end is older than the version's `onboarding.max_input_age_days` is `stale` with reason `older_than_max_input_age`; a measured zero is `observed_zero`; a missing input is `null` with reason `input_<missingness>`. A driver that was not assessed and has no stored feature row lists one `unavailable` input with reason `no_feature_recorded`.
+  - `observations[]` `{ observation_id, metric_key, value, unit, status, source, source_class, observed_at, ingested_at, age_seconds, raw_ref }`.
+  - `cap_usd: null`, `cap_status: "unavailable"`, `rank_reason: "not_in_risk_snapshot"`: capitalization is the #166 read, linked in `links.capitalization`, never filled here.
+- `superseded_by` `{ snapshot_id, as_of }` when a revision of this snapshot exists, else `null`. A superseded snapshot is still served as published.
+- `evidence_items` (#184 extension): `{ status: "recorded", evidence_items_version, evidence[], counts, counterevidence, licence_register, overrides }` from `assetEvidencePayload()`. Only items recorded, and review decisions made, by the snapshot's as-of are counted. Each item keeps its `stance` and `role` (`counterevidence` for a contradicting item) and its `doc_url`. Without the `evidence_items` table the section is `status: "unavailable"`, reason `not-recorded`, never an empty "no evidence".
+  - `overrides.applied[]`: the markers the published item carries (reason code, expiry), each with `applied_in_snapshot: true` and `state_now`.
+  - `overrides.not_applied[]`: overrides recorded for the subject by the as-of that were not in force then (expired, revoked, not started), with `state_at_snapshot`. An expired override is never shown as applied.
+- `licence_register`: the register version used, or `null`. On the default path it is `source-licences/1@<reviewed_at>:api`.
+
+The envelope `status` is `partial` when the item is `partially_assessed` (assessed in part, no score), otherwise `populated`. Owner confirmed 2026-12-16 (#222): an item that was partially assessed and has no score stays `partial` in the endpoint and in the JSON and CSV exports; it is not reported as withheld or unavailable.
+
+### Rules
+- **Licence register: the channel register (owner decision 2026-12-16, #222/#195).** When the caller passes no register (the router passes none), the endpoint uses the channel register `docs/data-contracts/source-licences.json`. The file is bundled into the Worker as a JSON import: no fetch, no KV read or write. `sourceRegisterFor(reg, "api", now)` in `worker/lib/licence-register.js` converts it to the per-source shape `{ register_version, sources: { <source>: { redistribution, licence } } }`. A source is `allowed` only when every licence row naming it passes `fieldDecision()` on the `api` channel: active or expiring, an owner `decision_ref`, and a redistribution class that covers `api`. Otherwise it is `forbidden`, with `licence` set to `<licence_id> (<reason>)`, for example `lic-coingecko-public-api (licence_under_review)`. The same register applies to the `?format=json|csv` downloads, so the endpoint and both files withhold the same values.
+- **Fail closed.** A register that fails `registerProblems()` (wrong schema, an active row without `decision_ref`, a document that is not an object) resolves to no register: nothing is cleared and `licence_register` is `null`. A source absent from the register is withheld with licence `not in the licence register`. A restricted observation, a feature built from any restricted source, and an evidence summary from one carry `value: null`, `withheld_under_licence: true`, the `source` and the `licence`. Today every row in the channel register is `under_review`, and the published risk-cohort sources are not listed in it. Until the owner records grants, the endpoint therefore withholds every value and names each one.
+- **Injection (tests).** `opts.register`, already in the per-source shape, takes precedence; `null` means "no register". `opts.licenceRegister` is a `source-licences/1` document to use in place of the bundled file, read through the same conversion. Only `redistribution: "allowed"` clears a source.
+- **Browser export register.** The page export reads `assets/fixtures/research/licences.json` (synthetic `demo-1`, keyed by display names such as `Demo market feed A`). It shares no source id with the channel register, so the two registers do not disagree on any source. The demo sources would all be `not in the licence register` under the channel register. The browser path is unchanged.
+- **No recompute, no provider call.** The body is read from the stored item, its lineage chain and the evidence tables. `test/v1-evidence.mjs` and `test/risk-cohort-public-reads.mjs` fail on any outbound request.
+- **Past as-of.** The snapshot then current: as-of and publication at or before the requested time, so a revision published later is not served for an earlier time and the original is marked superseded. Before any snapshot the answer is 404 `not_found` with `reason: "no_snapshot"` and the snapshots that exist. Current data is never served under an old date.
+- **Not found.** An identifier in no published snapshot is 404 with `reason: "unknown_subject"` and `hint { resolver, candidates }`: `/api/v1/assets/{id}` for a canonical id, `/api/v1/resolve?ticker=` otherwise, and up to five published subjects sharing the first three characters. A subject in no cohort's current snapshot is 404 `no_current_snapshot` with its past snapshots.
+- **Export.** `?format=json|csv` returns `research-export.js` `toJSON`/`toCSV` of `build(data, register)`: byte-identical to what the page builds from the same body, formula-safe CSV cells, `snapshot_id` and `model_version` on every CSV row, `content-disposition: attachment` named by asset and snapshot.
+- **Caching.** `public, max-age=300`. The ETag is `"<snapshot_id>.<digest>"` (JSON) or `"<snapshot_id>.<format>.<digest>"` (files); the digest covers markers that can appear later (superseded, override state). `If-None-Match` gives 304. 404s are cached 60 s; 503s are `no-store`.
+- **Errors.** `invalid_id`, `invalid_parameter` (format, snapshot, both `snapshot` and `as_of`), `invalid_as_of`: 400. `not_found`: 404. `method_not_allowed`: 405. `registry_unavailable` (no database, unreadable snapshots, failed integrity check): 503.
+- **Registration.** Declared in `V1_ROUTES` and dispatched by `handleV1`. The contract-index row and the `test/run.mjs` line are requested from session 03 on #200.
 
 ## Measured cost, for #114
 

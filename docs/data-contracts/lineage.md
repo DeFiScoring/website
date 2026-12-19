@@ -12,7 +12,7 @@ Every published risk number must trace back: **observation → normalized featur
 | `observation_dead_letters`, `observation_attempts` | #197 dead letters and attempt ledger | append-only |
 | `features` | A normalized feature computed from observations | `feature_key`, `definition_version`, `value_text`, `unit`, `status`, window (`window_start`, `window_end`, `sampling_json` with expected/present points and gaps), `age_seconds`, `missingness_json`, `disagreement_json` |
 | `feature_inputs` | Feature ← observation link | |
-| `model_evaluations` | One model version applied to one subject as of a time | `version_id` (registered, past draft, params hash must match the registry), `resolved_weights_json` (the weights applied, not a reference), `confidence_level`, `coverage_json`, `status` (`complete`, `abstained`, `failed`), `abstention_reason`, `output_json` + `output_hash` |
+| `model_evaluations` | One model version applied to one subject as of a time | `version_id` (registered, past draft, params hash must match the registry), `resolved_weights_json` (the weights applied, not a reference), `confidence_level`, `coverage_json` (`{value, sources}`, plus `required`, `observed` and `missing: [{factor, state}]` when the publication context carries a coverage record), `status` (`complete`, `abstained`, `failed`; a pending-review hold is `complete`, since it is not an abstention code), `abstention_reason`, `output_json` + `output_hash` |
 | `evaluation_inputs` | Evaluation ← feature link | |
 | `dimension_values` | One risk dimension's output for an evaluation | `dimension_key`, `state`, `severity` (only when `assessed`), `direction` (`higher_is_more_risk`), `horizon`, `top_features_json` |
 

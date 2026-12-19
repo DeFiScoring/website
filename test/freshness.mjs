@@ -48,7 +48,7 @@ for (const [name, b] of Object.entries(DATASETS)) {
   table.push(
     [name, NOW, FRESHNESS.FRESH],
     [name, NOW - (b.stale_after_ms - 1), FRESHNESS.FRESH],
-    [name, NOW - b.stale_after_ms, FRESHNESS.STALE],
+    [name, NOW - b.stale_after_ms, FRESHNESS.FRESH], // inclusive budget (#759)
     [name, NOW - (b.stale_after_ms + 1), FRESHNESS.STALE],
     [name, NOW - (b.withhold_after_ms - 1), FRESHNESS.STALE],
     [name, NOW - b.withhold_after_ms, FRESHNESS.EXPIRED],
@@ -59,6 +59,19 @@ const wrong = table.map(([d, at, want]) => ({ d, at, want, got: freshness(d, at,
 check(`every dataset: inside / at / past both thresholds (${table.length} cases)`, wrong.length === 0, wrong.slice(0, 5));
 
 const iso = freshness("wallet_score", new Date(NOW - 3 * 86400_000).toISOString(), NOW);
+// #759 (owner decision 2026-12-16: budgets are inclusive). nft_floor's
+// stale_after is 3,600 s: a fact at exactly 3,600 s passes, 3,601 s fails.
+check("#759 inclusive 3,600 s budget: 3,600 s is fresh, 3,601 s is not",
+  freshness("nft_floor", NOW - 3600_000, NOW).freshness === FRESHNESS.FRESH
+    && freshness("nft_floor", NOW - 3601_000, NOW).freshness === FRESHNESS.STALE);
+// Republishing a seven-day-old observation one second ago does not renew it:
+// age is taken from the observation's as_of, never from publication time.
+{
+  const observed = NOW - 7 * 86400_000, published = NOW - 1000;
+  const r = freshness("nft_floor", observed, NOW);
+  check("#759 a 7-day-old fact republished 1 s ago keeps its 7-day age (expired)",
+    r.freshness === FRESHNESS.EXPIRED && r.age_ms === NOW - observed && r.age_ms !== NOW - published, r);
+}
 check("ISO-8601 as_of is accepted and echoed as ISO", iso.freshness === FRESHNESS.STALE && iso.as_of === new Date(NOW - 3 * 86400_000).toISOString(), iso);
 for (const missing of [null, undefined, "", "not a date", NaN]) {
   const r = freshness("wallet_score", missing, NOW);
@@ -149,6 +162,7 @@ function datasetRefs(code) {
 const DYNAMIC_ALLOWLIST = new Map([
   [path.join("worker", "handlers", "ingest-market.js") + "|freshness(FRESHNESS_DATASET[kind])", "values of the FRESHNESS_DATASET literal map, checked above"],
   [path.join("worker", "lib", "source-policy.js") + "|freshness(dataset)", "ageCheck's argument; every ageCheck call passes a literal, checked above"],
+  [path.join("worker", "lib", "score-freshness.js") + "|freshness(i.dataset)", "a score input's dataset; freshness() throws budget-unset for an unknown name (tested below)"],
   [path.join("worker", "lib", "source-monitor.js") + "|freshness(last.freshness_dataset)", "probe data_time.dataset; freshness() throws budget-unset for an unknown name, and probe definitions are not in the repository yet (#195, #201)"],
 ]);
 {
@@ -170,6 +184,73 @@ const DYNAMIC_ALLOWLIST = new Map([
     ["token_prices", "wallet_scores", "nope"].every((d) => probe.lit.includes(d) && !(d in DATASETS)) && probe.dynamic.includes("freshness(someVar)"), probe);
   const staleDyn = [...DYNAMIC_ALLOWLIST.keys()].filter((k) => { const [f, d] = k.split("|"); return !fs.existsSync(path.join(root, f)) || !datasetRefs(fs.readFileSync(path.join(root, f), "utf8")).dynamic.includes(d); });
   check("the dynamic allowlist holds only calls that still exist", staleDyn.length === 0, staleDyn);
+}
+
+/* ---------- wallet score as_of / freshness and expired-input exclusion (#146) ---------- */
+{
+  const { scoreFreshness, excludeExpiredInputs, EXCLUSION_REASON } = await import("../worker/lib/score-freshness.js");
+  const { coverageOf } = await import("../worker/lib/score.js");
+  const W = DATASETS.wallet_score;
+  const iso = (t) => new Date(t).toISOString();
+  const fx = (age) => scoreFreshness(iso(NOW - age), NOW);
+  const f0 = fx(0);
+  check("scoreFreshness: a score computed now is fresh, as_of is its ISO time, age 0, provisional budget, wallet_score dataset",
+    f0.as_of === iso(NOW) && f0.freshness.state === FRESHNESS.FRESH && f0.freshness.age_seconds === 0
+      && f0.freshness.dataset === "wallet_score" && f0.freshness.budget === "provisional"
+      && f0.freshness.stale_budget_seconds === W.withhold_after_ms / 1000, f0);
+  check("scoreFreshness: exactly at the wallet_score stale budget is fresh (inclusive, #759); one ms later is stale",
+    fx(W.stale_after_ms).freshness.state === FRESHNESS.FRESH && fx(W.stale_after_ms + 1).freshness.state === FRESHNESS.STALE);
+  check("scoreFreshness: at the withhold budget it is expired",
+    fx(W.withhold_after_ms).freshness.state === FRESHNESS.EXPIRED);
+  const un = scoreFreshness(undefined, NOW);
+  check("scoreFreshness: no as_of → as_of null, unknown-age, age null",
+    un.as_of === null && un.freshness.state === FRESHNESS.UNKNOWN_AGE && un.freshness.age_seconds === null, un);
+  check("scoreFreshness: a future as_of beyond clock skew is invalid-age",
+    scoreFreshness(NOW + CLOCK_SKEW_MS + 1, NOW).freshness.state === FRESHNESS.INVALID_AGE);
+  check("scoreFreshness: agrees with freshness() at every wallet_score boundary",
+    [0, W.stale_after_ms - 1, W.stale_after_ms, W.stale_after_ms + 1, W.withhold_after_ms - 1, W.withhold_after_ms]
+      .every((a) => fx(a).freshness.state === freshness("wallet_score", NOW - a, NOW).freshness));
+
+  // API fixture shape: a scored wallet with one input past its withhold budget.
+  const pillars = {
+    loan_reliability:    { weight: 0.35, real: true, value: 80, rationale: "x" },
+    portfolio_health:    { weight: 0.25, real: true, value: 70, rationale: "x" },
+    liquidity_provision: { weight: 0.15, real: false, value: 50, rationale: "x" },
+    governance:          { weight: 0.10, real: true, value: 55, voteCount: 2, rationale: "x" },
+    account_age:         { weight: 0.15, real: true, value: 85, rationale: "x" },
+  };
+  const before = JSON.stringify(pillars);
+  const G = DATASETS.governance_votes, P = DATASETS.price_observation;
+  const inputs = [
+    { input: "governance", pillar: "governance", dataset: "governance_votes", as_of: iso(NOW - G.withhold_after_ms - 1) },
+    { input: "prices", pillar: "portfolio_health", dataset: "price_observation", as_of: iso(NOW - P.stale_after_ms - 1) },
+    { input: "loans", pillar: "loan_reliability", dataset: "supply_observation", as_of: iso(NOW) },
+  ];
+  const r = excludeExpiredInputs(pillars, inputs, NOW);
+  const ex = r.inputs_excluded;
+  check("expired input: listed once with its reason, status unavailable and its last as_of",
+    ex.length === 1 && ex[0].input === "governance" && ex[0].reason === "input_expired" && ex[0].status === "unavailable"
+      && ex[0].freshness === FRESHNESS.EXPIRED && ex[0].as_of === inputs[0].as_of, ex);
+  check("expired input: its pillar becomes a neutral placeholder (real:false, value 50), weight kept, reason on the pillar",
+    r.pillars.governance.real === false && r.pillars.governance.value === 50 && r.pillars.governance.weight === 0.10
+      && r.pillars.governance.excluded === "input_expired" && !("voteCount" in r.pillars.governance), r.pillars.governance);
+  check("expired input: coverage drops by exactly the excluded pillar's weight",
+    r.coverage === Number((coverageOf(pillars) - 0.10).toFixed(4)) && r.coverage === 0.75, { before: coverageOf(pillars), after: r.coverage });
+  check("stale input: kept (pillar unchanged) and listed as stale, not excluded",
+    r.pillars.portfolio_health.real === true && r.pillars.portfolio_health.value === 70
+      && r.inputs_stale.length === 1 && r.inputs_stale[0].input === "prices" && r.inputs_stale[0].status === "stale", r.inputs_stale);
+  check("fresh input: untouched and not listed", r.pillars.loan_reliability.value === 80 && !ex.concat(r.inputs_stale).some((x) => x.input === "loans"));
+  check("the pillars passed in are not changed", JSON.stringify(pillars) === before);
+  const noAge = excludeExpiredInputs(pillars, [{ input: "governance", pillar: "governance", dataset: "governance_votes" }], NOW);
+  check("an input with no as_of is excluded as unknown-age (treated as expired)",
+    noAge.inputs_excluded[0]?.reason === EXCLUSION_REASON["unknown-age"] && noAge.pillars.governance.real === false, noAge.inputs_excluded);
+  const future = excludeExpiredInputs(pillars, [{ input: "governance", pillar: "governance", dataset: "governance_votes", as_of: NOW + CLOCK_SKEW_MS + 1 }], NOW);
+  check("an input dated in the future is excluded as invalid-age", future.inputs_excluded[0]?.reason === "input_age_invalid", future.inputs_excluded);
+  let threw = null;
+  try { excludeExpiredInputs(pillars, [{ input: "x", pillar: "governance", dataset: "not_a_dataset", as_of: NOW }], NOW); } catch (e) { threw = e; }
+  check("an input naming an unregistered dataset fails (budget-unset), never defaults to fresh", threw && /budget-unset/.test(threw.message), threw && threw.message);
+  const none = excludeExpiredInputs(pillars, [], NOW);
+  check("no dated inputs: nothing excluded, coverage as computed by the engine", none.inputs_excluded.length === 0 && none.coverage === coverageOf(pillars));
 }
 
 const failed = results.filter((r) => !r.ok);

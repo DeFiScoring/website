@@ -222,7 +222,19 @@ export function identifyPublisher(ledger, attestation, fetchReport = null, { sta
     return { publisher: "unknown", static_publisher: staticPublisher, commit, components,
       reason: `the ${silent[0]} gave no answer (${attestation.state}, from the part that answered), so its publisher is not known; the ${silent[0] === "worker" ? "site" : "worker"}'s stamp does not identify it` };
   }
-  const match = find(components.worker.commit);
+  // The version id production names (#585, decision A): matched against the
+  // ledger by version id first, then by commit. `version_match` is
+  //   "matched"       a record names that version, for the served commit;
+  //   "other-commit"  a record names that version for a different commit;
+  //   "unrecorded"    no record names it (another publisher, or a lost record);
+  //   null            production named no version id (not deployed yet).
+  const servedVersion = attestation.worker?.version_id ?? null;
+  let match = find(components.worker.commit), versionMatch = null;
+  if (servedVersion) {
+    const byVersion = [...ledger.entries].reverse().find((e) => e.version_id && String(e.version_id).toLowerCase() === servedVersion);
+    if (byVersion && sameCommit(byVersion.commit, components.worker.commit)) { match = byVersion; versionMatch = "matched"; }
+    else versionMatch = byVersion ? "other-commit" : "unrecorded";
+  }
   const isCurrent = ledger.current && match === ledger.current;
   return {
     publisher: "github-actions", static_publisher: staticPublisher, static: staticEntry,
@@ -231,8 +243,10 @@ export function identifyPublisher(ledger, attestation, fetchReport = null, { sta
     // and the latest check of the upload (#584); the evidence report reads all three.
     verification_gap: match.verification_gap ?? null, last_verify: match.last_verify ?? null,
     // The matched entry's version, publication time and verified host (#585).
-    // The version is the ledger's newest for the commit, not one read from production.
+    // With `version_match: "matched"` the entry is the one production names;
+    // otherwise it is the ledger's newest for the commit.
     version_id: match.version_id ?? null, published_at: match.published_at ?? null, verified_base: match.verified_base ?? null, components,
+    served_version_id: servedVersion, version_match: versionMatch,
     reason: (isCurrent ? "the latest Actions release" : `an older Actions release (run ${match.run_id}); the latest is ${ledger.current.commit.slice(0, 12)}`)
       + (shas[0] !== shas[1] ? `; the site is on ${components.site.commit.slice(0, 12)} (run ${components.site.run_id})` : ""),
   };

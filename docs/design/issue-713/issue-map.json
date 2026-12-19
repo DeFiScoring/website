@@ -1,0 +1,373 @@
+{
+ "716": {
+  "prompt": "P00",
+  "title": "Design P00 \u00b7 Build the shared prototype, status vocabulary and fixture library",
+  "ids": [],
+  "shared_boards": [
+   "pass1/System",
+   "pass1/Coverage",
+   "pass1/Overview",
+   "pass1/Evidence",
+   "pass1/DeskOverview"
+  ]
+ },
+ "717": {
+  "prompt": "P01",
+  "title": "Design P01 \u00b7 Test a risk-first landing page and sample portfolio",
+  "ids": [
+   "U034",
+   "U035",
+   "U036",
+   "U037"
+  ]
+ },
+ "718": {
+  "prompt": "P02",
+  "title": "Design P02 \u00b7 Map mobile navigation, deep links and first-run recovery",
+  "ids": [
+   "U038",
+   "U039",
+   "U040",
+   "U041"
+  ]
+ },
+ "719": {
+  "prompt": "P03",
+  "title": "Design P03 \u00b7 Prioritize risk changes and unknown positions in the watchlist",
+  "ids": [
+   "U002",
+   "U006",
+   "U042",
+   "U043",
+   "U044",
+   "U045"
+  ]
+ },
+ "720": {
+  "prompt": "P04",
+  "title": "Design P04 \u00b7 Test health factor, liquidation sensitivity and scenario comparison",
+  "ids": [
+   "U046",
+   "U047",
+   "U048",
+   "U049",
+   "U050"
+  ]
+ },
+ "721": {
+  "prompt": "P05",
+  "title": "Design P05 \u00b7 Design alert rules, interruptions, escalation and retractions",
+  "ids": [
+   "U005",
+   "U051",
+   "U052",
+   "U053",
+   "U054",
+   "U055",
+   "U056"
+  ]
+ },
+ "722": {
+  "prompt": "P06",
+  "title": "Design P06 \u00b7 Explain score scales, missing inputs and evidence changes",
+  "ids": [
+   "U057",
+   "U058",
+   "U059",
+   "U060",
+   "U061"
+  ]
+ },
+ "723": {
+  "prompt": "P07",
+  "title": "Design P07 \u00b7 Separate client books, mandates and reviewer permissions",
+  "ids": [
+   "U062",
+   "U063",
+   "U064",
+   "U065",
+   "U066",
+   "U067"
+  ]
+ },
+ "724": {
+  "prompt": "P08",
+  "title": "Design P08 \u00b7 Prototype Pro report creation, exceptions, export and advisor review",
+  "ids": [
+   "U020",
+   "U068",
+   "U069",
+   "U070",
+   "U071",
+   "U072",
+   "U073",
+   "U074",
+   "U075",
+   "U076"
+  ]
+ },
+ "725": {
+  "prompt": "P09",
+  "title": "Design P09 \u00b7 Show the value of Pro reports and plan boundaries on mobile",
+  "ids": [
+   "U023",
+   "U077",
+   "U078",
+   "U079",
+   "U080"
+  ]
+ },
+ "726": {
+  "prompt": "P10",
+  "title": "Design P10 \u00b7 Walk developers through verified ratings and embeds",
+  "ids": [
+   "U081",
+   "U082",
+   "U083",
+   "U084",
+   "U085",
+   "U086"
+  ]
+ },
+ "727": {
+  "prompt": "P11",
+  "title": "Design P11 \u00b7 Explain read-only MCP connections, data egress and revocation",
+  "ids": [
+   "U087",
+   "U088",
+   "U089",
+   "U090",
+   "U091",
+   "U092"
+  ]
+ },
+ "728": {
+  "prompt": "P13",
+  "title": "Design P13 \u00b7 Design discovery, comparable peers and point-in-time rankings",
+  "ids": [
+   "U001",
+   "U097",
+   "U098",
+   "U099",
+   "U100",
+   "U101",
+   "U102"
+  ]
+ },
+ "729": {
+  "prompt": "P14",
+  "title": "Design P14 \u00b7 Separate wallet behavior, ownership, allowances and gaps",
+  "ids": [
+   "U003",
+   "U009",
+   "U010",
+   "U103",
+   "U104",
+   "U105",
+   "U106",
+   "U107",
+   "U108"
+  ]
+ },
+ "730": {
+  "prompt": "P15",
+  "title": "Design P15 \u00b7 Map lending, DEX, staking and contract governance views",
+  "ids": [
+   "U021",
+   "U109",
+   "U110",
+   "U111",
+   "U112",
+   "U113",
+   "U114",
+   "U115",
+   "U116"
+  ]
+ },
+ "731": {
+  "prompt": "P16",
+  "title": "Design P16 \u00b7 Explain stablecoin depegs, depth, vaults and bridge risk",
+  "ids": [
+   "U117",
+   "U118",
+   "U119",
+   "U120",
+   "U121",
+   "U122",
+   "U123",
+   "U124"
+  ]
+ },
+ "732": {
+  "prompt": "P17",
+  "title": "Design P17 \u00b7 Connect RWA dossiers, redemption calendars and NFT evidence",
+  "ids": [
+   "U011",
+   "U012",
+   "U013",
+   "U014",
+   "U015",
+   "U016",
+   "U017",
+   "U018",
+   "U019",
+   "U125",
+   "U126",
+   "U127",
+   "U128",
+   "U129",
+   "U130"
+  ]
+ },
+ "733": {
+  "prompt": "P18",
+  "title": "Design P18 \u00b7 Trace portfolio imports, concentration and policy limits",
+  "ids": [
+   "U004",
+   "U131",
+   "U132",
+   "U133",
+   "U134",
+   "U135",
+   "U136",
+   "U137"
+  ]
+ },
+ "734": {
+  "prompt": "P19",
+  "title": "Design P19 \u00b7 Reconstruct, approve and correct a client report",
+  "ids": [
+   "U138",
+   "U139",
+   "U140",
+   "U141",
+   "U142",
+   "U143",
+   "U144",
+   "U145"
+  ]
+ },
+ "735": {
+  "prompt": "P20",
+  "title": "Design P20 \u00b7 Recover accounts and manage team, privacy and consent",
+  "ids": [
+   "U022",
+   "U024",
+   "U025",
+   "U146",
+   "U147",
+   "U148",
+   "U149",
+   "U150",
+   "U151",
+   "U152",
+   "U153"
+  ]
+ },
+ "736": {
+  "prompt": "P21",
+  "title": "Design P21 \u00b7 Cover subscriptions, organization onboarding and renewal exceptions",
+  "ids": [
+   "U154",
+   "U155",
+   "U156",
+   "U157",
+   "U158",
+   "U159",
+   "U160",
+   "U161"
+  ]
+ },
+ "737": {
+  "prompt": "P22",
+  "title": "Design P22 \u00b7 Test integration lifecycle, quota exhaustion and event delivery",
+  "ids": [
+   "U162",
+   "U163",
+   "U164",
+   "U165",
+   "U166",
+   "U167",
+   "U168",
+   "U169"
+  ]
+ },
+ "738": {
+  "prompt": "P23",
+  "title": "Design P23 \u00b7 Route AI research questions to evidence or a human reviewer",
+  "ids": [
+   "U007",
+   "U008",
+   "U170",
+   "U171",
+   "U172",
+   "U173",
+   "U174",
+   "U175"
+  ]
+ },
+ "739": {
+  "prompt": "P24",
+  "title": "Design P24 \u00b7 Design restricted network admission, replay and recovery controls",
+  "ids": [
+   "U032",
+   "U176",
+   "U177",
+   "U178",
+   "U179",
+   "U180",
+   "U181",
+   "U182",
+   "U183",
+   "U184",
+   "U185"
+  ]
+ },
+ "740": {
+  "prompt": "P25",
+  "title": "Design P25 \u00b7 Separate model governance, support and cost administration",
+  "ids": [
+   "U027",
+   "U028",
+   "U029",
+   "U030",
+   "U031",
+   "U033",
+   "U186",
+   "U187",
+   "U188",
+   "U189",
+   "U190",
+   "U191",
+   "U192",
+   "U193",
+   "U194"
+  ]
+ },
+ "741": {
+  "prompt": "P26",
+  "title": "Design P26 \u00b7 Walk the complete route register, public trust and recovery journeys",
+  "ids": [
+   "U026",
+   "U195",
+   "U196",
+   "U197",
+   "U198",
+   "U199",
+   "U200",
+   "U201",
+   "U202",
+   "U203"
+  ]
+ },
+ "742": {
+  "prompt": "P12",
+  "title": "Design P12 \u00b7 Audit the designs on real devices and publish the handoff",
+  "ids": [
+   "U093",
+   "U094",
+   "U095",
+   "U096"
+  ]
+ }
+}

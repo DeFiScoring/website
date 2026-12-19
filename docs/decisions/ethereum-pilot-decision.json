@@ -1,0 +1,523 @@
+{
+  "version": "pilot-decision/1",
+  "issue": 832,
+  "pilot": 712,
+  "scope": "Ethereum lending pilot (Aave V3 Core), fixtures only on this revision",
+  "stages": {
+    "synthetic_research": "in_progress",
+    "licensed_shadow": "not_started",
+    "restricted_pilot": "not_started",
+    "external_production": "not_started"
+  },
+  "networks": {
+    "rows": [
+      {
+        "network": "Ethereum",
+        "slug": "ethereum",
+        "decision": "candidate-only",
+        "effective_source": "fixture",
+        "live_route": false,
+        "reopen_condition": "Admission requires C2 gates passed with reviewer and expiry, C3 qualification on chain 1 recorded, and owner sign-off.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Arbitrum One",
+        "slug": "arbitrum-one",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Base",
+        "slug": "base",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "BNB Smart Chain",
+        "slug": "bnb-smart-chain",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Solana",
+        "slug": "solana",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Polygon PoS",
+        "slug": "polygon-pos",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "OP Mainnet",
+        "slug": "op-mainnet",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Avalanche C-Chain",
+        "slug": "avalanche-c-chain",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Sui",
+        "slug": "sui",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Aptos",
+        "slug": "aptos",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Bitcoin",
+        "slug": "bitcoin",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Cosmos Hub",
+        "slug": "cosmos-hub",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "TON",
+        "slug": "ton",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "TRON",
+        "slug": "tron",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Hyperliquid",
+        "slug": "hyperliquid",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Plasma",
+        "slug": "plasma",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Monad",
+        "slug": "monad",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "X Layer",
+        "slug": "x-layer",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Gnosis",
+        "slug": "gnosis",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Mantle",
+        "slug": "mantle",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Unichain",
+        "slug": "unichain",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Linea",
+        "slug": "linea",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Scroll",
+        "slug": "scroll",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "Stellar",
+        "slug": "stellar",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      },
+      {
+        "network": "XRP Ledger",
+        "slug": "xrp-ledger",
+        "decision": "blocked",
+        "effective_source": "none",
+        "live_route": false,
+        "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
+        "reviewer": null,
+        "reviewed_on": null,
+        "evidence_basis": null
+      }
+    ],
+    "test_scopes": [
+      {
+        "slug": "sepolia",
+        "network": "Sepolia",
+        "namespace": "test",
+        "purpose": "Gateway test reads (C3, #787)"
+      },
+      {
+        "slug": "fixture-chain",
+        "network": "Fixture chain",
+        "namespace": "fixture",
+        "purpose": "offline fixtures"
+      }
+    ],
+    "admission_issues": {
+      "missing": [],
+      "duplicate": []
+    },
+    "source": {
+      "issue": 785,
+      "revision": "2026-12-16.1"
+    }
+  },
+  "lines": [
+    {
+      "id": "A1",
+      "title": "Machine-readable coverage matrix for the 25 candidates; Ethereum candidate-only; test scopes separate",
+      "reviewer": null,
+      "revision": null,
+      "status": "blocked",
+      "stage": "synthetic_research",
+      "evidence": [
+        "PR #884 docs/decisions/cloudflare-network-admission.json (open)"
+      ],
+      "blocker": "#884 is open; no admission reviewer or date (#785, #786 owner gates)",
+      "reassess_on": "2027-01-15"
+    },
+    {
+      "id": "A2",
+      "title": "Qualification cases: identity, history, finality, log ranges, proofs, duplicates, branch replacement, stalls, unsupported methods",
+      "reviewer": null,
+      "revision": null,
+      "status": "blocked",
+      "stage": "synthetic_research",
+      "evidence": [
+        "PR #884 test/strict-gateway.mjs, test/ingest-outbox.mjs, test/fork-recovery.mjs (open)"
+      ],
+      "blocker": "#884 is open; live qualification needs approved test access (#787)",
+      "reassess_on": "2027-01-15"
+    },
+    {
+      "id": "A3",
+      "title": "Trace one Aave V3 Core position at a single block; reject mixed heights and unknown upgrades",
+      "reviewer": null,
+      "revision": null,
+      "status": "blocked",
+      "stage": "synthetic_research",
+      "evidence": [
+        "PR #955 test/lending-pilot.mjs C6 (draft)"
+      ],
+      "blocker": "#955 draft; lineage records wait on #175/#179 (#930)",
+      "reassess_on": "2027-01-15"
+    },
+    {
+      "id": "A4",
+      "title": "Collateral 12,500 / debt 8,000 / threshold 80%: HF 1.25 → 1.0625 / 1.00 / 0.9375; missing price, zero debt, retractions",
+      "reviewer": null,
+      "revision": null,
+      "status": "fixture",
+      "stage": "synthetic_research",
+      "evidence": [
+        "test/loan-health.mjs",
+        "test/pro-acceptance.mjs"
+      ],
+      "blocker": null,
+      "reassess_on": "2027-01-15"
+    },
+    {
+      "id": "A5",
+      "title": "Alert lead time, unusable coverage, false alarms and misses: shared repricing vs periodic checks",
+      "reviewer": null,
+      "revision": null,
+      "status": "blocked",
+      "stage": "synthetic_research",
+      "evidence": [
+        "PR #955 test/fixtures/lending-pilot/alert-scenarios.json (draft)"
+      ],
+      "blocker": "#955 draft; historical incident evidence not collected (#792)",
+      "reassess_on": "2027-01-15"
+    },
+    {
+      "id": "A6",
+      "title": "Four 36-month load profiles: amplification, backlog, storage growth, p95 latency, restore time",
+      "reviewer": null,
+      "revision": null,
+      "status": "blocked",
+      "stage": "synthetic_research",
+      "evidence": [
+        "PR #884 test/cost-model.mjs (open)"
+      ],
+      "blocker": "#884 is open; unquoted source fees stay unknown (#793)",
+      "reassess_on": "2027-01-15"
+    },
+    {
+      "id": "A7",
+      "title": "Recovery rehearsal: report, versioned REST API and read-only MCP agree after recovery",
+      "reviewer": null,
+      "revision": null,
+      "status": "fixture",
+      "stage": "synthetic_research",
+      "evidence": [
+        "docs/validation/risk/S4-S5-I5-I6-S8-804-808.md"
+      ],
+      "blocker": null,
+      "reassess_on": "2027-01-15"
+    },
+    {
+      "id": "A8",
+      "title": "Buyer interviews, repeat-review and paid-pilot criteria; decision record with reopen evidence",
+      "reviewer": null,
+      "revision": null,
+      "status": "blocked",
+      "stage": "synthetic_research",
+      "evidence": [
+        "docs/validation/risk/S1-801-willingness-to-pay.md",
+        "docs/validation/risk/S6-S7-830-831-pilot-economics.md"
+      ],
+      "blocker": "No interviews or priced offers: owner-only outreach (#801, #830)",
+      "reassess_on": "2027-01-15"
+    }
+  ],
+  "verification": {
+    "position": {
+      "author": null,
+      "verified_by": null,
+      "result": null
+    },
+    "scenarios": {
+      "author": null,
+      "verified_by": null,
+      "result": null
+    },
+    "exceptions": {
+      "author": null,
+      "verified_by": null,
+      "result": null
+    },
+    "correction_chain": {
+      "author": null,
+      "verified_by": null,
+      "result": null
+    }
+  },
+  "evaluation": {
+    "test_access": {
+      "state": "not_granted",
+      "note": "No approved test access; fixtures only."
+    },
+    "source_terms": {
+      "state": "unresolved",
+      "note": "C2 worksheet (#786) is owner-only."
+    },
+    "cost_uncertainty": {
+      "state": "unknown",
+      "note": "Unquoted source fees stay unknown (#793)."
+    },
+    "incident_replay": {
+      "state": "fixture",
+      "note": "Synthetic scenarios only (#792, #955)."
+    },
+    "pro_usability": {
+      "state": "fixture",
+      "note": "Emulated browser checks only; no study with people (#805)."
+    },
+    "api_mcp_parity": {
+      "state": "fixture",
+      "note": "Surface parity on fixtures (#807)."
+    },
+    "privacy": {
+      "state": "fixture",
+      "note": "Tenant-separation fixtures (#822); no independent review."
+    },
+    "rollback": {
+      "state": "fixture",
+      "note": "Fork rewind and restore fences on fixtures (#789, #755)."
+    },
+    "buyer_criteria": {
+      "state": "pending",
+      "note": "Thresholds below; no study has run."
+    }
+  },
+  "unsupported_claims": [
+    "complete_asset_coverage",
+    "independent_finality",
+    "uninterrupted_availability"
+  ],
+  "demand_thresholds": [
+    {
+      "metric": "independent buyers accepting dated priced scopes (#830 start gate)",
+      "threshold": 2,
+      "status": "pending"
+    },
+    {
+      "metric": "teams with qualified reviews in >= 3 of 4 eligible weeks (#830 repeat-use gate)",
+      "threshold": 2,
+      "status": "pending"
+    },
+    {
+      "metric": "paid continuations with a defined sustainable scope (#831)",
+      "threshold": 2,
+      "status": "pending"
+    }
+  ],
+  "test_log": {
+    "status": "missing",
+    "note": "No live test log: no approved test access."
+  },
+  "capacity_assumptions": {
+    "status": "missing",
+    "note": "Load profiles are in #884 (open); not on this revision."
+  },
+  "proposed_decision": "not_yet_decidable",
+  "signature": null,
+  "authorizes": {
+    "spending": false,
+    "launch": false
+  },
+  "check": {
+    "ok": true,
+    "problems": [],
+    "gaps": 8,
+    "outcome": "not_yet_decidable"
+  }
+}

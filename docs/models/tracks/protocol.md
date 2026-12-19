@@ -122,10 +122,18 @@ Not a probability of exploit or loss. Not advice to deposit, withdraw, list or h
 
 ## Exclusions
 
-- Categories outside the track: `category-not-supported` (`class_model_not_ready`).
-- Bridges and oracles as subjects: out of scope for this track.
-- A protocol the dossier marks excluded: `excluded` (`subject_excluded`), with the reason code it gives.
-- Position look-through (#191), liquidation or cascade simulation (#509), bands and thresholds (#178).
+The exclusions artifact is `EXCLUSIONS` in the library, stored in `docs/models/tracks/protocol.artifacts.json`. A dossier names an exclusion by its id in `excluded.reason_code`; the evaluator withholds with that item's #178 code. An id that is not in the artifact still excludes, with `subject_excluded` and the detail `exclusion_not_in_artifact`.
+
+| Id | #178 code | When |
+|---|---|---|
+| `subject_not_protocol` | `subject_model_mismatch` | A token (`ast_`), deployment (`dep_`), position or unparseable id is given as the subject |
+| `bridge_or_oracle_subject` | `subject_model_mismatch` | A bridge or an oracle is given as the subject (category `bridge` or `oracle`) |
+| `category_not_in_track` | `class_model_not_ready` | The category is not lending, DEX or liquid staking (`category-not-supported`) |
+| `fork_without_evidence` | `subject_excluded` | A fork or clone whose own deployments and controls are not evidenced |
+| `protocol_identity_unverified` | `subject_excluded` | Identity not verified in the registry (#149, #150), including name lookalikes |
+| `protocol_tombstoned` | `subject_tombstoned` | Merged, migrated or retired in the registry |
+
+Also out of scope: position look-through (#191), liquidation or cascade simulation (#509), bands and thresholds (#178).
 
 ## Known limitations and failure modes
 
@@ -138,7 +146,26 @@ Not a probability of exploit or loss. Not advice to deposit, withdraw, list or h
 
 ## Fixture summary
 
-Synthetic fixtures in `test/protocol-track.mjs`: one healthy protocol per category (factors assessed, overall withheld because thresholds are unset); a lending market with one dominant collateral; a lending market with recorded bad debt; a pool whose depth comes from one provider; a receipt token at a sustained discount while solvency evidence is unchanged; missing control evidence (`insufficient`); an unsupported category; a token id and a position given as the subject (refused); audit count, TVL, capitalization and a legacy score injected (no change). The positive and negative counts for the #186 fixtures artifact are produced when the track enters the gate.
+Two synthetic sets, neither describing a real protocol's state:
+
+- `test/protocol-track.mjs` (inline): one healthy protocol per category (factors assessed, overall withheld because thresholds are unset); a lending market with one dominant collateral; a lending market with recorded bad debt; a pool whose depth comes from one provider; a receipt token at a sustained discount while solvency evidence is unchanged; missing control evidence (`insufficient`); an unsupported category; a token id and a position given as the subject (refused); audit count, TVL, capitalization and a legacy score injected (no change).
+- `test/fixtures/protocol-track/gate-fixtures.mjs`: the #186 fixture set, one positive group and the six negative kinds. Negative cases include missing or unknown control facets, missing parameter and liquidity evidence, stale evidence under a test-only staleness limit (and the same evidence with the draft's unset limit, which stays fresh-unknown, not stale), two sources in conflict, each exclusion, a token, deployment, position, bridge or unsupported category given as the subject, a malformed `prt_` lookalike, a catalog slug as the id, control evidence borrowed from another protocol (`evidence_for_other_subject`), a source host without a #195 grant, and injected audit count and TVL.
+
+The fixtures artifact is derived from the second set's results (generated; `UPDATE_FIXTURES=1 node test/protocol-track.mjs` refreshes it and the artifact file):
+
+<!-- generated:fixtures -->
+| Fixture kind | Count | Passed | Failed |
+|---|---|---|---|
+| positive | 8 | 8 | 0 |
+| missing_required_input | 7 | 7 | 0 |
+| stale_input | 3 | 3 | 0 |
+| conflicting_sources | 3 | 3 | 0 |
+| excluded_structure | 4 | 4 | 0 |
+| mislabelled_class | 5 | 5 | 0 |
+| adversarial_lookalike | 5 | 5 | 0 |
+<!-- /generated:fixtures -->
+
+All five #186 artifacts (this card, exclusions, source hierarchy, fixtures, confidence rules) pass their structural checks when recorded against a registered draft version in the test; the gate then lists only the missing reviewer sign-off for each, and promotion to canary is refused. Reviewer sign-off is not claimed.
 
 ## Validation status
 
@@ -147,6 +174,7 @@ Not yet validated against outcomes. No outcome measurement exists for this track
 ## Change history
 
 - draft-0.1.0 (2026-12-14): first research draft (#505). Categories, factor list, applicability matrix, unset thresholds, entry-gate requirements, catalog status. Not registered in the class gate; not activated.
+- draft-0.1.0 (2026-12-15, same version, no parameter change): the remaining #186 artifacts drafted (exclusions, source hierarchy, confidence rules, fixtures set and tally in `docs/models/tracks/protocol.artifacts.json`); evidence naming another protocol is refused (`evidence_for_other_subject`); bridges and oracles as subjects withhold with `subject_model_mismatch`; an upper-case `prt_` id is read in its canonical form.
 
 ## Draft thresholds
 

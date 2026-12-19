@@ -1,0 +1,1234 @@
+{
+ "computed": {
+  "http": 200,
+  "body": {
+   "data": {
+    "contract_version": "1.0.0",
+    "view_version": "dgv_f2dd5b3f44d73573205dc475db57893c",
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "subject": {
+     "id": "ast_c1",
+     "type": "asset"
+    },
+    "direction": "down",
+    "depth": {
+     "requested": 3,
+     "max": 4
+    },
+    "copy": {
+     "recorded": "Dependencies recorded as of 2026-12-01. Absence of an edge means none is recorded, not that none exists.",
+     "indicators": "Counts and sums of recorded edges. They are not a rating, a probability or a loss."
+    },
+    "state": "computed",
+    "historical": true,
+    "freshness": null,
+    "guards": {
+     "depth_limit_hit": false,
+     "cycles": [],
+     "steps": 3,
+     "max_steps": 2000,
+     "step_limit_hit": false
+    },
+    "edges": [
+     {
+      "key": "wraps:ast_c1>ast_c2",
+      "kind": "wraps",
+      "family": "representation",
+      "holder": "ast_c1",
+      "target": "ast_c2",
+      "read_reversed": false,
+      "dependency_type": null,
+      "state": "current",
+      "basis": null,
+      "inferred": false,
+      "criticality": "unknown",
+      "criticality_reason": null,
+      "confidence": "unknown",
+      "exposure": null,
+      "review": "none",
+      "source": "src:fixture-8",
+      "evidence_locator": "fixture://ev/8",
+      "as_of": "2026-11-01T00:00:08.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null,
+      "direction": "down",
+      "hop": 1,
+      "closes_cycle": false
+     },
+     {
+      "key": "receipt_of:ast_c2>ast_c3",
+      "kind": "receipt_of",
+      "family": "representation",
+      "holder": "ast_c2",
+      "target": "ast_c3",
+      "read_reversed": false,
+      "dependency_type": null,
+      "state": "current",
+      "basis": null,
+      "inferred": false,
+      "criticality": "unknown",
+      "criticality_reason": null,
+      "confidence": "unknown",
+      "exposure": null,
+      "review": "none",
+      "source": "src:fixture-9",
+      "evidence_locator": "fixture://ev/9",
+      "as_of": "2026-11-01T00:00:09.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null,
+      "direction": "down",
+      "hop": 2,
+      "closes_cycle": false
+     },
+     {
+      "key": "issued_by:ast_c3>ent_ssr1",
+      "kind": "issued_by",
+      "family": "representation",
+      "holder": "ast_c3",
+      "target": "ent_ssr1",
+      "read_reversed": false,
+      "dependency_type": null,
+      "state": "current",
+      "basis": null,
+      "inferred": false,
+      "criticality": "unknown",
+      "criticality_reason": null,
+      "confidence": "unknown",
+      "exposure": null,
+      "review": "none",
+      "source": "src:fixture-10",
+      "evidence_locator": "fixture://ev/10",
+      "as_of": "2026-11-01T00:00:10.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null,
+      "direction": "down",
+      "hop": 3,
+      "closes_cycle": false
+     }
+    ],
+    "nodes": [
+     {
+      "id": "ast_c2",
+      "type": "asset",
+      "direction": "down",
+      "hop": 1
+     },
+     {
+      "id": "ast_c3",
+      "type": "asset",
+      "direction": "down",
+      "hop": 2
+     },
+     {
+      "id": "ent_ssr1",
+      "type": "entity",
+      "direction": "down",
+      "hop": 3
+     }
+    ],
+    "indicators": {
+     "basis": "counts_and_sums_of_recorded_edges",
+     "direct_dependencies": 1,
+     "direct_dependents": 0,
+     "dependent_value": null,
+     "sole_of_kind": [
+      {
+       "kind": "wraps",
+       "dependency_type": null,
+       "target": "ast_c2",
+       "sole": true
+      }
+     ]
+    }
+   },
+   "meta": {
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "known_at": "2026-12-15T00:00:00.000Z",
+    "generated_at": "2026-12-15T00:00:00.000Z",
+    "schema_version": "1.0.0-beta",
+    "policy_version": null,
+    "methodology_url": "/methodology/",
+    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+    "coverage": null
+   },
+   "status": "populated",
+   "links": {
+    "self": "/api/v1/subjects/asset/ast_c1/dependencies?depth=3&as_of=2026-12-01",
+    "next": null
+   }
+  }
+ },
+ "depth_limit": {
+  "http": 200,
+  "body": {
+   "data": {
+    "contract_version": "1.0.0",
+    "view_version": "dgv_f2dd5b3f44d73573205dc475db57893c",
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "subject": {
+     "id": "ast_c1",
+     "type": "asset"
+    },
+    "direction": "down",
+    "depth": {
+     "requested": 1,
+     "max": 4
+    },
+    "copy": {
+     "recorded": "Dependencies recorded as of 2026-12-01. Absence of an edge means none is recorded, not that none exists.",
+     "indicators": "Counts and sums of recorded edges. They are not a rating, a probability or a loss."
+    },
+    "state": "computed",
+    "historical": true,
+    "freshness": null,
+    "guards": {
+     "depth_limit_hit": true,
+     "cycles": [],
+     "steps": 2,
+     "max_steps": 2000,
+     "step_limit_hit": false
+    },
+    "edges": [
+     {
+      "key": "wraps:ast_c1>ast_c2",
+      "kind": "wraps",
+      "family": "representation",
+      "holder": "ast_c1",
+      "target": "ast_c2",
+      "read_reversed": false,
+      "dependency_type": null,
+      "state": "current",
+      "basis": null,
+      "inferred": false,
+      "criticality": "unknown",
+      "criticality_reason": null,
+      "confidence": "unknown",
+      "exposure": null,
+      "review": "none",
+      "source": "src:fixture-8",
+      "evidence_locator": "fixture://ev/8",
+      "as_of": "2026-11-01T00:00:08.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null,
+      "direction": "down",
+      "hop": 1,
+      "closes_cycle": false
+     }
+    ],
+    "nodes": [
+     {
+      "id": "ast_c2",
+      "type": "asset",
+      "direction": "down",
+      "hop": 1
+     }
+    ],
+    "indicators": {
+     "basis": "counts_and_sums_of_recorded_edges",
+     "direct_dependencies": 1,
+     "direct_dependents": 0,
+     "dependent_value": null,
+     "sole_of_kind": [
+      {
+       "kind": "wraps",
+       "dependency_type": null,
+       "target": "ast_c2",
+       "sole": true
+      }
+     ]
+    }
+   },
+   "meta": {
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "known_at": "2026-12-15T00:00:00.000Z",
+    "generated_at": "2026-12-15T00:00:00.000Z",
+    "schema_version": "1.0.0-beta",
+    "policy_version": null,
+    "methodology_url": "/methodology/",
+    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+    "coverage": null
+   },
+   "status": "populated",
+   "links": {
+    "self": "/api/v1/subjects/asset/ast_c1/dependencies?depth=1&as_of=2026-12-01",
+    "next": null
+   }
+  }
+ },
+ "partial": {
+  "http": 200,
+  "body": {
+   "data": {
+    "contract_version": "1.0.0",
+    "view_version": "dgv_f2dd5b3f44d73573205dc475db57893c",
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "subject": {
+     "id": "ast_a2",
+     "type": "asset"
+    },
+    "direction": "down",
+    "depth": {
+     "requested": 1,
+     "max": 4
+    },
+    "copy": {
+     "recorded": "Dependencies recorded as of 2026-12-01. Absence of an edge means none is recorded, not that none exists.",
+     "indicators": "Counts and sums of recorded edges. They are not a rating, a probability or a loss."
+    },
+    "state": "partial",
+    "partial_reasons": [
+     "disputed_edges"
+    ],
+    "historical": true,
+    "freshness": null,
+    "guards": {
+     "depth_limit_hit": true,
+     "cycles": [],
+     "steps": 3,
+     "max_steps": 2000,
+     "step_limit_hit": false
+    },
+    "edges": [
+     {
+      "key": "collateralised_by:ast_a2>ast_c3",
+      "kind": "collateralised_by",
+      "family": "dependency",
+      "holder": "ast_a2",
+      "target": "ast_c3",
+      "read_reversed": false,
+      "dependency_type": null,
+      "state": "disputed",
+      "basis": "source_declared",
+      "inferred": false,
+      "criticality": "unknown",
+      "criticality_reason": null,
+      "confidence": "unknown",
+      "exposure": null,
+      "review": "none",
+      "source": "src:fixture-3",
+      "evidence_locator": "fixture://ev/3",
+      "as_of": "2026-11-01T00:00:03.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null,
+      "direction": "down",
+      "hop": 1,
+      "closes_cycle": false
+     },
+     {
+      "key": "priced_by:ast_a2>dep_feed1",
+      "kind": "priced_by",
+      "family": "dependency",
+      "holder": "ast_a2",
+      "target": "dep_feed1",
+      "read_reversed": false,
+      "dependency_type": null,
+      "state": "current",
+      "basis": "source_declared",
+      "inferred": false,
+      "criticality": "unknown",
+      "criticality_reason": null,
+      "confidence": "unknown",
+      "exposure": null,
+      "review": "none",
+      "source": "src:fixture-2",
+      "evidence_locator": "fixture://ev/2",
+      "as_of": "2026-11-01T00:00:02.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null,
+      "direction": "down",
+      "hop": 1,
+      "closes_cycle": false
+     }
+    ],
+    "nodes": [
+     {
+      "id": "ast_c3",
+      "type": "asset",
+      "direction": "down",
+      "hop": 1
+     },
+     {
+      "id": "dep_feed1",
+      "type": "deployment",
+      "direction": "down",
+      "hop": 1
+     }
+    ],
+    "indicators": {
+     "basis": "counts_and_sums_of_recorded_edges",
+     "direct_dependencies": 2,
+     "direct_dependents": 0,
+     "dependent_value": null,
+     "sole_of_kind": [
+      {
+       "kind": "collateralised_by",
+       "dependency_type": null,
+       "target": "ast_c3",
+       "sole": true
+      },
+      {
+       "kind": "priced_by",
+       "dependency_type": null,
+       "target": "dep_feed1",
+       "sole": true
+      }
+     ]
+    }
+   },
+   "meta": {
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "known_at": "2026-12-15T00:00:00.000Z",
+    "generated_at": "2026-12-15T00:00:00.000Z",
+    "schema_version": "1.0.0-beta",
+    "policy_version": null,
+    "methodology_url": "/methodology/",
+    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+    "coverage": null
+   },
+   "status": "partial",
+   "links": {
+    "self": "/api/v1/subjects/asset/ast_a2/dependencies?depth=1&as_of=2026-12-01",
+    "next": null
+   }
+  }
+ },
+ "both": {
+  "http": 200,
+  "body": {
+   "data": {
+    "contract_version": "1.0.0",
+    "view_version": "dgv_f2dd5b3f44d73573205dc475db57893c",
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "subject": {
+     "id": "ast_c2",
+     "type": "asset"
+    },
+    "direction": "both",
+    "depth": {
+     "requested": 2,
+     "max": 4
+    },
+    "copy": {
+     "recorded": "Dependencies recorded as of 2026-12-01. Absence of an edge means none is recorded, not that none exists.",
+     "indicators": "Counts and sums of recorded edges. They are not a rating, a probability or a loss."
+    },
+    "state": "computed",
+    "historical": true,
+    "freshness": null,
+    "guards": {
+     "depth_limit_hit": false,
+     "cycles": [],
+     "steps": 3,
+     "max_steps": 2000,
+     "step_limit_hit": false
+    },
+    "edges": [
+     {
+      "key": "receipt_of:ast_c2>ast_c3",
+      "kind": "receipt_of",
+      "family": "representation",
+      "holder": "ast_c2",
+      "target": "ast_c3",
+      "read_reversed": false,
+      "dependency_type": null,
+      "state": "current",
+      "basis": null,
+      "inferred": false,
+      "criticality": "unknown",
+      "criticality_reason": null,
+      "confidence": "unknown",
+      "exposure": null,
+      "review": "none",
+      "source": "src:fixture-9",
+      "evidence_locator": "fixture://ev/9",
+      "as_of": "2026-11-01T00:00:09.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null,
+      "direction": "down",
+      "hop": 1,
+      "closes_cycle": false
+     },
+     {
+      "key": "issued_by:ast_c3>ent_ssr1",
+      "kind": "issued_by",
+      "family": "representation",
+      "holder": "ast_c3",
+      "target": "ent_ssr1",
+      "read_reversed": false,
+      "dependency_type": null,
+      "state": "current",
+      "basis": null,
+      "inferred": false,
+      "criticality": "unknown",
+      "criticality_reason": null,
+      "confidence": "unknown",
+      "exposure": null,
+      "review": "none",
+      "source": "src:fixture-10",
+      "evidence_locator": "fixture://ev/10",
+      "as_of": "2026-11-01T00:00:10.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null,
+      "direction": "down",
+      "hop": 2,
+      "closes_cycle": false
+     },
+     {
+      "key": "wraps:ast_c1>ast_c2",
+      "kind": "wraps",
+      "family": "representation",
+      "holder": "ast_c1",
+      "target": "ast_c2",
+      "read_reversed": false,
+      "dependency_type": null,
+      "state": "current",
+      "basis": null,
+      "inferred": false,
+      "criticality": "unknown",
+      "criticality_reason": null,
+      "confidence": "unknown",
+      "exposure": null,
+      "review": "none",
+      "source": "src:fixture-8",
+      "evidence_locator": "fixture://ev/8",
+      "as_of": "2026-11-01T00:00:08.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null,
+      "direction": "up",
+      "hop": 1,
+      "closes_cycle": false
+     }
+    ],
+    "nodes": [
+     {
+      "id": "ast_c3",
+      "type": "asset",
+      "direction": "down",
+      "hop": 1
+     },
+     {
+      "id": "ent_ssr1",
+      "type": "entity",
+      "direction": "down",
+      "hop": 2
+     },
+     {
+      "id": "ast_c1",
+      "type": "asset",
+      "direction": "up",
+      "hop": 1
+     }
+    ],
+    "indicators": {
+     "basis": "counts_and_sums_of_recorded_edges",
+     "direct_dependencies": 1,
+     "direct_dependents": 1,
+     "dependent_value": null,
+     "sole_of_kind": [
+      {
+       "kind": "receipt_of",
+       "dependency_type": null,
+       "target": "ast_c3",
+       "sole": true
+      }
+     ]
+    }
+   },
+   "meta": {
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "known_at": "2026-12-15T00:00:00.000Z",
+    "generated_at": "2026-12-15T00:00:00.000Z",
+    "schema_version": "1.0.0-beta",
+    "policy_version": null,
+    "methodology_url": "/methodology/",
+    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+    "coverage": null
+   },
+   "status": "populated",
+   "links": {
+    "self": "/api/v1/subjects/asset/ast_c2/dependencies?direction=both&depth=2&as_of=2026-12-01",
+    "next": null
+   }
+  }
+ },
+ "cycle": {
+  "http": 200,
+  "body": {
+   "data": {
+    "contract_version": "1.0.0",
+    "view_version": "dgv_f2dd5b3f44d73573205dc475db57893c",
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "subject": {
+     "id": "prt_y1",
+     "type": "protocol"
+    },
+    "direction": "down",
+    "depth": {
+     "requested": 4,
+     "max": 4
+    },
+    "copy": {
+     "recorded": "Dependencies recorded as of 2026-12-01. Absence of an edge means none is recorded, not that none exists.",
+     "indicators": "Counts and sums of recorded edges. They are not a rating, a probability or a loss."
+    },
+    "state": "computed",
+    "historical": true,
+    "freshness": null,
+    "guards": {
+     "depth_limit_hit": false,
+     "cycles": [
+      [
+       "prt_y1",
+       "prt_y2",
+       "prt_y1"
+      ]
+     ],
+     "steps": 2,
+     "max_steps": 2000,
+     "step_limit_hit": false
+    },
+    "edges": [
+     {
+      "key": "depends_on:prt_y1>prt_y2#upstream_protocol",
+      "kind": "depends_on",
+      "family": "dependency",
+      "holder": "prt_y1",
+      "target": "prt_y2",
+      "read_reversed": false,
+      "dependency_type": "upstream_protocol",
+      "state": "current",
+      "basis": "source_declared",
+      "inferred": false,
+      "criticality": "unknown",
+      "criticality_reason": null,
+      "confidence": "unknown",
+      "exposure": null,
+      "review": "none",
+      "source": "src:fixture-5",
+      "evidence_locator": "fixture://ev/5",
+      "as_of": "2026-11-01T00:00:05.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null,
+      "direction": "down",
+      "hop": 1,
+      "closes_cycle": false
+     },
+     {
+      "key": "depends_on:prt_y2>prt_y1#upstream_protocol",
+      "kind": "depends_on",
+      "family": "dependency",
+      "holder": "prt_y2",
+      "target": "prt_y1",
+      "read_reversed": false,
+      "dependency_type": "upstream_protocol",
+      "state": "current",
+      "basis": "source_declared",
+      "inferred": false,
+      "criticality": "unknown",
+      "criticality_reason": null,
+      "confidence": "unknown",
+      "exposure": null,
+      "review": "none",
+      "source": "src:fixture-6",
+      "evidence_locator": "fixture://ev/6",
+      "as_of": "2026-11-01T00:00:06.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null,
+      "direction": "down",
+      "hop": 2,
+      "closes_cycle": true
+     }
+    ],
+    "nodes": [
+     {
+      "id": "prt_y2",
+      "type": "protocol",
+      "direction": "down",
+      "hop": 1
+     }
+    ],
+    "indicators": {
+     "basis": "counts_and_sums_of_recorded_edges",
+     "direct_dependencies": 1,
+     "direct_dependents": 1,
+     "dependent_value": null,
+     "sole_of_kind": [
+      {
+       "kind": "depends_on",
+       "dependency_type": "upstream_protocol",
+       "target": "prt_y2",
+       "sole": true
+      }
+     ]
+    }
+   },
+   "meta": {
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "known_at": "2026-12-15T00:00:00.000Z",
+    "generated_at": "2026-12-15T00:00:00.000Z",
+    "schema_version": "1.0.0-beta",
+    "policy_version": null,
+    "methodology_url": "/methodology/",
+    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+    "coverage": null
+   },
+   "status": "populated",
+   "links": {
+    "self": "/api/v1/subjects/protocol/prt_y1/dependencies?depth=4&as_of=2026-12-01",
+    "next": null
+   }
+  }
+ },
+ "dependents": {
+  "http": 200,
+  "body": {
+   "data": {
+    "contract_version": "1.0.0",
+    "view_version": "dgv_f2dd5b3f44d73573205dc475db57893c",
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "subject": {
+     "id": "dep_feed1",
+     "type": "deployment"
+    },
+    "direction": "up",
+    "depth": {
+     "requested": 1,
+     "max": 4
+    },
+    "copy": {
+     "recorded": "Dependencies recorded as of 2026-12-01. Absence of an edge means none is recorded, not that none exists.",
+     "indicators": "Counts and sums of recorded edges. They are not a rating, a probability or a loss."
+    },
+    "state": "computed",
+    "historical": true,
+    "freshness": null,
+    "guards": {
+     "depth_limit_hit": false,
+     "cycles": [],
+     "steps": 2,
+     "max_steps": 2000,
+     "step_limit_hit": false
+    },
+    "edges": [
+     {
+      "key": "priced_by:ast_a1>dep_feed1",
+      "kind": "priced_by",
+      "family": "dependency",
+      "holder": "ast_a1",
+      "target": "dep_feed1",
+      "read_reversed": false,
+      "dependency_type": null,
+      "state": "current",
+      "basis": "source_declared",
+      "inferred": false,
+      "criticality": "required",
+      "criticality_reason": "only feed on the lending market",
+      "confidence": "unknown",
+      "exposure": {
+       "amount": "1250000.5",
+       "unit": "USD",
+       "source_ref": "src:fixture-tvl",
+       "as_of": 1793491200000
+      },
+      "review": "none",
+      "source": "src:fixture-1",
+      "evidence_locator": "fixture://ev/1",
+      "as_of": "2026-11-01T00:00:01.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null,
+      "direction": "up",
+      "hop": 1,
+      "closes_cycle": false
+     },
+     {
+      "key": "priced_by:ast_a2>dep_feed1",
+      "kind": "priced_by",
+      "family": "dependency",
+      "holder": "ast_a2",
+      "target": "dep_feed1",
+      "read_reversed": false,
+      "dependency_type": null,
+      "state": "current",
+      "basis": "source_declared",
+      "inferred": false,
+      "criticality": "unknown",
+      "criticality_reason": null,
+      "confidence": "unknown",
+      "exposure": null,
+      "review": "none",
+      "source": "src:fixture-2",
+      "evidence_locator": "fixture://ev/2",
+      "as_of": "2026-11-01T00:00:02.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null,
+      "direction": "up",
+      "hop": 1,
+      "closes_cycle": false
+     }
+    ],
+    "nodes": [
+     {
+      "id": "ast_a1",
+      "type": "asset",
+      "direction": "up",
+      "hop": 1
+     },
+     {
+      "id": "ast_a2",
+      "type": "asset",
+      "direction": "up",
+      "hop": 1
+     }
+    ],
+    "indicators": {
+     "basis": "counts_and_sums_of_recorded_edges",
+     "direct_dependencies": 0,
+     "direct_dependents": 2,
+     "dependent_value": {
+      "value": "1000.5",
+      "unit": "USD",
+      "counted": 1,
+      "missing": [
+       "ast_a2"
+      ],
+      "basis": "sum of the published capitalization of direct dependents (#165); a sum, not a loss"
+     },
+     "sole_of_kind": []
+    }
+   },
+   "meta": {
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "known_at": "2026-12-15T00:00:00.000Z",
+    "generated_at": "2026-12-15T00:00:00.000Z",
+    "schema_version": "1.0.0-beta",
+    "policy_version": null,
+    "methodology_url": "/methodology/",
+    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+    "coverage": null
+   },
+   "status": "populated",
+   "links": {
+    "self": "/api/v1/subjects/deployment/dep_feed1/dependencies?direction=up&as_of=2026-12-01",
+    "next": null
+   }
+  }
+ },
+ "none": {
+  "http": 200,
+  "body": {
+   "data": {
+    "contract_version": "1.0.0",
+    "view_version": "dgv_f2dd5b3f44d73573205dc475db57893c",
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "subject": {
+     "id": "ast_n0n3",
+     "type": "asset"
+    },
+    "direction": "both",
+    "depth": {
+     "requested": 1,
+     "max": 4
+    },
+    "copy": {
+     "recorded": "Dependencies recorded as of 2026-12-01. Absence of an edge means none is recorded, not that none exists.",
+     "indicators": "Counts and sums of recorded edges. They are not a rating, a probability or a loss."
+    },
+    "state": "none_recorded",
+    "historical": true,
+    "freshness": null,
+    "guards": {
+     "depth_limit_hit": false,
+     "cycles": [],
+     "steps": 0,
+     "max_steps": 2000,
+     "step_limit_hit": false
+    },
+    "edges": [],
+    "nodes": [],
+    "indicators": {
+     "basis": "counts_and_sums_of_recorded_edges",
+     "direct_dependencies": 0,
+     "direct_dependents": 0,
+     "dependent_value": null,
+     "sole_of_kind": []
+    }
+   },
+   "meta": {
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "known_at": "2026-12-15T00:00:00.000Z",
+    "generated_at": "2026-12-15T00:00:00.000Z",
+    "schema_version": "1.0.0-beta",
+    "policy_version": null,
+    "methodology_url": "/methodology/",
+    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+    "coverage": null
+   },
+   "status": "empty",
+   "links": {
+    "self": "/api/v1/subjects/asset/ast_n0n3/dependencies?direction=both&as_of=2026-12-01",
+    "next": null
+   }
+  }
+ },
+ "unknown": {
+  "http": 404,
+  "body": {
+   "data": {
+    "error": {
+     "code": "not_found",
+     "message": "subject_unknown: no published subject with this id"
+    }
+   },
+   "meta": {
+    "as_of": null,
+    "known_at": null,
+    "generated_at": "2026-12-15T00:00:00.000Z",
+    "schema_version": "1.0.0-beta",
+    "policy_version": null,
+    "methodology_url": "/methodology/",
+    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+    "coverage": null
+   },
+   "status": "error",
+   "links": {
+    "self": "/api/v1/subjects/asset/ast_zz9/dependencies",
+    "next": null
+   }
+  }
+ },
+ "bad_depth": {
+  "http": 400,
+  "body": {
+   "data": {
+    "error": {
+     "code": "invalid_parameter",
+     "message": "depth is not valid (maximum 4)"
+    }
+   },
+   "meta": {
+    "as_of": null,
+    "known_at": null,
+    "generated_at": "2026-12-15T00:00:00.000Z",
+    "schema_version": "1.0.0-beta",
+    "policy_version": null,
+    "methodology_url": "/methodology/",
+    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+    "coverage": null
+   },
+   "status": "error",
+   "links": {
+    "self": "/api/v1/subjects/asset/ast_c1/dependencies?depth=9",
+    "next": null
+   }
+  }
+ },
+ "stale": {
+  "http": 200,
+  "body": {
+   "data": {
+    "contract_version": "1.0.0",
+    "view_version": "dgv_4311507c65a3b60ac0abcf7b4eb1afa7",
+    "as_of": "2026-12-15T00:00:00.000Z",
+    "subject": {
+     "id": "ast_brdgd1",
+     "type": "asset"
+    },
+    "direction": "down",
+    "depth": {
+     "requested": 1,
+     "max": 4
+    },
+    "copy": {
+     "recorded": "Dependencies recorded as of 2026-12-15. Absence of an edge means none is recorded, not that none exists.",
+     "indicators": "Counts and sums of recorded edges. They are not a rating, a probability or a loss."
+    },
+    "state": "computed",
+    "historical": false,
+    "freshness": {
+     "recorded_at": "2026-12-12T00:00:00.000Z",
+     "stale": true
+    },
+    "guards": {
+     "depth_limit_hit": false,
+     "cycles": [],
+     "steps": 2,
+     "max_steps": 2000,
+     "step_limit_hit": false
+    },
+    "edges": [
+     {
+      "key": "bridged_from:ast_brdgd1>ast_can0n1",
+      "kind": "bridged_from",
+      "family": "representation",
+      "holder": "ast_brdgd1",
+      "target": "ast_can0n1",
+      "read_reversed": false,
+      "dependency_type": null,
+      "state": "current",
+      "basis": null,
+      "inferred": false,
+      "criticality": "unknown",
+      "criticality_reason": null,
+      "confidence": "unknown",
+      "exposure": null,
+      "review": "none",
+      "source": "src:fixture-7",
+      "evidence_locator": "fixture://ev/7",
+      "as_of": "2026-11-01T00:00:07.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null,
+      "direction": "down",
+      "hop": 1,
+      "closes_cycle": false
+     },
+     {
+      "key": "depends_on:ast_brdgd1>ent_brdg1#bridge",
+      "kind": "depends_on",
+      "family": "dependency",
+      "holder": "ast_brdgd1",
+      "target": "ent_brdg1",
+      "read_reversed": false,
+      "dependency_type": "bridge",
+      "state": "current",
+      "basis": "source_declared",
+      "inferred": false,
+      "criticality": "unknown",
+      "criticality_reason": null,
+      "confidence": "unknown",
+      "exposure": null,
+      "review": "none",
+      "source": "src:fixture-4",
+      "evidence_locator": "fixture://ev/4",
+      "as_of": "2026-11-01T00:00:04.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null,
+      "direction": "down",
+      "hop": 1,
+      "closes_cycle": false
+     }
+    ],
+    "nodes": [
+     {
+      "id": "ast_can0n1",
+      "type": "asset",
+      "direction": "down",
+      "hop": 1
+     },
+     {
+      "id": "ent_brdg1",
+      "type": "entity",
+      "direction": "down",
+      "hop": 1
+     }
+    ],
+    "indicators": {
+     "basis": "counts_and_sums_of_recorded_edges",
+     "direct_dependencies": 2,
+     "direct_dependents": 0,
+     "dependent_value": null,
+     "sole_of_kind": [
+      {
+       "kind": "bridged_from",
+       "dependency_type": null,
+       "target": "ast_can0n1",
+       "sole": true
+      },
+      {
+       "kind": "depends_on",
+       "dependency_type": "bridge",
+       "target": "ent_brdg1",
+       "sole": true
+      }
+     ]
+    }
+   },
+   "meta": {
+    "as_of": "2026-12-15T00:00:00.000Z",
+    "known_at": "2026-12-15T00:00:00.000Z",
+    "generated_at": "2026-12-15T00:00:00.000Z",
+    "schema_version": "1.0.0-beta",
+    "policy_version": null,
+    "methodology_url": "/methodology/",
+    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+    "coverage": null
+   },
+   "status": "stale",
+   "links": {
+    "self": "/api/v1/subjects/asset/ast_brdgd1/dependencies",
+    "next": null
+   }
+  }
+ },
+ "shared": {
+  "http": 200,
+  "body": {
+   "data": {
+    "contract_version": "1.0.0",
+    "view_version": "dgv_f2dd5b3f44d73573205dc475db57893c",
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "copy": {
+     "recorded": "Dependencies recorded as of 2026-12-01. Absence of an edge means none is recorded, not that none exists."
+    },
+    "subjects": [
+     "ast_a1",
+     "ast_a2"
+    ],
+    "state": "computed",
+    "shared": [
+     {
+      "id": "dep_feed1",
+      "type": "deployment",
+      "member_count": 2,
+      "members": [
+       {
+        "subject": "ast_a1",
+        "paths": [
+         {
+          "nodes": [
+           "ast_a1",
+           "dep_feed1"
+          ],
+          "edges": [
+           "priced_by:ast_a1>dep_feed1"
+          ]
+         }
+        ],
+        "paths_truncated": false
+       },
+       {
+        "subject": "ast_a2",
+        "paths": [
+         {
+          "nodes": [
+           "ast_a2",
+           "dep_feed1"
+          ],
+          "edges": [
+           "priced_by:ast_a2>dep_feed1"
+          ]
+         }
+        ],
+        "paths_truncated": false
+       }
+      ]
+     }
+    ],
+    "guards": {
+     "depth_limit_hit": false,
+     "cycles_broken": 0,
+     "steps": 4,
+     "max_steps": 2000,
+     "step_limit_hit": false
+    },
+    "edges": [
+     {
+      "key": "priced_by:ast_a1>dep_feed1",
+      "kind": "priced_by",
+      "family": "dependency",
+      "holder": "ast_a1",
+      "target": "dep_feed1",
+      "read_reversed": false,
+      "dependency_type": null,
+      "state": "current",
+      "basis": "source_declared",
+      "inferred": false,
+      "criticality": "required",
+      "criticality_reason": "only feed on the lending market",
+      "confidence": "unknown",
+      "exposure": {
+       "amount": "1250000.5",
+       "unit": "USD",
+       "source_ref": "src:fixture-tvl",
+       "as_of": 1793491200000
+      },
+      "review": "none",
+      "source": "src:fixture-1",
+      "evidence_locator": "fixture://ev/1",
+      "as_of": "2026-11-01T00:00:01.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null
+     },
+     {
+      "key": "priced_by:ast_a2>dep_feed1",
+      "kind": "priced_by",
+      "family": "dependency",
+      "holder": "ast_a2",
+      "target": "dep_feed1",
+      "read_reversed": false,
+      "dependency_type": null,
+      "state": "current",
+      "basis": "source_declared",
+      "inferred": false,
+      "criticality": "unknown",
+      "criticality_reason": null,
+      "confidence": "unknown",
+      "exposure": null,
+      "review": "none",
+      "source": "src:fixture-2",
+      "evidence_locator": "fixture://ev/2",
+      "as_of": "2026-11-01T00:00:02.000Z",
+      "valid_from": "2026-11-01T00:00:00.000Z",
+      "valid_to": null
+     }
+    ]
+   },
+   "meta": {
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "known_at": "2026-12-15T00:00:00.000Z",
+    "generated_at": "2026-12-15T00:00:00.000Z",
+    "schema_version": "1.0.0-beta",
+    "policy_version": null,
+    "methodology_url": "/methodology/",
+    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+    "coverage": null
+   },
+   "status": "populated",
+   "links": {
+    "self": "/api/v1/dependencies/shared?subjects=ast_a1%2Cast_a2&as_of=2026-12-01",
+    "next": null
+   }
+  }
+ },
+ "shared_none": {
+  "http": 200,
+  "body": {
+   "data": {
+    "contract_version": "1.0.0",
+    "view_version": "dgv_f2dd5b3f44d73573205dc475db57893c",
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "copy": {
+     "recorded": "Dependencies recorded as of 2026-12-01. Absence of an edge means none is recorded, not that none exists."
+    },
+    "subjects": [
+     "ast_brdgd1",
+     "ast_n0n3"
+    ],
+    "state": "none_recorded",
+    "shared": [],
+    "guards": {
+     "depth_limit_hit": false,
+     "cycles_broken": 0,
+     "steps": 2,
+     "max_steps": 2000,
+     "step_limit_hit": false
+    },
+    "edges": []
+   },
+   "meta": {
+    "as_of": "2026-12-01T00:00:00.000Z",
+    "known_at": "2026-12-15T00:00:00.000Z",
+    "generated_at": "2026-12-15T00:00:00.000Z",
+    "schema_version": "1.0.0-beta",
+    "policy_version": null,
+    "methodology_url": "/methodology/",
+    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+    "coverage": null
+   },
+   "status": "empty",
+   "links": {
+    "self": "/api/v1/dependencies/shared?subjects=ast_brdgd1%2Cast_n0n3&as_of=2026-12-01",
+    "next": null
+   }
+  }
+ }
+}
