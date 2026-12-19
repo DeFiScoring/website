@@ -1,0 +1,4 @@
+ID,Title,Status,Issue,Pin,Updated
+RL-001,Synthetic regression library item 1,open,#1001,synthetic pin 1,2026-12-11
+RL-002,Synthetic regression library item 2,verified,#1002,synthetic pin 2,2026-12-12
+RL-003,Synthetic regression library item 3,closed,#1003,synthetic pin 3,2026-12-13
