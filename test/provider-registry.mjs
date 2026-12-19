@@ -164,11 +164,21 @@ const ACTOR = { id: "fixture-operator", label: "synthetic operator" };
     q("SELECT version FROM provider_endpoints WHERE id = ?").bind(id).first("version")
       .then((v) => updateEndpoint(db, { id, baseVersion: v, patch, actor: ACTOR, reason, now: Date.now() }));
 
+  // ---- enrollment order (#214, migration 0054): traffic only through shadow --
+  const skip = await throwsCode(() => move("fx-utxo:fixture-utxo", { enrollment_state: "canary", traffic_bps: 100 }), "enrollment_shadow_required");
+  check("enrollment: the library refuses registered → canary (enrollment_shadow_required)", skip.ok, skip);
+  const skipSql = await throwsCode(() => q("UPDATE provider_endpoints SET enrollment_state='canary', traffic_bps=1 WHERE id='fx-utxo:fixture-utxo'").run(), "enrollment_shadow_required");
+  check("enrollment: the database trigger refuses a direct UPDATE from registered to canary", skipSql.ok, skipSql);
+  // Fixture endpoints below start their traffic moves from shadow, as an operator must.
+  await q("UPDATE provider_endpoints SET enrollment_state='shadow' WHERE id IN ('fx-wrongnet:fixture-evm','fx-cloud:fixture-evm','fx-onprem:fixture-evm','fx-sim:fixture-evm','alchemy:ethereum')").run();
+  const shadowServe = await throwsCode(() => move("fx-cloud:fixture-evm", { enrollment_state: "serving", traffic_bps: 10000 }), "enrollment_canary_required");
+  check("enrollment: shadow → serving is refused (enrollment_canary_required); serving needs canary first", shadowServe.ok, shadowServe);
+
   // ---- wrong genesis cannot become routable ---------------------------------
   const wrong = await throwsCode(() => move("fx-wrongnet:fixture-evm", { enrollment_state: "canary", traffic_bps: 100 }), "not_routable");
   check("wrong genesis: library refuses canary (wrong_genesis)", wrong.ok && (wrong.detail || []).includes("wrong_genesis"), wrong);
-  const wrongSql = await throwsCode(() => q("UPDATE provider_endpoints SET enrollment_state='serving', traffic_bps=10000 WHERE id='fx-wrongnet:fixture-evm'").run(), "endpoint_identity_unverified");
-  check("wrong genesis: database trigger refuses a direct UPDATE to serving", wrongSql.ok, wrongSql);
+  const wrongSql = await throwsCode(() => q("UPDATE provider_endpoints SET enrollment_state='canary', traffic_bps=10000 WHERE id='fx-wrongnet:fixture-evm'").run(), "endpoint_identity_unverified");
+  check("wrong genesis: database trigger refuses a direct UPDATE into traffic (shadow → canary)", wrongSql.ok, wrongSql);
   const wrongIns = await throwsCode(() => q(`INSERT INTO provider_endpoints (id, provider_id, chain_id, enrollment_state, traffic_bps, observed_network_id, observed_genesis_hash, created_at, updated_at)
                                              VALUES ('fx-direct','fx-wrongnet','fixture-utxo','serving',10000,'eip155:999999001',?,0,0)`).bind(GENESIS).run(), "endpoint_identity_unverified");
   check("wrong network: database trigger refuses inserting a serving endpoint", wrongIns.ok, wrongIns);
@@ -185,6 +195,7 @@ const ACTOR = { id: "fixture-operator", label: "synthetic operator" };
   // ---- the happy path -------------------------------------------------------
   const onprem = await move("fx-onprem:fixture-evm", { enrollment_state: "canary", traffic_bps: 500 }, "fixture: canary 5%");
   check("verified endpoint with matching identity reaches canary", onprem.enrollment_state === "canary" && onprem.version === 2, onprem);
+  await move("fx-cloud:fixture-evm", { enrollment_state: "canary", traffic_bps: 500 }, "fixture: canary before serving");
   const cloud = await move("fx-cloud:fixture-evm", { enrollment_state: "serving", traffic_bps: 10000 }, "fixture: serve");
   check("second verified endpoint reaches serving", cloud.enrollment_state === "serving", cloud);
   const pruned = await move("fx-pruned:fixture-evm", { enrollment_state: "shadow" }, "fixture: shadow only");
@@ -216,6 +227,7 @@ const ACTOR = { id: "fixture-operator", label: "synthetic operator" };
 
   // ---- simulator is never routable in production ----------------------------
   // Direct write: the identity matches, so only the library's production rule stops it.
+  await q("UPDATE provider_endpoints SET enrollment_state='canary', traffic_bps=500 WHERE id='fx-sim:fixture-evm'").run();
   await q("UPDATE provider_endpoints SET enrollment_state='serving', traffic_bps=10000 WHERE id='fx-sim:fixture-evm'").run();
   reg = await loadRegistry(db);
   const simProd = r("fx-sim:fixture-evm", ["latest_block"]);
@@ -232,6 +244,7 @@ const ACTOR = { id: "fixture-operator", label: "synthetic operator" };
     JSON.stringify(order) === JSON.stringify(["fx-pruned:fixture-evm", "fx-cloud:fixture-evm", "fx-onprem:fixture-evm"]), order);
   const shuffled = [...reg.endpoints].reverse().sort(compareEndpoints).map((e) => e.id);
   check("ordering: independent of input order", JSON.stringify(shuffled) === JSON.stringify([...reg.endpoints].sort(compareEndpoints).map((e) => e.id)), null);
+
   const costed = [{ id: "b", priority: 1, unit_cost_micros: null }, { id: "c", priority: 1, unit_cost_micros: 5 }, { id: "a", priority: 1, unit_cost_micros: 9 }].sort(compareEndpoints).map((e) => e.id);
   check("ordering: lower known cost before higher, unknown cost last", JSON.stringify(costed) === '["c","a","b"]', costed);
 
@@ -264,6 +277,14 @@ const ACTOR = { id: "fixture-operator", label: "synthetic operator" };
   const reasonSql = await throwsCode(() => q(`INSERT INTO provider_registry_versions (entity_type, entity_id, version, snapshot_json, actor_id, reason, valid_from) VALUES ('chain','x',1,'{}','a','',0)`).run(), "CHECK");
   check("history: the schema refuses an empty reason", reasonSql.ok, reasonSql);
 
+  // ---- quarantine is never blocked; returning to traffic needs shadow again ---
+  const q1 = await move("fx-onprem:fixture-evm", { enrollment_state: "quarantined", traffic_bps: 0 }, "fixture: quarantine");
+  check("enrollment: serving → quarantined is allowed (an emergency removal is never blocked)", q1.enrollment_state === "quarantined", q1);
+  const back = await throwsCode(() => move("fx-onprem:fixture-evm", { enrollment_state: "canary", traffic_bps: 100 }), "enrollment_shadow_required");
+  check("enrollment: quarantined → canary is refused; the endpoint must pass shadow again", back.ok, back);
+  await move("fx-onprem:fixture-evm", { enrollment_state: "shadow" }, "fixture: re-shadow");
+  const again = await move("fx-onprem:fixture-evm", { enrollment_state: "canary", traffic_bps: 100 }, "fixture: canary after shadow");
+  check("enrollment: shadow → canary after quarantine is allowed", again.enrollment_state === "canary", again);
   // ---- free-text guard (S10 handoff 2a) ---------------------------------------------
   // Every fixture is synthetic and fake: example.invalid hosts, `fake-`/`test-` keys.
   const FAKE_KEY = "fakeKEY0123456789abcdefGHIJKLmnop42";

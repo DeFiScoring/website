@@ -166,7 +166,7 @@ To rotate: create the new token with the same scope, replace it in **both** envi
 
 Owner setup (Settings → Environments), done **after** the workflow's guard has merged:
 
-- `pages-production`: deployment branches **main only**; add required reviewers if production uploads should be approved too.
+- `pages-production`: deployment branches **main only**. Used by two jobs on each push to main (#81): `rc` (upload of the release candidate to the preview branch `rc-<sha12>`) and `production` (promotion of the same artifact once it verified). Required reviewers here would gate both uploads, so two approvals per push; see docs/release-promote.md.
 - `pages-preview`: **required reviewers**. A preview runs only for a same-repository PR that has the `pages-preview` label while the repository variable `PAGES_PREVIEWS` is `true`. The upload job runs the base branch's lockfile Wrangler with `--ignore-scripts`, so the reviewer only has to read the PR's `pages.yml` diff.
 - Preview deployments keep **no service bindings**: `verify-pages.mjs --api unbound` fails a preview whose dynamic routes answer.
 - `PAGES_API_BOUND` (repository variable) stays unset until the production API binding exists; until then production verification is a static-only milestone.

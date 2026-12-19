@@ -46,6 +46,8 @@ export const FEATURES = Object.freeze([
     sources: ['indexer'], formula: 'topNShare over holders after stated exclusions', staleness_limit_seconds: null },
   { key: 'top_n_venue_share', dimension: 'concentration', unit: 'fraction of measured volume', window: 'parameter (e.g. P30D)', availability: 'M1-external', needs_own_node: false,
     sources: ['market_feed'], formula: 'topNShare over venue volumes', staleness_limit_seconds: null },
+  { key: 'top_n_lp_share', dimension: 'concentration', unit: 'fraction of measured pool liquidity', window: 'point_in_time', availability: 'M2-external', needs_own_node: false,
+    sources: ['indexer'], formula: 'topNShare over liquidity-provider positions after stated exclusions', staleness_limit_seconds: null },
   { key: 'control_facets', dimension: 'governance', unit: 'list of {facet, holder_type, delay_seconds}', window: 'point_in_time', availability: 'later-first-party', needs_own_node: true,
     sources: ['node_rpc', 'curated_research'], formula: 'governanceFacets (control facets from #110)', staleness_limit_seconds: null },
   { key: 'min_change_delay_seconds', dimension: 'governance', unit: 'seconds', window: 'point_in_time', availability: 'later-first-party', needs_own_node: true,

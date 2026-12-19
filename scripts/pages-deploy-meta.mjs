@@ -7,6 +7,9 @@
 //   DEPLOY_RECORD='{...}' node scripts/pages-deploy-meta.mjs --project <name> \
 //     --environment preview|production --branch <branch> --revision <40-hex>
 //
+// A preview branch is `pr-<n>` (a PR preview) or `rc-<first 12 hex of the
+// revision>` (the release candidate of a push to main, #81).
+//
 // Prints `url=<immutable deployment URL>` and, when Wrangler reported one,
 // `alias=<branch alias URL>`, ready for $GITHUB_OUTPUT. Exit 1 when the record
 // does not describe the deployment this run asked for, 2 on bad usage.
@@ -29,7 +32,12 @@ export function validateRecord(raw, { project, environment, branch, revision }) 
   if (!urlHost || !new RegExp(`^[0-9a-f]{8}\\.${esc}\\.pages\\.dev$`).test(urlHost))
     problems.push(`deployment URL ${JSON.stringify(r?.url)} is not an immutable https://<8 hex>.${project}.pages.dev URL`);
   if (environment === "preview") {
-    if (!/^pr-[0-9]+$/.test(branch)) problems.push(`preview branch ${JSON.stringify(branch)} is not pr-<number>`);
+    // pr-<n>: a PR preview. rc-<12 hex>: the release candidate of a push to
+    // main (#81), bound to the build revision it was uploaded for.
+    if (/^rc-/.test(branch)) {
+      if (!/^rc-[0-9a-f]{12}$/.test(branch) || branch !== `rc-${String(revision).slice(0, 12)}`)
+        problems.push(`release-candidate branch ${JSON.stringify(branch)} is not rc-<first 12 hex of the build revision ${revision}>`);
+    } else if (!/^pr-[0-9]+$/.test(branch)) problems.push(`preview branch ${JSON.stringify(branch)} is not pr-<number> or rc-<12 hex>`);
     if (r?.production_branch && branch === r.production_branch) problems.push(`preview branch equals the production branch ${r.production_branch}`);
   } else if (r?.production_branch !== branch) {
     problems.push(`production upload went to branch ${JSON.stringify(branch)} but the project's production branch is ${JSON.stringify(r?.production_branch)}`);

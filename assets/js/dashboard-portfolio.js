@@ -5,17 +5,12 @@
     const hue = (1 - t) * 130;
     return "hsl(" + hue + ", 70%, 65%)";
   }
-  // P5 — fiat-aware formatter. Reads the same localStorage key as
-  // dashboard-home.js / dashboard.js so all dashboards agree on the user's
-  // selected currency. Falls back to USD for older browsers / private mode.
-  function fiatPref() {
-    try {
-      const v = (localStorage.getItem("defi.fiat") || "USD").toUpperCase();
-      return /^[A-Z]{3}$/.test(v) ? v : "USD";
-    } catch (_e) { return "USD"; }
-  }
+  // Currency-aware formatter. The currency is the response `fiat` (what the
+  // figures are in), never the local preference (#73).
   function fmtFiat(n, currency) {
-    const ccy = (currency || fiatPref()).toUpperCase();
+    const ccy = (currency || "USD").toUpperCase(); // #73: a figure with no stated currency is USD
+    // An unpriced value (null, missing or non-finite) is never shown as 0 (#73, #124).
+    if (n == null || !Number.isFinite(Number(n))) return "unpriced";
     try {
       return new Intl.NumberFormat(undefined, {
         style: "currency", currency: ccy, maximumFractionDigits: 2,
@@ -46,9 +41,9 @@
       // The handler returns `portfolioFiat` in the requested currency; fall
       // back to legacy `total_value_usd` for the snapshot path which still
       // emits dollar-denominated numbers from public RPC reads.
-      const total = Number(data.portfolioFiat != null ? data.portfolioFiat
-                                                       : data.total_value_usd || 0);
-      const fiat = (data.fiat || fiatPref() || "USD").toUpperCase();
+      const rawTotal = data.portfolioFiat != null ? data.portfolioFiat : data.total_value_usd;
+      const total = rawTotal == null ? null : Number(rawTotal);
+      const fiat = (data.fiat || "USD").toUpperCase();
       document.getElementById("port-total").textContent = fmtFiat(total, fiat);
       document.getElementById("port-count").textContent = data.positions.length;
 
@@ -67,7 +62,7 @@
 
       const tbody = document.getElementById("port-tbody");
       tbody.innerHTML = data.positions
-        .slice().sort((a, b) => b.value_usd - a.value_usd)
+        .slice().sort((a, b) => (b.value_usd ?? -Infinity) - (a.value_usd ?? -Infinity))
         .map((p) =>
           '<tr>' +
             '<td>' + p.name + '</td>' +

@@ -1,9 +1,10 @@
 /* DeFi Scoring – legal-compliance.js
  *
  * Module 3 — Legal & Regulatory Compliance.
- * Scores the detected RWA issuer on KYC/AML, jurisdiction, MiCA/SEC posture,
- * and transfer-restriction profile. Renders compliance grade, jurisdiction
- * risk map, regulatory exposure heatmap, and 8-month compliance trend.
+ * Summarises public filings and registers for the detected RWA issuer on
+ * KYC/AML, jurisdiction, MiCA/SEC posture and transfer restrictions. Renders a
+ * research score and band (not a compliance determination), jurisdiction risk
+ * map, regulatory exposure heatmap and an 8-month research review trend.
  *
  * Public API:
  *   window.DefiLegalCompliance.render()        -> Promise<void>
@@ -21,7 +22,7 @@
   // -------- Curated issuer regulatory dossier ---------------------------
   // Each entry is auditable and easy to extend. Numbers are 0–100 strength
   // ratings per pillar (KYC, AML, SEC, MiCA, Transfer Restrictions). Trend
-  // is the last 8 monthly compliance scores on the 300–850 scale.
+  // is the last 8 monthly research scores on the 300–850 scale.
   const REGULATORY_DATA = {
     "BlackRock / Securitize": {
       jurisdiction: "United States",
@@ -328,7 +329,7 @@
       data: {
         labels,
         datasets: [{
-          label: "Compliance score",
+          label: "Research score (public filings)",
           data: trend,
           borderColor: "#5b8cff",
           backgroundColor: "rgba(91,140,255,.15)",

@@ -128,8 +128,11 @@ const get = (env, path) => worker.fetch(
   const unpriced = await r.json();
   check("a dead price feed still returns balances", unpriced.success === true &&
     unpriced.snapshots.some((s) => s.nativeAmount === 2), unpriced.snapshots);
-  check("...with positions priced at 0 rather than dropped",
-    unpriced.positions.length > 0 && unpriced.positions.every((p) => p.value_usd === 0),
+  // #73: an unpriced holding is listed with null prices and status
+  // "unpriced", never valued at 0.
+  check("...with positions listed as unpriced (null, not 0) rather than dropped",
+    unpriced.positions.length > 0 && unpriced.positions.every((p) =>
+      p.price_status === "unpriced" && p.value_usd === null && p.price_usd === null && p.value === null),
     unpriced.positions);
   check("...and says prices were unavailable", unpriced.priced === false, unpriced.priced);
 

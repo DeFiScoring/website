@@ -6,7 +6,7 @@
 //
 //   node test/reliability-coverage.mjs
 // ----------------------------------------------------------------------------
-import { dedupeEligibility, reconcile, serviceLevel, sampleDiagnostics, OUTCOME, EXCLUSION } from "../worker/lib/reliability/coverage-reconcile.js";
+import { dedupeEligibility, reconcile, serviceLevel, sampleDiagnostics, OUTCOME, EXCLUSION, monitoringState, MONITORING, BLIND_SPOT, scrubDiagnostic, diagnosticsFor, retainDiagnostics, DIAGNOSTIC_ALLOWLIST } from "../worker/lib/reliability/coverage-reconcile.js";
 import { replayBudget, claimForWindow, WINDOW_STATE } from "../worker/lib/reliability/slo-budget.js";
 
 const results = [];
@@ -107,10 +107,33 @@ function mulberry32(a) {
     check("E1/C: business totals identical at sampling fraction " + f, s.business.eligible === 1000 && s.business.good === 950 && s.business.bad === 30, s.business);
     check("E1/C: diagnostic volume scales with the fraction", s.diagnostics === Math.round(1000 * f), s);
   }
-  // Synthetic markers never appear in logs/exports.
-  const exportRow = JSON.stringify({ id: "req-1", outcome: "good" });
-  const forbidden = ["wallet:", "portfolio:", "0xdead", "PRIVATE", "marker-"];
-  check("E1/C: no synthetic marker strings appear in exports", forbidden.every((m) => !exportRow.includes(m)), exportRow);
+  // Synthetic markers are planted in real rows and must not survive into the diagnostic export.
+  const rnd = mulberry32(0xC4);
+  const stream = [];
+  for (let i = 0; i < 10000; i++) {
+    const roll = rnd();
+    stream.push({
+      logical_id: "req-" + i, at: new Date(Date.UTC(2026, 11, 1) + i * 60000).toISOString(),
+      outcome: roll < 0.8 ? "good" : roll < 0.9 ? "withheld" : "bad", route_class: "asset_rating",
+      body: '{"wallet":"0xMARKERBODY000000"}', query: "?portfolio=MARKERQUERY", wallet: "0xdeadbeefMARKER", portfolio: "portfolio:MARKERPF",
+      reason: i % 97 === 0 ? "wallet=0xabcdef1234 leaked" : "ok",
+    });
+  }
+  const totals = {};
+  for (const f of [1, 0.1, 0.01]) {
+    const d = diagnosticsFor(stream, f);
+    totals[f] = JSON.stringify(d.business);
+    const text = JSON.stringify(d.rows);
+    check("E1/C: at fraction " + f + " no body, query, wallet or portfolio marker reaches the diagnostic export", !/MARKER|0xdead|0xabcdef|portfolio[:=]|wallet[:=]/i.test(text) && d.rows.length > 0, d.rows.slice(0, 2));
+    check("E1/C: at fraction " + f + " rows carry only allow-listed attributes", d.rows.every((r) => Object.keys(r).every((k) => DIAGNOSTIC_ALLOWLIST.includes(k))), d.rows[0]);
+    check("E1/C: at fraction " + f + " the sample size is near the fraction", Math.abs(d.rows.length - 10000 * f) <= Math.max(5, 10000 * f * 0.2), d.rows.length);
+  }
+  check("E1/C: business totals from the diagnostic path are identical at 1, 0.1 and 0.01", totals[1] === totals[0.1] && totals[1] === totals[0.01], totals);
+  const rows = diagnosticsFor(stream, 1).rows;
+  const kept = retainDiagnostics(rows, { now: "2026-12-08T00:00:00Z", retention_ms: 3 * 86400e3 });
+  const oracle = rows.filter((r) => Date.parse("2026-12-08T00:00:00Z") - Date.parse(r.at) < 3 * 86400e3).length;
+  check("E1/C: after a clock advance only rows inside the retention period are kept", kept.length === oracle && kept.length > 0 && kept.length < rows.length && kept.every((r) => r.at >= "2026-12-05T00:00:00.000Z"), { kept: kept.length, oracle });
+  check("E1/C: rows past retention are gone entirely once the clock passes them all", retainDiagnostics(rows, { now: "2027-01-30T00:00:00Z", retention_ms: 3 * 86400e3 }).length === 0, null);
 }
 
 // ---- D. 30-day error-budget replay: spikes, long burns, sparse demand, missing windows, recovery ----
@@ -126,18 +149,24 @@ function mulberry32(a) {
   const budget = 120, burnThreshold = 0.2;
   const { transitions, finalState, withheldClaims } = replayBudget(windows, { budget, burnThreshold });
 
-  // Independent oracle recompute.
-  let rem = budget, state = WINDOW_STATE.HEALTHY, oTransitions = 1, oWithheld = [];
-  for (const w of windows) {
-    let next;
-    if (w.eligible == null || w.bad == null) { next = WINDOW_STATE.UNKNOWN; oWithheld.push(w.index); }
-    else if (w.eligible === 0) next = state;
-    else { rem -= w.bad; next = rem <= 0 ? WINDOW_STATE.EXHAUSTED : (w.bad / w.eligible > burnThreshold ? WINDOW_STATE.BURNING : WINDOW_STATE.HEALTHY); }
-    if (next !== state) { oTransitions++; state = next; }
-  }
-  check("E1/D: every transition matches the independent calculation", transitions.length === oTransitions, { got: transitions.length, want: oTransitions });
+  // Independent oracle: each window's state from cumulative totals (no running
+  // state machine), then transitions as the points where that state changes.
+  const stateAt = (i) => {
+    const w = windows[i];
+    if (w.eligible == null || w.bad == null) return WINDOW_STATE.UNKNOWN;
+    if (w.eligible === 0) return i === 0 ? WINDOW_STATE.HEALTHY : stateAt(i - 1);
+    const spent = windows.slice(0, i + 1).reduce((s, x) => s + (x.eligible > 0 && x.bad != null ? x.bad : 0), 0);
+    if (spent >= budget) return WINDOW_STATE.EXHAUSTED;
+    return w.bad / w.eligible > burnThreshold ? WINDOW_STATE.BURNING : WINDOW_STATE.HEALTHY;
+  };
+  const oStates = windows.map((_, i) => stateAt(i));
+  const oracle = [{ index: 0, from: null, to: WINDOW_STATE.HEALTHY }];
+  let prev = WINDOW_STATE.HEALTHY;
+  oStates.forEach((st, i) => { if (st !== prev) { oracle.push({ index: windows[i].index, from: prev, to: st }); prev = st; } });
+  check("E1/D: every transition (index, from, to) matches the independent calculation", JSON.stringify(transitions) === JSON.stringify(oracle), { got: transitions, want: oracle });
+  check("E1/D: the replay includes a recovery from unknown back to healthy", transitions.some((t) => t.from === WINDOW_STATE.UNKNOWN && t.to === WINDOW_STATE.HEALTHY), transitions);
   check("E1/D: the missing window is unknown and its claim is withheld", withheldClaims.includes(5), withheldClaims);
-  check("E1/D: the long burn spends the budget to exhaustion", finalState === WINDOW_STATE.EXHAUSTED, { finalState, rem });
+  check("E1/D: the long burn spends the budget to exhaustion", finalState === WINDOW_STATE.EXHAUSTED, { finalState });
   check("E1/D: sparse demand does not change state", !transitions.some((t) => t.index === 22), transitions.filter((t) => t.index >= 20 && t.index <= 24));
   check("E1/D: a window with incomplete measurement yields no service claim", claimForWindow({ index: 5, eligible: null, bad: null }) === null, null);
   check("E1/D: a complete window yields a countable claim", claimForWindow({ index: 0, eligible: 100, bad: 1 })?.good === 99, null);
@@ -148,6 +177,28 @@ function mulberry32(a) {
   );
   check("E1/D: a budget that lands on zero stays exhausted through a later clean window",
     exact.finalState === WINDOW_STATE.EXHAUSTED && exact.transitions.some((t) => t.to === WINDOW_STATE.EXHAUSTED), exact);
+}
+
+// ---- E. Monitoring uncertainty within two evaluation intervals; the documented blind spot ----
+{
+  const I = 5 * 60e3;
+  const at = (m) => new Date(Date.UTC(2026, 11, 16, 0, m)).toISOString();
+  const good = [0, 5, 10].map((m) => ({ at: at(m), ok: true, rows: 40 }));
+  check("E1/E: healthy evaluations are measured", monitoringState(good, { interval_ms: I, now: at(14) }).state === MONITORING.MEASURED, null);
+  const failing = [...good, { at: at(15), ok: false, rows: 0 }, { at: at(20), ok: false, rows: 0 }];
+  const f19 = monitoringState(failing, { interval_ms: I, now: at(19) });
+  const f20 = monitoringState(failing, { interval_ms: I, now: at(20) });
+  check("E1/E: evaluation failures turn uncertain at two intervals after the last good one, not before", f19.state === MONITORING.MEASURED && f20.state === MONITORING.UNCERTAIN && f20.reasons.includes("evaluation_failed"), [f19, f20]);
+  const zero = [...good, { at: at(15), ok: true, rows: 0 }, { at: at(20), ok: true, rows: 0 }];
+  const z = monitoringState(zero, { interval_ms: I, now: at(20) });
+  check("E1/E: zero rows is not a clean bill of health: uncertain within two intervals", z.state === MONITORING.UNCERTAIN && z.reasons.includes("zero_rows") && z.service_level_claimable === false, z);
+  const suppressed = [...good, { at: at(15), ok: true, rows: 40, logs_suppressed: true }, { at: at(20), ok: true, rows: 40, logs_suppressed: true }];
+  check("E1/E: suppressed logs make the result uncertain within two intervals", monitoringState(suppressed, { interval_ms: I, now: at(20) }).reasons.includes("logs_suppressed"), null);
+  check("E1/E: no evaluation at all is uncertain", monitoringState([], { interval_ms: I, now: at(0) }).state === MONITORING.UNCERTAIN, null);
+  const back = monitoringState([...failing, { at: at(25), ok: true, rows: 40 }], { interval_ms: I, now: at(25) });
+  check("E1/E: one good evaluation restores measured state", back.state === MONITORING.MEASURED, back);
+  check("E1/E: the whole-platform blind spot is documented as not detectable in-platform", BLIND_SPOT.detectable_in_platform === false && /#573/.test(BLIND_SPOT.covered_by), BLIND_SPOT);
+  check("E1/E: scrubbing drops attributes not on the allowlist", Object.keys(scrubDiagnostic({ logical_id: "x", body: "b", ip: "1.2.3.4" })).join() === "logical_id", null);
 }
 
 const failed = results.filter((r) => !r.ok);

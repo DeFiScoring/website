@@ -1,12 +1,12 @@
 {
   "provenance": {
     "command": "node scripts/risk-cohort-packet.mjs --write",
-    "commit": "1b3fd5e3c71493617f6b32ec7fe988ad70b7e118",
-    "generated_at": "2026-12-14T22:24:23.446Z",
+    "commit": "580e24bb67db4b3c81f538fd647a4075067ecbb7",
+    "generated_at": "2026-12-16T00:52:07.832Z",
     "node": "v22.23.5",
     "note": "provenance is outside the hashed body; `--check` regenerates the body and compares hashes"
   },
-  "body_sha256": "c544d5f8e907322b5efaf97945fbe454aa6885fd5b3ab669c60c1a7d2b422482",
+  "body_sha256": "cc413a0d0681bba9a41d76bda7cf4ea51937ffc7594692fd4141b607a34fc4a5",
   "body": {
     "schema": "risk-cohort-packet/1",
     "label": "SYNTHETIC. Every value is invented and describes no real asset. Not a published rating; no validation history; makes no statement about future outcomes.",
@@ -735,8 +735,8 @@
     "runs": {
       "repository_records": {
         "mode": "repository_records",
-        "snapshot_id": "d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4",
-        "content_hash": "efd3dc289f112945e8a8289da4fe767dc42f78f2e496ca305c3fa19c95ba330f",
+        "snapshot_id": "e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb",
+        "content_hash": "e0ba95083ce05e8c0671c0b34416268bd7bab5b85c16ed3ccba09118fcd18ca0",
         "as_of": "2026-12-01T12:00:00.000Z",
         "coverage_summary": {
           "not_applicable": 0,
@@ -813,10 +813,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "3d0a22eee5de3687d5f406c53cca89e0e4f1ec94c28674d493a2e9228c5291f9",
+            "item_hash": "9c857715d89064e0f3d9deb042206b676d7441d24df81025606527d9b6d64d73",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_3gz8gnk3xz002k4pzy32kvt4dy/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_3gz8gnk3xz002k4pzy32kvt4dy/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -1078,10 +1078,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "74a7b8469d3fabae21825e1931449b77cd826e90861a1bb70ee270240784c2b8",
+            "item_hash": "236782578410f4dedab9a20606ec6b07fd770780935047d6c41efa79a2d52e69",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_42d79dybv24qe60m06ce9w4s5z/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_42d79dybv24qe60m06ce9w4s5z/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -1331,10 +1331,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "277869ee643d3ecf146d2c460a512583d63e43581a34bc7cc6cf0b20d5aed597",
+            "item_hash": "08654145f971226052d8b14cf7d4529bcb914a129892ecc4a131adc9213674f7",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_6qm7pmhb2hhqwemct8kpps7hba/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_6qm7pmhb2hhqwemct8kpps7hba/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -1598,7 +1598,7 @@
             "item_hash": "df886c55bfd8b82476ba323854c917a0056c2f98ac2a71e247ef02cad2f68c93",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_7w9334jn6dvwqtyddv1b90gbe4/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_7w9334jn6dvwqtyddv1b90gbe4/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -1612,7 +1612,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -1633,7 +1634,7 @@
             "item_hash": "2de246a6b776d795d4d9bebb8a45322b7e1b5cf247cee82e3ed75cca21702d38",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_2wrmdrqsz1fbzngm9z51ynwt2r/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_2wrmdrqsz1fbzngm9z51ynwt2r/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -1647,7 +1648,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -1668,7 +1670,7 @@
             "item_hash": "67e6b1524ad9e4a3ca9e96d1136f62791f1c47d12f786f46fc8e2f5eb1348947",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_1ax3g1p9xaea9qwmpy8pxmq7nc/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_1ax3g1p9xaea9qwmpy8pxmq7nc/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -1682,7 +1684,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -1701,10 +1704,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "1b647906598ae3e47bafe8b92162d30be7cd7ee11090e1295cce1e9f24900818",
+            "item_hash": "a79bc428cbce9102f1b13a88d6725221ab1bc151fc5b1cdd052036a0952578cd",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_0mx9t2474ndgwvkyj3cyrqkhkb/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_0mx9t2474ndgwvkyj3cyrqkhkb/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -1966,10 +1969,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "b1fd9d56255e71f00569de2bc490ee428ec610d196c2f5f01d48991e729302ff",
+            "item_hash": "3360479e599a3535447032114907b5c35d6ab56eca7103fe1664ba515f70468b",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_1s7vvey456jc7pmaznb8101c0a/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_1s7vvey456jc7pmaznb8101c0a/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -2219,10 +2222,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "c1e32d746d4c1cf4c6787163dc5be331a5464224d20167a8e43123fbb75b1720",
+            "item_hash": "e092cb96c5e43a3195b53cfb46ce0a45ee27b8e26fdc978e3b228dd5ad8eea8e",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_496hr5gda4e0388zatwdskjqdf/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_496hr5gda4e0388zatwdskjqdf/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -2486,7 +2489,7 @@
             "item_hash": "6b5b5160f1c67bfc360e808026f786e04f6406450fb97cd9e2f5a83a1669bf7d",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_4t8fxqf2ea6xxj6n0zkh1fx4gn/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_4t8fxqf2ea6xxj6n0zkh1fx4gn/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -2500,7 +2503,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -2521,7 +2525,7 @@
             "item_hash": "6c7d45b72f7fcfca706cd8710dcdbaa4daf7d2cbc0a87d669b3f1c8ef37d2194",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_0gk384q35bwch5gk0ma5xx63rk/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_0gk384q35bwch5gk0ma5xx63rk/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -2535,7 +2539,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -2556,7 +2561,7 @@
             "item_hash": "50ae8ea329b321d04180bd46737155a2eda9d386a718b1b5b291b6ec00fcd902",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_0b202df194g9mk83kr13h22svr/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_0b202df194g9mk83kr13h22svr/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -2570,7 +2575,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -2589,10 +2595,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "5565ab0897e7f7adb28710a8a1c5c0d4db42118049fbd278f9ca4df0e778d10d",
+            "item_hash": "37bdb23da8bd0021d474ded1d28e857590e2cef46af1a4efea619a09a0642914",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_10nw2g93sjf2t9ts5dpyg5av18/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_10nw2g93sjf2t9ts5dpyg5av18/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -2854,10 +2860,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "db985c5ab237ef31f26dd408f4cb2ff9c5e74f57415fae4f9d212e6bdebb6b24",
+            "item_hash": "ab6c528203eabdbfb15dbd5c960dae1e3b7d604dc74e1fd1c63664394623abb6",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_4qyatkr6f6z900vacn0ha450zf/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_4qyatkr6f6z900vacn0ha450zf/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -3107,10 +3113,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "afced547272b52d315a928fef0ecfacb101931b81424340a2181b13c06e194eb",
+            "item_hash": "1653b6f395b2c515b7b661aec8626168459f8d7dae94346b858a9abefca60388",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_3t27pajvv5d1rap8pnx87gq309/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_3t27pajvv5d1rap8pnx87gq309/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -3374,7 +3380,7 @@
             "item_hash": "e11fde283ca97566bf8bdaa967873f330aa7fc09a4fcdcdb14fcb9d54bd13cab",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_60fq7vqz8cewjfzqc3dmf753ze/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_60fq7vqz8cewjfzqc3dmf753ze/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -3388,7 +3394,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -3409,7 +3416,7 @@
             "item_hash": "41aaf859162484a90a3d5ffdba5a860bae859ad060ea52a8e024756e2091a685",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_1jnvkta2fa8yww2ay6wtwrw78x/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_1jnvkta2fa8yww2ay6wtwrw78x/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -3423,7 +3430,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -3444,7 +3452,7 @@
             "item_hash": "1d235b26b2a0e7980ccdbc967567e76bf21a2ad3b394290d0289b547221642f0",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_6rwntpt0hxn4nxtvdajewsjgjs/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_6rwntpt0hxn4nxtvdajewsjgjs/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -3458,7 +3466,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -3477,10 +3486,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "bdec5c328179a850018326607276f5c9dc4f4d1111dd6914691e15dfbc1e5c74",
+            "item_hash": "03ef46869b420566ff44a9d16d3f8b31a84de1e1df6420ae53aff19ee9185863",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_0s702a6g0avj3bjxejch1fwgwg/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_0s702a6g0avj3bjxejch1fwgwg/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -3742,10 +3751,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "99accf15a7af6f082a09701075ff51b9dd9a6f20819475c768994b69344618c6",
+            "item_hash": "e9952aa72b5f951ddc79faaec81dad49127251dc8d3c89586f5ddcf307bbed34",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_3gc3358vvkrnv9r7517tt66qzw/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_3gc3358vvkrnv9r7517tt66qzw/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -3995,10 +4004,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "2b8c657264cc1636a92d921a97dc1f1cc7ece9c077c979bf980e02b99700e356",
+            "item_hash": "d014abfaf37bd857efbd6e918ad981c5319242d5a4a4ecadb8568df037d10989",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_64tnd2bjk9terj4xq1w1ydeg5d/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_64tnd2bjk9terj4xq1w1ydeg5d/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -4262,7 +4271,7 @@
             "item_hash": "6035bc300f3f78bf3f04e36221b41d0d07436552a145a1a8600246ffa76fd42c",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_4yy1qqw194smpfn9cvh3trtdad/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_4yy1qqw194smpfn9cvh3trtdad/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -4276,7 +4285,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -4297,7 +4307,7 @@
             "item_hash": "6c37656b18c348a13699eacb0dc00596b35ad6ab3616534e374cd0765e4bbde5",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_1jy3yw4eqfgzhbfea0mnv0fake/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_1jy3yw4eqfgzhbfea0mnv0fake/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -4311,7 +4321,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -4332,7 +4343,7 @@
             "item_hash": "1c7104f62aaf202bc4035e0fec7b38a3c08765e5cf176ad15c7618284a5319a9",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_1hpzcf5s80yxabynsfcschafss/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_1hpzcf5s80yxabynsfcschafss/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -4346,7 +4357,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -4365,10 +4377,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "e64781870433746bd7e357475819c04c83bc6e2f706af35936dfb7821a7b0684",
+            "item_hash": "7268fbb86a30a3c81e5eb37d8bc1905ca43c450666cde3e8bfc21090e5515f70",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_0nhcy0sgcj2g3m5g7v7wf46em5/reconstruct",
+                "href": "/api/v1/snapshots/e8d73caff83fd91bd02e96a41f3c0c7724c5ab5a4cc17911a5c0cad25c4616bb/items/asset/ast_0nhcy0sgcj2g3m5g7v7wf46em5/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -5513,7 +5525,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -5548,7 +5561,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -5583,7 +5597,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -6406,7 +6421,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -6441,7 +6457,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -6476,7 +6493,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -7299,7 +7317,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -7334,7 +7353,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -7369,7 +7389,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -8192,7 +8213,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -8227,7 +8249,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },
@@ -8262,7 +8285,8 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": true,
+              "via_export_alone": null,
+              "export_status": "not_reconstructable_from_export",
               "missing_inputs": []
             }
           },

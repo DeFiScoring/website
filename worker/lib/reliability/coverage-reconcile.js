@@ -11,7 +11,7 @@
 // result against an independent oracle.
 // ----------------------------------------------------------------------------
 
-export const COVERAGE_RECONCILE_VERSION = "1.0.0";
+export const COVERAGE_RECONCILE_VERSION = "1.1.0";
 
 // Why a synthetic request was excluded from the eligible set.
 export const EXCLUSION = Object.freeze({
@@ -108,4 +108,100 @@ export function serviceLevel(counts) {
 export function sampleDiagnostics(counts, fraction) {
   const diagnostics = Math.round((counts.eligible) * fraction);
   return { business: { ...counts }, diagnostics, fraction };
+}
+
+// ----------------------------------------------------------------------------
+// 1.1.0 (#753 c3, c4): monitoring uncertainty, bounded diagnostics, sampling of
+// diagnostic rows (never of business counters), scrubbing and retention.
+// ----------------------------------------------------------------------------
+
+export const MONITORING = Object.freeze({ MEASURED: "measured", UNCERTAIN: "uncertain" });
+
+/**
+ * The blind spot the evaluator cannot cover itself: when the whole Cloudflare
+ * path (Worker, cron and the store the evaluator reads) is unavailable, no
+ * in-platform evaluation runs, so nothing in-platform can report uncertainty.
+ * Only the external heartbeat (#573, owner decision 2026-12-15: external
+ * service) can see that state.
+ */
+export const BLIND_SPOT = Object.freeze({
+  condition: "entire_cloudflare_path_unavailable",
+  detectable_in_platform: false,
+  covered_by: "#573 external heartbeat",
+});
+
+/**
+ * Decide whether the reported numbers are measured or uncertain. An
+ * evaluation counts as good only if it ran, succeeded, saw rows and its logs
+ * were not suppressed. Once the newest good evaluation is two configured
+ * intervals old the state is `uncertain`: the evaluator reports it on its next
+ * run, which is at most two intervals after the last good one.
+ *
+ * @param {Array<{at, ok, rows, logs_suppressed?}>} evaluations
+ * @param {{interval_ms:number, now:string}} cfg
+ */
+export function monitoringState(evaluations, { interval_ms, now }) {
+  const t = Date.parse(now);
+  const sorted = [...evaluations].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const good = sorted.filter((e) => e.ok === true && e.rows > 0 && e.logs_suppressed !== true);
+  const lastGood = good.length ? good[good.length - 1] : null;
+  const latest = sorted.length ? sorted[sorted.length - 1] : null;
+  const reasons = [];
+  if (latest && latest.ok !== true) reasons.push("evaluation_failed");
+  if (latest && latest.ok === true && !(latest.rows > 0)) reasons.push("zero_rows");
+  if (latest && latest.logs_suppressed === true) reasons.push("logs_suppressed");
+  if (!latest) reasons.push("never_evaluated");
+  const age = lastGood ? t - Date.parse(lastGood.at) : Infinity;
+  const uncertain = age >= 2 * interval_ms;
+  return {
+    state: uncertain ? MONITORING.UNCERTAIN : MONITORING.MEASURED,
+    last_good_at: lastGood ? lastGood.at : null,
+    age_ms: Number.isFinite(age) ? age : null,
+    reasons: uncertain ? (reasons.length ? reasons : ["no_recent_good_evaluation"]) : [],
+    // Missing telemetry never improves the reported level.
+    service_level_claimable: !uncertain,
+  };
+}
+
+/** Attributes a diagnostic row may carry; everything else is dropped. */
+export const DIAGNOSTIC_ALLOWLIST = Object.freeze(["logical_id", "at", "route_class", "outcome", "reason", "latency_ms", "job", "slot"]);
+
+const MARKER_PATTERNS = [/0x[0-9a-fA-F]{6,}/, /wallet[:=]/i, /portfolio[:=]/i, /[?&][a-z_]+=/i, /PRIVATE/];
+
+/** Keep only allow-listed attributes; redact any value that looks like a body, query, wallet or portfolio. */
+export function scrubDiagnostic(row) {
+  const out = {};
+  for (const k of DIAGNOSTIC_ALLOWLIST) {
+    if (!(k in row)) continue;
+    const v = row[k];
+    out[k] = typeof v === "string" && MARKER_PATTERNS.some((re) => re.test(v)) ? "[redacted]" : v;
+  }
+  return out;
+}
+
+/** Deterministic per-request sampling of diagnostic rows (FNV-1a of the logical id). */
+export function sampledIn(logical_id, fraction) {
+  if (fraction >= 1) return true;
+  if (fraction <= 0) return false;
+  let h = 0x811c9dc5;
+  for (const ch of String(logical_id)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h / 0x100000000 < fraction;
+}
+
+/**
+ * Build the diagnostic log for a stream: sampled, scrubbed rows. Business
+ * totals are counted from every request, never from the sample.
+ */
+export function diagnosticsFor(stream, fraction) {
+  const { requests, excluded } = dedupeEligibility(stream);
+  const business = reconcile(requests, (r) => r.outcome);
+  const rows = [];
+  for (const r of stream) if (sampledIn(r.logical_id, fraction)) rows.push(scrubDiagnostic(r));
+  return { business: { ...business, excluded: excluded.size }, rows, fraction };
+}
+
+/** Drop diagnostic rows older than the retention period. */
+export function retainDiagnostics(rows, { now, retention_ms }) {
+  const t = Date.parse(now);
+  return rows.filter((r) => Number.isFinite(Date.parse(r.at)) && t - Date.parse(r.at) < retention_ms);
 }

@@ -1,0 +1,7402 @@
+{
+  "version": "ui-release-gate/1",
+  "issue": 833,
+  "source": "docs/design/issue-713/pass3/Coverage3.dc.html",
+  "supplementary": [],
+  "note": "Seeded from the design coverage page. Implementation, test, reviewer and release fields are empty because none has been observed. Supplementary UI tickets are added as rows when a surface is introduced.",
+  "rows": [
+    {
+      "id": "U034",
+      "role": "Visitor",
+      "route": null,
+      "entry": "Home and coverage",
+      "surface": "Risk landing",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U035",
+      "role": "Visitor",
+      "route": null,
+      "entry": "Home and coverage",
+      "surface": "Sample book",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U036",
+      "role": "Visitor",
+      "route": null,
+      "entry": "Home and coverage",
+      "surface": "Address lookup",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U037",
+      "role": "Visitor",
+      "route": null,
+      "entry": "Home and coverage",
+      "surface": "Supported network catalog",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": [
+          "T26Status"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U038",
+      "role": "Visitor",
+      "route": null,
+      "entry": "App shell",
+      "surface": "Onboarding",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U039",
+      "role": "Visitor",
+      "route": null,
+      "entry": "App shell",
+      "surface": "Sign-in options",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "I20Phone"
+        ],
+        "desktop": [
+          "I20Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U040",
+      "role": "Visitor",
+      "route": null,
+      "entry": "App shell",
+      "surface": "Responsive navigation and deep links",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U041",
+      "role": "Visitor",
+      "route": null,
+      "entry": "App shell",
+      "surface": "Wallet linking and duplicate handling",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "W14Phone"
+        ],
+        "desktop": [
+          "W14Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U002",
+      "role": "Member",
+      "route": "/dashboard/",
+      "entry": null,
+      "surface": "Dashboard",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U006",
+      "role": "Member",
+      "route": "/dashboard/watchlist/",
+      "entry": null,
+      "surface": "Watched Wallets",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U042",
+      "role": "Manager",
+      "route": null,
+      "entry": "Overview",
+      "surface": "Exposure summary",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U043",
+      "role": "Manager",
+      "route": null,
+      "entry": "Overview",
+      "surface": "Risk and data gap queues",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U044",
+      "role": "Manager",
+      "route": null,
+      "entry": "Overview",
+      "surface": "Watchlist sorting",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U045",
+      "role": "Manager",
+      "route": null,
+      "entry": "Overview",
+      "surface": "Change attribution",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U046",
+      "role": "Borrower",
+      "route": null,
+      "entry": "Position",
+      "surface": "Loan and collateral detail",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U047",
+      "role": "Borrower",
+      "route": null,
+      "entry": "Position",
+      "surface": "HF and LTV",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U048",
+      "role": "Borrower",
+      "route": null,
+      "entry": "Position",
+      "surface": "Multi-asset shock editor",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "F18Phone"
+        ],
+        "desktop": [
+          "F18Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U049",
+      "role": "Borrower",
+      "route": null,
+      "entry": "Position",
+      "surface": "Before and after comparison",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U050",
+      "role": "Borrower",
+      "route": null,
+      "entry": "Position",
+      "surface": "Zero-debt result",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U005",
+      "role": "Member",
+      "route": "/dashboard/alerts/",
+      "entry": null,
+      "surface": "Alerts",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U051",
+      "role": "Manager",
+      "route": null,
+      "entry": "Alerts",
+      "surface": "Rules and thresholds",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U052",
+      "role": "Manager",
+      "route": null,
+      "entry": "Alerts",
+      "surface": "Delivery preferences",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U053",
+      "role": "Manager",
+      "route": null,
+      "entry": "Alerts",
+      "surface": "Inbox",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U054",
+      "role": "Manager",
+      "route": null,
+      "entry": "Alerts",
+      "surface": "Incident history",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U055",
+      "role": "Manager",
+      "route": null,
+      "entry": "Alerts",
+      "surface": "Retraction",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U056",
+      "role": "Manager",
+      "route": null,
+      "entry": "Alerts",
+      "surface": "Acknowledgment and escalation",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U057",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Evidence",
+      "surface": "Scale definitions",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U058",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Evidence",
+      "surface": "Version and factor comparison",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U059",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Evidence",
+      "surface": "Evidence drawer",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U060",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Evidence",
+      "surface": "Corrections timeline",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U061",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Evidence",
+      "surface": "Confidence and missing input",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U062",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Client workspace",
+      "surface": "Client books",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U063",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Client workspace",
+      "surface": "Mandate and consent",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U064",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Client workspace",
+      "surface": "Client switch",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U065",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Client workspace",
+      "surface": "Assignment queue",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U066",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Client workspace",
+      "surface": "Reviewer inbox",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U067",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Client workspace",
+      "surface": "Viewer access",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U020",
+      "role": "Member",
+      "route": "/dashboard/audit-toolkit/",
+      "entry": null,
+      "surface": "Audit & Export Toolkit",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U068",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Reports",
+      "surface": "Template gallery",
+      "design_status": "Gap",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U069",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Reports",
+      "surface": "Section editor",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U070",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Reports",
+      "surface": "Privacy redaction",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U071",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Reports",
+      "surface": "Frozen as-of preview",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U072",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Reports",
+      "surface": "PDF print",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U073",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Reports",
+      "surface": "CSV and JSON",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U074",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Reports",
+      "surface": "Exceptions-only packet",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U075",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Reports",
+      "surface": "Archive consent",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U076",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Reports",
+      "surface": "Failed job and retry",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U023",
+      "role": "Member",
+      "route": "/pricing/",
+      "entry": null,
+      "surface": "Upgrade Plan",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U077",
+      "role": "Buyer",
+      "route": null,
+      "entry": "Plans",
+      "surface": "Compare two plans",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U078",
+      "role": "Buyer",
+      "route": null,
+      "entry": "Plans",
+      "surface": "Feature entitlement",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U079",
+      "role": "Buyer",
+      "route": null,
+      "entry": "Plans",
+      "surface": "Downgrade impact",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U080",
+      "role": "Buyer",
+      "route": null,
+      "entry": "Plans",
+      "surface": "Limits and overages",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U081",
+      "role": "Integrator",
+      "route": null,
+      "entry": "Developer",
+      "surface": "API explorer",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U082",
+      "role": "Integrator",
+      "route": null,
+      "entry": "Developer",
+      "surface": "Sandbox key",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U083",
+      "role": "Integrator",
+      "route": null,
+      "entry": "Developer",
+      "surface": "Scope editor",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U084",
+      "role": "Integrator",
+      "route": null,
+      "entry": "Developer",
+      "surface": "Response and status codes",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U085",
+      "role": "Integrator",
+      "route": null,
+      "entry": "Developer",
+      "surface": "Methodology links",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U086",
+      "role": "Integrator",
+      "route": null,
+      "entry": "Developer",
+      "surface": "Partner embed",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U087",
+      "role": "Member",
+      "route": null,
+      "entry": "Connections",
+      "surface": "ChatGPT setup",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U088",
+      "role": "Member",
+      "route": null,
+      "entry": "Connections",
+      "surface": "Claude setup",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U089",
+      "role": "Member",
+      "route": null,
+      "entry": "Connections",
+      "surface": "Generic client setup",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U090",
+      "role": "Member",
+      "route": null,
+      "entry": "Connections",
+      "surface": "Grant preview",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U091",
+      "role": "Member",
+      "route": null,
+      "entry": "Connections",
+      "surface": "Revoke and history",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U092",
+      "role": "Member",
+      "route": null,
+      "entry": "Connections",
+      "surface": "Internal only toggle",
+      "design_status": "Designed · phone only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": []
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U093",
+      "role": "Designer",
+      "route": null,
+      "entry": "QA",
+      "surface": "Keyboard and zoom run",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "Q12Pricing320",
+          "Q12Report390",
+          "Q12Oracle430"
+        ],
+        "desktop": [
+          "Q12Defects",
+          "Q12Handoff"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U094",
+      "role": "Designer",
+      "route": null,
+      "entry": "QA",
+      "surface": "Physical-device test",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "Q12Pricing320",
+          "Q12Report390",
+          "Q12Oracle430"
+        ],
+        "desktop": [
+          "Q12Defects",
+          "Q12Handoff"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U095",
+      "role": "Designer",
+      "route": null,
+      "entry": "QA",
+      "surface": "Accessibility audit",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "Q12Oracle430",
+          "Q12Report390"
+        ],
+        "desktop": [
+          "Q12Defects",
+          "Q12Handoff"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U096",
+      "role": "Designer",
+      "route": null,
+      "entry": "QA",
+      "surface": "Component inventory",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "Q12Report390",
+          "Q12Oracle430"
+        ],
+        "desktop": [
+          "Q12Handoff"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U001",
+      "role": "Analyst",
+      "route": "/research/",
+      "entry": null,
+      "surface": "Asset index",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "R13Phone"
+        ],
+        "desktop": [
+          "R13Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U097",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Discovery",
+      "surface": "Asset universe eligibility",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "R13Phone"
+        ],
+        "desktop": [
+          "R13Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U098",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Discovery",
+      "surface": "Search and filter",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "R13Phone"
+        ],
+        "desktop": [
+          "R13Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U099",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Discovery",
+      "surface": "Peer comparison",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "R13Phone"
+        ],
+        "desktop": [
+          "R13Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U100",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Discovery",
+      "surface": "Historical capitalization",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "R13Phone"
+        ],
+        "desktop": [
+          "R13Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U101",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Discovery",
+      "surface": "Saved research",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "R13Phone"
+        ],
+        "desktop": [
+          "R13Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U102",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Discovery",
+      "surface": "Delisted instruments",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "R13Phone"
+        ],
+        "desktop": [
+          "R13Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U003",
+      "role": "Member",
+      "route": "/dashboard/score/",
+      "entry": null,
+      "surface": "My Score",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "W14Phone"
+        ],
+        "desktop": [
+          "W14Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U009",
+      "role": "Member",
+      "route": "/dashboard/scanner/",
+      "entry": null,
+      "surface": "Wallet Scanner",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "W14Phone"
+        ],
+        "desktop": [
+          "W14Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U010",
+      "role": "Member",
+      "route": "/dashboard/approvals/",
+      "entry": null,
+      "surface": "Token Approvals",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "W14Phone"
+        ],
+        "desktop": [
+          "W14Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U103",
+      "role": "Member",
+      "route": null,
+      "entry": "Wallet",
+      "surface": "Transaction and repayment timeline",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "W14Phone"
+        ],
+        "desktop": [
+          "W14Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U104",
+      "role": "Member",
+      "route": null,
+      "entry": "Wallet",
+      "surface": "Liquidation history",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "W14Phone"
+        ],
+        "desktop": [
+          "W14Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U105",
+      "role": "Member",
+      "route": null,
+      "entry": "Wallet",
+      "surface": "LP and governance",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "W14Phone"
+        ],
+        "desktop": [
+          "W14Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U106",
+      "role": "Member",
+      "route": null,
+      "entry": "Wallet",
+      "surface": "Age evidence",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "W14Phone"
+        ],
+        "desktop": [
+          "W14Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U107",
+      "role": "Member",
+      "route": null,
+      "entry": "Wallet",
+      "surface": "Allowance detail",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "W14Phone"
+        ],
+        "desktop": [
+          "W14Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U108",
+      "role": "Member",
+      "route": null,
+      "entry": "Wallet",
+      "surface": "Wallet ownership",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "W14Phone"
+        ],
+        "desktop": [
+          "W14Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U021",
+      "role": "Analyst",
+      "route": "/dashboard/audits/",
+      "entry": null,
+      "surface": "Audit Directory",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "P15Phone"
+        ],
+        "desktop": [
+          "P15Desk",
+          "P15Contract"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U109",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Protocol",
+      "surface": "Lending",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "P15Phone"
+        ],
+        "desktop": [
+          "P15Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U110",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Protocol",
+      "surface": "DEX",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "P15Phone"
+        ],
+        "desktop": [
+          "P15Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U111",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Protocol",
+      "surface": "Liquid staking",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "P15Phone"
+        ],
+        "desktop": [
+          "P15Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U112",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Protocol",
+      "surface": "Protocol contracts",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "P15Phone"
+        ],
+        "desktop": [
+          "P15Contract"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U113",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Protocol",
+      "surface": "Proxy upgrades",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "P15Phone"
+        ],
+        "desktop": [
+          "P15Contract",
+          "P15Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U114",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Protocol",
+      "surface": "Governance and timelocks",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "P15Phone"
+        ],
+        "desktop": [
+          "P15Desk",
+          "P15Contract"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U115",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Protocol",
+      "surface": "Incidents",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "P15Phone"
+        ],
+        "desktop": [
+          "P15Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U116",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Protocol",
+      "surface": "Dependency and utilization",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "P15Phone"
+        ],
+        "desktop": [
+          "P15Desk",
+          "P15Contract"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U117",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Collateral",
+      "surface": "Volatility and drawdown",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "C16Phone"
+        ],
+        "desktop": [
+          "C16Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U118",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Collateral",
+      "surface": "Trade-size liquidity",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "C16Phone"
+        ],
+        "desktop": [
+          "C16Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U119",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Collateral",
+      "surface": "Collateral parameters",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "C16Phone"
+        ],
+        "desktop": [
+          "C16Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U120",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Collateral",
+      "surface": "Stablecoin peg",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "C16Phone"
+        ],
+        "desktop": [
+          "C16Depeg"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U121",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Collateral",
+      "surface": "Oracle divergence",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "C16Phone"
+        ],
+        "desktop": [
+          "C16Depeg",
+          "C16Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U122",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Collateral",
+      "surface": "Bridge legs",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "C16Phone"
+        ],
+        "desktop": [
+          "C16Depeg"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U123",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Collateral",
+      "surface": "Wrapped conversion",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "C16Phone"
+        ],
+        "desktop": [
+          "C16Desk",
+          "C16Depeg"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U124",
+      "role": "Analyst",
+      "route": null,
+      "entry": "Collateral",
+      "surface": "Vault redemption",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "C16Phone"
+        ],
+        "desktop": [
+          "C16Depeg"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U011",
+      "role": "Analyst",
+      "route": "/dashboard/rwa-asset-score/",
+      "entry": null,
+      "surface": "RWA Asset Risk Score",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "S17Phone"
+        ],
+        "desktop": [
+          "S17Dossier"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U012",
+      "role": "Analyst",
+      "route": "/dashboard/rwa-chatbot/",
+      "entry": null,
+      "surface": "AI RWA Advisor",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "S17Phone"
+        ],
+        "desktop": [
+          "S17Dossier"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U013",
+      "role": "Analyst",
+      "route": "/dashboard/portfolio-rwa-exposure/",
+      "entry": null,
+      "surface": "Portfolio RWA Exposure",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "S17Phone",
+          "F18Phone"
+        ],
+        "desktop": [
+          "S17Dossier",
+          "F18Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U014",
+      "role": "Analyst",
+      "route": "/dashboard/issuer-due-diligence/",
+      "entry": null,
+      "surface": "Issuer Due Diligence",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "S17Phone"
+        ],
+        "desktop": [
+          "S17Dossier"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U015",
+      "role": "Analyst",
+      "route": "/dashboard/custody-por/",
+      "entry": null,
+      "surface": "Custody & PoR",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "S17Phone"
+        ],
+        "desktop": [
+          "S17Dossier"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U016",
+      "role": "Analyst",
+      "route": "/dashboard/legal-compliance/",
+      "entry": null,
+      "surface": "Legal & Regulatory",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "S17Phone"
+        ],
+        "desktop": [
+          "S17Dossier"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U017",
+      "role": "Analyst",
+      "route": "/dashboard/liquidity-redemption/",
+      "entry": null,
+      "surface": "Liquidity & Redemption",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "S17Phone"
+        ],
+        "desktop": [
+          "S17Dossier"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U018",
+      "role": "Analyst",
+      "route": "/dashboard/oracle-integrity/",
+      "entry": null,
+      "surface": "Oracle & Data Integrity",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "S17Phone"
+        ],
+        "desktop": [
+          "S17Dossier"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U019",
+      "role": "Analyst",
+      "route": "/dashboard/yield-risk-adjusted/",
+      "entry": null,
+      "surface": "Yield & Risk-Adjusted",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "S17Phone"
+        ],
+        "desktop": [
+          "S17Dossier"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U125",
+      "role": "Researcher",
+      "route": null,
+      "entry": "Specialty",
+      "surface": "Evidence register",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "S17Phone"
+        ],
+        "desktop": [
+          "S17Dossier"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U126",
+      "role": "Researcher",
+      "route": null,
+      "entry": "Specialty",
+      "surface": "Issuer review",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "S17Phone"
+        ],
+        "desktop": [
+          "S17Dossier"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U127",
+      "role": "Researcher",
+      "route": null,
+      "entry": "Specialty",
+      "surface": "Redemption calendar",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "S17Phone"
+        ],
+        "desktop": [
+          "S17Dossier"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U128",
+      "role": "Researcher",
+      "route": null,
+      "entry": "Specialty",
+      "surface": "NFT collection",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "S17Phone"
+        ],
+        "desktop": [
+          "S17Nft"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U129",
+      "role": "Researcher",
+      "route": null,
+      "entry": "Specialty",
+      "surface": "NFT item",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "S17Phone"
+        ],
+        "desktop": [
+          "S17Nft"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U130",
+      "role": "Researcher",
+      "route": null,
+      "entry": "Specialty",
+      "surface": "RWA expiry and disputes",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "S17Phone"
+        ],
+        "desktop": [
+          "S17Dossier"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U004",
+      "role": "Member",
+      "route": "/dashboard/portfolio/",
+      "entry": null,
+      "surface": "Portfolio Heatmap",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "F18Phone"
+        ],
+        "desktop": [
+          "F18Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U131",
+      "role": "Manager",
+      "route": null,
+      "entry": "Portfolio",
+      "surface": "Manual entry",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "F18Phone"
+        ],
+        "desktop": [
+          "F18Import"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U132",
+      "role": "Manager",
+      "route": null,
+      "entry": "Portfolio",
+      "surface": "CSV mapping",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "F18Phone"
+        ],
+        "desktop": [
+          "F18Import"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U133",
+      "role": "Manager",
+      "route": null,
+      "entry": "Portfolio",
+      "surface": "Import errors and undo",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "F18Phone"
+        ],
+        "desktop": [
+          "F18Import"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U134",
+      "role": "Manager",
+      "route": null,
+      "entry": "Portfolio",
+      "surface": "Look-through exposure",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "F18Phone"
+        ],
+        "desktop": [
+          "F18Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U135",
+      "role": "Manager",
+      "route": null,
+      "entry": "Portfolio",
+      "surface": "Concentration and policy limits",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "F18Phone"
+        ],
+        "desktop": [
+          "F18Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U136",
+      "role": "Manager",
+      "route": null,
+      "entry": "Portfolio",
+      "surface": "Scenario book",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "F18Phone"
+        ],
+        "desktop": [
+          "F18Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U137",
+      "role": "Manager",
+      "route": null,
+      "entry": "Portfolio",
+      "surface": "Unassessed assets",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "F18Phone"
+        ],
+        "desktop": [
+          "F18Desk",
+          "F18Import"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U138",
+      "role": "Reviewer",
+      "route": null,
+      "entry": "Review",
+      "surface": "Disposition",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": [
+          "V19Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U139",
+      "role": "Reviewer",
+      "route": null,
+      "entry": "Review",
+      "surface": "Request changes",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": [
+          "V19Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U140",
+      "role": "Reviewer",
+      "route": null,
+      "entry": "Review",
+      "surface": "Approval",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": [
+          "V19Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U141",
+      "role": "Reviewer",
+      "route": null,
+      "entry": "Review",
+      "surface": "Historical replay",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": [
+          "V19Library"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U142",
+      "role": "Reviewer",
+      "route": null,
+      "entry": "Review",
+      "surface": "Signature verification",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "V19Phone"
+        ],
+        "desktop": [
+          "V19Library"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U143",
+      "role": "Reviewer",
+      "route": null,
+      "entry": "Review",
+      "surface": "Export history",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": [
+          "V19Library"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U144",
+      "role": "Reviewer",
+      "route": null,
+      "entry": "Review",
+      "surface": "Recipient view",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "V19Phone"
+        ],
+        "desktop": [
+          "V19Library"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U145",
+      "role": "Reviewer",
+      "route": null,
+      "entry": "Review",
+      "surface": "Supersession",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "V19Phone"
+        ],
+        "desktop": [
+          "V19Library",
+          "V19Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U022",
+      "role": "Member",
+      "route": "/dashboard/settings/",
+      "entry": null,
+      "surface": "Wallets, Billing & API",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "I20Settings"
+        ],
+        "desktop": [
+          "I20Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U024",
+      "role": "Member",
+      "route": "/account/",
+      "entry": null,
+      "surface": "Account",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "I20Phone"
+        ],
+        "desktop": [
+          "I20Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U025",
+      "role": "Member",
+      "route": "/account/privacy/",
+      "entry": null,
+      "surface": "Privacy Preferences",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "I20Settings"
+        ],
+        "desktop": [
+          "I20Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U146",
+      "role": "Member",
+      "route": null,
+      "entry": "Settings",
+      "surface": "Enrollment and recovery",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "I20Phone"
+        ],
+        "desktop": [
+          "I20Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U147",
+      "role": "Member",
+      "route": null,
+      "entry": "Settings",
+      "surface": "Session return",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "I20Phone"
+        ],
+        "desktop": [
+          "I20Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U148",
+      "role": "Member",
+      "route": null,
+      "entry": "Settings",
+      "surface": "Fiat preference",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "I20Settings"
+        ],
+        "desktop": [
+          "I20Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U149",
+      "role": "Member",
+      "route": null,
+      "entry": "Settings",
+      "surface": "Organization invitations",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "I20Settings"
+        ],
+        "desktop": [
+          "I20Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U150",
+      "role": "Member",
+      "route": null,
+      "entry": "Settings",
+      "surface": "Roles and access",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "I20Phone"
+        ],
+        "desktop": [
+          "I20Desk",
+          "V19Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U151",
+      "role": "Member",
+      "route": null,
+      "entry": "Settings",
+      "surface": "Consent receipt",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "I20Settings"
+        ],
+        "desktop": [
+          "I20Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U152",
+      "role": "Member",
+      "route": null,
+      "entry": "Settings",
+      "surface": "Account data export",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "I20Settings"
+        ],
+        "desktop": [
+          "I20Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U153",
+      "role": "Member",
+      "route": null,
+      "entry": "Settings",
+      "surface": "Correction or deletion",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "I20Settings"
+        ],
+        "desktop": [
+          "I20Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U154",
+      "role": "Buyer",
+      "route": null,
+      "entry": "Subscription",
+      "surface": "Trial request",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "B21Phone"
+        ],
+        "desktop": [
+          "B21Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U155",
+      "role": "Buyer",
+      "route": null,
+      "entry": "Subscription",
+      "surface": "Organization onboarding",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "B21Phone"
+        ],
+        "desktop": [
+          "B21Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U156",
+      "role": "Buyer",
+      "route": null,
+      "entry": "Subscription",
+      "surface": "Quote and SLA",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "B21Phone"
+        ],
+        "desktop": [
+          "B21Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U157",
+      "role": "Buyer",
+      "route": null,
+      "entry": "Subscription",
+      "surface": "Seat controls",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "B21Phone"
+        ],
+        "desktop": [
+          "B21Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U158",
+      "role": "Buyer",
+      "route": null,
+      "entry": "Subscription",
+      "surface": "Invoice",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "B21Phone"
+        ],
+        "desktop": [
+          "B21Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U159",
+      "role": "Buyer",
+      "route": null,
+      "entry": "Subscription",
+      "surface": "Renewal",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "B21Phone"
+        ],
+        "desktop": [
+          "B21Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U160",
+      "role": "Buyer",
+      "route": null,
+      "entry": "Subscription",
+      "surface": "Cancellation and recovery",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "B21Phone"
+        ],
+        "desktop": [
+          "B21Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U161",
+      "role": "Buyer",
+      "route": null,
+      "entry": "Subscription",
+      "surface": "Restriction options",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "B21Phone"
+        ],
+        "desktop": [
+          "B21Desk",
+          "G22Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U162",
+      "role": "Partner",
+      "route": null,
+      "entry": "Integrations",
+      "surface": "Batch jobs",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": [
+          "G22Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U163",
+      "role": "Partner",
+      "route": null,
+      "entry": "Integrations",
+      "surface": "API revision history",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": [
+          "G22Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U164",
+      "role": "Partner",
+      "route": null,
+      "entry": "Integrations",
+      "surface": "Credential rotation",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "G22Phone"
+        ],
+        "desktop": [
+          "G22Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U165",
+      "role": "Partner",
+      "route": null,
+      "entry": "Integrations",
+      "surface": "Quota controls",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "G22Phone"
+        ],
+        "desktop": [
+          "G22Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U166",
+      "role": "Partner",
+      "route": null,
+      "entry": "Integrations",
+      "surface": "Subscription history",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": [
+          "G22Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U167",
+      "role": "Partner",
+      "route": null,
+      "entry": "Integrations",
+      "surface": "Sandbox delivery retry",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "G22Phone"
+        ],
+        "desktop": [
+          "G22Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U168",
+      "role": "Partner",
+      "route": null,
+      "entry": "Integrations",
+      "surface": "Stale embed",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": [
+          "G22Embed"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U169",
+      "role": "Partner",
+      "route": null,
+      "entry": "Integrations",
+      "surface": "Contract permissions",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "G22Phone"
+        ],
+        "desktop": [
+          "G22Desk",
+          "G22Embed"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U007",
+      "role": "Member",
+      "route": "/dashboard/risk-profiler/",
+      "entry": null,
+      "surface": "Risk Profiler",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "A23Phone"
+        ],
+        "desktop": [
+          "A23Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U008",
+      "role": "Member",
+      "route": "/dashboard/risk-chatbot/",
+      "entry": null,
+      "surface": "AI Risk Advisor",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "A23Phone"
+        ],
+        "desktop": [
+          "A23Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U170",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Research assistant",
+      "surface": "Questionnaire",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "A23Phone"
+        ],
+        "desktop": [
+          "A23Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U171",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Research assistant",
+      "surface": "Evidence-linked explanation",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "A23Phone"
+        ],
+        "desktop": [
+          "A23Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U172",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Research assistant",
+      "surface": "Suitability boundary",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "A23Phone"
+        ],
+        "desktop": [
+          "A23Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U173",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Research assistant",
+      "surface": "Escalation",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "A23Phone"
+        ],
+        "desktop": [
+          "A23Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U174",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Research assistant",
+      "surface": "Human review log",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "A23Phone"
+        ],
+        "desktop": [
+          "A23Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U175",
+      "role": "Advisor",
+      "route": null,
+      "entry": "Research assistant",
+      "surface": "AI disclosure",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "A23Phone"
+        ],
+        "desktop": [
+          "A23Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U032",
+      "role": "Scoped staff",
+      "route": "/admin/ · Health",
+      "entry": null,
+      "surface": "Health",
+      "design_status": "Partial",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "O24Phone"
+        ],
+        "desktop": [
+          "O24Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U176",
+      "role": "Operator",
+      "route": null,
+      "entry": "Source health",
+      "surface": "Network admission",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "O24Phone"
+        ],
+        "desktop": [
+          "O24Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U177",
+      "role": "Operator",
+      "route": null,
+      "entry": "Source health",
+      "surface": "Source policy",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": [
+          "O24Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U178",
+      "role": "Operator",
+      "route": null,
+      "entry": "Source health",
+      "surface": "Finality and head lag",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "O24Phone"
+        ],
+        "desktop": [
+          "O24Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U179",
+      "role": "Operator",
+      "route": null,
+      "entry": "Source health",
+      "surface": "Missing ranges",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "O24Phone"
+        ],
+        "desktop": [
+          "O24Desk",
+          "O24Incident"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U180",
+      "role": "Operator",
+      "route": null,
+      "entry": "Source health",
+      "surface": "Reorganization investigation",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "O24Phone"
+        ],
+        "desktop": [
+          "O24Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U181",
+      "role": "Operator",
+      "route": null,
+      "entry": "Source health",
+      "surface": "Dead-letter triage",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "O24Phone"
+        ],
+        "desktop": [
+          "O24Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U182",
+      "role": "Operator",
+      "route": null,
+      "entry": "Source health",
+      "surface": "Backfill",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "O24Phone"
+        ],
+        "desktop": [
+          "O24Desk",
+          "O24Incident"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U183",
+      "role": "Operator",
+      "route": null,
+      "entry": "Source health",
+      "surface": "Recovery rehearsal",
+      "design_status": "Designed · desktop only",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [],
+        "desktop": [
+          "O24Desk",
+          "O24Incident"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": false,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U184",
+      "role": "Operator",
+      "route": null,
+      "entry": "Source health",
+      "surface": "Storage health",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "O24Phone"
+        ],
+        "desktop": [
+          "O24Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U185",
+      "role": "Operator",
+      "route": null,
+      "entry": "Source health",
+      "surface": "Source incident",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "O24Phone"
+        ],
+        "desktop": [
+          "O24Incident",
+          "O24Desk"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U027",
+      "role": "Scoped staff",
+      "route": "/admin/ · Users",
+      "entry": null,
+      "surface": "Users",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "M25Phone"
+        ],
+        "desktop": [
+          "M25Admin"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U028",
+      "role": "Scoped staff",
+      "route": "/admin/ · Subscriptions",
+      "entry": null,
+      "surface": "Subscriptions",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "M25Phone"
+        ],
+        "desktop": [
+          "M25Admin"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U029",
+      "role": "Scoped staff",
+      "route": "/admin/ · Alerts",
+      "entry": null,
+      "surface": "Alerts",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "M25Phone"
+        ],
+        "desktop": [
+          "M25Admin"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U030",
+      "role": "Scoped staff",
+      "route": "/admin/ · Chatbot leads",
+      "entry": null,
+      "surface": "Chatbot leads",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "M25Phone"
+        ],
+        "desktop": [
+          "M25Admin"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U031",
+      "role": "Scoped staff",
+      "route": "/admin/ · Retention",
+      "entry": null,
+      "surface": "Retention",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "M25Phone"
+        ],
+        "desktop": [
+          "M25Admin"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U033",
+      "role": "Scoped staff",
+      "route": "/admin/ · Audit log",
+      "entry": null,
+      "surface": "Audit log",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "M25Phone"
+        ],
+        "desktop": [
+          "M25Admin"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U186",
+      "role": "Publisher",
+      "route": null,
+      "entry": "Governance",
+      "surface": "Model registry",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "M25Phone"
+        ],
+        "desktop": [
+          "M25Registry"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U187",
+      "role": "Publisher",
+      "route": null,
+      "entry": "Governance",
+      "surface": "Backtests",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "M25Review"
+        ],
+        "desktop": [
+          "M25Registry"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U188",
+      "role": "Publisher",
+      "route": null,
+      "entry": "Governance",
+      "surface": "Validation cohorts",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "M25Review"
+        ],
+        "desktop": [
+          "M25Registry"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U189",
+      "role": "Publisher",
+      "route": null,
+      "entry": "Governance",
+      "surface": "Model exceptions",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "M25Review"
+        ],
+        "desktop": [
+          "M25Registry"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U190",
+      "role": "Publisher",
+      "route": null,
+      "entry": "Governance",
+      "surface": "Release approval",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "M25Phone"
+        ],
+        "desktop": [
+          "M25Registry"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U191",
+      "role": "Publisher",
+      "route": null,
+      "entry": "Governance",
+      "surface": "Rollback",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "M25Review"
+        ],
+        "desktop": [
+          "M25Registry"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U192",
+      "role": "Publisher",
+      "route": null,
+      "entry": "Governance",
+      "surface": "Credit usage and cost controls",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "M25Phone"
+        ],
+        "desktop": [
+          "M25Usage"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U193",
+      "role": "Publisher",
+      "route": null,
+      "entry": "Governance",
+      "surface": "Admin roles",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "M25Phone"
+        ],
+        "desktop": [
+          "M25Admin"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U194",
+      "role": "Publisher",
+      "route": null,
+      "entry": "Governance",
+      "surface": "Access audit",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "M25Phone"
+        ],
+        "desktop": [
+          "M25Admin"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U026",
+      "role": "Member",
+      "route": "/dashboard/report-issue/",
+      "entry": null,
+      "surface": "Report an Issue",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "T26Phone"
+        ],
+        "desktop": [
+          "T26Help"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U195",
+      "role": "Visitor",
+      "route": null,
+      "entry": "Trust",
+      "surface": "Availability",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "T26Phone"
+        ],
+        "desktop": [
+          "T26Status"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U196",
+      "role": "Visitor",
+      "route": null,
+      "entry": "Trust",
+      "surface": "Incident updates",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "T26Phone"
+        ],
+        "desktop": [
+          "T26Status"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U197",
+      "role": "Visitor",
+      "route": null,
+      "entry": "Trust",
+      "surface": "Methodology",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "T26Methods",
+          "T26Phone"
+        ],
+        "desktop": [
+          "T26Methods",
+          "T26Status",
+          "T26Help"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U198",
+      "role": "Visitor",
+      "route": null,
+      "entry": "Trust",
+      "surface": "Contact support",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "T26Phone"
+        ],
+        "desktop": [
+          "T26Help"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U199",
+      "role": "Visitor",
+      "route": null,
+      "entry": "Trust",
+      "surface": "Terms",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "T26Phone"
+        ],
+        "desktop": [
+          "T26Help"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U200",
+      "role": "Visitor",
+      "route": null,
+      "entry": "Trust",
+      "surface": "Privacy",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "T26Phone"
+        ],
+        "desktop": [
+          "T26Help"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U201",
+      "role": "Visitor",
+      "route": null,
+      "entry": "Trust",
+      "surface": "Accessibility",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "T26Phone"
+        ],
+        "desktop": [
+          "T26Help"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U202",
+      "role": "Visitor",
+      "route": null,
+      "entry": "Trust",
+      "surface": "Offline and restricted recovery",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "T26Phone",
+          "M25Phone"
+        ],
+        "desktop": [
+          "T26Help",
+          "M25Admin",
+          "T26Status"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    },
+    {
+      "id": "U203",
+      "role": "Visitor",
+      "route": null,
+      "entry": "Trust",
+      "surface": "Correction notice",
+      "design_status": "Designed · phone and desktop",
+      "design_test": "Untested",
+      "frames": {
+        "phone": [
+          "T26Phone"
+        ],
+        "desktop": [
+          "T26Status"
+        ]
+      },
+      "capability": null,
+      "owner": null,
+      "flag": null,
+      "plan": null,
+      "sample_data": null,
+      "impl_pr": null,
+      "test": null,
+      "reviewer": null,
+      "stages": {
+        "design_complete": true,
+        "implemented": false,
+        "tested": false,
+        "released": false
+      },
+      "required_states": [],
+      "covered_states": [],
+      "exclusions": [],
+      "primary_action": {
+        "visible": null
+      }
+    }
+  ],
+  "devices": {
+    "viewports": {
+      "320": {
+        "result": "unrun",
+        "why": "no live candidate route under test; prototype emulation is not end-to-end evidence"
+      },
+      "360": {
+        "result": "unrun",
+        "why": "no live candidate route under test; prototype emulation is not end-to-end evidence"
+      },
+      "375": {
+        "result": "unrun",
+        "why": "no live candidate route under test; prototype emulation is not end-to-end evidence"
+      },
+      "390": {
+        "result": "unrun",
+        "why": "no live candidate route under test; prototype emulation is not end-to-end evidence"
+      },
+      "430": {
+        "result": "unrun",
+        "why": "no live candidate route under test; prototype emulation is not end-to-end evidence"
+      },
+      "768": {
+        "result": "unrun",
+        "why": "no live candidate route under test; prototype emulation is not end-to-end evidence"
+      },
+      "1440": {
+        "result": "unrun",
+        "why": "no live candidate route under test; prototype emulation is not end-to-end evidence"
+      }
+    },
+    "checks": {
+      "ios_safari": {
+        "result": "unrun",
+        "why": "no real device available"
+      },
+      "android_chrome": {
+        "result": "unrun",
+        "why": "no real device available"
+      },
+      "keyboard_only": {
+        "result": "unrun",
+        "why": "prototype keyboard checks exist (scripts/validation/risk-pro-browser.mjs) but no live candidate"
+      },
+      "text_zoom": {
+        "result": "unrun",
+        "why": "no live candidate"
+      },
+      "reduced_motion": {
+        "result": "unrun",
+        "why": "no live candidate"
+      },
+      "interruption": {
+        "result": "unrun",
+        "why": "no live candidate"
+      },
+      "screen_reader": {
+        "result": "unrun",
+        "why": "manual pass not run"
+      }
+    },
+    "mobile_report": {
+      "preview_in_first_view": {
+        "result": "unrun",
+        "why": "Pro report route not served (S03, /api/v2/reports)"
+      },
+      "no_pricing_overflow": {
+        "result": "unrun",
+        "why": "Pro report route not served (S03, /api/v2/reports)"
+      },
+      "correct_client_and_cutoff": {
+        "result": "unrun",
+        "why": "Pro report route not served (S03, /api/v2/reports)"
+      },
+      "one_handed_stress": {
+        "result": "unrun",
+        "why": "Pro report route not served (S03, /api/v2/reports)"
+      },
+      "canceled_export": {
+        "result": "unrun",
+        "why": "Pro report route not served (S03, /api/v2/reports)"
+      },
+      "inaccessible_draft": {
+        "result": "unrun",
+        "why": "Pro report route not served (S03, /api/v2/reports)"
+      },
+      "stale_source": {
+        "result": "unrun",
+        "why": "Pro report route not served (S03, /api/v2/reports)"
+      },
+      "evidence_correction": {
+        "result": "unrun",
+        "why": "Pro report route not served (S03, /api/v2/reports)"
+      }
+    }
+  },
+  "failures": [],
+  "summary": {
+    "rows": 203,
+    "stages": {
+      "design_complete": 133,
+      "implemented": 0,
+      "tested": 0,
+      "released": 0
+    },
+    "problems": {
+      "route_without_owner": 33
+    },
+    "routes_without_owner": 33,
+    "unassigned_capability": 203,
+    "device_unrun": 22,
+    "device_problems": 0,
+    "release": "blocked: no row is implemented, tested or assigned to a capability"
+  }
+}

@@ -58,6 +58,49 @@ export function evaluateGates({ from, to, measured, gates = UNSET_GATES, minPeri
   return { version: EXPANSION_VERSION, from, to, status: failing.length ? 'refused' : 'gates-met', failing };
 }
 
+// Owner decisions, 15 Dec 2026 (#170): the fungible cohort grows 25 -> 50 ->
+// 100, and a step is allowed only after the current size met every gate for
+// 7 consecutive daily snapshots. Gate thresholds stay unset until the #169
+// baseline is measured, then are proposed from it for owner approval.
+export const RECORDED_STEPS = Object.freeze([25, 50, 100]);
+export const RECORDED_MIN_PERIODS = 7;
+export const PERIOD = 'daily-snapshot';
+const DAY_MS = 86400000;
+
+/** The next recorded size after `current`, or null (not a recorded size, or the last one). */
+export function nextStep(current) {
+  const i = RECORDED_STEPS.indexOf(current);
+  return i < 0 || i === RECORDED_STEPS.length - 1 ? null : RECORDED_STEPS[i + 1];
+}
+
+/**
+ * evaluateStep({ from, measured: [{period_end, ...metrics}], gates })
+ * The recorded rule: `from` must be a recorded size with a next one, and the
+ * latest RECORDED_MIN_PERIODS daily snapshots (one per UTC day, consecutive)
+ * must each meet every gate. Older periods are not consulted.
+ * Returns evaluateGates' result for (from, next), or a refusal naming
+ * step-not-recorded / no-further-step / periods-not-consecutive.
+ */
+export function evaluateStep({ from, measured = [], gates = UNSET_GATES }) {
+  const to = nextStep(from);
+  if (to === null) {
+    const reason = RECORDED_STEPS.includes(from) ? 'no-further-step' : 'step-not-recorded';
+    return { version: EXPANSION_VERSION, from, to: null, status: 'refused', failing: [{ gate: 'step', reason, recorded: RECORDED_STEPS }] };
+  }
+  const days = (measured || []).map((m) => ({ m, d: Math.floor(Date.parse(m.period_end) / DAY_MS) }))
+    .filter((x) => Number.isFinite(x.d)).sort((a, b) => a.d - b.d);
+  const window = days.slice(-RECORDED_MIN_PERIODS);
+  const out = evaluateGates({ from, to, measured: window.map((x) => x.m), gates, minPeriods: RECORDED_MIN_PERIODS });
+  const gaps = [];
+  for (let i = 1; i < window.length; i++) if (window[i].d - window[i - 1].d !== 1) gaps.push({ after: window[i - 1].m.period_end, next: window[i].m.period_end });
+  if (days.length !== (measured || []).length) gaps.push({ reason: 'undated-period' });
+  if (gaps.length) {
+    out.failing.push({ gate: 'period', reason: 'periods-not-consecutive', gaps });
+    out.status = 'refused';
+  }
+  return { ...out, period: PERIOD, min_periods: RECORDED_MIN_PERIODS };
+}
+
 /** withheld / eligible from a snapshot header, as an exact 6 dp decimal string. */
 export function withheldRate(header) {
   if (!header.n_eligible) return null;
