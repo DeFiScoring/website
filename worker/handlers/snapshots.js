@@ -1,6 +1,9 @@
-/* /api/v1 snapshot read handlers (#179). NOT ROUTED YET: wiring into
- * worker/index.js is coordinated on #200. test/snapshot.mjs calls the handler
- * directly.
+/* /api/v1 snapshot read handlers (#179). Routed through the /api/v1
+ * dispatcher (worker/handlers/v1/index.js, V1_ROUTES) and, like the other
+ * /api/v1 reads, they read the HEALTH_DB binding (owner decision 2026-12-16
+ * on #179; earlier drafts read `env.DB`). Like the other /api/v1 handlers it
+ * answers null for a path it does not own. The body keeps this handler's own
+ * shape, not the read envelope: the envelope ruling stays with session 03.
  *
  *   GET /api/v1/snapshots/latest?cohort=<id>
  *   GET /api/v1/snapshots/<snapshot_id>
@@ -15,12 +18,19 @@
  * (item hashes, content hash, item count) is answered 500 `integrity_error`,
  * no-store, and none of its items is served.
  *
+ * Reconstruction echoes the published `item_hash` and `content_hash`, the
+ * hash of the item rebuilt from the recomputed values and `hash_equal`. The
+ * evaluator registry defaults to SNAPSHOT_EVALUATORS (risk-cohort.js); an item
+ * whose model family has no evaluator answers 503 `evaluator_unavailable`,
+ * no-store.
+ *
  * Payload tags (read time, outside the hashed item): every subject carries
  * `subject_type` and `subject_id` beside `type` and `id`, and `overall` and
  * each dimension carry `quantity: 'risk_severity'`.
  */
 
 import { currentSnapshot, getSnapshot, getItem, reconstruct, publicSubject, tagValues } from '../lib/snapshot.js';
+import { SNAPSHOT_EVALUATORS } from '../lib/risk-cohort.js';
 
 const ID = /^[0-9a-f]{64}$/;
 
@@ -35,11 +45,12 @@ const LATEST = 'public, max-age=60';
 // Values never change, but markers do (superseded by a revision #179, model withdrawn by rollback #185), so reads by id stay short.
 const MARKED = 'public, max-age=300';
 
-export async function handleSnapshots(request, env, { evaluators = {}, now = () => new Date().toISOString(), maxAgeSeconds = Infinity } = {}) {
+export async function handleSnapshots(request, env, { evaluators = SNAPSHOT_EVALUATORS, now = () => new Date().toISOString(), maxAgeSeconds = Infinity } = {}) {
   const url = new URL(request.url);
+  if (url.pathname !== '/api/v1/snapshots' && !url.pathname.startsWith('/api/v1/snapshots/')) return null;
   if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405, NO_STORE);
   const parts = url.pathname.replace(/^\/api\/v1\/snapshots\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
-  const db = env.DB;
+  const db = env.HEALTH_DB;
 
   if (parts[0] === 'latest' && parts.length === 1) {
     const cohort = url.searchParams.get('cohort');
@@ -62,6 +73,7 @@ export async function handleSnapshots(request, env, { evaluators = {}, now = () 
     if (parts.length === 5) {
       const r = await reconstruct(db, id, type, sid, evaluators);
       if (r.status === 'integrity_error') return json(r, 500, NO_STORE);
+      if (r.status === 'evaluator_unavailable') return json({ status: r.status, snapshot_id: id, subject: publicSubject(type, sid), family_id: r.family_id }, 503, NO_STORE);
       if (r.status !== 'ok') return json({ status: r.status }, 404, NO_STORE);
       return json({ snapshot_id: id, subject: publicSubject(type, sid), ...r, published: tagValues(r.published), recomputed: tagValues(r.recomputed) }, 200, IMMUTABLE, id);
     }
