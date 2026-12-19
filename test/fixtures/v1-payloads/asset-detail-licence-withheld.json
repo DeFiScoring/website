@@ -12,7 +12,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"4e13d8b9d7dc0edea8267e44bb25aebe\""
+    "etag": "\"dbb3bcf59a7c4d74cc3ed38ae333d01a\""
   },
   "body": {
     "data": {
@@ -113,7 +113,7 @@
       "relationships": [],
       "corrections": {
         "marker": "none",
-        "policy_url": "/docs/methodology/corrections/",
+        "policy_url": "/methodology/corrections/",
         "log": "/api/v1/assets/ast_3dxs40pqg3tgzhers8f4hf56e8/corrections"
       }
     },

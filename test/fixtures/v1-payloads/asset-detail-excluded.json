@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"75f176b55bf9aa8d2f589210fddd9ae8\""
+    "etag": "\"54bf44c873daafbed90658f745e05dd5\""
   },
   "body": {
     "data": {
@@ -34,7 +34,7 @@
         ],
         "policy_version": "1.0.0",
         "decided_at": "2026-11-01T00:00:00.000Z",
-        "policy_url": "/docs/methodology/inclusion-policy/"
+        "policy_url": "/methodology/inclusion-policy/"
       },
       "null_reasons": {
         "ticker": "not-recorded",
@@ -93,7 +93,7 @@
       "relationships": [],
       "corrections": {
         "marker": "none",
-        "policy_url": "/docs/methodology/corrections/",
+        "policy_url": "/methodology/corrections/",
         "log": "/api/v1/assets/ast_2e190n8mp5mfk1vxz20fct2wnq/corrections"
       }
     },
