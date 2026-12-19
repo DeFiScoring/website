@@ -1,0 +1,108 @@
+# Qualified experience consolidation (INT-070)
+
+- **Issue:** DeFiScoring/website#1138, session `DFS-20261219-INT-S24`.
+- **Status:** provisional.
+- **Audited commit:** `681edb54`.
+- **Nature:** internal engineering-intelligence tooling only. It is a pure module with no I/O, no
+  network access and no model.
+
+## What it does
+
+`tools/intel/experience/consolidate.mjs` builds an **experience generation**
+(`intel.experience-generation/1`) from approved lessons (`intel.lesson/1`). A generation is
+immutable and digest-bound. Each one names its parent and the revocation sequence it was built
+against. INT-072 compares, promotes and rolls back generations.
+
+A lesson carries:
+- a **kind**: `repair_pattern` (INT-039), `rejected_solution` (INT-041) or `guidance`;
+- a **claim**, made of a subject, a polarity (`do` / `avoid`) and a statement;
+- a **scope**: paths, `valid_from`, and optionally `valid_until`;
+- **dependencies** on other lessons;
+- **provenance**: sources, recorder and time.
+
+The id (`ls1:`) covers the kind, claim and scope. The digest covers everything except itself.
+
+## Rules
+
+1. **Admission (INT-025, provisional).** A lesson enters only with an `approved` admission bound to
+   its id and digest. The reviewer must be neither the submitter nor the recorder; this comparison
+   ignores case and surrounding spaces. A `revoked` admission always wins.
+2. **Rights (INT-023, provisional).** Use `rag` must be `granted` at build time. `unresolved` is
+   treated as denied.
+3. **Validity.** A lesson that is expired or not yet valid at build time is excluded.
+4. **Revocation (INT-029, provisional).** A lesson is excluded when its id is revoked, when one of
+   its sources is revoked, or when anything it depends on is revoked or missing (transitively).
+   The revocation sequence never decreases from parent to child. Dropping the notice after a
+   revocation is refused as well.
+5. **Conflicts.** These apply when two lessons have the same subject and overlapping scope, in both
+   paths and time:
+   - **Opposite polarity is a contradiction.** Both lessons are kept, both are marked `contested`,
+     and the pair is listed. Neither wins and they are never merged. `serve()` returns a contested
+     lesson only as a contradiction with both sides and their sources, never as guidance or avoid.
+   - **Same polarity is an overlap.** It is listed, and both lessons stay `consolidated`.
+6. **Nothing is dropped silently.** Every input lesson is either included or listed in `excluded`
+   with a reason.
+7. **Snapshots and determinism.** Lessons are snapshotted once, as plain data. Input order does not
+   change the digest.
+
+`verifyGeneration(gen, notice?)` checks:
+- the digest;
+- that each entry matches its lesson;
+- dependencies;
+- that every contradiction is marked `contested`, and nothing is `contested` without one;
+- that no lesson is revoked, directly or transitively, under the generation's own notice or a
+  newer one.
+
+An old generation that fails verification under a newer notice is no longer eligible. INT-072 uses
+this check when rolling back.
+
+### Exclusion reasons
+
+| Reason | Meaning |
+|---|---|
+| `invalid_lesson` | Fails `validateLesson` (schema, fields, id or digest) |
+| `not_admitted` | No approved admission for this id |
+| `admission_digest_mismatch` | Admission is for another version of the lesson |
+| `reviewer_not_independent` | Reviewer is the submitter or the recorder |
+| `rights_not_granted` | Use `rag` is denied or unresolved |
+| `revoked` | The lesson, or its admission, is revoked |
+| `revoked_source` | One of its sources is revoked |
+| `revoked_dependency` | Something it depends on is revoked (transitively) |
+| `dependency_missing` | Something it depends on is absent or excluded for another reason |
+| `expired` | `valid_until` is at or before the build time |
+| `not_yet_valid` | `valid_from` is after the build time |
+| `duplicate` | The same id appeared twice; the first is kept |
+
+### Refusals (no generation is built)
+
+| Refusal | Meaning |
+|---|---|
+| `notice_sequence_regressed` | The notice's sequence is lower than the parent's, or the notice was dropped after a revocation |
+| `notice_invalid` | The notice is malformed |
+| `parent_invalid` | The parent fails `verifyGeneration` |
+| `parent_after_build` | The parent was built after this build time |
+| `built_at_invalid` | The build time is not ISO UTC |
+
+## Dependencies
+
+| Issue | Status at audit | Used as |
+|---|---|---|
+| INT-025 (#1093) | claimed by S09, no PR | admission shape taken from INT-039 PR #1183's submission |
+| INT-029 (#1097) | claimed by S10, no PR | minimal notice: `{schema, sequence, issued_at, revoked[]}` |
+| INT-023 (#1091) | PR #1156, merged into #1150's branch, not main | a `rights(id, use, at)` decision function |
+| INT-039 (#1107) | PR #1183 open | lesson kind `repair_pattern` |
+| INT-041 (#1109) | PR #1184 open | lesson kind `rejected_solution`, always `avoid` |
+| INT-067 (#1135) | PR #1189 open | used by INT-072, not here |
+
+## Limitations
+
+- **No authoritative inputs.** All inputs are provisional shapes. No admitted lesson, signed notice
+  or rights record exists yet; the tests use synthetic lessons modelled on this repository's
+  history.
+- **Contradictions are only made visible.** They are not resolved. Resolving one needs a newer
+  admitted lesson plus revocation of the losing side.
+- **Conflicts are found by exact subject string.** Two subjects that mean the same thing but are
+  spelled differently are not detected.
+- **The notice signature is not checked here.** Signature verification belongs to INT-029.
+- **The linked architecture and register documents were not reachable from this session.**
+- **Independent review is still required.**

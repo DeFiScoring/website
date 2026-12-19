@@ -1,0 +1,26 @@
+{
+  "$comment": "Qualified experience consolidation contract (INT-070, DeFiScoring/website#1138). Internal engineering-intelligence tooling only; pure module, no model. tools/intel/experience/consolidate.mjs implements it; test/intel-experience-consolidation.mjs fails when the two disagree. Status provisional: every consumed interface is an open PR or an unbuilt issue at the audited commit.",
+  "contract": "intel.experience-consolidation",
+  "contract_version": "1",
+  "status": "provisional",
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "lesson_schema": "intel.lesson/1",
+  "generation_schema": "intel.experience-generation/1",
+  "provides": ["intel.experience-generation.v1", "intel.experience-serve.v1"],
+  "consumes": [
+    { "interface": "intel.admission-state.v1", "from": "INT-025", "issue": 1093, "status": "provisional", "use": "{ subject: { kind, id, digest }, state, reviewer, submitter } (the shape INT-039 PR #1183 submits); approved and independent, revoked wins" },
+    { "interface": "intel.revocation-notice.v1", "from": "INT-029", "issue": 1097, "status": "provisional", "use": "{ schema, sequence, issued_at, revoked[] } covering lesson ids and source ids; sequence never decreases across generations" },
+    { "interface": "intel-rights/1", "from": "INT-023", "issue": 1091, "status": "provisional", "use": "decision for use rag at build time; unresolved is denied (PR #1156 merged into #1150's branch, not main)" },
+    { "interface": "intel.repair-pattern.v1", "from": "INT-039", "issue": 1107, "status": "provisional", "use": "lesson kind repair_pattern, sources cite the candidate id" },
+    { "interface": "intel.rejected-solution.v1", "from": "INT-041", "issue": 1109, "status": "provisional", "use": "lesson kind rejected_solution, polarity always avoid (PR #1184)" },
+    { "interface": "intel.longitudinal-eval.v1", "from": "INT-067", "issue": 1135, "status": "provisional", "use": "not consumed here; INT-072 compares generations with it (PR #1189)" }
+  ],
+  "kinds": ["repair_pattern", "rejected_solution", "guidance"],
+  "polarities": ["do", "avoid"],
+  "lesson_id": "ls1:<first 32 hex of sha256 of canonical {schema, kind, claim, scope}>",
+  "digest": "sha256 over canonical JSON without the digest field (lessons and generations)",
+  "conflict_rule": "same claim.subject, overlapping paths (equal, directory prefix or trailing *) and overlapping validity: opposite polarity = contradiction (both kept, both contested, listed); same polarity = overlap (both consolidated, listed)",
+  "serve_rule": "consolidated do -> guidance; consolidated avoid -> avoid; contested -> only as a contradiction with both sides and their sources",
+  "exclusion_reasons": ["invalid_lesson", "not_admitted", "admission_digest_mismatch", "reviewer_not_independent", "rights_not_granted", "revoked", "revoked_source", "revoked_dependency", "dependency_missing", "expired", "not_yet_valid", "duplicate"],
+  "refusals": ["notice_sequence_regressed", "notice_invalid", "parent_invalid", "built_at_invalid", "parent_after_build"]
+}
