@@ -1569,32 +1569,32 @@
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/snapshots/{id}",
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}",
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct",
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/watchlists/assets",
