@@ -2,6 +2,23 @@
 
 Date: 2026-12-15. Base: `origin/main` 4f50091a (merge of #683). All work is offline and uses synthetic or in-repo public catalog data. This session made no merge, deployment, production setting, credential or live-provider call. It did not edit `test/run.mjs`, `worker/index.js`, workflows or `admin.js`, and allocated no migration. Simulated rankings are fixtures only. None is published as market data.
 
+## Update 2026-12-19: merged
+
+All three S07 PRs and S04's #684 have merged into `main`. The owner merged them; this session merged nothing.
+
+| PR | Merged (UTC) | Merge commit |
+|---|---|---|
+| https://github.com/DeFiScoring/website/pull/705 (#159, #153, #149) | 2026-12-15 23:43 | `b3a268a7` |
+| https://github.com/DeFiScoring/website/pull/691 (#166) | 2026-12-16 23:38 | `1e3b4946` |
+| https://github.com/DeFiScoring/website/pull/707 (#168) | 2026-12-18 18:35 | `9f21a711` |
+| https://github.com/DeFiScoring/website/pull/684 (S04; #587, #588) | 2026-12-15 21:57 | `a22796e1` |
+
+Effects on the task table below:
+- Task 19: the "(undecided, #587)" test labels are no longer on `main`.
+- Tasks 1, 4, 6, 13 and 15: their "pending #691/#705/#707" notes are resolved.
+- The remaining items, data dependencies and next repository steps are unchanged.
+- Resume step 1 is done. Start at step 2, from current `origin/main` (`c857730c` when this update was written).
+
 ## PRs from this session
 
 | PR | Issues | Head (tested) | Tests on that head | CI |
