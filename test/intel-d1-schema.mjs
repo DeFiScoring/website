@@ -82,8 +82,8 @@ function seedCore(db, tag = "x") {
   for (const f of FILES.slice(1)) db.exec(readFileSync(path.join(DIR, f), "utf8"));
   const after = ["ei_artifacts", "ei_provenance", "ei_evidence"].map((t) => JSON.stringify(db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all()));
   check("upgrading 0001 → current keeps every prior row byte for byte", before.every((b, i) => b === after[i]));
-  check("upgraded schema is version 2 and FK-clean",
-    db.prepare("SELECT MAX(version) v FROM ei_schema_versions").get().v === 2 && db.prepare("PRAGMA foreign_key_check").all().length === 0);
+  check("upgraded schema is the current version and FK-clean",
+    db.prepare("SELECT MAX(version) v FROM ei_schema_versions").get().v === FILES.length && db.prepare("PRAGMA foreign_key_check").all().length === 0);
   // Prior data is usable by the new tables.
   db.prepare("INSERT INTO ei_candidates (id,kind,content_digest,proposer_role,proposer_id,proposed_at) VALUES ('cnd_prior01','flaky-test',?,'processor','proc-1',?)").run(s.digest, T0 + 6);
   db.prepare("INSERT INTO ei_candidate_evidence VALUES ('cnd_prior01', ?)").run(s.evidenceId);

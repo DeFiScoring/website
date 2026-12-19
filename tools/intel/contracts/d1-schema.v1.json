@@ -7,7 +7,7 @@
   "database": "INTEL_DB: a separate D1 database for engineering intelligence; never HEALTH_DB",
   "migrations_dir": "tools/intel/migrations",
   "table_prefix": "ei_",
-  "current_schema_version": 2,
+  "current_schema_version": 3,
   "migrations": [
     {
       "version": 1,
@@ -18,6 +18,11 @@
       "version": 2,
       "file": "0002_intel_admission_releases.sql",
       "sha256": "639c103931dda3d8d3abb93f88bb8c5e305aa05729588b498050c7fb76de7d76"
+    },
+    {
+      "version": 3,
+      "file": "0003_intel_register.sql",
+      "sha256": "e6d579ab45992c9877deec72c1180a6bca6c084fbc2a81c4636610fff6a94a97"
     }
   ],
   "identities": {
@@ -168,6 +173,127 @@
       "triggers": [
         "trg_ei_provenance_no_delete",
         "trg_ei_provenance_no_update"
+      ]
+    },
+    "ei_register_deviations": {
+      "columns": [
+        "snapshot_id",
+        "seq",
+        "sheet",
+        "code",
+        "severity",
+        "column_name",
+        "row_id",
+        "line",
+        "detail"
+      ],
+      "foreign_keys": [
+        "snapshot_id -> ei_register_snapshots.id"
+      ],
+      "unique": [],
+      "indexes": [
+        "idx_ei_register_deviations_code"
+      ],
+      "triggers": [
+        "trg_ei_register_deviations_no_delete",
+        "trg_ei_register_deviations_no_update"
+      ]
+    },
+    "ei_register_rows": {
+      "columns": [
+        "sheet",
+        "row_id",
+        "version",
+        "content_digest",
+        "data_json",
+        "first_snapshot_id"
+      ],
+      "foreign_keys": [
+        "first_snapshot_id -> ei_register_snapshots.id"
+      ],
+      "unique": [],
+      "indexes": [],
+      "triggers": [
+        "trg_ei_register_rows_no_delete",
+        "trg_ei_register_rows_no_update",
+        "trg_ei_register_rows_version"
+      ]
+    },
+    "ei_register_snapshot_rows": {
+      "columns": [
+        "snapshot_id",
+        "sheet",
+        "row_id",
+        "version"
+      ],
+      "foreign_keys": [
+        "sheet -> ei_register_rows.sheet",
+        "row_id -> ei_register_rows.row_id",
+        "version -> ei_register_rows.version",
+        "snapshot_id -> ei_register_snapshots.id"
+      ],
+      "unique": [],
+      "indexes": [
+        "idx_ei_register_snapshot_rows_row"
+      ],
+      "triggers": [
+        "trg_ei_register_snapshot_rows_no_delete",
+        "trg_ei_register_snapshot_rows_no_update"
+      ]
+    },
+    "ei_register_snapshot_sheets": {
+      "columns": [
+        "snapshot_id",
+        "sheet",
+        "csv_bucket",
+        "csv_digest",
+        "status",
+        "rows_declared",
+        "rows_parsed",
+        "rows_accepted",
+        "header_json"
+      ],
+      "foreign_keys": [
+        "csv_bucket -> ei_artifacts.bucket",
+        "csv_digest -> ei_artifacts.digest",
+        "snapshot_id -> ei_register_snapshots.id"
+      ],
+      "unique": [],
+      "indexes": [
+        "idx_ei_register_snapshot_sheets_sheet"
+      ],
+      "triggers": [
+        "trg_ei_register_snapshot_sheets_no_delete",
+        "trg_ei_register_snapshot_sheets_no_update"
+      ]
+    },
+    "ei_register_snapshots": {
+      "columns": [
+        "seq",
+        "id",
+        "manifest_bucket",
+        "manifest_digest",
+        "register_id",
+        "method",
+        "exported_at",
+        "imported_at",
+        "contract_version",
+        "sheet_count",
+        "row_count",
+        "deviation_count"
+      ],
+      "foreign_keys": [
+        "manifest_bucket -> ei_artifacts.bucket",
+        "manifest_digest -> ei_artifacts.digest"
+      ],
+      "unique": [
+        "id",
+        "manifest_digest"
+      ],
+      "indexes": [],
+      "triggers": [
+        "trg_ei_register_snapshots_no_delete",
+        "trg_ei_register_snapshots_no_update"
       ]
     },
     "ei_release_members": {
