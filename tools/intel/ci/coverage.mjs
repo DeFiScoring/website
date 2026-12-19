@@ -20,8 +20,8 @@
 //              it is not a static branch count.
 //
 // A file in scope that no process loaded is reported `not_loaded`, never as
-// 0%. Run totals are the sums of the measured files, so they reconcile by
-// construction, and reconcile() checks that they do.
+// 0%. reconcile() recounts every file from the merged counts and checks the
+// file records and the run totals against that recount.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,6 +38,23 @@ export function relInRoot(url, root) {
   const rel = path.relative(root, p);
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
   return rel.split(path.sep).join("/");
+}
+/**
+ * Scope entries as repository-relative directory prefixes ending in "/".
+ * An absolute path, a segment that starts with "." (so "." and ".."), an
+ * empty segment, a backslash or an empty entry is rejected, never
+ * resolved: coverage stays inside the checkout.
+ * Returns { scope, rejected }.
+ */
+export function normaliseScope(list) {
+  const scope = [], rejected = [];
+  for (const raw of list || []) {
+    let s = String(raw).trim().replace(/^(\.\/)+/, "");
+    if (!s || s.startsWith("/") || /^[A-Za-z]:/.test(s) || s.includes("\\") || s.replace(/\/$/, "").split("/").some((p) => !p || p.startsWith(".")) || !/^[A-Za-z0-9_.\/@+-]+$/.test(s)) { rejected.push(String(raw)); continue; }
+    if (!s.endsWith("/")) s += "/";
+    if (!scope.includes(s)) scope.push(s);
+  }
+  return { scope, rejected };
 }
 export const inScope = (rel, scope) => !!rel && EXT.test(rel) && !rel.split("/").includes("node_modules") && scope.some((s) => rel.startsWith(s));
 
@@ -57,32 +74,88 @@ export function scopeFiles(root, scope = DEFAULT_SCOPE) {
   return [...new Set(out)].sort();
 }
 
+// Keywords after which a "/" starts a regular expression, not a division.
+const REGEX_AFTER_WORD = new Set(["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await"]);
+
 /**
  * Line starts and the set of countable lines (non-blank, not only comment).
- * A simple scanner: strings and template literals are skipped so a // or /*
- * inside them does not start a comment.
+ * A small lexer, not a parser: it skips comments, and it reads strings,
+ * template literals (with nested `${ }` expressions) and regular expression
+ * literals as single pieces, so a quote, backtick, // or /* inside them is
+ * not misread. A "/" starts a regular expression where an expression may
+ * begin: at the start, after an operator or opening bracket, or after a
+ * keyword such as return. Checked against a full JavaScript tokenizer
+ * (acorn) on every file under worker/, scripts/ and test/lib/, with no
+ * line differing (see the INT-009 pull request); test/ci-intel-coverage.mjs
+ * keeps the cases that the earlier scanner got wrong.
  */
 export function countableLines(src) {
   const starts = [0];
   for (let i = 0; i < src.length; i++) if (src[i] === "\n") starts.push(i + 1);
   const code = new Array(starts.length).fill(false);
   const firstCode = new Array(starts.length).fill(-1);
-  let i = 0, line = 0, mode = null; // null | "line" | "block" | quote char
+  let line = 0;
   const mark = (pos) => { if (!code[line]) { code[line] = true; firstCode[line] = pos; } };
+  const isWord = (c) => /[A-Za-z0-9_$]/.test(c);
+  let last = -1; // index of the last significant character outside comments
+  const regexAllowed = () => {
+    if (last < 0) return true;
+    const c = src[last];
+    if (c === ")" || c === "]" || c === "}" || c === '"' || c === "'" || c === "`") return false;
+    if (isWord(c)) { let k = last; while (k > 0 && isWord(src[k - 1])) k--; return REGEX_AFTER_WORD.has(src.slice(k, last + 1)); }
+    return true; // an operator, "(", "[", "{", ",", ";", ":" or "?"
+  };
+  // Template nesting: each entry is the brace depth at which a `${` opened.
+  const templ = [];
+  let depth = 0, i = 0;
+  // Reads a template literal's text from i (just after ` or }) to its end
+  // or to a `${`. Returns the next index.
+  const templateText = (j) => {
+    while (j < src.length) {
+      const c = src[j];
+      if (c === "\n") { line++; j++; continue; }
+      if (c === "\\") { mark(j); if (src[j + 1] === "\n") line++; j += 2; continue; }
+      if (c === "`") { mark(j); last = j; return j + 1; }
+      if (c === "$" && src[j + 1] === "{") { mark(j); templ.push(depth); depth++; last = j + 1; return j + 2; }
+      if (c !== " " && c !== "\t" && c !== "\r") mark(j);
+      j++;
+    }
+    return j;
+  };
   while (i < src.length) {
     const c = src[i], n = src[i + 1];
-    // A newline ends a // comment, and also a ' or " string: those cannot span
-    // lines, so a quote inside a regular expression literal cannot swallow
-    // the rest of the file.
-    if (c === "\n") { line++; if (mode === "line" || mode === '"' || mode === "'") mode = null; i++; continue; }
-    if (mode === "line") { i++; continue; }
-    if (mode === "block") { if (c === "*" && n === "/") { mode = null; i += 2; } else i++; continue; }
-    if (mode) { mark(i); if (c === "\\") { i += 2; if (src[i - 1] === "\n") line++; continue; } if (c === mode) mode = null; i++; continue; }
-    if (c === "/" && n === "/") { mode = "line"; i += 2; continue; }
-    if (c === "/" && n === "*") { mode = "block"; i += 2; continue; }
-    if (c === '"' || c === "'" || c === "`") { mark(i); mode = c; i++; continue; }
-    if (c !== " " && c !== "\t" && c !== "\r") mark(i);
-    i++;
+    if (c === "\n") { line++; i++; continue; }
+    if (c === " " || c === "\t" || c === "\r") { i++; continue; }
+    if (c === "/" && n === "/") { while (i < src.length && src[i] !== "\n") i++; continue; }
+    if (c === "/" && n === "*") { i += 2; while (i < src.length && !(src[i] === "*" && src[i + 1] === "/")) { if (src[i] === "\n") line++; i++; } i += 2; continue; }
+    if (c === "#" && n === "!" && i === 0) { while (i < src.length && src[i] !== "\n") i++; continue; }
+    mark(i);
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c && src[j] !== "\n") { if (src[j] === "\\") { if (src[j + 1] === "\n") { line++; j += 2; mark(j); continue; } j++; } j++; }
+      last = j; i = j + 1; continue;
+    }
+    if (c === "`") { i = templateText(i + 1); continue; }
+    if (c === "/" && regexAllowed()) {
+      let j = i + 1, cls = false;
+      while (j < src.length && src[j] !== "\n") {
+        const d = src[j];
+        if (d === "\\") { j += 2; continue; }
+        if (cls) { if (d === "]") cls = false; }
+        else if (d === "[") cls = true;
+        else if (d === "/") break;
+        j++;
+      }
+      j++;
+      while (j < src.length && /[a-z]/i.test(src[j])) j++;
+      last = j - 1; i = j; continue;
+    }
+    if (c === "{") depth++;
+    else if (c === "}") {
+      if (templ.length && templ[templ.length - 1] === depth - 1) { templ.pop(); depth--; i = templateText(i + 1); continue; }
+      depth--;
+    }
+    last = i; i++;
   }
   return { starts, code, firstCode };
 }
@@ -114,7 +187,7 @@ export function mergeV8(covFiles, { root, scope = DEFAULT_SCOPE, read = (p) => f
       if (!f) {
         let src;
         try { src = read(path.join(root, rel)); } catch { continue; }
-        f = { layout: countableLines(src), processes: [] };
+        f = { layout: countableLines(src), length: src.length, processes: [] };
         perFile.set(rel, f);
       }
       const fns = new Map();
@@ -123,7 +196,10 @@ export function mergeV8(covFiles, { root, scope = DEFAULT_SCOPE, read = (p) => f
         const r0 = fn.ranges[0];
         const key = `${r0.startOffset}:${r0.endOffset}`;
         // Two entries for one range (rare): keep the one with more detail.
-        if (!fns.has(key) || fn.ranges.length > fns.get(key).ranges.length) fns.set(key, { ranges: fn.ranges, script: r0.startOffset === 0 && fn.functionName === "" });
+        // The script's own range starts at 0 and runs to the end of the
+        // source; an anonymous function that merely starts at offset 0 is a
+        // function, not the script.
+        if (!fns.has(key) || fn.ranges.length > fns.get(key).ranges.length) fns.set(key, { ranges: fn.ranges, script: r0.startOffset === 0 && r0.endOffset >= f.length });
       }
       f.processes.push(fns);
     }
@@ -186,19 +262,34 @@ export function summarise(merged, { root, scope = DEFAULT_SCOPE, onDisk = scopeF
   };
 }
 
-/** Problems if the run totals are not the sums of the file totals. */
-export function reconcile(summary) {
+/**
+ * Problems found by recounting. Each measured file's counts are recounted
+ * from the merged hit maps (independently of summarise), the run totals
+ * are recounted from those, and both are compared with the summary.
+ */
+export function reconcile(summary, merged) {
   const problems = [];
+  const recount = (m) => { let covered = 0, total = 0; for (const n of m.values()) { total++; if (n > 0) covered++; } return { covered, total }; };
+  const same = (x, y) => !!x && !!y && x.covered === y.covered && x.total === y.total;
   const measured = summary.files.filter((f) => f.status === "measured");
+  if (merged) {
+    for (const f of measured) {
+      const m = merged.get(f.path);
+      if (!m) { problems.push("measured_file_not_merged"); continue; }
+      if (!same(f.lines, recount(m.lines)) || !same(f.branches, recount(m.branches)) || !same(f.functions, recount(m.functions))) problems.push("file_counts_differ_from_recount");
+    }
+    for (const rel of merged.keys()) if (!measured.some((f) => f.path === rel)) problems.push("merged_file_not_reported");
+  }
   for (const k of ["lines", "branches", "functions"]) {
-    const c = measured.reduce((a, f) => a + f[k].covered, 0), t = measured.reduce((a, f) => a + f[k].total, 0);
+    const src = merged ? measured.map((f) => merged.get(f.path)).filter(Boolean).map((m) => recount(m[k])) : measured.map((f) => f[k]);
+    const c = src.reduce((a, x) => a + x.covered, 0), t = src.reduce((a, x) => a + x.total, 0);
     const run = summary.run[k];
     if (measured.length === 0 ? run !== null : !run || run.covered !== c || run.total !== t) problems.push(`run_${k}_not_sum_of_files`);
     if (measured.some((f) => f[k].covered > f[k].total)) problems.push(`${k}_covered_exceeds_total`);
   }
   if (summary.files.some((f) => f.status === "not_loaded" && (f.lines || f.branches || f.functions))) problems.push("not_loaded_with_counts");
   if (summary.run.files_measured + summary.run.files_not_loaded !== summary.files.length) problems.push("file_count_mismatch");
-  return problems;
+  return [...new Set(problems)];
 }
 
 /** Reads every coverage-*.json in a NODE_V8_COVERAGE directory. Unreadable files are counted. */

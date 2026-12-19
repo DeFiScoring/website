@@ -601,7 +601,7 @@
         "coverage_scope": {
           "type": "string",
           "max_length": 300,
-          "pattern": "^[A-Za-z0-9_.\\/,@+-]+$",
+          "pattern": "^(?:[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*\\/)+(?:,(?:[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*\\/)+)*$",
           "nullable": true
         }
       }

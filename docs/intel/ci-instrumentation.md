@@ -116,16 +116,18 @@ A renamed check or a moved suite gets a new key, and its history is never merged
 
 A candidate names both keys. Whether to link the histories is a decision for the consumer or a reviewer, not something the producer does.
 
+The most similar name is chosen when several clear 0.6. Names are compared on their first 200 characters. Pairs whose lengths alone rule out 0.6 are not scored. At most 250,000 pairs are scored per comparison; past that, only `same_ordinal` candidates are reported and the result has `limited: true`.
+
 ## Coverage
 
 Coverage is collected only when `CI_INTEL_COVERAGE=1` is set together with `CI_INTEL_JSONL`. The runner then sets `NODE_V8_COVERAGE` to a temporary directory for every suite, reads it once at the end, and removes it.
 
-The scope is `worker/` by default. `CI_INTEL_COVERAGE_SCOPE` takes a comma-separated list of path prefixes. Files under `node_modules` and non-JS files are never in scope.
+The scope is `worker/` by default. `CI_INTEL_COVERAGE_SCOPE` takes a comma-separated list of repository-relative directories. Each becomes a prefix ending in `/`, so `worker` does not match `worker-legacy/`. An entry that is absolute, has a segment starting with `.` (so `.` and `..`), an empty segment or a backslash is rejected, never resolved. A rejected entry fails coverage for the whole run (`coverage: failed`, problem `coverage_scope_rejected`) rather than measuring less than was asked for. The schema enforces the same form on `coverage_scope`. Files under `node_modules` and non-JS files are never in scope.
 
 | Measure | Definition (`v8-precise`) |
 |---|---|
 | Lines | A non-blank line that is not only a comment. It is covered when, in some process, the innermost V8 range containing its first code character has a count above 0. This is close to `v8-to-istanbul`. |
-| Functions | Every V8 function range except the script's own. It is covered when some process called it. |
+| Functions | Every V8 function range except the script's own, which is the range from offset 0 to the end of the source. An anonymous function that merely starts at offset 0 is counted. A function is covered when some process called it. |
 | Branches | Every V8 block range inside a function: if/else arms, conditional and logical operands, loop bodies and catch blocks. |
 
 Coverage files from all processes are merged as follows:
@@ -145,7 +147,14 @@ Missing coverage is always explicit:
 | The coverage directory is missing, a coverage file is unreadable, or the totals do not reconcile | No coverage records, and the `execution` record says `coverage: failed`. The `ci-intel:` line names the problem. |
 | Coverage not requested | No coverage records, and `coverage: disabled`. |
 
-**Reconciliation.** The run record's line, branch and function totals are the sums of the measured file records, and `reconcile()` checks that before anything is written. A file record never has covered above total. The number of measured and not-loaded files equals the number of file records.
+**Reconciliation.** Before anything is written, `reconcile()` recounts every measured file from the merged hit counts, independently of the code that produced the summary, and checks that:
+- each file record equals its recount;
+- every merged file is reported;
+- the run's line, branch and function totals equal the sums of the recounts;
+- no file record has covered above total;
+- the measured and not-loaded files add up to the number of file records.
+
+The validator (INT-007) checks the same sums again on the artifact (`coverage_not_reconciled`).
 
 ## Execution metadata
 
@@ -184,5 +193,5 @@ node --import ./test/lib/blocking-stdio.mjs --import ./test/lib/net-guard.mjs te
 
 - **Branch totals are a lower bound.** V8 reports a block only once it has a count that differs from its parent's in some process. A branch that never diverged in any process is not counted. This is not a static branch count, and it can grow as more tests run.
 - **Code outside the Node process is not covered.** Worker code run through Wrangler or workerd, or bundled with esbuild, appears only where suites also import it directly in Node. Such files may be reported `not_loaded` although a workerd suite exercised them.
-- **Line comments are detected by a simple scanner.** It handles strings, template literals and regular expressions that contain quotes, but it is not a full JavaScript parser.
+- **Lines are found by a small lexer, not a parser.** It reads comments, strings, template literals (with nested `${ }`) and regular expression literals. It decides whether `/` starts a regular expression from the previous token, as tokenizers do. A regular expression right after `)` (for example `if (x) /re/.test(y)`) is read as division. Checked against acorn on every file under `worker/`, `scripts/` and `test/lib/` (475 files): no line differs. The earlier scanner differed on 5 files under `worker/`, all with a backtick in a regular expression.
 - **Source lines are only found for literal names.** Lines for checks with computed names are `not_found`.

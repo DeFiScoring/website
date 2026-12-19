@@ -19,7 +19,7 @@ import { record, testKey, assertionKey, validateArtifact, LIMITS } from "./schem
 import { checkName } from "../../../test/lib/run-summary.mjs";
 import { resolveLines } from "./assertion-source.mjs";
 import { collectExecution } from "./execution.mjs";
-import { readCoverageDir, mergeV8, summarise, reconcile, DEFAULT_SCOPE } from "./coverage.mjs";
+import { readCoverageDir, mergeV8, summarise, reconcile, normaliseScope, DEFAULT_SCOPE } from "./coverage.mjs";
 
 export const PRODUCER = Object.freeze({ name: "defi-test-runner", version: "1.0.0" });
 const MSG = 500;
@@ -164,8 +164,9 @@ export function coverageFrom(dir, { root, scope = DEFAULT_SCOPE }) {
   try {
     const { files, unreadable, missing } = readCoverageDir(dir);
     if (missing || unreadable) return { coverage: null, status: "failed", problems: [missing ? "coverage_dir_missing" : "coverage_file_unreadable"] };
-    const summary = summarise(mergeV8(files, { root, scope }), { root, scope });
-    const problems = reconcile(summary);
+    const merged = mergeV8(files, { root, scope });
+    const summary = summarise(merged, { root, scope });
+    const problems = reconcile(summary, merged);
     return problems.length ? { coverage: null, status: "failed", problems } : { coverage: summary, status: "enabled", problems: [] };
   } catch {
     return { coverage: null, status: "failed", problems: ["coverage_build_failed"] };
@@ -198,8 +199,11 @@ export function emitFromRunner({ file, results, startedAt, finishedAt = Date.now
   let res, cov = { coverage: null, status: "disabled", problems: [] };
   try {
     const provenance = provenanceFromEnv(env, { cwd, now: finishedAt });
-    if (coverageDir) cov = coverageFrom(coverageDir, { root: cwd, scope: coverageScope });
-    const execution = collectExecution({ root: cwd, env, coverage: cov.status, coverageScope: coverageScope.join(",") });
+    // A scope entry outside the checkout fails coverage as a whole rather
+    // than measuring less than was asked for.
+    const { scope, rejected } = normaliseScope(coverageScope);
+    if (coverageDir) cov = rejected.length || !scope.length ? { coverage: null, status: "failed", problems: ["coverage_scope_rejected"] } : coverageFrom(coverageDir, { root: cwd, scope });
+    const execution = collectExecution({ root: cwd, env, coverage: cov.status, coverageScope: (scope.length ? scope : DEFAULT_SCOPE).join(",") });
     const recs = buildRecords({ results, provenance, startedAt, finishedAt, exitCode, root: cwd, execution, coverage: cov.coverage });
     res = { ...writeArtifact(file, recs), dropped: recs.dropped };
   } catch (e) {

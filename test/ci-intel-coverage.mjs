@@ -15,12 +15,12 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { countableLines, mergeV8, summarise, reconcile, readCoverageDir, scopeFiles, relInRoot, inScope, METHOD } from "../tools/intel/ci/coverage.mjs";
+import { countableLines, mergeV8, summarise, reconcile, readCoverageDir, scopeFiles, relInRoot, inScope, normaliseScope, METHOD } from "../tools/intel/ci/coverage.mjs";
 import { literalLines, resolveLines } from "../tools/intel/ci/assertion-source.mjs";
 import { collectExecution } from "../tools/intel/ci/execution.mjs";
-import { compareRecords, similarity } from "../tools/intel/ci/compare.mjs";
-import { coverageFrom, buildRecords, provenanceFromEnv, toJsonl } from "../tools/intel/ci/emit.mjs";
-import { validateArtifact, record, testKey, assertionKey } from "../tools/intel/ci/schema.mjs";
+import { compareRecords, similarity, MAX_PAIRS } from "../tools/intel/ci/compare.mjs";
+import { coverageFrom, buildRecords, provenanceFromEnv, toJsonl, emitFromRunner } from "../tools/intel/ci/emit.mjs";
+import { validateArtifact, validateRecord, record, testKey, assertionKey } from "../tools/intel/ci/schema.mjs";
 import { validRecords, jsonl } from "./fixtures/ci-intel/build.mjs";
 import { suiteResult } from "./lib/suite-result.mjs";
 
@@ -74,10 +74,67 @@ const tampered2 = structuredClone(sAB); tampered2.files[0].lines = { covered: 0,
 check("reconcile names a not_loaded file that carries counts", reconcile(tampered2).includes("not_loaded_with_counts"));
 const tampered3 = structuredClone(sAB); tampered3.files.push({ path: "x.mjs", status: "measured", lines: { covered: 5, total: 4 }, branches: { covered: 0, total: 0 }, functions: { covered: 0, total: 0 } });
 check("reconcile names covered > total and the file count mismatch", (() => { const p = reconcile(tampered3); return p.includes("lines_covered_exceeds_total") && p.includes("file_count_mismatch"); })());
+// Independent recount (review finding 2): a file and the run changed the same
+// way still sum up, so only a recount from the merged counts catches it.
+const mergedAB = mergeV8([...A.files, ...B.files], { root, scope: SCOPE });
+check("reconcile with the merged counts passes the real summary", reconcile(sAB, mergedAB).length === 0, reconcile(sAB, mergedAB));
+const consistentLie = structuredClone(sAB); fileOf(consistentLie, SAMPLE).lines.covered += 1; consistentLie.run.lines.covered += 1;
+check("a file total and the run total raised together: sums agree, the recount does not",
+  reconcile(consistentLie).length === 0 && reconcile(consistentLie, mergedAB).includes("file_counts_differ_from_recount"), reconcile(consistentLie, mergedAB));
+const dropped = structuredClone(sAB); dropped.files = dropped.files.filter((f) => f.path !== SAMPLE); dropped.run = { lines: null, branches: null, functions: null, files_measured: 0, files_not_loaded: 1 };
+check("a merged file missing from the summary is named", reconcile(dropped, mergedAB).includes("merged_file_not_reported"), reconcile(dropped, mergedAB));
+// The script's own range (review finding 10): only a range from 0 to the end
+// of the source is the script; an anonymous function at offset 0 is counted.
+{
+  const len = fs.readFileSync(path.join(root, SAMPLE), "utf8").length;
+  const url = `file://${path.join(root, SAMPLE)}`;
+  const fake = { result: [{ url, functions: [
+    { functionName: "", ranges: [{ startOffset: 0, endOffset: len, count: 1 }] },
+    { functionName: "", ranges: [{ startOffset: 0, endOffset: 12, count: 0 }] },
+  ] }] };
+  const m = mergeV8([fake], { root, scope: SCOPE }).get(SAMPLE);
+  check("an anonymous function that starts at offset 0 is a function, not the script", m.functions.size === 1 && m.functions.get("0:12") === 0, [...m.functions]);
+}
+
+// The line lexer on what a simple scanner gets wrong (review finding 10).
+// Each case lists the 1-based lines that must count as code.
+for (const [label, src, want] of [
+  ["a regex literal with a backtick does not open a template", "const r = /^```json/;\n// c\nx();\n", [1, 3]],
+  ["a regex literal with /* does not open a comment", "const r = /a\\/*b/;\n\nx();\n", [1, 3]],
+  ["a regex after return, with a quote in a class", "function f(s) {\n  return /['\"]/.test(s);\n}\n// end\n", [1, 2, 3]],
+  ["division is not a regex: a / b / c", "const q = a / b / c;\n// note\ny();\n", [1, 3]],
+  ["a nested template inside ${ } keeps the outer template open", "const t = `a ${b ? `x` : 'y'} c\n\n// not a comment\n`;\nz();\n", [1, 3, 4, 5]],
+  ["// inside a string is not a comment", "const u = 'http://x';\n\nw();\n", [1, 3]],
+  ["a block comment over lines counts no line", "/* one\n two */\nv();\n", [3]],
+]) {
+  const { code } = countableLines(src);
+  const got = code.map((c, i) => (c ? i + 1 : 0)).filter(Boolean);
+  check(`line lexer: ${label}`, JSON.stringify(got) === JSON.stringify(want), got);
+}
 
 // ---- scope and paths
 check("only file: URLs inside the repository map to paths", relInRoot("file:///etc/passwd", root) === null && relInRoot("node:fs", root) === null && relInRoot(`file://${root}/worker/index.js`, root) === "worker/index.js");
 check("node_modules and non-JS files are out of scope", !inScope("worker/node_modules/x.js", ["worker/"]) && !inScope("worker/a.json", ["worker/"]) && inScope("worker/lib/a.js", ["worker/"]));
+// Scope entries (review finding 6).
+check("scope entries become directory prefixes: 'worker' does not match worker-legacy/",
+  JSON.stringify(normaliseScope(["worker", "./lib/", "worker/"])) === JSON.stringify({ scope: ["worker/", "lib/"], rejected: [] }) && !inScope("worker-legacy/a.js", normaliseScope(["worker"]).scope));
+for (const bad of ["/etc", "../x", "worker/../x", ".github", "a//b", "C:/x", "a\\b", ""]) {
+  check(`scope entry ${JSON.stringify(bad)} is rejected, never resolved`, normaliseScope([bad]).scope.length === 0 && normaliseScope([bad]).rejected.length === 1);
+}
+{
+  const exeOk = validRecords().find((r) => r.schema === "ci-intel/execution/1");
+  for (const bad of ["/etc/", "../x/", "worker/../x/", "worker", ".github/"]) {
+    check(`the schema rejects coverage_scope ${JSON.stringify(bad)}`, validateRecord({ ...exeOk, coverage: "enabled", coverage_method: "v8-precise", coverage_scope: bad }).errors.some((e) => e.field === "coverage_scope"));
+  }
+  check("the schema accepts coverage_scope 'worker/,lib/a/'", validateRecord({ ...exeOk, coverage: "enabled", coverage_method: "v8-precise", coverage_scope: "worker/,lib/a/" }).errors.length === 0);
+  const out = path.join(tmp, "bad-scope.jsonl"), logs = [];
+  const v8dir = fs.mkdtempSync(path.join(tmp, "v8-empty-"));
+  const res = emitFromRunner({ file: out, results: [], startedAt: Date.now() - 1000, exitCode: 0, env: {}, cwd: root, coverageDir: v8dir, coverageScope: ["../outside"], log: (l) => logs.push(l) });
+  const recs = fs.readFileSync(out, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const exe = recs.find((r) => r.schema === "ci-intel/execution/1");
+  check("a scope outside the checkout fails coverage as a whole: execution says failed, no coverage records, artifact valid",
+    res.written && exe?.coverage === "failed" && !recs.some((r) => r.schema === "ci-intel/coverage/1") && /coverage_scope_rejected/.test(logs.join("\n")), { res, exe, logs });
+}
 check("scopeFiles lists the fixture modules, sorted", scopeFiles(root, SCOPE).join() === [OTHER, SAMPLE].join());
 check("the default scope (worker/) lists the real Worker sources", scopeFiles(root).includes("worker/index.js") && scopeFiles(root).every((p) => p.startsWith("worker/")));
 
@@ -154,6 +211,22 @@ check("the moved-suite artifact is itself valid", validateArtifact(jsonl(movedSu
 const cmp2 = compareRecords(base, movedSuite);
 check("a moved suite file is a test rename candidate (same suite id), not merged", cmp2.tests.removed.length === 1 && cmp2.tests.added.length === 1 && cmp2.tests.rename_candidates[0]?.basis === "same_suite_id" && cmp2.tests.rename_candidates[0].from_key !== cmp2.tests.rename_candidates[0].to_key, cmp2.tests);
 check("similarity: a small edit is similar (>= 0.6), an unrelated name is not", similarity("rejects", "reject") >= 0.6 && similarity("adds", "rejects bad input") < 0.6 && similarity("x", "x") === 1 && similarity("", "x") === 0);
+// The most similar candidate wins, not the first (found while fixing review
+// finding 11), and the cost is bounded.
+{
+  const mk = (names) => {
+    const t = { schema: "ci-intel/test/1", id: "tst_x", key: "tk_x", suite: "s", source_path: "test/s.mjs" };
+    return [t, ...names.map((name, i) => ({ schema: "ci-intel/assertion/1", test: "tst_x", key: `ak_${name}`, name, ordinal: i + 1 }))];
+  };
+  const c = compareRecords(mk(["z", "alpha beta gamma"]), mk(["alpha beta gamXX zz", "alpha beta gamma!", "z"]));
+  check("rename candidate: the most similar name is chosen, not the first one that clears 0.6", c.assertions.rename_candidates.length === 1 && c.assertions.rename_candidates[0].to_name === "alpha beta gamma!", c.assertions.rename_candidates);
+  check("similarity compares names on their first 200 characters", similarity("a".repeat(5000) + "x", "a".repeat(5000) + "y") === 1);
+  const n = Math.ceil(Math.sqrt(2 * MAX_PAIRS)) + 2; // matched names are not rescored, so about n²/2 pairs
+  const many = (p) => Array.from({ length: n }, (_, i) => `${p}${String(i).padStart(6, "0")}`);
+  const t0 = Date.now(), big = compareRecords(mk(many("a")), mk(many("b")));
+  check(`more than MAX_PAIRS (${MAX_PAIRS}) name pairs: scoring stops, the result says limited`, big.limited === true && Date.now() - t0 < 20000, { limited: big.limited, ms: Date.now() - t0 });
+  check("names whose lengths rule out 0.6 are not scored and not similar", compareRecords(mk(["ab"]), mk(["ab and a great deal more text"])).assertions.rename_candidates.every((r) => r.basis !== "similar_name"));
+}
 {
   const rn = (from, to) => { const b = structuredClone(base); const t = b.find((r) => r.suite === "beta"); const i = b.findIndex((r) => r.schema === "ci-intel/assertion/1" && r.test === t.id); const { schema, id, ...f } = b[i]; b[i] = record("assertion", { ...f, name: to, key: assertionKey({ test_key: t.key, name: to, occurrence: 1 }) }); return b.filter((r) => r.schema !== "ci-intel/failure/1"); };
   const near = compareRecords(base, rn("rejects", "reject"));

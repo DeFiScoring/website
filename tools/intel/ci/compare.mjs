@@ -15,9 +15,15 @@ import { fileURLToPath } from "node:url";
 import { validateArtifact } from "./schema.mjs";
 
 export const SIMILARITY = 0.6;
+// Cost bounds: names are compared on their first NAME_CHARS characters, and
+// at most MAX_PAIRS name pairs are scored per comparison. Past that, only
+// same_ordinal candidates are reported and the result says it was limited.
+export const NAME_CHARS = 200;
+export const MAX_PAIRS = 250_000;
 
 /** Normalised Levenshtein similarity in [0, 1]. */
 export function similarity(a, b) {
+  a = String(a).slice(0, NAME_CHARS); b = String(b).slice(0, NAME_CHARS);
   if (a === b) return 1;
   const m = a.length, n = b.length;
   if (!m || !n) return 0;
@@ -48,7 +54,8 @@ function index(records) {
 /** Compares two validated record lists. */
 export function compareRecords(before, after) {
   const A = index(before), B = index(after);
-  const out = { tests: { unchanged: 0, added: [], removed: [], rename_candidates: [] }, assertions: { unchanged: 0, added: 0, removed: 0, rename_candidates: [] } };
+  const out = { tests: { unchanged: 0, added: [], removed: [], rename_candidates: [] }, assertions: { unchanged: 0, added: 0, removed: 0, rename_candidates: [] }, limited: false };
+  let pairs = 0;
   for (const [k, b] of B) if (!A.has(k)) out.tests.added.push({ key: k, suite: b.test.suite, source_path: b.test.source_path });
   for (const [k, a] of A) {
     if (!B.has(k)) { out.tests.removed.push({ key: k, suite: a.test.suite, source_path: a.test.source_path }); continue; }
@@ -63,9 +70,14 @@ export function compareRecords(before, after) {
       let best = null;
       for (const f of fresh) {
         if (used.has(f.key)) continue;
-        const s = similarity(g.name, f.name);
+        // Names whose lengths differ too much cannot reach SIMILARITY, so
+        // they are not scored; nor is any pair past MAX_PAIRS.
+        const la = Math.min(g.name.length, NAME_CHARS), lb = Math.min(f.name.length, NAME_CHARS);
+        const reachable = 1 - Math.abs(la - lb) / Math.max(la, lb, 1) >= SIMILARITY;
+        let s = 0;
+        if (reachable) { if (pairs < MAX_PAIRS) { pairs++; s = similarity(g.name, f.name); } else out.limited = true; }
         const basis = s >= SIMILARITY ? "similar_name" : g.ordinal === f.ordinal ? "same_ordinal" : null;
-        if (basis && (!best || s > best.similarity)) best = { f, s, basis };
+        if (basis && (!best || s > best.s)) best = { f, s, basis };
       }
       if (best) {
         used.add(best.f.key);

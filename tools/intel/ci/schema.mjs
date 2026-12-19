@@ -140,7 +140,10 @@ const FIELDS = {
     lockfile_sha256: t.nullable(t.str(64, SHA256)),
     coverage: t.enum("enabled", "disabled", "failed"),
     coverage_method: t.nullable(t.enum("v8-precise")),
-    coverage_scope: t.nullable(t.str(300, /^[A-Za-z0-9_.\/,@+-]+$/)),
+    // Comma-separated repository-relative directory prefixes, each ending in
+    // "/": no leading "/", and no segment that starts with "." (so no "."
+    // or ".." segment and no hidden directory).
+    coverage_scope: t.nullable(t.str(300, /^(?:[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*\/)+(?:,(?:[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*\/)+)*$/)),
   },
 };
 
