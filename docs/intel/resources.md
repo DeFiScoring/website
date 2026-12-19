@@ -8,7 +8,7 @@ Issue: INT-002 (#1070). Status: **proposed. Nothing provisioned.** Architecture:
 | Wrangler config | `tools/intel/infra/wrangler.jsonc`, separate from the production `wrangler.jsonc` |
 | Worker | `tools/intel/worker/index.js`: an inert skeleton |
 | Local options | `tools/intel/lib/config.mjs`: `miniflareOptions()` derives the emulation from the config |
-| D1 migrations | `tools/intel/infra/migrations/`, empty until INT-019 (#1087) |
+| D1 migrations | `tools/intel/infra/migrations/`, populated by INT-019 (#1087) |
 | Test | `test/intel-resources.mjs` |
 | Enforcement | INT-003 (#1071): `scripts/intel-isolation-check.mjs` |
 
