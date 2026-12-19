@@ -18,3 +18,7 @@ docs/handoffs/2026-12-15/browser-evidence/**/*.pdf binary
 test/fixtures/pro-reports/risk-sections/*.csv whitespace=cr-at-eol
 # S35 synthetic Pro report examples: CRLF CSVs and exact bytes are checked against manifest.json.
 docs/validation/pro-reports-s35/examples/* -text -whitespace
+# INT-021 (#1089) Master Register export fixtures are exact bytes: CSV lines end in
+# CRLF (RFC 4180, as Google Sheets exports them) and manifest.json pins each file's
+# sha256. Never normalized; only CR at end of line is allowed.
+test/fixtures/intel-register/**/*.csv -text whitespace=cr-at-eol
