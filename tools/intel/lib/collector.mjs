@@ -69,7 +69,7 @@ export function collectorContextProblems(env, { repo, policy = CONTRACT.collecto
   if (!m) out.push("GITHUB_WORKFLOW_REF is missing or malformed");
   else {
     if (repo && m[1] !== repo) out.push(`workflow belongs to ${m[1]}, not ${repo}`);
-    if (!policy.workflow_paths.includes(m[2])) out.push(`workflow ${m[2]} is not a trusted collector workflow`);
+    if (!policy.workflow_files.map((f) => `${policy.workflow_dir}/${f}`).includes(m[2])) out.push(`workflow ${m[2]} is not a trusted collector workflow`);
     if (!policy.refs.includes(m[3])) out.push(`workflow ref ${m[3]} is not ${policy.refs.join(" or ")}`);
   }
   return out;

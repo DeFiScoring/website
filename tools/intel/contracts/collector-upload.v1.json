@@ -7,7 +7,9 @@
   "collector_context": {
     "events": ["workflow_run"],
     "refs": ["refs/heads/main"],
-    "workflow_paths": [".github/workflows/intel-collector.yml"],
+    "workflow_dir": ".github/workflows",
+    "workflow_files": ["intel-collector.yml"],
+    "workflow_files_note": "File names only: the collector workflow is proposed, not yet in the repository (test/toolchain.mjs refuses a full path to a workflow that does not exist).",
     "environment": "intel-collector",
     "signing_secret": "INTEL_COLLECTOR_SIGNING_KEY"
   },

@@ -3,7 +3,7 @@
 # This file is documentation. It lives outside .github/workflows, so GitHub
 # never runs it, and it changes no required check. test/intel-collector.mjs
 # lints it with lintCollectorWorkflow() as the positive control for NT-T04-a.
-# Activating it (copying it to .github/workflows/intel-collector.yml, creating
+# Activating it (copying it into the workflows directory as intel-collector.yml, creating
 # the intel-collector environment and its secret) is an owner decision, after
 # INT-001 to INT-005 and INT-013 are reviewed.
 name: Intel collector

@@ -69,7 +69,7 @@ An artifact may carry `intel-provenance.json`. The collector compares it with th
 - the event is `workflow_run`;
 - the ref is `refs/heads/main`;
 - the repository is this one;
-- `GITHUB_WORKFLOW_REF` names `.github/workflows/intel-collector.yml` at `refs/heads/main`.
+- `GITHUB_WORKFLOW_REF` names the collector workflow (`intel-collector.yml` in the workflows directory; the contract lists file names because the workflow does not exist yet) at `refs/heads/main`.
 
 So a copy of the workflow on a branch, or a `pull_request_target` trigger, does not collect.
 
