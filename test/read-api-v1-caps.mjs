@@ -135,6 +135,24 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("no FDV or TVL under the ranking row", d.every((x) => !("fully_diluted_valuation" in x) && !("protocol_tvl" in x)));
   check("previous_snapshot_id points to T1", r.body.meta.coverage.snapshot.previous_snapshot_id === T1ID);
   check("current read: short revalidated cache", r.headers.get("cache-control") === "public, max-age=60, must-revalidate");
+  // #166: every ranked row names snapshot time, cap value and unit, and the
+  // price and supply source ids and observation times. Walk each cited id to
+  // its stored observation row: same subject, same source, same time.
+  const walk = [];
+  for (const x of d) {
+    for (const kind of ["price", "supply"]) {
+      const id = x.inputs[`${kind}_obs_id`];
+      const o = id ? db.db.prepare(`SELECT subject_id, source_id, observed_at FROM ${kind}_observations WHERE obs_id = ?`).get(id) : null;
+      walk.push({ subject: x.subject.subject_id, kind, ok: !!o && o.subject_id === x.subject.subject_id && o.source_id === x.inputs[`${kind}_source_id`]
+        && new Date(o.observed_at).toISOString() === x.inputs[`${kind}_observed_at`] });
+    }
+  }
+  check("chain (#166): each ranked row's price and supply ids lead to stored observations with the same subject, source and time",
+    walk.length === 2 * d.length && walk.every((w) => w.ok), walk.filter((w) => !w.ok));
+  check("chain (#166): snapshot time, cap value and unit are on every ranked response",
+    !!r.body.meta.coverage.snapshot.snapshot_at && d.every((x) => typeof x[MEASURE_KEY].value === "string" && x[MEASURE_KEY].unit === "USD"), r.body.meta.coverage.snapshot);
+  const fxFree = d.filter((x) => x.inputs.fx_obs_id === null);
+  check("chain (#166): no FX cited → fx source and time are null, never invented", fxFree.every((x) => x.inputs.fx_source_id === null && x.inputs.fx_observed_at === null));
 }
 
 // Withheld / excluded / tombstoned, and counts.
