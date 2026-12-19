@@ -75,6 +75,7 @@ flip("Clear HF", "worker/lib/alert-state.js", "v >= cfg.clear");
 
 // C01..C06: the composite changes listed in #592. C07..C11: the clamp
 // ceiling and the other four weights. C12: the 2026.12 candidate's rule.
+// X01..X05 (below): the 2026.12 expired-input exclusion (#146).
 for (const [before, after] of [
   ["Lr.lowestHealthFactor > 2.0)", "Lr.lowestHealthFactor >= 2.0)"],
   ["if (Ph.activeChains >= 3) {", "if (Ph.activeChains > 3) {"],
@@ -90,6 +91,17 @@ for (const [before, after] of [
   // C12: the candidate's exact-share comparison (#760).
   ["ph[EXACT_TOP_BP] > 8000,", "ph[EXACT_TOP_BP] >= 8000,"],
 ]) add("C", "Composite", SCORE, before, after);
+
+// X01..X05: the 2026.12 expired-input exclusion (#146): served version left
+// alone, candidate applies it, the gate/composite read the excluded pillars,
+// an excluded portfolio is no footprint, the live governance read is dated.
+for (const [before, after] of [
+  ["'2026.11': false, '2026.12': true", "'2026.11': true, '2026.12': true"],
+  ["'2026.11': false, '2026.12': true", "'2026.11': false, '2026.12': false"],
+  ["} = r.pillars);", "} = { ...r.pillars, governance: Gv, portfolio_health: Ph, loan_reliability: Lr });"],
+  ["(!Ph.excluded && (portfolio?.totalTokens || 0) > 0)", "((portfolio?.totalTokens || 0) > 0)"],
+  ["if (Gv.real) dated.push(", "if (false) dated.push("],
+]) add("X", "Exclusion", SCORE, before, after);
 
 // R01..R13: found when the suite was reviewed. How the account age is rounded
 // to days, the "above" branch of the two alert comparisons, the score-change

@@ -14,7 +14,7 @@
   "account": {
     "mode": "separate",
     "account_id": "UNPROVISIONED-intel-account",
-    "decision": "open: see docs/intel/architecture.md, Owner decision: account"
+    "decision": "decided 2026-12-19 by the designated owner: separate account (option A); see docs/intel/architecture.md, Owner decision: account"
   },
   "environments": ["intel"],
   "vars": {

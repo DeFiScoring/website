@@ -279,10 +279,11 @@
       "name": "Public blockchain RPC endpoints",
       "purpose": "Chain-state reads such as balances, positions and gas prices",
       "data": "The public wallet or contract address being read",
-      "call_sites": ["worker/lib/providers.js#ethCall", "worker/index.js#fetchGasPriceGwei"],
+      "call_sites": ["worker/lib/providers.js#ethCall", "worker/index.js#fetchGasPriceGwei", "worker/lib/chain/egress.js#rpcCall"],
       "browser_hosts": ["ethereum-rpc.publicnode.com", "eth.llamarpc.com", "arb1.arbitrum.io", "polygon-rpc.com"],
       "hosts": ["publicnode.com"],
       "privacy_names": [],
+      "evidence": "worker/lib/chain/egress.js#rpcCall is the chain RPC path for registry endpoints (#210): read-only JSON-RPC through an injected fetchImpl, to a host derived from the endpoint's locator, which is set by configuration, not in the repository. The registry seeds Alchemy, Moralis and Etherscan endpoints, and an endpoint may also be an owner node or a third party's hosted RPC. The owner names the providers behind enrolled endpoints before this row can be published.",
       "owner_attested": null
     },
     {
@@ -314,13 +315,13 @@
     {
       "id": "configured-feeds",
       "name": "Configured reference feeds",
-      "purpose": "Sanctions-list refresh and the protocol catalogue",
-      "data": "No user data; the Worker downloads a list",
-      "call_sites": ["worker/lib/sanctions.js#refreshSanctionsList", "worker/index.js#loadProtocolCatalog"],
+      "purpose": "Sanctions-list refresh, the protocol catalogue and configured market-data feeds",
+      "data": "No user data; the Worker downloads a list, or prices and supply for listed token identifiers",
+      "call_sites": ["worker/lib/sanctions.js#refreshSanctionsList", "worker/index.js#loadProtocolCatalog", "worker/lib/ingest-market-sink.js#fetchTransport"],
       "browser_hosts": [],
       "hosts": [],
       "privacy_names": [],
-      "evidence": "The host is set by configuration, not in the repository. The owner names the provider before this row can be published.",
+      "evidence": "The host is set by configuration, not in the repository. worker/lib/ingest-market-sink.js#fetchTransport (market_feed) calls the base URL of a #162 source adapter listed in the ingest source configuration through an injected fetchImpl; the reference adapter names no vendor and no market source is registered by default (#195). The owner names the provider before this row can be published.",
       "owner_attested": null
     },
     {
