@@ -2,6 +2,37 @@
 
 Date: 2026-12-15. Base: `origin/main` 4f50091a (merge of #683). All work is offline and uses synthetic or in-repo public catalog data. This session made no merge, deployment, production setting, credential or live-provider call. It did not edit `test/run.mjs`, `worker/index.js`, workflows or `admin.js`, and allocated no migration. Simulated rankings are fixtures only. None is published as market data.
 
+## Update 2026-12-19 (b): next items in progress
+
+https://github.com/DeFiScoring/website/pull/1065 (branch `claude/s07-next-items`, code tested at `62b1484`; changelog note added in `081ec6d`; base `c857730c`). Status: open. It covers four resume items:
+
+- **#157:** `lifecycle` is required and limited to the `registry_assets.status` values. Null reasons are checked against the schema's nullable fields.
+- **#149:** EXPLAIN checks for the remaining resolvers. They found a full scan of `registry_events` in `resolveAsset`, which is fixed through the existing subject index (no migration).
+- **#166:** ranking rows now carry source ids and observation times, and an integration test walks them to the stored observations.
+- **#168:** reorder and replay at the API stage (5 variants plus a mutant).
+
+Tests on this head:
+
+| Suite | Result |
+|---|---|
+| v1-payloads | 140/140 |
+| registry | 81/81 |
+| read-api-v1-caps | 162/162 |
+| cap-scenarios-api | 40/40 |
+| Full run | 408/410 suites |
+
+The two full-run failures are not from #1065:
+- `changelog`: main already has duplicate notes for #174 and #73, and main's "Tests result" check is red at `c857730c`.
+- `crypto-known-answers`: local `node_modules` was stale. It passes after `npm ci`.
+
+Also seen on main: the #172 `indicative_value` measure key and label schema checks are now in `test/v1-payloads.mjs`, from another session. Recheck the #172 row in the task table against main before working on it.
+
+Next repository items:
+1. The #149 approvals (owner).
+2. Carry `deployment-chains.js` and the rules from PR #497 to main (#164/#171).
+3. Integrated mutants for the remaining API scenarios (#168).
+4. The `handleV1` GET rate-limit option (#166), then the router line through #200.
+
 ## Update 2026-12-19: merged
 
 All three S07 PRs and S04's #684 have merged into `main`. The owner merged them; this session merged nothing.
