@@ -10,3 +10,7 @@ Design research only, on simulated data. Nothing in the product changes.
   issuer review and the RWA assistant.
 - The coverage register now counts 146 entries designed on phone and
   desktop (was 133) and 17 blockers (was 22). Every entry stays untested.
+- Six more K4 boards (report builder, template gallery, print, settings,
+  review queue, portfolio import) are included as alternatives for
+  comparison. They redraw screens other boards already cover and do not
+  change the coverage counts.
