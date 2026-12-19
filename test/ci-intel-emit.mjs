@@ -87,7 +87,7 @@ check("s-timeout: failed with a timeout failure record", T["s-timeout"]?.status 
 check("s-signal: failed with a signal failure record naming SIGKILL", T["s-signal"]?.status === "failed" && T["s-signal"].signal === "SIGKILL" && T["s-signal"].exit_code === null && failsOf("s-signal").map((f) => f.kind).join() === "signal", T["s-signal"]);
 check("s-result: the suite-result line gives passed 2/2", T["s-result"]?.status === "passed" && T["s-result"].checks_total === 2);
 check("test keys are the cross-run identities of repository, path and suite", kind("test").every((t) => t.key === testKey({ repository: "example/ci-fixture", source_path: `test/${t.suite}.mjs`, suite: t.suite })));
-check("assertions carry source_line_status not_resolved (resolved by INT-009)", kind("assertion").every((a) => a.source_line === null && a.source_line_status === "not_resolved"));
+check("assertions carry a resolved source-line status (INT-009): the PASS-line literals are not check names, so not_found or ambiguous, never guessed", kind("assertion").every((a) => a.source_line === null && ["not_found", "ambiguous"].includes(a.source_line_status)), kind("assertion").map((a) => a.source_line_status));
 
 // A re-run (attempt 3) keeps keys, changes ids.
 const art2 = path.join(box, "out", "attempt3.jsonl");

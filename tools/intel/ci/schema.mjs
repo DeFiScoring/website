@@ -1,8 +1,8 @@
 // CI intelligence artifact schemas, version 1 (INT-007, #1075).
 //
 // One artifact is a JSONL file: one record per line, UTF-8, "\n" line ends.
-// Eight record kinds: provenance, run, attempt, job, test, assertion,
-// failure and coverage. Every record carries
+// Nine record kinds: provenance, run, attempt, job, test, assertion,
+// failure, coverage and execution (INT-009). Every record carries
 //
 //   schema      "ci-intel/<kind>/<major>"; readers accept only the versions
 //               listed in SCHEMAS, so an unknown kind or version is rejected
@@ -65,6 +65,7 @@ const counts = () => t.nullable(t.obj({ covered: t.int(), total: t.int() }));
 
 export const PREFIX = Object.freeze({
   provenance: "prv", run: "run", attempt: "att", job: "job", test: "tst", assertion: "asr", failure: "fal", coverage: "cov",
+  execution: "exe",
 });
 export const KEY_PREFIX = Object.freeze({ test: "tk", assertion: "ak" });
 
@@ -78,6 +79,7 @@ export const ID_FIELDS = Object.freeze({
   assertion: ["test", "key"],
   failure: ["test", "assertion", "kind", "ordinal"],
   coverage: ["job", "scope", "path"],
+  execution: ["job"],
 });
 
 const FIELDS = {
@@ -125,6 +127,23 @@ const FIELDS = {
   coverage: {
     job: t.ref("job"), scope: t.enum("file", "run"), path: t.nullable(t.path()),
     status: t.enum("measured", "not_loaded"), lines: counts(), branches: counts(), functions: counts(),
+  },
+  // Runtime and tool versions of one job (INT-009, #1077).
+  execution: {
+    job: t.ref("job"), node_version: t.str(64, SEMVERISH), v8_version: t.str(64, SEMVERISH),
+    platform: t.str(32, /^[a-z0-9]+$/), arch: t.str(32, /^[a-z0-9_]+$/), os_release: t.nullable(t.str(100)),
+    runner_os: t.nullable(t.str(32)), runner_image: t.nullable(t.str(100)), cpu_count: t.int(1, 4096),
+    tools: t.obj({
+      npm: t.nullable(t.str(64, SEMVERISH)), wrangler: t.nullable(t.str(64, SEMVERISH)),
+      esbuild: t.nullable(t.str(64, SEMVERISH)), playwright: t.nullable(t.str(64, SEMVERISH)),
+    }),
+    lockfile_sha256: t.nullable(t.str(64, SHA256)),
+    coverage: t.enum("enabled", "disabled", "failed"),
+    coverage_method: t.nullable(t.enum("v8-precise")),
+    // Comma-separated repository-relative directory prefixes, each ending in
+    // "/": no leading "/", and no segment that starts with "." (so no "."
+    // or ".." segment and no hidden directory).
+    coverage_scope: t.nullable(t.str(300, /^(?:[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*\/)+(?:,(?:[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*\/)+)*$/)),
   },
 };
 
@@ -244,6 +263,7 @@ export function validateRecord(r) {
       if (r.status === "not_loaded" && measured.some(Boolean)) out.push({ code: "not_loaded_with_counts", field: "status" });
       if ((r.scope === "file") !== (r.path !== null)) out.push({ code: "scope_path_mismatch", field: "path" });
     }
+    if (kind === "execution" && (r.coverage === "enabled" ? r.coverage_method === null || r.coverage_scope === null : r.coverage_method !== null || r.coverage_scope !== null)) out.push({ code: "coverage_method_inconsistent", field: "coverage_method" });
     if (kind === "test" && r.checks_total !== null && r.checks_passed !== null && r.checks_passed > r.checks_total) out.push({ code: "passed_exceeds_total", field: "checks_passed" });
     if (kind === "test" && r.status === "passed" && (r.checks_total === null || r.checks_passed !== r.checks_total || r.checks_total === 0)) out.push({ code: "passed_inconsistent", field: "status" });
     if (kind === "assertion" && (r.source_line === null) !== (r.source_line_status !== "found")) out.push({ code: "source_line_inconsistent", field: "source_line" });
@@ -254,7 +274,7 @@ export function validateRecord(r) {
   return { kind, errors: out };
 }
 
-const PARENT = { run: null, attempt: "run", job: "attempt", test: "job", assertion: "test", failure: "test", coverage: "job" };
+const PARENT = { run: null, attempt: "run", job: "attempt", test: "job", assertion: "test", failure: "test", coverage: "job", execution: "job" };
 
 /**
  * Validates a whole JSONL artifact. Returns
