@@ -116,7 +116,7 @@ function checkOne(cfg, ctx, at, problems) {
   }
   if ("workers_dev" in cfg ? cfg.workers_dev !== false : !isEnv) add("workers-dev", "workers_dev", "workers_dev must be false");
   if ("preview_urls" in cfg ? cfg.preview_urls !== false : !isEnv) add("preview-urls", "preview_urls", "preview_urls must be false");
-  if ((cfg.routes && cfg.routes.length) || cfg.route) add("routes", "routes", "no route or custom domain is allowed");
+  if (cfg.route || ("routes" in cfg && !(Array.isArray(cfg.routes) && cfg.routes.length === 0))) add("routes", "routes", "no route or custom domain is allowed (routes must be an empty array)");
   if (cfg.triggers?.crons?.length) add("crons", "triggers.crons", "no cron until an owner decision adds one");
 
   // Vars: exactly the inventory's, nothing secret-looking.
@@ -149,6 +149,23 @@ function checkOne(cfg, ctx, at, problems) {
       if (b.type === "d1" && !insideIntel(configDir, b.migrations_dir || "")) add("migrations-outside-intel", `d1.${b.binding}.migrations_dir`, "migrations must live under tools/intel");
     }
     for (const w of want) if (!got.some((b) => bkey(b) === bkey(w))) add("missing-binding", `${w.type}.${w.binding ?? w.resource}`, "in the inventory but not the config");
+  }
+
+  // Each binding object may carry only its known fields: preview ids,
+  // remote: true, jurisdiction and the like are refused, not ignored.
+  const FIELDS = {
+    d1_databases: ["binding", "database_name", "database_id", "migrations_dir"],
+    r2_buckets: ["binding", "bucket_name"],
+  };
+  for (const [k, allowed] of Object.entries(FIELDS)) {
+    (Array.isArray(cfg[k]) ? cfg[k] : []).forEach((b, i) => {
+      for (const f of Object.keys(b || {})) if (!allowed.includes(f)) add("unexpected-field", `${k}[${i}].${f}`, `field ${f} is not allowed on this binding`);
+    });
+  }
+  if (cfg.queues) {
+    for (const f of Object.keys(cfg.queues)) if (!["producers", "consumers"].includes(f)) add("unexpected-field", `queues.${f}`, "not allowed");
+    (cfg.queues.producers || []).forEach((b, i) => { for (const f of Object.keys(b || {})) if (!["binding", "queue"].includes(f)) add("unexpected-field", `queues.producers[${i}].${f}`, "not allowed"); });
+    (cfg.queues.consumers || []).forEach((b, i) => { for (const f of Object.keys(b || {})) if (!["queue", "dead_letter_queue", "max_retries", "max_batch_size"].includes(f)) add("unexpected-field", `queues.consumers[${i}].${f}`, "not allowed"); });
   }
 
   // Production identifiers anywhere: values and keys, look-alikes included.
@@ -188,12 +205,17 @@ export function validate(cfg, { inventory, production, mode = "config", env = nu
   return problems;
 }
 
-// Imports that cross between tools/intel and worker/ (threat T15).
+// Imports that cross between tools/intel and worker/ (threat T15). Other
+// tools/intel code (CI tooling such as tools/intel/ci) may import repository
+// helpers; what runs in the intelligence Worker is held to tools/intel by the
+// resolved module graph instead.
 // files: [{ path: "tools/intel/x.mjs", source: "..." }], paths POSIX and
 // relative to the repository root.
 export function importViolations(files) {
   const out = [];
-  const re = /\b(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)|\bimport\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+  // A fast, approximate scan. The authoritative check is the resolved module
+  // graph (tools/intel/lib/module-graph.mjs), which a regex cannot be.
+  const re = /\b(?:import|export)\s[^'"`]*?from\s*['"`]([^'"`]+)['"`]|\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)|\bimport\s*['"`]([^'"`]+)['"`]|\brequire\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
   for (const f of files) {
     const dir = f.path.split("/").slice(0, -1);
     const src = f.source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
@@ -207,8 +229,35 @@ export function importViolations(files) {
       const fromWorker = f.path.startsWith("worker/");
       if (fromIntel && (target === "worker" || target.startsWith("worker/"))) out.push({ code: "cross-import", path: f.path, detail: `imports ${spec} (production worker/)` });
       if (fromWorker && target.startsWith("tools/intel")) out.push({ code: "cross-import", path: f.path, detail: `imports ${spec} (intelligence tree)` });
-      if (fromIntel && !target.startsWith("tools/intel/") && !(target === "worker" || target.startsWith("worker/"))) out.push({ code: "import-outside-intel", path: f.path, detail: `imports ${spec}, outside tools/intel` });
     }
   }
+  return out;
+}
+
+// The command line a deploy gate (INT-005) is about to run. A file-only
+// preflight cannot see flags that override the file, so the command itself
+// is allowlisted: `deploy`, optionally --config/-c <file>, --env/-e <name>
+// (an allowlisted environment), --dry-run and --outdir <dir>. Anything else
+// (--name, --route(s), --domain(s), --triggers/--schedule(s), --var,
+// --keep-vars, --compatibility-*, …) is refused. Independent review, #1071
+// finding 2.
+export function deployArgsProblems(args, { inventory, configPath = "tools/intel/infra/wrangler.jsonc" } = {}) {
+  const out = [];
+  const a = [...args];
+  if (a[0] === "wrangler") a.shift();
+  if (a.shift() !== "deploy") return [{ code: "deploy-command", path: "argv[0]", detail: "only `wrangler deploy` is allowed" }];
+  for (let i = 0; i < a.length; i++) {
+    let [flag, inline] = a[i].split(/=(.*)/s, 2);
+    const take = () => inline ?? a[++i];
+    if (flag === "--config" || flag === "-c") { const v = take(); if (v !== configPath) out.push({ code: "deploy-flag", path: flag, detail: `--config must be ${configPath}` }); }
+    else if (flag === "--env" || flag === "-e") { const v = take(); if (!inventory?.environments?.includes(v)) out.push({ code: "deploy-flag", path: flag, detail: `environment ${v} is not allowlisted` }); }
+    else if (flag === "--dry-run") { if (inline != null) out.push({ code: "deploy-flag", path: flag, detail: "--dry-run takes no value" }); }
+    else if (flag === "--outdir") take();
+    else {
+      out.push({ code: "deploy-flag", path: flag, detail: `${flag} is not allowed: it can override the checked config` });
+      if (inline == null && a[i + 1] != null && !a[i + 1].startsWith("-")) i++;
+    }
+  }
+  if (!a.some((x) => x === "--config" || x === "-c" || x.startsWith("--config="))) out.push({ code: "deploy-flag", path: "--config", detail: `--config ${configPath} is required` });
   return out;
 }

@@ -24,7 +24,10 @@ Everything is denied by default. The config passes only if every rule below hold
 | The vars are exactly the inventory's. A secret-looking name (`*SECRET*`, `*TOKEN*`, `*_KEY`, …) is refused outright. | `unexpected-var`, `var-mismatch`, `missing-var`, `secret-var` |
 | `main` and the D1 `migrations_dir` resolve inside `tools/intel/`. | `main-outside-intel`, `migrations-outside-intel` |
 | An env block may use only an allowlisted environment name (`intel`). Each block is checked with the same rules. `--env` must also be allowlisted. | `unknown-environment` (and `unexpected-key` for an env block that sets `name`, `account_id` or `main`) |
-| No import crosses between `tools/intel/` and `worker/`, and `tools/intel/` imports nothing else outside itself. | `cross-import`, `import-outside-intel` |
+| The intelligence Worker's **resolved module graph** (esbuild, bundled as a deploy would, symlinks followed) contains only files under `tools/intel/` or `node_modules`, and the production `worker/index.js` graph contains nothing from `tools/intel/`. A fast regex scan of `tools/intel` and `worker/` (template literals and `.ts` included) runs as well, but the graph check is the one that can't be fooled. Other `tools/intel` code, such as CI tooling, may import repository helpers. | `cross-import`, `bundle-failed` |
+| No symlink anywhere under `tools/intel/`, and `main` and the D1 `migrations_dir` must **really** resolve inside it (real path, not just the lexical path). | `symlink`, `main-outside-intel`, `migrations-outside-intel` |
+| Each binding object carries only its known fields. `preview_database_id`, `remote`, `jurisdiction`, `retry_delay` and the like are refused. `routes` must be an empty array. | `unexpected-field`, `routes` |
+| **Deploy command line** (`-- deploy …`): only `deploy --config <this config> [--env <allowlisted>] [--dry-run] [--outdir <dir>]`. `--name`, `--route(s)`, `--domain(s)`, `--triggers`, `--schedule(s)`, `--var`, `--keep-vars`, `--compatibility-*` and any other flag would override the checked file, so they are refused. | `deploy-flag`, `deploy-command` |
 | The inventory itself names no production identifier. | `production-id` |
 | **Preflight only:** no `UNPROVISIONED-` placeholder remains. | `placeholder` |
 
@@ -51,7 +54,17 @@ The output names where the matching production value came from (for example `the
 
 ### For INT-005 (deploy gate)
 
-The isolated deploy workflow should run `--preflight --env <env>` **before** any `wrangler` command that talks to Cloudflare, and stop on a non-zero exit. The validator is pure, so the gate can also import `validate()` directly. This PR does not add or change any workflow or required check.
+The isolated deploy workflow should run, **before** any `wrangler` command that talks to Cloudflare, the exact command it is about to run:
+
+```bash
+node scripts/intel-isolation-check.mjs --preflight --env <env> -- deploy --config tools/intel/infra/wrangler.jsonc --env <env>
+```
+
+It should then run that command verbatim, and stop on a non-zero exit. A file-only preflight cannot see flags that override the file, which is why the command line itself is checked (independent review, finding 2).
+
+The gate should also pin the Wrangler version. Wrangler 4.173 prefers the config's `account_id` over `CLOUDFLARE_ACCOUNT_ID`, but that behaviour belongs to the version. Its API token should be scoped to the intelligence account only.
+
+This PR does not add or change any workflow or required check.
 
 ## Provisioning changes the allowlist, not the rules
 
@@ -61,4 +74,5 @@ When the designated owner approves provisioning, the real account id and D1 id a
 
 - The checker reads files only. It cannot see dashboard-only settings, such as R2 public access, a custom domain added in the dashboard, or the scopes of an API token. Those are verified at provisioning (INT-004, INT-005).
 - Look-alike detection covers case and dashes, plus substrings for identifiers of 12 or more characters. A short production name such as the Worker name is matched exactly, so a name that merely contains it, like `defiscoring-intel`, is allowed.
-- The import scan is static. It sees `import`, `export … from`, `import()` and `require()` with string literals, and not computed specifiers.
+- The module-graph check sees what esbuild can resolve statically. A fully computed specifier (`import(x)`) isn't bundled at all, so it can't pull production code into the deploy, but the Worker could still fetch it at runtime only if it had a route to it, and it has none.
+- The deny-list holds only what the production `wrangler.jsonc` contains. The `workers.dev` subdomain, zone ids and dashboard-only resources are not in it. A change that edits the root config also changes the deny-list in the same change; review of `wrangler.jsonc` and `tools/intel/contracts/` (for example through CODEOWNERS, an owner decision) closes that gap.

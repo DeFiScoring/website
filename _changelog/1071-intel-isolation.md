@@ -8,3 +8,10 @@
 - `scripts/intel-isolation-check.mjs --preflight` also refuses unprovisioned placeholders. It is the check INT-005's deploy gate runs.
 - `test/intel-isolation.mjs` drives 40 fixture cases (37 negative). The negative cases cover production ids, unexpected bindings and the wrong account; the test also runs the CLI.
 - No workflow or required check changes.
+- Hardened after the independent review:
+  - import isolation is checked on the resolved module graph (esbuild, symlinks followed), so template-literal, string-comment, `.ts` and symlink bypasses are caught;
+  - symlinks under `tools/intel` are refused, and `main` and `migrations_dir` must really resolve inside it;
+  - binding fields are allowlisted, and `routes` must be an empty array;
+  - `-- deploy …` checks the exact deploy command line, refusing `--name`, `--route`, `--var` and other overrides.
+
+  The threat matrix gains T17 to T20 (binding scope, signing-key custody, sync-client unpacking, supply chain) and NT-T14-b.

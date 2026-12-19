@@ -15,16 +15,28 @@
 //   --config <file>      another intelligence config (fixtures)
 //   --inventory <file>   another binding inventory
 //   --production <file>  another production config to derive the deny-list from
-//   --no-imports         skip the import scan (fixtures)
+//   --no-imports         skip the import, module-graph and symlink checks (fixtures)
+//   -- deploy [flags]    also check the deploy command line a gate will run:
+//                        only --config <this config>, --env <allowlisted>,
+//                        --dry-run and --outdir are allowed (deployArgsProblems)
+//
+// Import isolation is checked on the resolved module graph: esbuild bundles
+// the intelligence Worker's main (and the production worker/index.js) the way
+// a deploy would, and every input's real path must stay on its side. Symlinks
+// under tools/intel are refused, and main and the D1 migrations_dir must
+// really resolve inside tools/intel.
 //   --json               machine-readable output
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJsonc } from "../tools/intel/lib/config.mjs";
-import { validate, importViolations, ISOLATION_VERSION } from "../tools/intel/isolation.mjs";
+import { validate, importViolations, deployArgsProblems, ISOLATION_VERSION } from "../tools/intel/isolation.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const args = process.argv.slice(2);
+const argv = process.argv.slice(2);
+const dash = argv.indexOf("--");
+const args = dash === -1 ? argv : argv.slice(0, dash);
+const deployArgs = dash === -1 ? null : argv.slice(dash + 1);
 const opt = { config: "tools/intel/infra/wrangler.jsonc", inventory: "tools/intel/contracts/bindings.v1.json", production: "wrangler.jsonc", preflight: false, env: null, json: false, imports: true };
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -51,11 +63,20 @@ const configDir = path.relative(root, path.dirname(abs(opt.config))).split(path.
 
 const problems = validate(cfg, { inventory, production, mode: opt.preflight ? "preflight" : "config", env: opt.env, configDir });
 
+if (deployArgs) problems.push(...deployArgsProblems(deployArgs, { inventory, configPath: opt.config }));
+
 if (opt.imports) {
+  const g = await import("../tools/intel/lib/module-graph.mjs");
+  problems.push(...g.symlinkProblems({ root }));
+  problems.push(...g.realPathProblems(configDir, cfg.main, "main", { root }));
+  for (const d of cfg.d1_databases || []) problems.push(...g.realPathProblems(configDir, d.migrations_dir, "migrations", { root }));
+  const mainProblems = problems.some((p) => p.code.startsWith("main-"));
+  if (!mainProblems) problems.push(...await g.intelGraphProblems(path.join(configDir, cfg.main), { root }));
+  problems.push(...await g.productionGraphProblems(production.main || "worker/index.js", { root }));
   const walk = (dir) => !fs.existsSync(abs(dir)) ? [] : fs.readdirSync(abs(dir), { withFileTypes: true }).flatMap((e) => {
     const p = `${dir}/${e.name}`;
     if (e.isDirectory()) return e.name === "node_modules" ? [] : walk(p);
-    return /\.(m?js|cjs)$/.test(e.name) ? [p] : [];
+    return /\.(m?[jt]sx?|c[jt]s)$/.test(e.name) ? [p] : [];
   });
   const files = [...walk("tools/intel"), ...walk("worker")].map((p) => ({ path: p, source: fs.readFileSync(abs(p), "utf8") }));
   problems.push(...importViolations(files));

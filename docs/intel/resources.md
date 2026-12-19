@@ -62,12 +62,13 @@ None of these steps has been taken. Each needs the designated owner's approval a
    - the D1 database;
    - the three R2 buckets, with public access off and no custom domain;
    - the two queues.
-3. Record the real ids in `tools/intel/infra/wrangler.jsonc`, replacing the placeholders. The INT-003 preflight must pass: it refuses production ids, the production account, extra bindings and any leftover placeholder.
+3. Record the real account id and D1 id in **both** `tools/intel/contracts/bindings.v1.json` and `tools/intel/infra/wrangler.jsonc`, replacing the placeholders. They must match exactly. The INT-003 preflight must pass: it refuses production ids, the production account, extra bindings, a mismatch between the two files and any leftover placeholder.
 4. Deploy only through INT-005's gated workflow.
 
 ## Limitations
 
 - The skeleton processes nothing. Ingest is INT-013, processing INT-017, and the schema INT-019.
 - The local queue emulation retries immediately (`retryDelay: 0`). Remote retry delays and batch timeouts come from Cloudflare defaults, to be set by INT-017.
-- The R2 `public: false` flag is a declaration that the preflight checks. Bucket public access is a dashboard and API setting, verified at provisioning time.
+- The R2 `public: false` flag in the inventory is a declaration only: no Wrangler field expresses bucket public access, so the preflight cannot check it. Public access and custom domains are bucket settings in the account, verified by hand at provisioning time.
+- `/healthz` is unauthenticated and lists binding names. That is harmless while the Worker has no route and no `workers.dev` URL. INT-013 must authenticate it or remove it before ingest gets a route.
 - Cost and quotas belong to INT-006. No plan or limit is assumed here.
