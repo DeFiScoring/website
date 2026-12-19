@@ -154,7 +154,8 @@ export function replay({ gen, seed, case_index }) {
  *   examples (explicit inputs checked before the random cases),
  *   maxDiscardRatio, maxCases (default runs × 10), maxShrinkAttempts,
  *   maxExampleDiscardRatio (default maxDiscardRatio; examples are counted apart
- *   from random cases), discardBudgets ({ [reason]: max ratio of random cases }).
+ *   from random cases), discardBudgets ({ [reason]: max ratio of random cases },
+ *   tested as a one-sided binomial bound at BUDGET_ALPHA, see overBudgetCount).
  * A passing result may carry tags ({ ok: true, tags: [...] }): they are counted
  * in report.tags, e.g. to show that a boundary was reached.
  * Returns the report described in tools/intel/contracts/financial-invariants.v1.json.
@@ -219,11 +220,39 @@ export function checkProperty({ name, gen, prop, runs = DEFAULTS.runs, seed, ass
   }
   report.cases = i;
   finish(report, discardedBefore);
-  const overBudget = Object.entries(discardBudgets).filter(([k, max]) => report.cases && (report.discard_reasons[k] || 0) / report.cases > max);
+  const overBudget = Object.entries(discardBudgets).filter(([k, max]) => overBudgetCount(report.discard_reasons[k] || 0, report.cases, max));
   if (report.discard_ratio > maxDiscardRatio) { report.ok = false; report.failure = FAILURES.TOO_MANY_DISCARDS; }
-  else if (overBudget.length) { report.ok = false; report.failure = FAILURES.DISCARD_BUDGET; report.failure_detail = Object.fromEntries(overBudget.map(([k, max]) => [k, { ratio: report.discard_reasons[k] / report.cases, max }])); }
+  else if (overBudget.length) { report.ok = false; report.failure = FAILURES.DISCARD_BUDGET; report.failure_detail = Object.fromEntries(overBudget.map(([k, max]) => [k, { ratio: report.discard_reasons[k] / report.cases, max, count: report.discard_reasons[k], cases: report.cases, p_value: binomialUpperTail(report.discard_reasons[k], report.cases, max) }])); }
   else if (report.passed - passedBefore < runs) { report.ok = false; report.failure = FAILURES.TOO_FEW_CASES; }
   return report;
+}
+/* Significance level of a per-reason discard budget: one false alarm in 1000 runs of a property whose true rate is at the budget. */
+export const BUDGET_ALPHA = 0.001;
+/**
+ * P(X >= k) for X ~ Binomial(n, p), summed in log space (exact enough for the
+ * case counts a property run produces).
+ */
+export function binomialUpperTail(k, n, p) {
+  if (k <= 0) return 1;
+  if (k > n) return 0;
+  if (p <= 0) return 0;
+  if (p >= 1) return 1;
+  const lf = [0];
+  for (let i = 1; i <= n; i++) lf[i] = lf[i - 1] + Math.log(i);
+  let sum = 0;
+  for (let i = k; i <= n; i++) sum += Math.exp(lf[n] - lf[i] - lf[n - i] + i * Math.log(p) + (n - i) * Math.log1p(-p));
+  return Math.min(1, sum);
+}
+/**
+ * A reason is over its budget `max` (a share of the random cases) when its
+ * count is above max·cases AND that count would be unlikely (p < BUDGET_ALPHA)
+ * if the reason's true rate were max. A plain ratio test fails small runs by
+ * chance: 3 discards in 24 cases is 12.5% against a 10% budget, yet happens
+ * often at a true rate of 3%.
+ */
+export function overBudgetCount(count, cases, max) {
+  if (!cases || count <= max * cases) return false;
+  return binomialUpperTail(count, cases, max) < BUDGET_ALPHA;
 }
 function finish(report, discardedBefore) {
   report.discard_ratio = report.cases ? (report.discarded - discardedBefore) / report.cases : 0;

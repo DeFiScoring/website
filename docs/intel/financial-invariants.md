@@ -68,7 +68,9 @@ both occur.
   `{ discard: true, reason }` after calling the system under test, discards a case.
   Discards are counted per reason. More than `maxDiscardRatio` discards
   (`too_many_discards`), a reason over its `discardBudgets` share
-  (`discard_budget_exceeded`), or fewer than `runs` tested cases within
+  (`discard_budget_exceeded`: the count is above the share *and* would occur
+  with probability below 0.001 if the reason's true rate were the share, so a
+  small run is not failed by chance), or fewer than `runs` tested cases within
   `maxCases` (`too_few_cases`) is a **failure**.
 - A property returns `true` / `{ ok: true, tags? }`, `false` / `{ ok: false, reason, detail }`,
   or `{ ok: true, known_divergence: "DIV-NNN", detail }`. A thrown error fails.

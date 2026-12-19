@@ -251,6 +251,19 @@ async function fullSuite() {
     check("harness: a minority of discarded examples is reported, not failed", exOk.ok && exOk.examples_discarded === 1 && exOk.example_discard_reasons.neg === 1);
     const bud = P.checkProperty({ name: "b", gen, assume: (n) => n !== 3, prop: () => true, seed: 1, runs: 100, discardBudgets: { assume: 0.01 } });
     check("harness: a per-reason discard budget fails a run that exceeds it", !bud.ok && bud.failure === "discard_budget_exceeded" && bud.failure_detail.assume.max === 0.01, bud.failure_detail);
+    // Regression (seed 31337, runInvariants runs 20): PM-03 drew 3 stale_input discards in 24 cases (12.5% > 10%)
+    // although the measured rate is about 3%. A budget is a binomial bound, not a raw ratio.
+    check("harness: budget: 3 of 24 against a 10% budget is chance, not a failure", P.overBudgetCount(3, 24, 0.1) === false && P.binomialUpperTail(3, 24, 0.1) > 0.1);
+    check("harness: budget: 30 of 100 against a 10% budget fails (p < 0.001)", P.overBudgetCount(30, 100, 0.1) === true && P.binomialUpperTail(30, 100, 0.1) < 1e-6);
+    check("harness: budget: a count at or below the share never fails; binomial tail edges", P.overBudgetCount(10, 100, 0.1) === false && P.overBudgetCount(0, 0, 0.1) === false
+      && P.binomialUpperTail(0, 10, 0.3) === 1 && P.binomialUpperTail(11, 10, 0.3) === 0 && Math.abs(P.binomialUpperTail(1, 1, 0.3) - 0.3) < 1e-12 && Math.abs(P.binomialUpperTail(2, 2, 0.5) - 0.25) < 1e-12);
+    const budAt = P.checkProperty({ name: "b2", gen: (rnd) => Math.floor(rnd() * 100), assume: (n) => n >= 3, prop: () => true, seed: 31337, runs: 200, discardBudgets: { assume: 0.1 } });
+    check("harness: budget: a true 3% rate passes a 10% budget", budAt.ok, budAt.failure_detail);
+    check("harness: budget: failure_detail names count, cases and p_value", bud.failure_detail.assume.count > 0 && bud.failure_detail.assume.cases === bud.cases && bud.failure_detail.assume.p_value < P.BUDGET_ALPHA);
+    for (const s of [31337, 1, 2, 3, 4]) {
+      const small = I.runInvariants({ sut, seed: s, runs: 20, only: ["PM-03", "LH-03"], provenance: { commit: "test" } });
+      check(`harness: budget: runInvariants runs 20 at seed ${s} is not failed by discard chance`, small.ok, small.results.filter((r) => !r.ok).map((r) => [r.id, r.failure, r.failure_detail]));
+    }
     const tg = P.checkProperty({ name: "t", gen, prop: (n) => ({ ok: true, tags: n === 0 ? ["zero"] : [] }), seed: 1, runs: 200 });
     check("harness: tags from passing cases are counted (boundary reach)", tg.ok && tg.tags.zero > 0);
     const bad = { schema: P.REGISTER_SCHEMA, entries: [
