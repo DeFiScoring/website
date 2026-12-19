@@ -66,7 +66,7 @@ the variable name.
 | `email`                | personal | Addresses, except reserved domains (`example.com/org/net`, `.invalid`, `.test`, `.localhost`) |
 | `ipv4_public`          | personal | Public IPv4. Private, loopback, CGNAT, link-local and documentation ranges are kept. |
 | `wallet_address`       | personal | `0x` + 40 hex |
-| `high_entropy`         | secret, **quarantine** | A token of 32+ characters with at least three character classes and Shannon entropy ≥ 4.0 that no definite detector claimed. Commit ids, sha256 digests, UUIDs and paths of words and digests are not tokens. |
+| `high_entropy`         | secret, **quarantine** | A token of 32+ characters with at least three character classes and Shannon entropy ≥ 4.0 that no definite detector claimed. Commit ids, sha256 digests, UUIDs and paths made of short lowercase words and digests (`intake/v1/<sha256>.json`) are not tokens; a mixed-case token split by slashes still is. |
 | `key_<detector>`       | as found, **quarantine** | Any detector firing on an object key. The key is redacted everywhere, including in the paths of findings beneath it. |
 | `too_deep`             | secret, **quarantine** | Nesting over 32 levels (validation already caps depth at 8–16). |
 

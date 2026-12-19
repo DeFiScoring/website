@@ -82,7 +82,9 @@ function uncertain(tok) {
   if (/^[A-Za-z]+$/.test(tok) || /^[0-9]+$/.test(tok)) return false;
   // A path made only of words and digests (an object key such as
   // quarantine/<sha256>) is not a token.
-  if (tok.includes("/") && tok.split("/").every((seg) => /^[A-Za-z_.-]{0,32}$/.test(seg) || /^[0-9a-f]{40}$|^[0-9a-f]{64}$/i.test(seg))) return false;
+  // Segments must be short lowercase words or digests (with an extension):
+  // base64 secrets mix cases, so splitting one on "/" does not pass.
+  if (tok.includes("/") && tok.split("/").every((seg) => /^[a-z0-9_.-]{0,16}$/.test(seg) || /^(?:[0-9a-f]{40}|[0-9a-f]{64})(?:\.[a-z]{1,8})?$/.test(seg))) return false;
   const classes = [/[a-z]/, /[A-Z]/, /[0-9]/, /[+/_=-]/].filter((r) => r.test(tok)).length;
   return classes >= 3 && entropy(tok) >= 4.0;
 }
