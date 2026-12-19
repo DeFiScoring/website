@@ -620,6 +620,29 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
     hq.body.data.filter((x) => x.rank_status === "excluded").length === 5, hq.body.data.map((x) => x.rank_status));
   check("history reads the restated revision for day 3", hq.body.data.find((x) => x.snapshot_at === iso(day(3))).snapshot_id === rs.snapshot_id);
 
+  // #166 consistency: for every point in a subject's history, the same snapshot
+  // read through /rankings?snapshot= and /capitalization?snapshot= gives the
+  // same rank and rank status. Three routes, one frozen answer.
+  {
+    const mismatches = [];
+    let compared = 0, ranked = 0;
+    for (const subj of [P, Q]) {
+      const hist = await g(`/api/v1/assets/${subj}/capitalization/history?limit=500`, { now: NOWA + 2 * H });
+      for (const pt of hist.body.data) {
+        const sid = encodeURIComponent(pt.snapshot_id);
+        const list = await g(`/api/v1/rankings/fungible?snapshot=${sid}&include=all`, { now: NOWA + 2 * H });
+        const row = list.body.data.find((r) => r.subject.subject_id === subj);
+        const cap = await g(`/api/v1/assets/${subj}/capitalization?snapshot=${sid}`, { now: NOWA + 2 * H });
+        compared++;
+        const a = { h: [pt.rank ?? null, pt.rank_status], l: row ? [row.rank ?? null, row.rank_status] : null, c: cap.status === 200 ? [cap.body.data.rank ?? null, cap.body.data.rank_status] : cap.status };
+        if (!pt.rank_status) mismatches.push({ subj, snapshot: pt.snapshot_id, why: "history point has no rank_status" });
+        if (JSON.stringify(a.h) !== JSON.stringify(a.l) || JSON.stringify(a.h) !== JSON.stringify(a.c)) mismatches.push({ subj, snapshot: pt.snapshot_id, ...a });
+        if (pt.rank != null) ranked++;
+      }
+    }
+    check(`#166: history, rankings?snapshot= and capitalization?snapshot= agree on rank and status (${compared} points)`, compared >= 20 && ranked >= 10 && mismatches.length === 0, { ranked, mismatches: mismatches.slice(0, 3) });
+  }
+
   // S04-068: history pages are stable across a snapshot and a restatement published mid-walk.
   const p1 = await g(`/api/v1/assets/${P}/capitalization/history?limit=5`, { now: NOWA + 2 * H });
   check("S04-068: page 1 has 5 points and a next link", p1.body.data.length === 5 && p1.body.links.next, p1.body.links);
