@@ -22,6 +22,7 @@ import { sanctionsStatus } from "../../lib/sanctions.js";
 import { allJobLag, parseDisabledJobs } from "../../lib/job-lag.js";
 import { freshnessReport } from "../../lib/freshness.js";
 import { ingestLagQueue } from "../ingest.js";
+import { backfillSummary } from "../../lib/backfill.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -161,6 +162,16 @@ export async function handleAdminHealth(request, env) {
     console.error("[admin/health] freshness report unavailable:", (e && e.message) || e);
   }
 
+  // Backfill progress (#148 item 7, #145): the 20 most recent plans with
+  // status, partitions done/total and gap count. Additive and read-only;
+  // null on an old schema (no job_checkpoints) or if the read throws.
+  let backfills = null;
+  try {
+    backfills = await backfillSummary(env, { limit: 20 });
+  } catch (e) {
+    console.error("[admin/health] backfill progress unavailable:", (e && e.message) || e);
+  }
+
   return json({
     success: true,
     checked_at: now,
@@ -170,5 +181,6 @@ export async function handleAdminHealth(request, env) {
     jobs,
     job_queues,
     freshness: freshnessRows,
+    backfills,
   });
 }

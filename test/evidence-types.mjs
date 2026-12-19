@@ -47,6 +47,13 @@ for (const [t, env] of Object.entries(VALID)) {
   check(`valid ${t} envelope is accepted`, r.result === "valid", r);
 }
 
+{
+  // #197 ingest envelopes carry the dataset they were fetched for.
+  const r = validateEnvelope({ ...VALID.market_feed, dataset: "price" });
+  check("an envelope carrying `dataset` is valid with no unknown_field warning",
+    r.result === "valid" && !r.warnings.some((w) => w.startsWith("unknown_field")), r);
+}
+
 /* ---------- negatives, each with a distinct reason ---------- */
 const { block_hash, ...noHash } = VALID.chain_state;
 const { sub_kind, ...noSubKind } = VALID.marketplace;
@@ -130,7 +137,9 @@ for (const f of walk("worker")) {
     if (name && !KEYWORDS.has(name)) cur = name;
     if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue;
     if (/^\s*async fetch\(/.test(line)) continue;          // the Worker's own handler
-    if (/(?<![.\w])(?:fetch|scoringFetch)\(/.test(line)) sites.add(`${f.split(path.sep).join("/")}#${cur}`);
+    // scoringFetch and nft.js's tierFetch are transport wrappers: each caller
+    // is a call site of its own, classified by the evidence it reads.
+    if (/(?<![.\w])(?:fetch|scoringFetch|tierFetch)\(/.test(line)) sites.add(`${f.split(path.sep).join("/")}#${cur}`);
   }
 }
 const unclassified = [...sites].filter((s) => !CALL_SITES[s]);
@@ -139,8 +148,14 @@ check(`every fetch() call site in worker/ (${sites.size}) is classified into one
 const badType = Object.entries(CALL_SITES).filter(([, v]) => v.type !== "non_evidence" && !EVIDENCE_TYPES[v.type]);
 const badSub = Object.entries(CALL_SITES).filter(([, v]) => v.sub_kind && !EVIDENCE_TYPES[v.type]?.sub_kinds.includes(v.sub_kind));
 check("every classification names a known type and sub-kind", !badType.length && !badSub.length, { badType, badSub });
-const gone = Object.keys(CALL_SITES).filter((s) => !sites.has(s));
-if (gone.length) console.log("NOTE  classified call sites no longer present (remove when convenient):", gone.join(", "));
+// A classified site that no longer exists is a stale row (#194): remove it
+// from CALL_SITES, the doc's table and the trust register, or re-key it to
+// where the call moved.
+const staleSites = (classified, present) => Object.keys(classified).filter((s) => !present.has(s));
+const gone = staleSites(CALL_SITES, sites);
+check("no classified call site is stale", gone.length === 0, { gone, hint: "remove or re-key it in CALL_SITES (worker/lib/evidence.js) and docs/data-contracts/evidence-types.md" });
+check("the stale-site check flags a synthetic missing key",
+  JSON.stringify(staleSites({ ...CALL_SITES, "worker/lib/synthetic.js#gone": { type: "non_evidence" } }, sites)) === JSON.stringify(["worker/lib/synthetic.js#gone"]));
 for (const mod of ["worker/lib/providers.js", "worker/lib/prices.js", "worker/lib/nft.js"]) {
   check(`${mod}: every call site classified`, [...sites].filter((s) => s.startsWith(mod)).every((s) => CALL_SITES[s]));
 }
