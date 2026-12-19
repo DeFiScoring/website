@@ -23,13 +23,13 @@ Everything is denied by default. The config passes only if every rule below hold
 | `workers_dev: false` and `preview_urls: false`, set explicitly (Wrangler infers `true` when they are left out). There are no routes, no custom domain and no crons. | `workers-dev`, `preview-urls`, `routes`, `crons` |
 | The vars are exactly the inventory's. A secret-looking name (`*SECRET*`, `*TOKEN*`, `*_KEY`, …) is refused outright. | `unexpected-var`, `var-mismatch`, `missing-var`, `secret-var` |
 | `main` and the D1 `migrations_dir` resolve inside `tools/intel/`. | `main-outside-intel`, `migrations-outside-intel` |
-| An env block may use only an allowlisted environment name (`intel`). Each block is checked with the same rules. `--env` must also be allowlisted. | `unknown-environment` (and `unexpected-key` for an env block that sets `name`, `account_id` or `main`) |
+| The top level is `intel-production` and is checked and deployed **without** `--env`. The only env block allowed is `intel-staging`, checked with the same rules against its **own** resource names and ids from the inventory's `environment_resources`, so a staging block bound to a production resource, id or DLQ, or reporting another `INTEL_ENVIRONMENT`, is refused. `--env` must name an allowlisted env block. The inventory itself must rename every resource per environment, with no name shared between environments. | `unknown-environment`, `binding-mismatch`, `var-mismatch`, `inventory` (and `unexpected-key` for an env block that sets `name`, `account_id` or `main`) |
 | The intelligence Worker's **resolved module graph** (esbuild, bundled as a deploy would, symlinks followed) contains only files under `tools/intel/` or `node_modules`, and the production `worker/index.js` graph contains nothing from `tools/intel/`. A fast regex scan of `tools/intel` and `worker/` (template literals and `.ts` included) runs as well, but the graph check is the one that can't be fooled. Other `tools/intel` code, such as CI tooling, may import repository helpers. | `cross-import`, `bundle-failed` |
 | No symlink anywhere under `tools/intel/`, and `main` and the D1 `migrations_dir` must **really** resolve inside it (real path, not just the lexical path). | `symlink`, `main-outside-intel`, `migrations-outside-intel` |
 | Each binding object carries only its known fields. `preview_database_id`, `remote`, `jurisdiction`, `retry_delay` and the like are refused. `routes` must be an empty array. | `unexpected-field`, `routes` |
-| **Deploy command line** (`-- deploy …`): only `deploy --config <this config> [--env <allowlisted>] [--dry-run] [--outdir <dir>]`. `--name`, `--route(s)`, `--domain(s)`, `--triggers`, `--schedule(s)`, `--var`, `--keep-vars`, `--compatibility-*` and any other flag would override the checked file, so they are refused. | `deploy-flag`, `deploy-command` |
+| **Deploy command line** (`-- deploy …`): only `deploy --config <this config> [--env intel-staging] [--dry-run] [--outdir <dir>]`; production takes no `--env`. `--name`, `--route(s)`, `--domain(s)`, `--triggers`, `--schedule(s)`, `--var`, `--keep-vars`, `--compatibility-*` and any other flag would override the checked file, so they are refused. | `deploy-flag`, `deploy-command` |
 | The inventory itself names no production identifier. | `production-id` |
-| **Preflight only:** no `UNPROVISIONED-` placeholder remains. | `placeholder` |
+| **Preflight only:** no `UNPROVISIONED-` placeholder remains in what the checked deploy uses: the shared top-level settings, plus the top-level bindings and vars (production) or the env block (`--env intel-staging`). | `placeholder` |
 
 ## Use
 
@@ -40,7 +40,8 @@ node scripts/intel-isolation-check.mjs
 Config mode exits 0 on the committed config. Placeholders are allowed here, because it runs under local emulation.
 
 ```bash
-node scripts/intel-isolation-check.mjs --preflight --env intel --json
+node scripts/intel-isolation-check.mjs --preflight --json                        # intel-production
+node scripts/intel-isolation-check.mjs --preflight --env intel-staging --json    # intel-staging
 ```
 
 This is the deploy preflight. Today it exits 1 by design: nothing has been provisioned, so every id is still a placeholder.
@@ -57,8 +58,14 @@ The output names where the matching production value came from (for example `the
 The isolated deploy workflow should run, **before** any `wrangler` command that talks to Cloudflare, the exact command it is about to run:
 
 ```bash
-node scripts/intel-isolation-check.mjs --preflight --env <env> -- deploy --config tools/intel/infra/wrangler.jsonc --env <env>
+node scripts/intel-isolation-check.mjs --preflight --env intel-staging -- deploy --config tools/intel/infra/wrangler.jsonc --env intel-staging
 ```
+
+```bash
+node scripts/intel-isolation-check.mjs --preflight -- deploy --config tools/intel/infra/wrangler.jsonc
+```
+
+The first is staging; the second is production, with no `--env` on either side.
 
 It should then run that command verbatim, and stop on a non-zero exit. A file-only preflight cannot see flags that override the file, which is why the command line itself is checked (independent review, finding 2).
 
@@ -73,6 +80,6 @@ When the designated owner approves provisioning, the real account id and D1 id a
 ## Limitations
 
 - The checker reads files only. It cannot see dashboard-only settings, such as R2 public access, a custom domain added in the dashboard, or the scopes of an API token. Those are verified at provisioning (INT-004, INT-005).
-- Look-alike detection covers case and dashes, plus substrings for identifiers of 12 or more characters. A short production name such as the Worker name is matched exactly, so a name that merely contains it, like `defiscoring-intel`, is allowed.
+- Look-alike detection covers case and dashes, plus substrings for identifiers of 12 or more characters. A short production name such as the Worker name is matched exactly, so a name that merely contains it is allowed. (The intelligence names use the `intel-` prefix and contain no production name.)
 - The module-graph check sees what esbuild can resolve statically. A fully computed specifier (`import(x)`) isn't bundled at all, so it can't pull production code into the deploy, but the Worker could still fetch it at runtime only if it had a route to it, and it has none.
 - The deny-list holds only what the production `wrangler.jsonc` contains. The `workers.dev` subdomain, zone ids and dashboard-only resources are not in it. A change that edits the root config also changes the deny-list in the same change; review of `wrangler.jsonc` and `tools/intel/contracts/` (for example through CODEOWNERS, an owner decision) closes that gap.

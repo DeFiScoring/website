@@ -14,17 +14,29 @@ Issue: INT-002 (#1070). Status: **proposed. Nothing provisioned.** Architecture:
 
 ## Binding inventory
 
-| Binding | Type | Resource | Purpose | Data classes |
-|---|---|---|---|---|
-| `INTEL_DB` | D1 | `defiscoring-intel-metadata` | Metadata, admission state and the evidence manifest (INT-019). | ci-public, knowledge-candidate, admitted-knowledge |
-| `INTEL_QUARANTINE` | R2, private | `defiscoring-intel-quarantine` | Create-only landing zone for authenticated, unvalidated uploads (INT-016). | ci-public, ci-internal, restricted |
-| `INTEL_EVIDENCE` | R2, private | `defiscoring-intel-evidence` | Validated, redacted, content-addressed evidence (INT-020). | ci-public, ci-internal |
-| `INTEL_RELEASES` | R2, private | `defiscoring-intel-releases` | Signed manifests and released objects (INT-027). | admitted-knowledge |
-| `INTEL_PROCESSING` | Queue producer | `defiscoring-intel-processing` | Messages from ingest to the processor (INT-017). | none (pointers only) |
-| (consumer) | Queue consumer | `defiscoring-intel-processing` → DLQ `defiscoring-intel-processing-dlq` | `max_retries` 3, `max_batch_size` 10. | none |
+Names follow INT-004 (`tools/intel/contracts/identities.v1.json`): every resource carries the `intel-` prefix and maps to one of its resource classes. The Worker is `intel-engine`.
+
+| Binding | Type | Resource class | intel-production (top level) | intel-staging (`env.intel-staging`) | Purpose | Data classes |
+|---|---|---|---|---|---|---|
+| `INTEL_DB` | D1 | metadata-db | `intel-metadata-db` | `intel-metadata-db-staging` | Metadata, admission state and the evidence manifest (INT-019). | ci-public, knowledge-candidate, admitted-knowledge |
+| `INTEL_QUARANTINE` | R2, private | quarantine | `intel-quarantine` | `intel-quarantine-staging` | Create-only landing zone for authenticated, unvalidated uploads (INT-016). | ci-public, ci-internal, restricted |
+| `INTEL_EVIDENCE` | R2, private | artifact-store | `intel-artifact-store` | `intel-artifact-store-staging` | Validated, redacted, content-addressed evidence (INT-020). | ci-public, ci-internal |
+| `INTEL_RELEASES` | R2, private | release-channel | `intel-release-channel` | `intel-release-channel-staging` | Signed manifests and released objects (INT-027). | admitted-knowledge |
+| `INTEL_PROCESSING` | Queue producer | work-queue | `intel-work-queue` | `intel-work-queue-staging` | Messages from ingest to the processor (INT-017). | none (pointers only) |
+| (consumer) | Queue consumer | work-queue | `intel-work-queue` → DLQ `intel-work-queue-dlq` | `intel-work-queue-staging` → DLQ `intel-work-queue-staging-dlq` | `max_retries` 3, `max_batch_size` 10. | none |
+
+## Environments
+
+| Environment | Where | `INTEL_ENVIRONMENT` | Deployed with |
+|---|---|---|---|
+| `intel-production` | top level of `tools/intel/infra/wrangler.jsonc` | `intel-production` | no `--env` |
+| `intel-staging` | `env.intel-staging` block | `intel-staging` | `--env intel-staging` (Wrangler names the Worker `intel-engine-intel-staging`) |
+| `intel-local` | Miniflare / `wrangler dev --local` only | `intel-local` (set by `miniflareOptions()`) | never deployed |
+
+Wrangler inherits neither bindings nor vars into an env block, so `env.intel-staging` repeats all of them, on its own resources. The inventory's `environment_resources` maps each production resource to its staging name, and the checker refuses a staging block bound to any production resource or id.
 
 The Worker also has:
-- vars: `INTEL_ENVIRONMENT = "intel"`, and `INTEL_INGEST_ENABLED = "0"` (inert);
+- vars: `INTEL_ENVIRONMENT` (above), and `INTEL_INGEST_ENABLED = "0"` (inert);
 - no secrets (INT-004 owns the secret registry);
 - no KV, Workers AI, service bindings, Durable Objects or static assets;
 - no routes, custom domain, `workers.dev` URL, preview URLs or crons.
@@ -51,18 +63,19 @@ To check that Wrangler accepts the config without uploading anything:
 WRANGLER_SEND_METRICS=false npx wrangler deploy --dry-run --config tools/intel/infra/wrangler.jsonc --outdir "$(mktemp -d)"
 ```
 
-`--dry-run` lists exactly the five bindings and two vars above. Never run either command with `--remote`, and never run `wrangler deploy` without `--dry-run`. INT-005 owns the only deploy path.
+`--dry-run` lists exactly the five bindings and two vars above (add `--env intel-staging` for staging). Never run either command with `--remote`, and never run `wrangler deploy` without `--dry-run`. INT-005 owns the only deploy path.
 
 ## Provisioning (designated owner only)
 
 None of these steps has been taken. Each needs the designated owner's approval and the account decision in `docs/intel/architecture.md`.
 
 1. Decide the account (option A, a separate account, is recommended).
-2. In that account, create:
+2. In that account, create one environment's resources, staging first, with exactly the names above:
    - the D1 database;
    - the three R2 buckets, with public access off and no custom domain;
-   - the two queues.
-3. Record the real account id and D1 id in **both** `tools/intel/contracts/bindings.v1.json` and `tools/intel/infra/wrangler.jsonc`, replacing the placeholders. They must match exactly. The INT-003 preflight must pass: it refuses production ids, the production account, extra bindings, a mismatch between the two files and any leftover placeholder.
+   - the queue and its DLQ.
+3. Record the real account id and that environment's D1 id in **both** `tools/intel/contracts/bindings.v1.json` (`account.account_id`, and `environment_resources.intel-staging.ids` or the top-level binding `id`) and `tools/intel/infra/wrangler.jsonc`, replacing the placeholders. They must match exactly. The INT-003 preflight must pass: it refuses production ids, the production account, extra bindings, a mismatch between the two files and any leftover placeholder.
+   Staging can pass its preflight (`--env intel-staging`) while production is still unprovisioned: the preflight checks only what that deploy uses.
 4. Deploy only through INT-005's gated workflow.
 
 ## Limitations

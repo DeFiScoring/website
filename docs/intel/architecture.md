@@ -112,13 +112,14 @@ No identity is shared across zones. No intelligence identity holds a production 
 | Resource | Intelligence | Production | Rule |
 |---|---|---|---|
 | Cloudflare account | separate (recommended; see the owner decision below) | the production account | INT-003 refuses the production account id |
-| Worker | own name, `workers_dev: false`, no routes, no crons | `defiscoring` | no shared name, route or domain |
-| D1 | `INTEL_DB` | `HEALTH_DB` | distinct database, own migrations directory, never the root `migrations/` |
-| R2 | `INTEL_QUARANTINE`, `INTEL_EVIDENCE`, `INTEL_RELEASES`, all private | none today | no public bucket, no custom domain |
-| Queues | `intel-processing`, `intel-processing-dlq` | none today | consumer only in the intelligence Worker |
+| Worker | `intel-engine`, `workers_dev: false`, no routes, no crons | `defiscoring` | no shared name, route or domain |
+| D1 | `INTEL_DB` → `intel-metadata-db` | `HEALTH_DB` | distinct database, own migrations directory, never the root `migrations/` |
+| R2 | `INTEL_QUARANTINE`, `INTEL_EVIDENCE`, `INTEL_RELEASES` → `intel-quarantine`, `intel-artifact-store`, `intel-release-channel`, all private | none today | no public bucket, no custom domain |
+| Queues | `intel-work-queue`, `intel-work-queue-dlq` | none today | consumer only in the intelligence Worker |
 | KV, AI, services | none | `PROFILE_CACHE`, `DEFI_CACHE`, `AI` | not allowed in the intelligence config |
 | Code | `tools/intel/` | `worker/` | no import in either direction, checked on the resolved module graph (T15) |
 | Config | `tools/intel/infra/wrangler.jsonc` (INT-002) | `wrangler.jsonc` | the production config is not edited by this programme |
+| Environments | `intel-production` (top level), `intel-staging` (env block, `-staging` resources), `intel-local` (emulation only) | `production`, Pages environments | INT-004 names: `intel-` prefix on every resource, no resource shared between environments |
 
 ### Decision: one inert Worker now, split before ingest goes live (T17)
 
