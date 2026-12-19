@@ -6,6 +6,8 @@
 //        [--include tools/intel/,worker/] [--verify-clean]
 //   node tools/intel/code/cli.mjs show  --store DIR [--commit C]
 //   node tools/intel/code/cli.mjs symbol --store DIR NAME
+//   node tools/intel/code/cli.mjs map --store DIR --artifact ci-intel.jsonl
+//        [--repo .] [--include test/,worker/] [--suites none] [--out map.json]
 //
 // `index` updates incrementally from the store's CURRENT revision when there
 // is one (a full build otherwise) and publishes the result atomically.
@@ -16,6 +18,9 @@ import path from "node:path";
 import { gitSnapshot, makeScope, gitChangedPaths } from "./snapshot.mjs";
 import { build, update, digest, findSymbol } from "./index.mjs";
 import { openStore } from "./store.mjs";
+import { execFileSync } from "node:child_process";
+import { validateArtifact } from "../ci/schema.mjs";
+import { mapTests, suiteMetaFromRepo, requirementsFromInterfaces } from "./test-map.mjs";
 
 function args(argv) {
   const o = { _: [] };
@@ -53,6 +58,26 @@ export function main(argv, { out = (s) => process.stdout.write(s + "\n") } = {})
   }
   if (cmd === "show") { const idx = store.load(o.commit || null); out(JSON.stringify(idx ? { commit: idx.commit, digest: digest(idx), files: Object.keys(idx.files).length, edges: idx.edges.length, extractor: idx.extractor } : null)); return idx ? 0 : 1; }
   if (cmd === "symbol") { const idx = store.load(); out(JSON.stringify(idx ? findSymbol(idx, o._[1]).map(({ path, name, kind, line, end_line, commit }) => ({ path, name, kind, line, end_line, commit })) : [])); return 0; }
+  if (cmd === "map") {
+    // INT-034 (#1102): map an INT-007 artifact's assertions at its own commit.
+    const text = fs.readFileSync(path.resolve(o.artifact), "utf8");
+    const v = validateArtifact(text);
+    if (!v.ok) throw new Error("invalid_artifact");
+    const records = text.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    const commit = records.find((r) => r.schema.startsWith("ci-intel/provenance/"))?.commit;
+    const includes = String(o.include || "test/,worker/,tools/").split(",").filter(Boolean);
+    let index = store.load(commit);
+    if (!index) { index = build(gitSnapshot(repo, commit, makeScope({ include: includes }))); store.publish(index); }
+    const show = (p) => { try { return execFileSync("git", ["-C", repo, "show", `${commit}:${p}`], { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
+    let suites = {};
+    if (o.suites !== "none") { const run = show("test/run.mjs"), man = show("test/manifest.json"); if (run && man) suites = suiteMetaFromRepo({ runText: run, manifest: JSON.parse(man) }); }
+    const ifc = show("tools/intel/contracts/interfaces.v1.json");
+    const requirements = ifc ? requirementsFromInterfaces(JSON.parse(ifc)) : { ids: null, aliases: {} };
+    const map = mapTests({ index, records, suites, requirements });
+    if (o.out) fs.writeFileSync(path.resolve(o.out), JSON.stringify(map, null, 1) + "\n");
+    out(JSON.stringify({ commit: map.commit, coverage: map.coverage, summary: map.summary }));
+    return 0;
+  }
   throw new Error("unknown command");
 }
 const eqList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
