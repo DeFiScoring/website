@@ -551,6 +551,7 @@
   {"id": "admin-incidents-view", "file": "test/admin-incidents-view.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#244", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "admin-models-view", "file": "test/admin-models-view.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#244", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "admin-universe-view", "file": "test/admin-universe-view.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#241", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "production-schema-inventory", "file": "test/production-schema-inventory.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#82", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 10, "timeout_s": 120},
   {"id": "risk-cohort-oracle", "file": "test/risk-cohort-oracle.mjs", "lane": "runner", "prerequisites": [], "owner": "#183", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120},
   {"id": "read-api-v1-lineage", "file": "test/read-api-v1-lineage.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#166", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "admin-evidence", "file": "test/admin-evidence.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#196", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
