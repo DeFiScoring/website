@@ -1,4 +1,4 @@
-## Unreleased — risk publication integrity: class binding, tampered parameters, undated inputs, missingness, export recompute (#174, #175, #176, #178, #183)
+## Unreleased — risk publication integrity: class binding, tampered parameters, undated inputs, missingness, export recompute (#176, #174, #175, #178, #183)
 
 Audit fixes found on `main` `580e24bb`. These are fail-open paths in the gated risk-publication library.
 
