@@ -230,14 +230,14 @@ console.log("authorization and provenance");
 check("mock run: measured false, qualification_eligible false, not_capability_evidence", r1.record.provenance.measured === false && r1.record.provenance.qualification_eligible === false && r1.record.provenance.evidence_status === "not_capability_evidence" && r1.record.provenance.runtime_kind === "mock");
 {
   // Library-level check of the eligibility rule with a synthetic non-mock adapter (no model behind it).
-  const auth = "#1122/approval-fixture";
-  const real = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL, authorization: auth, protocol: { repetitions: 1, warmup_runs: 0 } });
-  check("authorized non-mock run on the real clock: measured, eligible for review, never 'qualified'", real.ok && real.record.provenance.measured && real.record.provenance.qualification_eligible && real.record.provenance.evidence_status === "candidate_pending_independent_review" && real.record.provenance.authorization === auth, real.record?.provenance);
-  const fake = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic", clock: B.fakeClock() }), model: MODEL, authorization: auth, protocol: { repetitions: 1, warmup_runs: 0 }, clock: B.fakeClock() });
+  const approvalRef = "#1122/approval-fixture";
+  const real = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL, authorization: approvalRef, protocol: { repetitions: 1, warmup_runs: 0 } });
+  check("authorized non-mock run on the real clock: measured, eligible for review, never 'qualified'", real.ok && real.record.provenance.measured && real.record.provenance.qualification_eligible && real.record.provenance.evidence_status === "candidate_pending_independent_review" && real.record.provenance.authorization === approvalRef, real.record?.provenance);
+  const fake = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic", clock: B.fakeClock() }), model: MODEL, authorization: approvalRef, protocol: { repetitions: 1, warmup_runs: 0 }, clock: B.fakeClock() });
   check("authorized non-mock run on a fake clock: not measured, not eligible", fake.ok && !fake.record.provenance.measured && !fake.record.provenance.qualification_eligible);
-  const hw = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL, authorization: auth, protocol: { repetitions: 1, warmup_runs: 0 }, hardware: FIXED_HW });
+  const hw = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL, authorization: approvalRef, protocol: { repetitions: 1, warmup_runs: 0 }, hardware: FIXED_HW });
   check("authorized non-mock run with injected hardware: not measured, not eligible", hw.ok && !hw.record.provenance.measured && !hw.record.provenance.qualification_eligible);
-  const td = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "test-double" }), model: MODEL, authorization: auth, protocol: { repetitions: 1, warmup_runs: 0 } });
+  const td = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "test-double" }), model: MODEL, authorization: approvalRef, protocol: { repetitions: 1, warmup_runs: 0 } });
   check("authorized test-double runtime: not eligible", td.ok && !td.record.provenance.qualification_eligible && td.record.provenance.evidence_status === "not_capability_evidence");
 }
 {
@@ -289,12 +289,12 @@ const cli = (...a) => spawnSync(process.execPath, [path.join(root, "scripts/inte
   const marker = path.join(tmp, "imported.marker");
   const mod = path.join(tmp, "runtime-double.mjs");
   fs.writeFileSync(mod, `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(marker)}, "1");\nexport default { kind: "test-double", name: "cli-test-double", generate: async () => ({ text: "x", tokens_in: 1, tokens_out: 1 }) };\n`);
-  const noAuth = cli("--runtime", mod, "--model-id", "local/test-double", "--quiet");
-  check("CLI --runtime without --authorization exits 3", noAuth.status === 3, noAuth.status);
+  const unapprovedRun = cli("--runtime", mod, "--model-id", "local/test-double", "--quiet");
+  check("CLI --runtime without --authorization exits 3", unapprovedRun.status === 3, unapprovedRun.status);
   check("…and the runtime module was never imported", !fs.existsSync(marker));
-  const withAuth = cli("--runtime", mod, "--authorization", "#1122/approval-fixture", "--model-id", "local/test-double", "--quiet", "--repetitions", "1", "--warmup", "0", "--out", path.join(tmp, "td.json"));
-  const td = withAuth.status === 0 && JSON.parse(fs.readFileSync(path.join(tmp, "td.json"), "utf8"));
-  check("CLI --runtime with --authorization runs; a test-double is still not eligible", withAuth.status === 0 && td.provenance.runtime_kind === "test-double" && td.provenance.qualification_eligible === false && td.provenance.authorization === "#1122/approval-fixture", withAuth.stderr);
+  const approvedRun = cli("--runtime", mod, "--authorization", "#1122/approval-fixture", "--model-id", "local/test-double", "--quiet", "--repetitions", "1", "--warmup", "0", "--out", path.join(tmp, "td.json"));
+  const td = approvedRun.status === 0 && JSON.parse(fs.readFileSync(path.join(tmp, "td.json"), "utf8"));
+  check("CLI --runtime with --authorization runs; a test-double is still not eligible", approvedRun.status === 0 && td.provenance.runtime_kind === "test-double" && td.provenance.qualification_eligible === false && td.provenance.authorization === "#1122/approval-fixture", approvedRun.stderr);
   check("CLI --runtime without --model-id exits 2", cli("--runtime", mod, "--authorization", "#1122/x").status === 2);
   check("CLI unknown flag exits 2", cli("--bogus").status === 2);
   check("CLI --authorization without --runtime exits 2", cli("--authorization", "#1122/x").status === 2);
