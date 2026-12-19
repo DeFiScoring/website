@@ -93,7 +93,7 @@ The 95% intervals come from a bootstrap that resamples issues (2,000 resamples, 
 of one issue move together.
 
 **Run history, disclosed:** the first full run, before image and binary assets were dropped from the
-corpus file lists, tuned \`w_path 1\` and gave \`system\` MRR@10 0.438 (default mode) and 0.219
+corpus file lists, tuned `w_path 1` and gave `system` MRR@10 0.438 (default mode) and 0.219
 (strict). The assets were dropped because names such as retina image files tripped the
 intelligence tree's privacy scan. The tune split was then re-tuned, and the evaluation was re-run
 once. No held-out number was used to choose anything.
