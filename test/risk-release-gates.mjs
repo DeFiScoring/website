@@ -117,7 +117,7 @@ const map = V2.seedMap(html);
 }
 check('V2: the seed map has exactly U001–U203 with no duplicate or missing ID', map.rows.length === 203 && !V2.mapProblems(map).some((p) => ['duplicate_id', 'missing_id'].includes(p.code)));
 check('V2: design-complete, implemented, tested and released are counted separately',
-  JSON.stringify(V2.stageCounts(map)) === JSON.stringify({ design_complete: 146, implemented: 0, tested: 0, released: 0 }), V2.stageCounts(map));
+  JSON.stringify(V2.stageCounts(map)) === JSON.stringify({ design_complete: 199, implemented: 0, tested: 0, released: 0 }), V2.stageCounts(map));
 check('V2: the 33 legacy routes are flagged as routes with no owner', V2.mapProblems(map).filter((p) => p.code === 'route_without_owner').length === 33);
 {
   const m = clone(map); m.rows.push(clone(m.rows[4]));

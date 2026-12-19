@@ -67,3 +67,72 @@ Oracle providers and governance bodies are `ent_` entities. Adding entity kinds 
 - Ingest jobs.
 - Steward review UI.
 - The entity-kind additions (S07).
+
+## Queries (#518)
+
+Library: `worker/lib/dependency-view.js` (dependency view contract **1.0.0**, pure). Tests: `test/dependency-view.mjs`. Explorer: `/research/dependencies/` (`assets/js/dependency-explorer.js`, `test/dependency-explorer.mjs`, `test/dependency-explorer-a11y.cjs`).
+
+**Status: fixture-only.** The routes below are **proposals**. S03 wires routes, S07 owns `read-api-v1.md`, and #157 owns path conventions. Neither route exists yet.
+
+```
+GET /api/v1/subjects/{type}/{id}/dependencies?direction=down|up|both&depth=1..4&as_of=YYYY-MM-DD[THH:MM:SSZ]&kinds=a,b
+GET /api/v1/dependencies/shared?subjects=id,id[,…]&as_of=…        (2 to 20 subjects)
+GET /api/v1/dependencies/paths?from=id&to=id&as_of=…             (proposed; library: dependencyPaths)
+```
+
+`answerDependencies` and `answerShared` turn a query into `{ http, body }`, where `body` is the v1 read envelope (`worker/lib/read-envelope.js`: `{ data, meta, status, links }`). `data` is the subject, shared or error answer below. The handler only loads the rows and calls `graphAsOf`. The browser reaches both routes through `assets/js/api-client.js` (accessors `dependencies` and `sharedDependencies`). Both are **PENDING** there until S03 serves them.
+
+| HTTP | Envelope | When |
+|---|---|---|
+| 200 | status `populated`, `partial`, `empty` or `stale` | An answer. `stale` only when the caller's `freshness.js` verdict says stale. |
+| 400 | `invalid_parameter`, `invalid_as_of` or `invalid_id` | The message names the field (and the maximum): a bad direction, a depth outside 1..4, a bad `as_of`, an unknown kind, or 2..20 subjects not given. |
+| 404 | `not_found` | The subject or a shared member is unknown. The message starts with `subject_unknown`. |
+| 503 | `registry_unavailable` | The view could not be built. |
+
+`as_of` follows the read API's `parseAsOf`: ISO-8601 or unix ms. A time after now is read as now, and `data.as_of_clamped` is true.
+
+### Reading direction
+
+Every followed edge reads as *holder relies on target*:
+- All five dependency kinds, plus `wraps`, `receipt_of`, `bridged_from`, `issued_by` and `custodied_by`, are read from → to.
+- `underlying_of` is read in reverse, as lookthrough already reads it.
+- Lineage kinds (`migrated_to`, `redenominated_to`, `merged_into`, `split_into`) are history, not reliance, so they are not followed.
+- `down` returns what the subject relies on, directly and indirectly. `up` returns its dependents. `both` returns the two, tagged.
+
+Every edge in the view was in force at `as_of`. So an edge closed after `as_of` is followed for a historical question.
+
+### Subject response
+
+```
+{ contract_version, view_version, as_of, subject{id,type}, direction, depth{requested,max},
+  state: computed | none_recorded | partial | subject_unknown | unavailable, partial_reasons?[],
+  historical, freshness{ recorded_at, stale } | null, guards{ depth_limit_hit, cycles[[id…]], steps, max_steps, step_limit_hit },
+  edges[{ key, kind, family, holder, target, read_reversed, direction, hop, closes_cycle, dependency_type, state,
+          basis, inferred, criticality, criticality_reason, confidence, exposure, review, source, evidence_locator,
+          as_of, valid_from, valid_to }],
+  nodes[{ id, type, direction, hop }], indicators, copy{ recorded, indicators } }
+```
+
+- `partial_reasons` can include `disputed_edges`, `edges_past_review`, `rows_refused_by_the_view` and `step_limit_hit`.
+- **Guards:**
+  - Depth is capped at lookthrough's `DEFAULT_MAX_DEPTH` (4).
+  - An edge back to a node on the current path is returned once, with `closes_cycle: true`, and the walk does not follow it. The cycle is listed in `guards.cycles`.
+  - Each edge examined is one step. A request stops at `MAX_STEPS` (2000).
+  - Paths stop at `MAX_PATHS` (20) per answer.
+- **Schema:** `checkDependencyResponse` fails a response in any of these cases:
+  - an edge without `source` or `as_of`;
+  - a path naming an edge that the response does not return;
+  - any `score`, `rating`, `probability`, `severity`, `loss` or centrality key.
+- **Indicators are counts and sums only:**
+  - `direct_dependencies`;
+  - `direct_dependents`;
+  - `dependent_value`: the sum of the dependents' published capitalization (#165), naming the members it is missing. It is null, never 0, when none is published, and null with `mixed_units` when units differ;
+  - `sole_of_kind`: whether a direct dependency is the only recorded one of its kind.
+
+  Ranking indexes over the whole graph (PageRank, betweenness) are out of scope until a validation report links them to recorded events.
+- **Fixed copy:** "Dependencies recorded as of {date}. Absence of an edge means none is recorded, not that none exists."
+
+### Shared and paths
+
+- `sharedDependencies(view, subjects)` returns each dependency reached by two or more members, once. Each comes with its members and their paths (`{ nodes[], edges[] }`, where edges are keys into `edges`). Results are ordered by member count, then id. The order of the subjects does not change the answer.
+- `dependencyPaths(view, from, to)` returns `paths_down` (from relies on to) and `paths_up` (to relies on from). Both are simple paths, shortest first.
