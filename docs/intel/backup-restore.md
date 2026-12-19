@@ -52,9 +52,12 @@ for R2.
 - **INT-001 (#1069), the architecture.** Session 01 has it. Identities and
   environment names should follow it when it lands. Until then, the isolation
   rule in section 3 relies on name markers.
-- **Manifest signing** comes later. `manifest_sha256` is the value that step
-  will sign. Until it exists, record the hash out of band and pass it as the
-  pin (section 4).
+- **Manifest integrity: the pin, not a signature (owner decision,
+  2026-12-19).** Manifests are not signed. Instead, each backup's
+  `manifest_sha256` is recorded outside the bundle, for example in the Master
+  Register (#1089) or the run log, and passed as the pin on restore
+  (section 4). A bundle without a recorded pin is not trusted for recovery.
+  Signing can be added later on top of `manifest_sha256` if the owner asks.
 
 ## 2. What a backup is
 
@@ -224,12 +227,20 @@ and it exits 1 on any finding of severity error.
 - Until #1143 merges, the default run uses the stand-in schema. The
   migrations themselves are exercised only when a copy is supplied with
   `--schema-dir` or `INTEL_D1_MIGRATIONS_DIR`.
-- The manifest is not signed (section 1).
+- The manifest is not signed, by owner decision. A fully consistent forgery is caught only by the pin recorded outside the bundle (section 1).
 
 ## 7. RPO and RTO
 
-The recovery point objective (how much data may be lost) and the recovery
-time objective (how long a restore may take) are **to be set by the owner**.
-No backup frequency, retention period or time target is assumed here. Once the
-owner sets them, a scheduled job and its monitoring are separate,
-owner-authorised work.
+Set by the owner on 2026-12-19:
+
+| Objective | Target | What it means here |
+|---|---|---|
+| RPO, how much data may be lost | **24 hours** | At least one verified backup (D1 export plus R2 manifest, with its pin recorded) every 24 hours. |
+| RTO, how long a restore may take | **4 hours** | From the decision to restore to a verified store, following section 5. |
+
+These are targets for this internal engineering tool. They are not yet
+backed by a running job. A scheduled daily backup, its monitoring, and
+retention of past bundles are separate work that needs owner authorization.
+No live job exists. The rehearsal (section 6) runs in well under a second on
+synthetic data. Its time says nothing yet about meeting the 4-hour RTO on
+real volumes; that needs a timed rehearsal at realistic size.

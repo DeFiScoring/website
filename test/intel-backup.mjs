@@ -498,7 +498,7 @@ async function backupError(fn) { try { await fn(); return null; } catch (e) { re
   check("branch: the #1143 migration files are not copied into this branch", !fs.existsSync(path.join(root, "tools/intel/migrations")) || !fs.readdirSync(path.join(root, "tools/intel/migrations")).length || schema.via === "tools/intel/migrations");
   const doc = fs.readFileSync(path.join(root, "docs/intel/backup-restore.md"), "utf8");
   check("docs: runbook names the offline command, the dependencies, RPO/RTO owner decision and what is not done",
-    doc.includes("node scripts/intel-backup-rehearsal.mjs") && doc.includes("#1087") && doc.includes("#1088") && doc.includes("#1143") && /RPO/.test(doc) && /to be set by the owner/i.test(doc) && /no production restoration/i.test(doc));
+    doc.includes("node scripts/intel-backup-rehearsal.mjs") && doc.includes("#1087") && doc.includes("#1088") && doc.includes("#1143") && /RPO[^\n]*\*\*24 hours\*\*/.test(doc) && /RTO[^\n]*\*\*4 hours\*\*/.test(doc) && /no production restoration/i.test(doc));
 }
 {
   const script = path.join(root, "scripts/intel-backup-rehearsal.mjs");

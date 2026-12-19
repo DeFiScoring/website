@@ -22,8 +22,8 @@ runs a live backup job or deploys anything.
   uses a stand-in schema. Every `ei_artifacts` row must find its object, with
   matching bytes and size. `--out` and `--from`/`--pin` handle bundles on
   disk.
-- New runbook `docs/intel/backup-restore.md`. RPO and RTO are left for the
-  owner to set. The schema (#1087) and the R2 layout (#1088) are still open
+- New runbook `docs/intel/backup-restore.md`. The owner set RPO 24 h and RTO 4 h. Manifests are not signed: their
+  hash is recorded outside the bundle and checked as a pin on restore. The schema (#1087) and the R2 layout (#1088) are still open
   dependencies.
 - New test `test/intel-backup.mjs` (110/110 on the stand-in schema and on the #1143 migrations), with a deferred entry in
   `test/manifest.json`. Runner registration is proposed via #200.

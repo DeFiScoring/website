@@ -70,7 +70,7 @@
       "r2": "{buckets[], object_count, bytes, objects[]}; every object's bucket is in buckets",
       "manifest_sha256": "sha256 of the canonical JSON of the manifest without this field"
     },
-    "signing": "not signed in v1; manifest_sha256 is the value a later signing step signs. Until then, record manifest_sha256 out of band and pass it as the pin (manifest_pin_mismatch)."
+    "signing": "not signed (owner decision 2026-12-19): record manifest_sha256 outside the bundle (e.g. the Master Register, #1089) and pass it as the pin on restore (manifest_pin_mismatch). A bundle without a recorded pin is not trusted for recovery."
   },
   "isolation_rule": {
     "$comment": "A restore target {environment, d1: {name, id?}, r2: {name, buckets?: {logical: physical name}}} is refused (target_production_refused) when any rule below matches; every name, including each physical bucket name, is checked. Production identifiers are read from the top level of the root wrangler.jsonc at call time.",
@@ -143,7 +143,12 @@
   "out_of_scope": [
     "restoration into production or any non-isolated environment",
     "a live or scheduled backup job, and any Cloudflare resource, binding or deployment",
-    "manifest signing (a later step signs manifest_sha256)",
-    "RPO and RTO targets (to be set by the owner)"
-  ]
+    "a scheduled job that meets the RPO, and a timed rehearsal at realistic volume for the RTO"
+  ],
+  "objectives": {
+    "decided": "2026-12-19, owner",
+    "rpo_hours": 24,
+    "rto_hours": 4,
+    "status": "targets; no scheduled job yet (separate, owner-authorised work)"
+  }
 }
