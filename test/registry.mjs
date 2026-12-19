@@ -12,7 +12,8 @@ import {
   addMapping, closeRow, resolveDeployment, listDeployments, relationshipsAsOf,
   isDecimalString, validateProvenance,
 } from "../worker/lib/registry.js";
-import { resolveContract, publishedDeployments } from "../worker/lib/registry-lifecycle.js";
+import { resolveContract, publishedDeployments, resolveTicker, nameAt, resolveAsset } from "../worker/lib/registry-lifecycle.js";
+import { crosswalkLegacy } from "../worker/lib/registry-seed.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -225,6 +226,32 @@ const CHAIN_A = "990001", CHAIN_B = "990002", CHAIN_C = "990003";
   await libPlan("resolveContract as-of (chain + contract)", () => resolveContract(spy, partsB, { asOf: T1 }), "registry_deployments", "sqlite_autoindex_registry_deployments_\\d+|idx_registry_deployments_\\w+");
   await libPlan("listDeployments of asset as-of", () => listDeployments(spy, asset, { asOf: T1 }), "registry_deployments", "idx_registry_deployments_asset");
   await libPlan("publishedDeployments of asset", () => publishedDeployments(spy, asset, { asOf: T1 }), "registry_deployments", "idx_registry_deployments_asset");
+
+  // #149: every other resolver the read API and the crosswalk use. Each
+  // registry table a statement reads must be searched through an index, never
+  // scanned in full (a SCAN of a registry table fails, even with an index
+  // walked end to end, because the cost then grows with the catalogue).
+  await addName(db, { subjectId: asset, nameKind: "ticker", value: "EXPL", validFrom: T0 }, prov(), ev());
+  await addMapping(db, { provider: "repo-protocols", providerIdKind: "protocol", providerId: "explain-slug", subjectId: asset, method: "provider-declared", validFrom: T0 }, prov(), ev());
+  const noScan = async (label, call) => {
+    recorded.length = 0;
+    const out = await call();
+    const stmts = recorded.filter((r) => /^\s*(WITH|SELECT)/i.test(r.sql) && /\bregistry_\w+/.test(r.sql));
+    const plans = stmts.map((r) => ({ sql: r.sql.replace(/\s+/g, " ").slice(0, 160),
+      plan: raw.prepare("EXPLAIN QUERY PLAN " + r.sql).all(...r.binds).map((x) => x.detail) }));
+    const scans = plans.filter((p) => p.plan.some((d) => /^SCAN registry_\w+/.test(d)));
+    check(`${label}: every registry read is an index search, no full scan (${stmts.length} statements)`, stmts.length > 0 && scans.length === 0, scans);
+    return out;
+  };
+  const tk = await noScan("resolveTicker", () => resolveTicker(spy, "EXPL", { asOf: T2 }));
+  check("…and resolveTicker still answers through the spy", tk.status === "resolved" && tk.id === asset, tk);
+  await noScan("nameAt (subject + kind)", () => nameAt(spy, asset, "ticker", { asOf: T2 }));
+  await noScan("relationshipsAsOf (from and to)", () => relationshipsAsOf(spy, asset, { asOf: T2 }));
+  await noScan("resolveAsset (id, status at as-of)", () => resolveAsset(spy, asset, { asOf: T2 }));
+  const mismatched = raw.prepare("SELECT COUNT(*) AS n FROM registry_events WHERE table_name = 'registry_assets' AND subject_id <> row_ref").get().n;
+  check("registry_assets events always carry subject_id = row_ref (resolveAsset's index search relies on it)", mismatched === 0, mismatched);
+  const cw = await noScan("crosswalkLegacy (protocol slug mapping)", () => crosswalkLegacy(spy, "explain-slug", { chains: [] }));
+  check("…and the crosswalk resolves the slug through the mapping index", cw.status === "resolved" && cw.id === asset, cw);
 
   // ---- compatibility: new Worker on old schema, old Worker on new schema ----
   const oldDir = mkdtempSync(path.join(tmpdir(), "mig-old-"));
