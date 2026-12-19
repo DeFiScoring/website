@@ -372,10 +372,11 @@
   {
    "slot": "0043",
    "file": "0043_control_events.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 508,
-   "pr": 649,
-   "note": "allocated by session 03 on #200 for session 06's request 7715163430; DDL not written yet, the PR adds it under this name"
+   "note": "allocated by session 03 on #200 for session 06's request 7715163430; claimed for #508 by session 06 on #200 (issuecomment-7873950225) after the S03 integrator lane closed; CONTROL_EVENTS_SCHEMA in worker/lib/control-events-d1.js unchanged; additive",
+   "sha256": "ad54bf0361bacdca9c7c55db5a6fa41c60cfbc7ac02a906ae0c8a35b329a0dac",
+   "pr": 1206
   },
   {
    "slot": "0044",
@@ -1192,6 +1193,36 @@
    "name": "portfolio_positions",
    "owner_issue": 229,
    "migration": "0041",
+   "status": "implemented"
+  },
+  {
+   "name": "control_event_cursors",
+   "owner_issue": 508,
+   "migration": "0043",
+   "status": "implemented"
+  },
+  {
+   "name": "control_events",
+   "owner_issue": 508,
+   "migration": "0043",
+   "status": "implemented"
+  },
+  {
+   "name": "control_event_coverage",
+   "owner_issue": 508,
+   "migration": "0043",
+   "status": "implemented"
+  },
+  {
+   "name": "control_event_runs",
+   "owner_issue": 508,
+   "migration": "0043",
+   "status": "implemented"
+  },
+  {
+   "name": "control_event_consumers",
+   "owner_issue": 508,
+   "migration": "0043",
    "status": "implemented"
   },
   {
