@@ -4565,6 +4565,14 @@
    "status": "requested",
    "note": "DFS-20261219-INT-S02: requested on #200; anchor: any (standalone, no migration, no binding)",
    "pr": 1142
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-redaction",
+   "test": "test/intel-redaction.mjs",
+   "status": "requested",
+   "note": "S05 (INT-015): requested on #200; anchor: after intel-validate (standalone, offline, no migration, no binding)",
+   "pr": 1155
   }
  ]
 }
