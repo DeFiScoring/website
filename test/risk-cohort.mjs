@@ -13,7 +13,9 @@ import { REASONS } from "../worker/lib/asset-bands.js";
 import { recordObservation, recordFeature } from "../worker/lib/lineage.js";
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, getSnapshot, currentSnapshot, reconstruct } from "../worker/lib/snapshot.js";
-import { PT_FEATURES, protocolTokenFeatureEvaluator, cohortOutcomes, evidenceExport, recomputeFromExport } from "../worker/lib/risk-cohort.js";
+import { PT_FEATURES, protocolTokenFeatureEvaluator, cohortOutcomes, evidenceExport, recomputeFromExport, snapshotArchiveDeliveries } from "../worker/lib/risk-cohort.js";
+import { admitObservation, OBSERVATION_FIELDS } from "../validation/lib/pit-archive.js";
+import { createHash } from "node:crypto";
 import { FIXTURE_PARAMS, DECIDE_PARAMS } from "./fixtures/class-protocol-token/dossiers.mjs";
 import { AS_OF, AS_OF_2, FRESH, FRESH_2, MEMBERS, SELECTION } from "./fixtures/risk-cohort/cohort.mjs";
 
@@ -120,6 +122,51 @@ for (const id of ["tok_full", "tok_dropped"]) {
     wr.equal && JSON.stringify(wr.missing_inputs) === JSON.stringify(publishedMissing) && publishedMissing[0] === "treasury:insufficient", { wr: wr.missing_inputs, publishedMissing });
   const nx = await evidenceExport(db, p1.snapshot_id, "asset", "stb_1");
   check("class-not-ready outcome reconstructs as withheld before evaluation, with no features", recomputeFromExport(nx, protocolTokenFeatureEvaluator).reason === "withheld_before_evaluation" && nx.features.length === 0);
+  // #183: the withholding is re-derived from the export's registry basis, not copied from the published item.
+  const nr = recomputeFromExport(JSON.parse(JSON.stringify(nx)), protocolTokenFeatureEvaluator);
+  check("#183: a withheld-before-evaluation export carries its registry basis (subject types, active version, gate state as of the as-of)",
+    nx.withholding && nx.withholding.as_of === AS_OF && nx.withholding.class_label === "stablecoin" && nx.withholding.active_version_id === null &&
+    nx.withholding.gate_state === "not_started" && JSON.stringify(nx.withholding.version_subject_types) === JSON.stringify(["asset"]), nx.withholding);
+  check("#183: the recompute re-derives class_model_not_ready from that basis and only then says equal",
+    nr.equal === true && nr.basis === "export_withholding" && nr.recomputed?.reasons?.[0] === "class_model_not_ready", nr);
+  const activeBasis = JSON.parse(JSON.stringify(nx)); activeBasis.withholding.active_version_id = "x".repeat(64);
+  const wrongType = JSON.parse(JSON.stringify(nx)); wrongType.withholding.subject_type = "wallet";
+  const noBasis = JSON.parse(JSON.stringify(nx)); delete noBasis.withholding;
+  const wrongReason = JSON.parse(JSON.stringify(nx)); wrongReason.published.reasons = ["input_stale"];
+  check("#183: a basis showing an active version, a published reason the basis does not explain, or a missing basis is not equal",
+    recomputeFromExport(activeBasis, protocolTokenFeatureEvaluator).equal === false && recomputeFromExport(wrongReason, protocolTokenFeatureEvaluator).equal === false &&
+    recomputeFromExport(noBasis, protocolTokenFeatureEvaluator).reason === "withholding_basis_missing" && recomputeFromExport(noBasis, protocolTokenFeatureEvaluator).equal === false);
+  const mm = recomputeFromExport(wrongType, protocolTokenFeatureEvaluator);
+  check("#183: a subject type outside the version re-derives subject_model_mismatch (not equal to the published class_model_not_ready)",
+    mm.recomputed?.reasons?.[0] === "subject_model_mismatch" && mm.equal === false, mm);
+  check("#183: evaluated exports carry no withholding basis (their recompute runs the evaluator)", !("withholding" in exp) && !("withholding" in wx));
+}
+
+// ── 2b. #245 deliveries for the first snapshot's inputs (snapshotArchiveDeliveries) ──
+{
+  const deliveries = await snapshotArchiveDeliveries(db, p1.snapshot_id, { storageClassFor: (lid) => (lid === "unregistered" ? "hash_only" : "unknown_licence_class") });
+  const snap = await getSnapshot(db, p1.snapshot_id);
+  const links = new Map();
+  for (const it of snap.items) for (const l of it.evidence.filter((x) => x.rel === "observation")) links.set(l.observation_id, { ...l, subject_id: it.subject.id });
+  const key = (subject, dataset, source, observed_at) => [subject, dataset, source, observed_at].join("|");
+  const deliveredKeys = deliveries.map((d) => key(d.subject_id, d.dataset, d.source, d.observed_at));
+  const linkKeys = [...links.values()].map((l) => key(l.subject_id, l.feature_key, l.source_id, l.observed_at));
+  check("#245 deliveries: every input observation of every evaluated item is delivered exactly once",
+    links.size > 0 && deliveries.length === links.size && new Set(deliveredKeys).size === deliveries.length && linkKeys.every((k) => deliveredKeys.includes(k)), { deliveries: deliveries.length, links: links.size });
+  const statusOf = Object.fromEntries(db.db.prepare("SELECT subject_id, metric_key, source_id, observed_at, status FROM observations").all()
+    .map((o) => [key(o.subject_id.replace(/^[a-z_]+:/, ""), o.metric_key, o.source_id, o.observed_at), o.status]));
+  check("#245 deliveries: each keeps its observation status, and a reason exactly when the status carries no value",
+    deliveries.every((d) => d.status === (statusOf[key(d.subject_id, d.dataset, d.source, d.observed_at)] === "stale" ? "observed" : statusOf[key(d.subject_id, d.dataset, d.source, d.observed_at)]) &&
+      (["observed", "observed_zero"].includes(d.status) ? !("reason" in d) : /^collector_/.test(d.reason))));
+  check("#245 deliveries: the storage class comes from the envelope licence (unregistered → hash_only here); only archive-schema fields",
+    deliveries.every((d) => d.storage_class === "hash_only" && Object.keys(d).every((k) => OBSERVATION_FIELDS.includes(k))));
+  // Fixture subject ids (tok_full) are not #149 ids; map each to a fixed canonical-shaped id for the admission check only.
+  const A = "0123456789abcdefghjkmnpqrstvwxyz";
+  const canon = (id) => "ast_" + [...createHash("sha256").update(id).digest()].slice(0, 26).map((b) => A[b % 32]).join("");
+  const admitted = [], refused = [];
+  for (const d of deliveries) { try { admitted.push(admitObservation({ ...d, subject_id: canon(d.subject_id) })); } catch (e) { refused.push({ d, code: e.code }); } }
+  check("#245 deliveries: every delivery is admissible by pit-archive admitObservation, hash-only (value dropped, value hash kept)",
+    refused.length === 0 && admitted.length === deliveries.length && admitted.every((e) => e.value === null && e.value_hash), refused[0]);
 }
 
 // ── 3. second snapshot: a member dropped; the first stays readable ──────────

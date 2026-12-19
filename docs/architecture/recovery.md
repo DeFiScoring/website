@@ -39,6 +39,7 @@ Re-read these pages before a decision relies on them. Time Travel restores in pl
 - **Targets.**
   - `local` (default): an in-memory SQLite database.
   - `local-d1`: the same fixture and checks, sent through Wrangler's local D1 simulator first (see "Local D1 round trip" below).
+  - `dump`: the same checks on a `.sql` file written by `wrangler d1 export`, for example from the isolated D1 (see "Checks on a D1 export file" below).
   - `isolated`: refused until the `isolated-environment` row in `docs/architecture/prerequisites.json` is approved.
   - `production`: always refused, because restoring production is an owner action, not a rehearsal.
 - **Export manifest.** A dump used for restore carries a manifest (`test/fixtures/restore-rehearsal/export-manifest.json`, format `restore-export/1`). It records:
@@ -114,6 +115,37 @@ A Wrangler step that times out is killed, but a `workerd` process it started may
 
 Measured on 2026-12-19 (Wrangler 4.173.1, this fixture, a cloud container): seed 1.21 s, export 1.11 s, import 1.26 s, round-trip comparison 1 ms; the 50 migrations applied in 17.6 s. Record: `docs/rehearsals/2026-12-19-restore-local-d1.json`. These are simulator timings on a 4 KB dump. They say nothing about export or import time on the platform, which is what the objectives need. Test: `test/restore-rehearsal-d1.mjs`.
 
+### Checks on a D1 export file
+
+`node scripts/restore-rehearsal.mjs --dump <file.sql>` (`rehearseDump` in `scripts/restore-rehearsal-d1.mjs`) checks a file written by `wrangler d1 export` against the fixture, the export manifest and the post-restore checks. It runs offline and needs no Wrangler. The first check, `dump_matches_manifest`, requires every schema statement of the fixture (tables and triggers) to be in the file. It also compares every table with the export manifest: tables, row counts and hashes. The corrective ledger and the post-restore checks follow. A changed, missing or tampered row fails, and so does a lost table or trigger.
+
+The file comes from outside the repository, so none of it is ever run as SQL:
+
+- D1 writes one statement per line; newlines inside values are encoded as `replace(..., char(10))`. Each non-empty line must be one of these:
+  - the export's `PRAGMA defer_foreign_keys=TRUE;` line;
+  - one of the fixture's own schema statements, text for text apart from whitespace;
+  - an `INSERT` in D1's exact form, `INSERT INTO "<table>" ("<column>", ...) VALUES(<value>, ...);`. Each value is `NULL`, a number, a string literal, `X'<hex>'`, or `replace()` of a string with `'\n'`/`char(10)` or `'\r'`/`char(13)`.
+
+  Anything else is refused before anything is loaded. That includes another `CREATE` (another table, an index, a view, a `temp.` table, `CREATE TABLE … AS`), `INSERT … SELECT`, function calls in values, comments, and a second statement on a line.
+- The schema is created from the fixture's own statements, never from the file's line, and rows are inserted with bound parameters from the parsed values.
+- Temporary storage is kept in memory, so nothing is written to disk.
+- The file is read as bytes: the recorded size and SHA-256 are the file's own. It must be valid UTF-8 (`dump_not_utf8`), and a file over 64 MiB is refused before it is read (`dump_too_large`).
+
+A refused file gives `dump_rejected`, with line numbers and kinds and never the line's text. A row SQLite refuses gives `failed` with `dump_load_failed`, naming the line and the SQLite code. An error inside the checks gives `failed` with `post_restore_checks_errored`, never a crash.
+
+Because the schema must be the fixture's, this target checks exports of the rehearsal fixture, such as the isolated round trip. It is not built to check an export of another database.
+
+An adversarial review of a first version, which matched only line prefixes and ran each line as SQL, found ways to get a tampered file to pass:
+
+- a `temp.` table shadowing a real one;
+- statements after a trigger's `END` or behind a comment;
+- `INSERT … SELECT`;
+- a recursive `CREATE TABLE … AS` that never returns.
+
+Each is now a test case.
+
+`test/fixtures/restore-rehearsal/d1-export.sql` is the fixture as `wrangler d1 export --local` wrote it (Wrangler 4.173.1). Test: `test/restore-rehearsal-dump.mjs`.
+
 ### Isolated D1 (owner steps, not run)
 
 The `isolated` target stays refused until the `isolated-environment` row is approved. These steps are for the owner, with synthetic data only. No production data and no customer data go into an isolated database without a separate owner decision. Nothing below has been run.
@@ -124,7 +156,7 @@ The `isolated` target stays refused until the `isolated-environment` row is appr
    - `npx wrangler d1 execute rehearsal-src --remote --file seed.sql`
    - `npx wrangler d1 export rehearsal-src --remote --output dump.sql`
    - `npx wrangler d1 execute rehearsal-dst --remote --file dump.sql`
-4. Export the restored copy (`npx wrangler d1 export rehearsal-dst --remote --output restored.sql`) and attach the three timings and `restored.sql` to #531. Running the checks on an exported `.sql` file is not built yet; it is the next step for this target.
+4. Export the restored copy (`npx wrangler d1 export rehearsal-dst --remote --output restored.sql`) and run the checks on it offline: `node scripts/restore-rehearsal.mjs --dump restored.sql --record docs/rehearsals/<date>-restore-isolated-dump.json`. Attach the three timings and the record to #531. The record carries the file's size and SHA-256, not its path.
 5. Delete both databases when done: `npx wrangler d1 delete rehearsal-src` and `npx wrangler d1 delete rehearsal-dst`.
 
 The same steps on the dashboard, for a browser operator. Paste this as the prompt:
