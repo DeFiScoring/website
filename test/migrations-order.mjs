@@ -1054,8 +1054,8 @@ function selfTest() {
     const drifted = checkProductionUpgrade(all, { referenceSchema, byHandSql: { "0014_stripe_events.sql": hand } });
     ok(drifted.errors.some((e) => /final schema differs from filename order: only in the first: table stripe_events/.test(e)),
        "a hand-made table that differs from its migration is kept by 0014's IF NOT EXISTS, and the final schema comparison names it");
-    ok(checkProductionUpgrade(all, { previous: { ...PRODUCTION_PREVIOUS, ledger: [...PRODUCTION_PREVIOUS.ledger, 43] } })
-       .errors.some((e) => /production record names slot\(s\) with no file: 0043/.test(e)), "a production record naming a slot with no file fails");
+    ok(checkProductionUpgrade(all, { previous: { ...PRODUCTION_PREVIOUS, ledger: [...PRODUCTION_PREVIOUS.ledger, 9999] } })
+       .errors.some((e) => /production record names slot\(s\) with no file: 9999/.test(e)), "a production record naming a slot with no file fails");
     const empty = checkEmptyDatabase(all);
     ok(empty.errors.length === 0 && diffSchema(empty.schema, populated.schema).length === 0 && diffSchema(empty.schema, p.schema).length === 0,
        `every file applies to an empty database in filename order, and leaves the schema the populated and production-order runs leave${empty.errors.length ? ": " + empty.errors.join("; ") : ""}`);
