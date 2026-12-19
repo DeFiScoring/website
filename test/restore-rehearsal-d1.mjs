@@ -58,27 +58,18 @@ const manifest = manifestOf(fixture);
 // ---- local only ----
 {
   const ok = (args) => { try { return assertLocal(args); } catch { return false; } };
-  const src = LOCAL_DATABASES.src.database_name;
-  const C = ["-c", CONFIG_FILE];
-  check("assertLocal accepts the four commands the rehearsal runs",
-    ok(["d1", "execute", src, "--local", "--file", "seed.sql", ...C]) && ok(["d1", "export", src, "--local", "--output", "dump.sql", ...C])
-      && ok(["d1", "execute", LOCAL_DATABASES.dst.database_name, "--local", "--file", "dump.sql", ...C])
-      && ok(["d1", "migrations", "apply", LOCAL_DATABASES.schema.database_name, "--local", ...C]));
-  check("assertLocal refuses --remote in any form, even beside --local, and --preview",
-    !ok(["d1", "execute", src, "--local", "--remote", "--file", "x", ...C]) && !ok(["d1", "execute", src, "--local", "--remote=true", ...C])
-      && !ok(["d1", "execute", src, "--local", "--no-remote", ...C]) && !ok(["d1", "execute", src, "--local", "--preview", ...C]));
-  check("assertLocal refuses a command without --local, with it negated or given a value, or twice",
-    !ok(["d1", "execute", src, "--file", "x", ...C]) && !ok(["d1", "execute", src, "--local", "--no-local", ...C])
-      && !ok(["d1", "execute", src, "--local=false", ...C]) && !ok(["d1", "execute", src, "--local", "--local", ...C]));
-  check("assertLocal refuses anything but d1 execute/export/migrations apply",
-    !ok(["deploy", "--local", ...C]) && !ok(["d1", "delete", src, "--local", ...C]) && !ok(["d1", "migrations", "list", src, "--local", ...C]));
-  check("assertLocal requires the placeholder database as the command's database, not just somewhere in the arguments",
-    !ok(["d1", "execute", "defi_health", "--local", "--file", src, ...C]) && !ok(["d1", "execute", "--local", src, ...C]));
-  check("assertLocal requires the temporary config and only it (not the repository's wrangler.jsonc, not --config=)",
-    !ok(["d1", "execute", src, "--local", "--file", "x"]) && !ok(["d1", "execute", src, "--local", "-c", "../../wrangler.jsonc"])
-      && !ok(["d1", "execute", src, "--local", "--config=wrangler.json"]) && !ok(["d1", "execute", src, "--local", ...C, "--config", "wrangler.jsonc"]));
-  check("assertLocal refuses moving state out of the temporary folder (--persist-to, --cwd)",
-    !ok(["d1", "execute", src, "--local", ...C, "--persist-to", "/srv"]) && !ok(["d1", "execute", src, "--local", ...C, "--cwd=/"]));
+  const argsFx = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/restore-rehearsal/local-d1-args.json"), "utf8"));
+  const sub = { $SRC: LOCAL_DATABASES.src.database_name, $DST: LOCAL_DATABASES.dst.database_name, $SCHEMA: LOCAL_DATABASES.schema.database_name, $CONFIG: CONFIG_FILE };
+  const fill = (args) => args.map((a) => sub[a] ?? a);
+  const refusedAll = (group) => argsFx.refused[group].length > 0 && argsFx.refused[group].every((a) => !ok(fill(a)));
+  const which = (group) => argsFx.refused[group].filter((a) => ok(fill(a)));
+  check("assertLocal accepts the four commands the rehearsal runs", argsFx.accepted.length === 4 && argsFx.accepted.every((a) => ok(fill(a))));
+  check("assertLocal refuses --remote in any form, even beside --local, and --preview", refusedAll("remote"), which("remote"));
+  check("assertLocal refuses a command without --local, with it negated or given a value, or twice", refusedAll("local"), which("local"));
+  check("assertLocal refuses any command but the three D1 subcommands the rehearsal runs (execute, export, migrations apply)", refusedAll("command"), which("command"));
+  check("assertLocal requires the placeholder database as the command's database, not just somewhere in the arguments", refusedAll("database"), which("database"));
+  check("assertLocal requires the temporary config and only it (not the repository's wrangler.jsonc, not --config=)", refusedAll("config"), which("config"));
+  check("assertLocal refuses moving state out of the temporary folder (--persist-to, --cwd)", refusedAll("state"), which("state"));
   const env = childEnv({ PATH: "/bin", CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "a", CF_API_KEY: "k", cf_email: "e", WRANGLER_LOG_PATH: "/x", HOME: "/h", USERPROFILE: "/u" }, "/tmp/x");
   check("the child environment has no Cloudflare credentials or Wrangler settings from outside",
     !Object.keys(env).some((k) => /^(CF_|WRANGLER_LOG)/i.test(k)) && !Object.entries(env).some(([k, v]) => /^CLOUDFLARE_/i.test(k) && k !== "CLOUDFLARE_CF_FETCH_ENABLED") && env.PATH === "/bin", env);

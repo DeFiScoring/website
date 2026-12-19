@@ -83,7 +83,8 @@ export function wranglerConfig({ migrationsDir = path.join(root, "migrations") }
 }
 
 export const CONFIG_FILE = "wrangler.json";
-const COMMANDS = Object.freeze([["d1", "execute"], ["d1", "export"], ["d1", "migrations", "apply"]]);
+// The subcommands of `wrangler d1` the rehearsal runs.
+const SUBCOMMANDS = Object.freeze([["execute"], ["export"], ["migrations", "apply"]]);
 
 /**
  * Refuse any Wrangler command that is not one of the rehearsal's own: a d1
@@ -93,10 +94,10 @@ const COMMANDS = Object.freeze([["d1", "execute"], ["d1", "export"], ["d1", "mig
  */
 export function assertLocal(args) {
   const a = args.map(String);
-  const cmd = COMMANDS.find((c) => c.every((w, i) => a[i] === w));
-  if (!cmd) throw new Error("only wrangler d1 execute, export and migrations apply are run");
+  const sub = a[0] === "d1" ? SUBCOMMANDS.find((c) => c.every((w, i) => a[i + 1] === w)) : null;
+  if (!sub) throw new Error("only the rehearsal's own D1 subcommands (execute, export, migrations apply) are run");
   const names = Object.values(LOCAL_DATABASES).map((d) => d.database_name);
-  if (!names.includes(a[cmd.length])) throw new Error("only the rehearsal's placeholder databases are named");
+  if (!names.includes(a[sub.length + 1])) throw new Error("only the rehearsal's placeholder databases are named");
   if (a.some((x) => /^--(no-)?remote\b|^--preview\b/.test(x))) throw new Error("--remote and --preview are never run");
   if (a.some((x) => /^--(no-)?local./.test(x) || x === "--no-local")) throw new Error("--local takes no value and is never negated");
   if (a.filter((x) => x === "--local").length !== 1) throw new Error("every wrangler command must carry --local once");
