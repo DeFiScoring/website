@@ -27,10 +27,10 @@
       "title"
     ],
     "fields": {
-      "id": "lower-case slug, unique in the benchmark file",
+      "id": "lower-case slug matching ^[a-z0-9][a-z0-9-]{2,63}$, unique in the benchmark file (validateBenchmarkFile)",
       "family": "one of families",
-      "seed": "uint32 for seeded cases (replay: generateScenario(family, seed)); null for hand-derived cases",
-      "params": "per-family parameters (params below); every value a non-negative exact string: decimal with ≤ 18 places or n/d",
+      "seed": "uint32 for seeded cases (replay: generateScenario(family, seed); validateBenchmarkFile replays it to the same expected_sha256); null for hand-derived cases (required)",
+      "params": "per-family parameters (params below); every value a non-negative exact string: a decimal with ≤ 18 places, or n/d with numerator and denominator of ≤ 24 digits each; the least common multiple of all reduced denominators in one params object has ≤ 30 digits",
       "assumptions": "the family's full assumption set (assumptions.per_family), ids from assumptions.vocabulary",
       "expected": "the result fields of the family (result.fields), derived independently: by hand (provenance.derivation = hand) or by the exact oracles (oracle)",
       "expected_sha256": "SHA-256 of the canonical JSON (sorted keys, no spaces) of { family, params, expected }",
@@ -69,10 +69,23 @@
       "max_nodes": 8,
       "value_max": "1000000000000",
       "max_scale": 18,
-      "max_fraction_digits": 40,
+      "max_fraction_digits": 24,
+      "max_denominator_lcm_digits": 30,
       "max_ladder_levels": 4,
-      "max_assets": 3
-    }
+      "max_assets": 3,
+      "id_pattern": "^[A-Za-z][A-Za-z0-9_]{0,15}$",
+      "ranges": {
+        "value": "[0, value_max]",
+        "shock": "[0, 1]",
+        "liquidity.price": "(0, value_max]",
+        "liquidity.ladder.quantity": "(0, value_max]",
+        "liquidity.ladder.price_fraction": "(0, 1], non-increasing from level to level",
+        "liquidity.floor_fraction": "(0, last price_fraction]",
+        "solvency.prices": "(0, value_max]",
+        "solvency.threshold": "[0, 1)"
+      }
+    },
+    "input_handling": "every oracle snapshots its params with JSON.parse(JSON.stringify(params)) inside try/catch and validates and computes only from the snapshot: a throwing getter or Proxy, a cycle, a BigInt, a sparse-array hole (null in the snapshot), an unknown key at any level or an unknown family is refused with state invalid and a reason, never thrown"
   },
   "benchmarks": {
     "schema": "intel.stress-benchmarks/1",
@@ -97,7 +110,8 @@
       "computed",
       "invalid",
       "singular"
-    ]
+    ],
+    "states_note": "singular is unreachable for valid params (proof in docs/intel/stress-benchmarks.md, Failure modes) and is kept only as a guard"
   },
   "result": {
     "common": [
@@ -217,8 +231,8 @@
     {
       "engine": "validation/lib/liquidation-cascade.js",
       "issue": "#509",
-      "coincides": "baseline_single_step breach count = solvency breach count (one asset, LT = 1 − τ); cascade shortfall = insolvency shortfall when no liquidation executes (one step, no impact); a liquidation's seize and proceeds = ladderProceeds; attribute() sum identity",
-      "differs": "multi-step path, impact, replenishment, profitability rule, oracle delay, close factor: no oracle counterpart"
+      "coincides": "baseline_single_step breach count = solvency breach count (one asset, LT = 1 − τ); cascade shortfall = insolvency shortfall when no liquidation executes (one step, no impact); a liquidation's seize, repay (including the collateral cap) and proceeds = ladderProceeds, also for two positions in health-factor order on one ladder, and a position exactly at its threshold is not liquidated; attribute(): direct = the market run alone, indirect = 0 on disjoint assets and ≠ 0 on one shared thin ladder (direct + indirect = joint is an identity, checked only for consistency)",
+      "differs": "multi-step path, impact, replenishment, profitability rule, oracle delay, more than one step: no oracle counterpart"
     },
     {
       "engine": "scripts/validation/stress-propagation.mjs",

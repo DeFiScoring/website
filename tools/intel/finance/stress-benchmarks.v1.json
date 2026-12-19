@@ -852,6 +852,216 @@
       "status": "synthetic"
     },
     {
+      "id": "contagion-idle-pair",
+      "family": "contagion",
+      "seed": null,
+      "title": "A pays its outside creditor; B and C owe each other 10 with nothing else: a zero-surplus cycle that does not contain node 0",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "external_assets": [
+          "8",
+          "0",
+          "0"
+        ],
+        "shock": [
+          "0",
+          "0",
+          "0"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "10"
+          ],
+          [
+            "0",
+            "10",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "5",
+          "0",
+          "0"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "A": "5",
+          "B": "10",
+          "C": "10"
+        },
+        "default_set": [],
+        "default_rounds": {},
+        "rounds": 0,
+        "total_shortfall": "0",
+        "equity": {
+          "A": "3",
+          "B": "0",
+          "C": "0"
+        },
+        "external_recovery": "5",
+        "uniqueness": "not_guaranteed"
+      },
+      "expected_sha256": "c8cdf37e2088ce16a062d4991035f00fd6ceecc7623a061497c4fa4694c93b50",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#contagion-idle-pair",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "contagion-mixed-components",
+      "family": "contagion",
+      "seed": null,
+      "title": "The contagion-chain component (unique, A and B default) next to a separate zero-surplus pair D↔E",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E"
+        ],
+        "external_assets": [
+          "5",
+          "3",
+          "2",
+          "0",
+          "0"
+        ],
+        "shock": [
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "10",
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "10",
+            "0",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "0",
+            "0",
+            "4"
+          ],
+          [
+            "0",
+            "0",
+            "0",
+            "4",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "0",
+          "0",
+          "10",
+          "0",
+          "0"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "A": "5",
+          "B": "8",
+          "C": "10",
+          "D": "4",
+          "E": "4"
+        },
+        "default_set": [
+          "A",
+          "B"
+        ],
+        "default_rounds": {
+          "A": 1,
+          "B": 2
+        },
+        "rounds": 2,
+        "total_shortfall": "7",
+        "equity": {
+          "A": "0",
+          "B": "0",
+          "C": "0",
+          "D": "0",
+          "E": "0"
+        },
+        "external_recovery": "10",
+        "uniqueness": "not_guaranteed"
+      },
+      "expected_sha256": "a87e2910e0889d6dd0daa367bc622df18df1e6db89357ef0b582d4bf2ecdda61",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#contagion-mixed-components",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
       "id": "liquidity-no-sale",
       "family": "liquidity",
       "seed": null,

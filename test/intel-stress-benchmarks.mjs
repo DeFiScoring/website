@@ -30,7 +30,7 @@ import { seeded, mulberry32, G } from "../tools/intel/finance/prng.js";
 import { checkProperty, replay } from "../tools/intel/finance/property.js";
 import * as O from "../tools/intel/finance/stress-oracles.js";
 import * as S from "../tools/intel/finance/stress-scenarios.js";
-import { q, qAdd, qSub, qMul, qCmp, qSum } from "../tools/intel/finance/invariants.js";
+import { q, qAdd, qSub, qMul, qDiv, qCmp, qSum } from "../tools/intel/finance/invariants.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CORE = process.argv.includes("--core");
@@ -44,7 +44,8 @@ const info = (s) => console.log(`INFO  ${s}`);
 const safe = (f) => { try { return f(); } catch (e) { return { state: "threw", error: e?.message ?? String(e) }; } };
 const readJson = (p) => JSON.parse(fs.readFileSync(path.join(root, p), "utf8"));
 const eqJ = (a, b) => S.canonicalJson(a) === S.canonicalJson(b);
-const V = (s) => O.parseSigned(s);
+// Outputs can be longer than any input (e.g. 36 places from 18-place inputs), so read them with the unbounded canonical parser.
+const V = (s) => O.parseCanonical(s);
 const cmpS = (a, b) => qCmp(V(a), V(b));
 const subset = (a, b) => a.every((x) => b.includes(x));
 const fail = (reason, detail = null) => ({ ok: false, reason, detail });
@@ -94,6 +95,8 @@ const valid = (family) => (p) => O.validateParams(family, p).length === 0;
     check(`${area}: generated ${c.id} replays: same params, expected and hash from seed ${c.seed}`, g && eqJ(g.params, c.params) && eqJ(g.expected, c.expected) && g.expected_sha256 === c.expected_sha256,
       g && { expected: c.expected_sha256, got: g.expected_sha256 });
   }
+  const fileProblems = safe(() => S.validateBenchmarkFile(bench));
+  check("Benchmarks: file-level validation — unique ids, hand cases without a seed, every generated case replays from its seed to the same hash", Array.isArray(fileProblems) && fileProblems.length === 0, fileProblems);
   const families = new Set(bench.generated_cases.map((c) => c.family));
   check("Benchmarks: seeded cases cover every family with 3–8 node networks", S.FAMILIES.every((f) => families.has(f)) && bench.generated_cases.every((c) => c.params.nodes.length >= 3 && c.params.nodes.length <= 8));
 }
@@ -110,6 +113,15 @@ const valid = (family) => (p) => O.validateParams(family, p).length === 0;
   const half = sys.pbar.map(() => q(5n));
   check("Contagion: non-unique ring — a lower constant vector (5, 5, 5) also clears; the oracle reports the greatest (10) and flags not_guaranteed",
     O.clearingMap(sys, half).every((v, i) => qCmp(v, half[i]) === 0) && O.contagionOracle(lower).clearing.A === "10" && O.contagionOracle(lower).uniqueness === "not_guaranteed");
+  // Zero-surplus cycles away from node 0: a lower vector also clears, and only the flag says so.
+  for (const [id, lowerOf] of [["contagion-idle-pair", { B: 4n, C: 4n }], ["contagion-mixed-components", { D: 1n, E: 1n }]]) {
+    const hc = bench.hand_cases.find((c) => c.id === id);
+    const sy = O.contagionSystem(hc.params), r = O.contagionOracle(hc.params);
+    const greatest = hc.params.nodes.map((n) => V(r.clearing[n]));
+    const low = hc.params.nodes.map((n, i) => (n in lowerOf ? q(lowerOf[n]) : greatest[i]));
+    check(`Contagion: ${id} — the zero-surplus cycle (not containing node 0) also clears at ${Object.entries(lowerOf).map(([k, v]) => `${k} = ${v}`).join(", ")}; the oracle reports the greatest vector and flags not_guaranteed`,
+      O.clearingMap(sy, low).every((v, i) => qCmp(v, low[i]) === 0) && low.some((v, i) => qCmp(v, greatest[i]) < 0) && r.uniqueness === "not_guaranteed", { clearing: r.clearing, uniqueness: r.uniqueness });
+  }
   const ringP = bench.hand_cases.find((c) => c.id === "contagion-ring").params;
   const it = [1, 2, 5, 20].map((k) => O.clearingIterate(ringP, k));
   const ringExact = O.contagionOracle(ringP);
@@ -117,12 +129,45 @@ const valid = (family) => (p) => O.validateParams(family, p).length === 0;
     it.every((p, k) => k === 0 || p.every((v, i) => qCmp(v, it[k - 1][i]) <= 0)) && it[3].every((v, i) => qCmp(v, V(ringExact.clearing[ringP.nodes[i]])) >= 0) && it[3].some((v, i) => qCmp(v, V(ringExact.clearing[ringP.nodes[i]])) > 0));
   const liq = all.filter((c) => c.family === "liquidity").map((c) => ({ c, r: safe(() => O.liquidityOracle(c.params)) }));
   check("Liquidity: equilibrium rounds ≤ ladder levels + 1 on every benchmark", liq.every(({ c, r }) => r.state === "computed" && r.rounds <= c.params.ladder.length + 1));
+  const atT = bench.hand_cases.find((c) => c.id === "solvency-exactly-at-threshold").params;
+  const crit = O.solvencyCriticalShock(atT, 2);
+  check("Solvency: solvencyCriticalShock at l = (1 − τ)V exactly (node C of solvency-exactly-at-threshold: l = 90 = 0.9·100) is { kind: at, shock: 0 }, not always",
+    crit.kind === "at" && crit.shock === "0" && !O.solvencyOracle({ ...atT, shock: atT.shock.map(() => "0") }).breach_set.includes("C"), crit);
   const sp = O.solveExact([[q(1n), q(-1n)], [q(-1n), q(1n)]], [q(0n), q(0n)]);
   check("Contagion: the exact solver reports a singular system instead of dividing by zero", sp === null);
 }
 
 // ================================================================ sensitivity properties (#1114 checkProperty)
 const cGen = S.paramsGen("contagion"), lGen = S.paramsGen("liquidity"), sGen = S.paramsGen("solvency");
+{
+  // Uniqueness flag on networks where e' = 0 (shock 1) and b = 0 are allowed, so zero-surplus cycles occur:
+  // "guaranteed" must imply that the plain iteration from 0 (least fixed point) reaches the reported greatest vector.
+  let flagged = 0, nonUnique = 0;
+  const zeroGen = G.chain(G.record({ p: cGen, z: G.array(G.int(0, 2), { min: 8, max: 8 }) }), ({ p, z }) => () => ({
+    ...p, shock: p.shock.map((x, i) => (z[i] === 0 ? "1" : x)), external_liabilities: p.external_liabilities.map((x, i) => (z[i] >= 1 ? "0" : x)) }));
+  const num = (x) => Number(x.n) / Number(x.d);
+  prop("Contagion", "uniqueness: on networks with e' = 0 and b = 0 allowed, guaranteed ⇒ the iteration from 0 converges to the reported greatest vector", {
+    gen: zeroGen, assume: valid("contagion"),
+    examples: bench.hand_cases.filter((c) => c.family === "contagion").map((c) => c.params),
+    prop: (p) => {
+      const r = O.contagionOracle(p), sys = O.contagionSystem(p);
+      if (r.state !== "computed") return fail("not computed", r);
+      const pbar = sys.pbar.map(num), e = sys.e.map(num), Pi = sys.L.map((row, i) => row.map((x) => (sys.pbar[i].n > 0n ? num(x) / pbar[i] : 0)));
+      let lo = pbar.map(() => 0), step = Infinity;
+      for (let k = 0; k < 20000 && step > 1e-13; k++) {
+        const nx = lo.map((_, i) => Math.min(pbar[i], e[i] + lo.reduce((acc, pj, j) => acc + Pi[j][i] * pj, 0)));
+        step = Math.max(...nx.map((v, i) => Math.abs(v - lo[i])));
+        lo = nx;
+      }
+      const scale = Math.max(1, ...pbar);
+      if (step > 1e-9 * scale) return discard("iteration from 0 did not settle in 20000 steps");
+      const gap = Math.max(...p.nodes.map((id, i) => num(V(r.clearing[id])) - lo[i]));
+      if (r.uniqueness === "not_guaranteed") { flagged++; if (gap > 1e-6 * scale) nonUnique++; return true; }
+      return gap <= 1e-6 * scale || fail("flag guaranteed but the least fixed point is below the greatest", { gap, clearing: r.clearing, least: lo });
+    },
+  });
+  info(`uniqueness flag: ${flagged} cases flagged not_guaranteed, ${nonUnique} of them with a lower fixed point found by iterating from 0`);
+}
 const handOf = (fam) => bench.hand_cases.filter((c) => c.family === fam).map((c) => c.params);
 const handPairs = (fam, extra) => handOf(fam).map((p) => ({ p, ...extra }));
 const sumMap = (m) => qSum(Object.values(m).map(V));
@@ -169,11 +214,15 @@ const sumMap = (m) => qSum(Object.values(m).map(V));
       const sys = O.contagionSystem(p);
       const cand = p.nodes.map((id, i) => i).filter((i) => !base.default_set.includes(p.nodes[i]) && V(base.equity[p.nodes[i]]).n > 0n && qCmp(sys.e[i], V(base.equity[p.nodes[i]])) >= 0);
       if (!cand.length) return discard("no solvent node with positive equity covered by its external assets");
-      const i = cand[k % cand.length], id = p.nodes[i];
-      const at = qSub(sys.e[i], V(base.equity[id]));
-      const set = (x) => ({ ...p, shock: p.shock.map((s, j) => (j === i ? "0" : s)), external_assets: p.external_assets.map((e, j) => (j === i ? ratStr(x) : e)) });
+      const setAt = (i, x) => ({ ...p, shock: p.shock.map((s, j) => (j === i ? "0" : s)), external_assets: p.external_assets.map((e, j) => (j === i ? ratStr(x) : e)) });
+      const atOf = (i) => qSub(sys.e[i], V(base.equity[p.nodes[i]]));
+      // Only candidates whose threshold value is representable within the bounds (fraction parts ≤ 24 digits, denominator lcm ≤ 30 digits).
+      const rep = cand.filter((i) => valid("contagion")(setAt(i, atOf(i))));
+      if (!rep.length) return discard("threshold value not representable within the bounds");
+      const i = rep[k % rep.length], id = p.nodes[i];
+      const at = atOf(i);
+      const set = (x) => setAt(i, x);
       const atP = set(at);
-      if (!valid("contagion")(atP)) return discard("threshold value not representable within the bounds");
       const r = O.contagionOracle(atP);
       if (r.default_set.includes(id) || !eqJ(r.clearing, base.clearing)) return fail("not exactly at the threshold", { id, base: base.clearing, at: r.clearing, defaults: r.default_set });
       if (at.n === 0n) return true;
@@ -354,7 +403,10 @@ const sumMap = (m) => qSum(Object.values(m).map(V));
       return cmpS(r.capital_shortfall, r.insolvency_shortfall) >= 0 || fail("capital shortfall < insolvency shortfall", r);
     },
   });
-  // Cascade attribution: direct + indirect = joint, per market and in total (validation/lib/liquidation-cascade.js attribute()).
+  // Cascade attribution (validation/lib/liquidation-cascade.js attribute()). indirect is defined as joint − direct, so
+  // direct + indirect = joint is an identity (a consistency check, not evidence). The evidence is: direct equals the
+  // market run alone (computed here independently), joint equals the joint run, indirect = 0 on disjoint assets and
+  // indirect ≠ 0 when two markets share one thin ladder.
   const attrGen = (rnd) => {
     const lv = G.int(1, 2)(rnd);
     const depth = Array.from({ length: lv }, (_, i) => ({ quantity: String(G.int(1, 8)(rnd)), price_fraction: i === 0 ? "0.98" : "0.9" }));
@@ -367,9 +419,19 @@ const sumMap = (m) => qSum(Object.values(m).map(V));
       assets: { X: { price_path: ["100", p1, p2], depth, impact_per_unit: G.pick(["0", "1/1000", "1/200"])(rnd), replenish_rate: G.pick(["0", "1/2"])(rnd) } },
       markets: [market("M1"), market("M2")] };
   };
+  const alone = (input, id) => runCascade({ ...input, markets: input.markets.filter((m) => m.id === id) });
   const identity = (input) => {
     const a = attribute(input);
     if (a.state !== "computed") return discard(`attribution ${a.state}`);
+    const joint = runCascade(input);
+    for (const [m, row] of Object.entries(a.markets)) {
+      const solo = alone(input, m);
+      if (solo.state !== "computed") return fail("standalone run not computed", { m, solo });
+      for (const f of ["shortfall", "reserve_drawdown", "bad_debt"]) {
+        if (!sameRational(row[f].direct, solo.markets[m][f])) return fail("direct ≠ the market run alone", { m, f, direct: row[f].direct, alone: solo.markets[m][f] });
+        if (!sameRational(row[f].joint, joint.markets[m][f])) return fail("joint ≠ the joint run", { m, f, joint: row[f].joint, run: joint.markets[m][f] });
+      }
+    }
     for (const f of ["shortfall", "reserve_drawdown", "bad_debt"]) {
       let d = q(0n), ind = q(0n);
       for (const [m, row] of Object.entries(a.markets)) {
@@ -381,9 +443,33 @@ const sumMap = (m) => qSum(Object.values(m).map(V));
     }
     return true;
   };
-  prop("Conservation", "cascade attribution: direct + indirect = joint per market and in total (validation/lib/liquidation-cascade.js)", {
+  prop("Conservation", "cascade attribution: direct = the market run alone and joint = the joint run (both recomputed here), and direct + indirect = joint per market and in total (validation/lib/liquidation-cascade.js)", {
     gen: attrGen, examples: Object.entries(CASCADE_FIXTURES).filter(([k]) => k !== "C5_out_of_domain").map(([, f]) => f()), prop: identity,
   });
+  // Disjoint assets: M2 moved onto its own asset Y (a copy of X), so nothing is shared and indirect must be 0.
+  const disjoint = (rnd) => { const x = attrGen(rnd); x.assets.Y = JSON.parse(JSON.stringify(x.assets.X)); x.markets[1].collateral_asset = "Y"; return x; };
+  prop("Conservation", "cascade attribution: markets on disjoint assets have indirect = 0 for every field", {
+    gen: disjoint,
+    prop: (input) => {
+      const a = attribute(input);
+      if (a.state !== "computed") return discard(`attribution ${a.state}`);
+      for (const [m, row] of Object.entries(a.markets)) for (const f of ["shortfall", "reserve_drawdown", "bad_debt"]) if (V(row[f].indirect).n !== 0n) return fail("indirect ≠ 0 with nothing shared", { m, f, row: row[f] });
+      return true;
+    },
+  });
+  // Shared thin ladder (hand derivation in docs/intel/stress-benchmarks.md): M1 and M2 each hold P0 (10 X, debt 500),
+  // price 100 → 40, LT 0.8, cf 0.5, bonus 0.05, ladder 8 units at 0.98. Each seizes 250·1.05/40 = 6.5625.
+  // Alone: liquidates, debt 250, collateral 3.4375, shortfall 250 − 137.5 = 112.5. Jointly M1 goes first (tie on HF,
+  // market id order) and leaves 1.4375 units, so M2 is refused (depth_exhausted, unsold 5.125): shortfall 500 − 400 = 100.
+  const thin = { schema: "liquidation-cascade-input/1",
+    assets: { X: { price_path: ["100", "40"], depth: [{ quantity: "8", price_fraction: "0.98" }], impact_per_unit: "0", replenish_rate: "0" } },
+    markets: ["M1", "M2"].map((id) => ({ id, collateral_asset: "X", oracle_delay_steps: 0,
+      params: { liquidation_threshold: "0.8", close_factor: "0.5", liquidation_bonus: "0.05", gas_cost: "0", reserve: "0" }, positions: [{ id: "P0", collateral: "10", debt: "500" }] })) };
+  const at = safe(() => attribute(thin));
+  const thinRow = at.markets?.M2?.shortfall;
+  check("Conservation: cascade attribution on one shared thin ladder — M2 direct 112.5 (alone), joint 100, indirect −12.5 ≠ 0; M1 indirect 0",
+    at.state === "computed" && sameRational(thinRow.direct, "112.5") && sameRational(thinRow.joint, "100") && sameRational(thinRow.indirect, "-12.5") && sameRational(at.markets.M1.shortfall.indirect, "0")
+    && sameRational(alone(thin, "M2").markets.M2.shortfall, "112.5"), at);
 }
 function qAddStr(a, b) { return O.fmtQ(qAdd(V(a), V(b))); }
 
@@ -411,6 +497,14 @@ function qAddStr(a, b) { return O.fmtQ(qAdd(V(a), V(b))); }
     },
   });
   // X2 ladderProceeds ↔ cascade single liquidation (seize amount and ladder proceeds).
+  // Seize and repay of one liquidation at mark P1 (no impact, delay 0): r = cf·debt, s = r(1 + bonus)/P1; when s
+  // exceeds the collateral, s = collateral and r = s·P1/(1 + bonus).
+  const seizeRepay = (x, pos) => {
+    const P1 = V(x.p1), onePlus = qAdd(q(1n), V(x.bonus));
+    let r = qMul(V(x.cf ?? "0.5"), V(pos.debt)), s = qDiv(qMul(r, onePlus), P1);
+    if (qCmp(s, V(pos.collateral)) > 0) { s = V(pos.collateral); r = qDiv(qMul(s, P1), onePlus); }
+    return { s, r };
+  };
   const liqGen = (rnd) => {
     const c = String(G.int(1, 100)(rnd)), p1 = String(G.int(1, 99)(rnd));
     const k = G.int(85, 120)(rnd);
@@ -418,31 +512,86 @@ function qAddStr(a, b) { return O.fmtQ(qAdd(V(a), V(b))); }
     const lv = G.int(1, 4)(rnd);
     const fr = Array.from({ length: lv }, () => G.int(50, 100)(rnd)).sort((a, b) => b - a);
     const depth = fr.map((f) => ({ quantity: String(G.int(1, 60)(rnd)), price_fraction: O.fmtQ(q(BigInt(f), 100n)) }));
-    return { c, p1, debt, depth, bonus: G.pick(["0", "0.05", "0.1"])(rnd) };
+    return { c, p1, debt, depth, bonus: G.pick(["0", "0.05", "0.1"])(rnd), cf: G.pick(["0.5", "1"])(rnd) };
   };
-  const toLiq = (x) => ({ schema: "liquidation-cascade-input/1", options: { profitability_rule: false },
+  const toLiq = (x, positions = [{ id: "P", collateral: x.c, debt: x.debt }]) => ({ schema: "liquidation-cascade-input/1", options: { profitability_rule: false },
     assets: { X: { price_path: ["100", x.p1], depth: x.depth, impact_per_unit: "0", replenish_rate: "0" } },
-    markets: [{ id: "M", collateral_asset: "X", oracle_delay_steps: 0, params: { liquidation_threshold: "0.8", close_factor: "0.5", liquidation_bonus: x.bonus, gas_cost: "0", reserve: "0" }, positions: [{ id: "P", collateral: x.c, debt: x.debt }] }] });
-  prop("Cross-check", "ladderProceeds ↔ liquidation-cascade: one liquidation seizes min(cf·debt·(1 + bonus)/price, collateral) and its proceeds equal the ladder walk at the mark", {
-    gen: liqGen, examples: [{ c: "10", p1: "90", debt: "750", depth: [{ quantity: "5", price_fraction: "0.98" }, { quantity: "3", price_fraction: "0.97" }], bonus: "0.05" }],
+    markets: [{ id: "M", collateral_asset: "X", oracle_delay_steps: 0, params: { liquidation_threshold: "0.8", close_factor: x.cf ?? "0.5", liquidation_bonus: x.bonus, gas_cost: "0", reserve: "0" }, positions }] });
+  let capped = 0;
+  prop("Cross-check", "ladderProceeds ↔ liquidation-cascade: one liquidation repays cf·debt and seizes cf·debt·(1 + bonus)/price, or seizes the collateral and repays collateral·price/(1 + bonus) when capped; its proceeds equal the ladder walk at the mark", {
+    gen: liqGen, examples: [{ c: "10", p1: "90", debt: "750", depth: [{ quantity: "5", price_fraction: "0.98" }, { quantity: "3", price_fraction: "0.97" }], bonus: "0.05" },
+      // capped: s = 860·1.1/90 = 10.51… > 10, so s = 10 and r = 10·90/1.1 = 9000/11
+      { c: "10", p1: "90", debt: "860", depth: [{ quantity: "20", price_fraction: "0.98" }], bonus: "0.1", cf: "1" }],
     prop: (x) => {
       const r = runCascade(toLiq(x));
       if (r.state !== "computed") return fail(`cascade ${r.state}`, r.problems ?? r.missing);
-      const P1 = V(x.p1);
-      let s = qMul(qMul(q(1n, 2n), V(x.debt)), qAdd(q(1n), V(x.bonus)));
-      s = qMul(s, q(P1.d, P1.n));
-      if (qCmp(s, V(x.c)) > 0) s = V(x.c);
-      const walk = O.ladderProceeds(s, x.depth, P1);
+      const { s, r: repay } = seizeRepay(x, { collateral: x.c, debt: x.debt });
+      if (qCmp(s, V(x.c)) === 0) capped++;
+      const walk = O.ladderProceeds(s, x.depth, V(x.p1));
       const ev = r.liquidations.find((e) => e.step === 1) ?? r.refusals.find((e) => e.step === 1);
       if (!ev) return fail("no liquidation attempt at step 1 for a breached position", r);
       if (!sameRational(ev.seize, O.fmtQ(s))) return fail("seize differs", { cascade: ev.seize, oracle: O.fmtQ(s) });
+      if (!sameRational(ev.repay, O.fmtQ(repay))) return fail("repay differs", { cascade: ev.repay, oracle: O.fmtQ(repay) });
       if (V(walk.unsold).n > 0n) return (ev.reason === "depth_exhausted" && sameRational(ev.unsold, walk.unsold)) || fail("ladder too thin but cascade did not refuse with the same unsold", { ev, walk });
       return (ev.proceeds != null && sameRational(ev.proceeds, walk.proceeds)) || fail("proceeds differ", { cascade: ev.proceeds, oracle: walk.proceeds });
     },
   });
+  info(`ladderProceeds ↔ cascade: ${capped} checked cases had the seize capped at the collateral`);
+  // X2b: two positions sharing one ladder, so the first sale consumes depth the second walks; a position exactly at
+  // its threshold (collateral·price·LT = debt) is not eligible and must have no event.
+  const liq2Gen = (rnd) => {
+    const p1 = String(G.int(1, 99)(rnd));
+    const pos = (id) => { const c = String(G.int(1, 40)(rnd)); const k = G.int(80, 120, { edges: [80] })(rnd); return { id, collateral: c, debt: O.fmtQ(qMul(qMul(V(c), V(p1)), q(BigInt(k), 100n))) }; };
+    const lv = G.int(1, 3)(rnd);
+    const fr = Array.from({ length: lv }, () => G.int(50, 100)(rnd)).sort((a, b) => b - a);
+    const depth = fr.map((f) => ({ quantity: String(G.int(1, 30)(rnd)), price_fraction: O.fmtQ(q(BigInt(f), 100n)) }));
+    return { p1, depth, bonus: G.pick(["0", "0.05", "0.1"])(rnd), cf: G.pick(["0.5", "1"])(rnd), positions: [pos("P0"), pos("P1")] };
+  };
+  let consumed = 0, atThresholdSeen = 0;
+  prop("Cross-check", "ladderProceeds ↔ liquidation-cascade, two positions on one ladder: liquidations in health-factor order walk the depth the earlier ones left; a position exactly at its threshold is not liquidated", {
+    gen: liq2Gen,
+    examples: [
+      // P0 at threshold (10·90·0.8 = 720), P1 breached; then two breached positions whose second sale needs the depth the first used.
+      { p1: "90", depth: [{ quantity: "5", price_fraction: "0.98" }, { quantity: "10", price_fraction: "0.9" }], bonus: "0.05", cf: "0.5", positions: [{ id: "P0", collateral: "10", debt: "720" }, { id: "P1", collateral: "10", debt: "800" }] },
+      { p1: "90", depth: [{ quantity: "5", price_fraction: "0.98" }, { quantity: "4", price_fraction: "0.9" }], bonus: "0.05", cf: "0.5", positions: [{ id: "P0", collateral: "10", debt: "800" }, { id: "P1", collateral: "10", debt: "810" }] },
+    ],
+    prop: (x) => {
+      const r = runCascade(toLiq(x, x.positions));
+      if (r.state !== "computed") return fail(`cascade ${r.state}`, r.problems ?? r.missing);
+      const P1 = V(x.p1), LT = q(4n, 5n);
+      const events = (id) => [...r.liquidations, ...r.refusals].filter((e) => e.position === id);
+      const queue = [];
+      for (const pos of x.positions) {
+        const hf = qDiv(qMul(qMul(V(pos.collateral), P1), LT), V(pos.debt));
+        if (qCmp(hf, q(1n)) < 0) queue.push({ pos, hf });
+        else {
+          if (qCmp(hf, q(1n)) === 0) atThresholdSeen++;
+          if (events(pos.id).length) return fail("a position at or above its threshold was liquidated or attempted", { pos, events: events(pos.id) });
+        }
+      }
+      queue.sort((a, b) => qCmp(a.hf, b.hf) || (a.pos.id < b.pos.id ? -1 : 1));
+      let ladder = x.depth.map((l) => ({ ...l }));
+      for (const [k, { pos }] of queue.entries()) {
+        const { s, r: repay } = seizeRepay(x, pos);
+        const walk = O.ladderProceeds(s, ladder, P1);
+        const ev = events(pos.id);
+        if (ev.length !== 1) return fail("expected exactly one event for a breached position", { pos, ev });
+        if (!sameRational(ev[0].seize, O.fmtQ(s)) || !sameRational(ev[0].repay, O.fmtQ(repay))) return fail("seize or repay differs", { pos, ev: ev[0], s: O.fmtQ(s), r: O.fmtQ(repay) });
+        if (V(walk.unsold).n > 0n) {
+          if (ev[0].reason !== "depth_exhausted" || !sameRational(ev[0].unsold, walk.unsold)) return fail("remaining depth too thin but cascade did not refuse with the same unsold", { pos, ev: ev[0], walk, ladder });
+          continue;
+        }
+        if (ev[0].proceeds == null || ev[0].reason || !sameRational(ev[0].proceeds, walk.proceeds)) return fail("proceeds on the remaining depth differ", { pos, ev: ev[0], walk, ladder });
+        if (k > 0 && ladder.some((l, i) => qCmp(V(l.quantity), V(x.depth[i].quantity)) < 0)) consumed++;
+        ladder = ladder.map((l, i) => ({ ...l, quantity: O.fmtQ(qSub(V(l.quantity), V(walk.fills[i] ?? "0"))) }));
+      }
+      return true;
+    },
+  });
+  info(`two positions on one ladder: ${consumed} checked cases sold into depth an earlier liquidation had consumed, ${atThresholdSeen} positions exactly at the threshold`);
   // X3 uniform clearing price (liquidityOracle) ↔ discriminatory ladder walk: equal inside level 1, uniform ≤ walk across levels.
   let inside = 0, across = 0, beyond = 0;
-  prop("Cross-check", "liquidity uniform price ↔ ladder walk: equal when everything sold fits level 1, uniform proceeds ≤ walk proceeds across levels (documented non-coincidence)", {
+  prop("Cross-check", "liquidity uniform price ↔ ladder walk (consistency check between two oracle helpers): equal when everything sold fits level 1, uniform proceeds ≤ walk proceeds across levels (documented non-coincidence)", {
     gen: lGen, assume: valid("liquidity"), examples: handOf("liquidity"),
     prop: (p) => {
       const r = O.liquidityOracle(p), sys = O.liquiditySystem(p), sold = V(r.total_sold);
@@ -578,6 +727,106 @@ async function fullSuite() {
     check("Adversarial: a tampered expected value fails the oracle check", !S.checkScenario(tampered).ok);
     check("Adversarial: a scenario that drops a family assumption is refused", S.validateScenario({ ...bench.hand_cases[0], assumptions: bench.hand_cases[0].assumptions.slice(1) }).some((x) => /need/.test(x)));
     check("Adversarial: a non-synthetic status is refused", S.validateScenario({ ...bench.hand_cases[0], status: "observed" }).some((x) => /synthetic/.test(x)));
+    // ---- hostile JavaScript values: refused with a reason, never thrown (params are snapshotted once) ----
+    const clone = (x) => JSON.parse(JSON.stringify(x));
+    const getter = (obj, key, get) => Object.defineProperty(clone(obj), key, { enumerable: true, configurable: true, get });
+    bad("a getter that throws", getter(base, "shock", () => { throw new Error("boom"); }), "contagion", /plain JSON/);
+    bad("a Proxy that throws on get", new Proxy(clone(base), { get(t, k) { if (k === "liabilities") throw new Error("proxy"); return t[k]; } }), "contagion", /plain JSON/);
+    bad("a Proxy whose ownKeys hides the fields", new Proxy(clone(base), { ownKeys: () => ["nodes"] }), "contagion");
+    bad("a cyclic params object", (() => { const c = clone(base); c.self = c; return c; })(), "contagion", /plain JSON/);
+    bad("a BigInt value", { ...base, external_assets: [5n, "3", "2"] }, "contagion", /plain JSON/);
+    bad("a hole in external_assets", { ...base, external_assets: [, "3", "2"] }, "contagion", /external_assets\[0\]/);
+    bad("a hole in nodes", { ...base, nodes: [, "B", "C"] }, "contagion", /ids must match/);
+    bad("a hole in a liabilities row", { ...base, liabilities: [[, "10", "0"], ["0", "0", "10"], ["0", "0", "0"]] }, "contagion", /liabilities\[0\]\[0\]/);
+    bad("a hole in liquidity cash", { ...lq, cash: [, "80", "0"] }, "liquidity", /cash\[0\]/);
+    bad("a hole in a solvency holdings row", { ...sv, holdings: [[, "0"], ["0", "10"], ["1", "10"]] }, "solvency", /holdings\[0\]\[0\]/);
+    bad("a hole in the solvency shock", { ...sv, shock: [, "0"] }, "solvency", /shock\[0\]/);
+    bad("an unknown key in a ladder level", { ...lq, ladder: lq.ladder.map((l, i) => (i ? l : { ...l, evil: 1 })) }, "liquidity", /unknown keys: evil/);
+    bad("a ladder level given as an array", { ...lq, ladder: [["10", "0.9"], ...lq.ladder.slice(1)] }, "liquidity", /ladder\[0\]/);
+    bad("a 25-digit fraction part", { ...base, external_assets: ["1/1000000000000000000000001", "3", "2"] }, "contagion", /not a non-negative exact value/);
+    bad("many unrelated 12-digit denominators (lcm above 30 digits)", { ...base, external_assets: ["1/999999999989", "1/999999999959", "1/999999999947"] }, "contagion", /least common multiple/);
+    {
+      let reads = 0;
+      const good = clone(base.shock);
+      const p = getter(base, "shock", () => (++reads === 1 ? good : ["-3", "0", "0"]));
+      const r = safe(() => O.contagionOracle(p));
+      check("Adversarial: a getter that changes its value after the first read is read once (the snapshot); the result is the oracle on that snapshot", reads === 1 && r.state === "computed" && eqJ(S.expectedOf("contagion", r), S.expectedOf("contagion", O.contagionOracle(base))), { reads, r });
+      let reads2 = 0;
+      const p2 = getter(base, "external_assets", () => (++reads2 === 1 ? ["5000000000000000000000000000", "3", "2"] : ["5", "3", "2"]));
+      const r2 = safe(() => O.contagionOracle(p2));
+      check("Adversarial: a getter that is out of bounds on its first read is refused, even if later reads would pass", reads2 === 1 && r2.state === "invalid", { reads2, r2 });
+    }
+    check("Adversarial: validateParams and solvencyCriticalShock refuse a throwing Proxy without throwing", (() => {
+      const px = new Proxy(clone(sv), { get() { throw new Error("proxy"); } });
+      const v = safe(() => O.validateParams("solvency", px)), c = safe(() => O.solvencyCriticalShock(px, 0));
+      return Array.isArray(v) && v.length === 1 && c.kind === "invalid" && safe(() => O.solvencyCriticalShock(sv, 7)).kind === "invalid";
+    })());
+    check("Adversarial: runOracle refuses family names that are Object.prototype keys (toString, __proto__, constructor)", ["toString", "__proto__", "constructor", "hasOwnProperty"].every((f) => safe(() => O.runOracle(f, base)).state === "invalid"));
+    const unk = safe(() => S.checkScenario({ family: "nope", params: {}, expected: {} }));
+    check("Adversarial: checkScenario refuses an unknown family, a missing expected block and a throwing reference without throwing",
+      unk.ok === false && /family/.test(unk.problems?.[0]) && safe(() => S.checkScenario({ ...bench.hand_cases[0], expected: null })).ok === false
+      && safe(() => S.checkScenario(bench.hand_cases[0], { ...S.defaultReference, contagion: () => { throw new Error("x"); } })).problems?.[0]?.includes("threw"), unk);
+    // ---- benchmark-file integrity: tampered copies ----
+    const tamper = (f) => { const b = clone(bench); f(b); return S.validateBenchmarkFile(b); };
+    check("Adversarial: benchmark file with a duplicate id is refused", tamper((b) => { b.hand_cases[1].id = b.hand_cases[0].id; b.hand_cases[1].expected_sha256 = S.scenarioHash(b.hand_cases[1]); }).some((x) => /duplicate id/.test(x)));
+    check("Adversarial: benchmark file with a duplicate id across hand and generated cases is refused", tamper((b) => { b.generated_cases[0].id = b.hand_cases[0].id; }).some((x) => /duplicate id/.test(x)));
+    check("Adversarial: a hand case carrying a seed is refused", tamper((b) => { b.hand_cases[0].seed = 5; }).some((x) => /hand.*seed null/.test(x))
+      && S.validateScenario({ ...bench.hand_cases[0], seed: 5 }).some((x) => /seed null/.test(x)));
+    check("Adversarial: a generated case whose seed no longer replays to its hash is refused (hash itself still matches its params)", tamper((b) => { b.generated_cases[0].seed = 1; }).some((x) => /does not replay from seed 1/.test(x)));
+    check("Adversarial: a generated case whose params were edited and rehashed is refused (does not replay)", tamper((b) => {
+      const c = b.generated_cases[3]; c.params.external_assets[0] = "1"; c.expected = S.expectedOf(c.family, O.runOracle(c.family, c.params)); c.expected_sha256 = S.scenarioHash(c);
+    }).some((x) => /do not replay/.test(x)));
+    check("Adversarial: an expected block with an extra field (rehashed) or an unknown scenario key is refused", (() => {
+      const e = clone(bench.hand_cases[0]); e.expected.injected = "x"; e.expected_sha256 = S.scenarioHash(e);
+      return S.validateScenario(e).some((x) => /exactly/.test(x)) && S.validateScenario({ ...bench.hand_cases[0], extra: 1 }).some((x) => /unknown scenario keys/.test(x));
+    })());
+  }
+  // ---- numerical: canonical outputs read back, and the worst-case cost at the bounds ----
+  {
+    const p18 = { nodes: ["A", "B", "C"], assets: ["X"], prices: ["1.000000000000000001"], holdings: [["1.000000000000000001"], ["1"], ["1"]], liabilities: ["0", "0", "0"], shock: ["0"], threshold: "0" };
+    const r18 = O.solvencyOracle(p18), a = r18.assets_after.A;
+    const exact = qMul(q(1000000000000000001n, 10n ** 18n), q(1000000000000000001n, 10n ** 18n));
+    check("Numerical: 18-place inputs give a 36-place assets_after; parseCanonical reads it exactly, sameValue(x, x) holds, and the bounded input parser refuses it",
+      a === "1.000000000000000002000000000000000001" && qCmp(O.parseCanonical(a), exact) === 0 && O.sameValue(a, a) && O.sameValue(a, exact) && O.parseValue(a) === null && O.parseSigned(a) === null, { a });
+    check("Numerical: parseCanonical reads signed decimals and fractions of any length and refuses non-canonical text",
+      O.sameValue("-" + "9".repeat(60) + "/7", q(-(10n ** 60n - 1n), 7n)) && [" 1", "1e3", "NaN", "1/0", "+1", "1.", ".5"].every((x) => O.parseCanonical(x) === null));
+    // Deterministic worst-case shapes (review of #1115, finding F1). Digits come from mulberry32, so the shapes are fixed.
+    const rndW = mulberry32(1115);
+    const digitsW = (k) => Array.from({ length: k }, (_, i) => String(Math.floor(rndW() * 10) || (i === 0 ? 1 : 0))).join("");
+    const n8 = Array.from({ length: 8 }, (_, i) => `N${i}`);
+    const dense = (cell) => n8.map((_, i) => n8.map((__, j) => (i === j ? "0" : cell(i, j))));
+    // The reviewer's slow shape: complete 8-node graph, every value a fraction with ~38-digit parts and its own denominator.
+    const slow = { nodes: n8, external_assets: n8.map(() => `${digitsW(38)}/${digitsW(37)}1`), shock: n8.map(() => "0"),
+      liabilities: dense(() => `${digitsW(38)}/${digitsW(37)}1`), external_liabilities: n8.map(() => `${digitsW(38)}/${digitsW(37)}1`) };
+    check("Numerical: the reviewer's slow shape (complete 8-node graph, 38-digit fractions with distinct denominators; about 10 s before the bounds were tightened) is refused", O.validateParams("contagion", slow).length > 0);
+    const P15 = ["999999999999989", "999999999999947"], D12 = "999999999989";
+    const worst = {
+      // Same graph, at the new bounds: 24-digit numerators over two 15-digit primes (lcm 30 digits).
+      "complete graph, 24-digit numerators over two 15-digit denominators": { nodes: n8, external_assets: n8.map((_, i) => `${digitsW(24)}/${P15[i % 2]}`), shock: n8.map(() => "0"),
+        liabilities: dense((i, j) => `${digitsW(24)}/${P15[(i + j) % 2]}`), external_liabilities: n8.map((_, i) => `${digitsW(24)}/${P15[(i + 1) % 2]}`) },
+      // Complete graph mixing 18-place decimals near 1e11 with 24-digit numerators over one 12-digit prime (lcm 30 digits), 18-place shocks.
+      "complete graph, 18-place decimals mixed with fractions over a 12-digit denominator": { nodes: n8, external_assets: n8.map(() => `${digitsW(11)}.${digitsW(18)}`), shock: n8.map(() => `0.${digitsW(18)}`),
+        liabilities: dense((i, j) => ((i + j) % 2 ? `${digitsW(11)}.${digitsW(18)}` : `${digitsW(23)}/${D12}`)), external_liabilities: n8.map(() => `${digitsW(10)}.${digitsW(18)}`) },
+    };
+    // Staged: a chain of ≈1e11 obligations (18 places) with every other pair linked by a fraction over the 12-digit prime,
+    // external assets set so each node keeps a 5% buffer at full payment: the defaults arrive one per round (8 rounds, 8 solves).
+    {
+      const L = dense((i, j) => (j === i + 1 ? `9${digitsW(10)}.${digitsW(18)}` : `${digitsW(12)}/${D12}`));
+      const b = n8.map((_, i) => (i === 7 ? `9${digitsW(10)}.${digitsW(18)}` : "0"));
+      const sysW = O.contagionSystem({ nodes: n8, external_assets: n8.map(() => "0"), shock: n8.map(() => "0"), liabilities: L, external_liabilities: b });
+      const ceil18 = (x) => { const m = (x.n * 10n ** 18n + x.d - 1n) / x.d; const t = (m < 0n ? 0n : m).toString().padStart(19, "0"); return `${t.slice(0, -18)}.${t.slice(-18)}`; };
+      const e = n8.map((_, i) => ceil18(i === 0 ? qMul(sysW.pbar[0], q(1n, 2n)) : qAdd(qSub(sysW.pbar[i], sysW.inflow(sysW.pbar, i)), qMul(sysW.pbar[i], q(1n, 20n)))));
+      worst["staged chain, every pair linked, defaults one per round"] = { nodes: n8, external_assets: e, shock: n8.map(() => "0"), liabilities: L, external_liabilities: b };
+    }
+    const timed = (label, p) => {
+      const pr = O.validateParams("contagion", p);
+      if (pr.length) { check(`Numerical: worst-case shape "${label}" is within the bounds`, false, pr); return; }
+      const t0 = performance.now(); const r = O.contagionOracle(p); const ms = performance.now() - t0;
+      const len = Math.max(...Object.values(r.clearing).map((x) => x.length));
+      check(`Numerical: worst-case shape "${label}" at the bounds runs in < 2 s and its outputs read back`, r.state === "computed" && ms < 2000 && Object.values(r.clearing).every((x) => O.sameValue(x, x)), { ms, rounds: r.rounds });
+      info(`worst-case shape "${label}": ${ms.toFixed(0)} ms, ${r.rounds} rounds, ${r.linear_solves} linear solves, longest clearing string ${len} characters`);
+    };
+    for (const [label, p] of Object.entries(worst)) timed(label, p);
   }
   // ---- seeds: determinism and replay ----
   {
@@ -672,5 +921,12 @@ function mutantsList() {
     { id: "SM13", area: "Cross-check", file: CA, before: "shortfall = add(shortfall, hi(ZERO, sub(x.debt, mul(x.coll, v))));", after: "shortfall = add(shortfall, sub(x.debt, mul(x.coll, v)));" },
     { id: "SM14", area: "Cross-check", file: CA, before: "let s = div(mul(r, onePlusBonus), o);", after: "let s = div(r, o);" },
     { id: "SM15", area: "Conservation", file: CA, before: "return [f, { direct: fmt(d), indirect: fmt(sub(j, d)), joint: fmt(j) }];", after: "return [f, { direct: fmt(d), indirect: fmt(sub(d, j)), joint: fmt(j) }];" },
+    // Survivors of the independent review of #1115 (reviewer ids kept), now killed.
+    { id: "RM08", area: "Contagion", file: OR, before: "if (!ok) return \"not_guaranteed\";", after: "if (!ok && i === 0) return \"not_guaranteed\";" },
+    { id: "RM16", area: "Solvency", file: OR, before: "  if (!isPos(cap) || qCmp(l[i], cap) > 0) return { kind: \"always\" };", after: "  if (!isPos(cap) || qCmp(l[i], cap) >= 0) return { kind: \"always\" };" },
+    { id: "RM17", area: "Cross-check", file: CA, before: "if (cmp(mul(mul(x.coll, o), LT), x.debt) < 0) queue.push", after: "if (cmp(mul(mul(x.coll, o), LT), x.debt) <= 0) queue.push" },
+    { id: "RM19", area: "Conservation", file: CA, before: "for (const [i, take] of fills) { a.levels[i].left = sub(a.levels[i].left, take);", after: "for (const [i, take] of fills) { a.levels[i].left = a.levels[i].left;" },
+    { id: "RM20", area: "Conservation", file: CA, before: "const j = rat(joint.markets[id][f]), d = rat(solo.markets[id][f]);", after: "const j = rat(joint.markets[id][f]), d = rat(joint.markets[id][f]);" },
+    { id: "RM21", area: "Cross-check", file: CA, before: "if (cmp(s, x.coll) > 0) { s = x.coll; r = div(mul(s, o), onePlusBonus); }", after: "if (cmp(s, x.coll) > 0) { s = x.coll; r = mul(s, o); }" },
   ];
 }

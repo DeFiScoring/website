@@ -13,7 +13,7 @@ outcomes derived independently of them. They say nothing about how likely any
 scenario is.
 
 - Code: `tools/intel/finance/stress-scenarios.js` (scenario format, seeded generator), `tools/intel/finance/stress-oracles.js` (exact oracles)
-- Benchmarks: `tools/intel/finance/stress-benchmarks.v1.json` (19 hand-derived cases, 15 seeded cases)
+- Benchmarks: `tools/intel/finance/stress-benchmarks.v1.json` (21 hand-derived cases, 15 seeded cases)
 - Contract: `tools/intel/contracts/stress-benchmarks.v1.json`
 - Tests: `test/intel-stress-benchmarks.mjs` (offline, synthetic inputs)
 - Reuses from #1114 (DeFiScoring/website#1114): `prng.js` (mulberry32, `caseSeed`, generators), `property.js` (`checkProperty`, `replay`), `mutants.js` (`runMutants`), and the exact rational helpers in `invariants.js`. None of those files is changed.
@@ -40,8 +40,11 @@ do not have:
 - sensitivity properties that must hold on every generated network;
 - cross-checks of the oracles against the engines, restricted to the inputs
   where their models coincide;
-- a mutation check showing that realistic bugs in the oracles and in the
-  cascade engine are caught.
+- a mutation check: 21 deliberate bugs in the oracles and in the cascade
+  engine, each killed by a check in its own area. This shows that these
+  particular bugs are caught. It does not show that every realistic bug would
+  be: the independent review of #1115 found six that the first version of the
+  suite missed (RM08, RM16, RM17, RM19, RM20, RM21, now in the list).
 
 This item does not build a new contagion model for use anywhere. The oracles
 are for checking, not a replacement for the engines.
@@ -56,25 +59,35 @@ are for checking, not a replacement for the engines.
 
 | Field | Meaning |
 |---|---|
-| `id` | lower-case slug |
+| `id` | lower-case slug (`^[a-z0-9][a-z0-9-]{2,63}$`), unique in the file |
 | `family` | `contagion`, `liquidity` or `solvency` |
-| `seed` | uint32 for a seeded case (replay: `generateScenario(family, seed)`); `null` for a hand-derived case |
-| `params` | per family, below. Every value is a non-negative exact string: a decimal with at most 18 places, or `n/d` |
+| `seed` | uint32 for a seeded case (replay: `generateScenario(family, seed)`); `null` for a hand-derived case (required: a hand case with a seed is refused) |
+| `params` | per family, below. Every value is a non-negative exact string: a decimal with at most 18 places, or `n/d` with parts of at most 24 digits |
 | `assumptions` | the family's complete assumption set (`FAMILY_ASSUMPTIONS`), ids from the vocabulary in the contract. A scenario missing one is refused |
 | `expected` | the family's result fields (`RESULT_FIELDS`) |
 | `expected_sha256` | SHA-256 of the canonical JSON (sorted keys, no spaces) of `{ family, params, expected }` |
 | `provenance` | `derivation: "hand"` (with the section of this page) or `"oracle"` (generator, oracle, PRNG, replay call, provisional markers) |
 | `status` | always `synthetic` |
 
-**Bounds**, enforced by `validateParams` and refused with a reason, never thrown:
-- 3–8 nodes with unique ids;
-- every value ≥ 0 and ≤ 1e12, at most 18 decimal places or a fraction of at most 40 digits each;
+**Bounds** (`BOUNDS`, mirrored in the contract), enforced by `validateParams` and refused with a reason, never thrown:
+- 3–8 nodes with unique ids matching `^[A-Za-z][A-Za-z0-9_]{0,15}$` (asset ids too);
+- every value ≥ 0 and ≤ 1e12: a decimal with at most 18 places, or a fraction `n/d` whose numerator and denominator have at most 24 digits each;
+- the least common multiple of all reduced denominators in one params object has at most 30 digits. A decimal with 18 places has denominator 10^18 (19 digits), so decimal-only inputs always pass. This is the bound that keeps exact arithmetic fast: many unrelated denominators made one dense 8-node case take about 10 s before it existed (see Failure modes);
 - no self-loop (`liabilities[i][i] > 0`);
-- shocks and fractions in their ranges;
-- a ladder of 1–4 levels, best first;
+- ranges (`BOUNDS.ranges`): shocks in [0, 1]; liquidity `price` in (0, 1e12]; ladder `quantity` in (0, 1e12]; `price_fraction` in (0, 1] and non-increasing from level to level; `floor_fraction` in (0, last `price_fraction`]; solvency `prices` in (0, 1e12]; `threshold` in [0, 1);
+- a ladder of 1–4 levels, each exactly `{ quantity, price_fraction }` (unknown keys are refused);
 - 1–3 assets.
 
 Numbers (including `NaN` and `Infinity`) and exponent notation are refused: values are strings.
+
+**Input handling.** Every oracle (and `validateParams` and `solvencyCriticalShock`)
+first takes a plain-data snapshot of its params, `JSON.parse(JSON.stringify(params))`
+inside try/catch, then validates the snapshot and computes only from it. So:
+- a getter runs once; a value cannot pass validation and change before use;
+- a throwing getter or Proxy, a cycle or a BigInt gives `state: "invalid"` with a reason;
+- a sparse-array hole becomes `null` in the snapshot and is refused (arrays are also read by index, `i < length`);
+- unknown keys are refused at the top level and in ladder levels;
+- an unknown family is refused by `runOracle` (also `toString`, `__proto__` and other `Object.prototype` names) and by `checkScenario`, which returns `{ ok: false, problems }` instead of throwing.
 
 ### Families and params
 
@@ -85,19 +98,21 @@ Numbers (including `NaN` and `Infinity`) and exponent notation are refused: valu
 | solvency | `nodes`, `assets`, `prices`, `holdings` h (node × asset), `liabilities` l, `shock` s (per asset), `threshold` τ ∈ [0, 1) | `assets_after`, `capital`, `breach_set`, `insolvent_set`, `capital_shortfall`, `insolvency_shortfall` |
 
 Every computed result also carries `version`, `state` (`computed`, `invalid`
-or `singular`) and `basis` (the no-predictive-claim sentence). Values are
+or `singular`; `singular` is unreachable for valid params and kept only as a
+guard, see Failure modes) and `basis` (the no-predictive-claim sentence). Values are
 canonical exact strings: a terminating decimal without trailing zeros, or `n/d`.
 
 ### Modules
 
 - `stress-oracles.js`:
   - `contagionOracle`, `liquidityOracle`, `solvencyOracle` and `runOracle(family, params)`;
-  - `validateParams`, `parseValue`, `fmtQ` and `solveExact`;
+  - `validateParams`, `snapshotParams`, `parseValue` (bounded input parser), `parseCanonical` (unbounded parser for canonical outputs, used by `sameValue`), `fmtQ` and `solveExact`;
   - `contagionSystem`, `clearingMap` (Φ), `clearingIterate` (Φᵏ from full payment) and `contagionUniqueness`;
   - `liquiditySystem`, `ladderProceeds` (a sale walked down a ladder, each level at its own price) and `solvencyCriticalShock`.
+  - The `*System` functions, `clearingMap`, `clearingIterate` and `ladderProceeds` are helpers for the suite: they assume params that `validateParams` accepted and may throw on anything else. The oracles, `runOracle`, `validateParams` and `solvencyCriticalShock` are the entry points that refuse invalid input.
 - `stress-scenarios.js`:
   - `paramsGen(family)` (`rnd => params`, plugs into `checkProperty`), `generateScenario(family, seed)` and `generatedSuite({ seed, perFamily })`;
-  - `validateScenario`, `checkScenario`, `scenarioHash` and `canonicalJson`;
+  - `validateScenario`, `validateBenchmarkFile` (unique ids, hand cases without a seed, every seeded case replays from its seed to the same hash), `checkScenario`, `scenarioHash` and `canonicalJson`;
   - `permuteParams` and `renameNodes`;
   - the vocabulary (`ASSUMPTIONS`, `FAMILY_ASSUMPTIONS`, `RESULT_FIELDS`), the interfaces and `defaultReference`.
 
@@ -138,7 +153,7 @@ That plain iteration can need infinitely many steps on a cycle. On the hand ring
 3. Let D be the set of short nodes. Solve exactly (Gauss–Jordan over rationals) `pᵢ = e'ᵢ + Σⱼ Πⱼᵢ pⱼ` for i ∈ D, with pⱼ = p̄ⱼ for j ∉ D.
 4. Repeat from 2 until D does not change.
 
-**Termination.** The new p is ≤ the old p, so a node that was short stays short. D only grows. There are at most n rounds that add a node, plus one round that confirms. The oracle throws if D ever shrinks or the bound n + 1 is passed. The suite records rounds ≤ n and linear solves ≤ n on every benchmark.
+**Termination.** The new p is ≤ the old p, so a node that was short stays short. D only grows. There are at most n rounds that add a node, plus one pass that confirms: at most n + 1 passes. The oracle throws if D ever shrinks or a pass beyond n + 1 would start. The suite records rounds ≤ n and linear solves ≤ n on every benchmark.
 
 **Verification.** The result is checked to be a fixed point of Φ in [0, p̄]. A node's *default round* is the round in which it first enters D. Round 1 means it is short even with everyone else paying in full.
 
@@ -147,7 +162,7 @@ Other outputs:
 - `equity = e' + receipts − p`;
 - `external_recovery = Σ bᵢ pᵢ / p̄ᵢ`.
 
-**Uniqueness flag.** The result is `guaranteed` when every set closed under obligations (each node's risk orbit) contains a node through which value enters or leaves circulation: positive `e'`, positive `b`, or no obligations. This is a sufficient condition (Eisenberg–Noe regularity, with outside creditors read as a sink). Otherwise the flag is `not_guaranteed` and the greatest clearing vector is reported. Seeded contagion cases keep every `e' > 0` (shock ≤ 0.99), so they are `guaranteed`.
+**Uniqueness flag.** The result is `guaranteed` when every set closed under obligations (each node's risk orbit) contains a node through which value enters or leaves circulation: positive `e'`, positive `b`, or no obligations. This is a sufficient condition (Eisenberg–Noe regularity, with outside creditors read as a sink). Otherwise the flag is `not_guaranteed` and the greatest clearing vector is reported. Every node's orbit is checked, not only node 0's: `contagion-idle-pair` and `contagion-mixed-components` put the zero-surplus cycle away from node 0. Seeded contagion cases keep every `e' > 0` (shock ≤ 0.99), so they are `guaranteed`. A separate property draws networks where `e' = 0` and `b = 0` are allowed and checks that `guaranteed` implies the plain iteration from 0 (the least fixed point, in floating point, 20,000 steps at most) reaches the reported greatest vector to within 1e-6 of the largest obligation; cases where the iteration has not settled are discarded and counted.
 
 ### Liquidity: uniform-price fire sale on a step ladder
 
@@ -177,7 +192,7 @@ Two totals follow:
 - `capital_shortfall = Σ max(0, lᵢ − (1 − τ)Aᵢ)`;
 - `insolvency_shortfall = Σ max(0, lᵢ − Aᵢ)`.
 
-There is one round and no claims between nodes. `solvencyCriticalShock` gives, for one node, the uniform shock `s* = 1 − l / ((1 − τ)V)` at which the node sits exactly at its threshold.
+There is one round and no claims between nodes. `solvencyCriticalShock` gives, for one node, the uniform shock `s* = 1 − l / ((1 − τ)V)` at which the node sits exactly at its threshold. At `l = (1 − τ)V` exactly, `s* = 0`: the result is `{ kind: "at", shock: "0" }` (not breached with no shock), not `always`. The suite checks this on node C of `solvency-exactly-at-threshold` (l = 90, V = 100, τ = 0.1).
 
 ## Hand derivations
 
@@ -260,6 +275,27 @@ This pair (contagion-chain and this case) is the threshold step. A shortfall of 
 A → B → C → A, 10 each, e = 0, no outside creditors. Every constant vector (c, c, c) with c ∈ [0, 10] satisfies Φ(p) = p. The suite checks (5, 5, 5) explicitly.
 
 Result: the oracle reports the greatest vector, (10, 10, 10), with no defaults, and flags `uniqueness: not_guaranteed`.
+
+### contagion-idle-pair
+A owes 5 outside and has e = 8. B owes C 10 and C owes B 10; both have e = 0 and no outside creditors. p̄ = (5, 10, 10).
+- **Round 1** (everyone pays in full): A has 8 ≥ 5. B has 0 + 10 = 10, **not** < 10; C is the same. Nobody is short.
+
+Result:
+- clearing (5, 10, 10); no defaults; rounds 0; shortfall 0;
+- equity (3, 0, 0); outside recovery 5.
+
+Uniqueness: A's orbit is {A}, and A has e' > 0, so it is fine. B's orbit is {B, C}: no e', no b, and both owe something. So the flag is `not_guaranteed`. Indeed (5, c, c) clears for every c ∈ [0, 10]; the suite checks (5, 4, 4). The zero-surplus cycle does not contain node 0, so a check of node 0's orbit alone (mutant RM08) reports `guaranteed`.
+
+### contagion-mixed-components
+Nodes A, B, C are contagion-chain: A owes B 10, B owes C 10, C owes 10 outside, e = (5, 3, 2). Separately D owes E 4 and E owes D 4, with e = 0 and no outside creditors. p̄ = (10, 10, 10, 4, 4).
+- **Rounds 1–3** for A, B, C are exactly as in contagion-chain: A short in round 1 (pays 5), B in round 2 (3 + 5 = 8 < 10, pays 8), C has 2 + 8 = 10, not short.
+- D and E have 0 + 4 = 4, **not** < 4, in every round.
+
+Result:
+- clearing (5, 8, 10, 4, 4); defaults {A: 1, B: 2}; rounds 2;
+- shortfall 5 + 2 = 7; equity 0 everywhere; outside recovery 10.
+
+Uniqueness: the orbit of A is {A, B, C} and contains C with b > 0. The orbit of D is {D, E}, with no surplus: `not_guaranteed`. The suite checks that (5, 8, 10, 1, 1) also clears.
 
 ### liquidity-no-sale
 Cash (10, 10, 10) ≥ withdrawals (5, 10, 0), so need = 0. Nothing is sold and P = p0 = 100 with 0 rounds.
@@ -356,7 +392,8 @@ Each property runs through #1114 `checkProperty`:
 | Sensitivity | contagion: a larger shock never shrinks the default set or reduces total shortfall |
 | Sensitivity | contagion: more external assets never increase defaults or shortfall |
 | Sensitivity | contagion continuity: adding Δ external assets raises outside recovery and total equity each by between 0 and ΣΔ(1 − s). The total shortfall is *not* 1-Lipschitz: one extra unit can raise every payment along a chain |
-| Sensitivity | contagion stepwise: a solvent node whose external assets fall by exactly its equity is at its threshold (no default, same clearing vector); by any ε > 0 more it defaults |
+| Sensitivity | contagion stepwise: a solvent node whose external assets fall by exactly its equity is at its threshold (no default, same clearing vector); by any ε > 0 more it defaults. The node is chosen among those whose threshold value is representable within the bounds |
+| Contagion | uniqueness flag on networks with `e' = 0` and `b = 0` allowed: `guaranteed` ⇒ the iteration from 0 reaches the reported greatest vector |
 | Sensitivity | liquidity: larger withdrawals never raise the price, shrink the illiquid set or lower the shortfall; more cash does the opposite; doubling the ladder depth never lowers the price |
 | Sensitivity | liquidity stepwise: the price is always one of the ladder levels and a fixed point of price(total sold) |
 | Sensitivity | solvency: a larger shock never shrinks the breach or insolvent sets or lowers either shortfall; lower liabilities never grow the breach set |
@@ -366,27 +403,40 @@ Each property runs through #1114 `checkProperty`:
 | Conservation | contagion: 0 ≤ p ≤ p̄; p ≤ e' + receipts; Φ(p) = p; Σe' = Σ equity + outside recovery; interbank paid = received; Φᵏ(p̄) is non-increasing and stays ≥ p |
 | Conservation | liquidity: units ≤ holdings; units·P ≤ need; Σ units = total sold; proceeds = units·P; shortfall formula |
 | Conservation | solvency: capital = assets − liabilities; insolvent ⊆ breached; capital shortfall ≥ insolvency shortfall |
-| Conservation | cascade `attribute()`: direct + indirect = joint per market and in total (generated two-market inputs plus `CASCADE_FIXTURES`) |
+| Conservation | cascade `attribute()`: `direct` equals the market run alone and `joint` the joint run, both recomputed by the suite with `runCascade` (generated two-market inputs plus `CASCADE_FIXTURES`); `indirect = 0` for every field when the two markets use disjoint assets; on one shared thin ladder (below) `indirect = −12.5 ≠ 0`. `indirect` is defined as `joint − direct`, so `direct + indirect = joint` is an identity: the suite still checks it, as a consistency check, not as evidence |
 
 The suite reports no predicted direction for holdings in the liquidity family.
 More holdings can let a node meet its need, but can also lower the price for
 everyone. That relation is not monotone, so no property states one.
 
+**Shared thin ladder (attribution).** Markets M1 and M2 each hold one
+position P0: 10 X, debt 500. Price 100 → 40, LT 0.8, close factor 0.5, bonus
+0.05, gas 0, reserve 0, one ladder of 8 units at 0.98, no impact.
+- Each is eligible (10·40·0.8 = 320 < 500), repays 0.5·500 = 250 and seizes 250·1.05/40 = 6.5625.
+- **Alone**, each market sells 6.5625 ≤ 8 units: debt 250, collateral 3.4375, shortfall 250 − 3.4375·40 = 112.5.
+- **Jointly**, both have the same health factor, so M1 goes first (market id order) and leaves 8 − 6.5625 = 1.4375 units. M2 is refused (`depth_exhausted`, unsold 5.125), keeps debt 500 and collateral 10: shortfall 500 − 400 = 100.
+- So for M2: direct 112.5, joint 100, indirect −12.5. For M1: indirect 0.
+
+With mutant RM19 (depth never consumed) M2 also liquidates jointly and indirect is 0; with RM20 (direct := joint) direct is 100, not 112.5. Both fail.
+
 ## Cross-checks: where the models coincide and where they do not
 
 | Engine | Coincides (checked exactly) | Does not coincide (not forced) |
 |---|---|---|
-| `validation/lib/liquidation-cascade.js` (#509) | (a) One asset, price path [p, p(1 − s)], LT = 1 − τ: `baseline_single_step.positions_breaching` = solvency breach count, including exactly at the threshold. (b) Same mapping with a ladder too shallow for any sale, one step, no impact, reserve 0: when no position changed, cascade `shortfall` = `insolvency_shortfall` (cases where a zero-size liquidation executes are discarded). (c) One position, no impact, profitability rule off: the seize = min(cf·debt·(1 + bonus)/p₁, collateral) and the proceeds = `ladderProceeds(seize, depth, p₁)`; when the ladder is too thin, the refusal's `unsold` matches. (d) `attribute()` sum identity | Multi-step paths, price impact, replenishment, oracle delay, the profitability rule, close factor and reserves have no oracle counterpart. The cascade prices each unit at its own level (discriminatory); `liquidityOracle` uses one uniform price |
-| `scripts/validation/stress-propagation.mjs` (#520) | Each obligation L[i][j] > 0 becomes a current `depends_on:upstream_protocol` edge from creditor j to debtor i with exposure L[i][j], with the rule transmission 1, threshold 0, delay 0, feedback on. With every node at or above its obligations at full payment and one node fully shocked: every Eisenberg–Noe default lies in the propagation reach, default round − 1 ≥ propagation step, and propagation and look-through reach agree. On the hand chain (`contagion-just-below-threshold`) the rounds equal the steps exactly | Stress has no capacity, so propagation reaches nodes that clearing leaves solvent (`contagion-chain`: C is reached but not in default). A stress level is not a loss fraction. Attenuation, thresholds and delays have no clearing counterpart |
+| `validation/lib/liquidation-cascade.js` (#509) | (a) One asset, price path [p, p(1 − s)], LT = 1 − τ: `baseline_single_step.positions_breaching` = solvency breach count, including exactly at the threshold. (b) *Consistency check*: same mapping with a ladder too shallow for any sale, one step, no impact, reserve 0: when no position changed, cascade `shortfall` = `insolvency_shortfall` (cases where a zero-size liquidation executes are discarded). Both sides compute Σ max(0, debt − collateral·price) on the same numbers, so this checks the mapping more than either engine. (c) One position, no impact, profitability rule off, close factor 0.5 or 1: repay = cf·debt and seize = repay·(1 + bonus)/p₁, or, when that exceeds the collateral, seize = collateral and repay = collateral·p₁/(1 + bonus); proceeds = `ladderProceeds(seize, depth, p₁)`; when the ladder is too thin, the refusal's `unsold` matches. A fixed example has the seize capped: debt 860, collateral 10, p₁ 90, cf 1, bonus 0.1 gives seize 10 and repay 9000/11. (d) Two positions on one ladder: liquidations in health-factor order (then position id) walk the depth the earlier ones left, with seize, repay, proceeds or refusal checked for each; a position exactly at its threshold (collateral·p₁·LT = debt, e.g. 10·90·0.8 = 720) has no event. (e) `attribute()`: direct = the market run alone, indirect = 0 on disjoint assets, indirect ≠ 0 on the shared thin ladder above | Multi-step paths, price impact, replenishment, oracle delay, the profitability rule and reserves have no oracle counterpart. The cascade prices each unit at its own level (discriminatory); `liquidityOracle` uses one uniform price |
+| `scripts/validation/stress-propagation.mjs` (#520) | Each obligation L[i][j] > 0 becomes a current `depends_on:upstream_protocol` edge from creditor j to debtor i with exposure L[i][j], with the rule transmission 1, threshold 0, delay 0, feedback on. With every node at or above its obligations at full payment and one node fully shocked: every Eisenberg–Noe default lies in the propagation reach, default round − 1 ≥ propagation step, and propagation and look-through reach agree. These three are *one-sided consistency checks*: an engine that reached every node at step 0 would pass the first two. On the hand chain (`contagion-just-below-threshold`) the rounds equal the steps exactly (the one two-sided check) | Stress has no capacity, so propagation reaches nodes that clearing leaves solvent (`contagion-chain`: C is reached but not in default). A stress level is not a loss fraction. Attenuation, thresholds and delays have no clearing counterpart |
 | `worker/lib/model-compare.js` `jointShock` (#851) | One asset, threshold = 1 − τ, inputs with at most 2 decimals (so 18-place fixed point is exact): the positions that need liquidation equal the solvency breach set | For longer decimals, `jointShock` truncates at 18 places. Its depth draw-down (first come, first served by id) has no oracle counterpart |
 
-**Internal non-coincidence, checked.** Uniform price and the ladder walk give
-equal proceeds when everything sold fits in level 1. Across levels, uniform
-proceeds are ≤ walk proceeds. Beyond the ladder the two are not comparable.
+**Internal non-coincidence, checked (consistency check).** Uniform price and
+the ladder walk give equal proceeds when everything sold fits in level 1.
+Across levels, uniform proceeds are ≤ walk proceeds. Beyond the ladder the two
+are not comparable. Both sides are helpers in `stress-oracles.js`, so this is
+a consistency check between them, not independent evidence about either.
 
 **Findings.** No disagreement was found between the oracles and any engine
-on the coinciding inputs (seed 1115, 150 cases per cross-check plus the
-examples). Nothing in `validation/`, `scripts/` or `worker/` was changed.
+on the coinciding inputs (seeds 1115, 2, 77, 31337 and 123456, 150 cases per
+cross-check plus the examples). No bug was found in the reference engines.
+Nothing in `validation/`, `scripts/` or `worker/` was changed.
 If a later run finds one, record it here with the counterexample and its
 replay seed, and leave the engine for its owner to fix.
 
@@ -412,9 +462,20 @@ A mutant counts as killed only by a FAIL in its own area.
 | SM12 | Cross-check | liquidation-cascade.js | ladder price fraction dropped from proceeds | ladderProceeds ↔ cascade |
 | SM13 | Cross-check | liquidation-cascade.js | shortfall not floored at 0 | solvency ↔ cascade shortfall |
 | SM14 | Cross-check | liquidation-cascade.js | liquidation bonus dropped from the seize | ladderProceeds ↔ cascade |
-| SM15 | Conservation | liquidation-cascade.js | indirect = direct − joint (sign flipped) | attribution identity |
+| SM15 | Conservation | liquidation-cascade.js | indirect = direct − joint (sign flipped) | attribution sum (consistency check) |
+| RM08 | Contagion | stress-oracles.js | uniqueness: only node 0's orbit checked | `contagion-idle-pair`, `contagion-mixed-components` |
+| RM16 | Solvency | stress-oracles.js | critical shock: `l > cap` → `l >= cap` (exactly at the threshold with no shock reported as `always`) | `solvencyCriticalShock` at l = (1 − τ)V |
+| RM17 | Cross-check | liquidation-cascade.js | liquidation eligibility `<` → `<=` | two positions on one ladder (position exactly at its threshold) |
+| RM19 | Conservation | liquidation-cascade.js | ladder depth never consumed | attribution on the shared thin ladder (indirect ≠ 0) |
+| RM20 | Conservation | liquidation-cascade.js | attribution `direct` read from the joint run | attribution: direct = the market run alone |
+| RM21 | Cross-check | liquidation-cascade.js | repay not divided by (1 + bonus) when the seize is capped | ladderProceeds ↔ cascade (repay, capped example) |
 
-Result on 2026-12-19: 15 of 15 detected, about 21 s in total.
+RM08–RM21 keep the ids the independent review of #1115 gave them; each
+survived the first version of the suite. The cascade mutants change a
+temporary copy of `validation/lib/liquidation-cascade.js` only.
+
+Result on 2026-12-19: 21 of 21 detected, about 37 s for the mutant runs
+(about 39 s for the whole suite).
 
 ## Failure modes
 
@@ -426,23 +487,55 @@ Result on 2026-12-19: 15 of 15 detected, about 21 s in total.
 - **Cycles.** Cycles are accepted. The exact solve handles them; plain
   iteration does not terminate on them in finitely many steps (shown on the
   ring). A self-loop is refused as invalid. If a defaulting set's linear
-  system is singular (a closed cycle with no surplus inside D), the oracle
-  returns `state: "singular"` with the set, rather than dividing by zero.
-  This case has not been observed on any generated or hand case.
-- **Numerical issues.** There is no floating point anywhere, so there is no
-  rounding, overflow, NaN or drift. The cost of exactness is size:
-  denominators grow with network size (a seeded 8-node case has denominators of
-  about 20 digits). Bounds (8 nodes, 1e12, 18 places) keep each run in
-  milliseconds. An input beyond the bounds is refused, never approximated.
-  A threshold value that is not representable within the bounds makes a
-  stepwise property discard that case, and the discard is counted.
+  system were singular, the oracle would return `state: "singular"` with the
+  set rather than divide by zero. **This state is unreachable for valid
+  params**; it is kept only as a guard. Proof: Πᵀ restricted to D is
+  substochastic (each node pays out at most what it owes), so `I − Π_DDᵀ` is
+  singular only if D contains a nonempty set S that is closed (every member
+  owes everything it owes to members of S, so b = 0 there). Take the first
+  round whose D contains such an S, and let p be the payments of the previous
+  pass. Every j in the previous default set D₋ paid exactly
+  `p_j = e'_j + inflow_j(p)`; every other j paid `p_j = p̄_j`. S ⊄ D₋
+  (otherwise the previous system was already singular; in round 1 D₋ = ∅), so
+  some member of S paid `p̄_j` and is now short: `e'_j + inflow_j(p) < p̄_j = p_j`.
+  Summing over S: Σ_S (e' + inflow(p)) < Σ_S p. But S is closed, so everything
+  its members pay goes to S: Σ_S inflow(p) ≥ Σ_S p, and e' ≥ 0. Contradiction.
+- **Numerical issues.** There is no floating point in the oracles, so there is
+  no rounding, overflow, NaN or drift. The cost of exactness is size:
+  denominators grow with network size and with the number of unrelated input
+  denominators. Before the bounds were tightened (fractions with up to
+  40-digit parts, no limit on how many distinct denominators), the review of
+  #1115 timed a dense 8-node case with 40-digit fractions at about 10.6 s and
+  clearing strings of 5,435 characters; a case of that shape took 7.8 s here. The
+  bounds are now: fraction parts ≤ 24 digits, and the least common multiple of
+  all denominators in one params object ≤ 30 digits. Measured at those bounds
+  (2026-12-19, one container): the slowest of about 8,000 random dense
+  8-node cases in six shapes (18-place decimals; fractions over one or two
+  12- or 15-digit primes; mixtures of both) took about 0.23 s, and the
+  longest clearing string was about 780 characters, and the suite's three fixed worst-case shapes take
+  about 15–140 ms; the slowest, a staged chain where the defaults arrive one
+  per round, needs 8 rounds and 8 linear solves. The suite fails if any of
+  them takes 2 s or more. Each of the 36 benchmark cases takes under 1 ms
+  once warm (measured the same day). An input beyond the bounds is refused, never
+  approximated. A threshold value that is not representable within the bounds
+  makes the contagion stepwise property choose another node, or discard the
+  case when no node qualifies; discards are counted.
 - **Thresholds.** Every comparison is strict as stated (default, breach), and
   every family has an exactly-at case. Changing a comparison is a model
-  change: the hand cases and mutants SM01, SM05 and SM09 fail on it.
+  change: the hand cases and mutants SM01, SM05, SM09, RM16 and RM17 fail on
+  it. Contagion states exactly at a threshold (a node with exactly enough)
+  come only from the hand cases (`contagion-chain`, `contagion-complete`,
+  `contagion-idle-pair`, `contagion-mixed-components`) and the stepwise
+  property, which constructs them. The seeded generator produced none in
+  2,000 draws at seed 1115 (measured 2026-12-19).
 - **Generator coverage.** Seeded contagion keeps `e' > 0`, so uniqueness is
-  always guaranteed there. Non-unique and singular regimes are covered only
-  by hand cases. The liquidity generator rarely produces three or more
-  rounds (about 1% of draws).
+  always guaranteed there. Non-unique regimes are covered by the hand cases
+  and by the uniqueness property, whose generator allows `e' = 0` and `b = 0`
+  (at seed 1115 it drew 5 networks flagged `not_guaranteed`, 4 of them with a
+  lower fixed point found). The singular state is unreachable (above). The
+  liquidity generator rarely produces three or more rounds: measured on
+  2026-12-19, 31 of 2,000 draws (1.6%) and 5 of the 150 property draws (3.3%)
+  at seed 1115.
 - **Monotonicity guards.** The oracles throw if an internal monotonicity
   argument is violated: the default set shrinks, the price rises, or a round
   bound is exceeded. The suite turns a throw into a FAIL.

@@ -204,11 +204,20 @@ export function generatedSuite({ seed = DEFAULT_SEED, perFamily = 5, reference =
 }
 
 const SCENARIO_KEYS = ["id", "family", "seed", "params", "assumptions", "expected", "expected_sha256", "provenance", "status"];
-/** Problems with a scenario's shape, bounds and assumptions ([] when valid). Does not run the oracle. */
+const OPTIONAL_SCENARIO_KEYS = ["title"];
+/**
+ * Problems with a scenario's shape, bounds and assumptions ([] when valid).
+ * Does not run the oracle. A hand case (derivation "hand") must have seed
+ * null; expected must hold exactly the family's result fields (or
+ * { state, problems } for a refused case); unknown top-level keys are refused.
+ * File-level rules (unique ids, seeded replay) are in validateBenchmarkFile.
+ */
 export function validateScenario(s) {
   const p = [];
-  if (!s || typeof s !== "object") return ["scenario must be an object"];
+  if (!s || typeof s !== "object" || Array.isArray(s)) return ["scenario must be an object"];
   for (const k of SCENARIO_KEYS) if (!(k in s)) p.push(`${k} missing`);
+  const unknownKeys = Object.keys(s).filter((k) => !SCENARIO_KEYS.includes(k) && !OPTIONAL_SCENARIO_KEYS.includes(k));
+  if (unknownKeys.length) p.push(`unknown scenario keys: ${unknownKeys.join(", ")}`);
   if (typeof s.id !== "string" || !/^[a-z0-9][a-z0-9-]{2,63}$/.test(s.id)) p.push("id must be a lower-case slug");
   if (!FAMILIES.includes(s.family)) { p.push("family"); return p; }
   if (s.seed !== null && !(Number.isInteger(s.seed) && s.seed >= 0 && s.seed <= 0xffffffff)) p.push("seed must be a uint32 or null (hand cases)");
@@ -221,22 +230,78 @@ export function validateScenario(s) {
     const missing = need.filter((a) => !s.assumptions.includes(a));
     if (missing.length) p.push(`assumptions: the family's rules need ${missing.join(", ")}`);
   }
-  if (!s.expected || typeof s.expected !== "object") p.push("expected must be an object");
-  else if (!s.expected.state && RESULT_FIELDS[s.family].some((f) => !(f in s.expected))) p.push(`expected: needs ${RESULT_FIELDS[s.family].join(", ")}`);
+  if (!s.expected || typeof s.expected !== "object" || Array.isArray(s.expected)) p.push("expected must be an object");
+  else {
+    const want = "state" in s.expected ? ["state", "problems"] : RESULT_FIELDS[s.family];
+    const keys = Object.keys(s.expected);
+    if (want.some((f) => !keys.includes(f)) || keys.some((f) => !want.includes(f))) p.push(`expected: must hold exactly ${want.join(", ")}`);
+  }
   if (typeof s.expected_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(s.expected_sha256)) p.push("expected_sha256 must be 64 hex characters");
   else if (s.expected && s.params && scenarioHash(s) !== s.expected_sha256) p.push("expected_sha256 does not match { family, params, expected }");
   if (!s.provenance || !DERIVATIONS.includes(s.provenance.derivation)) p.push(`provenance.derivation must be one of ${DERIVATIONS.join(", ")}`);
   if (s.provenance?.derivation === "oracle" && s.seed == null) p.push("an oracle-derived scenario needs its seed");
+  if (s.provenance?.derivation === "hand" && s.seed !== null) p.push("a hand-derived scenario must have seed null (it does not replay from a seed)");
   if (s.status !== "synthetic") p.push("status must be synthetic");
   return p;
 }
 
-/** Check a scenario's expected block against a reference: { ok, diff[] }. */
+/**
+ * Check a scenario's expected block against a reference: { ok, diff[] }, plus
+ * problems[] when the scenario cannot be checked (not an object, unknown
+ * family, no expected block, a reference that is missing the family or throws).
+ * Refuses rather than throws.
+ */
 export function checkScenario(s, reference = defaultReference) {
-  const got = expectedOf(s.family, reference[s.family](s.params));
+  const refuse = (problem) => ({ ok: false, diff: [], problems: [problem] });
+  if (!s || typeof s !== "object") return refuse("scenario must be an object");
+  if (!FAMILIES.includes(s.family)) return refuse(`family must be one of ${FAMILIES.join(", ")}`);
+  if (!s.expected || typeof s.expected !== "object") return refuse("expected must be an object");
+  if (!reference || typeof reference[s.family] !== "function") return refuse(`reference has no ${s.family} function`);
+  let got;
+  try { got = expectedOf(s.family, reference[s.family](s.params)); } catch (e) { return refuse(`reference threw: ${e instanceof Error ? e.message : "non-Error value"}`); }
   const keys = [...new Set([...Object.keys(s.expected), ...Object.keys(got)])];
   const diff = keys.filter((k) => canonicalJson(s.expected[k]) !== canonicalJson(got[k])).map((k) => ({ field: k, expected: s.expected[k], got: got[k] }));
   return { ok: diff.length === 0, diff };
+}
+
+/**
+ * File-level problems with a benchmark file ([] when valid): schema and status;
+ * every case valid (validateScenario); ids unique across hand and generated
+ * cases; hand cases have derivation "hand" and seed null; generated cases have
+ * derivation "oracle" and replay from their seed (generateScenario) to the
+ * same params and the same expected_sha256. Does not compare expected values
+ * with the oracle beyond that replay; checkScenario does.
+ */
+export function validateBenchmarkFile(file, { reference = defaultReference } = {}) {
+  const p = [];
+  if (!file || typeof file !== "object") return ["benchmark file must be an object"];
+  if (file.schema !== BENCHMARK_SCHEMA) p.push(`schema must be ${BENCHMARK_SCHEMA}`);
+  if (file.status !== "synthetic") p.push("status must be synthetic");
+  const hand = Array.isArray(file.hand_cases) ? file.hand_cases : (p.push("hand_cases must be an array"), []);
+  const gen = Array.isArray(file.generated_cases) ? file.generated_cases : (p.push("generated_cases must be an array"), []);
+  const seen = new Map();
+  for (const [where, list] of [["hand_cases", hand], ["generated_cases", gen]]) {
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      const at = `${where}[${i}]${c && typeof c.id === "string" ? ` (${c.id})` : ""}`;
+      for (const x of validateScenario(c)) p.push(`${at}: ${x}`);
+      if (!c || typeof c !== "object") continue;
+      if (seen.has(c.id)) p.push(`${at}: duplicate id (also ${seen.get(c.id)})`);
+      else seen.set(c.id, `${where}[${i}]`);
+      if (where === "hand_cases") {
+        if (c.provenance?.derivation !== "hand") p.push(`${at}: a hand case must have provenance.derivation hand`);
+        if (c.seed !== null) p.push(`${at}: a hand case must have seed null`);
+      } else {
+        if (c.provenance?.derivation !== "oracle") p.push(`${at}: a generated case must have provenance.derivation oracle`);
+        if (!Number.isInteger(c.seed) || c.seed < 0 || c.seed > 0xffffffff || !FAMILIES.includes(c.family)) { p.push(`${at}: cannot replay (needs a uint32 seed and a known family)`); continue; }
+        let again;
+        try { again = generateScenario(c.family, c.seed, { reference }); } catch (e) { p.push(`${at}: replay threw: ${e instanceof Error ? e.message : "non-Error value"}`); continue; }
+        if (canonicalJson(again.params) !== canonicalJson(c.params)) p.push(`${at}: params do not replay from seed ${c.seed}`);
+        if (again.expected_sha256 !== c.expected_sha256) p.push(`${at}: expected_sha256 does not replay from seed ${c.seed}`);
+      }
+    }
+  }
+  return p;
 }
 
 // ---------------------------------------------------------------- relabelling
