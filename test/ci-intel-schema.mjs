@@ -63,7 +63,8 @@ check("assertion key depends on test key, name and occurrence", assertionKey({ t
 rejects("malformed JSON", (rs) => jsonl(rs).replace(/\}\n$/, "\n"), "malformed_json");
 rejects("a truncated line", (rs) => jsonl(rs).replace(/^(.{40}).*$/m, "$1"), "malformed_json");
 rejects("a non-object line", () => "[1,2]\n", "not_an_object");
-rejects("a blank line", (rs) => jsonl(rs).replace("\n", "\n\n"), "blank_line");
+// Exactly one blank line, after the first record.
+rejects("a blank line", (rs) => { const t = jsonl(rs), i = t.indexOf("\n") + 1; return t.slice(0, i) + "\n" + t.slice(i); }, "blank_line");
 rejects("CRLF line ends", (rs) => jsonl(rs).replace(/\n/g, "\r\n"), "carriage_return");
 rejects("a byte-order mark", (rs) => "\ufeff" + jsonl(rs), "bom");
 rejects("a missing final newline", (rs) => jsonl(rs).slice(0, -1), "no_final_newline");
