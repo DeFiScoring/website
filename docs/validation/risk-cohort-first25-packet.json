@@ -1,12 +1,12 @@
 {
   "provenance": {
     "command": "node scripts/risk-cohort-packet.mjs --write",
-    "commit": "580e24bb67db4b3c81f538fd647a4075067ecbb7",
-    "generated_at": "2026-12-16T00:52:07.832Z",
+    "commit": "e3bdd9b10f8ad0864f7846fffc430996288387d1",
+    "generated_at": "2026-12-19T20:24:23.741Z",
     "node": "v22.23.5",
     "note": "provenance is outside the hashed body; `--check` regenerates the body and compares hashes"
   },
-  "body_sha256": "cc413a0d0681bba9a41d76bda7cf4ea51937ffc7594692fd4141b607a34fc4a5",
+  "body_sha256": "7474915cd97f4a1c78233eb286b2cb77605d60cef21d9b697dd66ba28ffdb91d",
   "body": {
     "schema": "risk-cohort-packet/1",
     "label": "SYNTHETIC. Every value is invented and describes no real asset. Not a published rating; no validation history; makes no statement about future outcomes.",
@@ -1612,8 +1612,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -1648,8 +1647,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -1684,8 +1682,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -2503,8 +2500,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -2539,8 +2535,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -2575,8 +2570,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -3394,8 +3388,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -3430,8 +3423,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -3466,8 +3458,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -4285,8 +4276,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -4321,8 +4311,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -4357,8 +4346,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -5525,8 +5513,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -5561,8 +5548,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -5597,8 +5583,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -6421,8 +6406,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -6457,8 +6441,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -6493,8 +6476,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -7317,8 +7299,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -7353,8 +7334,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -7389,8 +7369,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -8213,8 +8192,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -8249,8 +8227,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },
@@ -8285,8 +8262,7 @@
             "input_digest": null,
             "reconstruction": {
               "via_lineage_chain": true,
-              "via_export_alone": null,
-              "export_status": "not_reconstructable_from_export",
+              "via_export_alone": true,
               "missing_inputs": []
             }
           },

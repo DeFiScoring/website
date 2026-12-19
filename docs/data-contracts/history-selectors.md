@@ -75,6 +75,24 @@ The command prints the same result, with `--json` for machine-readable output. I
 
 If acquisition is delayed to 10:05, `as_operated` has no input (`acquired_after_cutoff`). `as_available` still uses 100 because 09:57 access is demonstrated. Access evidence first recorded at 10:40 is `availability_backdated`.
 
+## Mapping stored observations onto receipts
+
+`receiptFromObservation(obs, opts)` maps one stored observation onto a `history-receipt/1` receipt. It accepts a worker lineage observation (a row of the `observations` table or an observation of `lineageChain()`) or a #245 pit-archive entry.
+
+| Receipt field | Worker observation | #245 archive entry |
+|---|---|---|
+| `id` | `observation_id` | `pit:` + hash of subject, dataset, source, observed and ingested times |
+| `metric` | `metric_key` | `dataset` |
+| `collector`, `path` | `source_id` | `source` |
+| `effective_at` | `effective_at`, else `observed_at` | `observed_at` |
+| `admitted_at` | `ingested_at` | `ingested_at` |
+| `acquired_at` | `ingested_at`, as an upper bound (`acquired_at_basis: "ingested_at_upper_bound"`) | same |
+| `digest` | `raw_hash`, else `content_hash`, else a hash of id, value and status | hash of id, value and status |
+| `rights_ref` | `licence:<licence_id>` from the envelope, else `unknown` | `storage_class:<class>` |
+| `revision_of`, `correction` | `supersedes_id`; `not_permitted` unless the revision reason is a permitted correction | none |
+
+The envelope does not carry the rest, so the adapter marks it unknown and lists it in `unknown`. `known_by` is null and `access` is empty, so `as_available` excludes the receipt as `availability_unknown` and never treats it as available. `upstream` is `unresolved`, so it never counts toward independence. Each receipt is its own claim (`claim_root: "unknown:<id>"`). `manifest` and `transform` are `"unknown"` unless the caller names them. An unavailable observation or a hash-only archive entry keeps `value: null`, which `validateReceipt` refuses: there is no value to replay. Checks: `test/history-selectors.mjs` "adapter: …".
+
 ## Not claimed
 
-The #197 ingestion and #245 storage owners map this onto D1/R2. The selectors define what a replay means; they do not store anything. Coordination with #161, #175, #184, #196 and #512 does not block this work. Real study observers, access logs and manifests replace the fixture once the gates are met.
+The #197 ingestion and #245 storage owners map this onto D1/R2; the adapter above maps the record shapes, not the storage. The selectors define what a replay means; they do not store anything. Coordination with #161, #175, #184, #196 and #512 does not block this work. Real study observers, access logs and manifests replace the fixture once the gates are met.

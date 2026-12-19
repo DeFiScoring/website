@@ -200,6 +200,7 @@ const goodFiles = () => ({
   "attest.yml": "on:\n  pull_request:\n    paths: [x]\njobs: {}\n",
   "deploy.yml": "on:\n  push:\njobs: {}\n",
   "intel-coverage.yml": "on:\n  pull_request:\n  push:\njobs: {}\n",
+  "intel-infrastructure.yml": "on:\n  pull_request:\n    paths: [x]\n  workflow_dispatch:\njobs: {}\n",
 });
 const shape = (mut, rules = RULES) => { const f = goodFiles(); mut?.(f); return codes(checkWorkflowShape({ files: f, rules, load })); };
 check("shape: a conforming ci.yml and callees pass", shape().length === 0, shape());
