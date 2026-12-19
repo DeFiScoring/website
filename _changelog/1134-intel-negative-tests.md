@@ -1,0 +1,6 @@
+## Unreleased — Mandatory negative tests (#1134)
+
+- `tools/intel/assurance/` holds 21 mandatory negative tests in five areas: specialist outputs (prompt injection, poisoned citations, secret echo, held-out leakage), evaluator isolation, execution permissions, controlled GitHub access, and revoked or unlicensed retrieval.
+- A test whose component does not exist yet reports `not_run`, which is never a pass. The sealed report feeds the INT-064 L4 gate, which blocks on it.
+- The suite is itself tested. Every test fails against at least one deliberately broken implementation, and rule-following reference fakes, which are not evidence, show each test can pass.
+- On this branch, 9 tests pass, none fail and 12 cannot run yet. Specialists and the sandbox (INT-055..061) do not exist.
