@@ -1909,6 +1909,12 @@
    "owner_issue": 1071,
    "status": "draft",
    "doc": "docs/intel/isolation.md"
+  },
+  {
+   "id": "intel-failure-records",
+   "owner_issue": 1078,
+   "status": "draft",
+   "doc": "docs/intel/failures.md"
   }
  ],
  "shared_files": [
