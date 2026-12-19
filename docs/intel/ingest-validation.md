@@ -1,6 +1,6 @@
 # Intelligence ingestion: strict validation and payload limits (INT-014, #1082)
 
-Contract: `intel-ingest-validation/1`. Code: `workers/intelligence-ingest/validate.js`. Tests: `test/intel-validate.mjs`, fixtures in `test/fixtures/intel/validate/`.
+Contract: `intel-ingest-validation/1`, pinned by `tools/intel/contracts/payload-validation.v1.json` (`intel.payload-validator` in the INT-001 interface contract). Code: `tools/intel/lib/validate.js`. Tests: `test/intel-validate.mjs`, fixtures in `test/fixtures/intel/validate/`.
 
 **Scope.** This covers the isolated internal engineering-intelligence ingestion path. It is not customer-facing, and the production Worker (`worker/`) does not import it.
 
@@ -29,7 +29,7 @@ These are checked in this order, so a large payload is refused before it is deco
 
 | Limit | Default | Hard ceiling |
 |---|---|---|
-| batch bytes | 1 MiB | 8 MiB |
+| batch bytes | 1 MiB | 25 MiB (INT-006 collector `max_object_bytes`) |
 | record count (excluding the header) | 2,000 | 20,000 |
 | line bytes | 64 KiB | 256 KiB |
 | nesting depth | 8 | 16 |
@@ -37,7 +37,7 @@ These are checked in this order, so a large payload is refused before it is deco
 | items per array | 512 | 4,096 |
 | string bytes (after unescaping, UTF-8) | 8 KiB | 64 KiB |
 
-`resolveLimits()` lets an endpoint lower a limit. It refuses any value above the hard ceiling, zero, fractional values and unknown keys.
+`resolveLimits()` lets an endpoint set a limit anywhere from 1 to its hard ceiling. It refuses any value above the hard ceiling, zero, fractional values and unknown keys.
 
 ## JSON rules (stricter than `JSON.parse`)
 
@@ -100,11 +100,13 @@ node --import ./test/lib/net-guard.mjs test/intel-validate.mjs
   - a no-echo check on every rejection;
   - 3,000 mutation-fuzz cases (no throw, only documented codes);
   - a check that the module imports nothing.
+- **Contract drift:** the contract file's limits, hard limits, header fields and error codes must equal the module's.
 - **Mutation check:** removing the duplicate-key, forbidden-key, depth, unknown-field or record-count check makes the suite fail.
 
 ## Limitations
 
 - **Record schemas (INT-007, #1075)** are not defined here.
 - **Classification and redaction (INT-015, #1083)** and **authentication (INT-013, #1081)** are separate contracts.
-- **Validation does not authenticate.** The endpoint must authenticate before reading the body, then check `content-length` against `maxBatchBytes` before buffering it.
-- **No streaming.** The batch is validated in memory, bounded by the 8 MiB hard ceiling.
+- **Validation does not authenticate.** The ingestion Worker (INT-013) checks the signed-request headers (INT-018) before reading the body, compares `content-length` with `maxBatchBytes` before buffering, and caps the read. The architecture (#1069) also has the processor (INT-017) validate again before redaction, so the same module and registry run on both sides.
+- **Per-identity quotas** (requests and bytes per hour) are INT-006's `admitRequest`, not this module.
+- **No streaming.** The batch is validated in memory, bounded by the 25 MiB hard ceiling.

@@ -1,0 +1,101 @@
+{
+  "$comment": "INT-014 (#1082) payload validation contract for the internal engineering-intelligence ingestion path. tools/intel/lib/validate.js implements it; test/intel-validate.mjs fails on any drift between the two. Record schemas are INT-007 (#1075) and are registered at run time, not listed here. Changing a limit default, a hard limit, the header or the error codes is a new contract version.",
+  "schema": "intel.payload-validation.v1",
+  "contract_version": "intel-ingest-validation/1",
+  "issue": "#1082 (INT-014)",
+  "status": "proposed",
+  "provides": "intel.payload-validator",
+  "consumes": [
+    "intel.ci-records.v1",
+    "intel.ingest-api.v1"
+  ],
+  "format": {
+    "encoding": "utf-8, no BOM",
+    "line_separator": "LF only (no CR, no NUL)",
+    "first_line": "batch header",
+    "blank_lines": "refused",
+    "trailing_newline": "optional"
+  },
+  "json_rules": [
+    "duplicate keys refused",
+    "keys __proto__, constructor, prototype refused",
+    "null refused as a value",
+    "numbers finite; integers safe",
+    "lone surrogates refused",
+    "unknown fields refused (closed objects)"
+  ],
+  "limits": {
+    "maxBatchBytes": 1048576,
+    "maxLineBytes": 65536,
+    "maxRecords": 2000,
+    "maxDepth": 8,
+    "maxKeys": 64,
+    "maxArrayItems": 512,
+    "maxStringBytes": 8192
+  },
+  "hard_limits": {
+    "maxBatchBytes": 26214400,
+    "maxLineBytes": 262144,
+    "maxRecords": 20000,
+    "maxDepth": 16,
+    "maxKeys": 256,
+    "maxArrayItems": 4096,
+    "maxStringBytes": 65536
+  },
+  "header": {
+    "record_type": "batch",
+    "schema_version": 1,
+    "fields": {
+      "record_type": "required",
+      "schema_version": "required",
+      "batch_id": "required",
+      "producer": "required",
+      "created_at": "required",
+      "record_count": "required",
+      "source_repository": "required",
+      "source_commit": "required",
+      "source_run_id": "optional",
+      "source_run_attempt": "optional"
+    }
+  },
+  "record_envelope": [
+    "record_type",
+    "schema_version",
+    "record_id"
+  ],
+  "error_codes": [
+    "not_bytes",
+    "empty_batch",
+    "batch_too_large",
+    "bom_not_allowed",
+    "invalid_utf8",
+    "cr_not_allowed",
+    "nul_not_allowed",
+    "too_many_records",
+    "blank_line",
+    "line_too_large",
+    "json_syntax",
+    "number_invalid",
+    "string_too_long",
+    "invalid_unicode",
+    "too_deep",
+    "forbidden_key",
+    "duplicate_key",
+    "too_many_keys",
+    "array_too_long",
+    "not_object",
+    "header_missing",
+    "unsupported_schema",
+    "second_header",
+    "duplicate_record_id",
+    "record_count_mismatch",
+    "unknown_field",
+    "missing_field",
+    "wrong_type",
+    "value_not_allowed",
+    "format_mismatch",
+    "pattern_mismatch",
+    "out_of_range"
+  ],
+  "error_paths": "declared field names only; any other key is shown as <key>"
+}

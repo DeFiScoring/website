@@ -1,4 +1,4 @@
-// workers/intelligence-ingest/validate.js — strict JSONL validation (INT-014, #1082)
+// tools/intel/lib/validate.js — strict JSONL validation (INT-014, #1082)
 // ----------------------------------------------------------------------------
 // Internal engineering-intelligence ingestion only; not customer-facing and
 // not imported by the production Worker (worker/).
@@ -38,8 +38,10 @@ export const LIMITS = Object.freeze({
   maxArrayItems: 512,
   maxStringBytes: 8 * 1024,
 });
+// maxBatchBytes' ceiling is the collector's per-request cap in INT-006's
+// limits contract (tools/intel/contracts/limits.v1.json, max_object_bytes).
 export const HARD_LIMITS = Object.freeze({
-  maxBatchBytes: 8 * 1024 * 1024,
+  maxBatchBytes: 25 * 1024 * 1024,
   maxLineBytes: 256 * 1024,
   maxRecords: 20000,
   maxDepth: 16,
@@ -47,6 +49,16 @@ export const HARD_LIMITS = Object.freeze({
   maxArrayItems: 4096,
   maxStringBytes: 64 * 1024,
 });
+
+// Every rejection code validateBatch can return. Pinned by
+// tools/intel/contracts/payload-validation.v1.json.
+export const ERROR_CODES = Object.freeze([
+  "not_bytes", "empty_batch", "batch_too_large", "bom_not_allowed", "invalid_utf8", "cr_not_allowed", "nul_not_allowed",
+  "too_many_records", "blank_line", "line_too_large", "json_syntax", "number_invalid", "string_too_long", "invalid_unicode",
+  "too_deep", "forbidden_key", "duplicate_key", "too_many_keys", "array_too_long", "not_object", "header_missing",
+  "unsupported_schema", "second_header", "duplicate_record_id", "record_count_mismatch", "unknown_field", "missing_field",
+  "wrong_type", "value_not_allowed", "format_mismatch", "pattern_mismatch", "out_of_range",
+]);
 
 export function resolveLimits(over = {}) {
   const out = {};
