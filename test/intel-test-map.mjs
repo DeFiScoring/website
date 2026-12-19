@@ -26,8 +26,9 @@ const throws = (f, msg) => { try { f(); return false; } catch (e) { return Strin
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "intel-test-map-"));
 
 // ---------------- token and reference rules ----------------
-check("symbolTokens: backticks, calls, camelCase, snake_case, CONSTANT_CASE", eq(symbolTokens("`deepHelper` then addFees() and max_fee, MAX_FEE, clampScore").sort(), ["MAX_FEE", "addFees", "clampScore", "deepHelper", "max_fee"]));
+check("symbolTokens: backticks, calls, camelCase, snake_case, CONSTANT_CASE", eq(symbolTokens("`deepHelper` and `cfg.maxFee()` then addFees() and max_fee, MAX_FEE, clampScore").sort(), ["MAX_FEE", "addFees", "cfg", "clampScore", "deepHelper", "maxFee", "max_fee"]));
 check("symbolTokens: plain English words are not candidates", eq(symbolTokens("build works and store is valid"), []));
+check("symbolTokens: a word before a parenthesis in prose is not a call (regression from the real-repository run)", eq(symbolTokens("lists changes (none for a band) and a section hash (deterministic), 0 event(s), run `node test/q.mjs --write`"), []));
 check("requirementRefs: #N and INT-nnn, not a#1 or ##", eq(requirementRefs("fixes #12, see INT-007; a#13 and x#14 ignored; (#15)"), ["#12", "#15", "INT-007"]));
 
 // ---------------- synthetic repository ----------------

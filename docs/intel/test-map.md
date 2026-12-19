@@ -47,8 +47,8 @@ The confidences are fixed numbers, so consumers can set thresholds; they are not
 When a requirement is reached by several bases, it is kept once, at the highest confidence.
 
 **Which tokens can name a symbol:**
-- text in backticks;
-- a name followed by `(`;
+- a backticked span that is itself a name, a dotted name or a call (`` `foo` ``, `` `a.b` ``, `` `foo()` ``), but not a backticked command line;
+- a name followed directly by `(`, so `foo(` but not "changes (none…" or "event(s)";
 - `camelCase`, `snake_case` or `CONSTANT_CASE` names.
 
 Plain words such as "build" or "store" are never candidates, even where a symbol has that name, because matching them would link on prose.
@@ -78,6 +78,33 @@ INT-009's own `source_line_status` (`found`, `ambiguous`, `not_found`, `not_reso
 ## Invalidation
 
 `invalidated(map, delta)` takes an INT-035 update delta. It returns the keys of assertions whose suite file, linked files or linked symbol files are in `delta.affected`; those mappings must be rebuilt at the new commit. The test changes a transitively imported file and checks that the whole suite is invalidated and another suite is not.
+
+## Measured on this repository
+
+On 2026-12-19, full `npm test` at `main` `681edb54` with `CI_INTEL_JSONL` set, in a sandbox copy, gave:
+- a valid artifact of 24,061 records and 23,634 assertions;
+- runner exit 1, from one environmental failure: `crypto-known-answers`, where the sandbox's installed `@noble/hashes` was not the lockfile's version.
+
+It was mapped with `--include test/,worker/,tools/,assets/js/,scripts/,functions-src/` in 5.6 s (15.5 s including the first index build).
+
+| Measure | Count |
+|---|---|
+| Assertions with at least one file link | 22,162 (93.8%) |
+| Assertions with a symbol link | 540 (2.3%): 542 direct and 12 transitive links |
+| Assertions with a requirement link | 21,902. All carry `verified: false`, because no issue catalogue was supplied. |
+| Unresolved `ambiguous` | 8, all genuine: for example `PILLAR_WEIGHTS` is defined in both `worker/lib/score.js` and `worker/lib/protocol-score.js` |
+| Unresolved `not_in_import_closure` | 214 |
+| Suites with no file link | 32 (suites that spawn processes or read files instead of importing) |
+
+**Precision of symbol links.** 40 links were drawn at random (seed 20261219) and checked by hand: all 40 were correct (Wilson 95% lower bound 0.91).
+
+The first run found two kinds of prose false positive. Both were fixed before this measurement, and each has a regression case in the suite:
+- a word before a parenthesis, as in "changes (none…" or "event(s)";
+- words inside a backticked command line.
+
+Before the fixes, 2 of 12 sampled links were prose.
+
+**Recall is not measured.** No truth table exists for this repository. The low symbol-link rate is the price of never guessing: most check names do not name a symbol.
 
 ## Commands
 

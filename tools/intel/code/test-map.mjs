@@ -52,8 +52,12 @@ export function requirementRefs(text) {
 export function symbolTokens(name) {
   const out = new Set();
   const s = String(name || "");
-  for (const m of s.matchAll(/`([^`\n]{1,80})`/g)) for (const t of m[1].match(/[A-Za-z_$][\w$]*/g) || []) out.add(t);
-  for (const m of s.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)) out.add(m[1]);
+  // A backticked span counts only when it is itself a name, a dotted name or
+  // a call: `foo`, `a.b`, `foo()`; a backticked command line does not.
+  for (const m of s.matchAll(/`([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)(?:\(\))?`/g)) for (const t of m[1].split(".")) out.add(t);
+  // A call is `name(` with no space: "changes (none…" in prose is not a call,
+  // and neither is a plural written "event(s)".
+  for (const m of s.matchAll(/([A-Za-z_$][\w$]*)\((?!s\))/g)) out.add(m[1]);
   for (const m of s.matchAll(/[A-Za-z_$][\w$]*/g)) {
     const t = m[0];
     if (/[a-z][A-Z]/.test(t) || /^[A-Za-z]+_[\w]+$/.test(t) || /^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/.test(t)) out.add(t);
