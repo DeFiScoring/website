@@ -1,0 +1,81 @@
+{
+  "$comment": "INT-018 (DeFiScoring/website#1086) signed-request contract for the internal engineering-intelligence pipeline. tools/intel/lib/signature.js implements it; test/intel-signature.mjs fails on any drift between the two. A change to the canonical form, scheme or algorithm is a new contract version, never an edit of this one. Version 1 was revised before first release (content_type line, strict query encoding, raw path, window ceilings); it has never been deployed, so it keeps version 1.",
+  "contract": "intel-signed-request",
+  "version": "1",
+  "scheme": "intel-ed25519-v1",
+  "algorithm": "Ed25519",
+  "digest": "SHA-256, lowercase hex, over the exact body bytes (empty body hashes the empty string)",
+  "headers": {
+    "signature": "x-intel-signature",
+    "key_id": "x-intel-key-id",
+    "identity": "x-intel-identity",
+    "audience": "x-intel-audience",
+    "timestamp": "x-intel-timestamp",
+    "nonce": "x-intel-nonce",
+    "content_sha256": "x-intel-content-sha256"
+  },
+  "bound_request_headers": {
+    "content_type": "content-type (optional; the request's own Content-Type, bound as the content_type line)"
+  },
+  "canonical": {
+    "separator": "\n",
+    "fields": ["scheme", "version", "method", "path", "query", "audience", "identity", "key_id", "timestamp", "nonce", "content_type", "body_sha256"],
+    "methods": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+    "rules": [
+      "method is uppercased and must be one of methods",
+      "path is the raw request path exactly, not rewritten: starts with /, printable ASCII, no spaces, CR/LF, backslash, ?, #, '//', dot segments, '..' or percent-encoded dots/slashes/control bytes",
+      "query input is a raw query string (one leading ? optional), URLSearchParams, a list of [string, string] pairs or a plain object with string values; anything else is malformed",
+      "query strings are parsed as application/x-www-form-urlencoded exactly as URLSearchParams reads them ('+' is a space; 'k' and 'k=' are both value ''; empty pairs from '&&' or a trailing '&' are skipped); malformed percent escapes or invalid UTF-8 are malformed",
+      "query names and values are re-encoded with RFC 3986 unreserved characters kept and every other UTF-8 byte as %XX uppercase, joined name=value with &, and stably sorted by encoded name only so repeated names keep their order; empty when absent",
+      "content_type is the request's Content-Type, lowercased type/subtype with at most a charset parameter rendered ';charset=<value>'; empty when absent; any other parameter is malformed",
+      "audience, identity and key_id are lowercase tokens [a-z0-9][a-z0-9._-]{0,63}; no case or whitespace folding",
+      "timestamp is unix seconds as a decimal integer",
+      "nonce is canonical base64url of at least 16 random bytes, at most 128 characters",
+      "body_sha256 is 64 lowercase hex characters",
+      "no field may contain a line break"
+    ]
+  },
+  "signature_encoding": "base64url without padding, 64 bytes",
+  "windows": {
+    "skew_s": 300,
+    "max_age_s": 300,
+    "max_skew_s_ceiling": 900,
+    "max_age_s_ceiling": 900,
+    "window_rule": "skew_s and max_age_s are integers with 0 <= value <= ceiling; anything else fails closed with invalid_config; both bounds are inclusive",
+    "nonce_min_bytes": 16,
+    "nonce_retention": "timestamp + max_age_s_ceiling + max_skew_s_ceiling (1800 s), independent of the verifier's local window"
+  },
+  "verification_order": [
+    "config", "parse", "key_lookup_and_state", "identity_bound_to_key", "audience", "timestamp_window", "body_digest", "signature", "nonce_reservation"
+  ],
+  "reasons": [
+    "invalid_config", "missing_header", "malformed", "unknown_key", "key_not_yet_valid", "key_expired", "key_revoked",
+    "identity_key_mismatch", "wrong_audience", "timestamp_expired", "timestamp_in_future",
+    "body_digest_mismatch", "bad_signature", "replay", "nonce_store_unavailable"
+  ],
+  "identities": ["collector", "processor", "reviewer", "release", "sync"],
+  "keyring": {
+    "shape": "{ [key_id]: entry }",
+    "entry_fields": {
+      "identity": "one of identities; a key belongs to exactly one identity",
+      "public_key": "raw Ed25519 public key (32 bytes) as canonical base64url, or a public JWK {kty: OKP, crv: Ed25519, x} with optional alg EdDSA|Ed25519, use sig, kid, key_ops [verify]; non-canonical or small-order points are rejected",
+      "not_before": "unix seconds or ISO-8601",
+      "not_after": "unix seconds or ISO-8601, after not_before",
+      "status": "one of rotation_states",
+      "comment": "optional free text"
+    },
+    "forbidden": "any private key material: a JWK d member or any field named private*, secret* or seed*",
+    "loading": "verifiers load keyrings through loadKeyring (validate, then deep-freeze); verifyRequest does not re-validate per request"
+  },
+  "rotation_states": {
+    "active": "signs and verifies inside [not_before, not_after)",
+    "retiring": "verifies only, inside [not_before, not_after); the overlap window while senders move to the new key",
+    "revoked": "rejected immediately regardless of window"
+  },
+  "nonce_store": {
+    "interface": "reserve(id, expires_at, now) -> true if newly reserved, false if already present and unexpired; throws when unavailable",
+    "id": "key_id + ':' + nonce",
+    "atomicity": "create-if-absent in one step; production store is owned by INT-019 (DeFiScoring/website#1087)",
+    "failure": "fail closed with nonce_store_unavailable"
+  }
+}
