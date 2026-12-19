@@ -1,0 +1,46 @@
+{
+  "$comment": "INT-045 (#1113) synthetic lending pool, underlying with 6 decimals. rate is a RAY (1e27) underlying-per-share.",
+  "contract": "intel-chainacct/1",
+  "lifecycle": {
+    "events": [
+      {"type": "deposit", "who": "alice", "amount": "1000000000"},
+      {"type": "deposit", "who": "bob", "amount": "500000000"},
+      {"type": "borrow", "amount": "600000000"},
+      {"type": "accrue", "amount": "30000000", "reserveFactorBps": 1000},
+      {"type": "repay", "amount": "300000000"},
+      {"type": "withdraw", "who": "bob", "amount": "500000000"},
+      {"type": "bad_debt", "amount": "10000000"}
+    ],
+    "expected": {
+      "why": "after accrue: borrows 630, reserves 3, rate = (900 + 630 - 3) / 1500 = 1.018. bob redeems 500 shares for 509. bad debt 10: reserves absorb 3, depositors 7 -> rate = (691 + 320 - 0) / 1000 = 1.011.",
+      "cash": "691000000", "borrows": "320000000", "reserves": "0", "shares": "1000000000", "rate": "1011000000000000000000000000", "dust": "0",
+      "alice_claim": "1011000000"
+    }
+  },
+  "rounding": {
+    "events": [
+      {"type": "deposit", "who": "carol", "amount": "1000"},
+      {"type": "borrow", "amount": "1"},
+      {"type": "accrue", "amount": "1", "reserveFactorBps": 0},
+      {"type": "deposit", "who": "dave", "amount": "1000"}
+    ],
+    "expected": {
+      "why": "borrow 1, accrue 1: assets 999 + 2 = 1001 on 1000 shares, rate 1.001; dave's 1000 mints floor(1000 / 1.001) = 999 shares worth floor(999.999) = 999 (loss 1 = 10 bps, the limit). claims floor(1999 * 1.001) = 2000 against assets 2001: dust 1, in the pool's favour.",
+      "shares": "1999", "dust": "1", "dave_shares": "999"
+    }
+  },
+  "attacks": [
+    {"name": "share inflation: donation makes the victim's deposit mint zero shares", "events": [
+      {"type": "deposit", "who": "mallory", "amount": "1000"}, {"type": "donate", "amount": "1000000000000"}, {"type": "deposit", "who": "victim", "amount": "1000000000"}], "error": "zero_shares"},
+    {"name": "share inflation: the victim's deposit mints 1 share worth far less than the deposit", "events": [
+      {"type": "deposit", "who": "mallory", "amount": "1000"}, {"type": "donate", "amount": "1000000000000"}, {"type": "deposit", "who": "victim", "amount": "2000000000"}], "error": "rounding_loss"},
+    {"name": "dust-sized first deposit", "events": [{"type": "deposit", "who": "mallory", "amount": "1"}], "error": "zero_shares"},
+    {"name": "borrow more than cash", "events": [{"type": "deposit", "who": "a", "amount": "5000"}, {"type": "borrow", "amount": "5001"}], "error": "insufficient_liquidity"},
+    {"name": "withdraw while lent out", "events": [{"type": "deposit", "who": "a", "amount": "5000"}, {"type": "borrow", "amount": "4000"}, {"type": "withdraw", "who": "a", "amount": "5000"}], "error": "insufficient_liquidity"},
+    {"name": "redeem someone else's shares", "events": [{"type": "deposit", "who": "a", "amount": "5000"}, {"type": "withdraw", "who": "b", "amount": "1"}], "error": "insufficient_balance"},
+    {"name": "repay more than owed", "events": [{"type": "deposit", "who": "a", "amount": "5000"}, {"type": "borrow", "amount": "10"}, {"type": "repay", "amount": "11"}], "error": "invalid_event"},
+    {"name": "write off more than borrowed", "events": [{"type": "deposit", "who": "a", "amount": "5000"}, {"type": "borrow", "amount": "10"}, {"type": "bad_debt", "amount": "11"}], "error": "invalid_event"},
+    {"name": "interest with nothing borrowed", "events": [{"type": "deposit", "who": "a", "amount": "5000"}, {"type": "accrue", "amount": "1", "reserveFactorBps": 0}], "error": "invalid_event"},
+    {"name": "reserve factor above 100%", "events": [{"type": "deposit", "who": "a", "amount": "5000"}, {"type": "borrow", "amount": "10"}, {"type": "accrue", "amount": "1", "reserveFactorBps": 10001}], "error": "invalid_event"}
+  ]
+}

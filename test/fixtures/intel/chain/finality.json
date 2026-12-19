@@ -1,0 +1,42 @@
+{
+  "$comment": "INT-045 (#1113) synthetic block tree for chain synthetic:a. Hashes are labels, not real hashes. Main chain m0..m10; a fork f8..f11 branches off m7; a deep fork d5..d12 branches off m4.",
+  "contract": "intel-chainacct/1",
+  "blocks": [
+    {"number": 0, "hash": "m0", "parent": null},
+    {"number": 1, "hash": "m1", "parent": "m0"}, {"number": 2, "hash": "m2", "parent": "m1"}, {"number": 3, "hash": "m3", "parent": "m2"},
+    {"number": 4, "hash": "m4", "parent": "m3"}, {"number": 5, "hash": "m5", "parent": "m4"}, {"number": 6, "hash": "m6", "parent": "m5"},
+    {"number": 7, "hash": "m7", "parent": "m6"}, {"number": 8, "hash": "m8", "parent": "m7"}, {"number": 9, "hash": "m9", "parent": "m8"},
+    {"number": 10, "hash": "m10", "parent": "m9"},
+    {"number": 8, "hash": "f8", "parent": "m7"}, {"number": 9, "hash": "f9", "parent": "f8"}, {"number": 10, "hash": "f10", "parent": "f9"}, {"number": 11, "hash": "f11", "parent": "f10"},
+    {"number": 5, "hash": "d5", "parent": "m4"}, {"number": 6, "hash": "d6", "parent": "d5"}, {"number": 7, "hash": "d7", "parent": "d6"}, {"number": 8, "hash": "d8", "parent": "d7"},
+    {"number": 9, "hash": "d9", "parent": "d8"}, {"number": 10, "hash": "d10", "parent": "d9"}, {"number": 11, "hash": "d11", "parent": "d10"}, {"number": 12, "hash": "d12", "parent": "d11"}
+  ],
+  "before": {"latest": "m10", "safe": "m8", "finalized": "m6"},
+  "reorg_above_finalized": {"latest": "f11", "safe": "f9", "finalized": "m7", "why": "f11's ancestry contains m6 and m7: accepted"},
+  "reorg_below_finalized": {"latest": "d12", "safe": "d10", "finalized": "d8", "why": "d12's ancestry leaves the main chain at m4, below finalized m6: refused"},
+  "observations": [
+    {"block": "m5", "account": "vault", "balance": "100"},
+    {"block": "m6", "account": "vault", "balance": "120"},
+    {"block": "m8", "account": "vault", "balance": "150"},
+    {"block": "m9", "account": "vault", "balance": "155"},
+    {"block": "f9", "account": "vault", "balance": "90"}
+  ],
+  "expected": {
+    "before_finalized_height": 6,
+    "before_ok_at_finalized": ["m5", "m6"],
+    "before_ok_at_latest": ["m5", "m6", "m8", "m9"],
+    "before_stale": ["f9"],
+    "after_ok_at_latest": ["m5", "m6", "f9"],
+    "after_stale": ["m8", "m9"],
+    "why": "values read at latest (m9 = 155) were reorged away; the finalized value (m6 = 120) survives every accepted reorg"
+  },
+  "broken": [
+    {"name": "head unknown", "tags": {"latest": "x1", "safe": "m8", "finalized": "m6"}, "error": "unknown_block"},
+    {"name": "safe older than finalized", "tags": {"latest": "m10", "safe": "m5", "finalized": "m6"}, "error": "broken_chain"},
+    {"name": "finalized on another branch", "tags": {"latest": "m10", "safe": "m8", "finalized": "f8"}, "error": "reorg_below_finalized"}
+  ],
+  "broken_blocks": [
+    {"name": "number gap", "blocks": [{"number": 0, "hash": "g0", "parent": null}, {"number": 2, "hash": "g2", "parent": "g0"}], "head": "g2", "error": "broken_chain"},
+    {"name": "parent cycle", "blocks": [{"number": 1, "hash": "c1", "parent": "c2"}, {"number": 0, "hash": "c2", "parent": "c1"}], "head": "c1", "error": "broken_chain"}
+  ]
+}
