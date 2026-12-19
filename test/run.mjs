@@ -444,6 +444,7 @@ const SUITES = [
   ["connector-boundary", "connector reads cannot reach the ledger, price book, plan compiler, fetch or an AI binding; assistant sees the browser projection (#843, #867, #869)"],
   ["proof-binding", "proof of control bound to account, network, purpose and membership generation; one use; withdrawal and relink invalidate (#846)"],
   ["pro-acceptance", "Pro acceptance over one frozen two-wallet fixture: reports, reconciliation, review and issuance end to end (#743-#782)"],
+  ["risk-workflow-walkthrough", "one synthetic portfolio walked through the risk workflow libraries (#224)"],
   ["migration-seed-keys", "seeds in migrations after 0042 name their table keys literally (#595)"],
   ["dependency-explorer", "dependency explorer renderer on library answers, no claim-class wording (#518)"],
   ["dependency-view", "dependency queries over the as-of graph (#518)"],
