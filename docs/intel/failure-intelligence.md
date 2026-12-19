@@ -15,6 +15,7 @@ flowchart LR
 | Stage | Issue | Module | Contract | Tests |
 |---|---|---|---|---|
 | Failure fingerprints | INT-037, #1105 | `tools/intel/lib/failure-fingerprint.mjs`, CLI `fingerprint-cli.mjs` | `failure-fingerprint.v1.json` (`intel.failure-fingerprint.v1`) | `test/intel-failure-fingerprint.mjs` |
+| Root causes | INT-038, #1106 | `tools/intel/lib/root-causes.mjs`, CLI `root-causes-cli.mjs` | `root-causes.v1.json` (`intel.root-causes.v1`) | `test/intel-root-causes.mjs` |
 
 Where the stages sit in the INT-001 architecture:
 - They consume records that INT-011 to INT-017 have collected, validated, classified and quarantined.
@@ -106,3 +107,118 @@ The suite makes 53 checks on synthetic artifacts (`test/fixtures/intel-failure-f
 - a forged assertion link, a forged id, an unknown field, a tampered replay and the collision guard;
 - annotated output still validating as INT-007;
 - the contract drift check and the CLI.
+
+## INT-038: root causes and repair links
+
+A **hypothesis** is a proposal that a fingerprinted failure has a particular cause. A **confirmed cause** is a hypothesis whose evidence passed every rule. Both live in one append-only, hash-chained ledger. The state is always derived by replaying the ledger, so no field can simply be set to `confirmed`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> proposed: propose
+  proposed --> under_test: begin_test
+  under_test --> confirmed: confirm (rc/1 rules)
+  proposed --> refuted: refute
+  under_test --> refuted: refute
+  proposed --> withdrawn: withdraw (proposer)
+  under_test --> withdrawn: withdraw (proposer)
+  confirmed --> under_test: reopen (recurrence after the repair)
+```
+
+### Interface
+
+```js
+import { Observations, buildEvidence, RootCauseLedger, annotateGroups, reviewStatus } from "tools/intel/lib/root-causes.mjs";
+
+const obs = new Observations();      // INT-037 failure occurrences + INT-007 passes
+obs.add(jsonlText);
+const ledger = new RootCauseLedger();
+const { hypothesis } = ledger.propose({ at, actor, fingerprint, statement, suspects });
+ledger.beginTest({ at, actor, hypothesis: hypothesis.id });
+const evidence = buildEvidence({ observations: obs, fingerprint, history, repair });
+ledger.confirm({ at, actor, hypothesis: hypothesis.id, evidence });
+// also: refute, withdraw, reopen, get, hypotheses, confirmedFor, confirmationEntry, entries
+RootCauseLedger.load(entries);        // replays; { ok, ledger, errors: [{ seq, code }] }
+annotateGroups(catalogue.groups(), ledger);   // fills root_cause with confirmed causes only
+```
+
+CLI: `node tools/intel/lib/root-causes-cli.mjs verify <ledger.json>` and `--write-contract`.
+
+Each method has one of three outcomes:
+- **Applied.** The entry is appended.
+- **Refused.** The request is well formed but breaks a rule. It is appended as a `refused` entry with reason codes, so refused attempts are auditable.
+- **Rejected.** The request is malformed or unsafe: bad shape, time going backwards, an unknown bundle field, or a credential-shaped statement. Nothing is appended, so nothing unsafe is stored.
+
+### Confirmation rules (`rc/1`)
+
+`confirm` takes an evidence bundle built by `buildEvidence`. The bundle is stored whole in the entry. The rules are re-run on it at confirmation and again every time the ledger is loaded.
+
+| Rule | Refusal code |
+|---|---|
+| The bundle's basis hashes to the hypothesis fingerprint (INT-037 `ffp/1`) | `evidence_fingerprint_mismatch` |
+| Every occurrence has that fingerprint; every pass is of the same assertion (or the same suite, for a suite-level failure); no duplicates | `evidence_inconsistent` |
+| The repair PR is in the same repository as the evidence | `repair_repository_mismatch` |
+| The repair PR is merged | `repair_not_merged` |
+| Its merge commit is on the supplied first-parent history | `repair_merge_not_in_history` |
+| Each reviewer's latest non-comment review counts, ordered by submission time. At least one approval is by someone other than the author, on the PR's head commit | `repair_unreviewed`, `repair_self_approved`, `repair_review_stale` |
+| No reviewer's latest review requests changes | `repair_changes_requested` |
+| **Reproduction:** the failure occurred on a trusted default-branch run at a history commit before the merge commit | `reproduction_missing`, `reproduction_untrusted_only` |
+| **Verification:** the same assertion passed on a trusted default-branch run at or after the merge commit | `verification_missing` |
+| **No recurrence:** no occurrence at or after the merge commit | `recurred_after_repair` |
+| The confirmer is neither the proposer nor the repair author (case-insensitive) | `confirmer_not_independent` |
+| The hypothesis is `under_test` | `state_not_allowed` |
+
+All failed rules are reported together.
+
+`reopen` returns a confirmed cause to `under_test` when an occurrence is found at or after its merge commit. The new history must extend the confirmed one (`history_rewritten`, `recurrence_missing`). The old repair can then no longer re-confirm the cause.
+
+**INT-034 suspects.** A hypothesis can record suspected locations (repository-relative path and line) from INT-034 (#1102). They are shown as `unresolved`, no rule reads them, and a bundle that carries them is rejected (`unknown_field`).
+
+### Ledger integrity
+
+- **Entry format.** Each entry is `{ v, seq, prev, at, actor, type, hypothesis, body, hash }`, where `hash` is SHA-256 over the canonical JSON of the rest. The first `prev` is 64 zeros.
+- **Replay.** `load` and `verify` replay every entry through the same code path as a new request. The recomputed entry must be byte-identical, so:
+  - an edited entry fails with `hash_mismatch`;
+  - a removed or reordered entry fails with `seq_gap` or `prev_mismatch`;
+  - a forged `confirm` that does not meet the rules fails with `replay_mismatch`, even with a fully re-hashed chain;
+  - edited refusal codes also fail with `replay_mismatch`;
+  - a malformed entry fails with `replay_rejected`.
+- **Diagnostics.** They carry `seq` and `code` only.
+
+### Provenance and trust
+
+Inputs and where they come from:
+- **Occurrences:** INT-037.
+- **Passes:** INT-007 records, with the `source_trust` of their provenance record.
+- **Commit history:** read by the caller from the default branch.
+- **Repair:** pull request metadata and reviews, in GitHub's REST shape.
+- **`at` and `actor`:** supplied by the caller.
+
+What this library does not check:
+- **Authenticity.** It does not authenticate any input. In the system design that belongs to INT-012 and INT-004 (artifact provenance and service identities) and to the collector that reads GitHub.
+- **Actors.** They are handles, compared case-insensitively. Binding a handle to a real identity is INT-004's job.
+
+### Failure modes and limitations
+
+- **Default-branch reproduction only.** A failure seen only on pull-request runs, or off the history, cannot be confirmed. This is deliberately conservative: such runs carry untrusted code. A failure that was never seen on the default branch needs another route, such as a reviewed reproduction run, which is not designed yet.
+- **Commit order.** "Before" and "after" come from the supplied first-parent history, not from timestamps. A wrong history gives wrong answers, though a history that rewrites a confirmed one cannot reopen it.
+- **Flaky failures.** A flaky failure that just happens not to recur after a merge could be confirmed. Requiring more than one post-fix pass, or a time window, is a tuning decision left open. Every pass is listed in the bundle.
+- **Competing hypotheses.** Several hypotheses for one fingerprint may coexist, and more than one can be confirmed if each has its own reviewed repair.
+- **Storage.** In memory and as a JSON array. Persistence in D1 (INT-019, #1143) is not wired.
+
+### Tests
+
+```
+node --no-warnings --import ./test/lib/net-guard.mjs test/intel-root-causes.mjs
+```
+
+The suite makes 93 checks on synthetic artifacts and synthetic reviews, covering:
+- every refusal code on its own, and several at once;
+- GitHub review ordering;
+- independence;
+- rejected requests leaving no trace, including a credential-shaped statement;
+- withdraw, refute and reopen;
+- ledger tampering and forged confirmations with re-hashed chains;
+- determinism;
+- the contract drift check and the CLI.
+
+I ran the suite against 22 hand-made mutants of the rules, one per rule. Every mutant was caught.
