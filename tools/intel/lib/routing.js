@@ -76,7 +76,7 @@ export function route(task, { registry, hardware, policy = {} } = {}) {
 
   const considered = [];
   const eligible = [];
-  for (const m of [...registry].sort((a, b) => String(a.model_id).localeCompare(String(b.model_id)))) {
+  for (const m of [...registry].sort((a, b) => String(a?.model_id).localeCompare(String(b?.model_id)))) {
     let reason = null;
     if (!m || typeof m.model_id !== 'string') reason = 'malformed_entry';
     else if (m.licence_qualified !== true) reason = 'licence_not_qualified';
