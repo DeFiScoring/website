@@ -119,6 +119,7 @@ for (const k of definite) {
     "run 3f2504e0-4f89-41d3-9a0c-0305e82c3301",
     "test/fixtures/intel/validate/unknown-field-secret-looking-key.jsonl",
     "quarantine/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.jsonl",
+    "intake/v1/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.json",
     "AssertionError: expected 200 to equal 404 in scoreCardRendersWhenWalletMissing",
     "skipped: token_count exceeded",
     "the session ended",
@@ -135,6 +136,9 @@ for (const k of definite) {
 {
   const c = mk("high_entropy");
   const r = classifyRecord({ name: "x", blob: `payload ${c}` });
+  const slashy = j(pick(AN, 14), "/", pick(AN, 14), "/", pick(AN, 14));
+  issued.add(slashy);
+  check("high entropy: a mixed-case token split by slashes is not a path", classifyText(slashy).disposition === "quarantine", classifyText(slashy));
   check("high entropy: quarantined, never released", r.disposition === "quarantine" && r.findings[0].detector === "high_entropy" && releasable([r]).length === 0, r);
   check("high entropy: redacted in the held copy too", !JSON.stringify(r.value).includes(c), r.value);
 }
