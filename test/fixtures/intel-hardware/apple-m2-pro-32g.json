@@ -1,0 +1,61 @@
+{
+  "$comment": "Synthetic hardware probe for test/intel-hardware.mjs (INT-050, #1118). Not a real machine; identifying fields, where present, are fabricated so the test can prove they are dropped.",
+  "note": "synthetic Apple Silicon laptop, 32 GiB unified, 20 GiB available",
+  "probe": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "os_release": "23.4.0",
+    "cpus": [
+      {
+        "model": "Apple M2 Pro"
+      },
+      {
+        "model": "Apple M2 Pro"
+      },
+      {
+        "model": "Apple M2 Pro"
+      },
+      {
+        "model": "Apple M2 Pro"
+      },
+      {
+        "model": "Apple M2 Pro"
+      },
+      {
+        "model": "Apple M2 Pro"
+      },
+      {
+        "model": "Apple M2 Pro"
+      },
+      {
+        "model": "Apple M2 Pro"
+      },
+      {
+        "model": "Apple M2 Pro"
+      },
+      {
+        "model": "Apple M2 Pro"
+      },
+      {
+        "model": "Apple M2 Pro"
+      },
+      {
+        "model": "Apple M2 Pro"
+      }
+    ],
+    "total_memory_bytes": 34359738368,
+    "available_memory_bytes": 21474836480,
+    "hostname": "dev-laptop-jdoe-7731",
+    "username": "jdoe-synthetic",
+    "network_interfaces": {
+      "en0": [
+        {
+          "mac": "a4:83:e7:12:34:56",
+          "address": "192.168.1.77"
+        }
+      ]
+    },
+    "serial_number": "C02XL0GHJGH5",
+    "platform_uuid": "564D8A1C-2B7E-4F0A-9C1D-3E5F7A9B1C2D"
+  }
+}
