@@ -1,0 +1,214 @@
+// Environment isolation and binding allowlist for the internal intelligence
+// Worker (INT-003, #1071). Pure: every input is passed in, nothing is read
+// from disk or the network, so fixtures can drive it and INT-005's deploy
+// gate can call it as a preflight.
+//
+// Deny by default:
+//   - only the top-level keys in ALLOWED_KEYS may appear;
+//   - the bindings must be exactly the inventory's (bindings.v1.json);
+//   - the account must be the inventory's, and never the production account;
+//   - no string anywhere in the config may equal a production identifier
+//     (compared case-insensitively and with dashes removed, to catch
+//     look-alikes), read from the production wrangler.jsonc at check time;
+//   - no route, custom domain, workers.dev or preview URL, cron or secret;
+//   - env blocks only for allowlisted environment names, each checked as a
+//     full config;
+//   - in preflight mode, also no UNPROVISIONED- placeholder.
+//
+// Problems are {code, path, detail}. An empty list means the config passed.
+export const ISOLATION_VERSION = 1;
+
+export const ALLOWED_KEYS = new Set([
+  "$schema", "name", "main", "compatibility_date", "compatibility_flags", "account_id",
+  "workers_dev", "preview_urls", "routes", "triggers", "vars", "d1_databases",
+  "r2_buckets", "queues", "observability", "env",
+]);
+// Keys an env block may set: bindings and vars are not inherited by
+// Wrangler environments, so a block that sets them is checked in full.
+const ENV_KEYS = new Set([...ALLOWED_KEYS].filter((k) => !["$schema", "env", "account_id", "main", "compatibility_date"].includes(k)));
+const SECRETISH = /(SECRET|TOKEN|PASSWORD|PRIVATE|_KEY$|^KEY_|PEPPER|CREDENTIAL)/i;
+
+const norm = (s) => String(s).toLowerCase().replace(/-/g, "");
+
+// Every identifier in the production config that the intelligence config must
+// never contain, with where it came from.
+export function productionDenyList(prod) {
+  const out = [];
+  const add = (value, from) => { if (typeof value === "string" && value.length >= 3) out.push({ value, from }); };
+  add(prod.account_id, "account_id");
+  add(prod.name, "name");
+  for (const k of prod.kv_namespaces || []) { add(k.id, `kv ${k.binding} id`); add(k.preview_id, `kv ${k.binding} preview_id`); }
+  for (const d of prod.d1_databases || []) { add(d.database_id, `d1 ${d.binding} id`); add(d.database_name, `d1 ${d.binding} name`); add(d.preview_database_id, `d1 ${d.binding} preview id`); }
+  for (const b of prod.r2_buckets || []) { add(b.bucket_name, `r2 ${b.binding}`); add(b.preview_bucket_name, `r2 ${b.binding} preview`); }
+  for (const q of prod.queues?.producers || []) add(q.queue, `queue ${q.binding}`);
+  for (const q of prod.queues?.consumers || []) { add(q.queue, "queue consumer"); add(q.dead_letter_queue, "dlq"); }
+  for (const s of prod.services || []) add(s.service, `service ${s.binding}`);
+  for (const r of [...(prod.routes || []), ...(prod.route ? [prod.route] : [])]) {
+    const pattern = typeof r === "string" ? r : r.pattern;
+    add(pattern, "route");
+    if (pattern) add(pattern.split("/")[0].replace(/^\*\.?/, ""), "route host");
+    if (r.zone_name) add(r.zone_name, "zone");
+  }
+  for (const [envName, e] of Object.entries(prod.env || {})) {
+    for (const x of productionDenyList({ ...e, env: undefined })) out.push({ value: x.value, from: `env.${envName} ${x.from}` });
+  }
+  return out;
+}
+
+// Normalised bindings of a config (same shape as tools/intel/lib/config.mjs).
+export function bindingsOf(cfg) {
+  const out = [];
+  const keyTypes = {
+    kv_namespaces: "kv", services: "services", analytics_engine_datasets: "analytics_engine", hyperdrive: "hyperdrive",
+    vectorize: "vectorize", dispatch_namespaces: "dispatch_namespaces", mtls_certificates: "mtls_certificates", send_email: "send_email",
+  };
+  for (const d of cfg.d1_databases || []) out.push({ binding: d.binding, type: "d1", resource: d.database_name, id: d.database_id, migrations_dir: d.migrations_dir });
+  for (const b of cfg.r2_buckets || []) out.push({ binding: b.binding, type: "r2", resource: b.bucket_name });
+  for (const p of cfg.queues?.producers || []) out.push({ binding: p.binding, type: "queue-producer", resource: p.queue });
+  for (const c of cfg.queues?.consumers || []) out.push({ binding: null, type: "queue-consumer", resource: c.queue, dead_letter_queue: c.dead_letter_queue, max_retries: c.max_retries, max_batch_size: c.max_batch_size });
+  for (const [k, t] of Object.entries(keyTypes)) for (const x of cfg[k] || []) out.push({ binding: x.binding ?? x.name ?? null, type: t, resource: x.id ?? x.service ?? x.index_name ?? x.namespace ?? x.dataset ?? null });
+  if (cfg.ai) out.push({ binding: cfg.ai.binding ?? null, type: "ai", resource: null });
+  if (cfg.browser) out.push({ binding: cfg.browser.binding ?? null, type: "browser", resource: null });
+  if (cfg.assets) out.push({ binding: cfg.assets.binding ?? null, type: "assets", resource: null });
+  for (const d of cfg.durable_objects?.bindings || []) out.push({ binding: d.name, type: "durable_objects", resource: d.class_name });
+  return out;
+}
+
+const bkey = (b) => `${b.type}:${b.binding ?? "-"}`;
+
+function* strings(v, at = "") {
+  if (typeof v === "string") yield [at, v];
+  else if (Array.isArray(v)) for (let i = 0; i < v.length; i++) yield* strings(v[i], `${at}[${i}]`);
+  else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { yield [`${at}.${k}`.replace(/^\./, "") + "#key", k]; yield* strings(x, at ? `${at}.${k}` : k); }
+}
+
+// Is `p` (a path relative to the config file's directory, POSIX style)
+// inside the intelligence tree? configDir is the config's directory relative
+// to the repository root, e.g. "tools/intel/infra".
+export function insideIntel(configDir, p) {
+  if (typeof p !== "string" || p.startsWith("/") || /^[A-Za-z]:/.test(p)) return false;
+  const parts = configDir.split("/").filter(Boolean);
+  for (const seg of p.split("/")) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") { if (!parts.length) return false; parts.pop(); } else parts.push(seg);
+  }
+  return parts[0] === "tools" && parts[1] === "intel";
+}
+
+function checkOne(cfg, ctx, at, problems) {
+  const { inventory, deny, mode, configDir } = ctx;
+  const add = (code, path, detail) => problems.push({ code, path: at ? `${at}.${path}` : path, detail });
+  const isEnv = at !== "";
+
+  for (const k of Object.keys(cfg)) {
+    if (!(isEnv ? ENV_KEYS : ALLOWED_KEYS).has(k)) add("unexpected-key", k, `key ${k} is not allowed in the intelligence config`);
+  }
+
+  // Name, account, URLs, routes, crons.
+  const wantName = isEnv ? null : inventory.worker.name;
+  if (!isEnv && cfg.name !== wantName) add("wrong-name", "name", `expected ${wantName}`);
+  if (!isEnv) {
+    const acct = cfg.account_id;
+    if (inventory.account.mode !== "separate") add("account-mode-undecided", "account_id", `account mode ${inventory.account.mode} needs a recorded owner decision; only "separate" is accepted`);
+    if (typeof acct !== "string" || !acct) add("wrong-account", "account_id", "no account_id");
+    else if (acct !== inventory.account.account_id) add("wrong-account", "account_id", "account_id is not the inventory's intelligence account");
+    if (!isEnv && !insideIntel(configDir, cfg.main || "")) add("main-outside-intel", "main", `main ${cfg.main} resolves outside tools/intel`);
+  }
+  if ("workers_dev" in cfg ? cfg.workers_dev !== false : !isEnv) add("workers-dev", "workers_dev", "workers_dev must be false");
+  if ("preview_urls" in cfg ? cfg.preview_urls !== false : !isEnv) add("preview-urls", "preview_urls", "preview_urls must be false");
+  if ((cfg.routes && cfg.routes.length) || cfg.route) add("routes", "routes", "no route or custom domain is allowed");
+  if (cfg.triggers?.crons?.length) add("crons", "triggers.crons", "no cron until an owner decision adds one");
+
+  // Vars: exactly the inventory's, nothing secret-looking.
+  if (!isEnv || "vars" in cfg) {
+    const vars = cfg.vars || {};
+    for (const k of Object.keys(vars)) {
+      if (SECRETISH.test(k)) add("secret-var", `vars.${k}`, "a secret-looking name; secrets never go in vars");
+      else if (!(k in inventory.vars)) add("unexpected-var", `vars.${k}`, "not in the inventory");
+      else if (vars[k] !== inventory.vars[k]) add("var-mismatch", `vars.${k}`, "differs from the inventory");
+    }
+    for (const k of Object.keys(inventory.vars)) if (!(k in vars)) add("missing-var", `vars.${k}`, "in the inventory but not the config");
+  }
+
+  // Bindings: exact allowlist. An env block that declares none inherits none
+  // (Wrangler does not inherit bindings), so it is checked only if it sets any.
+  const declaresBindings = ["d1_databases", "r2_buckets", "queues"].some((k) => k in cfg) || bindingsOf(cfg).length > 0;
+  if (!isEnv || declaresBindings) {
+    const got = bindingsOf(cfg);
+    const want = inventory.bindings;
+    for (const b of got) {
+      if (inventory.forbidden_binding_types.includes(b.type)) { add("forbidden-type", b.type, `${b.binding ?? "(no name)"}: binding type ${b.type} is forbidden`); continue; }
+      const w = want.find((x) => bkey(x) === bkey(b));
+      if (!w) { add("unexpected-binding", `${b.type}.${b.binding ?? b.resource}`, "not in the inventory"); continue; }
+      if (w.resource !== b.resource) add("binding-mismatch", `${b.type}.${b.binding ?? b.resource}`, "resource differs from the inventory");
+      if (w.id !== undefined && w.id !== b.id) add("binding-mismatch", `${b.type}.${b.binding}.id`, "id differs from the inventory");
+      if (b.type === "queue-consumer") {
+        for (const f of ["dead_letter_queue", "max_retries", "max_batch_size"]) if (w[f] !== b[f]) add("binding-mismatch", `queue-consumer.${f}`, "differs from the inventory");
+        if (b.dead_letter_queue === b.resource) add("binding-mismatch", "queue-consumer.dead_letter_queue", "the DLQ cannot be the queue itself");
+      }
+      if (b.type === "d1" && !insideIntel(configDir, b.migrations_dir || "")) add("migrations-outside-intel", `d1.${b.binding}.migrations_dir`, "migrations must live under tools/intel");
+    }
+    for (const w of want) if (!got.some((b) => bkey(b) === bkey(w))) add("missing-binding", `${w.type}.${w.binding ?? w.resource}`, "in the inventory but not the config");
+  }
+
+  // Production identifiers anywhere: values and keys, look-alikes included.
+  for (const [p, s] of strings(cfg)) {
+    for (const d of deny) {
+      const hit = s === d.value || norm(s) === norm(d.value) || (d.value.length >= 12 && norm(s).includes(norm(d.value)));
+      if (hit) add("production-id", p, `equals the production ${d.from}`);
+    }
+  }
+
+  // Placeholders: allowed for local emulation, refused by the preflight.
+  if (mode === "preflight") {
+    for (const [p, s] of strings(cfg)) if (s.startsWith(inventory.placeholder_prefix)) add("placeholder", p, "unprovisioned placeholder; provisioning needs owner approval");
+  }
+}
+
+// validate(cfg, { inventory, production, mode: "config" | "preflight", env, configDir })
+export function validate(cfg, { inventory, production, mode = "config", env = null, configDir = "tools/intel/infra" } = {}) {
+  if (!inventory || !production) throw new Error("validate needs inventory and production");
+  const problems = [];
+  const deny = productionDenyList(production);
+  const ctx = { inventory, deny, mode, configDir };
+
+  // The inventory itself must not name production.
+  for (const [p, s] of strings(inventory)) {
+    if (p.startsWith("$comment")) continue;
+    for (const d of deny) if (s === d.value || norm(s) === norm(d.value)) problems.push({ code: "production-id", path: `inventory.${p}`, detail: `the inventory names the production ${d.from}` });
+  }
+
+  checkOne(cfg, ctx, "", problems);
+  for (const [name, block] of Object.entries(cfg.env || {})) {
+    if (!inventory.environments.includes(name)) problems.push({ code: "unknown-environment", path: `env.${name}`, detail: `environment ${name} is not allowlisted (${inventory.environments.join(", ")})` });
+    checkOne(block || {}, ctx, `env.${name}`, problems);
+  }
+  if (env != null && !inventory.environments.includes(env)) problems.push({ code: "unknown-environment", path: "--env", detail: `environment ${env} is not allowlisted` });
+  if (env != null && env !== inventory.environments[0] && !(cfg.env && env in cfg.env)) problems.push({ code: "unknown-environment", path: "--env", detail: `the config has no env.${env}` });
+  return problems;
+}
+
+// Imports that cross between tools/intel and worker/ (threat T15).
+// files: [{ path: "tools/intel/x.mjs", source: "..." }], paths POSIX and
+// relative to the repository root.
+export function importViolations(files) {
+  const out = [];
+  const re = /\b(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)|\bimport\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+  for (const f of files) {
+    const dir = f.path.split("/").slice(0, -1);
+    const src = f.source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+    for (const m of src.matchAll(re)) {
+      const spec = m[1] || m[2] || m[3] || m[4];
+      if (!spec.startsWith(".") && !spec.startsWith("/")) continue;
+      const parts = spec.startsWith("/") ? [] : [...dir];
+      for (const seg of spec.split("/")) { if (seg === "..") parts.pop(); else if (seg && seg !== ".") parts.push(seg); }
+      const target = parts.join("/");
+      const fromIntel = f.path.startsWith("tools/intel/");
+      const fromWorker = f.path.startsWith("worker/");
+      if (fromIntel && (target === "worker" || target.startsWith("worker/"))) out.push({ code: "cross-import", path: f.path, detail: `imports ${spec} (production worker/)` });
+      if (fromWorker && target.startsWith("tools/intel")) out.push({ code: "cross-import", path: f.path, detail: `imports ${spec} (intelligence tree)` });
+      if (fromIntel && !target.startsWith("tools/intel/") && !(target === "worker" || target.startsWith("worker/"))) out.push({ code: "import-outside-intel", path: f.path, detail: `imports ${spec}, outside tools/intel` });
+    }
+  }
+  return out;
+}

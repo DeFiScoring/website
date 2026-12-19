@@ -1885,6 +1885,12 @@
    "owner_issue": 1070,
    "status": "draft",
    "doc": "docs/intel/resources.md"
+  },
+  {
+   "id": "intel-isolation",
+   "owner_issue": 1071,
+   "status": "draft",
+   "doc": "docs/intel/isolation.md"
   }
  ],
  "shared_files": [
@@ -4495,6 +4501,13 @@
    "status": "requested",
    "note": "DFS-20261219-INT-S01: requested on #200; anchor after intel-architecture",
    "pr": 1144
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-isolation",
+   "test": "test/intel-isolation.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S01: requested on #200; anchor after intel-resources"
   }
  ]
 }
