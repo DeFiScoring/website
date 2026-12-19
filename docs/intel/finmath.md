@@ -126,4 +126,4 @@ Production has **no** PD, LGD, ECL, VaR or ES implementation (`worker/lib/portfo
 - Results are binary64. Accuracy claims are measured against INT-044 (#1112) at 30–60 digits. They are not proven bounds.
 - There is no currency, calendar or day-count handling. `periodYears` must be supplied by the caller.
 - Historical VaR/ES assume the sample represents the horizon's P&L. Parametric VaR/ES assume normality. The library cannot check either assumption.
-- `qualified` evidence for the INT-044 comparisons lands with #1112. Until then, the INT-043 test accepts that the file `test/intel-numref.mjs` is missing, and fails on any other missing evidence.
+- The INT-044 comparison evidence is `test/intel-numref.mjs`, with tolerances and measured worst errors in `docs/intel/numref.md` (#1112).
