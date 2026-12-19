@@ -198,6 +198,7 @@ const SUITES = [
   ["control-plane-adversarial", "S12 control-plane defects closed: own-key node operations, revoked secret reuse, routing.publish + bound step-up, terminal retirement and restore guard (#258, #242, #257, #259)"],
   ["restore-rehearsal", "offline restore rehearsal: corrective ledger, immutable hashes, triggers, snapshot evidence, refusals; recovery table (#531)"],
   ["restore-rehearsal-d1", "restore rehearsal through Wrangler's local D1: seed, export, import, round-trip and post-restore checks; local-only guard (#531)"],
+  ["restore-rehearsal-dump", "restore checks on a D1 export file: manifest match, post-restore checks, refusal of statements a D1 export does not write (#531)"],
   ["node-ops-fixtures", "node operations fixtures current and consistent with the registry and permission matrix (#209, #214, #244)"],
   ["node-ops-payloads", "operator acceptance for the node screens on payloads built by the real modules (#209, #214, #244)"],
   ["admin-nodes-view", "read-only blockchain nodes view renders the #427 payloads and #359 read responses (#244)"],
