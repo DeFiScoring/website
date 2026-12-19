@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkToolchain, readToolchain, satisfies, minVersion, declaredCeiling } from "../scripts/toolchain-check.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -237,16 +237,28 @@ if (tracked.status === 0) {
 check("scripts: no repository script or test writes remote D1 (only --local applies, hints that print migrate:remote)", codeWrites.length === 0, codeWrites);
 
 const scoresHead = fs.readFileSync(path.join(root, "_data/scores.yml"), "utf8").split("\n").filter((l) => l.startsWith("#")).join("\n");
-const refresher = fs.readFileSync(path.join(root, "scripts/refresh_scores.py"), "utf8");
+const refresher = fs.readFileSync(path.join(root, "scripts/refresh-scores.mjs"), "utf8");
 check("_data/scores.yml: header claims no schedule (no workflow refreshes it)",
   !/every\s+\d+\s+hours|scheduled|refresh-scores\.yml/i.test(scoresHead), scoresHead);
-check("refresh_scores.py: the header it writes claims no schedule either",
+check("refresh-scores.mjs: the header it writes claims no schedule either",
   !/Refreshed every|refresh-scores\.yml/.test(refresher));
 // The docstring used to promise the content "stays fresh" on the next build,
 // beside the line saying nothing runs it (#84).
-check("refresh_scores.py: claims no freshness (nothing runs it, nothing reads its output)",
+check("refresh-scores.mjs: claims no freshness (nothing runs it, nothing reads its output)",
   !/stays? fresh|kept fresh|always (?:up[- ]to[- ]date|current)|picks up the file/i.test(refresher) && /No scheduler runs this/.test(refresher),
   refresher.split("\n").slice(0, 16).join("\n"));
+
+// refresh-scores.mjs replaces the Python helper (#530 decision A): offline render only, no fetch.
+{
+  const rs = await import(pathToFileURL(path.join(root, "scripts/refresh-scores.mjs")).href);
+  const doc = rs.render({ generatedAt: null, worker: "https://example.invalid", rows: [rs.placeholder("a", "A", "dex")], failures: ["a"] });
+  check("refresh-scores.mjs: render writes the no-schedule header and the same fields as before",
+    doc.startsWith(rs.HEADER) && /^protocol_count: 1$/m.test(doc) && /^failure_count: 1$/m.test(doc) && /error: true/.test(doc), doc);
+  const rec = rs.toRecord("s", "S", "dex", { score: 70, band: "green", pillars: { liveness: { tvl_usd: 5 }, trust: { audit_count: 2 }, security: { real: 1 } } });
+  check("refresh-scores.mjs: a missing pillar field is null, never 0", rec.tvl_change_7d_pct === null && rec.age_days === null && rec.security_real === true, rec);
+  check("scripts: no Python file imports a third-party package (#530 decision A)",
+    fs.readdirSync(path.join(root, "scripts")).filter((f) => f.endsWith(".py")).every((f) => !/^\s*(?:import|from)\s+(?!os\b|sys\b|json\b|hashlib\b|decimal\b|pathlib\b|datetime\b|time\b|re\b|math\b|__future__\b|urllib\b|collections\b|typing\b|argparse\b|csv\b)/m.test(fs.readFileSync(path.join(root, "scripts", f), "utf8"))));
+}
 
 // ---- the script itself, end to end, with a Node the fixture repo refuses ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "toolchain-"));

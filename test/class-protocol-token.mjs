@@ -217,6 +217,18 @@ check("card claims no probability, price view or safety", !/probability of (loss
   check("incident: no loss amount is published from incident items", !JSON.stringify([confirmed, unlabelled]).includes("loss_usd"));
 }
 
+// #188: an unknown protocol-owned share adds no severity, so it lowers confidence and is named, never read as zero.
+{
+  const d = healthy("pol_unknown");
+  const known = evaluateProtocolToken(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const liq = { ...d.liquidity }; delete liq.protocol_owned_share;
+  const unknown = evaluateProtocolToken({ ...d, liquidity: liq }, FIXTURE_PARAMS, { as_of: AS_OF });
+  const LV = ["Low confidence", "Medium confidence", "High confidence"];
+  check("#188: a missing protocol_owned_share is named (protocol_owned_share_unknown) and lowers confidence",
+    unknown.notes.includes("protocol_owned_share_unknown") && !known.notes.includes("protocol_owned_share_unknown") && LV.indexOf(unknown.confidence_level) < LV.indexOf(known.confidence_level),
+    { known: known.confidence_level, unknown: unknown.confidence_level, notes: unknown.notes });
+}
+
 // ── #621 robustness regressions (point in time, redelivery) ─────────────────
 // Synthetic variants of fixture dossiers; the relational versions run in test/validation-class-robustness.mjs.
 {

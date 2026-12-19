@@ -6,7 +6,18 @@ status: draft — gate values unset until the #169 baseline is measured (#170)
 
 # Cohort expansion (version 1.0.0)
 
-The ranked fungible cohort grows in stated steps, for example 25 → 50 → 100, and then progressively beyond. A step is allowed only when the previous step met **every** gate for a stated number of measured periods. The step sizes are a decision to record.
+The ranked fungible cohort grows in stated steps. A step is allowed only when the previous step met **every** gate for a stated number of measured periods.
+
+**Recorded decisions (owner, 15 Dec 2026):**
+- **Steps.** The steps are **25 → 50 → 100** (`RECORDED_STEPS`). Growing past 100 needs a further recorded decision.
+- **Period.** A step is allowed only after the current size met every gate for **7 consecutive daily snapshots** (`RECORDED_MIN_PERIODS`, `PERIOD = 'daily-snapshot'`). Only the latest 7, one per UTC day, are consulted.
+- **Thresholds.** These stay unset until the #169 baseline is measured. Values are then proposed from that baseline for owner approval.
+
+`evaluateStep` applies these decisions. It refuses for any of these reasons:
+- `step-not-recorded`: the size is not a recorded step;
+- `no-further-step`: the size is 100;
+- `periods-not-consecutive`: a day is missing in the window;
+- any reason from `evaluateGates`.
 
 Code: `worker/lib/cohort-expansion.js` (`EXPANSION_VERSION = '1.0.0'`). Fixture: `test/cohort-expansion.mjs`.
 

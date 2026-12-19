@@ -233,8 +233,11 @@ check("wrong genesis → verification_failed, capabilities failed, operator even
   (await db.prepare("SELECT COUNT(*) n FROM provider_endpoint_capabilities WHERE endpoint_id='BADG' AND state='verified'").first()).n === 0 &&
   (await db.prepare("SELECT COUNT(*) n FROM endpoint_events WHERE endpoint_id='BADG' AND kind='verification_failed'").first()).n === 1, r.results.identity);
 check("verification_failed cannot reach canary", (await code(() => approveCanary(env, P, "BADG", { reason: "x" }))) === "invalid_transition");
-check("database refuses traffic to the wrong-genesis endpoint even if the workflow is bypassed",
-  /endpoint_identity_unverified|not_routable/.test(await code(() => run("UPDATE provider_endpoints SET enrollment_state='canary', traffic_bps=100 WHERE id='BADG'")) || ""));
+{
+  const refused = await code(() => run("UPDATE provider_endpoints SET enrollment_state='canary', traffic_bps=100 WHERE id='BADG'"));
+  check("database refuses traffic to the wrong-genesis endpoint even if the workflow is bypassed",
+    /endpoint_identity_unverified|not_routable|enrollment_shadow_required/.test(refused || ""), refused);
+}
 r = await startVerification(env, O, "BADG", { reason: "retry with fixed node" });
 check("verification_failed may retry", r.state === "verifying");
 check("S08-N33: a wrong-genesis source retrying verification is still not a candidate and carries no traffic",

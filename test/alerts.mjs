@@ -299,7 +299,10 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
   // =========================================================================
   // 5. A receiver that fails is recorded as failed, not silently dropped
   // =========================================================================
-  await env.HEALTH_DB.prepare("UPDATE alert_rules SET last_fired_at = NULL, last_value = NULL WHERE id = ?")
+  // A later logical event: the cooldown from section 4 has elapsed. (#757:
+  // resetting the anchor to NULL would replay section 4's event, whose claim
+  // is already done, and correctly send nothing.)
+  await env.HEALTH_DB.prepare("UPDATE alert_rules SET last_fired_at = 1, last_value = NULL WHERE id = ?")
     .bind(rule.json.id).run();
   globalThis.fetch = async () => new Response("nope", { status: 500 });
   await scanAlertRules(env, { waitUntil() {} });

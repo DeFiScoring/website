@@ -71,3 +71,12 @@
     </div>
   </div>
 </header>
+{%- comment -%}
+  Issue 1043: one "session ended" notice for every dashboard page. Hidden until
+  assets/js/wallet-picker.js hears DefiAuth's defi:session-expired signal
+  (a data call answered 401 while the session looked live).
+{%- endcomment -%}
+<div id="defi-session-ended" class="defi-session-ended" role="status" hidden>
+  <p><strong>Your session has ended.</strong> Nothing you saved was deleted. Sign in again to carry on where you left off.</p>
+  <a class="defi-btn defi-btn--primary" id="defi-session-ended-signin" href="/account/">Sign in again</a>
+</div>

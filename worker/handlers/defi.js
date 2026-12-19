@@ -8,17 +8,25 @@
 //
 // Response shape:
 //   {
-//     success, address, fiat,
+//     success, address, fiat: "USD", requested_fiat, fx,
 //     totalCollateralUsd, totalDebtUsd, totalNetUsd, healthSummary,
 //     chains: [
 //       { chain, chainName, chainId, protocols: [...], collateralUsd, debtUsd, netUsd }
 //     ],
 //     updatedAt
 //   }
+//
+// #73: every figure here is USD (protocol reads are dollar-denominated and
+// this route never converts). `fiat` is therefore always "USD"; the currency
+// the caller asked for is echoed as `requested_fiat`, and `fx` says the
+// conversion did not happen (status `unavailable`, reason `usd_only`) in the
+// same shape /api/portfolio uses. A malformed `?fiat=` is not reflected.
 // ----------------------------------------------------------------------------
 
 import { CHAINS } from '../lib/chains.js';
 import { getAllDeFiPositions } from '../lib/defi.js';
+import { FIAT_RE } from '../lib/fx.js';
+import { STATUS } from '../lib/data-status.js';
 
 const ADDR_RE = /^0x[a-fA-F0-9]{40}$/;
 const isAddress = (a) => ADDR_RE.test(a || '');
@@ -26,7 +34,8 @@ const isAddress = (a) => ADDR_RE.test(a || '');
 export async function handleDeFi(request, env, baseHeaders = {}) {
   const url = new URL(request.url);
   const address = (url.searchParams.get('address') || url.searchParams.get('wallet') || '').toLowerCase();
-  const fiat = (url.searchParams.get('fiat') || 'USD').toUpperCase();
+  const rawFiat = (url.searchParams.get('fiat') || 'USD').toUpperCase();
+  const requestedFiat = FIAT_RE.test(rawFiat) ? rawFiat : 'USD';
   const chainFilter = url.searchParams.get('chains');
   const tier1Only = url.searchParams.get('tier') === '1';
 
@@ -62,7 +71,9 @@ export async function handleDeFi(request, env, baseHeaders = {}) {
   return jsonRes({
     success: true,
     address,
-    fiat,
+    fiat: 'USD',
+    requested_fiat: requestedFiat,
+    fx: usdOnlyFx(requestedFiat),
     totalCollateralUsd,
     totalDebtUsd,
     totalNetUsd,
@@ -78,6 +89,15 @@ export async function handleDeFi(request, env, baseHeaders = {}) {
     chains: perChain,
     updatedAt: new Date().toISOString(),
   }, 200, baseHeaders);
+}
+
+// Same shape as /api/portfolio's `fx`. USD needs no rate; any other currency
+// was not converted on this route, so its figure is unavailable here.
+function usdOnlyFx(requestedFiat) {
+  if (requestedFiat === 'USD') {
+    return { status: STATUS.OBSERVED, requested_fiat: 'USD', rate: 1, as_of: null, source: 'identity' };
+  }
+  return { status: STATUS.UNAVAILABLE, requested_fiat: requestedFiat, rate: null, as_of: null, source: null, reason: 'usd_only' };
 }
 
 function jsonRes(data, status, baseHeaders) {

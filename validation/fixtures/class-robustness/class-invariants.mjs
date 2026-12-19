@@ -120,10 +120,11 @@ export function runFamilies(spec) {
   const stale = checkStaleQuarantine(model, inputs, spec.budgets, clock, { coverage_floor: 1 });
   // Optional dimensions are not inputs of the outage family: decide() rates without them by design. What must hold instead is
   // that an absent optional field leaves its dimension out, never filled with a default severity.
-  const optional = (spec.optional || []).map((o) => {
+    const optional = (spec.optional || []).map((o) => {
     const without = { ...skeletonOf(spec, spec.base) }; delete without[o.field];
     const dossier = { ...spec.base }; delete dossier[o.field];
-    return { ...o, result: model({ ...inputs, [SKELETON]: without }), dims: spec.evaluate(dossier, spec.as_of).dimensions.map((x) => x.key) };
+    const ev = spec.evaluate(dossier, spec.as_of);
+    return { ...o, result: model({ ...inputs, [SKELETON]: without }), dims: ev.dimensions.map((x) => x.key), dimension: ev.dimensions.find((x) => x.key === o.name) || null };
   });
   // Required dimensions that apply to this subject (a derivative's matrix marks some not_applicable).
   const ev = spec.evaluate(spec.base, spec.as_of);
@@ -253,7 +254,7 @@ export function stablecoinSpec(m, fx) {
     // The peg dimension is dated at the last price: the library's max_age_seconds (6 h) binds first. The reserve dimension is dated at
     // the evaluation time, so only the abstention age applies. The redemption dimension is dated at the fact: decide()'s limit.
     budgets: { peg_stress: Math.min(PEG.max_age_seconds * 1000, maxIn), reserve_evidence: R.abstain_age_days * DAY, redemption: maxIn },
-    optional: [{ name: "freeze_controls", field: "freeze", note: "optional dimension (card): absent is not an outage of a required input" }],
+    optional: [{ name: "freeze_controls", field: "freeze", note: "optional dimension (card, #189): an absent fact is insufficient with its reason, never a default severity, and the subject stays rated" }],
     evaluate: (d, as_of) => m.evaluateStablecoin(d, fx.FIXTURE_PARAMS, { as_of, hybrid_rules: fx.HYBRID_RULES }),
     toDecideInput: (ev, as_of) => (ev.group && ev.subject_state === "assessable" ? m.toDecideInput(ev, { as_of, ...GATE }) : null),
     decideParams: () => params, required: () => required,

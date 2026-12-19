@@ -273,6 +273,16 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
   check("reader: the restatement, not the superseded price, is latest as of T", (await latestPrice(db, F, { asOf: T })).obs_id === p1.obs_id);
   const fromOld = await computeCap(db, { subject: F, effective_at: T, recorded_at: T, price_obs_id: p0.obs_id, supply_obs_id: sf.obs_id });
   check("owner policy (#588): a price superseded before recorded_at, passed by id, is still accepted", fromOld.status === "computed" && fromOld.value === "300.000000", fromOld);
+  // The same policy for supply inputs: a circulating supply and a max supply
+  // superseded before recorded_at, each cited by id, still compute.
+  const s0 = await sup({ subject: F, amount_base: "50", decimals: 0, observed_at: T - H, ingested_at: T - H });
+  await sup({ subject: F, amount_base: "60", decimals: 0, observed_at: T - H, ingested_at: T - H / 2, supersedes: s0.obs_id });
+  const capOldSupply = await computeCap(db, { subject: F, effective_at: T, recorded_at: T, price_obs_id: p1.obs_id, supply_obs_id: s0.obs_id });
+  check("owner policy (#588): a superseded circulating supply, passed by id, is still accepted", capOldSupply.status === "computed" && capOldSupply.value === "200.000000", capOldSupply);
+  const m0 = await sup({ subject: F, definition: "max", amount_base: "500", decimals: 0, observed_at: T - H, ingested_at: T - H });
+  await sup({ subject: F, definition: "max", amount_base: "800", decimals: 0, observed_at: T - H, ingested_at: T - H / 2, supersedes: m0.obs_id });
+  const fdvOldMax = await computeFdv(db, { subject: F, effective_at: T, recorded_at: T, price_obs_id: p1.obs_id, supply_obs_id: m0.obs_id });
+  check("owner policy (#588): a superseded max supply, passed by id, still computes FDV", fdvOldMax.status === "computed" && fdvOldMax.value === "2000.000000", fdvOldMax);
 }
 
 // ---- 8c. recorded_at is the writer's clock, not the caller's claim (#587) ------------------------

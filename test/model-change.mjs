@@ -17,6 +17,7 @@ import { handleSnapshots } from "../worker/handlers/snapshots.js";
 import { handleV1Models } from "../worker/handlers/v1/models.js";
 import { handleV1, V1_ROUTES } from "../worker/handlers/v1/index.js";
 import { featuresAsOf, decideFor } from "../worker/lib/snapshot.js";
+import { recordVersionReview, activationMissing } from "../worker/lib/model-monitoring.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import {
@@ -331,6 +332,24 @@ check("a rejected change is retired and reads as rejected", (await candidateStat
   const rv6 = await reviewChange(db, { version_id: v6, previous_version_id: v5, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "re-reviewed against v5", at: T(10, 3) });
   const ok6 = await promote(db, { version_id: v6, changelog: CL, actor_role: "model_owner", at: T(10, 4) });
   check("S05-081: re-reviewed against the active version, with that diff, it promotes", JSON.stringify(rv6.diff) === JSON.stringify([{ path: "hysteresis", from: 3, to: 4 }]) && ok6.previous_version_id === v5 && active() === v6, rv6.diff);
+
+  // #526 activation rule in promote(): every promotion above ran with no governance cutover recorded (rule not yet in force).
+  db.db.prepare("INSERT INTO model_governance_cutover (cutover_id, cutover_at, actor_role, reason, recorded_at) VALUES (1, ?, 'model_owner', 'fixture cutover', ?)").run(T(11), T(11));
+  check("#526: a version created before the cutover still needs nothing more", (await activationMissing(db, v6, { cutover_at: T(11) })).length === 0);
+  const v7 = await newVersion("1.6.0", { ...PARAMS, hysteresis: 5 }, T(12));
+  await reviewChange(db, { version_id: v7, previous_version_id: v6, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "reviewed", at: T(12) });
+  await toCanary(v7, T(12, 1));
+  const msg7 = await throwsMsg(() => promote(db, { version_id: v7, changelog: CL, actor_role: "model_owner", at: T(12, 2) }));
+  check("#526: after the cutover, promote() refuses a version with no governance review and no 'Monitoring and review' card section",
+    /^gate_not_passed/.test(msg7) && /governance_review_missing/.test(msg7) && /card_heading_missing:Monitoring and review/.test(msg7) && active() === v6, msg7);
+  await recordVersionReview(db, { version_id: v7, tier: "tier_2", rubric: { published: true, calibrated: false, feeds_alerts: false }, review_by: T(40),
+    retirement_conditions: ["Retire when a replacement version is promoted."], interval: { value: null, pending: "to be set after baseline measurement" },
+    reference_window: { from: T(0), to: T(11) }, actor_role: "model_owner" }, { at: T(12, 3) });
+  await recordArtifact(db, v7, "model_card", { markdown: `${GATE_ARTIFACTS.model_card.markdown}\n\nVersion 1.6.0: synthetic fixture change.\n\n## Monitoring and review\nIndicators: band distribution shift, band-change share, abstention by reason, coverage, stale or conflicting inputs, feature shift. Review interval: to be set after baseline measurement. Retirement conditions: as recorded with the version.\n` },
+    { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(12, 4) });
+  await reviewChange(db, { version_id: v7, previous_version_id: v6, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "re-reviewed with the monitoring section", at: T(12, 5) });
+  const ok7 = await promote(db, { version_id: v7, changelog: CL, actor_role: "model_owner", at: T(12, 6) });
+  check("#526: with a review record and the card section, the same version promotes", ok7.previous_version_id === v6 && active() === v7, ok7);
 }
 
 // role-only actors (#176/#185)

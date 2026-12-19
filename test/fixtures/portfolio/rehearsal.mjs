@@ -4,6 +4,7 @@
 // No network, no live host, no live model: the hosted channel uses a mock
 // Workers AI binding and the host profiles use the fixture MCP server.
 import { mcpEnv } from "./mcp-env.mjs";
+import * as G from "../../../worker/lib/mcp-grants.js";
 import { POSITIONS, VALUATION, T0 } from "./book.mjs";
 import { McpTestClient } from "../../../scripts/mcp-test-client.mjs";
 import { readPacket } from "../../../scripts/offline-reader.mjs";
@@ -100,6 +101,10 @@ export async function rehearse() {
   actions.push({ channel: "hosted_explanation", action: "unconfirmed_request", debit: false, refused: unconfirmed.reason });
   const scope = { member_id: "usr_a", book_id: "book_north", tariff_revision: "t5", rate_revision: PRICE_BOOK.revision, policy_version: "pol-1", membership_version: 1, current_membership_version: 1,
     permission: true, quote_expires_at: T0 + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: plan.plan_hash ?? "p" };
+  // Explicit price acceptance (worker/lib/price-acceptance.js, #856-#861): the confirmed run reserves only what the
+  // member accepted, so the fixture accepts exactly this quote. Without it the ledger refuses with price_not_accepted.
+  scope.acceptance = { kind: "quote", ref: "fixture-quote-hosted", member_id: scope.member_id, book_id: scope.book_id, max_nano: String(scope.max_nano),
+    rate_revision: scope.rate_revision, tariff_revision: scope.tariff_revision, accepted_at: T0, expires_at: T0 + 600_000 };
   const ledgerFacts = { book_id: "book_north", cutoff: T0, loans: { "lend_fixture|W2|account": { hf: "0.8" } }, pnl: {}, prices: {}, exposure: {}, governance: {}, sources: {},
     coverage_statement: "Coverage: 3 of 4 holdings assessed; H-04 not supported.", abstentions: ["H-04 (chain not supported)"] };
   const runStore = O.emptyRunStore();
@@ -133,6 +138,7 @@ export async function rehearse() {
   const restricted = Object.fromEntries(CHANNELS.map((ch) => [ch, RESTRICTED.test(JSON.stringify(raw[ch] ?? null, (_, v) => (typeof v === "bigint" ? String(v) : v)))]));
 
   // Mid-session: withdraw Claude's grant, replace a block (new revision).
+  const backup = G.snapshotGrants(env.gs); // a grant backup taken before the withdrawal
   env.revoke(grants.host_claude.grant_id);
   const corrected = { ...rev, revision: "pr-north-3", cutoff: new Date(T0 + H).toISOString() };
   north.revisions.push(corrected);
@@ -150,9 +156,21 @@ export async function rehearse() {
     restricted_after: RESTRICTED.test(JSON.stringify([after.host_chatgpt, after.local_mcp, after.offline_packet])),
   };
 
+  // Restore from the earlier backup: the revocation journal keeps the withdrawn host denied (S12 #800 gap 28).
+  const tokenOf = (ch) => grants[ch].token_for_oauth_layer;
+  const restored = G.restoreGrants(backup, { revocations: env.gs.revocations });
+  const unjournaled = G.restoreGrants(backup, {});
+  const restore = {
+    backup_had_claude_active: backup.grants.find((g) => g.grant_id === grants.host_claude.grant_id)?.revoked_at === null,
+    reapplied: restored.reapplied,
+    claude_after_restore: G.grantFor(restored.store, tokenOf("host_claude"), { now: env.clock, tenants: env.tenants }).code ?? "allowed",
+    chatgpt_after_restore: G.grantFor(restored.store, tokenOf("host_chatgpt"), { now: env.clock, tenants: env.tenants }).ok === true,
+    without_journal: unjournaled.ok ? "restored" : unjournaled.code,
+  };
+
   const billing_trace = ledger.journal.map((e) => ({ seq: e.seq, kind: e.kind, job: e.job_id, nano: String(e.nano ?? 0n) }));
   return {
-    manifest, facts, digests, cases, restricted, actions, billing_trace, midSession, captures: captures(), hosted, rejected, unconfirmed, confirmed,
+    manifest, facts, digests, cases, restricted, actions, billing_trace, midSession, restore, captures: captures(), hosted, rejected, unconfirmed, confirmed,
     signoff: Object.fromEntries(CHANNELS.map((c) => [c, { reviewer: null, status: "pending", note: c.startsWith("host_") || c === "local_mcp" ? "mock coverage only; not live host compatibility" : null }])),
     gaps: ["REST reads the #797 evidence fixture EX-104, which holds the same scope-A inputs; one shared fixture is a follow-up.",
       "Hosted explanation restates only verified claims; every other fact is omitted by policy.",

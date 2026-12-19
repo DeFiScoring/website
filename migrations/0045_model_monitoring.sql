@@ -1,4 +1,4 @@
--- PROPOSED (#526). Not a migration: S03 allocates the slot on #200.
+-- 0045 model monitoring (#526). Slot allocated by S03 on #200; moved from test/fixtures/model-monitoring/proposed-model-monitoring.sql.
 -- Exercised by test/model-monitoring.mjs against the node:sqlite D1 shim,
 -- after the migrations on main. Additive: no column is added to
 -- model_versions (0019) and nothing in it changes.

@@ -1,0 +1,186 @@
+{
+  "version": "release-matrix/1",
+  "issue": 834,
+  "preserved": [
+    "M0",
+    "M1"
+  ],
+  "capabilities": [
+    {
+      "id": "personal_pro_report",
+      "kind": "product",
+      "cohort": "pro_personal",
+      "gates": {
+        "claims": {
+          "state": "untested"
+        },
+        "readiness": {
+          "state": "untested"
+        },
+        "data_rights": {
+          "state": "untested"
+        },
+        "freshness": {
+          "state": "untested"
+        },
+        "user_evidence": {
+          "state": "untested"
+        },
+        "capacity": {
+          "state": "untested"
+        },
+        "recovery": {
+          "state": "untested"
+        }
+      },
+      "operations": {},
+      "signoff": null,
+      "released": false,
+      "permits_partner_redistribution": false
+    },
+    {
+      "id": "advisor_issue",
+      "kind": "product",
+      "cohort": "pro_advisor",
+      "gates": {
+        "claims": {
+          "state": "untested"
+        },
+        "readiness": {
+          "state": "untested"
+        },
+        "data_rights": {
+          "state": "untested"
+        },
+        "freshness": {
+          "state": "untested"
+        },
+        "user_evidence": {
+          "state": "untested"
+        },
+        "capacity": {
+          "state": "untested"
+        },
+        "recovery": {
+          "state": "untested"
+        }
+      },
+      "operations": {},
+      "signoff": null,
+      "released": false,
+      "permits_partner_redistribution": false
+    },
+    {
+      "id": "institutional_api",
+      "kind": "product",
+      "cohort": "institutional",
+      "gates": {
+        "claims": {
+          "state": "untested"
+        },
+        "readiness": {
+          "state": "untested"
+        },
+        "data_rights": {
+          "state": "untested"
+        },
+        "freshness": {
+          "state": "untested"
+        },
+        "user_evidence": {
+          "state": "untested"
+        },
+        "capacity": {
+          "state": "untested"
+        },
+        "recovery": {
+          "state": "untested"
+        }
+      },
+      "operations": {},
+      "signoff": null,
+      "released": false,
+      "permits_partner_redistribution": false
+    },
+    {
+      "id": "mcp",
+      "kind": "product",
+      "cohort": "institutional",
+      "gates": {
+        "claims": {
+          "state": "untested"
+        },
+        "readiness": {
+          "state": "untested"
+        },
+        "data_rights": {
+          "state": "untested"
+        },
+        "freshness": {
+          "state": "untested"
+        },
+        "user_evidence": {
+          "state": "untested"
+        },
+        "capacity": {
+          "state": "untested"
+        },
+        "recovery": {
+          "state": "untested"
+        }
+      },
+      "operations": {},
+      "signoff": null,
+      "released": false,
+      "permits_partner_redistribution": false
+    },
+    {
+      "id": "class:lending",
+      "kind": "class",
+      "cohort": "all",
+      "gates": {
+        "claims": {
+          "state": "untested"
+        },
+        "readiness": {
+          "state": "untested"
+        },
+        "data_rights": {
+          "state": "untested"
+        },
+        "freshness": {
+          "state": "untested"
+        },
+        "user_evidence": {
+          "state": "untested"
+        },
+        "capacity": {
+          "state": "untested"
+        },
+        "recovery": {
+          "state": "untested"
+        },
+        "class_gates": {
+          "state": "untested"
+        },
+        "model_review": {
+          "state": "untested"
+        },
+        "validation": {
+          "state": "untested"
+        }
+      },
+      "operations": {},
+      "signoff": null,
+      "released": false
+    }
+  ],
+  "note": "No product or class is qualified on this revision. Sign-offs are owner decisions (#898 R31).",
+  "states": {
+    "personal_pro_report": "untested",
+    "advisor_issue": "untested",
+    "institutional_api": "untested",
+    "mcp": "untested",
+    "class:lending": "untested"
+  }
+}

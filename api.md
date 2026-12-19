@@ -545,6 +545,109 @@ GET /api/nfts?wallet=0x00000000000000000000000000000000000000e1&chains=ethereum
 }
 ```
 
+### D. Portfolio figures and display currency
+
+<span class="method-get">GET</span><span class="endpoint">/api/portfolio</span>
+
+Token balances and their value, per chain, for the dashboard. Pass the wallet as
+`?wallet=` or `?address=`. `?fiat=` asks for a display currency (an ISO 4217
+code, default `USD`). Display only: the wallet score is always computed in USD
+(`docs/scoring-currency.md`).
+
+**Which currency the figures are in (#73).** `fiat` is the currency every
+amount in the response is actually in. It is the requested currency only when
+the USD→currency rate was read; otherwise the whole portfolio is priced in USD
+and says so: `fiat: "USD"`, `requested_fiat` holds what was asked for, and `fx`
+is `unavailable` with a `reason` (`http_<status>`, `rate_missing`, `malformed`,
+`network_error`). Dollars are never relabelled as another currency, and no rate
+is ever assumed. A malformed `?fiat=` is not echoed; it is treated as `USD`.
+
+**Legacy field names.** `total_value_usd`, `positions[].price_usd`,
+`positions[].value_usd` and `chainSummaries[].total_value_usd` keep their old
+names for the existing dashboard, but hold amounts **in `fiat`**, the same as
+`portfolioFiat`, `chains[].totalFiat` and `chains[].tokens[].valueFiat`. Read
+them with `fiat`, never as dollars. A holding no source could price has
+`price_status: "unpriced"`, a null price and value, and is left out of every
+total.
+
+```http
+GET /api/portfolio?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f&chains=ethereum&fiat=JPY
+```
+
+```json
+// 200 — the USD→JPY rate could not be read, so the figures are USD
+{
+  "success": true,
+  "address": "0x71c7656ec7ab88b098defb751b7401b5f6d8976f",
+  "fiat": "USD",
+  "requested_fiat": "JPY",
+  "fx": {
+    "status": "unavailable",
+    "requested_fiat": "JPY",
+    "rate": null,
+    "as_of": null,
+    "source": "coingecko:usd-coin",
+    "reason": "rate_missing"
+  },
+  "portfolioFiat": 4500,
+  "total_value_usd": 4500,
+  "positions": [{
+    "name": "Native ETH", "chain": "Ethereum", "chainId": "ethereum",
+    "amount": 1.5, "symbol": "ETH",
+    "price_usd": 3000, "value_usd": 4500, "price_status": "priced"
+  }]
+}
+```
+
+With the rate read, `fiat` is `JPY`, `fx` is `observed` with its `rate`, `as_of`
+and `source`, and every amount, including the `*_usd`-named ones, is in yen.
+
+Two related routes follow the same rule:
+
+- <span class="endpoint">/api/defi</span> (lending and LP positions) reports
+  only USD amounts (`totalCollateralUsd`, `totalDebtUsd`, `totalNetUsd`), so its
+  `fiat` is always `USD`. A non-USD `?fiat=` is echoed as `requested_fiat`, with
+  `fx` `unavailable` and reason `usd_only`.
+- <span class="endpoint">/api/onchain/snapshot</span> (native balances) keeps
+  `price_usd` and `value_usd` in dollars. `price` and `value` are in `fiat`: the
+  requested currency when its rate was read, otherwise USD with `requested_fiat`
+  and `fx` as above. A balance with no usable price is `price_status: "unpriced"` with an `unpriced_reason` and null prices and values, never 0.
+
+```http
+GET /api/onchain/snapshot?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f&chains=ethereum&fiat=JPY
+```
+
+```json
+// 200
+{
+  "success": true,
+  "fiat": "USD",
+  "requested_fiat": "JPY",
+  "fx": { "status": "unavailable", "rate": null, "reason": "rate_missing" },
+  "positions": [{
+    "symbol": "ETH", "amount": 1.5, "price_status": "priced",
+    "price_usd": 3000, "value_usd": 4500, "price": 3000, "value": 4500
+  }]
+}
+```
+
+```http
+GET /api/defi?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f&chains=ethereum&fiat=JPY
+```
+
+```json
+// 200
+{
+  "success": true,
+  "fiat": "USD",
+  "requested_fiat": "JPY",
+  "fx": { "status": "unavailable", "rate": null, "reason": "usd_only" },
+  "totalCollateralUsd": 0,
+  "totalDebtUsd": 0,
+  "totalNetUsd": 0
+}
+```
+
 ## 4. Error Codes
 
 | Code | Meaning |
@@ -707,6 +810,7 @@ A value that is not known is `null`, and its reason is in `null_reasons` or `rea
 | `GET /api/v1/rankings/{cohort}/snapshots` | The cohort's published snapshots and their restatements. |
 | `GET /api/v1/assets/{id}/capitalization` | Cap, price and supply, with source ids and observation times, for one snapshot. |
 | `GET /api/v1/assets/{id}/capitalization/history` | The asset in each published snapshot revision. |
+| `GET /api/v1/assets/{id}/evidence` | The evidence of one asset in one published risk snapshot. The synthetic registry below has no risk snapshot, so the example is the unknown-subject answer. |
 | `GET /api/v1/coverage` | Entity and cap-weighted coverage. Filter by `cohort` or `snapshot`, plus `chain`, `metric`, and `from`/`to` for a time range. |
 
 **Measures stay separate.** A ranking row carries one measure:
@@ -1234,6 +1338,29 @@ Content-Type: application/json
 ```
 
 A request is recorded only when the answer says `"recorded": true`. If storage is down, the answer is an error and nothing was recorded.
+
+### Asset evidence
+
+The evidence of one asset in a published risk snapshot. This synthetic registry has no risk snapshot, so a known directory id answers `unknown_subject` and points at the directory record.
+
+```http
+GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/evidence
+```
+
+```json
+// 404
+{
+  "data": {
+    "error": {
+      "code": "not_found",
+      "message": "no published snapshot holds asset ast_5nq739atpdgetmqt0shkh58pwb",
+      "reason": "unknown_subject",
+      "hint": { "resolver": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb", "candidates": [] }
+    }
+  },
+  "status": "error"
+}
+```
 
 ### Unknown routes
 

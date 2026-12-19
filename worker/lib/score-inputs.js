@@ -30,6 +30,19 @@ export function failedInputs({ portfolio, defiByChain, pillars } = {}) {
   for (const c of (portfolio && isArr(portfolio.chains) ? portfolio.chains : [])) {
     for (const e of (c && isArr(c.errors) ? c.errors : [])) add('portfolio', c.chain, String((e && e.source) || 'scan'));
   }
+  // A full pricing outage (#73, owner decision 2026-12-16): every holding is
+  // unpriced, or every native-coin holding is (a native coin always has a
+  // market price, so none priced on any chain means the price sources failed).
+  // The portfolio pillar's neutral value is then not a reading, so the result
+  // is partial and is not stored. Some unpriced holdings among priced ones are
+  // normal (an obscure contract, one chain's native) and are not a failure.
+  const holdings = [];
+  for (const c of (portfolio && isArr(portfolio.chains) ? portfolio.chains : [])) {
+    for (const t of (c && isArr(c.tokens) ? c.tokens : [])) if (t) holdings.push(t);
+  }
+  const natives = holdings.filter((t) => t.contract === 'native');
+  if (holdings.length && holdings.every((t) => t.priceStatus === 'unpriced')) add('pricing', null, 'all_unpriced');
+  else if (natives.length && natives.every((t) => t.priceStatus === 'unpriced')) add('pricing', null, 'native_prices');
   for (const c of (isArr(defiByChain) ? defiByChain : [])) {
     if (!c) continue;
     if (c.error) add('defi', c.chain, 'scan');
