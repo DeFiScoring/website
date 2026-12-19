@@ -41,7 +41,7 @@
 // confirmed causes. Pure: no I/O, no clock, no network.
 //
 // Status: provisional, like the INT-007 records it reads (see
-// docs/intel/failure-fingerprints.md).
+// docs/intel/failure-intelligence.md).
 import { createHash } from "node:crypto";
 import { validateArtifact, FAMILY } from "../ci/schema.mjs";
 
