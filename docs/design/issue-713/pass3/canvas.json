@@ -527,6 +527,16 @@
    "title": "25 phone \u00b7 model review, backtests, exceptions, rollback",
    "page": "p25",
    "is_interactive": true
+  },
+  "T26Methods.dc.html": {
+   "x": 3510,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "26 phone and desktop \u00b7 model methodology index and cards",
+   "page": "p26",
+   "is_interactive": true,
+   "reflow": true
   }
  },
  "order": [
@@ -571,6 +581,7 @@
   "T26Phone.dc.html",
   "T26Status.dc.html",
   "T26Help.dc.html",
+  "T26Methods.dc.html",
   "Q12Pricing320.dc.html",
   "Q12Report390.dc.html",
   "Q12Oracle430.dc.html",

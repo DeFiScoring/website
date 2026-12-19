@@ -169,19 +169,14 @@ export function prSafety(t) {
     if (!/\$\{\{\s*secrets\./.test(job)) continue;
     // The completion heartbeat has no deployment access and cannot run on
     // PRs. Keep this exception limited to its one schedule-only secret step.
-    // Its job gate is `!= 'pull_request'`, or (S03 patch, #548) a list of
-    // `github.event_name == '<event>'` equalities none of which is a PR event.
-    // The same gate is also accepted when it is only that list (the S02 patch
-    // narrowed it to schedule || workflow_dispatch, #548).
+    // The job gate is either `!= 'pull_request'` or a list of event-name
+    // equalities none of which is a pull_request event (the S02 and S03
+    // patches narrowed it to schedule || workflow_dispatch, #548).
     const gate = (job.match(/^    if: (.*?)\s*$/m) || [])[1] || "";
-    const offPr = gate === "github.event_name != 'pull_request'" || (gate !== "" && gate.split(/\s*\|\|\s*/).every((c) => {
-      const m = /^github\.event_name == '([a-z_]+)'$/.exec(c);
-      return m && !m[1].startsWith("pull_request");
-    }));
     const events = [...gate.matchAll(/github\.event_name == '([a-z_]+)'/g)].map((m) => m[1]);
     const gated = gate === "github.event_name != 'pull_request'"
       || (/^github\.event_name == '[a-z_]+'(?: \|\| github\.event_name == '[a-z_]+')*$/.test(gate) && !events.some((e) => e.startsWith("pull_request")));
-    const heartbeat = (offPr || gated)
+    const heartbeat = gated
       && [...job.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]).join() === "ATTEST_HEARTBEAT_URL"
       && /      - name: External attestation heartbeat\n        if: .*github\.event_name == 'schedule'.*\n        env:\n          ATTEST_HEARTBEAT_URL: \$\{\{ secrets\.ATTEST_HEARTBEAT_URL \}\}/.test(job);
     if (heartbeat) continue;

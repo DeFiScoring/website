@@ -12,6 +12,7 @@ const PEPPER = "fixture-pepper-not-a-secret";
 let seq = 0;
 const random = (n) => (++seq).toString(16).padStart(n * 2, "0").slice(-n * 2);
 const members = new Set(["ten_fixture_a:usr_dev"]);
+const isKeyAdmin = (tenant, user) => members.has(`${tenant}:${user}`);   // fixture directory: members are key admins
 const isActiveMember = (t, u) => members.has(`${t}:${u}`);
 const ks = K.emptyKeyStore();
 const now = T0 + 2 * H;
@@ -70,7 +71,7 @@ const endpoints = [
 ];
 const d2 = K.draftKey(ks, req(), { now, random });
 const c2 = K.confirmKey(ks, d2.draft_id, { now, random, pepper: PEPPER, actor: "usr_dev" });
-K.revokeKey(ks, c2.key.key_id, { now, actor: "usr_dev" });
+K.revokeKey(ks, c2.key.key_id, { now, actor: "usr_dev", isKeyAdmin });
 const revoked = ratingsClient({ base: "https://sandbox.invalid", key: c2.raw, fetchImpl: fetchVia(deps()), sleep: async () => {} });
 const rv = await Promise.all(endpoints.map((f) => f(revoked)));
 check("a revoked key is refused immediately on all three endpoints", rv.every((x) => x.reason === "unauthenticated"), rv);
@@ -90,13 +91,28 @@ check("usage chart with a lost counter shows unknown, not zero", series[0].reque
 counter.lost = false;
 check("a day with no record is null with reason not_recorded", K.usageSeries(counter, c3.key.key_id, ["2026-12-01"])[0].reason === "not_recorded", null);
 
+console.log("rotate and revoke need a key admin of the key's own tenant (S12 criterion 23)");
+{
+  const dx = K.draftKey(ks, req(), { now, random });
+  const cx = K.confirmKey(ks, dx.draft_id, { now, random, pepper: PEPPER, actor: "usr_dev" });
+  const missing = K.revokeKey(ks, "key_does_not_exist", { now, actor: "usr_other", isKeyAdmin });
+  const foreign = K.revokeKey(ks, cx.key.key_id, { now, actor: "usr_other", isKeyAdmin });
+  check("another tenant's member cannot revoke this key; the answer equals a nonexistent key's", foreign.ok === false && foreign.code === "not_found" && JSON.stringify(foreign) === JSON.stringify(missing) && auth(cx.raw).ok, foreign);
+  check("another tenant's member cannot rotate this key (not_found), and the key's expiry is untouched",
+    K.rotateKey(ks, cx.key.key_id, { now, random, pepper: PEPPER, actor: "usr_other", isKeyAdmin, overlap_ms: 0 }).code === "not_found" && !ks.keys.get(cx.key.key_id).rotated_to && auth(cx.raw).ok, null);
+  check("without an isKeyAdmin callback nobody may rotate or revoke (no default allow)",
+    K.revokeKey(ks, cx.key.key_id, { now, actor: "usr_dev" }).code === "not_found" && K.rotateKey(ks, cx.key.key_id, { now, random, pepper: PEPPER, actor: "usr_dev", overlap_ms: 0 }).code === "not_found" && auth(cx.raw).ok, null);
+  check("a throwing isKeyAdmin callback refuses", K.revokeKey(ks, cx.key.key_id, { now, actor: "usr_dev", isKeyAdmin: () => { throw new Error("directory down"); } }).code === "not_found" && auth(cx.raw).ok, null);
+  check("the key's own tenant admin can revoke it", K.revokeKey(ks, cx.key.key_id, { now, actor: "usr_dev", isKeyAdmin }).ok && auth(cx.raw).code === "revoked", null);
+}
+
 console.log("rotation overlap, expiry and permission loss");
-const rot = K.rotateKey(ks, c1.key.key_id, { now, random, pepper: PEPPER, actor: "usr_dev", overlap_ms: H });
+const rot = K.rotateKey(ks, c1.key.key_id, { now, random, pepper: PEPPER, actor: "usr_dev", isKeyAdmin, overlap_ms: H });
 check("rotation returns a new key once", rot.ok && rot.raw !== c1.raw && rot.display_once, rot);
 check("both keys work during the overlap", auth(c1.raw, now + 30 * 60_000).ok && auth(rot.raw, now + 30 * 60_000).ok, null);
 check("the old key stops at the end of the overlap", auth(c1.raw, now + H).code === "expired" && auth(rot.raw, now + H).ok, null);
-check("an overlap longer than 7 days is refused", K.rotateKey(ks, rot.key.key_id, { now, random, pepper: PEPPER, actor: "usr_dev", overlap_ms: 8 * DAY }).code === "invalid_overlap", null);
-check("a rotated key cannot be rotated again", K.rotateKey(ks, c1.key.key_id, { now, random, pepper: PEPPER, actor: "usr_dev", overlap_ms: 0 }).code === "already_rotated", null);
+check("an overlap longer than 7 days is refused", K.rotateKey(ks, rot.key.key_id, { now, random, pepper: PEPPER, actor: "usr_dev", isKeyAdmin, overlap_ms: 8 * DAY }).code === "invalid_overlap", null);
+check("a rotated key cannot be rotated again", K.rotateKey(ks, c1.key.key_id, { now, random, pepper: PEPPER, actor: "usr_dev", isKeyAdmin, overlap_ms: 0 }).code === "already_rotated", null);
 check("a key past expires_at is refused", auth(rot.raw, now + 31 * DAY).code === "expired", null);
 members.delete("ten_fixture_a:usr_dev");
 check("when the creator leaves the tenant, the key stops working", auth(rot.raw).code === "permission_lost", null);

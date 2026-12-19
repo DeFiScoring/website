@@ -177,6 +177,48 @@ check("pit-archive (#245, on main) maps exactly these licence classes",
 check("pit-archive never keeps values for non-committable classes",
   Object.keys(LICENCE_CLASSES).filter((c) => !isCommittable(c)).every((c) => STORAGE_CLASS_FOR_LICENCE[c] === "hash_only"));
 
+/* ---------- #755: a restored manifest over correct, absent, altered and expired objects ---------- */
+{
+  // Write four objects, snapshot the manifest (the "backup"), then change
+  // the bucket underneath it, as a D1 restore to an earlier point would see.
+  const s = mk();
+  const bodies = ["correct", "absent", "altered", "expired"].map((k) => BODY.replace("synthetic-usd", "synthetic-" + k));
+  const put = [];
+  for (const b of bodies) put.push(await putObject(s, { body: b, request: REQ, envelope: ENV }, { now: NOW }));
+  const [ok, gone, alt, exp] = put;
+  await s.bucket.delete(gone.key);
+  s.bucket.tamper(alt.key, (b) => { b[0] = b[0] ^ 1; return b; });
+  await expire(s, exp.ref, { rule: "synthetic_retention", reason: "test" , now: NOW });
+  const putsBefore = s.bucket.keys().map((k) => [k, s.bucket.putCount.get(k)]);
+  const again = [];
+  for (const b of bodies) again.push(await putObject(s, { body: b, request: REQ, envelope: ENV }, { now: NOW }));
+  const [rOk, rGone, rAlt, rExp] = again;
+  check("#755 restored manifest, matching bytes: reused as a duplicate", rOk.state === OBJECT_STATE.DUPLICATE, rOk);
+  check("#755 restored manifest, object absent: withheld as manifest_object_missing", rGone.state === OBJECT_STATE.WRITE_FAILED && rGone.reason === "manifest_object_missing", rGone);
+  check("#755 restored manifest, object altered: withheld as manifest_object_mismatch", rAlt.state === OBJECT_STATE.WRITE_FAILED && rAlt.reason === "manifest_object_mismatch", rAlt);
+  check("#755 expired object: refused, never silently recreated", rExp.state === OBJECT_STATE.REJECTED && rExp.reason === "expired_hash_not_rewritten" && !s.bucket.keys().includes(exp.key), rExp);
+  check("#755 missing and divergent reasons are distinct", rGone.reason !== rAlt.reason);
+  check("#755 diagnosis writes nothing: no put, no recreated key, altered bytes left in place for reconciliation",
+    JSON.stringify(s.bucket.keys().map((k) => [k, s.bucket.putCount.get(k)])) === JSON.stringify(putsBefore) && !s.bucket.keys().includes(gone.key)
+      && (await readObject(s, alt.ref)).state === READ_STATE.TAMPERED);
+  const pub = await publishWithEvidence(s, ENV, { body: bodies[1], request: REQ }, { now: NOW });
+  check("#755 publishWithEvidence over a missing object publishes unavailable with the reason, value null",
+    pub.envelope.status === "unavailable" && pub.envelope.value === null && pub.envelope.raw_ref === null && /manifest_object_missing/.test(pub.envelope.reason), pub.envelope);
+  // A bucket that reports R2's stored checksum is compared without reading the body.
+  const t = mk();
+  const w = await putObject(t, { body: BODY, request: REQ, envelope: ENV }, { now: NOW });
+  const hex = w.ref.slice(7);
+  let gets = 0;
+  const headWithSum = t.bucket.head, getCount = t.bucket.get;
+  t.bucket.head = async (k) => { const h = await headWithSum(k); return h && { ...h, checksums: { sha256: Uint8Array.from(hex.match(/../g).map((x) => parseInt(x, 16))).buffer } }; };
+  t.bucket.get = async (k) => { gets++; return getCount(k); };
+  const d = await putObject(t, { body: BODY, request: REQ, envelope: ENV }, { now: NOW });
+  check("#755 a stored R2 SHA-256 checksum is used when present (no body read)", d.state === OBJECT_STATE.DUPLICATE && gets === 0, { d, gets });
+  t.bucket.head = async () => { throw new Error("injected R2 read failure"); };
+  const e = await putObject(t, { body: BODY, request: REQ, envelope: ENV }, { now: NOW });
+  check("#755 a bucket read failure withholds (bucket_read_failed), never reports a duplicate", e.state === OBJECT_STATE.WRITE_FAILED && e.reason === "bucket_read_failed", e);
+}
+
 const nfail = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} passed`);
 process.exit(nfail ? 1 : 0);

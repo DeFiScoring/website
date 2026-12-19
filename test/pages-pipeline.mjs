@@ -594,6 +594,51 @@ check("smoke matrix CLI refuses a host outside the matrix (exit 2)", refusedCli.
   check("promote: an unknown subcommand is a usage error (exit 2)", usage.status === 2, usage);
 }
 
+// ---- 8b. the workflow's promote lane, step by step (#81): rc upload, the
+// candidate's record and identity, production's checks and upload. Two
+// Wrangler calls, one tree.
+{
+  const WOUT = path.join(RUNNER_TEMP, "wrangler-output.ndjson");
+  const lane = ({ mutateBeforeProduction, rcDigest } = {}) => {
+    handOff(); fs.rmSync(LOG, { force: true }); fs.rmSync(WOUT, { force: true });
+    const ran = {};
+    const go = (id, script, env, cwd = WS) => (ran[id] = runStep(script, env, cwd)).code === 0;
+    const steps = [
+      ["rc/artifact", () => go("rc/artifact", step("rc", "artifact"), { DIGEST, REVISION, ARTIFACT_ID })],
+      ["rc/branch", () => go("rc/branch", step("rc", "branch"), { REVISION }, path.resolve("."))],
+      ["rc/credential", () => go("rc/credential", step("rc", "credential"), { CLOUDFLARE_API_TOKEN: TOKEN })],
+      ["rc/upload", () => go("rc/upload", step("rc", "upload"), { CLOUDFLARE_API_TOKEN: TOKEN, BRANCH: ran["rc/branch"].outputs.branch, REVISION, DIGEST, WRANGLER_OUTPUT_FILE_PATH: WOUT }, RUNNER_TEMP)],
+      ["verify-rc/meta", () => go("verify-rc/meta", step("verify-rc", "meta"), { DEPLOY_RECORD: ran["rc/upload"].outputs.record, BRANCH: ran["rc/branch"].outputs.branch, REVISION }, path.resolve("."))],
+      ["verify-rc/verified", () => go("verify-rc/verified", step("verify-rc", "verified"), { REVISION, BRANCH: ran["rc/branch"].outputs.branch,
+        DIGEST: rcDigest ?? ran["rc/upload"].outputs.digest, DEPLOYMENT_ID: ran["verify-rc/meta"].outputs.deployment_id }, path.resolve("."))],
+      ["handoff", () => { handOff(); if (mutateBeforeProduction) mutateBeforeProduction(SITE); fs.rmSync(WOUT, { force: true }); return true; }],
+      ["production/artifact", () => go("production/artifact", step("production", "artifact"), { DIGEST, REVISION, ARTIFACT_ID })],
+      ["production/promote", () => { const o = ran["verify-rc/verified"].outputs; return go("production/promote", step("production", "promote"), { REVISION, DIGEST,
+        RC_REVISION: o.revision, RC_BRANCH: o.branch, RC_DIGEST: o.digest, RC_DEPLOYMENT_ID: o.deployment_id }, path.resolve(".")); }],
+      ["production/credential", () => go("production/credential", step("production", "credential"), { CLOUDFLARE_API_TOKEN: TOKEN })],
+      ["production/upload", () => go("production/upload", step("production", "upload"), { CLOUDFLARE_API_TOKEN: TOKEN, REVISION,
+        RC_EVIDENCE: ran["verify-rc/verified"].outputs.evidence, WRANGLER_OUTPUT_FILE_PATH: WOUT }, RUNNER_TEMP)],
+    ];
+    for (const [id, f] of steps) if (!f()) return { failedAt: id, ran, calls: calls() };
+    return { failedAt: null, ran, calls: calls() };
+  };
+  let L = lane();
+  check("promote lane (workflow steps): rc upload, record, verified identity, promote check and production upload all pass",
+    L.failedAt === null, L.failedAt && L.ran[L.failedAt]?.log);
+  check("promote lane: two Wrangler calls — rc-<sha12> then main — carrying the same tree digest, the build's",
+    L.calls.length === 2 && L.calls[0].branch === `rc-${REVISION.slice(0, 12)}` && L.calls[1].branch === "main" &&
+      L.calls[0].digest === DIGEST && L.calls[1].digest === DIGEST && L.calls.every((c) => c.commit === REVISION && c.noBundle), L.calls);
+  check("promote lane: production's summary names the verified candidate it promoted",
+    /Promoting the verified candidate `rc-[0-9a-f]{12}`/.test(L.ran["production/promote"]?.summary || ""), L.ran["production/promote"]?.summary);
+  check("promote lane: the token never reaches a log or summary", Object.values(L.ran).every((x) => !x.log.includes(TOKEN) && !x.summary.includes(TOKEN)));
+  L = lane({ mutateBeforeProduction: (d) => fs.appendFileSync(path.join(d, "index.html"), "<!-- changed between candidate and production -->") });
+  check("promote lane: bytes changed between the candidate and production → production stops pre-upload; only the candidate was uploaded",
+    L.failedAt === "production/artifact" && /artifact digest/.test(L.ran["production/artifact"].log) && L.calls.length === 1 && L.calls[0].branch.startsWith("rc-"), { at: L.failedAt, calls: L.calls.length });
+  L = lane({ rcDigest: "0".repeat(64) });
+  check("promote lane: a candidate verified under another digest → production stops at the promote check; main never uploaded",
+    L.failedAt === "production/promote" && /::error title=pre-upload::/.test(L.ran["production/promote"].log) && L.calls.length === 1, { at: L.failedAt, calls: L.calls.length });
+}
+
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.rmSync(TMP, { recursive: true, force: true });
 const failed = results.filter((x) => !x.ok).length;

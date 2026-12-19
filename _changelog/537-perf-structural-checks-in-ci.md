@@ -22,3 +22,7 @@
   4x CPU, 390px) with measured timing budgets, reported in CI and not yet
   enforced. On an emulated phone, asset detail's largest paint is at 6.3 s and
   dashboard home's at 4.5 s. Request counting no longer drops late requests.
+- Faster: on an emulated phone, the asset detail page shows its rating 2.5 s
+  sooner (largest paint 6.3 s → 3.9 s). The page no longer waits for the Peers
+  section, which fills in on its own, and Peers fetch their data in parallel
+  and once.
