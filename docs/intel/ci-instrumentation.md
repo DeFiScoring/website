@@ -24,7 +24,7 @@
 | provenance | `GITHUB_REPOSITORY`, `GITHUB_SHA`, `GITHUB_REF`, `GITHUB_EVENT_NAME`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `GITHUB_JOB`, `GITHUB_WORKFLOW`; producer `defi-test-runner` 1.0.0 |
 | run, attempt, job | The same variables. The conclusion and exit code are the runner's: `success` and 0, or `failure` and 1. |
 | test | One per SUITES entry: `test/<id>.mjs`, the runner's status (`passed`, `failed` or `incomplete`), counts, duration, exit code, signal and reason |
-| assertion | One per `PASS`/`FAIL` line, in order. A `PASS` name is the whole text after `PASS`; more than 2,000 real check names contain `→`, so nothing is cut from it. A `FAIL` line has the suite's detail cut, so the same check has the same name whether it passed or failed (see below). A repeated name gets occurrence 2, 3, and so on. `source_line_status: not_resolved` until INT-009. |
+| assertion | One per `PASS`/`FAIL` line, in order. A `PASS` name is the whole text after `PASS`; more than 2,000 real check names contain `→`, so nothing is cut from it. A `FAIL` line has the suite's detail cut, so the same check has the same name whether it passed or failed (see below). A repeated name gets occurrence 2, 3, and so on. The source line is resolved as described under INT-009 below. |
 | failure | One per failing check (`assertion`). If a suite did not pass but printed no failing check, it gets one failure saying how it ended: `timeout`, `signal`, `incomplete`, `crash` or `exit_code`. |
 
 Suites write the detail after a failing check in several ways. `checkName` in `test/lib/run-summary.mjs` cuts it at the first separator it finds, in this order: `  →  ` (the usual form), `  → `, `  — `, then, only for names that start with `[n] ` (the security-authz suites, which always print a detail), the last ` → `, and finally two or more spaces followed by a JSON value (`{`, `[`, `"`, a number, `true`, `false`, `null`, `undefined`). A `PASS` name is never cut, so `a → b` keeps its arrow. Suites that print the detail on the following lines, or as `name: message`, are not cut: a failed check written that way gets a key different from its passing key (`direct-fetch-baseline`, `table-markup-baseline`, `attest-heartbeat` today). Failure reasons have the detail cut the same way. A failed check's message is its name. Absolute filesystem paths in reasons and messages (`file:` URLs, `~/`, drive letters, and POSIX paths under roots such as `/home`, `/tmp`, `/Users` or a runner work directory) become `<path>`; a URL path such as `/api/v1/users` is kept.
@@ -75,3 +75,114 @@ node --import ./test/lib/blocking-stdio.mjs --import ./test/lib/net-guard.mjs te
 - It records one job per artifact. The attempt record states this job's conclusion, not the whole attempt's. Joining the jobs of an attempt is the collector's task.
 - Check names come from printed `PASS`/`FAIL` lines. A suite that ends with only a total line (for example `N passed, M failed`) contributes counts and no assertion records.
 - Retries, cancellations and failure fingerprints belong to INT-010 (#1078). `fingerprint` is `null`.
+
+# Coverage, assertion identities and execution metadata (INT-009, #1077)
+
+**Status: provisional**, as above. INT-009 depends on INT-001 (#1069), INT-007 and INT-008.
+
+| | |
+|---|---|
+| Coverage | `tools/intel/ci/coverage.mjs`, from V8 (`NODE_V8_COVERAGE`), with no new dependency |
+| Source lines | `tools/intel/ci/assertion-source.mjs` |
+| Execution metadata | `tools/intel/ci/execution.mjs`, which writes the `execution` record kind |
+| Run comparison | `node tools/intel/ci/compare.mjs <before.jsonl> <after.jsonl>` |
+| Tests | `test/ci-intel-coverage.mjs`: real V8 output of `test/fixtures/ci-intel/cov/`, counted by hand, and the real runner in a sandbox |
+
+## Assertion identity
+
+An assertion's cross-run key (`ak_…`) is derived from:
+- its suite's test key, which is the repository, suite file and suite id;
+- its name;
+- its occurrence.
+
+The key is the same in every run where those three are the same.
+
+Each assertion record carries its `source_path`. The provenance record of the same artifact pins the commit. The source line is found by looking for the name as a complete string literal in the suite file, at that checkout:
+
+| `source_line_status` | Meaning |
+|---|---|
+| `found` | Exactly one line has the literal. `source_line` is that line. |
+| `ambiguous` | Several lines have it. Occurrences are not paired with lines, because a suite need not run its checks in file order. |
+| `not_found` | No literal matches, for example a name built with `${…}` or concatenation. |
+| `not_resolved` | The suite file could not be read. |
+
+Only `found` carries a line number, and no line is guessed.
+
+## Renamed tests and checks
+
+A renamed check or a moved suite gets a new key, and its history is never merged silently. `compare.mjs` reports, between two artifacts:
+- the keys that are unchanged, added or removed;
+- **rename candidates**. A removed and an added check in the same suite are a candidate when their names are similar (normalised edit similarity ≥ 0.6, basis `similar_name`) or they hold the same position (basis `same_ordinal`). A removed and an added suite are a candidate when the suite id or the file still matches (basis `same_suite_id` or `same_source_path`).
+
+A candidate names both keys. Whether to link the histories is a decision for the consumer or a reviewer, not something the producer does.
+
+## Coverage
+
+Coverage is collected only when `CI_INTEL_COVERAGE=1` is set together with `CI_INTEL_JSONL`. The runner then sets `NODE_V8_COVERAGE` to a temporary directory for every suite, reads it once at the end, and removes it.
+
+The scope is `worker/` by default. `CI_INTEL_COVERAGE_SCOPE` takes a comma-separated list of path prefixes. Files under `node_modules` and non-JS files are never in scope.
+
+| Measure | Definition (`v8-precise`) |
+|---|---|
+| Lines | A non-blank line that is not only a comment. It is covered when, in some process, the innermost V8 range containing its first code character has a count above 0. This is close to `v8-to-istanbul`. |
+| Functions | Every V8 function range except the script's own. It is covered when some process called it. |
+| Branches | Every V8 block range inside a function: if/else arms, conditional and logical operands, loop bodies and catch blocks. |
+
+Coverage files from all processes are merged as follows:
+1. The union of functions and blocks is built first.
+2. Each function and block is then counted in every process that loaded the file:
+   - A block V8 left out in one process, because its count equalled its parent's, takes its parent's count there.
+   - A function that was never compiled in a process counts 0 there.
+
+The merge does not depend on the order of the files.
+
+Missing coverage is always explicit:
+
+| Situation | Record |
+|---|---|
+| A file in scope that no process loaded | A file record with `status: not_loaded` and null counts. It is never reported as 0%. |
+| No file in scope was loaded at all | The run record is `not_loaded`. |
+| The coverage directory is missing, a coverage file is unreadable, or the totals do not reconcile | No coverage records, and the `execution` record says `coverage: failed`. The `ci-intel:` line names the problem. |
+| Coverage not requested | No coverage records, and `coverage: disabled`. |
+
+**Reconciliation.** The run record's line, branch and function totals are the sums of the measured file records, and `reconcile()` checks that before anything is written. A file record never has covered above total. The number of measured and not-loaded files equals the number of file records.
+
+## Execution metadata
+
+The `execution` record is one per job. It holds:
+- the Node and V8 versions;
+- the platform, architecture and OS release;
+- the runner OS and image (`ImageOS`/`ImageVersion`) and the CPU count;
+- the npm version, from `npm_config_user_agent`;
+- the Wrangler, esbuild and Playwright versions, from `node_modules`;
+- the SHA-256 of `package-lock.json`;
+- the coverage state, method and scope.
+
+Every value is read locally. A value that is not a plain version string is `null`.
+
+## Workflow
+
+`tests.yml` does **not** set `CI_INTEL_COVERAGE`. Coverage slows every suite, and suites have time limits (`timeout_s`), so turning it on in the gating job could change that job's result. Turning it on is an owner decision. The options are a separate, non-required job, or the gating job after the overhead below has been accepted.
+
+## Measured on this repository
+
+Full `npm test` at the INT-009 branch head, run locally (Linux sandbox, Node 22), first plain and then with records and coverage on. The figures are filled in from the run logs in the PR:
+
+- plain: RESULT_PLAIN
+- with `CI_INTEL_JSONL` and `CI_INTEL_COVERAGE=1`: RESULT_COV
+
+## Commands
+
+```bash
+CI_INTEL_JSONL=/tmp/a.jsonl CI_INTEL_COVERAGE=1 npm test
+node tools/intel/ci/validate.mjs /tmp/a.jsonl
+node tools/intel/ci/compare.mjs /tmp/before.jsonl /tmp/a.jsonl
+node --import ./test/lib/blocking-stdio.mjs --import ./test/lib/net-guard.mjs test/ci-intel-coverage.mjs
+```
+
+## Limitations
+
+- **Branch totals are a lower bound.** V8 reports a block only once it has a count that differs from its parent's in some process. A branch that never diverged in any process is not counted. This is not a static branch count, and it can grow as more tests run.
+- **Code outside the Node process is not covered.** Worker code run through Wrangler or workerd, or bundled with esbuild, appears only where suites also import it directly in Node. Such files may be reported `not_loaded` although a workerd suite exercised them.
+- **Line comments are detected by a simple scanner.** It handles strings, template literals and regular expressions that contain quotes, but it is not a full JavaScript parser.
+- **Source lines are only found for literal names.** Lines for checks with computed names are `not_found`.

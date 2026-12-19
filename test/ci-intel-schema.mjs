@@ -36,7 +36,7 @@ const reid = (rs, i) => { const k = rs[i].schema.split("/")[1]; rs[i].id = deriv
 
 // ---- positive
 const good = validateArtifact(jsonl(validRecords()));
-check("the synthetic artifact is valid", good.ok && good.records === 13, good);
+check("the synthetic artifact is valid", good.ok && good.records === 14, good);
 check("every kind is represented in the valid fixture", Object.values(good.by_kind).every((n) => n > 0), good.by_kind);
 for (const f of ["valid-run.jsonl"]) {
   const text = fs.readFileSync(path.join(root, FIX, f), "utf8");
@@ -188,14 +188,20 @@ const committed = fs.readFileSync(path.join(root, CONTRACT_PATH), "utf8");
 check(`${CONTRACT_PATH} matches the schema module (regenerate with --write-contract)`, committed === contractText());
 const d = describe();
 check("contract is marked provisional and depends on INT-001 (#1069)", d.status === "provisional" && d.depends_on.includes(1069));
-check("contract lists all eight kinds", Object.keys(d.kinds).join() === "provenance,run,attempt,job,test,assertion,failure,coverage");
+check("contract lists all nine kinds", Object.keys(d.kinds).join() === "provenance,run,attempt,job,test,assertion,failure,coverage,execution");
+rejects("execution: coverage enabled without a method", (rs) => { rs[13].coverage_method = null; }, "coverage_method_inconsistent", "coverage_method");
+rejects("execution: coverage disabled with a scope", (rs) => { rs[13].coverage = "disabled"; rs[13].coverage_method = null; }, "coverage_method_inconsistent", "coverage_method");
+rejects("execution: an unknown tool", (rs) => { rs[13].tools.yarn = "1.0.0"; }, "unknown_field", "tools.yarn");
+rejects("execution: a Node version with spaces", (rs) => { rs[13].node_version = "v22 beta"; }, "invalid_format", "node_version");
+rejects("execution: zero CPUs", (rs) => { rs[13].cpu_count = 0; }, "invalid_range", "cpu_count");
+rejects("execution: a second record for the same job", (rs) => jsonl([...rs, rs[13]]), "duplicate_id", "id");
 const doc = fs.readFileSync(path.join(root, "docs/intel/ci-artifacts.md"), "utf8");
 check("operational document names every rejection code the validator can emit", [
   "malformed_json", "duplicate_key", "too_deep", "not_an_object", "blank_line", "carriage_return", "bom", "no_final_newline", "line_too_long", "empty",
   "schema_unrecognised", "kind_unknown", "version_unsupported", "provenance_missing", "provenance_unresolved", "provenance_inconsistent",
   "unknown_field", "missing_field", "invalid_type", "invalid_length", "invalid_format", "invalid_range", "invalid_enum", "id_mismatch", "duplicate_id",
   "reference_unresolved", "key_mismatch", "source_path_mismatch", "run_missing", "passed_inconsistent", "passed_exceeds_total", "time_order", "source_line_inconsistent",
-  "covered_exceeds_total", "not_loaded_with_counts", "provenance_conflict", "conclusion_inconsistent", "failure_kind_inconsistent", "test_outcome_inconsistent", "occurrence_gap", "coverage_not_reconciled", "measured_without_lines", "scope_path_mismatch", "too_many_records",
+  "covered_exceeds_total", "not_loaded_with_counts", "provenance_conflict", "conclusion_inconsistent", "failure_kind_inconsistent", "test_outcome_inconsistent", "occurrence_gap", "coverage_not_reconciled", "coverage_method_inconsistent", "measured_without_lines", "scope_path_mismatch", "too_many_records",
 ].filter((c) => !doc.includes("`" + c + "`")).length === 0);
 
 suiteResult(passed, failed);

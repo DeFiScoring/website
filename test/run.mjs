@@ -12,6 +12,7 @@ import path from "node:path";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
+import os from "node:os";
 import { runSuite, report, summaryRecord } from "./lib/run-summary.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -405,6 +406,7 @@ const SUITES = [
   ["ci-verdict", "one CI verdict: rule table, prerequisite outcomes, merge-queue evidence, workflow shape (#572)"],
   ["ci-intel-schema", "CI intelligence artifact schemas: valid fixtures accepted; malformed, unknown version, missing provenance, forged ids rejected (#1075)"],
   ["ci-intel-emit", "CI intelligence records from the real runner on synthetic suites: same exit code and output, valid artifact, adversarial paths (#1076)"],
+  ["ci-intel-coverage", "CI intelligence coverage from real V8 output (hand-counted), not_loaded files, reconciled totals, assertion source lines, rename candidates, execution metadata (#1077)"],
   ["preview-consent", "post-approval consent re-check: eight codes against the commit the build merged onto (#569)"],
   ["pages-outcome", "one Pages end state from the workflow needs (#78, #582)"],
   ["workflow-guards", "workflow guard steps run offline through stand-ins; known gaps listed with their issues (#78, #569, #582)"],
@@ -476,11 +478,14 @@ const results = [];
 // file. Assertion names are then kept for the artifact; nothing else changes.
 const ciIntel = process.env.CI_INTEL_JSONL || null;
 const runStarted = Date.now();
+// Coverage (INT-009, #1077): only with CI_INTEL_COVERAGE=1 as well. Every
+// suite then writes V8 coverage to a temporary directory, read once at the end.
+const coverageDir = ciIntel && process.env.CI_INTEL_COVERAGE === "1" ? fs.mkdtempSync(path.join(os.tmpdir(), "ci-intel-v8-")) : null;
 for (const [name, desc] of SUITES) {
   console.log(`\n\x1b[1m── ${name}\x1b[0m  ${desc}`);
   const r = await runSuite(process.execPath, ["--no-warnings", "--import", "./test/lib/net-guard.mjs", path.join(here, `${name}.mjs`)], {
     cwd: repoRoot,
-    env: { ...process.env, DEFI_NET_GUARD: NET_GUARD_WARN.has(name) ? "warn" : "enforce" },
+    env: { ...process.env, DEFI_NET_GUARD: NET_GUARD_WARN.has(name) ? "warn" : "enforce", ...(coverageDir ? { NODE_V8_COVERAGE: coverageDir } : {}) },
     timeoutMs: (limits.get(name)?.timeout_s || DEFAULT_TIMEOUT_S) * 1000,
     collectAssertions: !!ciIntel,
   });
@@ -494,8 +499,10 @@ if (process.env.RUN_SUMMARY_JSON) fs.writeFileSync(process.env.RUN_SUMMARY_JSON,
 if (ciIntel) {
   try {
     const { emitFromRunner } = await import("../tools/intel/ci/emit.mjs");
-    emitFromRunner({ file: ciIntel, results, startedAt: runStarted, exitCode: failed ? 1 : 0, cwd: repoRoot });
+    const scope = (process.env.CI_INTEL_COVERAGE_SCOPE || "").split(",").map((s) => s.trim()).filter(Boolean);
+    emitFromRunner({ file: ciIntel, results, startedAt: runStarted, exitCode: failed ? 1 : 0, cwd: repoRoot, coverageDir, ...(scope.length ? { coverageScope: scope } : {}) });
   } catch { console.error("ci-intel: adapter could not load; the test result is unaffected"); }
+  if (coverageDir) { try { fs.rmSync(coverageDir, { recursive: true, force: true }); } catch { /* best effort */ } }
 }
 console.log(failed ? `\n\x1b[31m${failed} suite(s) failed\x1b[0m` : "\n\x1b[32mall suites passed\x1b[0m");
 process.exit(failed ? 1 : 0);

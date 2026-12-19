@@ -17,6 +17,9 @@ import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { record, testKey, assertionKey, validateArtifact, LIMITS } from "./schema.mjs";
 import { checkName } from "../../../test/lib/run-summary.mjs";
+import { resolveLines } from "./assertion-source.mjs";
+import { collectExecution } from "./execution.mjs";
+import { readCoverageDir, mergeV8, summarise, reconcile, DEFAULT_SCOPE } from "./coverage.mjs";
 
 export const PRODUCER = Object.freeze({ name: "defi-test-runner", version: "1.0.0" });
 const MSG = 500;
@@ -77,7 +80,7 @@ export const ASSERTION_BUDGET = LIMITS.records - 50_000;
  * results: test/run.mjs rows ({ name, code, signal, status, reason, passed,
  *   total, ms, startedAt, timedOut, firstFailure, assertions, assertionsDropped })
  */
-export function buildRecords({ results, provenance, startedAt, finishedAt, exitCode, testDir = "test", assertionBudget = ASSERTION_BUDGET }) {
+export function buildRecords({ results, provenance, startedAt, finishedAt, exitCode, testDir = "test", assertionBudget = ASSERTION_BUDGET, root = null, execution = null, coverage = null }) {
   const out = [];
   let budget = assertionBudget;
   out.dropped = 0;
@@ -112,15 +115,24 @@ export function buildRecords({ results, provenance, startedAt, finishedAt, exitC
     out.push(t);
     const seen = new Map();
     let ordinal = 0, failOrdinal = 0;
-    for (const a of r.assertions || []) {
+    const named = (r.assertions || []).map((a) => {
+      const name = a.name || "(unnamed check)";
+      const occurrence = (seen.get(name) || 0) + 1; seen.set(name, occurrence);
+      return { ...a, name, occurrence };
+    });
+    // Source lines (INT-009): from the suite file at this checkout, whose
+    // commit is the provenance commit. Without a root they stay not_resolved.
+    let src = null;
+    if (root) { try { src = fs.readFileSync(path.join(root, source_path), "utf8"); } catch { src = null; } }
+    const lines = root && src !== null ? resolveLines(src, named) : named.map(() => ({ source_line: null, source_line_status: "not_resolved" }));
+    for (const [i, a] of named.entries()) {
       const cost = a.outcome === "failed" ? 2 : 1;
       if (budget < cost) { budget = 0; out.dropped++; continue; }
       budget -= cost;
-      const name = a.name || "(unnamed check)";
-      const occurrence = (seen.get(name) || 0) + 1; seen.set(name, occurrence);
+      const { name, occurrence } = a;
       const asr = record("assertion", {
         ...P, test: t.id, key: assertionKey({ test_key: key, name, occurrence }), name, occurrence, ordinal: ++ordinal,
-        outcome: a.outcome, source_path, source_line: null, source_line_status: "not_resolved",
+        outcome: a.outcome, source_path, ...lines[i],
       });
       out.push(asr);
       if (a.outcome === "failed") out.push(record("failure", { ...P, test: t.id, assertion: asr.id, ordinal: ++failOrdinal, kind: "assertion", message: clip(name, { detail: false }), fingerprint: null }));
@@ -132,7 +144,32 @@ export function buildRecords({ results, provenance, startedAt, finishedAt, exitC
       out.push(record("failure", { ...P, test: t.id, assertion: null, ordinal: ++failOrdinal, kind, message: clip(r.reason || r.firstFailure), fingerprint: null }));
     }
   }
+  if (coverage) {
+    for (const f of coverage.files) out.push(record("coverage", { ...P, job: job.id, scope: "file", path: f.path, status: f.status, lines: f.lines, branches: f.branches, functions: f.functions }));
+    const run = coverage.run;
+    if (run.files_measured > 0) out.push(record("coverage", { ...P, job: job.id, scope: "run", path: null, status: "measured", lines: run.lines, branches: run.branches, functions: run.functions }));
+    else out.push(record("coverage", { ...P, job: job.id, scope: "run", path: null, status: "not_loaded", lines: null, branches: null, functions: null }));
+  }
+  if (execution) out.push(record("execution", { ...P, job: job.id, ...execution }));
   return out;
+}
+
+/**
+ * Coverage facts from a NODE_V8_COVERAGE directory. Returns
+ * { coverage, status } where status is enabled or failed; a failure
+ * (no directory, unreadable files, totals that do not reconcile) gives no
+ * coverage records and says so in the execution record.
+ */
+export function coverageFrom(dir, { root, scope = DEFAULT_SCOPE }) {
+  try {
+    const { files, unreadable, missing } = readCoverageDir(dir);
+    if (missing || unreadable) return { coverage: null, status: "failed", problems: [missing ? "coverage_dir_missing" : "coverage_file_unreadable"] };
+    const summary = summarise(mergeV8(files, { root, scope }), { root, scope });
+    const problems = reconcile(summary);
+    return problems.length ? { coverage: null, status: "failed", problems } : { coverage: summary, status: "enabled", problems: [] };
+  } catch {
+    return { coverage: null, status: "failed", problems: ["coverage_build_failed"] };
+  }
 }
 
 export const toJsonl = (records) => records.map((r) => JSON.stringify(r)).join("\n") + "\n";
@@ -157,18 +194,20 @@ export function writeArtifact(file, records) {
 }
 
 /** The hook test/run.mjs calls. Logs one line; returns the write result. */
-export function emitFromRunner({ file, results, startedAt, finishedAt = Date.now(), exitCode, env = process.env, cwd = process.cwd(), log = (s) => process.stderr.write(s + "\n") }) {
-  let res;
+export function emitFromRunner({ file, results, startedAt, finishedAt = Date.now(), exitCode, env = process.env, cwd = process.cwd(), coverageDir = null, coverageScope = DEFAULT_SCOPE, log = (s) => process.stderr.write(s + "\n") }) {
+  let res, cov = { coverage: null, status: "disabled", problems: [] };
   try {
     const provenance = provenanceFromEnv(env, { cwd, now: finishedAt });
-    const recs = buildRecords({ results, provenance, startedAt, finishedAt, exitCode });
+    if (coverageDir) cov = coverageFrom(coverageDir, { root: cwd, scope: coverageScope });
+    const execution = collectExecution({ root: cwd, env, coverage: cov.status, coverageScope: coverageScope.join(",") });
+    const recs = buildRecords({ results, provenance, startedAt, finishedAt, exitCode, root: cwd, execution, coverage: cov.coverage });
     res = { ...writeArtifact(file, recs), dropped: recs.dropped };
   } catch (e) {
     res = { written: false, records: 0, errors: [{ code: "build_failed", field: null }] };
   }
   const dropped = (Array.isArray(results) ? results.reduce((n, r) => n + (r?.assertionsDropped || 0), 0) : 0) + (res?.dropped || 0);
   log(res.written
-    ? `ci-intel: wrote ${res.records} records to ${file}${dropped ? ` (${dropped} check line(s) over the per-suite cap not recorded)` : ""}`
+    ? `ci-intel: wrote ${res.records} records to ${file}${dropped ? ` (${dropped} check line(s) over the cap not recorded)` : ""}${cov.status === "failed" ? `; coverage failed (${cov.problems.join(", ")}), recorded as failed` : ""}`
     : `ci-intel: artifact not written (${res.errors.map((e) => e.code + (e.field ? `:${e.field}` : "")).join(", ")}); the test result is unaffected`);
   return res;
 }
