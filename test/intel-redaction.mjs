@@ -13,6 +13,12 @@ import { classifyRecord, classifyText, releasable, createLogger, isSecretKey, DE
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
+// Failure detail for redaction results: class, disposition and findings
+// (detector and path) only, never field values, so a failing run cannot
+// print a synthetic secret into the CI log.
+function summary(r) {
+  return { class: r.class, disposition: r.disposition, findings: (r.findings || []).map((f) => ({ detector: f.detector, path: f.path })) };
+}
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 400)));
@@ -87,8 +93,8 @@ for (const k of definite) {
   check("authorization_header: bearer value redacted, header name kept", r.findings.some((f) => f.detector === "authorization_header") && !r.value.includes(t) && /Authorization: Bearer \[REDACTED/.test(r.value), r.value);
   for (const form of ["DB_PASSWORD=%", "client_secret: %", "api-key = '%'", "SERVICE_TOKEN=\"%\"", "access_key:%"]) {
     const v = mkpw();
-    r = classifyText("env " + form.replace("%", v) + " end");
-    check(`secret_assignment: ${form.replace("%", "…")}`, r.findings.some((f) => f.detector === "secret_assignment") && !r.value.includes(v), r.value);
+    r = classifyText("env " + form.split("%").join(v) + " end");
+    check(`secret_assignment: ${form.split("%").join("…")}`, r.findings.some((f) => f.detector === "secret_assignment") && !r.value.includes(v), r.value);
   }
   r = classifyText("password=[REDACTED:secret_field]");
   check("secret_assignment: an existing marker is not re-flagged", r.findings.length === 0 && r.value === "password=[REDACTED:secret_field]", r);
@@ -149,13 +155,13 @@ for (const k of definite) {
   const rec = { name: "ok", token_count: 7, api_key: s1, config: { clientSecret: s2, pin_password: 123456, retries: 3 }, steps: [{ log: `push with ${gh}` }], password: "", token: "[REDACTED:secret_field]" };
   const r = classifyRecord(rec);
   const v = JSON.stringify(r.value);
-  check("secret-named field: string value redacted", r.value.api_key === "[REDACTED:secret_field]", r.value);
-  check("secret-named field: camelCase name recognised", r.value.config.clientSecret === "[REDACTED:secret_field]", r.value);
-  check("secret-named field: numeric value redacted too", r.value.config.pin_password === "[REDACTED:secret_field]", r.value);
-  check("secret-named field: empty string and exact marker left alone", r.value.password === "" && r.value.token === "[REDACTED:secret_field]", r.value);
-  check("non-secret sibling and secret-named counter kept", r.value.config.retries === 3 && r.value.name === "ok" && r.value.token_count === 7, r.value);
-  check("nested array value scanned", r.value.steps[0].log === "push with [REDACTED:github_token]", r.value);
-  check("record: restricted, quarantined (never released, even redacted)", r.class === "restricted" && r.disposition === "quarantine" && releasable([r]).length === 0, r);
+  check("secret-named field: string value redacted", r.value.api_key === "[REDACTED:secret_field]", summary(r));
+  check("secret-named field: camelCase name recognised", r.value.config.clientSecret === "[REDACTED:secret_field]", summary(r));
+  check("secret-named field: numeric value redacted too", r.value.config.pin_password === "[REDACTED:secret_field]", summary(r));
+  check("secret-named field: empty string and exact marker left alone", r.value.password === "" && r.value.token === "[REDACTED:secret_field]", summary(r));
+  check("non-secret sibling and secret-named counter kept", r.value.config.retries === 3 && r.value.name === "ok" && r.value.token_count === 7, summary(r));
+  check("nested array value scanned", r.value.steps[0].log === "push with [REDACTED:github_token]", summary(r));
+  check("record: restricted, quarantined (never released, even redacted)", r.class === "restricted" && r.disposition === "quarantine" && releasable([r]).length === 0, summary(r));
   check("record: no canary in redacted value", leaks(v).length === 0, leaks(v));
   check("record: paths name fields only", r.findings.map((f) => f.path).sort().join(",") === "api_key,config.clientSecret,config.pin_password,steps[0].log", r.findings);
   check("record: input not mutated", rec.api_key === s1 && rec.steps[0].log.includes(gh));
@@ -192,10 +198,10 @@ for (const k of definite) {
   issued.delete(c); // waived on purpose: it is allowed to be released
   const gh = mk("github_token");
   const e = classifyRecord({ log: gh }, { allow: [{ detector: "github_token", path: "log" }, { detector: "github_token", path: /.*/ }] });
-  check("allow: a secret detector can never be waived", e.value.log === "[REDACTED:github_token]" && e.class === "restricted", e);
+  check("allow: a secret detector can never be waived", e.value.log === "[REDACTED:github_token]" && e.class === "restricted", summary(e));
   const s = mkpw();
   const f = classifyRecord({ api_key: s }, { allow: [{ detector: "secret_field", path: "api_key" }] });
-  check("allow: a secret-named field can never be waived", f.value.api_key === "[REDACTED:secret_field]", f);
+  check("allow: a secret-named field can never be waived", f.value.api_key === "[REDACTED:secret_field]", summary(f));
 }
 
 // ---------------------------------------------------------------- releasable
