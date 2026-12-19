@@ -76,7 +76,9 @@
     "identity_unknown",
     "not_authorized",
     "derivation_cycle",
-    "self_derivation"
+    "self_derivation",
+    "regrant_not_after_revocation",
+    "licence_ref_revoked"
   ],
   "right_record": {
     "required": [
@@ -153,5 +155,6 @@
   "depends_on": {
     "crosswalk": "#1090 (resolve, namesOf)",
     "revocation_propagation": "#1097 consumes the plan returned by revoke()"
-  }
+  },
+  "regrant": "owner decision 2026-12-19: any authorised steward may re-enable a revoked use with a grant whose valid_from is after the latest revocation of that use on the merged group (regrant_not_after_revocation) and whose licence_ref was not granted for that use before it (licence_ref_revoked)."
 }

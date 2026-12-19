@@ -52,6 +52,7 @@ export const REASONS = Object.freeze([
 export const REJECTIONS = Object.freeze([
   'invalid_use', 'invalid_state', 'invalid_source', 'invalid_field', 'invalid_time', 'invalid_window',
   'missing_licence_ref', 'identity_pending', 'identity_unknown', 'not_authorized', 'derivation_cycle', 'self_derivation',
+  'regrant_not_after_revocation', 'licence_ref_revoked',
 ]);
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
@@ -89,6 +90,19 @@ export function recordRight(ledger, xw, rec, { authorize = () => false } = {}) {
   if (!authorize(rec.recorded_by)) return { ok: false, rejection: { code: 'not_authorized' } };
   const who = identity(xw, rec.subject);
   if (who.code) return { ok: false, rejection: { code: who.code } };
+  // Re-grant after revocation (owner decision 2026-12-19): any authorised steward may
+  // re-enable a revoked use, but only with a grant that starts after the latest revocation
+  // and cites a licence reference not granted for that use before it.
+  if (rec.state === 'granted') {
+    const members = new Set(namesOf(xw, who.id).canonical_ids);
+    const revs = ledger.log.filter((e) => e.type === 'revocation_recorded' && e.uses.includes(rec.use) && members.has(e.subject));
+    if (revs.length) {
+      const last = revs.reduce((m, e) => (ms(e.at) > ms(m.at) ? e : m));
+      if (ms(rec.valid_from) <= ms(last.at)) return { ok: false, rejection: { code: 'regrant_not_after_revocation' } };
+      const before = ledger.log.filter((e) => e.type === 'right_recorded' && e.use === rec.use && e.state === 'granted' && members.has(e.subject) && e.seq < last.seq).map((e) => e.licence_ref);
+      if (before.includes(rec.licence_ref)) return { ok: false, rejection: { code: 'licence_ref_revoked' } };
+    }
+  }
   const ev = {
     type: 'right_recorded', seq: ledger.log.length, subject: who.id, use: rec.use, state: rec.state, source: rec.source,
     licence_ref: rec.licence_ref ?? null, grantor: rec.grantor, valid_from: rec.valid_from, valid_until: rec.valid_until ?? null,

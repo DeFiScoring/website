@@ -188,8 +188,16 @@ check('contract carries no secrets', !/sk_live|api[_-]?key|password/i.test(JSON.
   check('grandchild loses rag', !evaluate(L, xw, summary, 'rag', T(6)).permitted);
   check('other uses unaffected', evaluate(L, xw, doc, 'storage', T(6)).permitted && evaluate(L, xw, doc, 'training', T(6)).permitted);
   check('history before revocation unchanged', evaluate(L, xw, doc, 'indexing', '2026-12-04T23:59:59Z').permitted);
-  check('a grant at the same instant does not beat the revocation', (() => { grant(L, xw, doc, 'indexing', { valid_from: T(5), recorded_at: T(5) }); return evaluate(L, xw, doc, 'indexing', T(5)).reason === 'revoked'; })());
-  check('a later fresh grant re-enables (recorded, auditable)', (() => { grant(L, xw, doc, 'indexing', { valid_from: T(7), licence_ref: 'LIC-SYN-002', recorded_at: T(7) }); return evaluate(L, xw, doc, 'indexing', T(8)).permitted && !evaluate(L, xw, doc, 'indexing', T(6)).permitted; })());
+  const logBefore = L.log.length;
+  check('re-grant at the revocation instant refused', grant(L, xw, doc, 'indexing', { valid_from: T(5), licence_ref: 'LIC-SYN-002', recorded_at: T(5) }).rejection?.code === 'regrant_not_after_revocation');
+  check('re-grant back-dated before the revocation refused (history is not rewritten)', grant(L, xw, doc, 'indexing', { valid_from: T(4), licence_ref: 'LIC-SYN-002', recorded_at: T(7) }).rejection?.code === 'regrant_not_after_revocation');
+  check('re-grant citing the revoked licence refused', grant(L, xw, doc, 'indexing', { valid_from: T(7), recorded_at: T(7) }).rejection?.code === 'licence_ref_revoked');
+  check('re-grant through an alias is held to the same rule', grant(L, xw, doc, 'indexing', { subject: { agent_id: 'processor-b', agent_ref: 'D' }, valid_from: T(7), recorded_at: T(7) }).rejection?.code === 'licence_ref_revoked');
+  check('re-grant by an unauthorised actor refused', recordRight(L, xw, { subject: doc, use: 'indexing', state: 'granted', source: 'licence', licence_ref: 'LIC-SYN-002', grantor: 'g', valid_from: T(7), recorded_by: 'collector-a', recorded_at: T(7) }, steward).rejection?.code === 'not_authorized');
+  check('refused re-grants write nothing', L.log.length === logBefore && evaluate(L, xw, doc, 'indexing', T(8)).reason === 'revoked');
+  check('any steward re-enables with a new licence after the revocation', (() => { const r = grant(L, xw, doc, 'indexing', { valid_from: T(7), licence_ref: 'LIC-SYN-002', recorded_at: T(7) }); return r.ok && evaluate(L, xw, doc, 'indexing', T(8)).permitted && !evaluate(L, xw, doc, 'indexing', T(6)).permitted; })());
+  check('rag returns with indexing (its own grant was never revoked)', evaluate(L, xw, doc, 'rag', T(8)).permitted);
+  check('a revocation-free use is unaffected by the re-grant rule', grant(L, xw, doc, 'commercial', { licence_ref: 'LIC-SYN-001', valid_from: T(2), recorded_at: T(8) }).ok);
 
   // determinism: answers are a pure function of the log
   const copy = { ...createLedger(), log: structuredClone(L.log) };
