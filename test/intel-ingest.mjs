@@ -1,15 +1,17 @@
-// INT-013 (#1081): authenticated ingestion Worker.
+// INT-013 (#1081): authenticated ingestion endpoint (tools/intel/lib/ingest.js).
 //
-// Part 1 checks token verification in Node. Part 2 runs the real handler in
-// a local workerd (Miniflare) with an in-memory R2 bucket, and walks the
-// authorization matrix, the body limits, the binding allowlist and the
-// no-leak guarantees end to end. Part 3 drives the handler directly for
-// what an HTTP client cannot send (a body longer than its Content-Length).
+// Part 1 runs the real handler in a local workerd (Miniflare) with an
+// in-memory R2 bucket: the environment gate, the authorization matrix over
+// INT-018 signed requests, body limits, validation, classification, and the
+// INT-016 create-only quarantine write with provenance. Part 2 drives the
+// handler directly for what an HTTP client cannot send (a body longer than its
+// Content-Length) and for injected failures (nonce store, quota). Part 3
+// checks isolation.
 //
-// Every key is random bytes generated here; every canary is assembled at run
-// time. Nothing is deployed, no Cloudflare account is used, no network.
+// Keys are generated here; canaries are assembled at run time. Nothing is
+// deployed, no Cloudflare account is used, and the run is offline.
 //
-//   node test/intel-ingest.mjs
+//   node --import ./test/lib/net-guard.mjs test/intel-ingest.mjs
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,308 +19,251 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { parseKeyset, verifyRequestToken, mintToken, b64uEncode, AUDIENCE, MAX_LIFETIME_S } from "../workers/intelligence-ingest/auth.js";
-import { createIngestHandler, checkBindings, OBJECT_PREFIX } from "../workers/intelligence-ingest/handler.js";
-import { createRegistry } from "../workers/intelligence-ingest/validate.js";
+import { generateSigningKeyPair, signRequest, loadKeyring, memoryNonceStore } from "../tools/intel/lib/signature.js";
+import { createQuarantine, memoryObjects, memoryManifest, defaultQuarantinePolicy } from "../tools/intel/lib/quarantine.js";
+import { createIngestHandler, checkEnvironment, ALLOWED_ENV, ERROR_CODES, CONTRACT_VERSION } from "../tools/intel/lib/ingest.js";
+import { createRegistry } from "../tools/intel/lib/validate.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
-  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 400)));
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 500)));
 }
 
-// ---------------------------------------------------------------- fixtures
-const secretA = crypto.randomBytes(32), secretB = crypto.randomBytes(32), secretR = crypto.randomBytes(48), secretOther = crypto.randomBytes(32);
-const keysetJson = JSON.stringify({
-  "ci-a": { identity: "ci/github-actions", secret: b64uEncode(secretA), scopes: ["ingest:write"], repositories: ["example-org/example-repo"] },
-  "ci-b": { identity: "ci/nightly", secret: b64uEncode(secretB), scopes: ["ingest:write"] },
-  "ro-1": { identity: "ci/reader", secret: b64uEncode(secretR), scopes: ["ingest:read"] },
-});
-const keys = parseKeyset(keysetJson);
+// ---------------------------------------------------------------- keys and fixtures
 const NOW = Math.floor(Date.now() / 1000);
-const claims = (o = {}) => ({ iss: "ci/issuer", sub: "ci/github-actions", aud: AUDIENCE, scope: "ingest:write", iat: NOW - 10, exp: NOW + 300, jti: "t-" + crypto.randomUUID(), ...o });
-const tok = (o = {}, { kid = "ci-a", secret = secretA, header } = {}) => mintToken({ kid, secret, claims: claims(o), header });
-const bearer = async (...a) => "Bearer " + (await tok(...a));
-const unsigned = (h, p) => [h, p].map((o) => b64uEncode(new TextEncoder().encode(JSON.stringify(o)))).join(".");
+const collector = await generateSigningKeyPair(), collector2 = await generateSigningKeyPair(), reviewer = await generateSigningKeyPair(), revoked = await generateSigningKeyPair(), stranger = await generateSigningKeyPair();
+const window = { not_before: NOW - 86400, not_after: NOW + 86400 };
+const keyringJson = JSON.stringify({
+  "collector-1": { identity: "collector", public_key: collector.public_key, status: "active", ...window },
+  "collector-2": { identity: "collector", public_key: collector2.public_key, status: "active", ...window },
+  "reviewer-1": { identity: "reviewer", public_key: reviewer.public_key, status: "active", ...window },
+  "collector-old": { identity: "collector", public_key: revoked.public_key, status: "revoked", ...window },
+});
+const AUD = "intel-ingest";
+const NDJSON = "application/x-ndjson";
 
-// Canaries, assembled from parts so the repository holds no token-shaped literal.
 const AN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 const rnd = (n) => Array.from(crypto.randomBytes(n), (b) => AN[b % AN.length]).join("");
 const ghCanary = ["gh", "p_", rnd(36)].join("");
 const apiCanary = "Pw" + rnd(20);
-const entropyCanary = rnd(20) + "+/" + rnd(20);
-const canaries = [ghCanary, apiCanary, entropyCanary, ...[secretA, secretB, secretR].map(b64uEncode)];
+const canaries = [ghCanary, apiCanary];
 const leaked = (s) => canaries.filter((c) => s.includes(c));
 
 const header = (n, o = {}) => JSON.stringify({ record_type: "batch", schema_version: 1, batch_id: "b-" + crypto.randomUUID().slice(0, 8), producer: "synthetic-collector",
-  created_at: "2026-12-19T10:00:00Z", record_count: n, source_repository: "example-org/example-repo", source_commit: "0123456789abcdef0123456789abcdef01234567", ...o });
+  created_at: "2026-12-19T10:00:00Z", record_count: n, source_repository: "example-org/example-repo", source_commit: "0123456789abcdef0123456789abcdef01234567",
+  source_run_id: 4242, source_run_attempt: 1, source_workflow: "CI", source_artifact: "test-results", ...o });
 const rec = (id, o = {}) => JSON.stringify({ record_type: "synthetic_case", schema_version: 1, record_id: id, name: "case " + id, outcome: "passed", duration_ms: 5, ...o });
 const batch = (recs, h = {}) => [header(recs.length, h), ...recs].join("\n") + "\n";
 
-// ---------------------------------------------------------------- part 1: tokens
-{
-  const v = (auth, o) => verifyRequestToken(auth, keys, { now: NOW, ...o });
-  let r = await v(await bearer());
-  check("token: valid token → identity from the key, not the claim", r.ok && r.identity === "ci/github-actions" && r.repositories.has("example-org/example-repo"), r);
-  const matrix = [
-    ["missing header", null, 401, "missing_token"],
-    ["empty header", "", 401, "missing_token"],
-    ["not bearer", "Basic abc", 401, "invalid_token"],
-    ["two parts", "Bearer a.b", 401, "invalid_token"],
-    ["oversized", "Bearer " + "a".repeat(5000) + ".b.c", 401, "invalid_token"],
-    ["alg none", "Bearer " + unsigned({ alg: "none", kid: "ci-a" }, claims()) + ".", 401, "invalid_token"],
-    ["alg none with sig part", "Bearer " + unsigned({ alg: "none", kid: "ci-a" }, claims()) + ".AAAA", 401, "unsupported_algorithm"],
-    ["alg RS256", await bearer({}, { header: { alg: "RS256" } }), 401, "unsupported_algorithm"],
-    ["extra header field (jku)", await bearer({}, { header: { jku: "https://attacker.invalid/k" } }), 401, "invalid_token"],
-    ["unknown kid", await bearer({}, { kid: "nope" }), 401, "unknown_key"],
-    ["signed with another key", await bearer({}, { secret: secretOther }), 401, "bad_signature"],
-    ["kid of B, signed with A", await bearer({ sub: "ci/nightly" }, { kid: "ci-b" }), 401, "bad_signature"],
-    ["wrong audience", await bearer({ aud: "api.defiscoring" }), 401, "wrong_audience"],
-    ["audience as array", await bearer({ aud: [AUDIENCE] }), 401, "wrong_audience"],
-    ["identity not the key's", await bearer({ sub: "ci/nightly" }), 401, "identity_mismatch"],
-    ["no jti", await bearer({ jti: undefined }), 401, "invalid_token"],
-    ["expired", await bearer({ iat: NOW - 1000, exp: NOW - 400 }), 401, "expired"],
-    ["issued in the future", await bearer({ iat: NOW + 600, exp: NOW + 700 }), 401, "not_yet_valid"],
-    ["nbf in the future", await bearer({ nbf: NOW + 600 }), 401, "not_yet_valid"],
-    ["lifetime too long", await bearer({ exp: NOW - 10 + MAX_LIFETIME_S + 1 }), 401, "lifetime_too_long"],
-    ["exp before iat", await bearer({ iat: NOW, exp: NOW - 1 }), 401, "lifetime_too_long"],
-    ["non-integer exp", await bearer({ exp: "soon" }), 401, "invalid_token"],
-    ["no scope claim", await bearer({ scope: undefined }), 403, "insufficient_scope"],
-    ["read scope only", await bearer({ scope: "ingest:read" }), 403, "insufficient_scope"],
-    ["scope prefix trick", await bearer({ scope: "ingest:writer" }), 403, "insufficient_scope"],
-    ["key without write scope", await bearer({ sub: "ci/reader" }, { kid: "ro-1", secret: secretR }), 403, "insufficient_scope"],
-  ];
-  for (const [name, auth, status, code] of matrix) {
-    r = await v(auth);
-    check(`token: ${name} → ${status} ${code}`, !r.ok && r.status === status && r.code === code, r);
-  }
-  const t = await tok();
-  const [h, p, s] = t.split(".");
-  const flip = (x) => x.slice(0, -2) + (x.at(-2) === "A" ? "B" : "A") + x.at(-1);
-  r = await v(`Bearer ${h}.${b64uEncode(new TextEncoder().encode(JSON.stringify(claims({ sub: "ci/nightly" }))))}.${s}`);
-  check("token: payload swapped under a valid signature → bad_signature", !r.ok && r.code === "bad_signature", r);
-  r = await v(`Bearer ${h}.${p}.${flip(s)}`);
-  check("token: one signature character changed → bad_signature", !r.ok && r.code === "bad_signature", r);
-  r = await v(`Bearer ${h}.${p}.${s}`, { now: NOW + 350 });
-  check("token: within skew of exp still valid; after skew expired", r.ok && !(await v(`Bearer ${h}.${p}.${s}`, { now: NOW + 361 })).ok, r);
-  // Codes never contain token material.
-  check("token: failure results hold only status and code", matrix.length > 0 && Object.keys(await v("Bearer x.y.z")).sort().join(",") === "code,ok,status");
-
-  const bad = [
-    ["missing", undefined, "keyset_missing"], ["empty object", "{}", "keyset_missing"], ["not JSON", "{", "keyset_invalid"], ["array", "[]", "keyset_invalid"],
-    ["short secret", JSON.stringify({ k: { identity: "x", secret: b64uEncode(crypto.randomBytes(16)), scopes: [] } }), "keyset_weak_secret"],
-    ["bad kid", JSON.stringify({ "k k": { identity: "x", secret: b64uEncode(secretA), scopes: [] } }), "keyset_invalid"],
-    ["no identity", JSON.stringify({ k: { secret: b64uEncode(secretA), scopes: [] } }), "keyset_invalid"],
-    ["bad repository", JSON.stringify({ k: { identity: "x", secret: b64uEncode(secretA), scopes: [], repositories: ["nope"] } }), "keyset_invalid"],
-  ];
-  for (const [name, raw, code] of bad) {
-    let m = null; try { parseKeyset(raw); } catch (e) { m = e.message; }
-    check(`keyset: ${name} → ${code}`, m === code, m);
-  }
-  let msg = ""; try { parseKeyset(JSON.stringify({ k: { identity: "x", secret: "!!" + b64uEncode(secretA), scopes: [] } })); } catch (e) { msg = e.message; }
-  check("keyset: error messages never contain key material", !msg.includes(b64uEncode(secretA)) && /^keyset_/.test(msg), msg);
+/** Sign as `key` (default the collector); returns the url and fetch init to send. */
+async function signed(body, { key = collector, key_id = "collector-1", identity = "collector", audience = AUD, path: p = "/ingest", query = "", content_type = NDJSON, timestamp, nonce, sendPath, sendQuery } = {}) {
+  const h = await signRequest({ privateKey: key.privateKey, key_id, identity, audience, method: "POST", path: p, query, body: new TextEncoder().encode(body), content_type, timestamp, nonce });
+  const q = sendQuery ?? query;
+  return { url: "http://ingest.invalid" + (sendPath ?? p) + (q ? "?" + q.replace(/^\?/, "") : ""), init: { method: "POST", body, headers: h } };
 }
 
-// ---------------------------------------------------------------- bindings
-{
-  const bucket = { put() {}, head() {} };
-  const base = { INTEL_INGEST_KEYS: keysetJson, INTEL_QUARANTINE: bucket };
-  check("bindings: required set → ok", checkBindings(base).ok);
-  check("bindings: optional environment accepted", checkBindings({ ...base, INTEL_INGEST_ENV: "local" }).ok);
-  for (const [name, env, code] of [
-    ["production D1 attached", { ...base, DB: {} }, "unexpected_binding"],
-    ["KV attached", { ...base, CACHE: {} }, "unexpected_binding"],
-    ["AI attached", { ...base, AI: {} }, "unexpected_binding"],
-    ["a production env name", { ...base, INTEL_INGEST_ENV: "production" }, "invalid_binding"],
-    ["no bucket", { INTEL_INGEST_KEYS: keysetJson }, "missing_binding"],
-    ["no keys", { INTEL_QUARANTINE: bucket }, "missing_binding"],
-    ["bucket is not a bucket", { ...base, INTEL_QUARANTINE: "x" }, "invalid_binding"],
-    ["weak keyset", { ...base, INTEL_INGEST_KEYS: JSON.stringify({ k: { identity: "x", secret: "AAAA", scopes: [] } }) }, "keyset_weak_secret"],
-  ]) {
-    const r = checkBindings(env);
-    check(`bindings: ${name} → ${code}`, !r.ok && r.code === code, r);
-  }
-}
-
-// ---------------------------------------------------------------- part 2: workerd
+// ---------------------------------------------------------------- part 1: workerd
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "intel-ingest-"));
-const out = path.join(dir, "entry.js"), outReal = path.join(dir, "real.js");
+const out = path.join(dir, "entry.js");
 await build({ entryPoints: [path.join(root, "test/fixtures/intel/ingest/entry.js")], bundle: true, format: "esm", outfile: out, platform: "neutral", logLevel: "silent" });
-await build({ entryPoints: [path.join(root, "workers/intelligence-ingest/worker.js")], bundle: true, format: "esm", outfile: outReal, platform: "neutral", logLevel: "silent" });
 const outbound = [];
-const mfFor = (scriptPath, bindings = {}, extra = {}) => new Miniflare(convertV4MiniflareOptions({
-  modules: true, modulesRoot: dir, scriptPath, compatibilityDate: "2026-01-01",
+const baseEnv = { INTEL_ENVIRONMENT: "intel", INTEL_INGEST_ENABLED: "1", INTEL_INGEST_STATE: "enabled", INTEL_COLLECTOR_VERIFY_KEYS: keyringJson };
+const mfFor = (bindings = {}, extra = {}) => new Miniflare(convertV4MiniflareOptions({
+  modules: true, modulesRoot: dir, scriptPath: out, compatibilityDate: "2026-01-01",
   cf: false, // no cf.json download: the run stays offline
-  r2Buckets: ["INTEL_QUARANTINE"], bindings: { INTEL_INGEST_KEYS: keysetJson, INTEL_INGEST_ENV: "test", ...bindings },
+  r2Buckets: ["INTEL_QUARANTINE"], bindings: { ...baseEnv, ...bindings },
   // The Worker has no business on the network: any outbound fetch is recorded and refused.
   outboundService: (req) => { outbound.push(req.url); return new Response("blocked", { status: 503 }); },
   ...extra,
 }));
-
-const NDJSON = "application/x-ndjson";
-const post = (mf, body, auth, h = {}) => mf.dispatchFetch("http://ingest.invalid/v1/batches", { method: "POST", body, headers: { "content-type": NDJSON, ...(auth ? { authorization: auth } : {}), ...h } });
+const send = async (mf, s) => { const r = await mf.dispatchFetch(s.url, s.init); return { status: r.status, headers: r.headers, body: await r.json() }; };
 const ctl = async (mf, p) => (await mf.dispatchFetch("http://test-control.invalid" + p)).json();
 
-let mf = mfFor(out);
+let mf = mfFor();
 try {
-  let res = await mf.dispatchFetch("http://ingest.invalid/healthz");
-  check("workerd: /healthz 200 with request id", res.status === 200 && /^[0-9a-f-]{36}$/.test(res.headers.get("x-request-id")), res.status);
-  await res.arrayBuffer();
-  res = await mf.dispatchFetch("http://ingest.invalid/v1/other"); await res.arrayBuffer();
-  check("workerd: unknown path 404", res.status === 404);
-  res = await mf.dispatchFetch("http://ingest.invalid/v1/batches"); await res.arrayBuffer();
-  check("workerd: GET on batches 405 with Allow", res.status === 405 && res.headers.get("allow") === "POST");
+  const probe = await ctl(mf, "/create-only");
+  check("workerd R2 honours onlyIf etagDoesNotMatch \"*\" (create-only; INT-016's open question)", probe.first && probe.second_refused && probe.kept === "one", probe);
+
+  let r = await send(mf, { url: "http://ingest.invalid/other", init: {} });
+  check("route: other path → 404", r.status === 404 && r.body.error.code === "not_found");
+  r = await send(mf, { url: "http://ingest.invalid/ingest", init: {} });
+  check("route: GET /ingest → 405 with Allow", r.status === 405 && r.headers.get("allow") === "POST");
 
   const good = batch([rec("r-1")]);
-  const authCases = [
-    ["anonymous", null, 401],
-    ["malformed", "Bearer nope", 401],
-    ["wrong audience", await bearer({ aud: "other" }), 401],
-    ["expired", await bearer({ iat: NOW - 1000, exp: NOW - 500 }), 401],
-    ["identity mismatch", await bearer({ sub: "ci/nightly" }), 401],
-    ["unknown key", await bearer({}, { kid: "ghost" }), 401],
-    ["wrong scope", await bearer({ scope: "ingest:read" }), 403],
-    ["read-only key", await bearer({ sub: "ci/reader" }, { kid: "ro-1", secret: secretR }), 403],
-    ["repository not allowed for key", await bearer(), 403, batch([rec("r-1")], { source_repository: "example-org/other-repo" })],
+  r = await send(mf, { url: "http://ingest.invalid/ingest", init: { method: "POST", body: good, headers: { "content-type": NDJSON } } });
+  check("auth: anonymous → 401, generic body, WWW-Authenticate", r.status === 401 && JSON.stringify(r.body.error) === '{"code":"unauthorized"}' && /IntelSignature/.test(r.headers.get("www-authenticate")), r);
+
+  r = await send(mf, { url: "http://ingest.invalid/ingest", init: { method: "POST", body: "x".repeat(70000), headers: { "content-type": NDJSON } } });
+  check("auth: anonymous with an oversized body → 401 before the body is considered", r.status === 401, r);
+
+  const replayed = await signed(good);
+  const matrix = [
+    ["signature headers partly missing", async () => { const s = await signed(good); delete s.init.headers["x-intel-nonce"]; return s; }],
+    ["signed by an unknown key", () => signed(good, { key: stranger })],
+    ["unknown key id", () => signed(good, { key_id: "ghost-1" })],
+    ["revoked key", () => signed(good, { key: revoked, key_id: "collector-old" })],
+    ["identity header not the key's", () => signed(good, { identity: "reviewer" })],
+    ["wrong audience", () => signed(good, { audience: "intel-release" })],
+    ["timestamp too old", () => signed(good, { timestamp: NOW - 3600 })],
+    ["timestamp in the future", () => signed(good, { timestamp: NOW + 3600 })],
+    ["body changed after signing", async () => { const s = await signed(good); s.init.body = batch([rec("r-2")]); return s; }],
+    ["path changed after signing", () => signed(good, { path: "/ingest/other", sendPath: "/ingest" })],
+    ["query added after signing", () => signed(good, { sendQuery: "batch=1" })],
+    ["content type changed after signing", async () => { const s = await signed(good, { content_type: "application/jsonl" }); s.init.headers["content-type"] = NDJSON; return s; }],
   ];
-  for (const [name, auth, status, body = good] of authCases) {
-    res = await post(mf, body, auth);
-    const j = await res.json();
-    const expect = status === 401 ? "unauthorized" : "forbidden";
-    check(`workerd auth: ${name} → ${status} ${expect}, nothing stored`, res.status === status && j.error.code === expect && Object.keys(j.error).length === 1 && (await ctl(mf, "/list")).length === 0, { s: res.status, j });
-    if (status === 401) check(`workerd auth: ${name} → WWW-Authenticate set`, res.headers.get("www-authenticate") === 'Bearer realm="intelligence-ingest"');
+  for (const [name, make] of matrix) {
+    r = await send(mf, await make());
+    check(`auth: ${name} → 401 unauthorized`, r.status === 401 && r.body.error.code === "unauthorized" && Object.keys(r.body.error).length === 1, r);
   }
+  r = await send(mf, replayed);
+  check("auth: first use of a signed request → 202", r.status === 202, r);
+  r = await send(mf, replayed);
+  check("auth: the same signed request again (replay) → 401", r.status === 401, r);
+  r = await send(mf, await signed(good, { key: reviewer, key_id: "reviewer-1", identity: "reviewer" }));
+  check("auth: a valid reviewer signature lacks ingest.submit → 403", r.status === 403 && r.body.error.code === "forbidden", r);
+  check("auth: rejected requests stored nothing (one object, from the accepted request)", (await ctl(mf, "/list")).length === 1);
 
-  const auth = await bearer();
-  res = await post(mf, good, auth, { "content-type": "application/json" }); await res.arrayBuffer();
-  check("workerd: wrong content type → 415", res.status === 415);
-  res = await post(mf, "x".repeat(70000), auth); await res.arrayBuffer();
-  check("workerd: declared length over the limit → 413 before reading", res.status === 413);
-  const stream = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(good)); c.close(); } });
-  res = await mf.dispatchFetch("http://ingest.invalid/v1/batches", { method: "POST", body: stream, duplex: "half", headers: { "content-type": NDJSON, authorization: auth } }); await res.arrayBuffer();
-  check("workerd: no Content-Length (chunked) → 411", res.status === 411, res.status);
+  let s = await signed(good, { content_type: "application/json" });
+  r = await send(mf, s);
+  check("limits: content type other than NDJSON → 415", r.status === 415, r);
+  s = await signed("x".repeat(70000));
+  r = await send(mf, s);
+  check("limits: declared length over the limit → 413", r.status === 413, r);
+  s = await signed(good);
+  s.init.body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(good)); c.close(); } });
+  s.init.duplex = "half";
+  r = await send(mf, s);
+  check("limits: no Content-Length (chunked) → 411", r.status === 411, r);
 
-  res = await post(mf, header(1) + "\n" + `{"record_type":"synthetic_case","name":"${ghCanary}",` + "\n", auth);
-  let j = await res.json();
-  check("workerd: invalid batch → 422 with code, line and field path only", res.status === 422 && j.error.code === "invalid_batch" && j.error.reason === "json_syntax" && j.error.line === 2 && !JSON.stringify(j).includes(ghCanary), j);
-  res = await post(mf, batch([rec("r-1", { surprise: ghCanary })]), auth);
-  j = await res.json();
-  check("workerd: unknown field → 422, field name not echoed", res.status === 422 && j.error.reason === "unknown_field" && j.error.path === "<key>" && leaked(JSON.stringify(j)).length === 0, j);
-  check("workerd: rejected batches store nothing", (await ctl(mf, "/list")).length === 0);
+  r = await send(mf, await signed(header(1) + "\n" + `{"record_type":"synthetic_case","name":"${ghCanary}",` + "\n"));
+  check("validation: broken JSON → 422 with reason, line and no payload", r.status === 422 && r.body.error.reason === "json_syntax" && r.body.error.line === 2 && leaked(JSON.stringify(r.body)).length === 0, r);
+  r = await send(mf, await signed(batch([rec("r-1", { surprise: ghCanary })])));
+  check("validation: unknown field → 422, key not echoed", r.status === 422 && r.body.error.reason === "unknown_field" && r.body.error.path === "<key>", r);
+  r = await send(mf, await signed(batch([rec("r-1")], { source_artifact: undefined })));
+  check("provenance: header without source_artifact → 422 missing_provenance", r.status === 422 && r.body.error.code === "missing_provenance" && r.body.error.path === "source_artifact", r);
+  r = await send(mf, await signed(batch([rec("r-1"), rec("r-2", { log: "owner maintainer@corp-mail.io" })])));
+  check("redaction: customer data refuses the whole batch → 422, nothing stored", r.status === 422 && r.body.error.code === "customer_data" && r.body.error.line === 3 && r.body.error.path === "log" && (await ctl(mf, "/list")).length === 1 && !JSON.stringify(r.body).includes("corp-mail"), r);
 
-  const body = batch([
-    rec("clean-1"),
-    rec("secret-1", { log: `push failed with ${ghCanary}` }),
-    rec("field-1", { api_key: apiCanary }),
-    rec("uncertain-1", { log: `blob ${entropyCanary}` }),
-    rec("personal-1", { log: "owner maintainer@corp-mail.io" }),
-  ]);
-  res = await post(mf, body, auth);
-  j = await res.json();
-  check("workerd: valid batch → 202 with per-disposition counts", res.status === 202 && j.records === 5 && j.accepted === 1 && j.accepted_redacted === 3 && j.quarantined === 1 && j.duplicate === false, j);
+  const body = batch([rec("clean-1"), rec("secret-1", { log: `push failed with ${ghCanary}` }), rec("field-1", { api_key: apiCanary }), rec("chain-1", { log: "deployer 0x" + "Ab".repeat(20) })]);
+  r = await send(mf, await signed(body));
   const sha = crypto.createHash("sha256").update(body).digest("hex");
-  check("workerd: object key is content-addressed (sha256 of the body)", j.object_key === `${OBJECT_PREFIX}${sha}.json`, j.object_key);
-  const stored = await (await mf.dispatchFetch("http://test-control.invalid/object?key=" + encodeURIComponent(j.object_key))).text();
-  const doc = JSON.parse(stored);
-  check("workerd: stored document names identity, contracts and token id", doc.identity === "ci/github-actions" && doc.contract === "intel-ingest-api/1" && /^t-/.test(doc.token_id) && doc.batch_sha256 === sha && doc.environment === "test", doc);
-  check("workerd: stored records are redacted; no canary in the bucket", leaked(stored).length === 0 && stored.includes("[REDACTED:github_token]") && stored.includes("[REDACTED:secret_field]") && !stored.includes("corp-mail.io"), leaked(stored));
-  check("workerd: dispositions recorded per record", doc.records.map((r) => r.disposition).join(",") === "accept,accept_redacted,accept_redacted,quarantine,accept_redacted", doc.records.map((r) => r.disposition));
-  check("workerd: the stored document has a fixed shape (no raw body field)", Object.keys(doc).sort().join(",") === "batch_sha256,classification_contract,contract,environment,header,identity,received_at,records,request_id,summary,token_id,validation_contract", Object.keys(doc));
+  check("accept: valid batch → 202 with counts (restricted records counted as quarantined)", r.status === 202 && r.body.records === 4 && r.body.accepted === 1 && r.body.quarantined === 2 && r.body.accepted_redacted === 1 && r.body.duplicate === false, r);
+  check("accept: stored under INT-016's content address", r.body.object_key === `quarantine/sha256/${sha}` && r.body.digest === `sha256:${sha}`, r.body);
+  const stored = Buffer.from(await (await mf.dispatchFetch("http://test-control.invalid/object?key=" + encodeURIComponent(r.body.object_key))).arrayBuffer()).toString("utf8");
+  check("accept: quarantine holds the exact signed bytes (restricted stays in quarantine only)", stored === body);
+  const prov = await ctl(mf, "/provenance?digest=" + encodeURIComponent(r.body.digest));
+  check("accept: provenance row binds repository, commit, run, workflow, artifact and the verified key", prov.length === 1 && prov[0].collector === "collector-1" && prov[0].repository === "example-org/example-repo" && prov[0].run_id === "4242" && prov[0].workflow === "CI" && prov[0].artifact === "test-results", prov);
+  check("accept: response carries no canary", leaked(JSON.stringify(r.body)).length === 0);
 
-  res = await post(mf, body, await bearer());
-  j = await res.json();
-  check("workerd: identical batch again → 200 duplicate, one object", res.status === 200 && j.duplicate === true && (await ctl(mf, "/list")).length === 1, j);
+  const body2 = batch([rec("second-collector")]);
+  r = await send(mf, await signed(body2, { key: collector2, key_id: "collector-2" }));
+  const prov2 = await ctl(mf, "/provenance?digest=" + encodeURIComponent(r.body.digest));
+  check("accept: provenance names the key that signed (a second collector key)", r.status === 202 && prov2.length === 1 && prov2[0].collector === "collector-2", prov2);
 
-  res = await post(mf, batch([rec("n-1")]), await bearer({ sub: "ci/nightly" }, { kid: "ci-b", secret: secretB }));
-  j = await res.json();
-  check("workerd: a key without a repository list may write any repository", res.status === 202, j);
+  r = await send(mf, await signed(body));
+  check("idempotent: same bytes, new signature → 200 duplicate, still one object for them", r.status === 200 && r.body.duplicate === true && (await ctl(mf, "/list")).filter((k) => k.endsWith(sha)).length === 1, r);
 
   const logs = await ctl(mf, "/logs");
   const all = logs.join("\n");
-  check(`workerd logs: one structured line per request (${logs.length})`, logs.length >= 20 && logs.every((l) => JSON.parse(l).event === "ingest.request"), logs.slice(0, 2));
-  check("workerd logs: accepted batches log their object key, nothing dropped", logs.map((l) => JSON.parse(l)).filter((e) => e.status === 202).every((e) => e.object_key?.startsWith(OBJECT_PREFIX) && !("dropped_fields" in e)), logs.filter((l) => l.includes('"status":202')));
-  check("workerd logs: precise auth reasons are logged, not returned", all.includes('"code":"wrong_audience"') && all.includes('"code":"identity_mismatch"') && all.includes('"code":"repository_not_allowed"'));
-  check("workerd logs: no canary, key or token reached the log", leaked(all).length === 0 && !/eyJ[A-Za-z0-9_-]{10,}/.test(all), leaked(all));
-  check("workerd: the Worker made no outbound request", outbound.length === 0, outbound);
+  check(`logs: one structured line per request (${logs.length})`, logs.length >= 25 && logs.every((l) => { const e = JSON.parse(l); return e.event === "ingest.request" && e.contract === CONTRACT_VERSION && /^[0-9a-f-]{36}$/.test(e.request_id); }), logs.slice(0, 2));
+  check("logs: precise reasons are logged, not returned", ["bad_signature", "wrong_audience", "identity_key_mismatch", "key_revoked", "replay", "grant_missing", "body_digest_mismatch", "missing_header"].every((c) => all.includes(`"code":"${c}"`)), all.match(/"code":"[a-z_]+"/g));
+  check("logs: accepted batches log their object key, nothing dropped", logs.map((l) => JSON.parse(l)).filter((e) => e.status === 202).every((e) => e.object_key?.startsWith("quarantine/sha256/") && !("dropped_fields" in e)));
+  check("logs: no canary, no customer data, no signature or key material", leaked(all).length === 0 && !all.includes("corp-mail") && !all.includes(collector.public_key) && !/x-intel-signature/i.test(all));
+  check("network: the Worker made no outbound request", outbound.length === 0, outbound);
 } finally {
   await mf.dispose();
 }
 
-// Binding allowlist in the runtime: a production-looking binding stops everything.
-for (const [name, extra] of [
-  ["extra D1 binding", { d1Databases: ["DB"] }],
-  ["extra KV binding", { kvNamespaces: ["CACHE"] }],
-  ["extra second bucket", { r2Buckets: ["INTEL_QUARANTINE", "PROD_ASSETS"] }],
+// The environment gate, in the runtime.
+for (const [name, bindings, extra, reason] of [
+  ["ingestion not enabled (INT-002 default)", { INTEL_INGEST_ENABLED: "0" }, {}, "ingest_disabled"],
+  ["kill switch drain", { INTEL_INGEST_STATE: "drain" }, {}, "ingest_disabled"],
+  ["kill switch stopped", { INTEL_INGEST_STATE: "stopped" }, {}, "ingest_disabled"],
+  ["kill switch with stray whitespace", { INTEL_INGEST_STATE: "enabled " }, {}, "ingest_disabled"],
+  ["wrong environment name", { INTEL_ENVIRONMENT: "production" }, {}, "misconfigured"],
+  ["a production D1 attached", {}, { d1Databases: ["HEALTH_DB"] }, "misconfigured"],
+  ["a KV namespace attached", {}, { kvNamespaces: ["PROFILE_CACHE"] }, "misconfigured"],
+  ["an unknown variable", { DEBUG: "1" }, {}, "misconfigured"],
 ]) {
-  mf = mfFor(out, {}, extra);
+  mf = mfFor(bindings, extra);
   try {
-    let res = await mf.dispatchFetch("http://ingest.invalid/healthz");
-    const a = await res.json();
-    res = await post(mf, batch([rec("r-1")]), await bearer());
-    const b = await res.json();
-    check(`workerd bindings: ${name} → 503 misconfigured on every route`, a.error?.code === "misconfigured" && res.status === 503 && b.error.code === "misconfigured", { a, b });
+    const r = await send(mf, await signed(batch([rec("r-1")])));
+    const list = await ctl(mf, "/list");
+    check(`environment: ${name} → 503 ${reason}, nothing stored`, r.status === 503 && r.body.error.code === reason && list.length === 0, r);
   } finally { await mf.dispose(); }
 }
-mf = mfFor(out, { INTEL_INGEST_KEYS: "" });
-try {
-  const res = await post(mf, batch([rec("r-1")]), await bearer()); await res.arrayBuffer();
-  check("workerd bindings: empty keyset → 503", res.status === 503);
-} finally { await mf.dispose(); }
-
-// The deployable entry: no record schemas until INT-007, so nothing but a
-// header-only batch is admitted.
-mf = mfFor(outReal);
-try {
-  let res = await post(mf, batch([]), await bearer());
-  let j = await res.json();
-  check("real entry: header-only batch → 202", res.status === 202 && j.records === 0, j);
-  res = await post(mf, batch([rec("r-1")]), await bearer());
-  j = await res.json();
-  check("real entry: any record → 422 unsupported_schema (no INT-007 schemas yet)", res.status === 422 && j.error.reason === "unsupported_schema", j);
-} finally { await mf.dispose(); }
 fs.rmSync(dir, { recursive: true, force: true });
 
-// ---------------------------------------------------------------- part 3: direct
+// ---------------------------------------------------------------- part 2: direct
 {
   const registry = createRegistry().freeze();
-  const objects = new Map();
-  const bucket = { async head(k) { return objects.get(k) ? {} : null; }, async put(k, v) { objects.set(k, v); } };
-  const env = { INTEL_INGEST_KEYS: keysetJson, INTEL_QUARANTINE: bucket };
-  const lines = [];
-  const h = createIngestHandler({ registry, limits: { maxBatchBytes: 1024 }, sink: (l) => lines.push(l) });
-  // A body longer than its declared length: the running cap still stops it.
+  const objects = memoryObjects(), manifest = memoryManifest();
+  const env = { ...baseEnv, INTEL_QUARANTINE: { put() {}, get() {} } };
+  const keyring = loadKeyring(JSON.parse(keyringJson));
+  const mk = (o = {}) => createIngestHandler({ registry, keyring, nonces: memoryNonceStore(), limits: { maxBatchBytes: 1024 }, sink: () => {},
+    quarantine: () => createQuarantine({ objects, manifest, authorize: defaultQuarantinePolicy }), ...o });
+  const req = async (body, o = {}) => {
+    const s = await signed(typeof body === "string" ? body : "x", o);
+    return { url: s.url, method: "POST", headers: new Headers(s.init.headers), body: typeof body === "string" ? new Blob([body]).stream() : body };
+  };
   const big = new TextEncoder().encode("x".repeat(4096));
-  const req = { url: "http://ingest.invalid/v1/batches", method: "POST", headers: new Headers({ "content-type": NDJSON, "content-length": "10", authorization: await bearer() }),
-    body: new ReadableStream({ start(c) { for (let i = 0; i < 8; i++) c.enqueue(big); c.close(); } }) };
-  const res = await h.fetch(req, env);
-  check("direct: body longer than Content-Length → 413 by the running cap", res.status === 413 && objects.size === 0, res.status);
-  for (const [name, cl, status] of [["non-numeric length", "12abc", 400], ["negative length", "-1", 400], ["huge length", "99999999999", 400]]) {
-    const r = await h.fetch({ url: req.url, method: "POST", headers: new Headers({ "content-type": NDJSON, "content-length": cl, authorization: await bearer() }), body: null }, env);
-    check(`direct: ${name} → ${status}`, r.status === status, r.status);
+  const r0 = await req(new ReadableStream({ start(c) { for (let i = 0; i < 8; i++) c.enqueue(big); c.close(); } }));
+  r0.headers.set("content-length", "10");
+  let res = await mk().fetch(r0, env);
+  check("direct: body longer than Content-Length → 413 by the running cap", res.status === 413, res.status);
+  for (const [name, cl, status] of [["non-numeric length", "12abc", 400], ["negative length", "-1", 400], ["11-digit length", "99999999999", 400]]) {
+    const r1 = await req("x"); r1.headers.set("content-length", cl);
+    res = await mk().fetch(r1, env);
+    check(`direct: ${name} → ${status}`, res.status === status, res.status);
   }
-  let threw = false; try { createIngestHandler({}); } catch { threw = true; }
-  check("direct: a handler without a registry cannot be built", threw);
+  const hdrOnly = batch([]);
+  const withLen = async () => { const r = await req(hdrOnly); r.headers.set("content-length", String(hdrOnly.length)); return r; };
+  res = await mk({ nonces: { reserve() { throw new Error("down"); } } }).fetch(await withLen(), env);
+  check("direct: nonce store down → 503 misconfigured (not 401)", res.status === 503 && (await res.json()).error.code === "misconfigured", res.status);
+  res = await mk({ admit: async () => ({ ok: false, reason: "quota-requests" }) }).fetch(await withLen(), env);
+  check("direct: INT-006 quota refusal → 429", res.status === 429, res.status);
+  res = await mk({ admit: async () => { throw new Error("counter store down"); } }).fetch(await withLen(), env);
+  check("direct: INT-006 quota store down → 503", res.status === 503, res.status);
+  res = await mk({ keyring: () => { throw new Error("bad json"); } }).fetch(await withLen(), env);
+  check("direct: unreadable keyring → 503 misconfigured", res.status === 503, res.status);
+  res = await mk({ quarantine: () => ({ put: async () => ({ ok: false, reason: "store_error" }) }) }).fetch(await withLen(), env);
+  check("direct: quarantine store error → 503 store_unavailable", res.status === 503 && (await res.json()).error.code === "store_unavailable", res.status);
+  res = await mk({ quarantine: () => ({ put: async () => ({ ok: false, reason: "immutable_conflict" }) }) }).fetch(await withLen(), env);
+  check("direct: quarantine refusal → 409 rejected_by_store", res.status === 409, res.status);
+  res = await mk().fetch(await withLen(), env);
+  const j6 = await res.json();
+  check("direct: header-only batch with an empty registry → 202 (nothing admitted without INT-007 schemas)", res.status === 202 && j6.records === 0, j6);
+  let threw = 0;
+  for (const bad of [{}, { registry }, { registry, quarantine: null }]) { try { createIngestHandler(bad); } catch { threw++; } }
+  check("direct: a handler without registry or quarantine cannot be built", threw === 3);
+  check("environment: allowlist is INT-002's bindings and vars, the kill switch and INT-004's verifier secrets only", ALLOWED_ENV.every((n) => /^INTEL_[A-Z_]+$/.test(n)) && !ALLOWED_ENV.some((n) => /HEALTH_DB|PROFILE_CACHE|DEFI_CACHE|^AI$/.test(n)));
+  check("environment: no env at all → misconfigured", checkEnvironment(undefined).ok === false);
+  check("error codes are fixed strings", ERROR_CODES.every((c) => /^[a-z_]+$/.test(c)));
 }
 
-// ---------------------------------------------------------------- isolation
+// ---------------------------------------------------------------- contract drift
 {
-  const dirp = path.join(root, "workers/intelligence-ingest");
-  for (const f of ["validate.js", "classify.js", "auth.js"]) {
-    const src = fs.readFileSync(path.join(dirp, f), "utf8");
-    check(`isolation: ${f} imports nothing`, !/^\s*import\s/m.test(src) && !/\brequire\(|\bimport\(/.test(src));
-  }
-  for (const [f, n] of [["handler.js", 3], ["worker.js", 1]]) {
-    const w = fs.readFileSync(path.join(dirp, f), "utf8");
-    const imports = [...w.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
-    check(`isolation: ${f} imports only its siblings`, imports.length === n && imports.every((i) => /^\.\/[a-z]+\.js$/.test(i)), imports);
-  }
-  check("isolation: no outbound fetch in the ingestion modules", fs.readdirSync(dirp).every((f) => !/\bfetch\(/.test(fs.readFileSync(path.join(dirp, f), "utf8").replace(/async fetch\(/g, ""))));
+  const m = await import("../tools/intel/lib/ingest.js");
+  const c = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/ingest-api.v1.json"), "utf8"));
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  check("contract: version, route, audience and grant match", c.contract_version === m.CONTRACT_VERSION && c.route.path === m.DEFAULT_PATH && c.audience === m.DEFAULT_AUDIENCE && c.grant === m.SUBMIT_GRANT && same(c.submitters, m.SUBMITTERS), c);
+  check("contract: environment allowlist matches", same(c.environment.allowed, m.ALLOWED_ENV), c.environment.allowed);
+  check("contract: every error code and its status match", same(c.errors, { ...m.ERROR_STATUS }), c.errors);
+  const sig = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/signed-request.v1.json"), "utf8"));
+  check("contract: the INT-018 contract this composes is present", sig && typeof sig === "object");
+}
+
+// ---------------------------------------------------------------- part 3: isolation
+{
+  const src = fs.readFileSync(path.join(root, "tools/intel/lib/ingest.js"), "utf8");
+  const imports = [...src.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
+  check("isolation: ingest.js imports only its pipeline siblings", imports.sort().join(",") === "./redaction.js,./signature.js,./validate.js", imports);
+  check("isolation: no outbound fetch in ingest.js", !/\bfetch\(/.test(src.replace(/fetch\(request, env\)/g, "")));
   const prod = fs.readdirSync(path.join(root, "worker"), { recursive: true }).filter((f) => /\.m?js$/.test(f));
-  check("isolation: production worker/ never imports the ingestion Worker", prod.every((f) => !fs.readFileSync(path.join(root, "worker", f), "utf8").includes("intelligence-ingest")));
-  const wr = fs.readFileSync(path.join(root, "wrangler.jsonc"), "utf8");
-  check("isolation: production wrangler config does not reference it", !/intelligence|INTEL_/.test(wr));
-  check("isolation: no deploy config ships with it (INT-002 owns that)", !fs.readdirSync(dirp).some((f) => /wrangler|\.toml$/.test(f)));
+  check("isolation: production worker/ never imports tools/intel", prod.every((f) => !/tools\/intel/.test(fs.readFileSync(path.join(root, "worker", f), "utf8"))));
+  check("isolation: production wrangler.jsonc does not reference the intelligence Worker", !/tools\/intel|INTEL_|defiscoring-intel/.test(fs.readFileSync(path.join(root, "wrangler.jsonc"), "utf8")));
 }
 
 const failed = results.filter((r) => !r.ok).length;
