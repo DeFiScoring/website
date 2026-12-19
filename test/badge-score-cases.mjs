@@ -43,7 +43,7 @@ for (const c of cases) {
   const { env, db } = envFor(c);
   if (c.stored !== null) {
     await db.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)")
-      .bind(ADDR, c.stored, JSON.stringify({ model: "2026.12", coverage: 1 }), 1797000000000).run();
+      .bind(ADDR, c.stored, c.source_json ?? JSON.stringify({ model: "2026.12", coverage: 1 }), 1797000000000).run();
   }
   if (c.read === "throws" || c.read === "rejects") env.HEALTH_DB = breakRead(db, c.read);
   if (c.read === "unbound") delete env.HEALTH_DB;

@@ -165,8 +165,30 @@ function capFields(r, cohort) {
   };
 }
 
-function rowOut(r, { tieValues, prevRanks, cohort }) {
+// #166: each row names the source and observation time of every input it
+// cites, read from the immutable observation rows (one IN query per table for
+// the page, so the cost does not grow per row). A cited id with no stored row
+// leaves source and time null; the row id is still shown.
+const OBS_TABLES = Object.freeze({ price: 'price_observations', supply: 'supply_observations', fx: 'fx_observations' });
+async function citedObservations(db, rows) {
+  const out = { price: new Map(), supply: new Map(), fx: new Map() };
+  for (const [kind, table] of Object.entries(OBS_TABLES)) {
+    const ids = [...new Set(rows.map((r) => (JSON.parse(r.inputs || 'null') || {})[`${kind}_obs_id`]).filter(Boolean))];
+    if (!ids.length || !(await tableExists(db, table))) continue;
+    const { results } = await db.prepare(
+      `SELECT obs_id, source_id, observed_at FROM ${table} WHERE obs_id IN (${ids.map(() => '?').join(', ')})`,
+    ).bind(...ids).all();
+    for (const o of results) out[kind].set(o.obs_id, o);
+  }
+  return out;
+}
+
+function rowOut(r, { tieValues, prevRanks, cohort, cited }) {
   const inputs = JSON.parse(r.inputs || 'null') || {};
+  const src = (kind) => {
+    const o = inputs[`${kind}_obs_id`] ? cited?.[kind].get(inputs[`${kind}_obs_id`]) : null;
+    return { [`${kind}_source_id`]: o?.source_id ?? null, [`${kind}_observed_at`]: o ? iso(o.observed_at) : null };
+  };
   return {
     subject: { subject_type: r.subject_type, subject_id: r.subject_id },
     canonical_path: safePath(r.subject_id),
@@ -178,6 +200,7 @@ function rowOut(r, { tieValues, prevRanks, cohort }) {
     [measureKeyFor(cohort)]: capFields(r, cohort),
     inputs: {
       price_obs_id: inputs.price_obs_id ?? null, supply_obs_id: inputs.supply_obs_id ?? null, fx_obs_id: inputs.fx_obs_id ?? null,
+      ...src('price'), ...src('supply'), ...src('fx'),
     },
   };
 }
@@ -240,11 +263,12 @@ async function rankings(ctx, cohort) {
   const budget = ctx.opts.staleAfterSeconds;
   const stale = !sel.addressed && Number.isFinite(budget) && age > budget;
   const status = all.length === 0 ? 'empty' : stale ? 'stale' : withheldCount ? 'partial' : 'populated';
+  const cited = await citedObservations(ctx.db, page.map((x) => x.r));
   const meta = snapshotMeta(h, prev);
   meta.current_alias = sel.pinned ? 'pinned' : sel.addressed ? null : 'latest';
   meta.coverage_metrics = await coverageRows(ctx.db, h.snapshot_id);
   const body = envelope({
-    data: page.map((x) => rowOut(x.r, { tieValues, prevRanks, cohort })), status,
+    data: page.map((x) => rowOut(x.r, { tieValues, prevRanks, cohort, cited })), status,
     asOf: ms(h.snapshot_at), knownAt: ms(h.published_at), now: st.now,
     policyVersion: h.inclusion_policy_version,
     coverage: { scope: 'catalogue', ...meta.universe, snapshot: meta, age_seconds: sel.addressed ? null : age },
@@ -470,12 +494,11 @@ async function capitalization(ctx, raw) {
 // cutoff is what keeps it fixed. The corrected value is read from the next
 // publication on (a later snapshot time, or a restated revision).
 //
-// Open in #587, not decided here:
+// Owner decision (#587):
 //  - knownMs null is every other read (no parameter, as_of alone, known_at
-//    alone, or a time after the request clock). It keeps the behaviour it
-//    had: no cutoff, the latest FDV on record. Whether it also stops at the
-//    publication, and whether a later correction then gets its own dated
-//    field, is the owner's decision.
+//    alone, or a time after the request clock). It shows the latest FDV on
+//    record, with no cutoff. Only snapshot-addressed reads stop at the
+//    publication cutoff.
 //  - recorded_at is the writer's clock: computeFdv stores it and refuses a
 //    caller's value more than RECORDED_AT_SKEW_MS away, so a row written
 //    after the publication cannot pass the cutoff. Rows inserted with SQL

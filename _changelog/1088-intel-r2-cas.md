@@ -1,0 +1,4 @@
+## Unreleased — Intelligence content-addressed R2 artifact store (#1088)
+
+- `tools/intel/lib/cas.mjs` (interface `intel.cas-store`, provisional): objects live at `sha256/<digest>` derived from their bytes; R2 checks the sha256 on upload, a conditional put never overwrites an existing key (also under races), every write is read back and re-hashed, identical bytes deduplicate, and corrupted bytes are detected and never served. There is no delete or overwrite operation, so admitted evidence cannot be replaced.
+- Report-only reconciliation of a bucket against `ei_artifacts` (#1087): orphans, missing objects, invalid keys, size and content mismatches, critical for admitted evidence and release manifests. Contract `tools/intel/contracts/r2-cas.v1.json`, docs `docs/intel/r2-cas.md`, tests on an in-memory double and Miniflare local R2. Nothing is provisioned; no production binding changes.

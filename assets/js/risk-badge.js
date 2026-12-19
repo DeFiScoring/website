@@ -23,7 +23,7 @@
     .defi-risk-badge--unscored{color:#64748b;background:rgba(100,116,139,.06);border-color:rgba(100,116,139,.3);border-style:dashed}
     .defi-risk-badge--unbanded{color:#475569;background:rgba(100,116,139,.08);border-color:rgba(100,116,139,.35)}
     .defi-risk-badge--stale{border-style:dashed;opacity:.85}
-    .defi-risk-badge__cite{margin-left:6px;font:400 11px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#64748b;white-space:nowrap}
+    .defi-risk-badge__cite{margin-left:6px;font:400 11px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--tok-text-dim);white-space:nowrap}
   `;
 
   function injectStyle() {

@@ -24,3 +24,13 @@ Checked with `scripts/verification/validation-probes.mjs` (record: `docs/verific
 - **Unverified.**
   - No retrieval has been measured on real usage.
   - Independence for #803 needs a consumer written by someone else, from `validation/reconstruction/contract.md` alone.
+
+## Update 2026-12-17: D1 store for #802 (slot 0055)
+
+- **What landed.** `migrations/0055_review_projection.sql` adds `review_events` and `review_decisions`. The store is `worker/lib/risk/review-telemetry-d1.js`. The slot was claimed on #200 (comment 7811467695).
+- **`review_events`** holds contract-valid events only, keyed by tenant and event id. A duplicate delivery is a no-op. The id columns accept only the opaque form, so an address or a name is refused even by a direct write; so are free-text dispositions and unknown event types.
+- **`review_decisions`** is rebuilt from `review_events` by `project()` and by nothing else. The rebuild matches the pure fold and gives the same rows for reversed, one-at-a-time delivery.
+- **Tenants.** Every statement is scoped by tenant. Rebuilding one tenant leaves the other untouched, and an event naming another tenant is refused.
+- **Retention and deletion.** `applyRetention(tenant, { days })` has no default, because the period is an owner decision. `deleteWorkspace` removes a pseudonymous id's events and decisions. Both rebuild afterwards.
+- **Tests.** `node test/risk-review-telemetry-d1.mjs` passes 23/23.
+- **Still owner/S03:** binding the store to a Worker route or queue, the retention period, and any real usage measurement.

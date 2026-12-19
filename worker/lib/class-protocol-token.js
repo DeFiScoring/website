@@ -204,6 +204,8 @@ export function evaluateProtocolToken(d, P, { as_of }) {
     else {
       const costSev = step.state === 'insufficient_depth' ? 100 : step.best_cost_bps / P.liquidity.full_severity_bps * 100;
       const polSev = fin(L.protocol_owned_share) && L.protocol_owned_share > P.liquidity.pol_share_limit ? P.liquidity.pol_severity : 0;
+      // An unknown protocol-owned share adds no severity, so it lowers confidence and is named, never read as zero.
+      if (!fin(L.protocol_owned_share)) { lower++; notes.push('protocol_owned_share_unknown'); }
       if ((L.venue_coverage || 0) < P.liquidity.high_min_venues) { lower++; notes.push('few_venues'); }
       push('realizable_liquidity', 'assessed', Math.max(costSev, polSev), { reference_notional: step.notional, reference_state: step.state, as_of: L.as_of, source: L.source });
     }

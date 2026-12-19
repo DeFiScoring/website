@@ -4,7 +4,7 @@
     "headers": {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "public, max-age=60, must-revalidate",
-      "etag": "\"27bcb1515da35990ca3a88f6d466ee52\""
+      "etag": "\"ca47a7b03a78f3de003b6bab5fdce61e\""
     },
     "body": {
       "data": [
@@ -19,7 +19,7 @@
           "quantity": "risk_severity",
           "state": "active",
           "params_hash": "9d96610b88945879b03f6a817c4652b72932f9f3279688a415c1a18c42f06ced",
-          "card_ref": null,
+          "card_ref": "docs/models/cards/legacy/protocol-safety.md",
           "created_at": "2026-12-09T00:00:00.000Z",
           "legacy": true,
           "effective": {
@@ -95,7 +95,7 @@
           "quantity": "wallet_creditworthiness",
           "state": "active",
           "params_hash": "c38944bfc3347b662b7fbda91893d0bfdb828e412a2976beb02436a0bf07e96e",
-          "card_ref": null,
+          "card_ref": "docs/models/cards/legacy/wallet-credit.md",
           "created_at": "2026-12-09T00:00:00.000Z",
           "legacy": true,
           "effective": {
@@ -114,7 +114,7 @@
           "quantity": "wallet_creditworthiness",
           "state": "active",
           "params_hash": "750783300e767b88177fc81b53b6e94b455337639c623e099cbfe818707bb204",
-          "card_ref": null,
+          "card_ref": "docs/models/cards/legacy/wallet-health-legacy.md",
           "created_at": "2026-12-09T00:00:00.000Z",
           "legacy": true,
           "effective": {
@@ -145,7 +145,7 @@
     "headers": {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "public, max-age=60, must-revalidate",
-      "etag": "\"ad238fc77d84af1218cdd0851dac0490\""
+      "etag": "\"26a21ad09b09cb9a887a68ab655e535f\""
     },
     "body": {
       "data": {
@@ -159,7 +159,7 @@
         "quantity": "wallet_creditworthiness",
         "state": "active",
         "params_hash": "c38944bfc3347b662b7fbda91893d0bfdb828e412a2976beb02436a0bf07e96e",
-        "card_ref": null,
+        "card_ref": "docs/models/cards/legacy/wallet-credit.md",
         "created_at": "2026-12-09T00:00:00.000Z",
         "legacy": true,
         "effective": {

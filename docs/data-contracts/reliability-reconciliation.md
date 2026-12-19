@@ -42,6 +42,18 @@ unavailable the evaluator cannot run at all, so no window is evaluated and no
 service level is claimed. That absence is itself the signal; it is never
 rendered as uptime.
 
+Version 1.1.0 (2026-12-16) adds:
+
+- **Monitoring uncertainty** (`monitoringState`). An evaluation is good only if it ran, succeeded, saw rows and its logs were not suppressed. When the newest good evaluation is two configured intervals old the state is `uncertain`, with reasons (`evaluation_failed`, `zero_rows`, `logs_suppressed`, `never_evaluated`), and no service level may be claimed. One good evaluation restores `measured`.
+- **Blind spot** (`BLIND_SPOT`). When the whole Cloudflare path is down, no in-platform evaluation runs, so nothing in-platform can report uncertainty. Only the external heartbeat (#573; owner decision: external service) covers it.
+- **Diagnostics.**
+  - `diagnosticsFor(stream, fraction)` samples rows per request (FNV-1a of the logical id) but counts business totals from every request. The suite shows identical totals at 1, 0.1 and 0.01 over 10,000 requests.
+  - `scrubDiagnostic` keeps only `DIAGNOSTIC_ALLOWLIST` attributes and redacts values that look like a wallet, query, portfolio or private marker. The suite plants body, query, wallet and portfolio markers and finds none in the export.
+  - `retainDiagnostics` drops rows past retention after a clock advance.
+- The 30-day budget suite now checks every transition (index, from, to) against an oracle that computes each window's state from cumulative totals, not with a copy of the state machine. It includes a recovery from `unknown` to `healthy`.
+
+Not covered: the 48-slot disabled-versus-stalled ledger (draft PR #906, `job-lag.js`), wiring into the job-run and metric paths, and the Design frames.
+
 ## E2 · Publication authority (#754)
 
 `worker/lib/reliability/publication-authority.js`; suite
@@ -57,6 +69,21 @@ under the documented cache policy. A control-read outage or unresolved
 permission fails closed. A permitted historical view identifies supersession
 or withdrawal, the original observation time and the successor where one
 exists. A private report variant is never stored in a shared cache.
+
+Version 1.1.0 (2026-12-16):
+
+- `decide()` also denies current use for a selector from an older recovery generation (`restored_older_selector`) and for a historical view whose permission is not resolved (`historical_permission_unresolved`). A historical view now needs `historical_permitted: true`.
+- `decide()` treats a package as withdrawn from its `expires_at` (inclusive) against the request clock.
+- `decideCachedRead(authority, cached, req)`: the authority record picks the package, and cached bytes are served only when they are that package's bytes. A redelivered warmer for A after B's promotion (`cache_not_selected_package`) or a stale negative entry (`stale_negative_cache`) is discarded, so neither can replace or hide B.
+- `withdrawalObservation` lists what later requests observe and the time an overlapping in-flight read was decided as of. It still never promises recall.
+- `httpFor(verdict)` maps a verdict to HTTP. Anything that is not current or a labelled historical view is an explicit unavailability: HTTP 200 with `no-store` (#591).
+- **Worker path.** `worker/lib/read-envelope.js` `respond()` takes an optional `authority` verdict.
+  - When the verdict does not endorse the package, the response is never a 304 and is `no-store`.
+  - A private variant is sent `private, max-age=0, must-revalidate` with `Vary: Authorization, Cookie`.
+  - Callers that pass nothing behave exactly as before. No v1 handler passes it yet: the asset-rating and report handlers still need an authority record (#179, #198).
+- `test/fixtures/publication-authority/verdicts.json` is the redacted table for P01–P10: route, method, conditional, HTTP status, cache header, body status, package and verdict. It is regenerated with `node test/reliability-authority.mjs --write`. P01–P10 are synthetic stand-ins for the F01–F10 serving fixtures, which wait on #179/#198.
+
+Not covered: Pages routing (the site is static, and no Pages function serves these reads), the handlers passing an authority record, and the Design frames.
 
 ## E3 · Restore fencing (#755)
 
@@ -89,6 +116,34 @@ candidates are preserved for review. A reused identity with changed bytes is
 a conflict, never a silent overwrite. A retry after a lost acknowledgement
 applies exactly once.
 
+Version 1.1.0 (2026-12-16) adds the scope items that 1.0.0 left out:
+
+- **Outbox envelope** (`makeEnvelope`, schema `outbox-envelope/1`). It carries:
+  - the stable logical event id, job and writer version;
+  - sequence, predecessor or source revision;
+  - the transport attempt, expiry and recovery generation;
+  - the reader range and a payload digest (FNV-1a 64 over canonical JSON).
+
+  `envelopeProblem` refuses a bad shape (`malformed_record`) or a payload that no longer matches its digest (`payload_digest_mismatch`).
+- **Attempt ids are per event.** 1.0.0 kept one set of attempt ids for all messages, so a different event reusing an attempt id was taken as a duplicate and dropped. `attemptKey` is now `<id>#<attempt>`.
+- **Consumer** (`makeConsumer`). It applies or holds each envelope in this order:
+  1. validation;
+  2. writer/reader compatibility;
+  3. expiry (`expired`);
+  4. older recovery generation (`old_recovery_generation`);
+  5. the redrive window, measured from first sight against `dedup_retention_ms` (`beyond_redrive_window`, with a redacted operator procedure: ids, digest and steps, no payload);
+  6. exactly-once and the conflict rules.
+
+  Quarantined envelopes go to a dead-letter list; `redrive(fix)` sends them back through the same path once. Only applied envelopes are published.
+- **`convergeStream`** runs a stream through the consumer and converges from what was applied or held. The suite runs all six permutations of 1.00 / 1.25 / duplicate original, the duplicate on a fresh attempt id.
+- **Deploy and rollback rules.**
+  - `compatibilityTable(writers, readers)` lists every writer/reader cell.
+  - `writerDeployAllowed` refuses a writer that any running reader cannot read.
+  - `rollbackAllowed` refuses a rollback while work the old reader cannot read is outstanding.
+  - `redriveWindowFits` checks retry + redrive + skew < dedup retention.
+
+Not covered: wiring into `ingest-contract.js` and a real queue, and the Design frames.
+
 ## E5 · Durable claim in the alert scanner (#757)
 
 Suite `test/reliability-alert-claim.mjs`, driving the real
@@ -116,8 +171,25 @@ within one scheduler cycle of the budget signal. Concurrent jobs across
 tenants make fair progress with one job per idempotency key and no
 cross-tenant output; a deferred job keeps a durable id, reason, age and next
 eligible action, and cancelling or resuming cannot charge the quota twice.
-Like-for-like resource use is compared across runs and a synthetic increase
-above 10% is flagged for review.
+Version 1.1.0 (2026-12-16) replaces the fixed flags of 1.0.0 with working parts:
+
+- **Deferral ledger** (`makeDeferralLedger`). One record per job id, with history (deferred, permission_denied, resumed, cancelled).
+  - Age comes from the clock. A second deferral keeps the first `deferred_at`, so age keeps growing.
+  - `charge(job_id)` is idempotent: cancel, resume or finish never charge twice.
+  - `meter(job, resource, value)` stores `null` for an unknown reading. `usage()` then reports `total: null`, never a sum that treats unknown as 0.
+  - Frozen inputs are a deep-frozen copy taken at the first deferral. `resume` returns that copy and asks the permission callback on every resume; a denial blocks delivery.
+  - Nothing in the ledger writes observation timestamps.
+- **Delivery.** `deliver(job, output)` refuses output whose tenant is not the job's.
+- **Resource comparison** (`compareResourceUse`). Each of D1 calls, statements, rows read, rows written, CPU ms, object operations and retries is compared on its own, and any one above the recorded tolerance (default 10%, exactly +10% passes) is flagged. A metric missing on either side is skipped with `metric_unmeasured`. A different successful-output count is `unsupported_comparison`.
+- **Lanes and driver** (`LANES`, `DEFAULT_POLICY`, `applyPolicy`, `simulate`).
+  - The four lanes are current_read, urgent_monitoring, pro_report and replay. Each has a maximum concurrency, a reserved completion capacity and a per-tenant cap. Live reads are never shed.
+  - Replay is shed one cycle after the (possibly delayed) meter shows the budget spent, and stays shed for `cooldown_cycles` after it clears. Retries are capped per lane per cycle, so recovery never surges.
+  - The driver runs normal, burst, partial_outage, exhausted_budget and delayed_meter scenarios.
+  - It returns per-lane traces, the oldest wait per lane, the first limiting resource (the first measured limit reached) and `unmeasured_billing_components` (limits declared `null`).
+  - `applyPolicy` returns the patched policy and a `revert()` that restores the original exactly.
+  - The policy limits and costs are synthetic fixture numbers, not measurements.
+
+Not covered: real Worker lanes and routes (`worker/index.js`), measured limits from the isolated environment (#80, #203), and the Design frames.
 
 ## E7 · Release gate on a seeded ranking journey (#759)
 

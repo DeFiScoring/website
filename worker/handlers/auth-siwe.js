@@ -10,7 +10,7 @@ import {
   mintNonce, verifySiwe, findOrCreateUser, createSession, destroySession,
   buildSessionCookie, buildLogoutCookie, signSessionToken,
   requireSession, readCookie, verifySessionToken, toChecksumAddress,
-  isCrossSiteRequest,
+  isCrossSiteRequest, siweDomainsFor,
 } from "../lib/auth.js";
 import { RECENT_FACTOR_MS } from "../lib/identity-session.js";
 import { getSubscription } from "../lib/tiers.js";
@@ -72,10 +72,9 @@ export async function handleAuthVerify(request, env) {
   catch { return json({ success: false, error: "invalid_json" }, 400); }
 
   const { message, signature } = body || {};
-  const result = await verifySiwe(env, {
-    message, signature,
-    expectedDomains: allowedDomains(env),
-  });
+  const expectedDomains = siweDomainsFor(request, allowedDomains(env));
+  if (!expectedDomains) return json({ success: false, error: "domain_mismatch" }, 401);
+  const result = await verifySiwe(env, { message, signature, expectedDomains });
   if (!result.ok) return json({ success: false, error: result.error }, 401);
 
   let user, session;

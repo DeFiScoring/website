@@ -1,0 +1,179 @@
+# Decision: isolated architecture for the internal engineering intelligence system
+
+Decision: INT-001 (#1069). Status: **proposed, pending independent review**. Audited at `main` `0fb0165aaf98d613ad457df31551940f55f5dce2`.
+
+Contracts:
+- `tools/intel/contracts/threats.v1.json`: the threat matrix;
+- `tools/intel/contracts/interfaces.v1.json`: the interface and dependency contract for INT-001 to INT-030.
+
+Test: `test/intel-architecture.mjs`.
+
+This is an **internal engineering intelligence system**. It is not a customer-facing AI feature. It reads the repository's own CI results, admits reviewed facts about the codebase, and publishes signed releases to engineers' local machines. It has:
+- no route on `defiscoring.com`;
+- no binding to any production resource;
+- no access to customer data.
+
+## Audit at the pinned commit
+
+| Area | What exists on `main` | Consequence |
+|---|---|---|
+| Production Worker | `wrangler.jsonc`: one Worker `defiscoring` with routes on `defiscoring.com`, `workers_dev: true`, Workers AI, two KV namespaces, one D1 (`HEALTH_DB`), four crons. Secrets listed in `SECRETS.md`. | Every identifier in it is a production identifier. The intelligence config must contain none of them (INT-003 reads this file at check time; nothing is copied). |
+| Data-plane record | `docs/architecture/data-plane.md` (#193): bindings by phase for the production Worker; R2 needs owner approval. `test/data-plane.mjs` fails if `wrangler.jsonc` gains an unlisted binding type. | Intelligence resources go in a **separate** config. The production config, its record and its test stay unchanged. |
+| Preview isolation | `test/preview-isolation.mjs` (#80): production bindings need non-production counterparts. | The same pattern, applied to a different config: no shared resource. |
+| Workload isolation | `worker/lib/workload-isolation.js`: lane budgets inside the production Worker. | A pattern only. Intelligence code does not import `worker/` (T15). |
+| CI | `ci.yml` calls `tests.yml` and `security-quality.yml` behind a "CI verdict" job. `test/manifest.json` classifies every test. `test/lib/run-summary.mjs` emits `run-summary/1`. | CI is the **source**. Capture (INT-007 to INT-010) adds outputs and an artifact upload. It never changes a required check or a test outcome. |
+| Intelligence issues | INT-001 to INT-030 (#1069 to #1098); nothing implemented. Claims on 2026-12-19: S01 holds INT-001 to INT-003, S02 holds INT-004 to INT-006, S03 holds INT-007 to INT-009. | Layout shared with S02 and S03: code and contracts under `tools/intel/`, docs under `docs/intel/`. Neither site build publishes either. |
+
+## Data flow
+
+```mermaid
+flowchart LR
+  subgraph GH[GitHub: untrusted source]
+    A[GitHub Actions run<br/>tests.yml / ci.yml] -->|artifact upload| B[(Actions artifact)]
+  end
+  subgraph COL[Trusted collector: GitHub environment, protected branch]
+    C[Collector<br/>workflow_run, no checkout of the run's code]
+  end
+  B -->|download, SHA-256| C
+  C -->|signed upload: identity collector| D
+  subgraph CF[Intelligence Cloudflare scope: no production binding]
+    D[Ingest Worker<br/>auth, signature, replay, limits] -->|create-only| E[(R2 quarantine)]
+    D -->|message| Q[[Queue processing]]
+    Q -->|retries exhausted| DLQ[[Queue processing-dlq]]
+    Q --> P[Processor<br/>validate, redact, classify]
+    P -->|metadata| M[(D1 intelligence)]
+    P -->|content-addressed| V[(R2 evidence)]
+    M --> AD[Independent admission<br/>reviewer, separation of duties]
+    AD -->|signed manifest| R[(R2 releases)]
+  end
+  R -->|authenticated pull, verify signature and digests| L[Local sync client<br/>engineer machine]
+```
+
+The same flow in text, one hop per line:
+
+1. **GitHub Actions** runs the existing workflows and uploads structured records as an artifact (INT-007 to INT-010). Every byte of it is untrusted.
+2. **Trusted collector** (INT-011, INT-012):
+   - runs from `workflow_run` on a trusted workflow path;
+   - reads provenance from the GitHub API;
+   - downloads the artifact and computes its SHA-256;
+   - signs the upload with the `collector` identity.
+
+   It never executes code from the run it collects.
+3. **Authenticated Worker** (INT-013, INT-014, INT-018):
+   - verifies the signature, timestamp, nonce and environment;
+   - enforces payload limits;
+   - writes the bytes create-only to **quarantine R2** (INT-016);
+   - enqueues a message on **processing** (INT-017).
+4. **Processor** (INT-015, INT-017, INT-019, INT-020):
+   - validates the schema;
+   - redacts and classifies;
+   - writes metadata to **D1** and content-addressed evidence to **evidence R2**.
+
+   Failures retry with bounds and then go to the **DLQ**.
+5. **Independent admission** (INT-025, INT-026): a reviewer who is neither the submitter nor the processor moves a candidate to `admitted`, bound to its content digest. Register export, crosswalks and usage rights (INT-021 to INT-023) feed it.
+6. **Signed releases** (INT-027): the `release` identity signs a versioned manifest listing object digests, written to **releases R2**.
+7. **Local synchronization** (INT-028, INT-029):
+   - authenticates read-only;
+   - verifies the signature and each digest;
+   - refuses rollback;
+   - applies revocations first.
+
+## Trust zones and identities
+
+| Zone | Trust | Holds | Identity (INT-004 names) |
+|---|---|---|---|
+| GitHub Actions run | **untrusted**. PR code runs here. | artifacts | none (GITHUB_TOKEN, read-only) |
+| Collector | trusted, on a protected branch | the upload credential | `collector` |
+| Ingest Worker and quarantine | semi-trusted: authenticated but unvalidated bytes | quarantine objects | `collector` (write-only to ingest) |
+| Processor, D1, evidence | trusted after validation | metadata, evidence | `processor` |
+| Admission | trusted, human in the loop | decisions | `reviewer` (separate from `processor` and the submitter) |
+| Releases | trusted, signed | manifests, released objects | `release` |
+| Local client | **untrusted device**, verified data | a local copy of releases | `sync` (read-only, per client) |
+| Owner actions | out of band | provisioning, the account decision, key ceremonies | the designated owner, verified enrollment (never an email alone) |
+
+No identity is shared across zones. No intelligence identity holds a production secret, and no production identity is accepted by intelligence (T05).
+
+## Data classes
+
+| Class | Examples | May be stored in | May be released |
+|---|---|---|---|
+| `ci-public` | test ids, durations, pass or fail, workflow names | quarantine, D1, evidence | yes, after admission |
+| `ci-internal` | log excerpts, coverage, failure fingerprints | quarantine, evidence | only as quoted evidence, after admission |
+| `knowledge-candidate` | structured claims derived from CI records | D1 | no, until admitted |
+| `admitted-knowledge` | reviewed, digest-bound items | D1, releases | yes |
+| `restricted` | anything in which a secret was detected | quarantine only, until expiry | **never** |
+| `customer-data` | wallet sessions, emails, billing, account rows | **nowhere**: refused at ingest | **never** |
+
+## Resource isolation
+
+| Resource | Intelligence | Production | Rule |
+|---|---|---|---|
+| Cloudflare account | separate (decided 2026-12-19; see the owner decision below) | the production account | INT-003 refuses the production account id |
+| Worker | own name, `workers_dev: false`, no routes, no crons | `defiscoring` | no shared name, route or domain |
+| D1 | `INTEL_DB` | `HEALTH_DB` | distinct database, own migrations directory, never the root `migrations/` |
+| R2 | `INTEL_QUARANTINE`, `INTEL_EVIDENCE`, `INTEL_RELEASES`, all private | none today | no public bucket, no custom domain |
+| Queues | `intel-processing`, `intel-processing-dlq` | none today | consumer only in the intelligence Worker |
+| KV, AI, services | none | `PROFILE_CACHE`, `DEFI_CACHE`, `AI` | not allowed in the intelligence config |
+| Code | `tools/intel/` | `worker/` | no import in either direction (T15) |
+| Config | `tools/intel/infra/wrangler.jsonc` (INT-002) | `wrangler.jsonc` | the production config is not edited by this programme |
+
+### Owner decision: account (decided: separate account)
+
+| Option | Isolation | Cost and operations |
+|---|---|---|
+| **A. Separate Cloudflare account** (recommended) | Account-level. A leaked intelligence token cannot name a production resource. Billing and audit logs are separate. | A second account to administer, and its own plan for Queues and R2. |
+| B. Dedicated resources in the production account | Resource-level only. API tokens must be scoped per resource, and a mis-scoped token reaches production. | One bill. Lower set-up cost. |
+
+Status: **decided, option A (separate Cloudflare account)**, by the designated owner on 2026-12-19. The decision was given in session `DFS-20261219-INT-S01` and is recorded on #1069.
+
+Consequences:
+- the intelligence resources are created in a new Cloudflare account that holds no production resource;
+- INT-003 keeps account mode `separate`: the production account is denied, and the intelligence account id is the only one allowed;
+- provisioning is approved by the designated owner. The real account and resource ids replace the `UNPROVISIONED-` placeholders in both `tools/intel/contracts/bindings.v1.json` and `tools/intel/infra/wrangler.jsonc`, and the INT-003 preflight must pass before any deploy;
+- deploys still go only through INT-005's gated workflow.
+
+Option B is not used. Changing to it would need a new recorded owner decision and a change to the INT-003 allowlist.
+
+## Failure modes
+
+| Failure | Behaviour |
+|---|---|
+| Collector cannot verify provenance or digest | Nothing is uploaded; the CI run is unaffected. |
+| Ingest Worker down or over quota | The collector retries later. CI is never blocked: intelligence is outside every required check. |
+| Signature, replay or limit failure | Refused with a reason. Nothing is written to quarantine. |
+| Processor failure | Bounded retries, then the DLQ. Other messages continue (T12). |
+| Secret detected | The object is reclassed `restricted`, never processed, and expires. |
+| D1 or R2 unavailable | Messages stay on the queue. Nothing is partially admitted. |
+| Kill switch on, or its state unreadable | Ingestion refuses: fail closed (INT-006). |
+| Bad release | The client keeps the previous verified release. A revocation rolls clients back (INT-029). |
+| Isolation preflight fails | No deploy (INT-003 called by INT-005). |
+
+## Ownership
+
+| Area | INT issues | Session (2026-12-19 claims) |
+|---|---|---|
+| Architecture, resources, isolation | INT-001 to INT-003 | S01 |
+| Identities, IaC, limits | INT-004 to INT-006 | S02 |
+| CI schemas, instrumentation, coverage | INT-007 to INT-009 | S03 |
+| Everything else | INT-010 to INT-030 | unclaimed at audit |
+| Account decision, provisioning, key ceremonies, deploy approval | n/a | the designated owner |
+
+## Interfaces and dependencies
+
+`tools/intel/contracts/interfaces.v1.json` lists one entry for each of INT-001 to INT-030:
+- its stage;
+- `depends_on`, copied from the issue's Dependencies line;
+- `provides`: the interfaces it publishes;
+- `consumes`: interfaces from a direct dependency, or from INT-001.
+
+The test checks that the graph is acyclic and that every consumed interface has a provider.
+
+## Negative isolation tests (specified)
+
+Each threat in `threats.v1.json` carries at least one negative test with an owner. The cross-environment tests NT-T13-a to NT-T13-c, NT-T14-a and NT-T15-a are owned by INT-003. None of them needs production access or a deployment: they run on the config files and on synthetic fixtures.
+
+## Limitations
+
+- The programme proposal document linked from the issues was not reachable from this session. This record is written from the issue texts and the repository at the pinned commit, and must be reconciled with that proposal during review.
+- No quota, price or plan limit is stated here. Those come from INT-006 and the owner's plan.
+- No secret, account id or resource id is recorded.

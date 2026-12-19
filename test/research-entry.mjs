@@ -151,7 +151,13 @@ check("methodology §4 scopes 'never overridden by hand' to the wallet score",
 // required outright.
 const REHEARSAL_STEPS = {
   control: /node test\/research-journey-a11y\.cjs --expect-off\b/,
-  "flag-on build to a separate destination": /jekyll build\b[^\n]*--config _config\.yml,[^\n]*flag-on[^\n]*--destination\s+(?!_site\b)\S+/,
+  // Jekyll's `--config a,b --destination X`, or the Node build's overlay
+  // (scripts/build-site.mjs SITE_CONFIG / --config, SITE_OUT / --out), #79.
+  // Either way the copy must not land on _site or dist.
+  "flag-on build to a separate destination": new RegExp([
+    /jekyll build\b[^\n]*--config _config\.yml,[^\n]*flag-on[^\n]*--destination\s+(?!_site\b)\S+/.source,
+    /^(?=[^\n]*node scripts\/build-site\.mjs)(?=[^\n]*(?:SITE_CONFIG=|--config[ =])"?_config\.yml,[^\n]*flag-on)(?=[^\n]*(?:SITE_OUT=|--out[ =])(?!"?(?:_site|dist)\b)\S+)/.source,
+  ].join("|"), "m"),
   rehearsal: /SITE_DIR=\S+[^\n]*node test\/research-journey-a11y\.cjs(?![^\n]*--expect-off)/,
   "onboarding on the flag-on copy": /SITE_DIR=\S+[^\n]*node test\/onboarding-a11y\.cjs/,
   "access states on the flag-on copy": /SITE_DIR=\S+[^\n]*node test\/access-state-a11y\.cjs/,
@@ -179,6 +185,15 @@ function activationProblems(yml, flagOn) {
   check("activation guard: a flag-on build into _site (overwriting the default) is not the rehearsal build",
     activationProblems(full.join("\n").replace(/--destination \S+/, "--destination _site"), false).some((p) => /separate destination/.test(p)));
   check("activation guard: removing a neighbour suite fails", activationProblems(without(3), false).some((p) => /onboarding/.test(p)));
+  // The same rehearsal with the Node build (#79): the overlay replaces Jekyll.
+  const nodeBuild = "      - run: SITE_OUT=\"$RUNNER_TEMP/site-research-on\" SITE_CONFIG=_config.yml,\"$RUNNER_TEMP/flag-on.yml\" node scripts/build-site.mjs";
+  const nodeFull = full.map((l, i) => (i === 1 ? nodeBuild : l));
+  check("activation guard: the Node build's config overlay counts as the flag-on build",
+    activationProblems(nodeFull.join("\n"), true).length === 0, activationProblems(nodeFull.join("\n"), true));
+  check("activation guard: a Node flag-on build into _site or dist is not the rehearsal build",
+    ["_site", "dist"].every((d) => activationProblems(nodeFull.join("\n").replace(/SITE_OUT=\S+/, `SITE_OUT=${d}`), false).some((p) => /separate destination/.test(p))));
+  check("activation guard: a Node build without the flag-on overlay is not the rehearsal build",
+    activationProblems(nodeFull.join("\n").replace(/ SITE_CONFIG=\S+/, ""), false).some((p) => /separate destination/.test(p)));
   const yml = read(".github/workflows/tests.yml");
   const problems = activationProblems(yml, flag === "true");
   check("activation guard: tests.yml and _config.yml agree (#597)", problems.length === 0, problems);

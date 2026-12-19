@@ -5,10 +5,10 @@
 // watched-wallets list (/dashboard/watchlist/), where a failed read must say
 // "unavailable" and never "No watched wallets yet".
 //
-// Not part of `npm test` (needs _site/ and a browser). CI runs it in the
-// "Jekyll site build" job of .github/workflows/tests.yml. Locally:
+// Not part of `npm test` (needs a built site and a browser). CI runs it in
+// the site build job of .github/workflows/tests.yml. Locally:
 //
-//   bundle exec jekyll build
+//   npm run build
 //   node test/states-a11y.cjs
 "use strict";
 

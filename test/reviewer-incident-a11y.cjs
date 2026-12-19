@@ -14,7 +14,7 @@
 // Keyboard only; no horizontal overflow; no browser storage.
 //
 // Not part of `npm test` (needs _site/ and a browser). Locally:
-// bundle exec jekyll build && node test/reviewer-incident-a11y.cjs
+// npm run build && node test/reviewer-incident-a11y.cjs
 "use strict";
 
 const fs = require("node:fs");

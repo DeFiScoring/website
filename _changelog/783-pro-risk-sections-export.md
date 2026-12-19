@@ -6,3 +6,13 @@ These sections sit behind `pro_reports`, which stays off. Everything runs on sim
 - The time-weighted return keeps its exact value, for example 2/25, labelled "exactly +8%". It is never written in the money column.
 - Fix: a report shown in another currency or unit no longer relabels attached figures in CSV. Attached rows keep their own currency at unit 1, and print says so. Before, a USD 80,000 row in a EUR, unit-1000 report read as 80 million EUR.
 - Short numbers in attached print tables no longer wrap mid-value.
+
+- **Bug.** `rowsCsv` in `worker/lib/risk/pro-report-sections.js` wrote text
+  cells as they were. A label starting with `=`, `+`, `-` or `@` would run as
+  a spreadsheet formula, and a bare carriage return was not quoted.
+- **Fix.** It now uses the shared #778 cell rule (`csvCell` in
+  `assets/js/pro/export.js`): formula text is prefixed with `'`, decimals such
+  as `-82` stay numeric, and comma, quote, CR and LF are quoted. Every Pro
+  export now follows one rule.
+- `test/risk-pro-report-sections.mjs`: 3 new checks, which fail on the old
+  code.

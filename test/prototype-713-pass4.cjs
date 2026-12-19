@@ -47,6 +47,8 @@ const INV = [
   ["M11Phone", "denied", "denied request discloses zero fields", (t) => /0 fields disclosed/.test(t)],
   ["M11Phone", "quota", "quota stop: no overage or fallback", (t) => /No overage, no automatic purchase, no fallback/.test(t)],
   ["M11Phone", "*", "activity log holds no private values", (t) => !/Client asked|private note:/i.test(t)],
+  ["M11Phone", "granted", "activity history kept 90 days, with field counts (S06-2, S06-4)", (t) => /kept for 90 days, then deleted/.test(t) && /ok · \d+ fields/.test(t)],
+  ["M11Desk", "granted", "activity history kept 90 days, with field counts (S06-2, S06-4)", (t) => /kept for 90 days, then deleted/.test(t) && /ok · \d+ fields/.test(t)],
   ["M11Desk", "granted", "−15% answer is deterministic with EX-104", (t) => /1\.25 → 1\.0625/.test(t) && /EX-104/.test(t) && /Illustrative/.test(t)],
   ["M11Desk", "prohibited", "no order or credit decision depicted", (t) => /cannot trade, move funds, approve loans or make credit decisions/.test(t)],
   ["V19Review", "sameauthor", "same author cannot approve", async (t, sc, p) => (await p.$$eval("#dc-root button:not([disabled]):not([aria-pressed])", (bs) => bs.filter((b) => /^Approve/.test(b.textContent)).length)) === 0],

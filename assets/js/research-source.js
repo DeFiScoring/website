@@ -97,7 +97,11 @@
     }
     var data;
     try {
-      data = await getJson(FIXTURES + "rankings-" + cohort.id + "-" + date + ".json");
+      var file = FIXTURES + "rankings-" + cohort.id + "-" + date + ".json";
+      // q.memo (peers only): one fetch per file for the pages of one call (#537:
+      // peers fetched the same rankings file once per page). Nothing outlives
+      // the call, so a later failure is still reported as unavailable.
+      data = await (q.memo ? (q.memo[file] = q.memo[file] || getJson(file)) : getJson(file));
     } catch (e) {
       return { ok: false, reason: "unavailable", message: "The snapshot could not be loaded (" + e.message + ").",
         lastGood: cohort.snapshots.filter(function (d) { return d !== date; })[0] || null };
@@ -159,13 +163,25 @@
     return { dates: dates, date: hit };
   }
 
+  // Not found, with the resolver hint (#222 "unknown asset identifier"): where to
+  // search, and the assets whose ticker the input names. A ticker is never
+  // resolved to one asset here (#149); every match is listed.
+  async function notFound(id, message) {
+    var c = [];
+    try { if (id && !ID_RE.test(id)) c = await bySymbol(id); } catch (e) { c = []; }
+    var hint = c.length
+      ? " Assets with the ticker " + String(id).toUpperCase() + ": " + c.map(function (x) { return x.name + " (" + x.asset_id + ")"; }).join(", ") + "."
+      : " Search by name or ticker on the research index.";
+    return { ok: false, reason: "not-found", message: message + hint, candidates: c, resolver: "/research/?q=" + encodeURIComponent(id || "") };
+  }
+
   async function fixtureAsset(id, asOf) {
-    if (!ID_RE.test(id || "")) return { ok: false, reason: "not-found", message: id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier." };
+    if (!ID_RE.test(id || "")) return notFound(id, id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier.");
     var d;
     try {
       d = await getJson(FIXTURES + "assets/" + id + ".json");
     } catch (e) {
-      if (e.status === 404) return { ok: false, reason: "not-found", message: "No asset with identifier " + id + " in this dataset." };
+      if (e.status === 404) return notFound(id, "No asset with identifier " + id + " in this dataset.");
       return { ok: false, reason: "unavailable", message: "The asset record could not be loaded (" + e.message + ")." };
     }
     if (asOf && !DAY_RE.test(asOf)) return { ok: false, reason: "not-found", message: "'" + asOf + "' is not a date (YYYY-MM-DD).", snapshots: Object.keys(d.snapshots || {}).sort().reverse() };
@@ -230,13 +246,15 @@
   function groupOf(groups, id) { return groups.filter(function (g) { return g.members.indexOf(id) >= 0; })[0] || null; }
 
   async function fixturePeers(id, asOf) {
-    var pg = await peerGroups();
+    // Peer groups and the rankings do not depend on each other: fetch both at once.
+    var memo = {};
+    var both = await Promise.all([peerGroups(), fixtureRankings({ cohort: "fungible", as_of: asOf, sort: "rank", memo: memo })]);
+    var pg = both[0], first = both[1];
     var g = groupOf(pg.groups, id);
     var all = [];
-    var first = await fixtureRankings({ cohort: "fungible", as_of: asOf, sort: "rank" });
     if (!first.ok) return first;
     all = first.rows;
-    for (var p = 2; p <= first.pages; p++) all = all.concat((await fixtureRankings({ cohort: "fungible", as_of: asOf, sort: "rank", page: p })).rows);
+    for (var p = 2; p <= first.pages; p++) all = all.concat((await fixtureRankings({ cohort: "fungible", as_of: asOf, sort: "rank", page: p, memo: memo })).rows);
     var summary = function (r) {
       var og = groupOf(pg.groups, r.asset_id);
       return { asset_id: r.asset_id, name: r.name, symbol: r.symbol, rank: r.rank, peer_group_id: og ? og.id : null,

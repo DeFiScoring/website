@@ -5,7 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { classifyRow, summarise, ROW_CLASSES, HOLD_BACK_OPTIONS, scoreInScale, holdBackCurrentScore } from "../worker/lib/legacy-row-class.js";
-import { latestScoreFor } from "../worker/handlers/badge.js";
+import { latestScoreFor, handleScoreBadge } from "../worker/handlers/badge.js";
+import { handleShareCard } from "../worker/handlers/share-card.js";
 import { D1 } from "./d1.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -87,6 +88,30 @@ for (const r of rows) {
   const shown = await latestScoreFor(env, r.wallet);
   check(`current reader follows the selected rule for ${r.id}`, holdBackCurrentScore(r) ? shown === null : shown?.score === r.score);
 }
+
+// Literal expectations (#590 owner rule), independent of holdBackCurrentScore:
+// only the row whose four legacy flags all say real:false is withheld. Mixed
+// real/non-real rows, missing flags and non-boolean flags keep their score.
+const WITHHELD = new Set(["outage_575"]);
+for (const r of rows) {
+  if (!scoreInScale(r.score)) continue;
+  const shown = await latestScoreFor(env, r.wallet);
+  check(`literal rule: ${r.id} is ${WITHHELD.has(r.id) ? "withheld" : "shown as " + r.score}`,
+    WITHHELD.has(r.id) ? shown === null : shown?.score === r.score, { shown });
+}
+const label = (svg) => (/aria-label="([^"]*)"/.exec(svg) || [])[1] ?? "";
+for (const id of ["legacy_partly_unobserved", "legacy_missing_source_counts_unobserved"]) {
+  const r = rows.find((x) => x.id === id);
+  const badge = await handleScoreBadge(new Request("https://defiscoring.com/badge/" + r.wallet + ".svg"), env, r.wallet + ".svg");
+  const svg = await badge.text();
+  check(`mixed signals (${id}): the badge shows ${r.score}, not "no scan yet"`,
+    badge.status === 200 && label(svg).includes(String(r.score)) && !svg.includes("no scan yet"), label(svg));
+  const card = await (await handleShareCard(new Request("https://defiscoring.com/card/" + r.wallet + ".svg"), env, r.wallet + ".svg")).text();
+  check(`mixed signals (${id}): the share card shows ${r.score}`, card.includes(">" + r.score + "<") || card.includes(String(r.score)), card.slice(0, 200));
+}
+const allFalse = rows.find((x) => x.id === "outage_575");
+const heldSvg = await (await handleScoreBadge(new Request("https://defiscoring.com/badge/" + allFalse.wallet + ".svg"), env, allFalse.wallet + ".svg")).text();
+check("all four flags real:false: the badge says \"no scan yet\" and carries no number", heldSvg.includes("no scan yet") && !/\d{3}/.test(label(heldSvg)), label(heldSvg));
 
 check("missing legacy flags alone do not prove a total outage", !holdBackCurrentScore({ score: 575, source_json: '{"aave":{"real":false}}' }));
 check("a versioned row takes precedence over legacy outage flags", !holdBackCurrentScore({ score: 575, source_json: JSON.stringify({ model: "2026.12", aave: { real: false }, univ3: { real: false }, snapshot: { real: false }, account: { real: false } }) }));

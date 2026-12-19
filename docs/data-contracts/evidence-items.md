@@ -7,7 +7,7 @@ Tests: `test/evidence.mjs`. Proposed storage: `test/fixtures/evidence-items/prop
 ## What this adds, and what it does not
 
 - **Adds:** evidence items with a stance, the counterevidence rule, public redaction, documentation fields for sources, and a foreign-key check from stored observations to that documentation.
-- **No new route.** The payload is for `GET /api/v1/assets/{id}/evidence`, which #222 creates. #184 extends that route's contract. `GET /api/v1/sources` is the public view of the one source registry. Both routes wait for S03 to add them to `V1_ROUTES`.
+- **No new route.** The payload is for `GET /api/v1/assets/{id}/evidence`, which #222 creates. #184 extends that route's contract. `GET /api/v1/sources` is the public view of the one source registry. #222's route is now declared (`worker/handlers/v1/evidence.js`) and serves this payload as `data.evidence_items`, points in time at the snapshot's as-of, with the override markers. `GET /api/v1/sources` still waits for S03.
 - **No second source registry.** The "source registry" overlap on #200 is still open. The documentation fields below are added to whichever table S03 rules is the registry. Until then, the functions take documentation entries as input.
 - **No copied bytes.** An item points at the immutable evidence store (`evidence_objects.ref`, #196) and never copies its bytes.
 

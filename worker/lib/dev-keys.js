@@ -8,6 +8,8 @@
 //   draftKey → confirmKey (raw shown once) | cancelDraft (nothing issued)
 //   rotateKey → new key, old key valid only for a bounded overlap
 //   revokeKey → refused from the next request on
+//   (rotate and revoke need a key admin of the key's own tenant; anyone
+//    else gets not_found, exactly like a nonexistent key: S12 criterion 23)
 //   authenticate → { tenant, key_id, env, scopes, books } or a refusal code
 //   chargeKey → counted or refused; a lost counter refuses, never estimates
 //
@@ -93,9 +95,21 @@ export function confirmKey(store, draft_id, { now, random, pepper, actor }) {
 }
 
 /** New key with the same grants; the old one keeps working for `overlap_ms` only. */
-export function rotateKey(store, key_id, { now, random, pepper, actor, overlap_ms }) {
+/**
+ * Rotate and revoke act on a key by id, so they must check who asks.
+ * isKeyAdmin(tenant, actor) is supplied by the caller (tenant membership and
+ * role); a missing or throwing callback refuses: there is no default that
+ * lets anyone through.
+ */
+function canManage(k, actor, isKeyAdmin) {
+  if (!actor || typeof isKeyAdmin !== 'function') return false;
+  try { return isKeyAdmin(k.tenant, actor) === true; } catch { return false; }
+}
+
+export function rotateKey(store, key_id, { now, random, pepper, actor, overlap_ms, isKeyAdmin }) {
   const old = store.keys.get(key_id);
-  if (!old || old.revoked_at != null) return fail('not_found');
+  // Another tenant's key answers exactly like a nonexistent one.
+  if (!old || old.revoked_at != null || !canManage(old, actor, isKeyAdmin)) return fail('not_found');
   if (old.rotated_to) return fail('already_rotated');
   if (!Number.isInteger(overlap_ms) || overlap_ms < 0 || overlap_ms > MAX_OVERLAP_MS) return fail('invalid_overlap');
   const d = draftKey(store, { tenant: old.tenant, env: old.env, scopes: old.scopes, books: old.books, tenantBooks: old.books,
@@ -109,9 +123,10 @@ export function rotateKey(store, key_id, { now, random, pepper, actor, overlap_m
   return c;
 }
 
-export function revokeKey(store, key_id, { now, actor }) {
+export function revokeKey(store, key_id, { now, actor, isKeyAdmin }) {
   const k = store.keys.get(key_id);
-  if (!k) return fail('not_found');
+  // Another tenant's key answers exactly like a nonexistent one.
+  if (!k || !canManage(k, actor, isKeyAdmin)) return fail('not_found');
   if (k.revoked_at == null) k.revoked_at = now;
   audit(store, { at: now, actor, action: 'key.revoke', key_id });
   return { ok: true, key: redact(k) };

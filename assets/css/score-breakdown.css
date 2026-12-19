@@ -165,7 +165,7 @@
 .defi-breakdown-modal__cite {
   margin: 12px 0 0;
   font-size: 12px;
-  color: #9fb0c4;
+  color: var(--tok-text-dim);
 }
 .defi-breakdown-modal__cite a { color: inherit; text-decoration: underline; }
 

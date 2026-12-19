@@ -59,13 +59,14 @@ check("fixture: a lockfile entry without a hash fails", lockProblems("numpy==2.1
   const wr = /\.py\b|python/i.test(read("wrangler.jsonc"));
   check("no Python file under worker/ or functions, and no runtime module or wrangler config refers to Python", !pyInRuntime.length && !refs.length && !wr, { pyInRuntime, refs, wr });
   const wf = tracked.filter((f) => f.startsWith(".github/workflows/")).filter((f) => /setup-python|pip install|python3? -m pip/.test(read(f)));
-  check("no workflow installs Python (Python is not admitted; the decision is open)", wf.length === 0, wf);
+  check("no workflow installs Python (Python is not admitted: decision (A), 2026-12-19)", wf.length === 0, wf);
 }
 
 // Decision record.
 {
   const rec = read("docs/models/toolchain-decision.md");
-  check("decision record: status is 'proposed' (adoption is left to the recorded decision)", /^Status: proposed\b/m.test(rec));
+  check("decision record: status is 'accepted' with a date and the deciding role, and names option (A)", /^Status: accepted \(\d{4}-\d{2}-\d{2}, designated owner\)/m.test(rec) && /\*\*Decision:\*\* option \(A\)/.test(rec));
+  check("decision record: refresh_scores.py is gone and its JavaScript replacement exists (#530 follow-up)", !fs.existsSync(path.join(root, "scripts/refresh_scores.py")) && fs.existsSync(path.join(root, "scripts/refresh-scores.mjs")));
   check("decision record: states each option with a disposition", ["(A)", "(B)", "(C)"].every((o) => rec.includes(o)) && /deferred/i.test(rec));
   check("decision record: attaches the spike figures", rec.includes("validation/spikes/toolchain/compare.mjs") && /fit time/i.test(rec) && /licen[cs]e/i.test(rec));
   check("decision record: makes no claim that either toolchain is more accurate", !/\bmore accurate\b(?! risk estimates\b)|\bbetter estimates\b|\bsuperior accuracy\b/i.test(rec.replace(/no claim[^.]*\./gi, "")));
