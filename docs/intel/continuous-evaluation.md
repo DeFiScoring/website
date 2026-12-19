@@ -16,11 +16,14 @@ flowchart LR
 | Stage | Issue | Module | Contract | Tests |
 |---|---|---|---|---|
 | Longitudinal evaluation | INT-067, #1135 | `tools/intel/eval/longitudinal.mjs`, CLI `longitudinal-cli.mjs` | `longitudinal-eval.v1.json` (`intel.longitudinal-eval.v1`) | `test/intel-longitudinal-eval.mjs` |
+| Research gaps | INT-068, #1136 | `tools/intel/eval/gaps.mjs`, `skills.mjs`, CLI `gaps-cli.mjs` | `research-gaps.v1.json` (`intel.research-gaps.v1`) | `test/intel-research-gaps.mjs` |
+| Curriculum | INT-069, #1137 | `tools/intel/eval/curriculum.mjs`, CLI `curriculum-cli.mjs` | `curriculum.v1.json` (`intel.curriculum.v1`) | `test/intel-curriculum.mjs` |
 
 Dependencies that are not on main are consumed as declared interfaces:
 - INT-062 (#1130), held-out datasets: unclaimed. Cohorts carry a `split` per task until INT-062 defines a registry.
 - INT-064 (#1132), qualification: Session 22, not on main. Reports here never qualify anything; they are inputs to it. The Wilson interval uses the same z (1.959964) and formula as INT-064's `wilson()`, pinned by a test, until both can import one helper.
 - INT-066 (#1134), negative tests: Session 22.
+- INT-022 (#1090), identity crosswalk: Session 08, PR #1150. Source resolution is an injected adapter with the same statuses as its `resolve()` (`resolved`, `pending` or `unknown`).
 
 ## INT-067: longitudinal model and specialist evaluation
 
@@ -98,3 +101,152 @@ The suite makes 70 checks on synthetic cohorts (80 held-out tasks over two skill
 - the series, the contract drift check and the CLI.
 
 I ran the suite against 22 hand-made mutants of the module; every one was caught.
+
+## INT-068: automatic research-gap discovery
+
+### Skill registry (shared with INT-069)
+
+`tools/intel/eval/skills.mjs` defines the registry: `intel.skill-registry/1 { skills: [{ skill, risk: high | medium | low, prerequisites }], digest }`.
+- **Prerequisites** form a DAG over registered skills. A cycle, a self-prerequisite, an unknown prerequisite, a duplicate skill or an edited digest is rejected.
+- **Helpers:** `topoOrder`, `dependents` (transitive) and `prerequisitesOf` (transitive).
+
+### Interface
+
+```js
+import { discover, checkCitations } from "tools/intel/eval/gaps.mjs";
+discover({ registry, reports, knowledge, now, resolveSource?, target?, min_n?, max_age_days? })
+// → { ok: true, result: { gaps, warnings, inputs, options, digest } } | { ok: false, code }
+checkCitations(result, { reports, knowledge })   // → { ok, problems }
+```
+
+CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command line has no source resolver, so source staleness is not claimed there. `--write-contract` regenerates the contract.
+
+### Gap kinds and evidence
+
+| Kind | Derived from | Evidence cited |
+|---|---|---|
+| `regressed_skill` | the latest INT-067 report per subject: the per-skill held-out verdict `regressed` (exploratory, as INT-067 marks it) | report digest, path, fixed and broken counts, broken tasks, p |
+| `failing_skill` | the same report: the Wilson **upper** bound of the held-out pass rate is below `target` (0.8), with at least `min_n` (20) pairs | report digest, path, k, n, interval |
+| `unmeasured_skill` | a registered skill with fewer than `min_n` held-out pairs in that report | an absence: report digest, path, pairs found |
+| `missing_evidence` | a registered skill with no **admitted** knowledge item. Candidates awaiting admission are counted but do not count as evidence | an absence: knowledge-set digest, admitted found 0, awaiting found |
+| `stale_knowledge` | an admitted item that was never verified, is older than `max_age_days` (90), has a newer source revision, or has a source that resolves `pending` or `unknown` | item id, verified time, revision, source status, current revision |
+
+**Priority** = risk weight (3, 2, 1) × (1 + transitive dependents) × kind weight (regressed 4, failing 3, missing evidence 2, stale 1, unmeasured 1). Ties are broken by kind, skill, subject and id. Each gap is `proposed`, with a deterministic `gap_` id.
+
+**No fabricated evidence.**
+- A gap cites only input objects, copies their values, and states an absence as the query that found nothing.
+- `checkCitations` re-resolves every reference against the inputs. It reports `report_not_in_inputs`, `value_differs:<field>`, `knowledge_not_in_inputs` and `absence_false`.
+- A sample too small or too uncertain to show failure produces no `failing_skill` gap. It produces `unmeasured_skill` instead, or nothing.
+
+**Inputs that contribute nothing** are listed under `warnings` instead:
+- a report whose digest does not match its content;
+- a malformed knowledge item;
+- a reported skill that is not in the registry.
+
+### Failure modes and limitations
+
+- **Per-skill signals are exploratory.** No multiple-comparison correction is applied; they are inputs for a person to prioritise, not findings.
+- **Latest report only.** Only the latest report per subject is used, so a regression that recovered within the window is not shown.
+- **Staleness.** It depends on caller-declared `verified_at` and revisions and on the injected resolver. Without a resolver, only age is checked.
+- **Priority weights** are provisional and need the owner's calibration.
+- **Absence is relative.** "Missing evidence" means missing from the knowledge set given; it does not mean the knowledge does not exist anywhere.
+
+### Tests
+
+```
+node --no-warnings --import ./test/lib/net-guard.mjs test/intel-research-gaps.mjs
+```
+
+The suite makes 48 checks.
+
+**Fixtures:** five skills with prerequisites, an INT-067 report over 120 held-out tasks, and seven knowledge items.
+
+**Planted gaps.** Exactly the eight planted gaps are found, in priority order:
+- caching: regressed, failing and missing evidence;
+- queries: failing;
+- docs: unmeasured, and stale because its source is ambiguous;
+- parsing: stale because its source was superseded, and stale by age.
+
+**What the suite checks:**
+- every citation resolves, and tampered citations are caught;
+- a clean control finds no gaps;
+- uncertain samples (22/30, or only 10 tasks) produce no failing gap;
+- tampered reports and malformed items contribute nothing;
+- results are deterministic;
+- the registry rules hold;
+- the contract matches and the CLI works.
+
+I ran the suite against 20 hand-made mutants of `gaps.mjs` and `skills.mjs`; every one was caught.
+
+## INT-069: curriculum and task-difficulty progression
+
+### Interface
+
+```js
+import { masteryFrom, plan } from "tools/intel/eval/curriculum.mjs";
+masteryFrom(int067Report, learner)   // → { ok, mastery: { skill: { status, k, n, ci, report } } } | { ok: false, code }
+plan({ registry, training, heldout, mastery, learner, history?, gaps?, seed?, k?, per_skill?, ... })
+// → { ok: true, plan: { skills: [{ skill, state, mastery, level, blocked_by, tasks }], selection, inputs, digest } } | { ok: false, code }
+```
+
+CLI: `node tools/intel/eval/curriculum-cli.mjs plan <input.json>`, where the input carries `report` and mastery is derived from it. `--write-contract` regenerates the contract.
+
+### Separate training and held-out cohorts
+
+| Input | Shape | Use |
+|---|---|---|
+| Training pool | `{ task, digest, skill, difficulty 1..5, answer? }` | the only tasks ever selected |
+| Held-out list | `{ digest, skill }` and nothing else | evaluation material: checked for overlap, never selected |
+| Mastery | from `masteryFrom()`: held-out counts and a Wilson interval per skill | gates progression |
+
+**No evaluator leakage.**
+- A held-out entry that carries any other field, such as an answer or a prompt, is refused (`heldout_answer_exposed`).
+- A training task whose digest is on the held-out list is refused (`heldout_overlap`). The selection is re-checked against the list before it is returned.
+- History may only reference training tasks (`history_unknown_task`).
+- **The planner never sees held-out task ids, results or answers.** `masteryFrom` passes on only counts, intervals and the report digest.
+- **A report counts toward mastery only when all of these hold:**
+  - its digest checks (`report_rejected` otherwise);
+  - it is about this learner (`subject_mismatch`);
+  - it is `qualifying`, from measured runs (`report_not_qualifying`);
+  - its evaluator is neither the learner nor the learner's operator (`evaluator_not_independent`).
+- **Training results never count.** INT-067's per-skill comparison covers held-out tasks only, so a skill measured only on training tasks stays unmastered.
+
+### Progression
+
+- **Mastery.** A skill is `mastered` when its held-out Wilson **lower** bound is at least 0.8 on at least 20 tasks. With 20 or more tasks below that, it is `failed`. With fewer than 20, or no measurement at all, it is `unmeasured`.
+- **Gate.** A skill opens only when every prerequisite, transitively, is mastered. Otherwise it is `blocked`, with `prerequisite_failed` or `prerequisite_unmeasured` for each unmastered prerequisite, and it gets **no tasks**. A skill already mastered on held-out stays `mastered` even if a prerequisite later fails, because its mastery is measured.
+- **Difficulty.**
+  - It is replayed from training history per skill, starting at level 1.
+  - After 5 attempts at the current level, the level goes up when 4 or more passed (≥ 0.8) and down when 2 or fewer passed (≤ 0.4).
+  - Attempts at other levels do not move it.
+  - Beyond the pool's top level, nothing is invented: the skill gets no tasks and `available` is 0.
+- **Selection.**
+  - Open skills are ordered by INT-068 gap priority when gaps are given, then by prerequisite order.
+  - Within a level, tasks not yet passed come first, then by a seeded hash.
+  - The plan is capped at `per_skill` (4) tasks per skill and `k` (10) in total.
+  - Plans are deterministic and digest-bound. Inputs are recorded by digest, and the seed is hashed.
+
+### Failure modes and limitations
+
+- **Overlap check.** Only exact digest overlap is detected. Near-duplicate tasks (paraphrases) need a similarity check, which is not built.
+- **Declared metadata.** Difficulty is declared by the pool, and the held-out list is declared by the caller until INT-062 (#1130) provides a registry.
+- **Mastery is a snapshot** of one report. Re-evaluating and decaying mastery over time is left open.
+- **Provisional defaults.** The thresholds, window and caps are provisional and need the owner's calibration.
+- **Plans only.** The planner produces plans; it does not run training. Nothing is trained, and no model is acquired.
+
+### Tests
+
+```
+node --no-warnings --import ./test/lib/net-guard.mjs test/intel-curriculum.mjs
+```
+
+The suite makes 61 checks on synthetic data: five skills, a 120-task held-out report, and a 60-task training pool over three levels. It covers:
+- **Blocking.** Planning is blocked by failed queries. Once queries is mastered, planning opens. An unmeasured prerequisite blocks, and a failed root blocks transitively.
+- **Mastery thresholds.** 26/30 is failed, and 10/10 on 10 tasks is unmeasured.
+- **Difficulty.** It moves up and down, does not move on mixed or short runs, and ignores replays at easier levels.
+- **Leakage guards.** Overlap, exposed answers or prompts, self-evaluation, synthetic, foreign or tampered reports, and held-out ids in history are each refused. No held-out digest or id appears in any plan.
+- **Ordering and caps.** Gap-driven ordering, the `k` and per-skill caps, and seed behaviour.
+- **Determinism and malformed input.**
+- **The contract drift check and the CLI.**
+
+I ran the suite against 20 hand-made mutants; every one was caught.
