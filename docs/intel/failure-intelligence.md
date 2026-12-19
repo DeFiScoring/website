@@ -16,6 +16,7 @@ flowchart LR
 |---|---|---|---|---|
 | Failure fingerprints | INT-037, #1105 | `tools/intel/lib/failure-fingerprint.mjs`, CLI `fingerprint-cli.mjs` | `failure-fingerprint.v1.json` (`intel.failure-fingerprint.v1`) | `test/intel-failure-fingerprint.mjs` |
 | Root causes | INT-038, #1106 | `tools/intel/lib/root-causes.mjs`, CLI `root-causes-cli.mjs` | `root-causes.v1.json` (`intel.root-causes.v1`) | `test/intel-root-causes.mjs` |
+| Repair patterns | INT-039, #1107 | `tools/intel/lib/repair-patterns.mjs`, CLI `repair-patterns-cli.mjs` | `repair-pattern.v1.json` (`intel.repair-pattern.v1`) | `test/intel-repair-patterns.mjs` |
 
 Where the stages sit in the INT-001 architecture:
 - They consume records that INT-011 to INT-017 have collected, validated, classified and quarantined.
@@ -222,3 +223,105 @@ The suite makes 93 checks on synthetic artifacts and synthetic reviews, covering
 - the contract drift check and the CLI.
 
 I ran the suite against 22 hand-made mutants of the rules, one per rule. Every mutant was caught.
+
+## INT-039: repair-pattern candidates
+
+A repair pattern says: failures of this shape (repository, suite, assertion, kind, normalised message) were repaired by a reviewed change at these paths. It also says the evidence shows the failure before the change and the pass after it.
+
+It is `knowledge-candidate` data:
+- it is bound to a content digest;
+- `admitted` is always `false`;
+- it goes to INT-025 independent admission (#1093) before anything may use it.
+
+Nothing in this module admits, approves or releases.
+
+### Interface
+
+```js
+import { deriveCandidate, verifyCandidate, admissionSubmission } from "tools/intel/lib/repair-patterns.mjs";
+
+deriveCandidate({ entries, links, changes, title, summary, constraints })
+// entries: an INT-038 ledger (replayed here); links: confirmed hypothesis ids;
+// changes: { [hypothesisId]: { repository, number, head_sha, files: [{ path, status, additions, deletions }] } }
+// → { ok: true, candidate } | { ok: false, codes } (refused) | { ok: false, code } (malformed or unsafe)
+verifyCandidate(candidate)       // → { ok, codes }: shape, admitted === false, digest, id
+admissionSubmission(candidate)   // → { ok, submission }: the INT-025 handoff, initial state "quarantine"
+```
+
+CLI: `node tools/intel/lib/repair-patterns-cli.mjs derive <request.json>`, `verify <candidate.json>` and `--write-contract`.
+
+### Qualification rules (`rp/1`)
+
+| Rule | Refusal code |
+|---|---|
+| The ledger replays: every `rc/1` rule is re-run | `ledger_invalid` |
+| Each link is a known hypothesis that is confirmed now. Reopened, withdrawn, refuted or untested links do not count | `link_unknown`, `link_not_confirmed` |
+| The link's stored evidence still passes `rc/1`. This is re-checked here, not taken from the state | `link_unverified` |
+| **Review gate**, applied again: an independent approval on the head commit and no outstanding changes requested | `repair_unreviewed`, `repair_self_approved`, `repair_review_stale`, `repair_changes_requested` |
+| **No passing-only claims:** a trusted failure before the fix *and* a trusted pass after it | `passing_only` |
+| The change is not test-only: a change touching only `test/`, `fixtures/`, `*.test.*` or `*.spec.*` files fails | `test_only_repair` |
+| The changed files belong to the linked PR (repository, number, head commit) and are not empty | `changes_mismatch`, `changes_missing` |
+| All links share one repository and one failure kind | `scope_mismatch` |
+
+Text fields (title, summary, constraints) and changed-file entries are checked for shape. A credential-shaped text is rejected without a trace (`text_unsanitized`).
+
+INT-034 suspects are never read, so they never appear in a candidate.
+
+### Candidate
+
+`{ id, digest, admitted: false, schema: "intel.repair-pattern-candidate/1", rules, data_class, title, summary, failures, cases, applicability, provenance }`
+
+- `digest` is SHA-256 over the canonical JSON of everything except `id`, `digest` and `admitted`; `id` is `rpc_` plus its first 24 hex digits.
+- **Before and after evidence.** For each case:
+  - the confirmation entry hash and the evidence digest;
+  - the repair (PR, head, merge commit, approvers);
+  - `before` (trusted failure commits and their count);
+  - `after` (trusted pass commits and their count);
+  - the changed files.
+- **Applicability.** It records:
+  - the repository and failure kind;
+  - code paths and test paths (kept separate);
+  - `valid_from` (merge commits);
+  - `observed_cases`;
+  - caller constraints;
+  - a fixed scope note: the pattern is evidence only for this repository, these paths and this kind.
+- **Determinism.** The same inputs give the same digest, whatever the order of links or files.
+
+### Admission handoff
+
+`admissionSubmission` produces a submission that:
+- names the subject by id and digest;
+- enters INT-025 in `quarantine`;
+- cites the confirmation and evidence digests a reviewer must check;
+- lists who may **not** review it: the repair author, the confirmer and the PR approvers.
+
+INT-025's contract (`intel.admission-state.v1`, Session 09) is not on main yet, so this shape is assumed and marked as such in the contract.
+
+### Failure modes and limitations
+
+- **Pattern = observed cases.** A candidate generalises nothing beyond the cases it lists. Grouping similar repairs across different paths is left to reviewers and later work.
+- **Test-path rule.** It is a heuristic for this repository's layout. A code change that is effectively test-only (for example, a mock under `worker/`) is not caught.
+- **Changed-file data.** It is caller-supplied, as GitHub returns it, and is checked only against the PR number, head commit and repository bound in the ledger.
+- **Defence in depth.** The `rc/1` re-check and review gate cannot be reached through public inputs, because INT-038's replay already refuses such ledgers. The suite exercises them white-box by stubbing the loader.
+- **Admission adapter.** It is provisional until INT-025 lands.
+- **Regression fixtures.** INT-040 (#1108, PR #1177) builds replayable fixtures from historical failures. A later change could attach one to a case as further before/after evidence; that is not done here.
+
+### Tests
+
+```
+node --no-warnings --import ./test/lib/net-guard.mjs test/intel-repair-patterns.mjs
+```
+
+The suite makes 82 checks over synthetic ledgers with three failures repaired by three PRs. It covers:
+- the happy path and multi-link candidates;
+- unreviewed, self-approved, stale and changes-requested repairs, each refused by INT-038 and forged into a re-hashed ledger (`ledger_invalid`);
+- passing-only, untrusted-only and no-pass-after claims, refused and forged the same way;
+- white-box defence checks;
+- reopened, withdrawn and unknown links;
+- test-only changes and mismatched changed files;
+- credential-shaped text;
+- candidate tampering;
+- the admission handoff;
+- the contract drift check and the CLI.
+
+I ran the suite against 18 hand-made mutants of the module; every one was caught.
