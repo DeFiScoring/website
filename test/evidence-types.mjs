@@ -3,7 +3,8 @@
  * One synthetic valid envelope per type; the five negative fixtures from the
  * issue, each rejected with a distinct reason; the corroboration rule; a
  * credential pattern test over every fixture locator; a classification for
- * every fetch() call site in worker/; and the doc/version/changelog pin.
+ * every outbound call site in worker/ (fetch() and an injected fetchImpl());
+ * and the doc/version/changelog pin.
  * Synthetic data only.
  */
 import fs from "node:fs";
@@ -15,6 +16,7 @@ import {
   validateEnvelope, independent, containsCredential, safeLocator,
 } from "../worker/lib/evidence.js";
 import { fieldPermitted, CHANNELS, PERMIT_REASON, REDISTRIBUTION_CLASSES } from "../worker/lib/licence-class.js";
+import { callSitesInSource, scanCallSites } from "../scripts/outbound-call-sites.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -119,31 +121,12 @@ check("safeLocator strips keys from paths and query strings",
 check("safeLocator is stable: same request, same locator, regardless of parameter order",
   safeLocator("GET", "https://x.invalid/p?b=2&a=1") === safeLocator("get", "https://x.invalid/p?a=1&b=2"));
 
-/* ---------- every fetch() call site is classified ---------- */
-function walk(dir) {
-  return fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((d) =>
-    d.isDirectory() ? walk(path.join(dir, d.name)) : d.name.endsWith(".js") ? [path.join(dir, d.name)] : []);
-}
-const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "return", "function"]);
-const fnRe = /^\s*(?:export\s+)?(?:async\s+)?function\s+([\w$]+)|^\s*(?:export\s+)?(?:const|let)\s+([\w$]+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*=>|^\s{2}(?:async\s+)?([\w$]+)\s*\([^)]*\)\s*\{/;
-const sites = new Set();
-for (const f of walk("worker")) {
-  // Classify each caller of the scoring transport by its own evidence type.
-  if (f === path.join("worker", "lib", "scoring-fetch.js")) continue;
-  let cur = "<module>";
-  for (const line of fs.readFileSync(path.join(root, f), "utf8").split("\n")) {
-    const m = line.match(fnRe);
-    const name = m && (m[1] || m[2] || m[3]);
-    if (name && !KEYWORDS.has(name)) cur = name;
-    if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue;
-    if (/^\s*async fetch\(/.test(line)) continue;          // the Worker's own handler
-    // scoringFetch and nft.js's tierFetch are transport wrappers: each caller
-    // is a call site of its own, classified by the evidence it reads.
-    if (/(?<![.\w])(?:fetch|scoringFetch|tierFetch)\(/.test(line)) sites.add(`${f.split(path.sep).join("/")}#${cur}`);
-  }
-}
+/* ---------- every outbound call site is classified ---------- */
+// fetch(), an injected fetchImpl() and the transport wrappers; the scanner is
+// shared with scripts/trust-register.mjs (scripts/outbound-call-sites.mjs).
+const sites = scanCallSites(root);
 const unclassified = [...sites].filter((s) => !CALL_SITES[s]);
-check(`every fetch() call site in worker/ (${sites.size}) is classified into one evidence type or non_evidence`,
+check(`every outbound call site in worker/ (${sites.size}) is classified into one evidence type or non_evidence`,
   unclassified.length === 0, { unclassified, hint: "add it to CALL_SITES in worker/lib/evidence.js" });
 const badType = Object.entries(CALL_SITES).filter(([, v]) => v.type !== "non_evidence" && !EVIDENCE_TYPES[v.type]);
 const badSub = Object.entries(CALL_SITES).filter(([, v]) => v.sub_kind && !EVIDENCE_TYPES[v.type]?.sub_kinds.includes(v.sub_kind));
@@ -159,6 +142,39 @@ check("the stale-site check flags a synthetic missing key",
 for (const mod of ["worker/lib/providers.js", "worker/lib/prices.js", "worker/lib/nft.js"]) {
   check(`${mod}: every call site classified`, [...sites].filter((s) => s.startsWith(mod)).every((s) => CALL_SITES[s]));
 }
+
+/* ---------- injected fetchImpl() counts as outbound ---------- */
+{
+  const SYN = "worker/lib/synthetic-injected.js";
+  const src = [
+    "// fetchImpl(commented) is not a call",
+    "export async function readFeed(url, { fetch: fetchImpl = globalThis.fetch } = {}) {",
+    "  const res = await fetchImpl(url);",
+    "  return res.json();",
+    "}",
+    "export async function viaBinding(env) {",
+    "  return env.SERVICE.fetchImpl(\"https://x.invalid\");",
+    "}",
+    "function wrap(fetchImpl) {",
+    "  return async function inner(r) { return fetchImpl(r.url); };",
+    "}",
+  ].join("\n");
+  const found = callSitesInSource(SYN, src);
+  check("scanner: a synthetic file with an injected fetchImpl() call is detected", found.has(`${SYN}#readFeed`), [...found]);
+  check("scanner: a member call obj.fetchImpl() and a commented fetchImpl( are not counted", !found.has(`${SYN}#viaBinding`) && found.size === 2, [...found]);
+  check("scanner: a fetchImpl() inside a returned closure is named after the enclosing declaration", found.has(`${SYN}#wrap`), [...found]);
+  check("scanner: an unclassified new fetchImpl() site fails the classification check",
+    [...found].some((s) => !CALL_SITES[s]) && [...new Set([...sites, ...found])].filter((s) => !CALL_SITES[s]).includes(`${SYN}#readFeed`), [...found]);
+  check("scanner: fetch(), fetchImpl(), scoringFetch() and tierFetch() all count; fetchImplFoo() does not",
+    ["fetch(u)", "fetchImpl(u)", "scoringFetch(u)", "tierFetch(u)"].every((c) => callSitesInSource("w.js", `function f() {\n  return ${c};\n}`).size === 1)
+      && callSitesInSource("w.js", "function f() {\n  return fetchImplFoo(u);\n}").size === 0);
+}
+check("worker/lib/ingest-market-sink.js#fetchTransport is found by the scan and classified market_feed",
+  sites.has("worker/lib/ingest-market-sink.js#fetchTransport") && CALL_SITES["worker/lib/ingest-market-sink.js#fetchTransport"]?.type === "market_feed",
+  CALL_SITES["worker/lib/ingest-market-sink.js#fetchTransport"]);
+check("worker/lib/chain/egress.js#rpcCall is found by the scan and classified chain_state (chain RPC)",
+  sites.has("worker/lib/chain/egress.js#rpcCall") && CALL_SITES["worker/lib/chain/egress.js#rpcCall"]?.type === "chain_state",
+  CALL_SITES["worker/lib/chain/egress.js#rpcCall"]);
 
 /* ---------- documentation, version, changelog ---------- */
 const doc = fs.readFileSync(path.join(root, "docs/data-contracts/evidence-types.md"), "utf8");
