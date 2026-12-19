@@ -391,8 +391,11 @@ export async function mintRegistryId(db, kind, opts = {}) {
 // Status of an asset at valid time `asOf`, as recorded by `knownAt`, rebuilt
 // from its events (each status change records `effective_at`).
 async function assetStatusAt(db, row, asOf, knownAt) {
+  // subject_id = row_ref for every registry_assets event (each writer sets
+  // both to the asset id); the subject_id term lets SQLite search
+  // idx_registry_events_subject instead of scanning the whole log (#149).
   const evs = await all(db, `SELECT after_json, recorded_at, evidence_locator FROM registry_events
-    WHERE table_name = 'registry_assets' AND row_ref = ? AND recorded_at <= ? ORDER BY id`, row.id, knownAt);
+    WHERE subject_id = ? AND table_name = 'registry_assets' AND row_ref = ? AND recorded_at <= ? ORDER BY id`, row.id, row.id, knownAt);
   let status = null, at = -1, evidence = null;
   for (const e of evs) {
     const a = e.after_json ? JSON.parse(e.after_json) : {};
