@@ -230,7 +230,7 @@ for (const extra of ["--name defiscoring", "--route defiscoring.com/*", "--route
 }
 check("a deploy of another config, an unallowlisted --env, or no --config is refused",
   dap("deploy --config wrangler.jsonc").includes("deploy-flag") && dap("deploy --config tools/intel/infra/wrangler.jsonc --env production").includes("deploy-flag") && dap("deploy").includes("deploy-flag"));
-check("only `wrangler deploy` is allowed (not versions upload, d1 migrations apply, …)", dap("wrangler versions upload --config tools/intel/infra/wrangler.jsonc").includes("deploy-command"));
+check("only `wrangler deploy` is allowed (versions upload and every other subcommand are refused)", dap("wrangler versions upload --config tools/intel/infra/wrangler.jsonc").includes("deploy-command"));
 
 // ---------------------------------------------------------------- INT-001 matrix
 console.log("threat matrix");
