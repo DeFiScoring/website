@@ -1569,32 +1569,32 @@
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/snapshots/{id}",
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}",
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct",
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/watchlists/assets",
@@ -1933,6 +1933,18 @@
    "owner_issue": 1119,
    "status": "draft",
    "doc": "docs/intel/model-registry.md"
+  },
+  {
+   "id": "intel-collector-upload",
+   "owner_issue": 1079,
+   "status": "draft",
+   "doc": "docs/intel/collector.md"
+  },
+  {
+   "id": "intel-backfill-checkpoint",
+   "owner_issue": 1080,
+   "status": "draft",
+   "doc": "docs/intel/backfill.md"
   }
  ],
  "shared_files": [
@@ -4615,6 +4627,22 @@
    "status": "requested",
    "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
    "pr": 1181
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-validate",
+   "test": "test/intel-validate.mjs",
+   "status": "requested",
+   "note": "S05 (INT-014): requested on #200; anchor: any (standalone, offline, no migration, no binding)",
+   "pr": 1154
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-infra",
+   "test": "test/intel-infra.mjs",
+   "status": "requested",
+   "note": "Intel infrastructure checks, deploy gate and offline dry-run (#1073)",
+   "pr": 1153
   }
  ]
 }

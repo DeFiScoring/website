@@ -10,10 +10,15 @@
 // the preflight refuses placeholders. Real ids are filled in only after the
 // designated owner approves provisioning (docs/intel/resources.md).
 //
+// Environments (INT-004 names): the top level is intel-production and is
+// deployed WITHOUT --env; env.intel-staging is the only env block and repeats
+// every binding and var, because Wrangler inherits neither. intel-local is
+// local emulation only (Miniflare sets INTEL_ENVIRONMENT=intel-local).
+//
 // No routes, no custom domain, no workers.dev URL, no cron, no secret.
 {
   "$schema": "../../../node_modules/wrangler/config-schema.json",
-  "name": "defiscoring-intel",
+  "name": "intel-engine",
   "main": "../worker/index.js",
   "compatibility_date": "2025-04-01",
   "account_id": "UNPROVISIONED-intel-account",
@@ -22,35 +27,73 @@
   "routes": [],
   "triggers": { "crons": [] },
   "vars": {
-    "INTEL_ENVIRONMENT": "intel",
+    "INTEL_ENVIRONMENT": "intel-production",
     // Inert until INT-013 implements authenticated ingest.
     "INTEL_INGEST_ENABLED": "0"
   },
   "d1_databases": [
     {
       "binding": "INTEL_DB",
-      "database_name": "defiscoring-intel-metadata",
-      "database_id": "UNPROVISIONED-d1-intel-metadata",
+      "database_name": "intel-metadata-db",
+      "database_id": "UNPROVISIONED-d1-intel-metadata-db",
       "migrations_dir": "migrations"
     }
   ],
   "r2_buckets": [
-    { "binding": "INTEL_QUARANTINE", "bucket_name": "defiscoring-intel-quarantine" },
-    { "binding": "INTEL_EVIDENCE", "bucket_name": "defiscoring-intel-evidence" },
-    { "binding": "INTEL_RELEASES", "bucket_name": "defiscoring-intel-releases" }
+    { "binding": "INTEL_QUARANTINE", "bucket_name": "intel-quarantine" },
+    { "binding": "INTEL_EVIDENCE", "bucket_name": "intel-artifact-store" },
+    { "binding": "INTEL_RELEASES", "bucket_name": "intel-release-channel" }
   ],
   "queues": {
     "producers": [
-      { "binding": "INTEL_PROCESSING", "queue": "defiscoring-intel-processing" }
+      { "binding": "INTEL_PROCESSING", "queue": "intel-work-queue" }
     ],
     "consumers": [
       {
-        "queue": "defiscoring-intel-processing",
-        "dead_letter_queue": "defiscoring-intel-processing-dlq",
+        "queue": "intel-work-queue",
+        "dead_letter_queue": "intel-work-queue-dlq",
         "max_retries": 3,
         "max_batch_size": 10
       }
     ]
   },
-  "observability": { "enabled": false }
+  "observability": { "enabled": false },
+  "env": {
+    "intel-staging": {
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [],
+      "vars": {
+        "INTEL_ENVIRONMENT": "intel-staging",
+        // Inert until INT-013 implements authenticated ingest.
+        "INTEL_INGEST_ENABLED": "0"
+      },
+      "d1_databases": [
+        {
+          "binding": "INTEL_DB",
+          "database_name": "intel-metadata-db-staging",
+          "database_id": "UNPROVISIONED-d1-intel-metadata-db-staging",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [
+        { "binding": "INTEL_QUARANTINE", "bucket_name": "intel-quarantine-staging" },
+        { "binding": "INTEL_EVIDENCE", "bucket_name": "intel-artifact-store-staging" },
+        { "binding": "INTEL_RELEASES", "bucket_name": "intel-release-channel-staging" }
+      ],
+      "queues": {
+        "producers": [
+          { "binding": "INTEL_PROCESSING", "queue": "intel-work-queue-staging" }
+        ],
+        "consumers": [
+          {
+            "queue": "intel-work-queue-staging",
+            "dead_letter_queue": "intel-work-queue-staging-dlq",
+            "max_retries": 3,
+            "max_batch_size": 10
+          }
+        ]
+      }
+    }
+  }
 }

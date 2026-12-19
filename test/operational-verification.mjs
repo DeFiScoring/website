@@ -94,7 +94,7 @@ const iso = (ms) => new Date(ms).toISOString();
 {
   const SOON = 14 * 86400; // the queue's notice period, in seconds for overrideState
   const base = { override_id: "ovr_fx", subject: { type: "asset", id: "ast_fx1" }, audited: "ovr_fx", recorded_at: iso(NOW - 30 * DAY),
-    starts_at: iso(NOW - 30 * DAY), expires_at: iso(NOW + 10 * DAY), revoked_at: null };
+    starts_at: iso(NOW - 30 * DAY), expires_at: iso(NOW + 10 * DAY), review_by: iso(NOW + 20 * DAY), revoked_at: null };
   const at = (t) => toReviewQueueOverrides([{ ...base, state: overrideState(base, iso(t), SOON) }]);
   const before = at(NOW);
   const qBefore = overrideExpiryRequests(before, NOW);
