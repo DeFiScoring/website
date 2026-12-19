@@ -9,6 +9,7 @@ import { D1 } from "./d1.mjs";
 import {
   OBJECT_STATE, OBJECT_CLASSES, READ_STATE, REFERENCE_AVAILABILITY,
   putObject, readObject, publicReference, expire, publishWithEvidence,
+  freezeReplayManifest, verifyReplayManifest,
 } from "../worker/lib/evidence-store.js";
 import {
   createD1EvidenceManifest, createR2EvidenceBucket, evidenceStoreFromEnv, EVIDENCE_BUCKET_BINDING,
@@ -214,6 +215,27 @@ function mk() {
   check("…retry publishes with raw_ref", retry.envelope.raw_ref && retry.evidence.state === OBJECT_STATE.STORED, retry.evidence);
 }
 
+
+/* ---------- replay-dataset manifest round trip over D1 + R2 (#196 task 11) ---------- */
+{
+  const { db, r2, store } = mk();
+  const refs = [];
+  for (const v of ["1.0001", "1.0002"]) refs.push((await putObject(store, { body: BODY.replace("1.0002", v), envelope: ENV }, { now: NOW })).ref);
+  const f = await freezeReplayManifest(store, { id: "runtime-replay-1", evidence_refs: [...refs].reverse() }, { now: NOW });
+  const row = await db.prepare("SELECT * FROM evidence_objects WHERE ref = ?").bind(f.ref).first();
+  check("freeze over D1 + R2: manifest stored under replay/ with a replay-class row",
+    f.state === OBJECT_STATE.STORED && f.key.startsWith("replay/") && row?.cls === "replay" && row.state === "stored", { f, row });
+  const again = await freezeReplayManifest(store, { id: "runtime-replay-1", evidence_refs: refs }, { now: "2027-01-01T00:00:00Z" });
+  check("re-freeze in another order is the same ref, a duplicate, with no second R2 put",
+    again.state === OBJECT_STATE.DUPLICATE && again.ref === f.ref && r2.ops.put === 3, { again, puts: r2.ops.put });
+  const v = await verifyReplayManifest(store, f.ref);
+  check("verify over D1 + R2: manifest and both members ok", v.ok && v.count === 2, v);
+  const memberKey = (await db.prepare("SELECT key FROM evidence_objects WHERE ref = ?").bind(refs[0]).first()).key;
+  r2.objects.get(memberKey).bytes = new TextEncoder().encode("changed");
+  const v2 = await verifyReplayManifest(store, f.ref);
+  check("verify over D1 + R2 reports a member whose R2 bytes changed", !v2.ok && v2.problems.length === 1 && v2.problems[0].ref === refs[0] && v2.problems[0].state === READ_STATE.TAMPERED, v2);
+}
+
 /* ---------- wiring ---------- */
 check("no bucket binding → no store (callers publish unavailable)",
   evidenceStoreFromEnv({ HEALTH_DB: new D1("./migrations") }) === null && evidenceStoreFromEnv({ [EVIDENCE_BUCKET_BINDING]: new R2Bucket() }) === null);
@@ -222,6 +244,59 @@ check("both bindings → a store with the adapters", !!evidenceStoreFromEnv({ HE
   const fs = await import("node:fs");
   const w = fs.readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
   check("this slice adds no R2 binding to wrangler.jsonc (owner step, #80)", !w.includes(EVIDENCE_BUCKET_BINDING));
+}
+
+
+/* ---------- preview vs production bucket isolation (#196 B9, #80) ----------
+ * Inert until the owner adds the EVIDENCE_BUCKET binding: the rule is proven
+ * on synthetic configs now, and the real wrangler.jsonc is checked only once
+ * the binding appears in it. */
+function parseJsonc(text) {
+  let out = "", i = 0, str = false;
+  while (i < text.length) {
+    const c = text[i], n = text[i + 1];
+    if (str) { out += c; if (c === "\\") { out += n ?? ""; i += 2; continue; } if (c === '"') str = false; i++; continue; }
+    if (c === '"') { str = true; out += c; i++; continue; }
+    if (c === "/" && n === "/") { while (i < text.length && text[i] !== "\n") i++; continue; }
+    if (c === "/" && n === "*") { i = text.indexOf("*/", i + 2) + 2; continue; }
+    out += c; i++;
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+}
+function evidenceBucketIsolation(cfg) {
+  const entries = [];
+  const scan = (scope, name) => {
+    for (const b of scope?.r2_buckets || []) if (b.binding === EVIDENCE_BUCKET_BINDING) entries.push({ env: name, ...b });
+  };
+  scan(cfg, "production");
+  for (const [name, e] of Object.entries(cfg.env || {})) scan(e, name);
+  if (!entries.length) return { bound: false, problems: [] };
+  const prod = entries.find((e) => e.env === "production");
+  const problems = [];
+  if (!prod) problems.push("no_production_binding");
+  else {
+    if (!prod.preview_bucket_name) problems.push("no_preview_bucket_name");
+    else if (prod.preview_bucket_name === prod.bucket_name) problems.push("preview_uses_production_bucket");
+    for (const e of entries) if (e.env !== "production" && e.bucket_name === prod.bucket_name) problems.push(`env_${e.env}_uses_production_bucket`);
+  }
+  return { bound: true, problems };
+}
+{
+  const ok = { r2_buckets: [{ binding: EVIDENCE_BUCKET_BINDING, bucket_name: "ev-prod", preview_bucket_name: "ev-preview" }], env: { staging: { r2_buckets: [{ binding: EVIDENCE_BUCKET_BINDING, bucket_name: "ev-staging" }] } } };
+  const shared = { r2_buckets: [{ binding: EVIDENCE_BUCKET_BINDING, bucket_name: "ev-prod", preview_bucket_name: "ev-prod" }] };
+  const noPreview = { r2_buckets: [{ binding: EVIDENCE_BUCKET_BINDING, bucket_name: "ev-prod" }] };
+  const envShared = { ...ok, env: { staging: { r2_buckets: [{ binding: EVIDENCE_BUCKET_BINDING, bucket_name: "ev-prod" }] } } };
+  check("isolation rule: separate preview and staging buckets pass", evidenceBucketIsolation(ok).problems.length === 0);
+  check("isolation rule: preview == production, no preview bucket, or a non-production env on the production bucket are refused",
+    evidenceBucketIsolation(shared).problems.includes("preview_uses_production_bucket") &&
+    evidenceBucketIsolation(noPreview).problems.includes("no_preview_bucket_name") &&
+    evidenceBucketIsolation(envShared).problems.includes("env_staging_uses_production_bucket"));
+  check("isolation rule: parseJsonc keeps // inside strings and drops comments and trailing commas",
+    parseJsonc('{"u":"https://x//y", // c\n /* b */ "a":[1,],}').u === "https://x//y");
+  const cfg = parseJsonc(fs.readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
+  const iso = evidenceBucketIsolation(cfg);
+  check(`wrangler.jsonc: preview/test runs cannot write the production evidence bucket${iso.bound ? "" : " (inert: no EVIDENCE_BUCKET binding yet, owner step #80)"}`,
+    iso.problems.length === 0, iso);
 }
 
 /* ---------- one source of truth: migration CHECK lists vs the store's exports ---------- */

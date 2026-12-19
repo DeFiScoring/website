@@ -211,11 +211,13 @@
       "threat": "An intelligence deploy reaches a production route, custom domain, workers.dev subdomain or cron, or an env block overrides the isolation.",
       "controls": [
         "The intelligence config has no routes, no custom domains, workers_dev false and no crons until an owner decision adds one.",
-        "env blocks are validated with the same rules as the top level."
+        "env blocks are validated with the same rules as the top level.",
+        "The deploy command line is allowlisted (deploy --config <intelligence config> --env <allowlisted>, --dry-run, --outdir only): --name, --route(s), --domain(s), --triggers, --schedule, --var and --keep-vars would override the checked file."
       ],
       "owners": ["INT-003", "INT-005"],
       "negative_tests": [
-        { "id": "NT-T14-a", "test": "A config with a defiscoring.com route, workers_dev true, a cron, or an env block that binds a production id is refused.", "owner": "INT-003", "status": "implemented", "file": "test/intel-isolation.mjs" }
+        { "id": "NT-T14-a", "test": "A config with a defiscoring.com route, workers_dev true, a cron, or an env block that binds a production id is refused.", "owner": "INT-003", "status": "implemented", "file": "test/intel-isolation.mjs" },
+        { "id": "NT-T14-b", "test": "A deploy command that adds --name, --route(s), --domain, --triggers, --schedule, --var or --keep-vars, names another config or an unallowlisted environment, is refused.", "owner": "INT-003", "status": "implemented", "file": "test/intel-isolation.mjs" }
       ]
     },
     {
@@ -224,7 +226,8 @@
       "stage": "foundation",
       "threat": "Intelligence code imports production Worker modules (and so their bindings and secrets), or production code imports intelligence code.",
       "controls": [
-        "Intelligence code lives under tools/intel and may import nothing under worker/; worker/ may import nothing under tools/intel."
+        "Intelligence code lives under tools/intel and may import nothing under worker/; worker/ may import nothing under tools/intel.",
+        "Checked on the resolved module graph (esbuild, as the deploy bundles it, symlinks followed), not by a regex: every input of the intelligence Worker must really live under tools/intel or node_modules. No symlink is allowed under tools/intel, and main and migrations_dir must really resolve inside it."
       ],
       "owners": ["INT-003"],
       "negative_tests": [
@@ -243,6 +246,62 @@
       "owners": ["INT-003", "INT-015"],
       "negative_tests": [
         { "id": "NT-T16-a", "test": "A record classified customer-data is refused at ingest and never written to quarantine.", "owner": "INT-015", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T17",
+      "category": "cross-environment",
+      "stage": "ingest",
+      "threat": "One Worker holds every binding, so a compromise of the internet-facing ingest path could also write or delete evidence and releases and bypass the trust-zone separation (independent review of #1069, finding 1).",
+      "controls": [
+        "Before INT-013 gives ingest a live route, ingest, processing and release run as separate Workers, each with least-privilege bindings: ingest gets quarantine (write) and the queue producer only; processing gets the queue consumer, quarantine (read), evidence and D1; releases are written by the release identity only.",
+        "The binding inventory names, for each Worker, the bindings it may hold, and INT-003 checks each config against its own entry."
+      ],
+      "owners": ["INT-002", "INT-013"],
+      "negative_tests": [
+        { "id": "NT-T17-a", "test": "An ingest Worker config that binds evidence, releases or D1 is refused by the isolation check.", "owner": "INT-002", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T18",
+      "category": "poisoning",
+      "stage": "release",
+      "threat": "The release signing key or the collector's upload key is stolen, misused or lost, so forged releases or uploads verify.",
+      "controls": [
+        "Signing keys are held only in the store named by INT-004 for that identity, never in the repository or a Worker var, with documented custody, rotation and revocation.",
+        "Clients pin the release public key and accept a key change only through a signed rotation notice; a revoked key id is refused."
+      ],
+      "owners": ["INT-004", "INT-027"],
+      "negative_tests": [
+        { "id": "NT-T18-a", "test": "A manifest signed by a revoked key id, or by a key the client has not pinned, is refused.", "owner": "INT-027", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T19",
+      "category": "compromised-client",
+      "stage": "sync",
+      "threat": "The sync client writes outside its directory or executes content when it unpacks a release on an engineer machine (path traversal, symlinks, executable bits, content run by local tooling).",
+      "controls": [
+        "The client writes only under its own data directory, refuses absolute paths, .. segments and links, and never sets executable bits.",
+        "Released content is data: local tooling reads it, never executes it."
+      ],
+      "owners": ["INT-028"],
+      "negative_tests": [
+        { "id": "NT-T19-a", "test": "A signed release listing ../x, an absolute path or a symlink entry is refused, and nothing is written outside the data directory.", "owner": "INT-028", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T20",
+      "category": "untrusted-pr-artifact",
+      "stage": "collector",
+      "threat": "A compromised GitHub Action or npm dependency in the collector or deploy path exfiltrates the upload credential or alters what is collected or deployed (supply chain).",
+      "controls": [
+        "Every action is pinned to a full commit SHA (scripts/action-pins.mjs) and the collector installs from the lockfile only.",
+        "The collector and deploy jobs run with the minimum token permissions, and their credentials are scoped to the intelligence account only."
+      ],
+      "owners": ["INT-005", "INT-011"],
+      "negative_tests": [
+        { "id": "NT-T20-a", "test": "A collector or deploy workflow with an action not pinned to a SHA, or with write permissions it does not need, is refused by the workflow lint.", "owner": "INT-011", "status": "specified" }
       ]
     }
   ]
