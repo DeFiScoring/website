@@ -4467,6 +4467,30 @@
    "status": "requested",
    "note": "DFS-20261218-S27: requested on #200 with the 0060 claim; anchor after account-export",
    "pr": 1009
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-validate",
+   "test": "test/intel-validate.mjs",
+   "status": "requested",
+   "note": "S05 (INT-014): requested on #200; anchor: any (standalone, offline, no migration, no binding)",
+   "pr": 1154
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-redaction",
+   "test": "test/intel-redaction.mjs",
+   "status": "requested",
+   "note": "S05 (INT-015): requested on #200; anchor: after intel-validate (standalone, offline, no migration, no binding)",
+   "pr": 1155
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-ingest",
+   "test": "test/intel-ingest.mjs",
+   "status": "requested",
+   "note": "S05 (INT-013): requested on #200; anchor: after intel-redaction; requires #1148 and #1149 (workerd)",
+   "pr": 1157
   }
  ]
 }
