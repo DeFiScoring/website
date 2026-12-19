@@ -10,8 +10,9 @@ import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import {
   validateRequest, submitRequest, stewardAction, withdraw, currentState, subjectMarker, publicLog,
-  requestTrace, metrics, stewardQueue, CorrectionsUnavailable,
+  requestTrace, metrics, stewardQueue, CorrectionsUnavailable, POLICY_URL, FIELDS, STATES,
 } from "../worker/lib/corrections.js";
+import { resolvePublished } from "./lib/published-url.mjs";
 import { handleV1Corrections } from "../worker/handlers/v1/corrections.js";
 import { respond, errorBody } from "../worker/lib/read-envelope.js";
 import { handleV1Directory } from "../worker/handlers/v1/assets.js";
@@ -68,7 +69,7 @@ check("the request appears in the steward queue", (await stewardQueue(db)).some(
 check("the subject shows correction-open", (await subjectMarker(db, A1)) === "correction-open");
 const detail = await handleV1Directory(new Request(`https://x.test/api/v1/assets/${A1}`), { HEALTH_DB: db }, { now: () => NOW });
 const dbody = await detail.json(); publicTexts.push(JSON.stringify(dbody));
-check("asset detail shows the marker and links the policy", dbody.data.corrections.marker === "correction-open" && dbody.data.corrections.policy_url === "/docs/methodology/corrections/", dbody.data.corrections);
+check("asset detail shows the marker and links the policy", dbody.data.corrections.marker === "correction-open" && dbody.data.corrections.policy_url === "/methodology/corrections/", dbody.data.corrections);
 check("a self-declared issuer is recorded as evidence, not authority: same state as anyone", issuerReq.body.data.state === "received");
 
 /* ---------- duplicates ---------- */
@@ -301,6 +302,43 @@ check("other paths fall through (null)", (await call("GET", "/api/v1/assets")) =
     check(`S04-039: ${m} /api/v1/corrections → 405`, r.status === 405);
   }
   check("S04-039: the public log reads need no credential and set no cookie", !(await pcall("GET", "/api/v1/corrections")).headers.get("set-cookie"));
+}
+
+// ---- an issuer correction is accepted end to end (#158 through #152) -------
+{
+  const E2 = "ent_" + "5".repeat(26);
+  const AT = NOW + 20 * DAY;
+  await createEntity(db, { id: E2, kind: "issuer", validFrom: T0 }, prov(T0, "e2"), { reason: "second issuer", eventKey: "corr:e2" });
+  const req = await submitRequest(db, { subject_id: A1, field: "issuer", claimed_value: E2, evidence_links: ["https://x.example.invalid/filing"], reporter_contact: CONTACT }, { now: AT - DAY });
+  const r = await stewardAction(db, req.request_id, {
+    state: "accepted", actor: "steward:s1", reason: "applied-as-requested",
+    apply: { eventKey: "corr:issuer-fix", op: "repoint-relationship", reason: "issuer changed per filing",
+      args: { kind: "issued_by", fromId: A1, oldToId: E, newToId: E2, effectiveAt: AT },
+      prov: { sourceRef: "steward", observedAt: AT, recordedAt: AT, recordedBy: "steward:s1", evidenceLocator: "https://x.example.invalid/filing" } },
+  }, { now: AT });
+  check("issuer correction: accepted through the repoint-relationship operation", r.status === "recorded" && r.lifecycle_event_key === "corr:issuer-fix", r);
+  const cur = db.db.prepare("SELECT to_id FROM registry_relationships WHERE kind = 'issued_by' AND from_id = ? AND valid_to IS NULL").all(A1).map((x) => x.to_id);
+  check("issuer correction: the current issuer link points at the corrected issuer", JSON.stringify(cur) === JSON.stringify([E2]), cur);
+  const old = db.db.prepare("SELECT to_id, valid_to FROM registry_relationships WHERE kind = 'issued_by' AND from_id = ? AND to_id = ?").get(A1, E);
+  check("issuer correction: the old link is closed at the effective time, not deleted", old && old.valid_to === AT, old);
+  check("issuer correction: the public log names the field and hides the contact", (() => {
+    const t = JSON.stringify(db.db.prepare("SELECT * FROM correction_actions WHERE request_id = ?").all(req.request_id));
+    return t.includes("corr:issuer-fix") && !t.includes(CONTACT);
+  })());
+}
+
+// ---- the policy link in API responses is a published page (#158) ----------
+{
+  const pub = resolvePublished(root, POLICY_URL);
+  check("published policy: POLICY_URL resolves to a page the site builds (not under the excluded docs/)", !!pub && !pub.file.startsWith("docs/"), POLICY_URL);
+  const t = pub ? pub.text : "";
+  check("published policy: lists every correctable field", FIELDS.every((x) => t.includes(`\`${x}\``)), FIELDS.filter((x) => !t.includes(`\`${x}\``)));
+  check("published policy: lists every request state", STATES.every((x) => t.includes(`\`${x}\``)), STATES.filter((x) => !t.includes(`\`${x}\``)));
+  check("published policy: says contact details are never published and history is not edited", /contact details[^.]*never published/.test(t) && /never edited/.test(t));
+  const meth = resolvePublished(root, "/methodology/#corrections");
+  check("methodology: a #corrections section links the published policy", !!meth && meth.anchorOk && meth.text.includes(`](${POLICY_URL})`));
+  const doc = fs.readFileSync(path.join(root, "docs/methodology/corrections.md"), "utf8");
+  check("canonical doc: no stale gap about repoint-relationship (it exists, #152)", !/needs the `repoint-relationship`\s+operation in #419/.test(doc));
 }
 
 const failed = results.filter((r) => !r.ok);
