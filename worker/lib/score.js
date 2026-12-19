@@ -30,6 +30,10 @@ import { scoringFetch } from "./scoring-fetch.js";
 import { CHAINS } from './chains.js';
 import { getAllDeFiPositions } from './defi.js';
 import { ethCall, abiEncodeSingleAddr, abiHexWord, getFirstTxTimestamp } from './providers.js';
+// Circular with score-freshness.js (it imports coverageOf from here). Both
+// sides only call each other's hoisted functions at run time, never while the
+// modules load, so the cycle is safe.
+import { excludeExpiredInputs } from './score-freshness.js';
 
 // =============================================================================
 // Score bands — the single source of truth for the 300–850 → label mapping.
@@ -77,6 +81,32 @@ export const SCORE_MODEL_VERSION = '2026.11';
 // Until then it is evaluated only when asked for: computeWalletScore(..., { model }).
 export const CANDIDATE_MODEL_VERSION = '2026.12';
 export const EVALUABLE_MODEL_VERSIONS = Object.freeze([SCORE_MODEL_VERSION, CANDIDATE_MODEL_VERSION]);
+
+// Whether a version leaves out inputs that are past their withhold budget
+// (#146, owner decision 2026-12-19: candidate 2026.12, not served).
+//
+// Under 2026.12 every dated input goes through excludeExpiredInputs()
+// (worker/lib/score-freshness.js) before the gate, the composite, the
+// adjustments and coverage. An input that freshness() does not call usable
+// turns its pillar into a neutral placeholder (`real: false`, value 50): it
+// contributes no weight to coverage, and no adjustment reads it. A stale input
+// is kept and reported.
+//
+// Dated inputs:
+//   - governance: the Snapshot read made by this call, dated at the read
+//     (dataset governance_votes).
+//   - Any `inputs` the caller passes ({ input, pillar, dataset, as_of }), for
+//     callers that score from stored observations.
+// The other pillars have no observation time yet, and they are reported as
+// `undated`, not excluded. Their sources are read live by this call (portfolio
+// and DeFi positions), or they are an immutable fact (the first-transaction
+// time). Treating undated as expired would turn every score into
+// placeholders.
+//
+// The report is the top-level `input_freshness` field, present only for a
+// version that applies the rule. Pillar objects keep their shape.
+const EXCLUDES_EXPIRED_INPUTS = Object.freeze({ '2026.11': false, '2026.12': true });
+const PILLAR_KEYS = Object.freeze(['loan_reliability', 'portfolio_health', 'liquidity_provision', 'governance', 'account_age']);
 
 // Whether the concentration penalty applies, per version.
 const OVER_CONCENTRATED = Object.freeze({
@@ -617,17 +647,41 @@ export async function pillarAccountAge(env, wallet) {
 // Main entry: compute everything in parallel, fold into one score payload.
 // =============================================================================
 
-export async function computeWalletScore(env, wallet, { portfolio, defiByChain } = {}, { model = SCORE_MODEL_VERSION } = {}) {
+export async function computeWalletScore(env, wallet, { portfolio, defiByChain } = {}, { model = SCORE_MODEL_VERSION, inputs = [], now = Date.now() } = {}) {
   if (!EVALUABLE_MODEL_VERSIONS.includes(model)) throw new TypeError(`unknown wallet model version ${model}`);
   // Pillars 1, 2, 3 work off T3/T4 outputs that the caller passed in.
   // Pillars 4, 5 fan out their own HTTP calls (Snapshot + Etherscan).
-  const [Lr, Ph, Lp, Gv, Ag] = await Promise.all([
+  let [Lr, Ph, Lp, Gv, Ag] = await Promise.all([
     Promise.resolve(pillarLoanReliability(defiByChain || [])),
     Promise.resolve(pillarPortfolioHealth(portfolio || {})),
     Promise.resolve(pillarLiquidityProvision(defiByChain || [])),
     pillarGovernance(env, wallet),
     pillarAccountAge(env, wallet),
   ]);
+
+  // Expired-input exclusion (2026.12 only; see EXCLUDES_EXPIRED_INPUTS).
+  let input_freshness;
+  if (EXCLUDES_EXPIRED_INPUTS[model]) {
+    const readAt = new Date(now).toISOString();
+    const dated = [];
+    if (Gv.real) dated.push({ input: 'governance', pillar: 'governance', dataset: 'governance_votes', as_of: readAt });
+    for (const i of Array.isArray(inputs) ? inputs : []) {
+      if (!i || typeof i !== 'object') throw new TypeError('score input must be an object');
+      if (!PILLAR_KEYS.includes(i.pillar)) throw new TypeError(`score input names an unknown pillar ${i.pillar}`);
+      dated.push(i);
+    }
+    const r = excludeExpiredInputs(
+      { loan_reliability: Lr, portfolio_health: Ph, liquidity_provision: Lp, governance: Gv, account_age: Ag },
+      dated, now,
+    );
+    ({ loan_reliability: Lr, portfolio_health: Ph, liquidity_provision: Lp, governance: Gv, account_age: Ag } = r.pillars);
+    const datedPillars = new Set(dated.map((i) => i.pillar));
+    input_freshness = {
+      excluded: r.inputs_excluded,
+      stale: r.inputs_stale,
+      undated: PILLAR_KEYS.filter((k) => r.pillars[k].real && !datedPillars.has(k)),
+    };
+  }
 
   // ---- Honest-score gate -----------------------------------------------
   //
@@ -659,7 +713,8 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain }
     (Ph.real && (Ph.totalUsd || 0) > 0) ||
     // Tokens found but none priced (every price tier down) is still a real
     // footprint — don't let a pricing outage demote a wallet to "unscored".
-    ((portfolio?.totalTokens || 0) > 0) ||
+    // An excluded portfolio input is not a footprint either (2026.12).
+    (!Ph.excluded && (portfolio?.totalTokens || 0) > 0) ||
     Lr.real || Lp.real ||
     (Gv.real && (Gv.voteCount || 0) > 0) ||
     // firstTxAt (not ageDays) is the history signal: a wallet whose first
@@ -681,6 +736,7 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain }
       score: null,
       score_band: "unscored",
       model,
+      ...(input_freshness ? { input_freshness } : {}),
       reason,
       explanation: reason === "no_onchain_history"
         ? "This wallet has no on-chain footprint yet — no transactions, balances, " +
@@ -748,6 +804,7 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain }
     score,
     score_band,
     model,
+    ...(input_freshness ? { input_freshness } : {}),
     coverage,
     raw_h_s: Number(Hs.toFixed(2)),
     pillars: {
