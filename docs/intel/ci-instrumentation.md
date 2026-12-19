@@ -175,10 +175,19 @@ Every value is read locally. A value that is not a plain version string is `null
 
 ## Measured on this repository
 
-Full `npm test` at the INT-009 branch head, run locally (Linux sandbox, Node 22), first plain and then with records and coverage on. The figures are filled in from the run logs in the PR:
+Three runs of the full `npm test` at the INT-009 branch head, one after another on one Linux sandbox (Node 22.23.5) on 2026-12-19:
 
-- plain: RESULT_PLAIN
-- with `CI_INTEL_JSONL` and `CI_INTEL_COVERAGE=1`: RESULT_COV
+| Run | Result | Wall time | Artifact |
+|---|---|---|---|
+| plain | exit 0; 419/419 suites, 25,535/25,535 checks | 565 s | none |
+| `CI_INTEL_JSONL` | exit 0; the same totals | 569 s (+0.7 %, within run-to-run noise) | 23,945 records, 9.6 MB, valid |
+| `CI_INTEL_JSONL` and `CI_INTEL_COVERAGE=1` | exit 0; the same totals | 655 s (+16 %) | 24,275 records, 9.7 MB, valid |
+
+What the coverage artifact recorded:
+- 23,521 assertion records. The other checks come from suites that print only totals.
+- Source lines: 15,024 `found`, 8,492 `not_found` (computed names) and 5 `ambiguous`.
+- Coverage of `worker/`: 294 files measured and 35 `not_loaded`.
+- Lines 45,714/48,677, branches 21,312/26,239 (a lower bound) and functions 6,652/7,034.
 
 ## Commands
 
