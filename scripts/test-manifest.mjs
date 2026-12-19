@@ -115,8 +115,14 @@ export function readFacts(root) {
     suites: existsSync(runPath) ? runnerSuites(readFileSync(runPath, "utf8")) : null,
     workflows,
     npmTest,
-    registrations: existsSync(indexPath) ? runnerRegistrations(JSON.parse(readFileSync(indexPath, "utf8"))) : null,
+    registrations: existsSync(indexPath) ? runnerRegistrationRecords(JSON.parse(readFileSync(indexPath, "utf8"))) : null,
   };
+}
+
+/** Runner-line registrations as records (#200): [{ entry, test, status }]. The map form is runnerRegistrations. */
+export function runnerRegistrationRecords(index) {
+  return (index?.registrations || []).filter((r) => r.file === "test/run.mjs")
+    .map((r) => ({ entry: r.entry, test: r.test, status: r.status, file: r.file }));
 }
 
 // Returns a list of problems: { code, file?, id?, message }.
@@ -164,6 +170,27 @@ export function checkManifest(manifest, facts) {
     for (const e of entries) if (e.lane === "runner" && !seen.has(e.id)) add("runner-missing", `test/manifest.json places "${e.id}" in the runner, but test/run.mjs does not run it`, { id: e.id, file: e.file });
   }
 
+  // The contract index's runner-line registrations (#200) agree with the manifest, so the
+  // manifest is the one source for what the runner runs (#556): a line recorded as on
+  // main is a runner entry, and a line still recorded as requested is not already one.
+  // An array is the record form (entry, test, status). A map is { id: status }.
+  if (Array.isArray(facts.registrations)) {
+    for (const r of facts.registrations) {
+      const e = byId.get(r.entry);
+      if (r.status === "main" && !(e && e.lane === "runner")) {
+        // A record read from the contract index (it names a file) uses the
+        // index wording; a record passed in directly uses the register wording.
+        if (e && r.file) add("registration-lane", `docs/contract-index.json records the test/run.mjs line "${r.entry}" as on main, but test/manifest.json places it in lane ${e.lane}`, { id: r.entry, file: e.file });
+        else add("registration-not-in-runner", `docs/contract-index.json records runner line "${r.entry}" as main, but test/manifest.json ${e ? `places it in lane ${e.lane}` : "does not list it"}`, { id: r.entry });
+      } else if (r.status !== "main" && e && e.lane === "runner") {
+        const message = r.file
+          ? `docs/contract-index.json still lists the test/run.mjs line "${r.entry}" as ${r.status}; it is in the runner, so mark it main`
+          : `docs/contract-index.json records runner line "${r.entry}" as ${r.status}, but test/manifest.json already places it in the runner: mark it main`;
+        add("registration-stale", message, { id: r.entry, file: e.file });
+      }
+    }
+  }
+
   // Workflows: every test/ script a `run:` step names is placed there, and vice versa.
   for (const [wf, ran] of Object.entries(facts.workflows)) {
     for (const f of ran) {
@@ -188,10 +215,15 @@ export function checkManifest(manifest, facts) {
   }
 
   // docs/contract-index.json runner-line requests (#200) agree with the manifest.
-  if (facts.registrations) {
+  if (facts.registrations && !Array.isArray(facts.registrations)) {
     for (const [id, status] of Object.entries(facts.registrations)) {
       const e = byId.get(id);
-      if (!e) continue; // requested for a file not on this tree yet
+      if (!e) {
+        // A line recorded as already on main must be a runner entry. A line still
+        // requested for a file that is not on this tree is not a problem.
+        if (status === "main") add("registration-not-in-runner", `docs/contract-index.json records runner line "${id}" as main, but test/manifest.json does not list it`, { id });
+        continue;
+      }
       if (status === "main" && e.lane !== "runner") add("registration-lane", `docs/contract-index.json records the test/run.mjs line "${id}" as on main, but test/manifest.json places it in lane ${e.lane}`, { id, file: e.file });
       if (status !== "main" && e.lane === "runner") add("registration-stale", `docs/contract-index.json still lists the test/run.mjs line "${id}" as ${status}; it is in the runner, so mark it main`, { id, file: e.file });
     }

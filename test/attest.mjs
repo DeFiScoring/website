@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
-import { attest, githubRelation, summaryMarkdown, exitCodeFor, observationLabel, STATES } from "../scripts/attest.mjs";
+import { attest, githubRelation, summaryMarkdown, exitCodeFor, observationLabel, STATES, readWorker } from "../scripts/attest.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -235,6 +235,15 @@ check("attest.yml: only the external heartbeat secret, no deploy credential",
   [...wf.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]).join() === "ATTEST_HEARTBEAT_URL" && !/CLOUDFLARE_API_TOKEN/.test(wf));
 check("attest.yml: read-only permissions", /permissions:\s*\n\s+contents: read/.test(wf) && !/: write/.test(wf));
 check("attest.yml: compares against main's head", /--main/.test(wf) && /refs\/heads\/main|main/.test(wf));
+
+// #585 decision A: /health may name the Worker's version id as `version`.
+{
+  const h = (body) => readWorker({ status: 200, type: "application/json", body: JSON.stringify(body) });
+  const S = "a".repeat(40), VID = "22222222-0000-4000-8000-000000000000";
+  check("#585 A: /health version is read as version_id (lower-cased)", h({ release: S, version: VID.toUpperCase() }).version_id === VID);
+  check("#585 A: no version (binding not deployed) → no version_id, the commit still read", h({ release: S }).sha === S && !("version_id" in h({ release: S })) && !("version_id" in h({ release: S, version: null })));
+  check("#585 A: a version that is not a version id is kept as version_invalid, never used", h({ release: S, version: "v2" }).version_invalid === '"v2"' && !("version_id" in h({ release: S, version: "v2" })));
+}
 
 const failed = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

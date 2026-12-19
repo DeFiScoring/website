@@ -155,7 +155,10 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 async function siweLogin(n, { chainId, statement, origin, mutate } = {}) {
   const addr = addrFor(n);
   const nr = await call("GET", "/api/auth/nonce", { origin });
-  let msg = siwe({ address: addr, nonce: nr.json.nonce, chainId, statement });
+  // The message names the host the caller signed on. A cross-site caller on
+  // an allowlisted origin signs for that host, not the apex.
+  const domain = origin ? new URL(origin).host : HOST;
+  let msg = siwe({ address: addr, nonce: nr.json.nonce, chainId, statement, domain });
   const sig = personalSign(msg, n);
   if (mutate) msg = mutate(msg);
   const vr = await call("POST", "/api/auth/verify", { body: { message: msg, signature: sig }, origin });

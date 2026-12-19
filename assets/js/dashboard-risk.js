@@ -183,8 +183,29 @@
       };
       draw("risk-target-chart", (c) => window.DefiCharts.allocationDoughnut(c, target.weights), true);
       draw("risk-bars-chart", (c) => window.DefiCharts.targetVsActualBars(c, target.weights, positions.length ? actual : {}), true);
-      draw("risk-heatmap", (c) => window.DefiCharts.heatmap(c, positions));
+      // #73: format in the currency the figures are in. A response without
+      // `fiat` is dollar-denominated, so it falls back to USD, never to the
+      // preferred currency.
+      draw("risk-heatmap", (c) => window.DefiCharts.heatmap(c, positions, { currency: portfolioCurrency(lastPortfolio) }));
     }
+    fxNotice(lastPortfolio);
+  }
+
+  function portfolioCurrency(p) {
+    const f = String((p && p.fiat) || "USD").toUpperCase();
+    return /^[A-Z]{3}$/.test(f) ? f : "USD";
+  }
+
+  // Same wording as the portfolio page: when the requested currency's rate is
+  // unavailable the worker prices in USD and says so.
+  function fxNotice(p) {
+    const el = $("risk-fx-note");
+    if (!el) return;
+    const fiat = portfolioCurrency(p);
+    const req = p && p.requested_fiat ? String(p.requested_fiat).toUpperCase() : "";
+    const text = req && req !== fiat ? "Shown in " + fiat + ": the USD→" + req + " rate is unavailable right now." : "";
+    el.textContent = text;
+    el.hidden = !text;
   }
 
   // Text and table equivalents of the two allocation charts (#137). Values

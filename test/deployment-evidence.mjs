@@ -10,7 +10,9 @@ import {
   LIMITATION_STATEMENT, AUDIT_COUNT_RULE, NOT_ADMITTED_HOSTS,
   validateDeployment, deploymentState, validateControlObservation, validateSignerIndependence, controlState,
   validateAuditRecord, correspondence, auditRecordFromPage, validateBugBounty, serializeFact, auditEvidence, sourceAdmission,
+  controlFactChangesFromEvent, EVENT_FACT_MAP,
 } from "../worker/lib/deployment-evidence.js";
+import { collectControlEvents, createMemoryControlEventStore, topicOf, FAMILIES } from "../worker/lib/control-events.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -244,6 +246,21 @@ function keysDeep(v, out = []) {
     recs.every(({ rec }) => rec.remediation_status === UNKNOWN && rec.status_as_stated_by_page));
 }
 
+// ── rendered audit pages: as-of, source and the limitation statement ───────
+{
+  const layout = readFileSync("_layouts/audit.html", "utf8");
+  const block = /<section class="defi-audit__evidence"[\s\S]*?<\/section>/.exec(layout)?.[0] || "";
+  check("the audit layout renders the fixed limitation statement verbatim", block.includes(LIMITATION_STATEMENT), block.slice(0, 200));
+  check("the audit layout's evidence block carries as-of (report date), source (report link), correspondence and what was not reviewed (scope is shown beside it)",
+    /page\.date/.test(block) && /page\.report_url/.test(block) && /page\.correspondence\s*\|\s*default:\s*"not-assessed"/.test(block)
+    && /page\.scope/.test(layout) && /page\.not_reviewed\s*\|\s*default:\s*"unknown"/.test(block));
+  check("no audit page sets correspondence: matches (none has a recorded basis)",
+    readdirSync("_audits").filter((f) => f.endsWith(".md")).every((f) => !/^correspondence:\s*["']?matches/m.test(readFileSync(path.join("_audits", f), "utf8"))));
+  const dash = readFileSync("dashboard/audits.html", "utf8");
+  const card = dash.slice(dash.indexOf("Audits for tracked protocols"), dash.indexOf("<table class=\"recent-audits\">"));
+  check("the audits dashboard table carries the limitation statement above the table", card.includes(LIMITATION_STATEMENT));
+}
+
 // ── audit copy: nothing implies an audited or scanned protocol is safe ─────
 {
   const SAFE_CLAIMS = [
@@ -304,6 +321,87 @@ check("sources without a #195 grant are refused as evidence and allowed only as 
     doc.includes(LIMITATION_STATEMENT) && /Audit count is never safety evidence/.test(doc) && /#127/.test(doc) && /not\*\* written into a public issue/.test(doc));
 }
 
+// ── #508 control events close and reopen #506 facts ────────────────────────
+{
+  // A synthetic chain served through the #205 adapter shape; the real collector stores the events.
+  const T = 1_780_000_000;
+  const hash = (n, salt = "m") => "0x" + (salt + n.toString(16)).padStart(64, "0").replace(/[^0-9a-f]/g, "e");
+  const word = (a) => "0x" + "0".repeat(24) + a.slice(2);
+  const NEW_IMPL = "0x" + "e7".repeat(20), NEW_ADMIN = "0x" + "f8".repeat(20), NEW_OWNER = "0x" + "a9".repeat(20);
+  const blocks = [];
+  const add = (logs = []) => { const n = blocks.length; const h = hash(n); blocks.push({ number: n, hash: h, parentHash: n ? blocks[n - 1].hash : hash(0, "p"), timestamp: T + n * 12,
+    logs: logs.map((l, i) => ({ blockNumber: n, blockHash: h, logIndex: i, transactionHash: hash(1000 + n * 10 + i, "t"), address: PROXY, data: "0x", ...l })) }); };
+  const ok = (value) => ({ ok: true, value });
+  const adapter = {
+    async getHead() { return ok({ number: blocks.length - 1, hash: blocks.at(-1).hash }); },
+    async getBlock({ block }) { const b = blocks[block]; return b ? ok({ number: b.number, hash: b.hash, parentHash: b.parentHash, timestamp: b.timestamp }) : { ok: false, error: { code: "not_found" } }; },
+    async getLogs({ fromBlock, toBlock }) { const out = []; for (let n = fromBlock; n <= toBlock && n < blocks.length; n++) out.push(...blocks[n].logs.map((l) => ({ ...l }))); return ok(out); },
+  };
+  add();
+  add([{ topics: [topicOf("Upgraded(address)"), word(NEW_IMPL)] }]);
+  add([{ topics: [topicOf("AdminChanged(address,address)")], data: "0x" + word(ADMIN).slice(2) + word(NEW_ADMIN).slice(2) }]);
+  add([{ topics: [topicOf("OwnershipTransferred(address,address)"), word(ADMIN), word(NEW_OWNER)] }]);
+  add([{ topics: [topicOf("RoleGranted(bytes32,address,address)"), hash(7, "r"), word(NEW_OWNER), word(ADMIN)] }]);
+  add([{ topics: [topicOf("Paused(address)")] }]);
+  add([{ topics: [topicOf("OwnershipTransferred(address,address)"), word(NEW_OWNER), word("0x" + "0".repeat(40))] }]);
+  add([{ topics: [topicOf("BeaconUpgraded(address)"), word(NEW_IMPL)] }]);
+  const store = createMemoryControlEventStore();
+  await collectControlEvents({ deployments: [{ id: "dep:fixture-pool", protocol: "fixture-protocol", chain_id: 1, address: PROXY, start_block: 1 }],
+    adapter, store, now: (T + 200) * 1000, source_id: "node:fixture", licence_id: "lic:fixture" });
+  const evs = await store.listEvents();
+  check("fixture chain: the #508 collector stores seven observed control events", evs.length === 7 && evs.every((e) => e.state === "observed"), evs.map((e) => e.family));
+  const REC = "2026-12-01T00:00:00Z";
+  const ctx = { protocol_id: PRT, recorded_at: REC, deployment: deployment() };
+  const ch = evs.map((e) => controlFactChangesFromEvent(e, ctx));
+  const [up, adm, own, role, pause, renounce, beacon] = ch;
+
+  check("every family has a declared effect on #506 facts", Object.keys(FAMILIES).every((f) => ["deployment", "facet", "none"].includes(EVENT_FACT_MAP[f]?.effect)));
+  check("implementation change closes the deployment record and reopens it with the new implementation, commit and code hash unknown",
+    up.deployment?.closes.valid_to === evs[0].envelope.observed_at && up.deployment.closes.closed_by === `control-event:${evs[0].key}`
+    && up.deployment.opens.implementation_address === NEW_IMPL && up.deployment.opens.implementation_commit === UNKNOWN && up.deployment.opens.implementation_code_hash === UNKNOWN
+    && up.deployment.opens.implementation_changed_at === evs[0].envelope.observed_at && up.deployment.opens.chain_id === CHAIN && validateDeployment(up.deployment.opens).ok,
+    { up, v: up.deployment && validateDeployment(up.deployment.opens) });
+  check("after the upgrade, an audit of the old commit is changed-since, never matches",
+    correspondence(audit({ report_date: "2026-02-01" }), up.deployment.opens).state === "changed-since" && correspondence(audit(), deployment()).state === "matches");
+  check("a beacon upgrade names no implementation: the reopened record is proxy-unresolved and audits are not-assessed",
+    beacon.deployment.opens.implementation_address === UNKNOWN && beacon.deployment.opens.state === "proxy-unresolved" && correspondence(audit(), beacon.deployment.opens).state === "not-assessed");
+  check("admin change reopens upgrade_authority with the new admin read from the event (holder type unknown)",
+    adm.observations.length === 1 && adm.observations[0].facet === "upgrade_authority" && adm.observations[0].value === NEW_ADMIN && adm.observations[0].holder_type === "unknown"
+    && adm.observations[0].closes_prior === true && validateControlObservation(adm.observations[0]).ok, adm);
+  check("ownership transfer reopens admin_role with the new owner; transfer to the zero address is a verified none, not unknown",
+    own.observations[0].facet === "admin_role" && own.observations[0].value === NEW_OWNER
+    && renounce.observations[0].value_state === "none" && renounce.observations[0].value === null && validateControlObservation(renounce.observations[0]).ok);
+  check("a role change reopens admin_role as unknown (a reviewer maps the role); it never sets a value",
+    role.observations[0].facet === "admin_role" && role.observations[0].value_state === "unknown" && role.reason === "needs_review" && validateControlObservation(role.observations[0]).ok);
+  check("pause, timelock and oracle events change no #506 fact", pause.observations.length === 0 && pause.deployment === null && pause.reason === "no_506_fact"
+    && ["timelock_operation", "oracle_configuration"].every((f) => EVENT_FACT_MAP[f].effect === "none"));
+  check("event observations carry as-of, source (the event key) and chain_state class",
+    [adm, own, role, renounce].every((c) => c.observations.every((o) => o.observed_at && o.recorded_at === REC && o.source_ref.startsWith("control-event:") && o.source_class === "chain_state")));
+
+  // closes_prior: the older curated view is closed by the event, from any source, without becoming a conflict.
+  const curated = obs({ facet: "upgrade_authority", value: ADMIN, holder_type: "multisig", source_ref: "fixture:docs/curated", observed_at: "2026-01-01T00:00:00Z", recorded_at: "2026-01-02T00:00:00Z" });
+  const before = controlState([curated], { as_of: REC });
+  const after = controlState([curated, adm.observations[0]], { as_of: REC });
+  const plain = controlState([curated, { ...adm.observations[0], closes_prior: false }], { as_of: REC });
+  check("closes_prior: the event replaces the earlier view (value = new admin), where an ordinary observation would conflict",
+    before.state === "value" && before.value === ADMIN && after.state === "value" && after.value === NEW_ADMIN && after.source_refs.join() === adm.observations[0].source_ref
+    && plain.state === "conflicting", { before, after, plain });
+  check("closes_prior: as of a date before the event, the earlier view still stands", controlState([curated, adm.observations[0]], { as_of: "2026-06-01T00:00:00Z" }).value === ADMIN);
+  const reviewed = obs({ facet: "admin_role", value: NEW_OWNER, holder_type: "multisig", source_ref: "fixture:review", observed_at: "2026-12-02T00:00:00Z", recorded_at: "2026-12-02T00:00:00Z" });
+  check("closes_prior: a role change leaves admin_role unknown until a later observation reviews it",
+    controlState([curated, role.observations[0]], { as_of: REC }).state === "unknown" && controlState([curated, role.observations[0], reviewed], { as_of: "2026-12-03T00:00:00Z" }).value === NEW_OWNER);
+  check("closes_prior must be a boolean", validateControlObservation(obs({ closes_prior: "yes" })).problems.includes("closes_prior_not_boolean") && validateControlObservation(obs({ closes_prior: false })).ok);
+
+  // Refusals: reorged and unknown events change nothing; a mismatched deployment is not reopened.
+  check("a superseded (reorged) event changes no fact", controlFactChangesFromEvent({ ...evs[0], state: "superseded_by_reorg" }, ctx).reason === "event_not_observed"
+    && controlFactChangesFromEvent({ ...evs[1], envelope: { ...evs[1].envelope, value: { ...evs[1].envelope.value, class: "anomaly" } } }, ctx).reason === "not_an_observed_event");
+  check("an implementation change for another contract, or with no deployment record, is not applied",
+    controlFactChangesFromEvent(evs[0], { ...ctx, deployment: deployment({ address: ADMIN }) }).reason === "deployment_record_mismatch"
+    && controlFactChangesFromEvent(evs[0], { ...ctx, deployment: null }).reason === "deployment_record_missing");
+  check("mapping needs the prt_ protocol id and dates", throws(() => controlFactChangesFromEvent(evs[1], { ...ctx, protocol_id: "fixture-protocol" })) && throws(() => controlFactChangesFromEvent(evs[1], { ...ctx, recorded_at: undefined })));
+  check("no mapped output labels an event exploit, attack, incident or safe", !/exploit|attack|incident|\bsafe\b/i.test(JSON.stringify(ch)));
+}
+
 // ── proposed schema on top of every landed migration ───────────────────────
 {
   const db = new D1("./migrations");
@@ -331,6 +429,9 @@ check("sources without a #195 grant are refused as evidence and allowed only as 
     && !ins("protocol_audit_records", { ...ar, correspondence: "not-stated", audited_commit: "1a2b3c4d" })
     && ins("protocol_audit_records", { ...ar, correspondence: "matches", audited_commit: "1a2b3c4d", basis_chain_id: CHAIN, basis_address: PROXY,
       basis_implementation: "1a2b3c4d", basis_as_of: "2026-12-01", basis_source_ref: SRC }));
+  check("schema: closes_prior defaults to 0 and accepts only 0 or 1",
+    ins("protocol_control_observations", { ...ob, value_state: "unknown", closes_prior: 1 }) && !ins("protocol_control_observations", { ...ob, value_state: "unknown", closes_prior: 2 })
+    && db.db.prepare("SELECT COUNT(*) AS n FROM protocol_control_observations WHERE closes_prior = 0").get().n >= 3);
   let noDelete = false; try { db.db.exec("DELETE FROM protocol_audit_records"); } catch { noDelete = true; }
   let noUpdate = false; try { db.db.exec("UPDATE protocol_control_observations SET value_state = 'unknown', value = NULL"); } catch { noUpdate = true; }
   check("schema: audit records are never deleted; control observations are append-only", noDelete && noUpdate);

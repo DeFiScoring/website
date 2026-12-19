@@ -22,6 +22,12 @@ import { opaqueRef } from '../lib/pi-hash.js';
 
 export const SERVER_VERSION = '0.1.0-proposed';
 export const PROTOCOL_VERSIONS = Object.freeze(['2025-11-25', '2025-06-18', '2025-03-26']);
+// Refusals an external host could use to learn that another tenant's subject,
+// book, evidence or report exists (S12 criteria 23-24). Hosts get one code,
+// not_available; the activity log keeps the real code.
+export const MASKED = Object.freeze(['not_found', 'denied_book', 'cross_book_evidence', 'unsupported_kind']);
+// A read-only connector can never start paid work: these dependencies are refused at construction.
+export const REFUSED_DEPS = Object.freeze(['AI', 'ai', 'inference', 'ledger', 'payments', 'billing']);
 const SUBJECT = { type: 'string', pattern: '^subj_[0-9a-f]{16}$', description: 'Opaque subject id' };
 
 export const TOOLS = Object.freeze([
@@ -68,6 +74,7 @@ function checkArgs(tool, args) {
  * No AI binding, ledger or payment dependency is accepted.
  */
 export function createMcpServer(deps) {
+  for (const k of REFUSED_DEPS) if (deps && deps[k] !== undefined) throw new TypeError(`MCP server refuses a ${k} dependency: read-only tools cannot start paid inference or billing`);
   const tools = deps.portfolio ? [...TOOLS, ...PORTFOLIO_TOOLS] : [...TOOLS];
   const cursors = new Map();
   const metaUrl = new URL('/.well-known/oauth-protected-resource', deps.resource).toString();
@@ -100,11 +107,12 @@ export function createMcpServer(deps) {
     return reportStatus(grant, args.report_id);
   }
 
-  function toolResult(name, r) {
+  function toolResult(grant, name, r) {
     if (!r.ok) {
-      // No private payload on any refusal: only the code.
-      return { isError: true, content: [{ type: 'text', text: `Not available: ${r.code}${r.retry_after_s ? ` (retry after ${r.retry_after_s}s)` : ''}` }],
-        structuredContent: { error: { code: r.code, retry_after_s: r.retry_after_s ?? null } } };
+      // No private payload on any refusal: only the code, masked for external hosts.
+      const code = grant.host.external !== false && MASKED.includes(r.code) ? 'not_available' : r.code;
+      return { isError: true, content: [{ type: 'text', text: `Not available: ${code}${r.retry_after_s ? ` (retry after ${r.retry_after_s}s)` : ''}` }],
+        structuredContent: { error: { code, retry_after_s: r.retry_after_s ?? null } } };
     }
     const b = r.body;
     let text;
@@ -178,7 +186,7 @@ export function createMcpServer(deps) {
       const r = callTool(grant, tool.name, args);
       const ref = args.subject || args.position || args.id || args.report_id || args.book || args.run_id || 'list';
       log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: tool.name, outcome: r.ok ? 'ok' : r.code, ref: opaqueRef('ref', ref) });
-      return rpcResult(id, toolResult(tool.name, r));
+      return rpcResult(id, toolResult(grant, tool.name, r));
     }
     return rpcError(id, -32601, 'method not found');
   }

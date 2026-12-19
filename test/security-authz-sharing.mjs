@@ -515,7 +515,7 @@ if (dist.missing) {
 
   // [23] tenant checks
   const xt = await tool(gA.token_for_oauth_layer, "get_rating", { kind: "wallet", subject: S.otherTenantWallet });
-  check(23, "mcp: a tenant A grant reading tenant B's subject gets not_found, no payload", xt.body.result?.structuredContent?.error?.code === "not_found" && !/"value"/.test(xt.text), xt.body);
+  check(23, "mcp: a tenant A grant reading tenant B's subject gets the masked not_available, no payload", xt.body.result?.structuredContent?.error?.code === "not_available" && !/"value"/.test(xt.text), xt.body);
   check(23, "mcp grants: a book the user does not hold cannot be granted", G.proposeGrant(gs, { tenant: tenants.get("ten_fixture_a"), user: "usr_sec_a", host, books: ["book_east"], scopes: ["rating:read"], expires_at: clock + DAY, now: clock, random, ownedBooks: ["book_north"] }).code === "book_not_permitted", null);
   check(23, "mcp grants: another user cannot revoke or confirm this user's grant/proposal", G.revokeGrant(gs, gA.grant_id, { user: "usr_sec_b", now: clock }).code === "not_found" &&
     G.confirmGrant(gs, G.proposeGrant(gs, { tenant: tenants.get("ten_fixture_a"), user: "usr_sec_a", host, scopes: ["rating:read"], expires_at: clock + DAY, now: clock, random, ownedBooks: [] }).proposal_id, { user: "usr_sec_b", now: clock, random }).code === "not_proposal_owner", null);
@@ -534,7 +534,8 @@ if (dist.missing) {
   const members = new Set(["ten_fixture_a:usr_sec_a", "ten_fixture_b:usr_sec_b"]);
   const kreq = { tenant: "ten_fixture_a", env: "sandbox", scopes: ["ratings:read"], books: ["book_north"], tenantBooks: ["book_north"], expires_at: clock + 30 * DAY, label: "sec", created_by: "usr_sec_a" };
   const kA = K.confirmKey(ks, K.draftKey(ks, kreq, { now: clock, random }).draft_id, { now: clock, random, pepper: PEPPER, actor: "usr_sec_a" });
-  const xRevoke = K.revokeKey(ks, kA.key.key_id, { now: clock, actor: "usr_sec_b" });
+  const isKeyAdmin = (t, u) => members.has(`${t}:${u}`);
+  const xRevoke = K.revokeKey(ks, kA.key.key_id, { now: clock, actor: "usr_sec_b", isKeyAdmin });
   const stillA = K.authenticate(ks, kA.raw, { now: clock + 1, pepper: PEPPER, isActiveMember: (t, u) => members.has(`${t}:${u}`) });
   check(23, "dev keys: a member of tenant B cannot revoke tenant A's key by key_id", xRevoke.ok === false && stillA.ok === true,
     `revokeKey(…, { actor: "usr_sec_b" }) on tenant A's key → ${json({ ok: xRevoke.ok, tenant: xRevoke.key?.tenant })}, A's key now ${stillA.code || "ok"}: worker/lib/dev-keys.js:112-118 revokeKey (and rotateKey :96-110, which also cuts the old key's expiry at :107) never compare the actor with the key's tenant or creator; compare mcp-grants.js revokeGrant, which does. No route wraps it yet`);
@@ -555,7 +556,7 @@ if (dist.missing) {
   // [25] consent scoped to recipient (host) and purpose (scope/book)
   const pubOnly = grant({ books: [], scopes: ["rating:read"] });
   const deniedBook = await tool(pubOnly.token_for_oauth_layer, "get_rating", { kind: "wallet", subject: S.wallet });
-  check(25, "mcp: a public-only grant does not authorize a book read (denied_book)", deniedBook.body.result?.structuredContent?.error?.code === "denied_book", deniedBook.body);
+  check(25, "mcp: a public-only grant does not authorize a book read (masked not_available)", deniedBook.body.result?.structuredContent?.error?.code === "not_available", deniedBook.body);
   const noScope = await tool(pubOnly.token_for_oauth_layer, "stress_position", { position: S.position, shock_pct: "-15" });
   check(25, "mcp: a grant for purpose rating:read does not authorize stress:run (403 insufficient_scope)", noScope.status === 403 && /insufficient_scope/.test(noScope.headers["www-authenticate"] || ""), noScope.status);
   const otherHost = grant({ host: { id: "host_other", name: "Other", external: true } });
@@ -584,7 +585,7 @@ if (dist.missing) {
   check(29, "mcp: re-confirming the original proposal after revocation is refused (no_proposal)", G.confirmGrant(gs, gRv.proposal_id, { user: "usr_sec_a", now: clock, random }).code === "no_proposal", null);
   check(29, "mcp: replaying the revoked token is refused on every request", (await Promise.all([1, 2, 3].map(() => tool(gRv.token_for_oauth_layer, "get_rating", { kind: "asset", subject: S.asset })))).every((r) => r.status === 401), null);
   const kB = K.confirmKey(ks, K.draftKey(ks, { ...kreq, label: "replay" }, { now: clock, random }).draft_id, { now: clock, random, pepper: PEPPER, actor: "usr_sec_a" });
-  K.revokeKey(ks, kB.key.key_id, { now: clock, actor: "usr_sec_a" });
+  K.revokeKey(ks, kB.key.key_id, { now: clock, actor: "usr_sec_a", isKeyAdmin });
   check(29, "dev keys: replaying a revoked key is refused", K.authenticate(ks, kB.raw, { now: clock, pepper: PEPPER, isActiveMember: () => true }).code === "revoked", null);
 
   // [48] refusals

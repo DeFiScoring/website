@@ -12,7 +12,7 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { eip191Digest } from "../worker/lib/auth.js";
 import worker from "../worker/index.js";
-import { jobLag, allJobLag, JOB_CATALOG, runLogLine, publicDataAsOf, DEFAULT_THRESHOLDS } from "../worker/lib/job-lag.js";
+import { jobLag, allJobLag, JOB_CATALOG, runLogLine, publicDataAsOf, DEFAULT_THRESHOLDS, parseDisabledJobs, slotLedger } from "../worker/lib/job-lag.js";
 import { beginRun, finishRun, upsertWorkItem, claimDue, completeItem } from "../worker/lib/jobs.js";
 
 const results = [];
@@ -203,6 +203,54 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
   check("legacy jobs{} keeps its fields; jobs with no run yet do not add top-level warnings",
     body.jobs && "scores_last_24h" in body.jobs && !body.warnings.some((w) => /no run has been recorded/.test(w)), body.warnings);
   check("no wallet address appears in the job section", !JSON.stringify(body.job_queues).includes(addr(0xdef).slice(2)));
+}
+
+/* ---------- #753: disabled vs stalled; the 48-slot ledger ---------- */
+{
+  // Same history twice: invocations whose last run never finished. Without
+  // a disable record it is stalled; with one it is disabled, never stalled.
+  const mkStalled = async () => {
+    const env = fresh();
+    const r = await beginRun(env, "rescore", { now: NOW - 5 * HOUR });
+    await finishRun(env, r, { outcome: "ok", attempted: 1, succeeded: 1, now: NOW - 5 * HOUR + 1000 });
+    await beginRun(env, "rescore", { now: NOW - 10 * MIN });
+    await upsertWorkItem(env, "rescore", "wallet", addr(0x753), { dueAt: NOW - 3 * HOUR, now: NOW - 3 * HOUR });
+    return env;
+  };
+  const stalled = await jobLag(await mkStalled(), "rescore", { now: NOW });
+  const disabled = await jobLag(await mkStalled(), "rescore", { now: NOW, disabled: { reason: "maintenance", since: NOW - HOUR } });
+  check("#753 the same history: no disable record → stalled", stalled.state === "stalled", stalled.state);
+  check("#753 with a disable record → disabled, distinguishable from stalled", disabled.state === "disabled" && disabled.disabled.reason === "maintenance", disabled);
+  check("#753 a disabled job still reports its due work and age (fact age not reset)",
+    disabled.depth === stalled.depth && disabled.oldest_due_age_ms === stalled.oldest_due_age_ms && disabled.depth >= 1, { d: disabled.depth, s: stalled.depth });
+  check("#753 a disabled job that is still being invoked says so", /still being recorded/.test(disabled.warning), disabled.warning);
+  const quiet = await jobLag(fresh(), "rescore", { now: NOW, disabled: { reason: "off" } });
+  check("#753 a disabled job with no runs is disabled, not unknown or healthy", quiet.state === "disabled", quiet.state);
+  const p = parseDisabledJobs("rescore=maintenance window; nosuchjob=x; garbage ;ingest=awaiting #199");
+  check("#753 parseDisabledJobs keeps catalogued jobs and reports the rest as ignored",
+    JSON.stringify(Object.keys(p).sort()) === '["ingest","rescore"]' && p.ingest.reason === "awaiting #199" && p.ignored.length === 2, { p, ignored: p.ignored });
+  check("#753 parseDisabledJobs(unset) disables nothing", Object.keys(parseDisabledJobs(undefined)).length === 0);
+  const all = await allJobLag(fresh(), { now: NOW, disabled: { ingest: { reason: "r" } } });
+  check("#753 allJobLag applies the disable map to that job only",
+    all.find((j) => j.job === "ingest").state === "disabled" && all.filter((j) => j.state === "disabled").length === 1, all.map((j) => [j.job, j.state]));
+
+  // 48 hourly slots: drop slot 10, duplicate slot 20, fail slot 30, then a stale rerun lands in slot 40.
+  const from = Date.UTC(2026, 11, 1), to = from + 48 * HOUR;
+  const runs = [];
+  for (let i = 0; i < 48; i++) {
+    if (i === 10) continue;
+    runs.push({ scheduled_at: from + i * HOUR + 60_000, outcome: i === 30 ? "failed" : "ok" });
+    if (i === 20) runs.push({ scheduled_at: from + i * HOUR + 120_000, outcome: "ok" });
+  }
+  runs.push({ scheduled_at: from + 40 * HOUR + 300_000, outcome: "ok" }); // a late duplicate, not a fill for slot 10
+  const L = slotLedger({ intervalMs: HOUR, from, to, runs });
+  check("#753 48 slots are listed", L.slots.length === 48);
+  check("#753 the dropped slot stays due (missing), the failed slot stays due",
+    JSON.stringify(L.due) === JSON.stringify([from + 10 * HOUR, from + 30 * HOUR]) && L.oldest_due_slot === from + 10 * HOUR, L.due);
+  check("#753 duplicates are counted, never fill another slot", L.duplicates === 2 && L.counts.satisfied === 46 && L.counts.missing === 1 && L.counts.failed === 1, L.counts);
+  const open = slotLedger({ intervalMs: HOUR, from, to: from + 2 * HOUR + 1, runs: [{ scheduled_at: from, outcome: "ok" }, { scheduled_at: from + HOUR, outcome: "ok" }] });
+  check("#753 the current slot is open, not missing", open.slots.at(-1).status === "open" && open.due.length === 0, open);
+  check("#753 an empty run list over 48 slots is 48 due slots, never satisfied", slotLedger({ intervalMs: HOUR, from, to, runs: [] }).due.length === 48);
 }
 
 const failed = results.filter((r) => !r.ok);

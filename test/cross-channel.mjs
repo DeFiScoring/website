@@ -35,6 +35,9 @@ check("withdrawn Claude grant: the next read fails", r.midSession.claude_after_w
 check("ChatGPT and local grants stay independent and show the corrected revision", r.midSession.chatgpt_revision === "pr-north-3" && r.midSession.local_revision === "pr-north-3", r.midSession);
 check("offline file keeps its revision and states it lacks current status", r.midSession.offline.revision === "pr-north-2" && r.midSession.offline.freshness === "historical" && /not known offline/.test(r.midSession.offline.notice), r.midSession.offline);
 check("restricted fields still absent after the change", r.midSession.restricted_after === false, null);
+check("restore from a pre-withdrawal backup keeps the Claude grant revoked", r.restore.backup_had_claude_active && r.restore.reapplied === 1 && r.restore.claude_after_restore === "revoked", r.restore);
+check("restore keeps the ChatGPT grant live", r.restore.chatgpt_after_restore === true, r.restore);
+check("restore without the revocation journal is refused", r.restore.without_journal === "revocations_unavailable", r.restore);
 
 console.log("sign-off");
 check("one reviewer sign-off slot per channel, all pending; mock host coverage labelled", CHANNELS.every((c) => r.signoff[c].status === "pending") && r.signoff.host_claude.note.includes("not live host compatibility"), r.signoff);

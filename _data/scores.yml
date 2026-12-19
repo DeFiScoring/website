@@ -1,9 +1,9 @@
-# Written by scripts/refresh_scores.py, a manual local helper — DO NOT EDIT BY HAND.
+# Written by scripts/refresh-scores.mjs, a manual local helper — DO NOT EDIT BY HAND.
 # Nothing refreshes it on a schedule and no template reads site.data.scores,
 # so it carries no freshness contract (#84). Live scores come from the Worker.
 #
 # This file is bootstrapped empty; it is populated only when someone runs
-# `python scripts/refresh_scores.py` locally against the live Worker.
+# `node scripts/refresh-scores.mjs` locally against the live Worker.
 
 generated_at: null
 worker: https://defiscoring.com

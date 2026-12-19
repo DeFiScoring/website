@@ -204,6 +204,26 @@ function makeCall(env, base = ORIGIN) {
     m = siwe({ address: n.json.address_checksum, nonce: n.json.nonce, domain: "phish.example" });
     v = await c.call("POST", "/api/auth/verify", { message: m, signature: signRaw(m, 16) });
     check("off-allowlist domain rejected", !v.json.success && v.json.error === "domain_mismatch", v.json);
+
+    // Host binding (#80): the message must name the page's host (Origin),
+    // not just any allowlisted one.
+    n = await c.call("GET", "/api/auth/nonce?address=" + a);
+    m = siwe({ address: n.json.address_checksum, nonce: n.json.nonce });   // domain defiscoring.com
+    v = await c.call("POST", "/api/auth/verify", { message: m, signature: signRaw(m, 16) }, { origin: "http://localhost:5000" });
+    check("an apex message verified from another allowlisted origin is refused (domain_mismatch)",
+      v.status === 401 && v.json.error === "domain_mismatch" && !v.setCookie, v.json);
+    n = await c.call("GET", "/api/auth/nonce?address=" + a);
+    m = siwe({ address: n.json.address_checksum, nonce: n.json.nonce, domain: "localhost:5000" });
+    v = await c.call("POST", "/api/auth/verify", { message: m, signature: signRaw(m, 16) }, { origin: "http://localhost:5000" });
+    check("a message naming the allowlisted origin it was signed on verifies", v.json.success === true, v.json);
+    n = await c.call("GET", "/api/auth/nonce?address=" + a);
+    m = siwe({ address: n.json.address_checksum, nonce: n.json.nonce });
+    v = await c.call("POST", "/api/auth/verify", { message: m, signature: signRaw(m, 16) }, { origin: "null" });
+    check("an opaque (null) origin is refused before verification, with no session", v.status === 403 && v.json.reason === "invalid_origin" && !v.setCookie, v.json);
+    n = await c.call("GET", "/api/auth/nonce?address=" + a);
+    m = siwe({ address: n.json.address_checksum, nonce: n.json.nonce });
+    v = await c.call("POST", "/api/auth/verify", { message: m, signature: signRaw(m, 16) }, { origin: null });
+    check("no Origin (non-browser client): any allowlisted domain verifies, as before", v.json.success === true, v.json);
   }
 
   // =========================================================================
@@ -271,6 +291,13 @@ function makeCall(env, base = ORIGIN) {
     await env.HEALTH_DB.prepare("UPDATE subscriptions SET tier='pro' WHERE user_id=?").bind(uid).run();
 
     const b = addrFor(32);
+    // Host binding (#80) on the link path too: an apex message posted from
+    // another allowlisted origin links nothing.
+    const nx = await c.call("GET", "/api/auth/nonce?intent=link&address=" + b);
+    const mx = siwe({ address: nx.json.address_checksum, nonce: nx.json.nonce, statement: "Link this wallet to your DeFi Scoring account." });
+    const crossLink = await c.call("POST", "/api/wallets/link", { message: mx, signature: signRaw(mx, 32) }, { origin: "http://localhost:5000" });
+    check("wallet link: an apex message from another allowlisted origin is refused (domain_mismatch)",
+      crossLink.status === 401 && crossLink.json.error === "domain_mismatch", crossLink.json);
     const n2 = await c.call("GET", "/api/auth/nonce?intent=link&address=" + b);
     const m2 = siwe({ address: n2.json.address_checksum, nonce: n2.json.nonce, statement: "Link this wallet to your DeFi Scoring account." });
     const link = await c.call("POST", "/api/wallets/link", { message: m2, signature: signRaw(m2, 32) });

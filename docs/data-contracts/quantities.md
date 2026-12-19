@@ -55,8 +55,8 @@ The schema cannot express the rules that compare two fields of one value. It lis
 | `risk_severity` | `wallet_creditworthiness`, `market_size`, `coverage`, `model_confidence` |
 | `model_confidence` | `risk_severity`, `coverage`, `wallet_creditworthiness`, `market_size` |
 | `coverage` | `model_confidence`, `risk_severity`, `wallet_creditworthiness`, `market_size` |
-| `market_size` | `risk_severity`, `model_confidence`, `wallet_creditworthiness` |
-| `wallet_creditworthiness` | `risk_severity`, `market_size`, `model_confidence` |
+| `market_size` | `risk_severity`, `model_confidence`, `wallet_creditworthiness`, `coverage` |
+| `wallet_creditworthiness` | `risk_severity`, `market_size`, `model_confidence`, `coverage` |
 <!-- END GENERATED: compare -->
 
 ## Every number the product emits today
@@ -84,6 +84,9 @@ Each number is assigned exactly one quantity. "Conforms" says whether today's fi
 | `evaluation_coverage` | model_evaluations.coverage_json (migrations/0020_risk_lineage.sql) | 0–1 with observed, required and missing | `coverage` | `higher_is_more_observed` | — | yes |  |
 | `override_min_severity` | risk_overrides.min_severity (migrations/0034_risk_overrides.sql) | 0–100 severity index floor for one dimension | `risk_severity` | `higher_is_more_risk` | that of the capped dimension | yes | A floor on a dimension severity, not a separate number. |
 | `nft_indicative_value` | worker/lib/class-nft.js holdingsFigure → value (count × an indicative collection figure) | currency amount, indicative, collection-level | `market_size` | `none` | — | no — resolved by #172 | A market size with no currency or as-of field and no `quantity` tag; class-nft.js labels it "Indicative, collection-level". Its subject is the collection, which class-nft.js writes as {type: asset, class: nft_collection}. |
+| `snapshot_item_coverage` | risk_snapshot_items.item_json → coverage {value, sources, history_days} (GET /api/v1/snapshots/{id}/items/…) | 0–1 fraction, null when withheld before evaluation | `coverage` | `higher_is_more_observed` | — | no — resolved by #175, #179 | Share of required inputs observed for the published item. Unlike evaluation_coverage it does not carry observed, required and missing, and it has no `quantity` tag. |
+| `v1_coverage_entity_ratio` | GET /api/v1/coverage → metrics[entity\|entity_catalogued].ratio (coverage_metrics) | 0–1 fraction of subjects (ranked / eligible or catalogued) | `coverage` | `higher_is_more_observed` | — | no — resolved by #167, #174 | Catalogue coverage of a ranking cohort: a share of subjects, not of one subject's required inputs. It must never be read as model confidence or as a risk signal. It has no `quantity` tag. |
+| `v1_coverage_cap_weighted_ratio` | GET /api/v1/coverage → metrics[cap_weighted] (coverage_metrics) | sum of published caps / a stated reference total (fraction), with the reference source | `market_size` | `none` | — | no — resolved by #167, #174 | A ratio of two market sizes; meaningful only with its named reference, and never a share of "the market" without one. It has no `quantity` tag. |
 <!-- END GENERATED: inventory -->
 
 `ingest_staging.quantity` (`migrations/0026_ingest_staging.sql`, #144) is an unrelated column name. Its values (`spot_price_usd`, `tvl_usd`, …) name staged observations. They are not quantities in this contract.

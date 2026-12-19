@@ -5,7 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
-import { build, renderMarkdown, releaseIdentity, checkPublishManifest } from "../scripts/build-site.mjs";
+import { createRequire } from "node:module";
+import { build, renderMarkdown, releaseIdentity, checkPublishManifest, outputProblem, mergeConfig, loadConfig, cliOptions } from "../scripts/build-site.mjs";
 import { compare, normalise, REQUIRED_ROUTES } from "../scripts/parity.mjs";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "site-build-"));
@@ -32,7 +33,7 @@ const PUBLIC = ["", "account", "account/privacy", "admin", "admin/nodes", "api",
   "methodology/corrections", "methodology/inclusion-policy",
   "methodology", "methodology/models", "methodology/models/derivative-positions", "methodology/models/native-crypto", "methodology/models/nft-collection", "methodology/models/protocol-safety", "methodology/models/protocol-token", "methodology/models/rwa", "methodology/models/stablecoin-algorithmic", "methodology/models/stablecoin-crypto", "methodology/models/stablecoin-fiat", "methodology/models/wallet-credit", "methodology/models/wallet-health-legacy",
   "pricing", "privacy", "terms", "trust",
-  "research", "research/alerts/rule", "research/asset", "research/changelog", "research/compare",
+  "research", "research/alerts/rule", "research/asset", "research/changelog", "research/compare", "research/dependencies",
   "research/portfolio", "research/portfolio/import", "research/rating", "research/review/incident",
   "research/review/report", "research/review/verify", "research/views", "research/watchlists"];
 const AUDITS = ["aave-v3-openzeppelin", "aave-v3-trail-of-bits", "compound-v3-chainsecurity",
@@ -220,6 +221,128 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   const caught = checkPublishManifest([...published, ...additions]);
   check("representative internal additions are refused by the manifest", additions.every((a) => caught.includes(a)),
     additions.filter((a) => !caught.includes(a)));
+
+  // ---- Worker target (#79): the same build serves the Worker's assets. The
+  // Pages router bundle must not be in them: `release-assets.mjs
+  // check-publish` refuses it (only_pages) and workerd's dry-run bundle fails
+  // on a second worker script in the assets directory.
+  const WOUT = path.resolve(OUT + "-worker");
+  const rw = await build({ out: OUT + "-worker", time: "2026-12-08T00:00:00Z", target: "worker" });
+  check("worker target: no _worker.js, and the build says which target it built",
+    !fs.existsSync(path.join(WOUT, "_worker.js")) && rw.target === "worker", rw.target);
+  const cp = spawnSync(process.execPath, ["scripts/release-assets.mjs", "check-publish", "--site", WOUT], { encoding: "utf8" });
+  check("worker target: release-assets check-publish (target worker) accepts the output", cp.status === 0, cp.stderr || cp.stdout);
+  const cpPages = spawnSync(process.execPath, ["scripts/release-assets.mjs", "check-publish", "--site", DIST], { encoding: "utf8" });
+  check("pages target: check-publish (target worker) refuses it, naming _worker.js",
+    cpPages.status !== 0 && /_worker\.js/.test(cpPages.stderr + cpPages.stdout), cpPages.status);
+  const wFiles = fs.readdirSync(WOUT, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
+    .map((e) => path.relative(WOUT, path.join(e.parentPath ?? e.path, e.name)).split(path.sep).join("/")).sort();
+  const pFiles = published.slice().sort();
+  const sameBytes = wFiles.filter((f) => f !== "release.json")
+    .filter((f) => !fs.readFileSync(path.join(WOUT, f)).equals(fs.readFileSync(path.join(DIST, f))));
+  check("worker target = pages target minus _worker.js, byte for byte (same build time)",
+    JSON.stringify(wFiles) === JSON.stringify(pFiles.filter((f) => f !== "_worker.js")) && sameBytes.length === 0,
+    { onlyPages: pFiles.filter((f) => !wFiles.includes(f)), onlyWorker: wFiles.filter((f) => !pFiles.includes(f)), differ: sameBytes.slice(0, 5) });
+  check("worker target writes release.json (the canary stamp deploy.yml used to printf)",
+    typeof JSON.parse(fs.readFileSync(path.join(WOUT, "release.json"), "utf8")).built_at === "string");
+  fs.rmSync(WOUT, { recursive: true, force: true });
+  let tErr = null;
+  try { await build({ out: OUT + "-bad", target: "wroker" }); } catch (e) { tErr = e.message; }
+  check("an unknown target is refused before anything is written", /unknown build target "wroker"/.test(tErr || "") && !fs.existsSync(path.resolve(OUT + "-bad")), tErr);
+  const cliOpts = cliOptions(["--target", "worker", "--out=_site", "--config", "_config.yml,x.yml", "--force-out"]);
+  check("CLI flags map onto build() options", cliOpts.target === "worker" && cliOpts.out === "_site" && cliOpts.config === "_config.yml,x.yml" && cliOpts.force === true, cliOpts);
+  let cErr = null; try { cliOptions(["--targt", "worker"]); } catch (e) { cErr = e.message; }
+  check("an unknown CLI flag is refused", /unknown option --targt/.test(cErr || ""), cErr);
+
+  // ---- config overlay (#597 rehearsal without Jekyll): `--config a,b` semantics
+  const merged = mergeConfig({ a: 1, n: { x: 1, y: 2 }, l: [1, 2] }, { a: 2, n: { y: 3 }, l: [9] });
+  check("overlay: later files win, mappings merge key by key, lists are replaced (Jekyll deep_merge_hashes)",
+    merged.a === 2 && merged.n.x === 1 && merged.n.y === 3 && JSON.stringify(merged.l) === "[9]", merged);
+  const ovDir = fs.mkdtempSync(path.join(os.tmpdir(), "site-overlay-"));
+  const flagOn = path.join(ovDir, "flag-on.yml");
+  fs.writeFileSync(flagOn, "research_entry: true\n");
+  const base = loadConfig();
+  const over = loadConfig(`_config.yml,${flagOn}`);
+  check("overlay: research_entry is false in _config.yml and true with the flag-on overlay, nothing else changes",
+    base.research_entry === false && over.research_entry === true &&
+      JSON.stringify({ ...over, research_entry: false }) === JSON.stringify(base), { base: base.research_entry, over: over.research_entry });
+  let oErr = null; try { loadConfig(`_config.yml,${path.join(ovDir, "missing.yml")}`); } catch (e) { oErr = e.message; }
+  check("overlay: a missing config file is refused by name", /missing\.yml does not exist/.test(oErr || ""), oErr);
+  fs.writeFileSync(path.join(ovDir, "list.yml"), "- a\n- b\n");
+  oErr = null; try { loadConfig(`_config.yml,${path.join(ovDir, "list.yml")}`); } catch (e) { oErr = e.message; }
+  check("overlay: a config file that is not a mapping is refused", /not a YAML mapping/.test(oErr || ""), oErr);
+  const ON = path.resolve(OUT + "-research-on");
+  await build({ out: OUT + "-research-on", time: "2026-12-08T00:00:00Z", config: `_config.yml,${flagOn}` });
+  const researchLinks = (f) => (fs.readFileSync(f, "utf8").match(/href="\/research\/"/g) || []).length;
+  check("overlay build: the flag-on copy links /research/ from the home page; the default build does not",
+    researchLinks(path.join(ON, "index.html")) > 0 && researchLinks(path.join(DIST, "index.html")) === 0,
+    { on: researchLinks(path.join(ON, "index.html")), off: researchLinks(path.join(DIST, "index.html")) });
+  // The default build must not inherit the overlay from the previous call.
+  const OFF2 = path.resolve(OUT + "-research-off");
+  await build({ out: OUT + "-research-off", time: "2026-12-08T00:00:00Z" });
+  check("overlay does not leak: the next default build is flag-off again", researchLinks(path.join(OFF2, "index.html")) === 0);
+  for (const d of [ON, OFF2, ovDir]) fs.rmSync(d, { recursive: true, force: true });
+
+  // ---- output guard: build() empties its output first, so the output path
+  // must never be the checkout, a parent of it, / or $HOME, and must be a
+  // known output name or a temp directory unless forced.
+  const R = path.resolve(".");
+  const ENV = { RUNNER_TEMP: path.join(os.tmpdir(), "runner-temp") };
+  const og = (o, opts = {}) => outputProblem(o, { root: R, env: ENV, ...opts });
+  const refusedOut = [["..", /contains the repository/], [".", /repository root/], ["/", /filesystem root/],
+    [os.homedir(), /home directory/], ["assets", /not a build output/], ["_layouts/x", /not a build output/],
+    ["/srv/site-out", /outside the repository and outside the temp/], [os.tmpdir(), /contains the repository|outside/]];
+  const wrong = refusedOut.filter(([o, re]) => !re.test(og(o) || "")).map(([o]) => [o, og(o)]);
+  check("output guard: repo root, its parents, /, $HOME, a source directory and an unlisted outside path are refused", wrong.length === 0, wrong);
+  const allowed = ["dist", "_site", "test-dist-x", "dist/sub", path.join(os.tmpdir(), "site-out"), path.join(ENV.RUNNER_TEMP, "site-research-on")];
+  check("output guard: dist, _site, test-dist-*, and a directory inside the temp dir or $RUNNER_TEMP are allowed",
+    allowed.every((o) => og(o) === null), allowed.map((o) => [o, og(o)]).filter(([, v]) => v));
+  check("output guard: force allows an outside path or a non-output name, never the checkout, a parent, / or $HOME",
+    og("/srv/site-out", { force: true }) === null && og("build", { force: true }) === null &&
+      ["..", ".", "/", os.homedir()].every((o) => og(o, { force: true })), null);
+  // The CLI, end to end, in a throwaway checkout: SITE_OUT=.. must not delete
+  // the parent (it holds a canary), even with SITE_OUT_FORCE=1.
+  const sbx = fs.mkdtempSync(path.join(os.tmpdir(), "site-guard-"));
+  const repo = path.join(sbx, "repo");
+  for (const f of ["scripts/build-site.mjs", "scripts/publish-manifest.mjs", "scripts/publish-manifest.json", "_config.yml"]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.copyFileSync(f, path.join(repo, f));
+  }
+  fs.mkdirSync(path.join(repo, "_layouts")); fs.mkdirSync(path.join(repo, "assets"));
+  fs.symlinkSync(path.resolve("node_modules"), path.join(repo, "node_modules"), "dir");
+  fs.writeFileSync(path.join(sbx, "canary.txt"), "parent");
+  fs.writeFileSync(path.join(repo, "assets", "keep.txt"), "source");
+  const runOut = (out, extra = {}) => spawnSync(process.execPath, [path.join(repo, "scripts/build-site.mjs")],
+    { cwd: repo, encoding: "utf8", env: { ...process.env, SITE_OUT: out, ...extra } });
+  const cases = [["..", {}], ["..", { SITE_OUT_FORCE: "1" }], [".", {}], ["assets", {}]];
+  const outcomes = cases.map(([o, e]) => { const x = runOut(o, e); return { o, e, status: x.status, err: String(x.stderr || x.error || "").trim().split("\n")[0] }; });
+  check("CLI: SITE_OUT=.., SITE_OUT=.. forced, SITE_OUT=. and SITE_OUT=assets each exit 1 with a refusal",
+    outcomes.every((x) => x.status === 1 && /refusing to build into/.test(x.err)), outcomes);
+  check("CLI: the parent's canary, the checkout and the source directory all survive",
+    fs.existsSync(path.join(sbx, "canary.txt")) && fs.existsSync(path.join(repo, "_config.yml")) && fs.existsSync(path.join(repo, "assets", "keep.txt")));
+  fs.rmSync(sbx, { recursive: true, force: true });
+
+  // ---- which build the browser and workerd suites serve (test/lib/site-dir.cjs)
+  {
+    const { siteDir } = createRequire(import.meta.url)("./lib/site-dir.cjs");
+    const r = fs.mkdtempSync(path.join(os.tmpdir(), "site-dir-"));
+    const mk = (d) => { fs.mkdirSync(path.join(r, d), { recursive: true }); fs.writeFileSync(path.join(r, d, "index.html"), "x"); };
+    const at = (env = {}, explicit) => siteDir({ env, explicit, root: r });
+    const none = at();
+    mk("_site");
+    const onlySite = at();
+    mk("dist");
+    const both = at();
+    check("site dir: neither built names dist/; only _site/ built serves _site/; dist/ (the Node build) wins when built",
+      none === path.join(r, "dist") && onlySite === path.join(r, "_site") && both === path.join(r, "dist"), { none, onlySite, both });
+    check("site dir: SITE_DIR and an explicit --site override the default",
+      at({ SITE_DIR: "/x/on" }) === "/x/on" && at({ SITE_DIR: "/x/on" }, "/y") === "/y", null);
+    const harnessSrc = fs.readFileSync("test/browser-harness.cjs", "utf8") + fs.readFileSync("test/onboarding-a11y.cjs", "utf8") +
+      fs.readFileSync("test/workerd-flow.cjs", "utf8") + fs.readFileSync("test/google-signin-e2e.cjs", "utf8");
+    check("site dir: no browser or workerd suite hard-codes _site/ as its default",
+      !/path\.join\([^)]*"_site"\)/.test(harnessSrc) && (harnessSrc.match(/lib\/site-dir\.cjs/g) || []).length >= 4, null);
+    fs.rmSync(r, { recursive: true, force: true });
+  }
 
   // ---- markdown: a fence's language cannot break out of its class attribute
   const fenced = renderMarkdown('```x" onmouseover="alert(1)\ncode\n```\n');

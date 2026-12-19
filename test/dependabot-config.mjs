@@ -170,8 +170,8 @@ export function prSafety(t) {
     // The completion heartbeat has no deployment access and cannot run on
     // PRs. Keep this exception limited to its one schedule-only secret step.
     // The job gate is either `!= 'pull_request'` or a list of event-name
-    // equalities none of which is a pull_request event (the S02 patch narrowed
-    // it to schedule || workflow_dispatch, #548).
+    // equalities none of which is a pull_request event (the S02 and S03
+    // patches narrowed it to schedule || workflow_dispatch, #548).
     const gate = (job.match(/^    if: (.*?)\s*$/m) || [])[1] || "";
     const events = [...gate.matchAll(/github\.event_name == '([a-z_]+)'/g)].map((m) => m[1]);
     const gated = gate === "github.event_name != 'pull_request'"

@@ -160,8 +160,9 @@ export function freshnessProblems(v, budget, nowMs, where = "value") {
   const age = nowMs - at;
   if (age < -5 * 60 * 1000) { if (usable) p.push(`${where}: as_of in the future but status ${v.status} (invalid-age must be withheld)`); return p; }
   if (age >= budget.withhold_after_ms) { if (usable) p.push(`${where}: age ${fmtAge(age)} ≥ withhold ${fmtAge(budget.withhold_after_ms)} but status ${v.status}`); }
-  else if (age >= budget.stale_after_ms) { if (v.status === "observed" || v.status === "observed_zero") p.push(`${where}: age ${fmtAge(age)} ≥ stale ${fmtAge(budget.stale_after_ms)} but labelled ${v.status}`); }
-  else if (v.status === "stale") p.push(`${where}: labelled stale at age ${fmtAge(age)} < stale ${fmtAge(budget.stale_after_ms)}`);
+  // The stale budget is inclusive (#759): at exactly stale_after a value is still fresh.
+  else if (age > budget.stale_after_ms) { if (v.status === "observed" || v.status === "observed_zero") p.push(`${where}: age ${fmtAge(age)} > stale ${fmtAge(budget.stale_after_ms)} but labelled ${v.status}`); }
+  else if (v.status === "stale") p.push(`${where}: labelled stale at age ${fmtAge(age)} ≤ stale ${fmtAge(budget.stale_after_ms)}`);
   return p;
 }
 function fmtAge(ms) {

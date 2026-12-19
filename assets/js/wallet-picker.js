@@ -57,6 +57,10 @@
     var list = $("#defi-wallet-picker-list");
     var tierPill = $("#defi-tier-pill");
 
+    if (s.sessionExpired) { renderExpired(); return; }
+    var notice = $("#defi-session-ended");
+    if (notice) notice.hidden = true;
+
     if (!s.isSignedIn) {
       if (status) {
         status.textContent = "Not signed in";
@@ -124,6 +128,45 @@
           '</li>'
         );
       }).join("");
+    }
+  }
+
+  /* A data call answered 401 while the bar still showed a live session
+     (#1043). Stop presenting the wallet and the plan as signed in, and show
+     the one shared notice. The legacy wallet is left alone so the page does
+     not reload its data into an empty state behind the notice. */
+  function signInHref() {
+    var here = location.pathname + location.search + location.hash;
+    return "/account/?next=" + encodeURIComponent(here);
+  }
+
+  function renderExpired() {
+    var status = $("#defi-wallet-status");
+    var connect = $("#defi-connect-btn");
+    var scan = $("#defi-scan-btn");
+    var picker = $("#defi-wallet-picker");
+    var tierPill = $("#defi-tier-pill");
+    var quota = $("#defi-quota-widget");
+    var notice = $("#defi-session-ended");
+    if (status) {
+      status.textContent = "Session ended";
+      status.className = "defi-wallet-status defi-wallet-status--disconnected";
+      status.title = "";
+    }
+    if (connect) {
+      connect.textContent = "Sign in again";
+      connect.disabled = false;
+      connect.dataset.action = "signin";
+    }
+    if (scan) scan.disabled = true;
+    closePicker();
+    if (picker) picker.style.display = "none";
+    if (tierPill) tierPill.style.display = "none";
+    if (quota) quota.style.display = "none";
+    if (notice) {
+      var link = $("#defi-session-ended-signin");
+      if (link) link.setAttribute("href", signInHref());
+      notice.hidden = false;
     }
   }
 
@@ -265,8 +308,7 @@
       var btn = t.closest("#defi-connect-btn");
       var action = btn.dataset.action || "signin";
       if (action === "signin") {
-        var here = location.pathname + location.search + location.hash;
-        location.assign("/account/?next=" + encodeURIComponent(here));
+        location.assign(signInHref());
       } else if (action === "link") doAddWallet();
       else if (action === "toggle-picker") togglePicker();
       return;
@@ -287,6 +329,8 @@
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") closePicker();
   });
+
+  window.addEventListener("defi:session-expired", renderExpired);
 
   if (window.DefiAuth) {
     window.DefiAuth.subscribe(render);
