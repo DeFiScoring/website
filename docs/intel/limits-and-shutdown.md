@@ -25,8 +25,16 @@ imported or shared: the intel system has its own resources (INT-002, #1070).
 Fixed windows keyed by `floor(now / window_s)`. A request is counted against its
 identity's window and then the global window; if either is over its limit,
 neither keeps the request (it is subtracted again) and the answer is a refusal
-with `retry_after_s` set to the end of the window. The store never over-admits;
-under concurrency it can over-refuse briefly, which is the safe side.
+with `retry_after_s` set to the end of the window that refused (1 h for the
+identity, 24 h for the global cap). The store never over-admits; under
+concurrency it can over-refuse briefly, which is the safe side. Fixed windows
+allow up to twice a limit across one window boundary (the end of one window and
+the start of the next); the global cap bounds that.
+
+A store reply is trusted only when both totals are non-negative integers. A
+thrown error or any other reply is `store-unavailable`, and whatever this call
+already counted is taken back. If taking it back also fails, the count stays:
+the identity is over-refused until the window ends, never over-admitted.
 
 | Identity | Window | Requests | Bytes | One request |
 |---|---|---|---|---|
@@ -50,21 +58,25 @@ update) comes with the resources of INT-002.
 
 | Class | Store | Kept for | Rule |
 |---|---|---|---|
-| `quarantine` | R2 | 14 days | unadmitted artifacts |
+| `quarantine` | R2 | 14 days | unadmitted artifacts; kept while `admitted` is true |
 | `rejected` | R2 | 7 days | refused at admission; the decision itself stays in `audit-log` |
 | `dead-letter` | queue | 14 days | exhausted retries (INT-017) |
 | `operational-log` | logs | 30 days | never contains a secret value (INT-004) |
-| `admitted-artifact` | R2 | 365 days | unless a live release cites it |
+| `admitted-artifact` | R2 | 365 days | unless a live release cites it (`cited` true) |
 | `metadata` | D1 | 400 days | run, artifact and provenance metadata |
 | `audit-log` | D1 | 400 days | append-only decisions, including kill-switch changes |
-| `release` | R2 | while referenced | signed manifests, at least as long as their revocations |
+| `release` | R2 | while referenced | signed manifests and their revocation notices, at least as long as the revocations |
 
 `retentionDecision` answers one of:
 - `delete`: the record's age reached the class's days.
 - `keep`: within retention, cited by a live release, or kept while referenced.
 - `hold`: a legal hold names the record; this wins over every class.
-- `report`: unknown class, malformed record, or unknown or future age. Such a
-  record is **never deleted**; an operator classifies it.
+- `report`: unknown class, malformed record, malformed holds, unknown or
+  future age (including impossible dates such as 30 February), or, for
+  `quarantine` and `admitted-artifact`, an `admitted` or `cited` field that is
+  missing or not a boolean (`unknown-admitted`, `unknown-cited`). An unknown
+  citation is not "not cited". Such a record is **never deleted**; an operator
+  classifies it.
 
 `sweepPlan` groups a batch into those four lists. Deleting is the caller's job,
 and only for `delete`.
@@ -119,11 +131,19 @@ records an `audit-log` entry.
 3. **Verify.** Backpressure answers `accept`, the dead-letter queue is triaged,
    and budget alerts are below 100%.
 4. **`drain` → `enabled`**, with a named approver.
-5. **Watch one full quota window**, then close the incident.
+5. **Watch one full global quota window (24 h)**, then close the incident.
+
+If the stored switch value is malformed (any value other than the three
+states), it already reads as `stopped`. Recover from it the same way: the
+`stopped` → `drain` step, with an approver, writes a canonical value again.
 
 Every transition returns an `audit` record (`class: audit-log`, from, to,
-reason, approver). A missing reason (`reason-required`) or approver
-(`approver-required`) refuses the change.
+reason, approver, at). A missing reason (`reason-required`), a missing or
+whitespace-only approver (`approver-required`) or a malformed time
+(`malformed-time`) refuses the change. The approver rules live in the
+contract, and `validateLimits` refuses a contract in which any transition
+back toward `enabled` lacks an approver, recovery through `drain` is
+impossible, or `stopped` goes straight to `enabled`.
 
 ## 5. Budget alerts
 

@@ -58,6 +58,26 @@ const breakers = [
   ["thresholds not ending at 100", (c) => { c.budget_alerts.thresholds_pct = [50, 80]; }, /end at 100/],
   ["thresholds out of order", (c) => { c.budget_alerts.thresholds_pct = [80, 50, 100]; }, /rise strictly/],
   ["an alert that does more than recommend", (c) => { c.budget_alerts.at_100_pct = "raise-limit"; }, /recommend-stop/],
+  ["recovery approvers removed", (c) => { c.kill_switch.transitions.require_approver = []; }, /reopens and must name an approver/],
+  ["require_approver deleted", (c) => { delete c.kill_switch.transitions.require_approver; }, /require_approver must be a list/],
+  ["every way out of stopped removed", (c) => { c.kill_switch.transitions.allowed = c.kill_switch.transitions.allowed.filter(([a]) => a !== "stopped"); c.kill_switch.transitions.require_approver = [["drain", "enabled"]]; }, /recovery needs stopped -> drain/],
+  ["an approver rule for a transition that is not allowed", (c) => { c.kill_switch.transitions.require_approver.push(["stopped", "enabled"]); }, /not allowed/],
+  ["a transition to an unknown state", (c) => { c.kill_switch.transitions.allowed.push(["enabled", "paused"]); }, /state pairs/],
+  ["transitions.allowed not a list", (c) => { c.kill_switch.transitions.allowed = "enabled->stopped"; }, /state pairs/],
+  ["a transition that is not a pair", (c) => { c.kill_switch.transitions.allowed.push(5); }, /state pairs/],
+  ["publishing in drain", (c) => { c.kill_switch.operations["release.publish"].drain = true; }, /release\.publish must stop in drain/],
+  ["revocations unread while enabled", (c) => { c.kill_switch.operations["revocation.read"] = { enabled: false, drain: false, stopped: true }; }, /must work in every state/],
+  ["an operation that runs stopped but not in drain", (c) => { c.kill_switch.operations["release.read"].drain = false; }, /stopped but not in drain|every state/],
+  ["a required operation missing", (c) => { delete c.kill_switch.operations["queue.consume"]; }, /queue\.consume is missing/],
+  ["quarantine kept forever", (c) => { c.retention.classes.quarantine.days = null; }, /only for release/],
+  ["audit-log kept forever", (c) => { c.retention.classes["audit-log"].days = null; }, /only for release/],
+  ["admitted-artifact without its citation rule", (c) => { delete c.retention.classes["admitted-artifact"].keep_if; }, /keep_if must be cited/],
+  ["an unknown keep_if field", (c) => { c.retention.classes.rejected.keep_if = "liked"; }, /keep_if must be one of/],
+  ["a per-identity request quota above the global cap", (c) => { c.quotas.per_identity.collector.max_requests = 30000; }, /more requests than the global cap/],
+  ["reject retry shorter than defer", (c) => { c.backpressure.retry_after_s.reject = 10; }, /at least defer/],
+  ["duplicate budget metrics", (c) => { c.budget_alerts.metrics.push("requests"); }, /distinct/],
+  ["a non-string budget metric", (c) => { c.budget_alerts.metrics.push(7); }, /distinct/],
+  ["extra keys under spending", (c) => { c.spending.monthly_cap_usd = 50; }, /only authorized, budget and note/],
 ];
 for (const [name, mutate, re] of breakers) {
   const c = clone(); mutate(c);
@@ -101,8 +121,50 @@ const at = (s) => new Date(Date.parse(T0) + s * 1000).toISOString().replace(".00
 {
   const st = memoryCounterStore();
   const par = await Promise.all(Array.from({ length: 200 }, (_, i) => admitRequest(L, st, { identity: "sync", bytes: 1, now: at(i % 60) })));
-  check("200 concurrent sync requests: never more than 120 admitted", par.filter((p) => p.allow).length <= 120 && par.filter((p) => p.allow).length >= 100, par.filter((p) => p.allow).length);
+  check("200 concurrent sync requests: exactly 120 admitted, never more", par.filter((p) => p.allow).length === 120, par.filter((p) => p.allow).length);
 }
+{
+  // Global caps: requests and bytes, both rolled back on both keys, with the global window's retry.
+  const c = clone(); c.quotas.global.max_bytes = 100;
+  const st = memoryCounterStore();
+  const a1 = await admitRequest(c, st, { identity: "collector", bytes: 60, now: T0 });
+  const a2 = await admitRequest(c, st, { identity: "reviewer", bytes: 60, now: T0 });
+  const gk = `q:*:86400:${Math.floor(Date.parse(T0) / 1000 / 86400)}`, rk = `q:reviewer:3600:${Math.floor(Date.parse(T0) / 1000 / 3600)}`;
+  const retryG = (Math.floor(Date.parse(T0) / 1000 / 86400) + 1) * 86400 - Math.floor(Date.parse(T0) / 1000);
+  check("the global byte cap refuses (global-bytes) with the global window's retry_after_s, and rolls back both keys",
+    a1.allow && !a2.allow && a2.reason === "global-bytes" && a2.retry_after_s === retryG
+    && st._map.get(gk).bytes === 60 && st._map.get(gk).requests === 1 && st._map.get(rk).requests === 0, { a2, g: st._map.get(gk), r: st._map.get(rk) });
+}
+{
+  // A store whose reply is not a count is a failure, never an admission.
+  const replies = [{}, { requests: null, bytes: 0 }, { requests: NaN, bytes: NaN }, { requests: "1", bytes: 0 }, { requests: 1 }, { requests: -1, bytes: 0 }, null, undefined, 5];
+  const outs = [];
+  for (const r of replies) {
+    const subs = [];
+    const st = { add: async () => r, sub: async (k) => { subs.push(k); } };
+    outs.push([await admitRequest(L, st, { identity: "sync", bytes: 1, now: T0 }), subs.length]);
+  }
+  check("a malformed counter-store reply ({}, null, NaN, strings, missing bytes, negatives) refuses with store-unavailable and is taken back",
+    outs.every(([o, n]) => !o.allow && o.reason === "store-unavailable" && n === 1), outs.map(([o, n]) => [o.reason, n]));
+}
+{
+  // A failure after the identity key was counted takes that count back; a
+  // failing take-back still refuses (it can only over-refuse).
+  const real = memoryCounterStore();
+  const flaky = { add: async (k, d) => { if (k.startsWith("q:*")) throw new Error("global down"); return real.add(k, d); }, sub: (k, d) => real.sub(k, d) };
+  for (let i = 0; i < 5; i++) await admitRequest(L, flaky, { identity: "sync", bytes: 10, now: T0 });
+  const ik = `q:sync:3600:${Math.floor(Date.parse(T0) / 1000 / 3600)}`;
+  check("a store failure after the identity count is taken back (no quota leak)", real._map.get(ik).requests === 0 && real._map.get(ik).bytes === 0, real._map.get(ik));
+  const noSub = { add: (k, d) => real.add(k, d), sub: async () => { throw new Error("sub down"); } };
+  const c = clone(); c.quotas.global.max_requests = 1;
+  await admitRequest(c, real, { identity: "reviewer", bytes: 1, now: T0 });
+  const r = await admitRequest(c, noSub, { identity: "reviewer", bytes: 1, now: T0 });
+  check("a failing take-back still refuses", !r.allow, r);
+}
+check("validator never throws on a malformed transitions block", [null, 5, "x", [[1, 2]], [["enabled"]]].every((v) => {
+  const c = clone(); c.kill_switch.transitions.allowed = v; c.kill_switch.transitions.require_approver = v;
+  try { return validateLimits(c, IDS).ok === false; } catch { return false; }
+}));
 const failing = memoryCounterStore({ failWith: new Error("store down") });
 const fs1 = await admitRequest(L, failing, { identity: "collector", bytes: 1, now: T0 });
 check("a failing counter store refuses (store-unavailable), never admits blind", !fs1.allow && fs1.reason === "store-unavailable" && fs1.retry_after_s === 60, fs1);
@@ -127,19 +189,28 @@ check("every quota reason is declared", ["ok", "object-too-large", "quota-reques
 const NOW = "2026-12-19T12:00:00Z";
 const daysAgo = (d, extraS = 0) => new Date(Date.parse(NOW) - d * 86_400_000 - extraS * 1000).toISOString().replace(".000Z", "Z");
 const rd = (r, holds) => retentionDecision(L, r, NOW, holds);
-check("quarantine: 13 days 23 h kept, exactly 14 days deleted", rd({ id: "a", class: "quarantine", created_at: daysAgo(13, 82800) }).action === "keep" && rd({ id: "b", class: "quarantine", created_at: daysAgo(14) }).action === "delete");
+check("quarantine: 13 days 23 h kept, exactly 14 days deleted", rd({ id: "a", class: "quarantine", admitted: false, created_at: daysAgo(13, 82800) }).action === "keep" && rd({ id: "b", class: "quarantine", admitted: false, created_at: daysAgo(14) }).action === "delete");
 check("rejected deleted after 7 days; operational-log after 30; dead-letter after 14",
   rd({ id: "r", class: "rejected", created_at: daysAgo(7) }).action === "delete" && rd({ id: "o", class: "operational-log", created_at: daysAgo(29) }).action === "keep"
   && rd({ id: "o2", class: "operational-log", created_at: daysAgo(30) }).action === "delete" && rd({ id: "d", class: "dead-letter", created_at: daysAgo(15) }).action === "delete");
 check("a legal hold keeps an expired record", rd({ id: "h", class: "quarantine", created_at: daysAgo(400) }, ["h"]).action === "hold");
+check("an admitted artifact whose citation is unknown (missing, or not a boolean) is reported, never deleted",
+  ["missing", "true", 1, null].every((v) => { const r = { id: "u", class: "admitted-artifact", created_at: daysAgo(500) }; if (v !== "missing") r.cited = v; const d = rd(r); return d.action === "report" && d.reason === "unknown-cited"; }));
+check("an uncited admitted artifact is deleted after 365 days", rd({ id: "n", class: "admitted-artifact", created_at: daysAgo(366), cited: false }).action === "delete");
+check("a quarantine record that was admitted is kept; one with unknown admission is reported",
+  rd({ id: "q1", class: "quarantine", created_at: daysAgo(30), admitted: true }).action === "keep" && rd({ id: "q2", class: "quarantine", created_at: daysAgo(30) }).reason === "unknown-admitted");
+check("malformed holds (null, a string, a Set, non-string ids) report instead of matching by substring or throwing",
+  [null, "xyz", new Set(["x"]), [1]].every((h) => { try { return rd({ id: "x", class: "rejected", created_at: daysAgo(30) }, h).reason === "malformed-holds"; } catch { return false; } }));
+check("an impossible date (Feb 30, 24:00) is not a time", rd({ id: "d", class: "rejected", created_at: "2026-02-30T00:00:00Z" }).reason === "unknown-age"
+  && rd({ id: "d", class: "rejected", created_at: "2026-01-01T24:00:00Z" }).reason === "unknown-age");
 check("an admitted artifact cited by a live release is kept past 365 days", rd({ id: "c", class: "admitted-artifact", created_at: daysAgo(500), cited: true }).action === "keep");
 check("a release manifest is kept while referenced, however old", rd({ id: "m", class: "release", created_at: daysAgo(5000) }).action === "keep");
 check("an unknown class is reported, never deleted", rd({ id: "u", class: "scratch", created_at: daysAgo(999) }).action === "report");
 check("a future or missing creation time is reported", rd({ id: "f", class: "quarantine", created_at: "2027-01-01T00:00:00Z" }).reason === "unknown-age" && rd({ id: "g", class: "quarantine" }).action === "report");
 check("a malformed record is reported", rd(null).action === "report" && rd({ class: "quarantine", created_at: NOW }).action === "report");
-check("expires_at is the creation time plus the class days", rd({ id: "e", class: "quarantine", created_at: "2026-12-10T00:00:00Z" }).expires_at === "2026-12-24T00:00:00Z");
+check("expires_at is the creation time plus the class days", rd({ id: "e", class: "quarantine", admitted: false, created_at: "2026-12-10T00:00:00Z" }).expires_at === "2026-12-24T00:00:00Z");
 const plan = sweepPlan(L, [
-  { id: "1", class: "quarantine", created_at: daysAgo(20) }, { id: "2", class: "quarantine", created_at: daysAgo(1) },
+  { id: "1", class: "quarantine", admitted: false, created_at: daysAgo(20) }, { id: "2", class: "quarantine", admitted: false, created_at: daysAgo(1) },
   { id: "3", class: "audit-log", created_at: daysAgo(500) }, { id: "4", class: "unknown", created_at: daysAgo(1) }, { id: "5", class: "rejected", created_at: daysAgo(50) },
 ], NOW, ["5"]);
 check("sweepPlan sorts a batch into delete, keep, hold and report", plan.delete.map((x) => x.id).join() === "1,3" && plan.keep.map((x) => x.id).join() === "2" && plan.hold.map((x) => x.id).join() === "5" && plan.report.map((x) => x.id).join() === "4", plan);
@@ -173,6 +244,11 @@ check("shutdown is immediate with a reason and writes an audit-log record", stop
 check("shutdown without a reason is refused", transition(L, "enabled", "stopped", {}).reason === "reason-required" && transition(L, "enabled", "stopped", { reason: "  " }).reason === "reason-required");
 check("recovery: stopped → enabled directly is refused (recover-through-drain)", transition(L, "stopped", "enabled", { reason: "fixed", approver: "owner" }).reason === "recover-through-drain");
 check("recovery: stopped → drain needs an approver", transition(L, "stopped", "drain", { reason: "fixed" }).reason === "approver-required" && transition(L, "stopped", "drain", { reason: "fixed", approver: "ops-a" }).ok);
+check("a whitespace-only approver is refused", transition(L, "stopped", "drain", { reason: "fixed", approver: "   " }).reason === "approver-required");
+check("a transition with a malformed time, or against a contract without approver rules, is refused",
+  transition(L, "enabled", "stopped", { reason: "x", at: "yesterday" }).reason === "malformed-time"
+  && (() => { const c = clone(); delete c.kill_switch.transitions.require_approver; return transition(c, "stopped", "drain", { reason: "x", approver: "a" }).reason === "contract-invalid"; })());
+check("an approver that is not a string is not written into the audit record", transition(L, "enabled", "stopped", { reason: "x", approver: { a: 1 } }).audit.approver === null);
 check("recovery: drain → enabled needs an approver and records it", transition(L, "drain", "enabled", { reason: "queue drained", approver: "ops-b" }).audit.approver === "ops-b" && transition(L, "drain", "enabled", { reason: "x" }).reason === "approver-required");
 check("transition refuses unknown states and no-ops", transition(L, "on", "stopped", { reason: "x" }).reason === "unknown-state" && transition(L, "drain", "drain", { reason: "x" }).reason === "no-change");
 

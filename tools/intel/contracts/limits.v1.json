@@ -19,13 +19,13 @@
     "global": { "window_s": 86400, "max_requests": 20000, "max_bytes": 2147483648 }
   },
   "retention": {
-    "_comment": "days is the age after which a record of the class may be deleted; null means kept while referenced (see rule). A legal hold keeps any record regardless of class. A record of an unknown class is never deleted; it is reported.",
+    "_comment": "days is the age after which a record of the class may be deleted; null (release only) means kept while referenced (see rule). keep_if names a record field that keeps the record while true; a record whose keep_if field is missing or not a boolean is reported, never deleted. A legal hold keeps any record regardless of class. A record of an unknown class is never deleted; it is reported. Revocation notices are part of the release they revoke and follow the release class.",
     "classes": {
-      "quarantine": { "store": "r2", "days": 14, "rule": "Unadmitted artifacts. Deleted 14 days after receipt unless admitted, rejected earlier, or held." },
+      "quarantine": { "store": "r2", "days": 14, "keep_if": "admitted", "rule": "Unadmitted artifacts. Deleted 14 days after receipt unless admitted, rejected earlier, or held." },
       "rejected": { "store": "r2", "days": 7, "rule": "Artifacts refused at admission; kept 7 days for appeal, then deleted. The decision record stays (audit-log)." },
       "dead-letter": { "store": "queue", "days": 14, "rule": "Messages that exhausted their retries (INT-017); inspected, replayed or dropped within 14 days." },
       "operational-log": { "store": "logs", "days": 30, "rule": "Worker and job logs. Never contain secret values (INT-004)." },
-      "admitted-artifact": { "store": "r2", "days": 365, "rule": "Content-addressed admitted artifacts; deleted after 365 days unless a live release cites them." },
+      "admitted-artifact": { "store": "r2", "days": 365, "keep_if": "cited", "rule": "Content-addressed admitted artifacts; deleted after 365 days unless a live release cites them." },
       "metadata": { "store": "d1", "days": 400, "rule": "Run, artifact and provenance metadata." },
       "audit-log": { "store": "d1", "days": 400, "rule": "Append-only admission, release, revocation and kill-switch decisions." },
       "release": { "store": "r2", "days": null, "rule": "Signed release manifests: kept while any client may hold them, and at least as long as their revocation notices." }
