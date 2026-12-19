@@ -125,7 +125,7 @@ async function runOnce(M, members, mode) {
       model_version: it.model_version, model_card: cards[classOf[m.subject_id]], item_hash: it.item_hash, evidence_links: it.evidence,
       coverage: it.coverage, coverage_inputs: c ? c.inputs.map((x) => ({ id: x.id, factor: x.factor, state: x.state })) : null, can_rate: c ? c.can_rate : null,
       input_digest: exp.features.length ? inputDigest(exp.features) : null,
-      reconstruction: { via_lineage_chain: viaDb.status === "ok" && viaDb.equal, via_export_alone: viaExport.equal, missing_inputs: viaExport.missing_inputs },
+      reconstruction: { via_lineage_chain: viaDb.status === "ok" && viaDb.equal, via_export_alone: viaExport.equal, ...(viaExport.status ? { export_status: viaExport.status } : {}), missing_inputs: viaExport.missing_inputs },
     });
     exports[m.subject_id] = exp;
   }

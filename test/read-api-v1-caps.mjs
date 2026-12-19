@@ -365,22 +365,22 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
     check(`fdv, ${name}: unchanged after the back-dated attempts`, same(first[name], r), [seen(first[name]), seen(r)]);
   }
 
-  // Open in #587: the cutoff is the selected revision's published_at, not the
+  // Decided in #587: the cutoff is the selected revision's published_at, not the
   // requested known_at, so a later known_at alone does not show the correction.
   const laterK = await g(`${cap(X)}?as_of=${S1}&known_at=${FIX + H}`, FIX + 2 * H);
   check("fdv, as_of + a known_at after the correction: the same revision, so the same bytes", laterK.text === first["snapshot id"].text.replace(first["snapshot id"].body.links.self, laterK.body.links.self) &&
     fdvOf(laterK)?.value === "3000.000000" && laterK.body.meta.known_at === iso(P1) && laterK.headers.get("cache-control") === LONG, seen(laterK));
 
-  // Open in #587 (owner decision): the default read. Until it is decided the
-  // read that names no snapshot and no (as_of, known_at) pair keeps what it
-  // did before: the latest FDV on record, shown at once, as a current read.
+  // Owner decision (#587): the default read, which names no snapshot and no
+  // (as_of, known_at) pair, shows the latest FDV on record, at once, as a
+  // current read.
   for (const [name, u] of [["default read", cap(X)], ["as_of alone", `${cap(X)}?as_of=${S1}`], ["known_at alone", `${cap(X)}?known_at=${P1}`]]) {
     const d = await g(u, FIX + H);
-    check(`fdv, ${name} (undecided, #587): unchanged, the latest recorded FDV as a current read`, d.body.data.snapshot_id === s1.snapshot_id && fdvOf(d)?.value === "4500.000000" && fdvOf(d).fdv_id === f1.fdv_id &&
+    check(`fdv, ${name} (owner decision, #587): unchanged, the latest recorded FDV as a current read`, d.body.data.snapshot_id === s1.snapshot_id && fdvOf(d)?.value === "4500.000000" && fdvOf(d).fdv_id === f1.fdv_id &&
       d.headers.get("cache-control") === SHORT && d.body.meta.generated_at === iso(FIX + H) && d.body.meta.known_at === iso(P1), seen(d));
   }
   const dy = await g(cap(Y), FIX + H);
-  check("fdv, default read (undecided, #587): a late first FDV is shown at once", fdvOf(dy)?.value === "800.000000", fdvOf(dy));
+  check("fdv, default read (owner decision, #587): a late first FDV is shown at once", fdvOf(dy)?.value === "800.000000", fdvOf(dy));
 
   // The corrected value belongs to snapshots published at or after it was
   // recorded: here one published in the same millisecond.

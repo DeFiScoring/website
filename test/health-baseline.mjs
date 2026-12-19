@@ -11,7 +11,7 @@ import { D1 } from "./d1.mjs";
 import { weekBaseline, BASELINE_SCHEMA, COVERAGE } from "../worker/lib/health-baseline.js";
 import { JOB_CATALOG, DEFAULT_THRESHOLDS } from "../worker/lib/job-lag.js";
 import { readFileSync } from "node:fs";
-import { attainment, validateRegister } from "../validation/lib/objectives.js";
+import { attainment, validateRegister, objectiveAt, consequence, growthAllowed, costPerAsset, expansionCostReport, PUBLIC_LABELS } from "../validation/lib/objectives.js";
 import { DATASETS } from "../worker/lib/freshness.js";
 
 const results = [];
@@ -200,7 +200,7 @@ async function fill(env, job, from, to, outcome = "ok") {
     reg.objectives["surface.admin_health"] && reg.objectives["surface.v1_rankings"], Object.keys(reg.objectives));
 
   const withValue = (o, extra = {}) => ({ ...reg, ...extra, objectives: { ...reg.objectives, "dataset.wallet_score": { ...reg.objectives["dataset.wallet_score"], ...o } } });
-  const good = withValue({ status: "set", value: 0.99, direction: "at_least", baseline_ref: "bl_2027_01", version: 2 },
+  const good = withValue({ status: "set", value: 0.99, direction: "at_least", baseline_ref: "bl_2027_01", version: 2, effective_from: "2027-01-10" },
     { version: 2, changelog: [{ version: 2, date: "2027-01-10", objectives: ["dataset.wallet_score"], note: "synthetic" }] });
   check("a number with a bl_ baseline and a changelog entry for its version validates", validateRegister(good).ok, validateRegister(good).errors);
   const noBl = withValue({ status: "set", value: 0.99, direction: "at_least", baseline_ref: null, version: 2 }, { version: 2, changelog: good.changelog });
@@ -216,6 +216,60 @@ async function fill(env, job, from, to, outcome = "ok") {
     [validateRegister(noLogVersion).errors, validateRegister(noLogForValue).errors]);
   const sneaky = withValue({ value: 0.99 });
   check("a number on a not_yet_set entry fails validation", !validateRegister(sneaky).ok, validateRegister(sneaky).errors);
+
+  /* effective dates: a change is a new version with a changelog entry, and the periods tile */
+  const log3 = [{ version: 2, date: "2027-01-10", objectives: ["dataset.wallet_score"], note: "synthetic" },
+    { version: 3, date: "2027-03-01", objectives: ["dataset.wallet_score"], note: "synthetic tightening" }];
+  const changed = withValue({ status: "set", value: 0.995, direction: "at_least", baseline_ref: "bl_2027_02", version: 3, effective_from: "2027-03-01",
+    history: [{ version: 2, value: 0.99, direction: "at_least", baseline_ref: "bl_2027_01", effective_from: "2027-01-10", effective_to: "2027-03-01" }] },
+  { version: 3, changelog: log3 });
+  check("a changed objective with its earlier value dated in history and a changelog entry per version validates", validateRegister(changed).ok, validateRegister(changed).errors);
+  const o = changed.objectives["dataset.wallet_score"];
+  check("objectiveAt: each date reads the value then in effect; before the first date nothing is set",
+    objectiveAt(o, "2027-02-01").value === 0.99 && objectiveAt(o, "2027-03-01").value === 0.995 && objectiveAt(o, "2027-01-09").status === "not_yet_set");
+  const reasons = (r) => validateRegister(r).errors.map((e) => e.reason);
+  const undated = withValue({ ...o, effective_from: undefined }, { version: 3, changelog: log3 });
+  const gap = withValue({ ...o, history: [{ ...o.history[0], effective_to: "2027-02-20" }] }, { version: 3, changelog: log3 });
+  const unlogged = withValue(o, { version: 3, changelog: [log3[1], { ...log3[0], version: 2, objectives: [] }] });
+  check("validation refuses an undated value, a gap between periods and a historical version with no changelog entry",
+    reasons(undated).includes("effective_from_missing") && reasons(gap).includes("history_0_gap_or_overlap") && reasons(unlogged).includes("changelog_missing_for_version_2"),
+    [reasons(undated), reasons(gap), reasons(unlogged)]);
+
+  /* drift fixture: the miss triggers the documented consequence and the public label changes */
+  const drift = Array.from({ length: 60 }, (_, i) => (i < 30 ? 1 : 0.9));
+  const week1 = attainment(drift.slice(0, 30), set), week2 = attainment(drift.slice(30), set);
+  const c1 = consequence(week1, set), c2 = consequence(week2, set, { since: "2027-01-24" });
+  check("drift: met → no action and 'Within its freshness target'; then missed → label_stale and 'Below … since'",
+    c1.action === "none" && c1.public_label === PUBLIC_LABELS.met && c2.action === "label_stale" && c2.data_status === "stale" && c2.public_label === `${PUBLIC_LABELS.missed} since 2027-01-24`, [c1, c2]);
+  const cw = consequence(week2, { ...set, on_miss: "withhold" }), cr = consequence(week2, { ...set, on_miss: "review" });
+  check("the objective's own on_miss applies: withhold makes the current value unavailable; review opens a review",
+    cw.withhold_current && cw.data_status === "unavailable" && cr.open_review && cr.data_status === "stale");
+  check("unknown attainment shows as unknown, never as within target; not_yet_set says no target",
+    consequence(r.missing_intervals, set).public_label === PUBLIC_LABELS.unknown && consequence(attainment(series.steady, null), null).public_label === PUBLIC_LABELS.not_yet_set);
+  check("a bad on_miss fails validation", reasons(withValue({ ...o, on_miss: "ignore" }, { version: 3, changelog: log3 })).includes("bad_on_miss"));
+  check("no label is worded as a guarantee", Object.values(PUBLIC_LABELS).every((l) => !/guarantee|always|never stale|100%/i.test(l)));
+
+  /* growth refused below the headroom requirement, naming the constraint */
+  const head = { queue: { capacity: 1000, used: 500 }, database: { capacity: 100, used: 60 }, storage: { capacity: 10, used: 2 } };
+  const req = { min_free_share: 0.3, constraints: ["queue", "database", "storage"] };
+  const g20 = growthAllowed(head, req, { share: 0.2 });
+  check("growth of 20%: database would have 28% free against 30% required → refused, naming database only",
+    !g20.allowed && g20.refusals.length === 1 && g20.refusals[0].constraint === "database" && g20.refusals[0].free_share_after === 0.28, g20);
+  check("growth of 10% fits every measured constraint", growthAllowed(head, req, { share: 0.1 }).allowed);
+  const unmeasured = growthAllowed({ queue: head.queue }, req, { share: 0.01 });
+  check("an unmeasured constraint refuses growth by name; an unset requirement refuses outright",
+    !unmeasured.allowed && unmeasured.refusals.map((x) => x.constraint).join() === "database,storage" && unmeasured.refusals.every((x) => x.reason === "headroom_unmeasured") &&
+    growthAllowed(head, null, { share: 0 }).refusals[0].reason === "requirement_not_set");
+
+  /* cost per asset for queue, database and storage after an expansion */
+  const prices = { source: "synthetic price sheet", captured_at: "2027-01-10", unit_prices: { queue: { price_usd: 0.4, per: 1e6 }, database: { price_usd: 1, per: 1e6 }, storage: { price_usd: 0.015, per: 1 } } };
+  const rep = expansionCostReport({ assets: 100, usage: { queue: 2e6, database: 5e6, storage: 10 } }, { assets: 150, usage: { queue: 3e6, database: 9e6, storage: 12 } }, prices);
+  check("expansion report: cost per asset before and after, per component, with the price sheet named",
+    rep.before.status === "complete" && rep.after.status === "complete" && rep.before.per_asset_usd === 0.0595 && rep.after.per_asset_usd === 0.0692 &&
+    rep.change_per_asset_usd === 0.0097 && rep.assets_added === 50 && rep.after.components.map((c) => c.component).join() === "queue,database,storage", rep);
+  const noPrice = costPerAsset({ assets: 10, usage: { queue: 1, database: 1, storage: 1 } }, { ...prices, unit_prices: { queue: prices.unit_prices.queue } });
+  check("a component without a price makes the report incomplete, never zero; prices without a source are refused",
+    noPrice.status === "incomplete" && noPrice.per_asset_usd === null && costPerAsset({ assets: 1, usage: {} }, { unit_prices: {} }).status === "refused");
 }
 
 const failed = results.filter((r) => !r.ok);

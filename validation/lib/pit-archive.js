@@ -357,11 +357,61 @@ export function cohortManifest(archive, { universe, date, cutoff = null, dataset
   return { ...manifest, manifest_hash: contentHash(manifest) };
 }
 
-/** Every manifest input must resolve to an archive entry by hash. */
+/**
+ * Every manifest input must resolve to an archive entry by hash, and that
+ * entry must be one the snapshot could have used (#588, applied to the
+ * archive):
+ *   identity      the entry is an observation of a subject in the manifest
+ *                 (`foreign` otherwise; a membership record is not an input);
+ *   availability  it was ingested at or before the manifest's cutoff (`late`).
+ * An input that a restatement ingested before the cutoff had already
+ * superseded is accepted, because the manifest cites it by hash explicitly
+ * (owner decision, #588/#684); it is listed in `superseded` so a reader sees
+ * the newer version existed. `resolved` counts inputs that pass all checks;
+ * `ok` is true only when every input does.
+ */
 export function resolveManifest(archive, manifest) {
-  const have = new Set(archive.entries.map((e) => e.content_hash));
-  const missing = manifest.inputs.filter((h) => !have.has(h));
-  return { total: manifest.inputs.length, resolved: manifest.inputs.length - missing.length, missing };
+  const byHash = new Map(archive.entries.map((e) => [e.content_hash, e]));
+  const subjects = new Set(manifest.subjects || []);
+  const cutoff = manifest.cutoff;
+  const missing = [], foreign = [], late = [], superseded = [];
+  for (const h of manifest.inputs) {
+    const e = byHash.get(h);
+    if (!e) { missing.push(h); continue; }
+    if (e.kind !== "observation" || !subjects.has(e.subject_id)) { foreign.push({ content_hash: h, subject_id: e.subject_id || null, kind: e.kind }); continue; }
+    if (cutoff && e.ingested_at > cutoff) { late.push({ content_hash: h, subject_id: e.subject_id, ingested_at: e.ingested_at }); continue; }
+    const newer = archive.entries.find((x) => x.supersedes === h && (!cutoff || x.ingested_at <= cutoff));
+    if (newer) superseded.push({ content_hash: h, subject_id: e.subject_id, superseded_by: newer.content_hash, superseded_at: newer.ingested_at });
+  }
+  const bad = missing.length + foreign.length + late.length;
+  return { total: manifest.inputs.length, resolved: manifest.inputs.length - bad, ok: bad === 0, missing, foreign, late, superseded };
+}
+
+/**
+ * Publication guard (#245): a snapshot is published only when its archive
+ * write succeeded and every manifest input resolves. Otherwise publication is
+ * blocked and the last complete cohort stays the one served, labelled stale
+ * from the blocked date; with no complete cohort yet the answer is
+ * "unavailable", never an empty or partial cohort.
+ *
+ *   write          the archive write result: { ok: true } or { ok: false, error }
+ *   lastComplete   the manifest of the last published cohort, or null
+ */
+export function publicationGate({ archive, manifest, write, lastComplete = null }) {
+  const reasons = [];
+  if (!write || write.ok !== true) reasons.push({ code: "archive_write_failed", detail: (write && write.error) || "no write result" });
+  if (!archive || !manifest) reasons.push({ code: "no_manifest" });
+  else {
+    const r = resolveManifest(archive, manifest);
+    if (!r.ok) reasons.push({ code: "inputs_unresolved", missing: r.missing.length, foreign: r.foreign.length, late: r.late.length });
+  }
+  if (!reasons.length) return { publish: true, manifest_hash: manifest.manifest_hash, date: manifest.date, serve: { manifest_hash: manifest.manifest_hash, date: manifest.date, status: "observed" } };
+  return {
+    publish: false, reasons, blocked_date: manifest ? manifest.date : null,
+    serve: lastComplete
+      ? { manifest_hash: lastComplete.manifest_hash, date: lastComplete.date, status: "stale", stale_since: manifest ? manifest.date : null }
+      : { manifest_hash: null, date: null, status: "unavailable" },
+  };
 }
 
 /**

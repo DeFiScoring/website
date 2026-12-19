@@ -10,7 +10,7 @@
  *   DefiCharts.scoreTrend(canvas, history)
  *   DefiCharts.allocationDoughnut(canvas, weights, opts)
  *   DefiCharts.targetVsActualBars(canvas, target, actual)
- *   DefiCharts.heatmap(container, positions, opts)
+ *   DefiCharts.heatmap(container, positions, { currency })  (#73: the response `fiat`)
  */
 (function () {
   const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
@@ -121,19 +121,34 @@
     return `hsl(${Math.round(h)}, 70%, ${l}%)`;
   }
 
+  // #73: heatmap values are in the portfolio response's currency
+  // (`opts.currency`, the response `fiat`), never a literal "$". A position
+  // without a usable value is shown as unpriced, not as 0.
+  function fmtMoney(n, currency) {
+    const ccy = /^[A-Z]{3}$/.test(String(currency || "").toUpperCase()) ? String(currency).toUpperCase() : "USD";
+    try {
+      return new Intl.NumberFormat(undefined, { style: "currency", currency: ccy, maximumFractionDigits: 2 }).format(n);
+    } catch (e) {
+      return ccy + " " + (Math.round(n * 100) / 100).toLocaleString();
+    }
+  }
+
   function heatmap(container, positions, opts) {
     if (!container) return null;
     opts = opts || {};
+    const currency = opts.currency || "USD";
     container.innerHTML = "";
     container.classList.add("defi-heatmap");
     positions.forEach((p) => {
       const cell = document.createElement("div");
       cell.className = "defi-heat-cell";
       cell.style.background = riskColor(p.risk);
-      cell.title = `${p.name} (${p.chain}) – risk ${p.risk}/100, $${(p.value_usd || 0).toLocaleString()}`;
+      const v = Number(p.value_usd);
+      const val = p.value_usd != null && Number.isFinite(v) ? fmtMoney(v, currency) : "unpriced";
+      cell.title = `${p.name} (${p.chain}) – risk ${p.risk}/100, ${val}`;
       cell.innerHTML = `
         <div class="defi-heat-cell__name">${p.name}</div>
-        <div class="defi-heat-cell__val">${p.chain} · $${(p.value_usd || 0).toLocaleString()}</div>
+        <div class="defi-heat-cell__val">${p.chain} · ${val}</div>
         <div class="defi-heat-cell__val">risk ${p.risk}/100</div>
       `;
       container.appendChild(cell);
@@ -147,5 +162,6 @@
     targetVsActualBars,
     heatmap,
     riskColor,
+    fmtMoney,
   };
 })();

@@ -237,7 +237,8 @@ for (const g of PEER_GROUPS) {
   check("#621: a redemption fact dated after the evaluation time is insufficient, with its reason",
     dimOf(futureRed, "redemption").state === "insufficient" && dimOf(futureRed, "redemption").reason === "fact_after_evaluation_time", dimOf(futureRed, "redemption"));
   const futureFrz = E({ ...fiat, freeze: { ...fiat.freeze, as_of: hoursBefore(-48) } });
-  check("#621: a freeze fact dated after the evaluation time is not used", !dimOf(futureFrz, "freeze_controls"), futureFrz.dimensions.map((x) => x.key));
+  check("#621: a freeze fact dated after the evaluation time is not used (shown insufficient with its reason)",
+    dimOf(futureFrz, "freeze_controls")?.state === "insufficient" && dimOf(futureFrz, "freeze_controls").reason === "fact_after_evaluation_time", dimOf(futureFrz, "freeze_controls"));
   const P = { reference_currency: "USD", reference_value: 1, tolerance: 0.005, window: { start: hoursBefore(2), end: AS_OF }, min_venues: 2, max_venue_spread: 0.02, max_age_seconds: 7200, as_of: AS_OF };
   const pts = [{ t: hoursBefore(1), venue: "a", price: 0.990, quote: "USD" }, { t: hoursBefore(1), venue: "b", price: 1.0, quote: "USD" }, { t: hoursBefore(1), venue: "c", price: 1.004, quote: "USD" }];
   const once = pegFeatures(pts, P), twice = pegFeatures([...pts, pts[0]], P);
@@ -249,6 +250,22 @@ for (const g of PEER_GROUPS) {
   const fwd = collateralFeature(series, W), rev = collateralFeature([...series].reverse(), W);
   check("#621: collateral as_of, source and first breach follow time, not input order",
     JSON.stringify(fwd) === JSON.stringify(rev) && fwd.as_of === hoursBefore(10) && fwd.source === "s3" && fwd.first_breach === hoursBefore(30), { fwd, rev });
+}
+
+// #189: reserve evidence must carry a source; an absent freeze fact is shown, never omitted.
+{
+  const fiat = FIXTURES.find((f) => f.id === "fiat_ok").dossier;
+  const E = (d) => evaluateStablecoin(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const dimOf = (o, k) => o.dimensions.find((x) => x.key === k);
+  const unsourced = E({ ...fiat, attestations: (fiat.attestations || []).map((a) => { const x = { ...a }; delete x.source; return x; }) });
+  check("#189: attestations without a source are not reserve evidence → reserve_evidence insufficient", (fiat.attestations || []).length > 0 &&
+    dimOf(unsourced, "reserve_evidence")?.state === "insufficient" && unsourced.features.reserve?.reason === "no_dated_reserve_evidence", dimOf(unsourced, "reserve_evidence"));
+  check("…the sourced fixture is still assessed", dimOf(E(fiat), "reserve_evidence")?.state === "assessed");
+  const nofreeze = E({ ...fiat, freeze: undefined });
+  check("#189: an absent freeze fact is shown as freeze_controls insufficient (freeze_fact_missing), not omitted",
+    dimOf(nofreeze, "freeze_controls")?.state === "insufficient" && dimOf(nofreeze, "freeze_controls").reason === "freeze_fact_missing", nofreeze.dimensions.map((d) => [d.key, d.state]));
+  const unsrcFreeze = E({ ...fiat, freeze: { ...fiat.freeze, source: undefined } });
+  check("#189: an unsourced freeze fact is insufficient (freeze_fact_unsourced_or_undated)", dimOf(unsrcFreeze, "freeze_controls")?.reason === "freeze_fact_unsourced_or_undated");
 }
 
 // ── #189 boundaries found by the calculation oracle (DFS-20261218-S13) ──

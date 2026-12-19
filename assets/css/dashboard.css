@@ -1052,3 +1052,28 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .ds-keys__list { overflow-x: auto; }
   .ds-keys__table { min-width: 560px; }
 }
+
+/* ---- Session ended notice (#1043) -----------------------------------------
+   One notice for every dashboard page, shown by assets/js/wallet-picker.js
+   when a data call answers 401 while the session looked live. Same quiet
+   banner treatment as .defi-provenance; the action is the shared .defi-btn. */
+.defi-session-ended {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  margin: 16px 32px 0;
+  padding: 14px 16px;
+  background: var(--ds-surface-2, #1b1b24);
+  border: 1px solid var(--ds-border, #2a2a35);
+  border-left: 3px solid var(--defi-warn);
+  border-radius: 10px;
+  color: var(--defi-text);
+}
+.defi-session-ended[hidden] { display: none; }
+.defi-session-ended p { margin: 0; flex: 1 1 260px; line-height: 1.5; }
+.defi-session-ended .defi-btn { min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; }
+@media (max-width: 900px) {
+  .defi-session-ended { margin: 12px 20px 0; }
+}

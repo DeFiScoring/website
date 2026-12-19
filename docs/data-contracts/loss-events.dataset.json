@@ -1,0 +1,17 @@
+{
+  "contract_version": "1.1.0",
+  "taxonomy_version": "1",
+  "as_of": "2026-12-15T00:00:00Z",
+  "note": "The first reviewed dataset of external loss events (#507). It is limited to subjects in published cohorts. No cohort is published yet, so it holds no entry and no review. Entries are added by an analyst from primary evidence only (post-incident reports by the affected team, transaction hashes, block data) until #195 admits a third-party source.",
+  "cohorts": [
+    {
+      "cohort_id": "fungible",
+      "selection_version": "1.0.0",
+      "state": "not_published",
+      "reason": "first-25 manifest is synthetic and not approved (#169); docs/validation/risk-cohort-first25-packet.json",
+      "subjects": []
+    }
+  ],
+  "records": [],
+  "reviews": []
+}

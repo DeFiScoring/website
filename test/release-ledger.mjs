@@ -288,6 +288,16 @@ check("empty or foreign JSON is ignored", buildLedger([null, {}, { schema: 2, co
   const servedStale = identifyPublisher(L, { state: "match", worker: { sha: B }, site: { sha: B } });
   check("#584 publisher: …and so is the reason its verification does not count for its upload; such an entry has no last_verify",
     servedStale.end_state === "published-verified" && /older than the upload/.test(servedStale.verification_gap) && servedStale.last_verify === null && L.current.last_verify === null, servedStale);
+  // ---- #585 decision A: the version id production names is matched first ----
+  {
+    const LA = buildLedger([a1, b1]);
+    const vB = LA.entries.find((e) => e.commit === B)?.version_id, vA = LA.entries.find((e) => e.commit === A)?.version_id;
+    const by = (v) => identifyPublisher(LA, { state: "match", worker: { sha: B, ...(v ? { version_id: v } : {}) }, site: { sha: B } });
+    check("#585 A publisher: no version id named → version_match null, matched by commit as before", by(null).version_match === null && by(null).served_version_id === null && by(null).run_id === "102");
+    check("#585 A publisher: the recorded version of the served commit → matched, and that entry is the serving run", !!vB && by(vB).version_match === "matched" && by(vB).run_id === "102" && by(vB).served_version_id === vB);
+    check("#585 A publisher: a version recorded for another commit → other-commit", !!vA && by(vA).version_match === "other-commit");
+    check("#585 A publisher: a version no record names → unrecorded, the publisher still Actions by commit", by("99999999-0000-4000-8000-000000000000").version_match === "unrecorded" && by("99999999-0000-4000-8000-000000000000").publisher === "github-actions");
+  }
   // ---- #585: the host behind verified_at, and what the publisher answer names ----
   {
     const HOST = "https://release.example.test", ELSEWHERE = "https://staging.example.test";

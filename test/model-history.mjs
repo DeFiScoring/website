@@ -168,7 +168,6 @@ check("the rendering is deterministic", renderHistory({ periods, coverage, revis
 // ── #252 residual gaps: revision kinds, report links, canonical payload ─────
 check("REVISION_KINDS are S10's REVISION_REASONS", JSON.stringify(REVISION_KINDS) === JSON.stringify(REVISION_REASONS));
 db.db.exec(fs.readFileSync(path.join(root, "test/fixtures/model-history/proposed-revision-kinds.sql"), "utf8"));
-db.db.exec(fs.readFileSync(path.join(root, "test/fixtures/model-monitoring/proposed-model-monitoring.sql"), "utf8"));
 const hashesBefore = JSON.stringify(db.db.prepare("SELECT snapshot_id, content_hash FROM risk_snapshots ORDER BY snapshot_id").all());
 check("with the table present but no kind recorded, the gap is unchanged (no code guessed)", (await revisionRecords(db, { cohort_id: COHORT })).every((r) => r.reason === null && r.reason_status === "not_recorded"));
 await recordRevisionKind(db, { snapshot_id: rev.snapshot_id, revision_kind: "data_correction", actor_role: "data_steward", at: T(2, 19) });

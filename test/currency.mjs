@@ -17,12 +17,15 @@
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { handleWalletScore } from "../worker/handlers/wallet-score.js";
+import { priceTokensWithFallback, priceMultipleNatives } from "../worker/lib/prices.js";
+import { CHAINS_BY_ID } from "../worker/lib/chains.js";
 
 const ORIGIN = "https://defiscoring.com";
 const ETH_USD = 2500;
 const FX = { usd: 1, jpy: 150, eur: 0.92 };
 // wei per $1 of ETH at ETH_USD: 1e18 / 2500.
 const WEI_PER_USD = 400000000000000n;
+const LLAMA_ONLY = "0x" + "11".repeat(20);
 
 // Every wallet holds only native ETH on Ethereum. Its dollar value is the
 // whole point of the scenario, so it is keyed by address.
@@ -91,6 +94,8 @@ globalThis.fetch = async (input, init) => {
     const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
     const coins = {};
     for (const k of keys) if (k === "coingecko:ethereum") coins[k] = { price: ETH_USD, symbol: "ETH" };
+    // A token only DefiLlama prices (CoinGecko answers {} for it): one dollar.
+    for (const k of keys) if (k === "ethereum:" + LLAMA_ONLY) coins[k] = { price: 1, symbol: "LLO" };
     return J({ coins });
   }
   if (new URL(u).hostname === "hub.snapshot.org") return J({ data: { votes: [] } });
@@ -229,6 +234,53 @@ const ph = (r) => r.json && r.json.pillars && r.json.pillars.portfolio_health;
   const pj = await pf.json();
   check("/api/portfolio still reports in the requested display currency",
     pj.fiat === "JPY" && Math.round(pj.portfolioFiat) === 15000, { fiat: pj.fiat, total: pj.portfolioFiat });
+
+
+  // ---- unsupported fiat (a well-formed code with no rate): figures stay USD and say so
+  const xr = await worker.fetch(
+    new Request(`${ORIGIN}/api/portfolio?wallet=${walletWorth(100)}&fiat=XYZ`, { headers: { origin: ORIGIN } }),
+    env, { waitUntil() {} });
+  const xj = await xr.json();
+  check("unsupported fiat XYZ: /api/portfolio prices in USD and labels the figures USD",
+    xr.status === 200 && xj.fiat === "USD" && Math.round(xj.portfolioFiat) === 100, { fiat: xj.fiat, total: xj.portfolioFiat });
+  check("unsupported fiat XYZ: requested_fiat echoes XYZ and fx is unavailable with reason rate_missing",
+    xj.requested_fiat === "XYZ" && xj.fx?.status === "unavailable" && xj.fx?.rate === null && xj.fx?.reason === "rate_missing", xj.fx);
+  const xs = await score(walletWorth(100), "XYZ");
+  check("unsupported fiat XYZ: the wallet score is the USD score", xs.json.success && xs.json.score === usd.json.score && xs.json.scoring_currency === "USD",
+    { xyz: xs.json.score, usd: usd.json.score });
+
+  // ---- FX down: the DefiLlama tier leaves prices unpriced, never relabels dollars (rate 1)
+  {
+    const cold = { ...env, DEFI_CACHE: new KV() };
+    fxDown = true;
+    const nat = await priceMultipleNatives(cold, "JPY", ["ethereum"]);
+    check("FX down: native ETH in JPY is unpriced, not the dollar price under ¥", !nat.ethereum || nat.ethereum.jpy == null, nat);
+    const tok = await priceTokensWithFallback(CHAINS_BY_ID.ethereum, cold, [{ contract: LLAMA_ONLY }], "JPY");
+    check("FX down: a DefiLlama-only token in JPY is unpriced (no entry), not $1 relabelled ¥1", Object.keys(tok).length === 0, tok);
+    fxDown = false;
+    const tokUp = await priceTokensWithFallback(CHAINS_BY_ID.ethereum, { ...env, DEFI_CACHE: new KV() }, [{ contract: LLAMA_ONLY }], "JPY");
+    check("FX up (control): the same token converts with the observed rate (¥150)", Math.round(tokUp[LLAMA_ONLY]?.jpy) === 150, tokUp);
+  }
+
+  // ---- a price-cache hit and a price-cache miss give the same score and status
+  // (GET /api/wallet-score keeps no score in KV; the KV entries are the px:* price
+  // and FX caches written by the first call and read by the second)
+  {
+    const w = walletWorth(260);
+    const missEnv = { ...env, DEFI_CACHE: new KV() };
+    const call = async (e) => {
+      const res = await worker.fetch(new Request(`${ORIGIN}/api/wallet-score?wallet=${w}`, { headers: { origin: ORIGIN } }), e, { waitUntil() {} });
+      return res.json();
+    };
+    const miss = await call(missEnv);
+    const warmKeys = [...missEnv.DEFI_CACHE.m.keys()];
+    check("the first call warmed the price cache (so the second call is a hit)", warmKeys.some((k) => k.startsWith("px:")), warmKeys);
+    const hit = await call(missEnv);
+    const pick = (j) => JSON.stringify([j.score, j.score_band, j.status, j.scored, j.coverage, j.inputs_failed ?? null, j.pillars?.portfolio_health?.value]);
+    check("price cache miss then hit: identical score, band, status, coverage and pillar", miss.success && pick(miss) === pick(hit), { miss: pick(miss), hit: pick(hit) });
+    const fresh = await call({ ...env, DEFI_CACHE: new KV() });
+    check("and a second cold cache gives the same result again", pick(fresh) === pick(miss), { fresh: pick(fresh), miss: pick(miss) });
+  }
 
   globalThis.fetch = realFetch;
   const failed = results.filter((r) => !r.ok);
