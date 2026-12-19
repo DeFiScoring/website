@@ -34,20 +34,21 @@ export function strip(s) {
 
 export function boards() {
   const out = new Map();
-  for (const pass of ["pass1", "pass2", "pass3"])
+  for (const pass of ["pass1", "pass2", "pass3", "pass4", "pass5"])
     for (const f of fs.readdirSync(path.join(DIR, pass)))
       if (f.endsWith(".dc.html")) out.set(`${pass}/${f.replace(/\.dc\.html$/, "")}`, true);
   return out;
 }
 
-// "P1 · Overview", "P2 · DevDesk", "R13Desk · detail panel", "I20Desk".
+// "P1 · Overview", "P2 · DevDesk", "P4 · D10Phone", "P5 · P03_1440", "R13Desk · detail panel",
+// "I20Desk". A name with no prefix is a pass 3 board.
 // Pieces split on " | "; a piece whose first segment is not a bare name is
 // continuation text of the previous frame's note.
 export function frames(cell, known) {
   if (!cell || cell === "—") return { frames: [], unresolved: [] };
   const got = [], bad = [];
   for (const piece of cell.split(" | ")) {
-    const m = /^(?:P([12]) · )?([A-Z][A-Za-z0-9]*)(?: · |$)/.exec(piece.trim());
+    const m = /^(?:P([1245]) · )?([A-Z][A-Za-z0-9_]*)(?: · |$)/.exec(piece.trim());
     if (!m) continue;
     const rel = `pass${m[1] || 3}/${m[2]}`;
     if (known.has(rel)) { if (!got.includes(rel)) got.push(rel); } else bad.push(piece.trim());
