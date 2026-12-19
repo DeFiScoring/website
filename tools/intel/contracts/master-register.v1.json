@@ -1,0 +1,388 @@
+{
+  "$comment": "Expected schema of the Local AI Intelligence Master Register export (INT-021, #1089). PROVISIONAL: sheet names come from the register sections named in docs/verification/2026-12-18-s28-validation-oracle.md; column names and types are ASSUMED, because the live register was not readable from this session (no Google credentials may be used, docs.google.com is not reachable). The importer reports every difference between a real export and this contract as a schema deviation, so the first approved export tells the owner exactly what to change here. Checked by test/intel-master-register.mjs.",
+  "schema": "intel.register-export",
+  "interface": "intel.register-export",
+  "version": 1,
+  "status": "provisional",
+  "issue": "#1089",
+  "consumes": [
+    "intel.d1-schema",
+    "intel.cas-store"
+  ],
+  "register_id": "local-ai-intelligence-master-register",
+  "columns_source": "assumed; replace from the owner's approved export",
+  "export": {
+    "format": "one RFC 4180 CSV per sheet (UTF-8, optional BOM, comma, double-quote escaping) plus manifest.json",
+    "manifest_schema": "intel.register-export-manifest",
+    "methods": [
+      "offline-export",
+      "restricted-identity"
+    ],
+    "max_file_bytes": 8388608,
+    "max_rows_per_sheet": 20000,
+    "file_name_pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,99}\\.csv$"
+  },
+  "identity": {
+    "offline-export": "an owner exports each sheet (File > Download > CSV) and hands the files plus a manifest to the importer; no credential touches this system",
+    "restricted-identity": "NOT IMPLEMENTED. If ever approved: a dedicated read-only identity limited to this one spreadsheet (spreadsheets.readonly or drive.file on a single file), its key in the collector's secret store, never in the intelligence Worker, never a user's Drive credential, never domain-wide delegation"
+  },
+  "types": {
+    "text": "any string (trimmed for comparison)",
+    "integer": "^-?[0-9]+$",
+    "date": "YYYY-MM-DD or an ISO 8601 UTC timestamp",
+    "issue-ref": "#123, owner/repo#123 or https://github.com/<owner>/<repo>/(issues|pull)/123",
+    "enum": "one of values (exact)"
+  },
+  "sheets": {
+    "Evidence Log": {
+      "id_column": "ID",
+      "columns": [
+        {
+          "name": "ID",
+          "type": "text",
+          "required": true,
+          "id": true
+        },
+        {
+          "name": "Title",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Status",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Issue",
+          "type": "issue-ref",
+          "required": false
+        },
+        {
+          "name": "Revision",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "Evidence",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "Limitation",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "Updated",
+          "type": "date",
+          "required": false
+        }
+      ]
+    },
+    "Test Inventory": {
+      "id_column": "ID",
+      "columns": [
+        {
+          "name": "ID",
+          "type": "text",
+          "required": true,
+          "id": true
+        },
+        {
+          "name": "Title",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Status",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Issue",
+          "type": "issue-ref",
+          "required": false
+        },
+        {
+          "name": "Suite",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "Lane",
+          "type": "enum",
+          "values": [
+            "runner",
+            "workflow-step",
+            "helper",
+            "deferred"
+          ],
+          "required": false
+        },
+        {
+          "name": "Updated",
+          "type": "date",
+          "required": false
+        }
+      ]
+    },
+    "Regression Library": {
+      "id_column": "ID",
+      "columns": [
+        {
+          "name": "ID",
+          "type": "text",
+          "required": true,
+          "id": true
+        },
+        {
+          "name": "Title",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Status",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Issue",
+          "type": "issue-ref",
+          "required": false
+        },
+        {
+          "name": "Pin",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "Updated",
+          "type": "date",
+          "required": false
+        }
+      ]
+    },
+    "Verification Oracles": {
+      "id_column": "ID",
+      "columns": [
+        {
+          "name": "ID",
+          "type": "text",
+          "required": true,
+          "id": true
+        },
+        {
+          "name": "Title",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Status",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Issue",
+          "type": "issue-ref",
+          "required": false
+        },
+        {
+          "name": "Oracle",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "Updated",
+          "type": "date",
+          "required": false
+        }
+      ]
+    },
+    "Coverage Intelligence": {
+      "id_column": "ID",
+      "columns": [
+        {
+          "name": "ID",
+          "type": "text",
+          "required": true,
+          "id": true
+        },
+        {
+          "name": "Title",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Status",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Issue",
+          "type": "issue-ref",
+          "required": false
+        },
+        {
+          "name": "Area",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "Coverage",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "Updated",
+          "type": "date",
+          "required": false
+        }
+      ]
+    },
+    "Domain Intelligence": {
+      "id_column": "ID",
+      "columns": [
+        {
+          "name": "ID",
+          "type": "text",
+          "required": true,
+          "id": true
+        },
+        {
+          "name": "Title",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Status",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Issue",
+          "type": "issue-ref",
+          "required": false
+        },
+        {
+          "name": "Finding",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "Updated",
+          "type": "date",
+          "required": false
+        }
+      ]
+    },
+    "Research Gaps": {
+      "id_column": "ID",
+      "columns": [
+        {
+          "name": "ID",
+          "type": "text",
+          "required": true,
+          "id": true
+        },
+        {
+          "name": "Title",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Status",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Issue",
+          "type": "issue-ref",
+          "required": false
+        },
+        {
+          "name": "Gap",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "Priority",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "Updated",
+          "type": "date",
+          "required": false
+        }
+      ]
+    },
+    "Agent Evaluations": {
+      "id_column": "ID",
+      "columns": [
+        {
+          "name": "ID",
+          "type": "text",
+          "required": true,
+          "id": true
+        },
+        {
+          "name": "Title",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Status",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "Issue",
+          "type": "issue-ref",
+          "required": false
+        },
+        {
+          "name": "Evaluation",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "Updated",
+          "type": "date",
+          "required": false
+        }
+      ]
+    }
+  },
+  "deviation_codes": {
+    "missing-sheet": "warning",
+    "unknown-sheet": "warning",
+    "missing-column": "warning",
+    "missing-required-column": "blocking",
+    "extra-column": "info",
+    "renamed-column": "warning",
+    "reordered-columns": "info",
+    "duplicate-column": "blocking",
+    "type-mismatch": "warning",
+    "required-blank": "warning",
+    "blank-id": "warning",
+    "duplicate-id": "warning",
+    "ragged-row": "warning",
+    "formula-cell": "warning",
+    "secret-like-value": "blocking",
+    "row-count-mismatch": "warning",
+    "export-older-than-previous": "warning",
+    "empty-sheet": "info",
+    "csv-malformed": "blocking"
+  },
+  "row_policy": {
+    "blank-id": "row rejected (not imported), counted",
+    "duplicate-id": "every row sharing the id rejected, counted",
+    "ragged-row": "row rejected",
+    "type-mismatch": "row imported as exported, deviation recorded",
+    "formula-cell": "row imported as text, deviation recorded; values are never evaluated",
+    "missing-required-column": "sheet blocked: no rows imported from it, its previous rows are not treated as removed",
+    "secret-like-value": "whole snapshot refused: nothing stored in R2 or D1",
+    "csv-malformed": "sheet blocked: the CSV cannot be parsed reliably"
+  }
+}
