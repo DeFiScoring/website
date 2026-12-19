@@ -18,8 +18,8 @@
 // class tables, historical as-of (passed to the API and said first), and a
 // metric id on concentration rows for #227.
 //
-// Not part of `npm test` (needs _site/ and a browser). CI runs it in the
-// "Jekyll site build" job. Locally: bundle exec jekyll build && node test/portfolio-analysis-a11y.cjs
+// Not part of `npm test` (needs a built site and a browser). CI runs it in the
+// tests.yml site build job. Locally: npm run build && node test/portfolio-analysis-a11y.cjs
 "use strict";
 
 const fs = require("node:fs");

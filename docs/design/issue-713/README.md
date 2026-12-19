@@ -28,7 +28,7 @@ view and click through them. `canvas.json` is each canvas's layout index.
 
 ## Pass 3 boards
 
-48 boards: the hub (`Main`) and, for each prompt, a phone screen at 390 plus one to three desktop
+61 boards (48, the seven K4 gap boards and the six K4 alternatives below): the hub (`Main`) and, for each prompt, a phone screen at 390 plus one to three desktop
 pages. Prompts 20 and 25 have a second phone board (`I20Settings`, `M25Review`, added 17 Dec 2026). Prompt 26 has a responsive methodology board (`T26Methods`, added 18 Dec 2026) that is a phone screen below 900 px and a list-and-detail page at 1440. Prompt 12 (`Q12*`) is the audit and engineering handoff: a pricing page at 320, the report
 export at 390, an oracle failure at 430, a ranked defect list with before and after frames, and the
 handoff (components, tokens, breakpoints, states, copy rules, report ↔ API ↔ MCP field mapping,
@@ -59,10 +59,50 @@ phone screen can be reached from its hub and back.
   no page scrolls the document sideways at 320. On screens 760 px wide or less the banner scrolls away
   with the page instead of sticking, so it never covers a focused control.
 
-`Coverage3` maps all 203 checklist entries across the three canvases: 133 are designed on phone and
-desktop, 36 on one of the two, 33 in part, and 1 is a gap (U068, template gallery). The register
-counts 22 entries with no phone frame and 33 entries with no desktop frame. A link walk shows
-every phone screen can be reached from its own pass's hub and back.
+`Coverage3` maps all 203 checklist entries across the three canvases: 146 are designed on phone and
+desktop, 33 on one of the two, 23 in part, and 1 is a gap (U068, template gallery). The register
+counts 17 entries with no phone frame and 30 entries with no desktop frame. A link walk shows
+every phone screen can be reached from its own pass's hub and back. The register reads `Coverage3`
+only, so boards in `pass4/` and `pass5/` do not change these counts.
+
+### Gap boards in pass 3 (K4, 19 Dec 2026)
+
+Seven boards close 13 entries that no board on main covered. They were checked entry by entry
+against `pass3/`, `pass4/` and `pass5/` first, and six other boards from the same work were dropped
+because `pass5/` (P03–P08) or `pass4/` already covers them. Each board went through a designer and an
+adversarial reviewer. All are untested with people or devices.
+
+| Board | Size | Entries | What it adds |
+|---|---|---|---|
+| `K4AStressDesk` | 1440 | U049 | Before and after columns side by side for P-01, with unavailable, invalid and stale states |
+| `K4AWatchDesk` | 1440 | U052 | Delivery preferences editor: channel per severity, UTC quiet hours, urgent bypass, start = end error, save failure, Discard |
+| `K4AWatchPhone` | 390 | U052 | The same editor on phone (`?scenario=Delivery`) |
+| `K4CPlansDevPhone` | 390 | U023, U083, U168 | Plan change, read-only key scopes with a desktop hand-off, and the embed at 390 and 280 px |
+| `K4CSetupDesk` | 1440 | U063, U088, U089 | Mandate editing (narrowing applies at once, widening waits for consent) and Claude / other MCP client setup |
+| `K4DOpsPhone` | 390 | U177, U183 | Read-only source policy and recovery rehearsals for operators, with desktop hand-offs |
+| `K4DResearchDesk` | 1440 | U012, U101, U126 | Saved comparisons with notes and sync, issuer review with two-person sign-off, and the RWA assistant with refusals |
+
+The watch boards also draw watchlist and escalation states that `pass5/P03` and `P05` cover; treat
+`pass5/` as the reference for those.
+
+**Alternatives (K4, added 19 Dec 2026).** Six more boards from the same work are included for
+comparison. Each one redraws screens that a board on main already covers, so none of them changes
+the coverage counts, and `Coverage3` does not list them. The boards named in the right-hand column
+remain the reference.
+
+| Board | Size | Redraws | Reference board on main |
+|---|---|---|---|
+| `K4BReportPhone` | 390 | Report builder: template, sections, as-of, preview, export (U068, U070, U072, U075, U076) | `pass5/P08` |
+| `K4BTemplates` | 1440 | Template gallery and privacy redaction (U068, U070, U075) | `pass5/P08`, `pass4/` |
+| `K4BPrint` | 1440 | A4 and Letter print layout, failed render and retry (U072, U076) | `pass5/P08` |
+| `K4CSettingsPhone` | 390 | Settings, wallets, team and consent receipts (U022, U025, U148, U149, U151–U153) | `pass3/I20Settings` |
+| `K4CReviewPhone` | 390 | Review queue, assignment, export library, partner history (U065, U138–U141, U143, U162, U163, U166) | `pass4/V19Review`, `pass4/A07Phone`, `pass4/G22Life` |
+| `K4DPortfolioPhone` | 390 | Portfolio import and limits on phone (U131–U133) | `pass4/F18Csv` |
+
+The hub lists the four phone alternatives under "Alternatives (K4)"; the canvas has them on the
+`q4b`–`q4d` pages, titled "Alternative". Main's hub (`Main`) links the three phone boards under "Gap
+boards (K4)". Values the owner has not set stay placeholders (`[NOT SET]`, `[ESCALATION WINDOW]`,
+`[RECOVERY TIME TARGET]`, `[CONSENT WINDOW]`).
 
 Every board went through a designer and an adversarial reviewer, then a visual check in its
 default state.

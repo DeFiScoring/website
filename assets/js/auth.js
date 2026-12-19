@@ -111,10 +111,11 @@
   }
 
   /* ---------- SIWE message builder (EIP-4361) ----------
-     Worker accepts ANY domain in ALLOWED_ORIGINS env var, plus the canonical
-     defiscoring.com. For dev preview hosts you must add that host to
-     ALLOWED_ORIGINS in worker secrets, otherwise the worker returns
-     "domain_mismatch". */
+     The domain is this page's host. The Worker accepts it only if it is the
+     host the request comes from (its Origin) AND is in ALLOWED_ORIGINS (plus
+     the canonical defiscoring.com); worker/lib/auth.js siweDomainsFor (#80).
+     For dev preview hosts you must add that host to ALLOWED_ORIGINS,
+     otherwise the worker returns "domain_mismatch". */
   function nowIso() { return new Date().toISOString().replace(/\.\d{3}Z$/, "Z"); }
   function expIso(seconds) {
     return new Date(Date.now() + seconds * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");

@@ -50,6 +50,8 @@ The ordering of sources and the disagreement rule for published values stay with
 
 An insufficient series gives no feature value. It gives the reason and the lineage. Drawdown is taken over usable points only and reports `spans_gap` when a gap lies between its peak and trough.
 
+The common-dimension features `realized_volatility` and `max_drawdown` (`worker/lib/common-dimensions.js`, #177) are wired to the builder. `realizedVolatility(series, { periods_per_year })` and `maxDrawdown(series)` called with a builder series delegate to `seriesVolatility` and `seriesDrawdown`. An outage gap is then reported in the lineage and never bridged, and a redenomination is applied as a ratio, so it makes no return. Any other object answers `insufficient` with `series_not_from_builder`. A bare price array keeps the reference behaviour in `docs/models/oracles.md`: it has no gaps by construction, and on a gap-free series both paths agree to 1e-12. `test/common-dimensions.mjs` checks all three cases (DeFiScoring/website#512).
+
 ## Configuration and change control
 
 - `configProblems(config)` refuses a configuration with:

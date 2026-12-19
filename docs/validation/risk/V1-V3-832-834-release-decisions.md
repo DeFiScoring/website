@@ -7,7 +7,7 @@
 | Issue | Generator | Committed record | State on this revision |
 |---|---|---|---|
 | #832 V1 | `scripts/validation/pilot-decision.mjs` | `docs/decisions/ethereum-pilot-decision.json` | `not_yet_decidable`; unsigned; 0 structural problems; 8 lines without an accountable reviewer |
-| #833 V2 | `scripts/validation/ui-release-gate.mjs` | `docs/validation/ui-release-gate.json` | 203 rows; 122 design-complete, 0 implemented, 0 tested, 0 released; 33 routes without an owner; every capability blocked |
+| #833 V2 | `scripts/validation/ui-release-gate.mjs` | `docs/validation/ui-release-gate.json` | 203 rows; 146 design-complete, 0 implemented, 0 tested, 0 released; 33 routes without an owner; every capability blocked |
 | #834 V3 | `scripts/validation/release-matrix.mjs` | `docs/decisions/release-matrix.json` | every product and class `untested`; nothing can be enabled |
 
 ## #832: Ethereum pilot decision record

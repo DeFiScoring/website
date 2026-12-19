@@ -1,5 +1,5 @@
 // Shared plumbing for the browser suites of the public research slice (#108):
-// a static server over the Jekyll _site/, a context that answers /api/* from a
+// a static server over the built site, a context that answers /api/* from a
 // stub and aborts every third-party host, and a PASS/FAIL counter.
 //
 // Same approach as test/onboarding-a11y.cjs (which keeps its own copy so it is
@@ -12,8 +12,10 @@ const http = require("node:http");
 const path = require("node:path");
 
 // SITE_DIR serves another build (a flag-on rehearsal copy, #597) without
-// touching the default _site/; unset, every suite serves _site/ as before.
-const SITE = path.resolve(process.env.SITE_DIR || path.join(__dirname, "..", "_site"));
+// touching the default; unset, the Node build's dist/ (or _site/ when only
+// that is built): test/lib/site-dir.cjs.
+const { siteDir, BUILD_HINT } = require("./lib/site-dir.cjs");
+const SITE = siteDir();
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "application/javascript", ".css": "text/css",
   ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".json": "application/json",
@@ -32,7 +34,7 @@ function chromiumLaunchOptions() {
 
 function requireBuilt(rel) {
   if (!fs.existsSync(path.join(SITE, rel))) {
-    console.error(`No ${path.join(SITE, rel)}: run the Jekyll build first (bundle exec jekyll build${process.env.SITE_DIR ? ` --destination ${SITE}` : ""}).`);
+    console.error(`No ${path.join(SITE, rel)}: build the site first (${process.env.SITE_DIR ? `SITE_OUT=${SITE} node scripts/build-site.mjs` : BUILD_HINT}).`);
     process.exit(1);
   }
 }
@@ -96,8 +98,20 @@ function researchEntryOn(dir = SITE) {
   return fs.existsSync(home) && /href="\/research\/"/.test(fs.readFileSync(home, "utf8"));
 }
 
+// Which build a site directory came from: SITE_BUILDER when the job that
+// built it says so; else the Node build, recognised by the release.json it
+// writes (with built_at; Jekyll only copied the workflow's {"sha"} stamp).
+function siteBuilder(dir = SITE) {
+  if (process.env.SITE_BUILDER) return process.env.SITE_BUILDER;
+  try {
+    const rel = JSON.parse(fs.readFileSync(path.join(dir, "release.json"), "utf8"));
+    if (typeof rel.built_at === "string") return fs.existsSync(path.join(dir, "_worker.js")) ? "node-pages" : "node-worker";
+  } catch {}
+  return "unrecorded";
+}
+
 // One line naming what ran: browser and version, Playwright, the builder
-// (SITE_BUILDER, set by the job that built it), the flag and the build.
+// (siteBuilder above), the flag and the build.
 // Appended to the GitHub step summary when there is one.
 function runIdentity(browser, extra = {}) {
   let pw = "unknown";
@@ -105,7 +119,7 @@ function runIdentity(browser, extra = {}) {
   const site = siteIdentity();
   const id = {
     browser: `${browser.browserType().name()} ${browser.version()}`, playwright: pw,
-    builder: process.env.SITE_BUILDER || "unrecorded", research_entry: researchEntryOn() ? "on" : "off",
+    builder: siteBuilder(), research_entry: researchEntryOn() ? "on" : "off",
     site_dir: site.dir, site_files: site.files, site_digest: site.digest, ...extra,
   };
   const line = Object.entries(id).map(([k, v]) => `${k}=${v}`).join(" ");
@@ -157,4 +171,4 @@ const horizontalOverflow = (page) => page.evaluate(() =>
   document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 module.exports = {
-  captureFirstFailure, siteIdentity, researchEntryOn, runIdentity, SITE, chromiumLaunchOptions, requireBuilt, serve, newPage, counter, horizontalOverflow };
+  captureFirstFailure, siteIdentity, siteBuilder, researchEntryOn, runIdentity, SITE, chromiumLaunchOptions, requireBuilt, serve, newPage, counter, horizontalOverflow };

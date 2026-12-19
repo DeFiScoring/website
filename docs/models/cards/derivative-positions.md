@@ -119,6 +119,7 @@ Weights carry their path of edges and the snapshot of the underlying ratings. Co
 - Depeg reads the discount series as given. Choosing executable quotes over last trades is the collector's job (#182).
 - Confidence is inherited from the underlyings and lowered for multi-hop look-through. It does not yet weigh edge age.
 - Thresholds are unmeasured. Every number in the fixtures is synthetic.
+- Redelivery and duplicates (#621; policy reviewed by the designated owner, 2026-12-19): an identical record delivered twice counts once. Two different records under one edge id make that edge disputed, and the position is not resolved through it. Two different supply rows for one subject leave that subject's supply unresolved; they are never summed.
 
 ## Fixture summary
 The fixtures are synthetic positions, edges and ratings in `test/fixtures/class-derivative/positions.mjs`; none describes a real subject. Results come from `test/class-derivative.mjs`. `behaviour` covers the issue's own cases (loop, over-depth, bridge incident, sustained discount, validator concentration, withheld underlying, recursive loop) and is not part of the #186 tally.
