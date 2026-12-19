@@ -11,10 +11,13 @@
 //     review_by may be at most attestation_max_days after attested_at; past
 //     review_by the run fails;
 //   - a processor needs a name, a purpose and the data it receives;
-//   - every outbound fetch() call site in worker/ (CALL_SITES in
+//   - every outbound call site in worker/ (CALL_SITES in
 //     worker/lib/evidence.js, itself enforced by test/evidence-types.mjs) and
 //     every external origin in the browser Content-Security-Policy maps to a
-//     processor row, so a new third party cannot be added undisclosed;
+//     processor row, so a new third party cannot be added undisclosed. The
+//     scan in scripts/outbound-call-sites.mjs counts fetch(), an injected
+//     fetchImpl() and transport-wrapper callers; a scanned site missing from
+//     CALL_SITES fails here as well;
 //   - every literal https host in worker/ is a processor host or a listed
 //     link-only host;
 //   - published text has no certification, audit, uptime, compliance,
@@ -35,6 +38,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as yaml from "js-yaml";
+import { scanCallSites } from "./outbound-call-sites.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const REGISTER = "_data/trust_register.json";
@@ -141,6 +145,7 @@ export async function loadContext(root = ROOT) {
   return {
     root,
     callSites: Object.keys(CALL_SITES),
+    scannedSites: [...scanCallSites(root)],
     csp: CSP,
     hosts: workerHosts(root),
     footer: read("_data/footer.yml"),
@@ -239,8 +244,11 @@ export function checkRegister(reg, ctx, { today } = {}) {
     mapped.set(n.call_site, null);
   }
 
-  // Egress: Worker call sites
-  const sites = new Set(ctx.callSites);
+  // Egress: Worker call sites. The scan (when given) catches a site that was
+  // never classified, e.g. a new injected fetchImpl() call.
+  const classified = new Set(ctx.callSites);
+  for (const cs of ctx.scannedSites || []) if (!classified.has(cs)) problems.push(problem("egress-unclassified", `outbound call site ${cs} is not classified in CALL_SITES (worker/lib/evidence.js)`, cs));
+  const sites = new Set([...ctx.callSites, ...(ctx.scannedSites || [])]);
   for (const cs of sites) if (!mapped.has(cs)) problems.push(problem("egress-undisclosed", `outbound call site ${cs} is not mapped to a processor row`, cs));
   for (const cs of mapped.keys()) if (!sites.has(cs)) problems.push(problem("egress-stale", `${cs} is mapped but is no longer an outbound call site`, cs));
 
@@ -320,7 +328,7 @@ export function renderRecord(reg, result, ctx) {
   for (const p of result.processors) L.push(`| ${esc(p.name)} | ${esc(p.purpose)} | ${esc(p.data)} | ${(p.call_sites || []).length} | ${esc((p.browser_hosts || []).join(", ") || "—")} | ${p.owner_attested || "no"} |`);
   const mappedCount = (reg.processors || []).reduce((n, p) => n + (p.call_sites || []).length, 0);
   L.push("", "## Egress coverage", "");
-  L.push(`- Worker outbound call sites: ${ctx.callSites.length} (from \`worker/lib/evidence.js\` CALL_SITES). ${mappedCount} map to a processor, ${(reg.not_processors || []).length} are not processors:`);
+  L.push(`- Worker outbound call sites: ${ctx.callSites.length} (from \`worker/lib/evidence.js\` CALL_SITES; the scan counts \`fetch()\`, an injected \`fetchImpl()\` and transport-wrapper callers). ${mappedCount} map to a processor, ${(reg.not_processors || []).length} are not processors:`);
   for (const n of reg.not_processors || []) L.push(`  - \`${n.call_site}\`: ${n.reason}`);
   L.push(`- Browser origins in the Content-Security-Policy: ${cspOrigins(ctx.csp).origins.size}, each mapped to a processor.`);
   if (result.page.wildcards.length) L.push(`- Wildcard sources that cannot be mapped to a processor: ${result.page.wildcards.map((w) => `\`${w}\``).join(", ")}. A page loading an image or opening a socket there reaches a host this list does not name. The page text says nothing about these.`);

@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"977b9312ca08747b577a4b5ca7944df5\""
+    "etag": "\"28f08c78b781aaf94e85de8e5f4090ee\""
   },
   "body": {
     "data": [
@@ -35,7 +35,7 @@
       "generated_at": "2026-11-04T00:00:00.000Z",
       "schema_version": "1.0.0-beta",
       "policy_version": "1.0.0",
-      "methodology_url": "/docs/methodology/inclusion-policy/",
+      "methodology_url": "/methodology/inclusion-policy/",
       "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
       "coverage": {
         "scope": "catalogue",
