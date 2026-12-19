@@ -1,0 +1,210 @@
+/* INT-023 (#1091): licensing and usage rights for the internal engineering-intelligence system.
+ *
+ * Rights-matrix, propagation, regression and adversarial checks for
+ * tools/intel/lib/rights.js and tools/intel/contracts/rights.v1.json, on top of
+ * the INT-022 crosswalk. Synthetic fixtures only.
+ *
+ *   node test/intel-rights.mjs
+ */
+import fs from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createStore, ingest, decide, canonicalJson } from '../tools/intel/lib/crosswalk.js';
+import {
+  RIGHTS_VERSION, USES, STATES, SOURCES, REQUIRES, REVOCATION_ACTIONS, REASONS, REJECTIONS,
+  createLedger, recordRight, recordDerivation, revoke, evaluate, matrix, permits, gate, descendants,
+} from '../tools/intel/lib/rights.js';
+
+let pass = 0; let fail = 0;
+function check(name, cond, detail = '') {
+  if (cond) { pass++; console.log(`PASS ${name}`); } else { fail++; console.log(`FAIL ${name}${detail ? ` — ${detail}` : ''}`); }
+}
+
+const dg = (s) => `sha256:${createHash('sha256').update(s).digest('hex')}`;
+const T = (d, h = 0) => `2026-12-${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}:00:00Z`;
+const steward = { authorize: (who) => who === 'rights-steward' };
+const reviewer = { authorize: (who) => who === 'reviewer-1' };
+
+function world() {
+  const xw = createStore();
+  const add = (kind, ref, uri, content, extra = {}) => ingest(xw, {
+    kind, agent_id: 'collector-a', agent_ref: ref, source: { system: 'synthetic', uri }, source_revision: 'r1',
+    content_digest: dg(content), observed_at: T(1), ...extra,
+  }).canonical_id;
+  const doc = add('resource', 'doc', 'doc://synthetic/handbook', 'handbook');
+  const ev = add('evidence', 'ev', 'run://synthetic/1', 'run-1');
+  const note = add('knowledge', 'note', 'kb://synthetic/note-1', 'note-1');
+  return { xw, add, doc, ev, note, L: createLedger() };
+}
+const grant = (L, xw, subject, use, over = {}) => recordRight(L, xw, {
+  subject, use, state: 'granted', source: 'licence', licence_ref: 'LIC-SYN-001', grantor: 'synthetic-owner',
+  valid_from: T(1), recorded_by: 'rights-steward', recorded_at: T(1), ...over,
+}, steward);
+
+// ── Contract agrees with module ──────────────────────────────────────────────
+const contract = JSON.parse(fs.readFileSync(new URL('../tools/intel/contracts/rights.v1.json', import.meta.url), 'utf8'));
+check('contract version', contract.version === RIGHTS_VERSION);
+for (const [k, v] of Object.entries({ uses: USES, states: STATES, sources: SOURCES, requires: REQUIRES, revocation_actions: REVOCATION_ACTIONS, reasons: REASONS, rejections: REJECTIONS })) {
+  check(`contract ${k}`, canonicalJson(contract[k]) === canonicalJson(v));
+}
+check('six uses tracked separately', USES.length === 6 && ['storage', 'indexing', 'rag', 'training', 'commercial', 'redistribution'].every((u) => USES.includes(u)));
+check('contract carries no secrets', !/sk_live|api[_-]?key|password/i.test(JSON.stringify(contract)));
+
+// ── Default deny ─────────────────────────────────────────────────────────────
+{
+  const { xw, doc, L } = world();
+  const m = matrix(L, xw, doc, T(5));
+  check('no records → every use denied', USES.every((u) => !m[u].permitted));
+  check('storage unresolved with no_record', m.storage.state === 'unresolved' && m.storage.reason === 'no_record');
+  check('indexing blocked by its storage requirement', m.indexing.reason === 'requirement_not_met' && m.indexing.via.use === 'storage');
+  check('unknown identity denied', evaluate(L, xw, 'int:resource:nope', 'storage', T(5)).reason === 'identity_unknown');
+  check('invalid use denied', evaluate(L, xw, doc, 'resale', T(5)).reason === 'invalid_use');
+  check('invalid time denied', evaluate(L, xw, doc, 'storage', 'now').reason === 'invalid_time');
+}
+
+// ── Rights matrix: each use independent; no implication ──────────────────────
+{
+  const { xw, doc, L } = world();
+  check('storage grant recorded', grant(L, xw, doc, 'storage').ok);
+  let m = matrix(L, xw, doc, T(5));
+  check('storage permitted', m.storage.permitted);
+  check('storage grant does not permit indexing', !m.indexing.permitted && m.indexing.reason === 'no_record');
+  check('storage grant does not permit training', !m.training.permitted);
+  check('storage grant does not permit redistribution', !m.redistribution.permitted);
+  check('storage grant does not permit commercial', !m.commercial.permitted);
+  grant(L, xw, doc, 'rag');
+  check('rag grant without indexing is blocked', !evaluate(L, xw, doc, 'rag', T(5)).permitted && evaluate(L, xw, doc, 'rag', T(5)).via.use === 'indexing');
+  grant(L, xw, doc, 'indexing');
+  m = matrix(L, xw, doc, T(5));
+  check('indexing then rag permitted', m.indexing.permitted && m.rag.permitted);
+  check('rag grant does not permit training', !m.training.permitted);
+  grant(L, xw, doc, 'redistribution');
+  check('redistribution alone permitted', evaluate(L, xw, doc, 'redistribution', T(5)).permitted);
+  check('commercial redistribution needs commercial too', !permits(L, xw, doc, ['redistribution', 'commercial'], T(5)).permitted);
+  grant(L, xw, doc, 'commercial');
+  check('commercial redistribution once both granted', permits(L, xw, doc, ['redistribution', 'commercial'], T(5)).permitted);
+  check('permits([]) is not a permission', !permits(L, xw, doc, [], T(5)).permitted);
+  recordRight(L, xw, { subject: doc, use: 'training', state: 'denied', source: 'licence', licence_ref: 'LIC-SYN-001 §4', grantor: 'synthetic-owner', valid_from: T(1), recorded_by: 'rights-steward', recorded_at: T(1) }, steward);
+  check('explicit training denial', evaluate(L, xw, doc, 'training', T(5)).reason === 'denied');
+  const g = gate(L, xw, [doc, 'int:resource:nope'], 'training', T(5));
+  check('training gate blocks denied and unknown items', g.allowed.length === 0 && g.blocked.length === 2);
+  check('indexing gate passes granted item only', gate(L, xw, [doc, 'int:resource:nope'], 'indexing', T(5)).allowed.length === 1);
+}
+
+// ── Explicit unresolved, validity windows, clock edges ───────────────────────
+{
+  const { xw, doc, L } = world();
+  grant(L, xw, doc, 'storage', { valid_from: T(2), valid_until: T(10) });
+  check('before valid_from → not permitted', !evaluate(L, xw, doc, 'storage', T(1)).permitted);
+  check('at valid_from (inclusive) → permitted', evaluate(L, xw, doc, 'storage', T(2)).permitted);
+  check('just before valid_until → permitted', evaluate(L, xw, doc, 'storage', '2026-12-09T23:59:59Z').permitted);
+  check('at valid_until (exclusive) → expired', evaluate(L, xw, doc, 'storage', T(10)).reason === 'expired');
+  recordRight(L, xw, { subject: doc, use: 'storage', state: 'unresolved', source: 'contract', grantor: 'synthetic-owner', valid_from: T(5), recorded_by: 'rights-steward', recorded_at: T(5), note: 'licence under review' }, steward);
+  check('later explicit unresolved blocks', evaluate(L, xw, doc, 'storage', T(6)).reason === 'explicitly_unresolved');
+  check('history before it unchanged', evaluate(L, xw, doc, 'storage', T(4)).permitted);
+}
+
+// ── Recording rules (negative) ───────────────────────────────────────────────
+{
+  const { xw, doc, L } = world();
+  const base = { subject: doc, use: 'storage', state: 'granted', source: 'licence', licence_ref: 'LIC', grantor: 'g', valid_from: T(1), recorded_by: 'rights-steward', recorded_at: T(1) };
+  const cases = [
+    ['default authorize denies', base, {}, 'not_authorized'],
+    ['unauthorized steward', { ...base, recorded_by: 'collector-a' }, steward, 'not_authorized'],
+    ['unknown use', { ...base, use: 'resale' }, steward, 'invalid_use'],
+    ['unknown state', { ...base, state: 'maybe' }, steward, 'invalid_state'],
+    ['unknown source', { ...base, source: 'scraped' }, steward, 'invalid_source'],
+    ['grant without licence ref', { ...base, licence_ref: undefined }, steward, 'missing_licence_ref'],
+    ['bad time', { ...base, valid_from: '2026-12-01' }, steward, 'invalid_time'],
+    ['empty window', { ...base, valid_until: T(1) }, steward, 'invalid_window'],
+    ['unknown subject', { ...base, subject: 'int:resource:nope' }, steward, 'identity_unknown'],
+  ];
+  for (const [name, rec, auth, code] of cases) check(`record refused: ${name}`, recordRight(L, xw, rec, auth).rejection?.code === code);
+  check('refused records write nothing', L.log.length === 0);
+  check('revoke requires authorization', revoke(L, xw, { subject: doc, reason: 'x', revoked_by: 'collector-a', at: T(2) }, steward).rejection?.code === 'not_authorized');
+  check('revoke requires a reason', revoke(L, xw, { subject: doc, reason: '', revoked_by: 'rights-steward', at: T(2) }, steward).rejection?.code === 'invalid_field');
+  check('revoke rejects unknown use', revoke(L, xw, { subject: doc, uses: ['resale'], reason: 'x', revoked_by: 'rights-steward', at: T(2) }, steward).rejection?.code === 'invalid_use');
+}
+
+// ── Identity laundering through the crosswalk (adversarial) ──────────────────
+{
+  const { xw, add, doc, L } = world();
+  for (const u of ['storage', 'indexing']) grant(L, xw, doc, u);
+  recordRight(L, xw, { subject: doc, use: 'training', state: 'denied', source: 'licence', licence_ref: 'LIC', grantor: 'g', valid_from: T(1), recorded_by: 'rights-steward', recorded_at: T(1) }, steward);
+  // another agent's alias for the same source
+  ingest(xw, { kind: 'resource', agent_id: 'processor-b', agent_ref: 'H-9', source: { system: 'synthetic', uri: 'doc://synthetic/handbook' }, source_revision: 'r1', content_digest: dg('handbook'), observed_at: T(2) });
+  const alias = { agent_id: 'processor-b', agent_ref: 'H-9' };
+  check('alias inherits the canonical grant', evaluate(L, xw, alias, 'indexing', T(5)).permitted);
+  check('alias cannot escape the training denial', evaluate(L, xw, alias, 'training', T(5)).reason === 'denied');
+  // a byte-identical copy at another uri is a different item until a reviewer merges it
+  const copy = add('resource', 'copy', 'doc://synthetic/mirror/handbook', 'handbook');
+  check('copy at another uri inherits nothing', !evaluate(L, xw, copy, 'indexing', T(5)).permitted && evaluate(L, xw, copy, 'storage', T(5)).reason === 'no_record');
+  // a grant on the copy, then a reviewed merge: the denial on the survivor still wins
+  for (const u of ['storage', 'training']) grant(L, xw, copy, u);
+  check('copy granted training on its own', evaluate(L, xw, copy, 'training', T(5)).permitted);
+  const cand = [...xw.candidates.values()].find((c) => c.reason === 'same_content_other_source');
+  check('merge decision recorded', decide(xw, { candidate_id: cand.candidate_id, decision: 'merge', reviewer: 'reviewer-1', reason: 'mirror of the same handbook', at: T(6), survivor: doc }, reviewer).ok);
+  check('after merge the stricter record wins (training denied for copy)', evaluate(L, xw, copy, 'training', T(7)).reason === 'denied');
+  check('after merge the stricter record wins (training denied for doc)', evaluate(L, xw, doc, 'training', T(7)).reason === 'denied');
+  // an ambiguous agent ref cannot be used to read rights
+  ingest(xw, { kind: 'resource', agent_id: 'processor-b', agent_ref: 'H-9', source: { system: 'synthetic', uri: 'doc://synthetic/other' }, source_revision: 'r1', content_digest: dg('other'), observed_at: T(8) });
+  check('ambiguous alias is denied as identity_pending', evaluate(L, xw, alias, 'storage', T(9)).reason === 'identity_pending');
+  check('cannot record a right on an ambiguous alias', recordRight(L, xw, { subject: alias, use: 'storage', state: 'granted', source: 'licence', licence_ref: 'L', grantor: 'g', valid_from: T(9), recorded_by: 'rights-steward', recorded_at: T(9) }, steward).rejection?.code === 'identity_pending');
+  const rv = revoke(L, xw, { subject: alias, uses: ['storage'], reason: 'grantor withdrew', revoked_by: 'rights-steward', at: T(10) }, steward);
+  check('revoking an ambiguous alias revokes every option', rv.ok && rv.seqs.length === 2 && rv.plan.items.length === 2);
+}
+
+// ── Derived items and revocation propagation ─────────────────────────────────
+{
+  const { xw, doc, ev, note, add, L } = world();
+  for (const u of USES) { grant(L, xw, doc, u); grant(L, xw, ev, u); }
+  check('derivation needs authorization', recordDerivation(L, xw, { child: note, parents: [doc, ev], recorded_by: 'collector-a', recorded_at: T(2) }).rejection?.code === 'not_authorized');
+  check('derivation recorded', recordDerivation(L, xw, { child: note, parents: [doc, ev], recorded_by: 'rights-steward', recorded_at: T(2) }, steward).ok);
+  check('child with no records inherits when every parent permits', evaluate(L, xw, note, 'rag', T(3)).permitted && evaluate(L, xw, note, 'rag', T(3)).via.inherited_from.length === 2);
+  const summary = add('knowledge', 'sum', 'kb://synthetic/summary', 'summary');
+  recordDerivation(L, xw, { child: summary, parents: [note], recorded_by: 'rights-steward', recorded_at: T(2) }, steward);
+  check('grandchild inherits', evaluate(L, xw, summary, 'training', T(3)).permitted);
+  check('cycle refused', recordDerivation(L, xw, { child: doc, parents: [summary], recorded_by: 'rights-steward', recorded_at: T(2) }, steward).rejection?.code === 'derivation_cycle');
+  check('self derivation refused', recordDerivation(L, xw, { child: note, parents: [note], recorded_by: 'rights-steward', recorded_at: T(2) }, steward).rejection?.code === 'self_derivation');
+  check('descendants are transitive', canonicalJson(descendants(L, xw, ev)) === canonicalJson([note, summary].sort()));
+
+  // child's own grant cannot exceed a parent
+  recordRight(L, xw, { subject: ev, use: 'redistribution', state: 'denied', source: 'contract', licence_ref: 'C-1', grantor: 'g', valid_from: T(3), recorded_by: 'rights-steward', recorded_at: T(3) }, steward);
+  grant(L, xw, note, 'redistribution', { valid_from: T(3) });
+  const r = evaluate(L, xw, note, 'redistribution', T(4));
+  check('child grant capped by denied parent', !r.permitted && r.reason === 'parent_not_permitted' && r.via.parent === ev);
+  check('grandchild capped too', !evaluate(L, xw, summary, 'redistribution', T(4)).permitted);
+
+  // revoke training on doc: propagates to aliases, merged ids and derived items
+  ingest(xw, { kind: 'resource', agent_id: 'processor-b', agent_ref: 'D', source: { system: 'synthetic', uri: 'doc://synthetic/handbook' }, source_revision: 'r1', content_digest: dg('handbook'), observed_at: T(2) });
+  const rv = revoke(L, xw, { subject: { agent_id: 'processor-b', agent_ref: 'D' }, uses: ['indexing'], reason: 'licence terminated', revoked_by: 'rights-steward', at: T(5) }, steward);
+  check('revocation through an alias recorded on the canonical', rv.ok && rv.plan.items[0].canonical_id === doc);
+  check('plan lists every alias of the item', ['agent:collector-a/doc', 'agent:processor-b/D'].every((a) => rv.plan.items[0].aliases.includes(a)));
+  check('plan lists derived items', canonicalJson(rv.plan.derived.map((d) => d.canonical_id)) === canonicalJson([note, summary].sort()));
+  check('revoking indexing also closes rag', canonicalJson(rv.plan.items[0].actions.map((a) => a.use)) === canonicalJson(['indexing', 'rag']));
+  check('plan names the purge actions', rv.plan.items[0].actions[0].action === 'purge_from_index' && rv.plan.items[0].actions[1].action === 'exclude_from_retrieval');
+  check('indexing denied from revocation time', evaluate(L, xw, doc, 'indexing', T(5)).reason === 'revoked');
+  check('rag denied via its requirement', evaluate(L, xw, doc, 'rag', T(6)).reason === 'requirement_not_met');
+  check('derived child loses indexing', evaluate(L, xw, note, 'indexing', T(6)).reason === 'parent_not_permitted');
+  check('grandchild loses rag', !evaluate(L, xw, summary, 'rag', T(6)).permitted);
+  check('other uses unaffected', evaluate(L, xw, doc, 'storage', T(6)).permitted && evaluate(L, xw, doc, 'training', T(6)).permitted);
+  check('history before revocation unchanged', evaluate(L, xw, doc, 'indexing', '2026-12-04T23:59:59Z').permitted);
+  check('a grant at the same instant does not beat the revocation', (() => { grant(L, xw, doc, 'indexing', { valid_from: T(5), recorded_at: T(5) }); return evaluate(L, xw, doc, 'indexing', T(5)).reason === 'revoked'; })());
+  check('a later fresh grant re-enables (recorded, auditable)', (() => { grant(L, xw, doc, 'indexing', { valid_from: T(7), licence_ref: 'LIC-SYN-002', recorded_at: T(7) }); return evaluate(L, xw, doc, 'indexing', T(8)).permitted && !evaluate(L, xw, doc, 'indexing', T(6)).permitted; })());
+
+  // determinism: answers are a pure function of the log
+  const copy = { ...createLedger(), log: structuredClone(L.log) };
+  check('replayed ledger gives identical matrices', USES.every((u) => canonicalJson(evaluate(copy, xw, summary, u, T(8))) === canonicalJson(evaluate(L, xw, summary, u, T(8)))));
+}
+
+// ── Revocation of storage closes everything ──────────────────────────────────
+{
+  const { xw, doc, L } = world();
+  for (const u of USES) grant(L, xw, doc, u);
+  const rv = revoke(L, xw, { subject: doc, uses: ['storage'], reason: 'takedown', revoked_by: 'rights-steward', at: T(3) }, steward);
+  check('storage revocation closes all six uses', rv.plan.items[0].actions.length === 6);
+  check('every use denied after storage revocation', USES.every((u) => !evaluate(L, xw, doc, u, T(4)).permitted));
+  check('reasons are declared', USES.every((u) => REASONS.includes(evaluate(L, xw, doc, u, T(4)).reason)));
+}
+
+console.log(`\n${pass}/${pass + fail} passed`);
+if (fail) process.exit(1);
