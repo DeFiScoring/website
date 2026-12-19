@@ -1873,6 +1873,12 @@
    "owner_issue": 241,
    "status": "draft",
    "doc": "docs/data-contracts/universe-change.md"
+  },
+  {
+   "id": "intel-failure-records",
+   "owner_issue": 1078,
+   "status": "draft",
+   "doc": "docs/intel/failures.md"
   }
  ],
  "shared_files": [
