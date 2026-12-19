@@ -1,4 +1,4 @@
-## Unreleased — Seven #713 gap boards in pass 3 (#713)
+## Unreleased — Seven #713 gap boards in pass 3 (#1068, #713)
 
 Design research only, on simulated data. Nothing in the product changes.
 
