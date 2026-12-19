@@ -475,7 +475,7 @@
   {"id": "smoke", "file": "test/smoke.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#77", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "snapshot", "file": "test/snapshot.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#331", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "source-activation", "file": "test/source-activation.mjs", "lane": "runner", "prerequisites": ["network-guard"], "owner": "#712", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 60, "timeout_s": 240},
-  {"id": "source-monitor", "file": "test/source-monitor.mjs", "lane": "runner", "prerequisites": [], "owner": "#430", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "source-monitor", "file": "test/source-monitor.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#430", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "source-policy", "file": "test/source-policy.mjs", "lane": "runner", "prerequisites": [], "owner": "#348", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "source-trace", "file": "test/source-trace.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#628", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "states", "file": "test/states.mjs", "lane": "runner", "prerequisites": [], "owner": "#267", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 60, "timeout_s": 120},
