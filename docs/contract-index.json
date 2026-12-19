@@ -4475,6 +4475,14 @@
    "status": "requested",
    "note": "S05 (INT-015): requested on #200; anchor: after intel-validate (standalone, offline, no migration, no binding)",
    "pr": 1155
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-ingest",
+   "test": "test/intel-ingest.mjs",
+   "status": "requested",
+   "note": "S05 (INT-013): requested on #200; anchor: after intel-redaction; requires #1148 and #1149 (workerd)",
+   "pr": 1157
   }
  ]
 }
