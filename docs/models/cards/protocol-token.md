@@ -47,6 +47,7 @@ Comparing the dated, sourced evidence behind protocol tokens: dilution ahead, wh
 - Incident records depend on the review cadence.
 - Exit cost reflects only the venues we read. Coverage is stated, and fewer venues lowers confidence.
 - Severity mappings are fixture values until baseline measurement (#118/#247).
+- When two supply readings share the latest date, the smaller circulating figure is used, so the unlock share is the more conservative of the two (#621; policy reviewed by the designated owner, 2026-12-19).
 
 ## Fixture summary
 Synthetic dossiers in `test/fixtures/class-protocol-token/dossiers.mjs`; none describes a real token, protocol or incident. Results from `test/class-protocol-token.mjs`:
