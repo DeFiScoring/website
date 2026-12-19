@@ -163,6 +163,40 @@ export async function backfillReport(env, id) {
   };
 }
 
+/**
+ * Progress of the most recent backfills for the admin health view (#148):
+ * one row per plan (newest first, at most `limit`) with its status,
+ * partitions done/total and gap count, all taken from backfillReport.
+ * Read-only. Returns null when the job-state tables are absent (old
+ * schema); other errors propagate to the caller, which must not let them
+ * fail health.
+ */
+export async function backfillSummary(env, { limit = 20 } = {}) {
+  let rows;
+  try {
+    ({ results: rows } = await env.HEALTH_DB.prepare(
+      `SELECT partition_key FROM job_checkpoints WHERE job = ? AND partition_key LIKE 'plan:%' ORDER BY updated_at DESC, partition_key LIMIT ?`,
+    ).bind(BACKFILL_JOB, Math.max(1, Math.min(100, Number(limit) || 20))).all());
+  } catch (e) {
+    if (/no such table/i.test(String(e && e.message))) return null;
+    throw e;
+  }
+  const out = [];
+  for (const r of rows || []) {
+    const id = String(r.partition_key).slice("plan:".length);
+    const rep = await backfillReport(env, id);
+    if (rep.available === false) return null;
+    if (!rep.partitions) { out.push({ id, status: "invalid_plan", partitions_done: 0, partitions_total: 0, gaps: 0 }); continue; }
+    out.push({
+      id, status: rep.status,
+      partitions_done: rep.partitions.filter((p) => p.state === "done").length,
+      partitions_total: rep.partitions.length,
+      gaps: rep.gaps.length,
+    });
+  }
+  return out;
+}
+
 async function finishIfDone(env, plan) {
   const rep = await backfillReport(env, plan.id);
   if (!rep.partitions.every((p) => p.state === "done")) return null;
