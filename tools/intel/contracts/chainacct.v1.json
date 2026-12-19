@@ -1,0 +1,79 @@
+{
+  "contract": "intel-chainacct/1",
+  "family": "intel.chainacct",
+  "status": "provisional",
+  "issue": "#1113",
+  "depends_on": [
+    "#1111 (INT-043 rounding via finmath.divRound)",
+    "#1112 (INT-044 exact rationals, test-only)",
+    "#1093 (INT-025 knowledge admission)"
+  ],
+  "audited_at": "main 681edb54",
+  "conventions": {
+    "amount": "BigInt base units, or a canonical decimal integer string; JS numbers refused; range [0, 2^256 - 1]",
+    "decimals": "integer in [0, 36]",
+    "rescale": "named mode only: floor, ceil, exact; dust = what was dropped, in source units",
+    "pool_rate": "underlying base units per share as a RAY (1e27) fixed point, rounded down",
+    "pool_rounding": "always in the pool's favour: shares minted, payouts and the rate round down; dust >= 0",
+    "finality": "canonical chain = ancestry of latest; finalized must stay in the ancestry of every accepted head",
+    "bridge": "lock/mint/burn/release; escrow = minted supply (source units) + pending locks + pending releases + dust",
+    "exposure": "claims look through to one base token; issuer backing is netted; census of base tokens must equal netted look-through when every claim is backed"
+  },
+  "invariants": [
+    {
+      "id": "ledger_conservation",
+      "checker_a": "replayLedger (per event)",
+      "checker_b": "checkSnapshotConservation (snapshot only)"
+    },
+    {
+      "id": "pool_balance_sheet",
+      "checker_a": "poolApply dust >= 0 after every event",
+      "checker_b": "exact-rational replay in test/intel-chainacct.mjs (INT-044)"
+    },
+    {
+      "id": "finality",
+      "checker_a": "acceptHead / finalityView",
+      "checker_b": "observationsAt stale-branch classification"
+    },
+    {
+      "id": "bridge_escrow",
+      "checker_a": "bridgeReplay (messages)",
+      "checker_b": "reconcileBridge (observed snapshot)"
+    },
+    {
+      "id": "no_double_count",
+      "checker_a": "aggregateExposure (look-through netted)",
+      "checker_b": "baseCensus (base tokens only)"
+    }
+  ],
+  "out_of_scope": [
+    "multi-asset LP claims (refused: unknown_claim)",
+    "live chain reads, signing or fund movement",
+    "interest-rate models (accrual amounts are inputs)",
+    "oracle prices and valuation (see finmath and worker/lib/cap-math.js)"
+  ],
+  "error_codes": [
+    "invalid_amount",
+    "invalid_decimals",
+    "invalid_rounding",
+    "unknown_token",
+    "unit_mismatch",
+    "insufficient_balance",
+    "invalid_event",
+    "conservation_violation",
+    "zero_shares",
+    "rounding_loss",
+    "insufficient_liquidity",
+    "insolvent",
+    "unknown_block",
+    "broken_chain",
+    "reorg_below_finalized",
+    "stale_branch",
+    "duplicate_message",
+    "unbacked_mint",
+    "unknown_message",
+    "escrow_mismatch",
+    "cycle_detected",
+    "unknown_claim"
+  ]
+}
