@@ -12,8 +12,8 @@
 //   - "library blocked": no Chart at all (the CDN is aborted, as everywhere in
 //     these suites). The canvas is hidden and the table is open.
 //
-// Not part of `npm test` (needs _site/ and a browser). CI runs it in the
-// "Jekyll site build" job. Locally: bundle exec jekyll build && node test/chart-tables-a11y.cjs
+// Not part of `npm test` (needs a built site and a browser). CI runs it in the
+// tests.yml site build job. Locally: npm run build && node test/chart-tables-a11y.cjs
 "use strict";
 
 const { chromium } = require("playwright");

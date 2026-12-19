@@ -239,7 +239,7 @@
       ]
     },
     "2": {
-      "$comment": "Age in milliseconds of a value of the dataset named in the key. Three of the registry's datasets are pinned: price_observation (with the clock-skew allowance, which is the same for every dataset), wallet_score and governance_votes. The budgets of the other datasets are not pinned here. Version 2 (#759): the stale budget is inclusive, so the row at exactly stale_after is fresh; nothing else moves.",
+      "$comment": "Age in milliseconds of a value of the dataset named in the key. Three of the registry's datasets are pinned: price_observation (with the clock-skew allowance, which is the same for every dataset), wallet_score and governance_votes. The budgets of the other datasets are not pinned here. Version 2 (#759, owner decision 2026-12-16): the freshness budget is inclusive, so a value exactly at stale_after is fresh; the withhold limit is unchanged and nothing else moves.",
       "row_counts": { "price_observation_age_ms": 9, "wallet_score_age_ms": 6, "governance_votes_age_ms": 6 },
       "price_observation_age_ms": [
         [-300001, "invalid-age"], [-300000, "fresh"], [-299999, "fresh"],

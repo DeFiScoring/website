@@ -444,6 +444,10 @@ const SUITES = [
   ["connector-boundary", "connector reads cannot reach the ledger, price book, plan compiler, fetch or an AI binding; assistant sees the browser projection (#843, #867, #869)"],
   ["proof-binding", "proof of control bound to account, network, purpose and membership generation; one use; withdrawal and relink invalidate (#846)"],
   ["pro-acceptance", "Pro acceptance over one frozen two-wallet fixture: reports, reconciliation, review and issuance end to end (#743-#782)"],
+  ["preview-isolation", "preview isolation: Pages binds only ASSETS/API; each Worker binding has a non-production counterpart or a recorded gap (#80)"],
+  ["design-tokens", "design tokens: one source, four semantic groups, contrast and the literal ratchet (#533)"],
+  ["alert-claim-cron", "scheduled alert scan sends nothing without a durable claim (#757)"],
+  ["recovery-fence", "fenced recovery drill: write authority survives a restore (#755)"],
   ["field-permissions", "field permissions from preview through distribution and source exit (#744)"],
 ];
 

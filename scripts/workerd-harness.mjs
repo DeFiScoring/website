@@ -308,6 +308,8 @@ export async function start(wd, opts = {}) {
 }
 
 // CLI: node scripts/workerd-harness.mjs serve [--site _site] [--port 8788]
+// --site: a Worker-target build (SITE_TARGET=worker SITE_OUT=_site node
+// scripts/build-site.mjs); a Pages build carries _worker.js, which wrangler refuses.
 // Runs the migrated Worker locally for a person to click through.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);

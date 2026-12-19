@@ -1,4 +1,4 @@
-## Unreleased — display currency never mislabelled (#73)
+## Unreleased — display currency never mislabelled (#882, #73)
 
 - Risk profiler heatmap (`assets/js/charts.js`) formats values in the
   portfolio response's `fiat` instead of a literal `$`, shows unpriced

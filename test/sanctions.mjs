@@ -177,9 +177,9 @@ const realFetch = globalThis.fetch;
     atB.stale === (regB.freshness !== FRESHNESS.FRESH) && atB.freshness === regB.freshness && atB.stale === false,
     { atB, regB: regB.freshness });
   // Inclusive budget (#759): exactly 48 h is fresh, one millisecond more is stale.
-  const pastB = await statusAt(boundary + 1);
+  const past = await statusAt(boundary + 1);
   check("one millisecond past the registry stale boundary, the feed is stale (inclusive budget, #759)",
-    pastB.stale === true && pastB.freshness === FRESHNESS.STALE, pastB);
+    past.stale === true && past.freshness === FRESHNESS.STALE, past);
   const at47 = await statusAt(47 * HOUR_MS);
   check("a feed 47 h old is not stale", at47.stale === false && at47.freshness === FRESHNESS.FRESH, at47);
   const at49 = await statusAt(49 * HOUR_MS);

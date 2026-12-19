@@ -15,7 +15,7 @@
 //   verified         preview uploaded and verified
 //   published-verified  production uploaded and verified
 // Failing end states (exit 1):
-//   failed-checks    build, parity or intent failed (pull_request)
+//   failed-checks    build, parity (while listed) or intent failed (pull_request)
 //   failed-upload    the preview job failed (consent, artifact, upload)
 //   failed-verify    the preview uploaded but did not verify
 //   uploaded-unverified  the preview uploaded, verification did not run
@@ -40,9 +40,15 @@ export const NEUTRAL = ["disabled", "skipped-fork", "withdrawn", "not-configured
 export const FAILING = ["failed-checks", "failed-upload", "failed-verify", "uploaded-unverified", "not-published", "candidate-failed", "outcome-uncertain", "published-unverified", "record-failed"];
 const RESULTS = new Set(["success", "failure", "cancelled", "skipped"]);
 const JOBS = {
-  pull_request: ["build", "parity", "intent", "preview", "verify-preview"],
-  push: ["build", "parity", "current", "production", "verify-production"],
+  pull_request: ["build", "intent", "preview", "verify-preview"],
+  push: ["build", "current", "production", "verify-production"],
 };
+// The Jekyll parity job (#79) goes when Jekyll does. Until then pages.yml
+// lists it and it gates like build; once a workflow no longer lists it, it is
+// simply absent. Optional rather than required so that the result job, which
+// runs the BASE branch's copy of this script on a pull request, accepts the
+// pull request that removes the job (docs/handoffs/2026-12-15/S02R-jekyll-retirement.patch).
+const OPTIONAL = ["parity"];
 // The verify-then-promote lane (#81): a push run whose needs name either
 // candidate job must name both.
 const PROMOTE = ["rc", "verify-rc"];
@@ -67,22 +73,24 @@ function pagesEndStateOfJobs(event, needs) {
   if (!needs || typeof needs !== "object" || Array.isArray(needs)) throw new MalformedNeeds("needs is not an object");
   const promote = event === "push" && PROMOTE.some((j) => j in needs);
   const want = promote ? [...JOBS[event], ...PROMOTE] : JOBS[event];
-  for (const j of want) {
+  for (const j of [...want, ...OPTIONAL.filter((o) => needs[o] !== undefined)]) {
     const n = needs[j];
     if (!n || typeof n !== "object" || !RESULTS.has(n.result)) throw new MalformedNeeds(`needs.${j}.result is missing or not a job result`);
     if (n.outputs != null && (typeof n.outputs !== "object" || Array.isArray(n.outputs))) throw new MalformedNeeds(`needs.${j}.outputs is not an object`);
   }
   const res = (j) => needs[j].result, out = (j, k) => String(needs[j].outputs?.[k] ?? "");
+  const gates = ["build", ...OPTIONAL.filter((o) => needs[o] !== undefined)];
+  const ran = gates.length > 1 ? "build, tests and parity passed" : "build and tests passed";
   const end = (state, why) => ({ state, ok: NEUTRAL.includes(state), why });
 
   if (event === "pull_request") {
     const mode = out("intent", "mode");
     // A closed PR skips the build on purpose.
     if (res("intent") === "success" && mode === "withdrawn") return end("withdrawn", "the PR is closed: nothing was built or uploaded");
-    for (const j of ["build", "parity", "intent"])
+    for (const j of [...gates, "intent"])
       if (res(j) !== "success") return end("failed-checks", `${j} ended ${res(j)}`);
-    if (mode === "fork") return end("skipped-fork", "fork PR: previews never run with credentials; build, tests and parity passed");
-    if (mode === "disabled") return end("disabled", "no preview requested; build, tests and parity passed");
+    if (mode === "fork") return end("skipped-fork", `fork PR: previews never run with credentials; ${ran}`);
+    if (mode === "disabled") return end("disabled", `no preview requested; ${ran}`);
     if (mode !== "requested") return end("failed-checks", `intent gave no known mode (${JSON.stringify(mode)})`);
     const p = res("preview"), pstate = out("preview", "state");
     if (p !== "success") return end("failed-upload", p === "failure" ? "the preview job failed (see its failed phase)" : `the preview job ended ${p}; nothing is verified`);
@@ -94,7 +102,7 @@ function pagesEndStateOfJobs(event, needs) {
     return end("uploaded-unverified", `uploaded; verification ended ${v}`);
   }
 
-  for (const j of ["build", "parity"])
+  for (const j of gates)
     if (res(j) !== "success") return end("not-published", `${j} ended ${res(j)}: nothing was uploaded`);
   if (res("current") === "failure") return end("not-published", "main's head could not be read: nothing was uploaded (fails closed)");
   const sup = out("current", "superseded") || out("production", "superseded");
