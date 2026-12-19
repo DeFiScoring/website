@@ -388,9 +388,12 @@ check("workflow: names no production Worker, database, environment or secret",
 
 // ---------------------------------------------------------------- production untouched
 const wfDir = path.join(root, ".github/workflows");
-const prodWorkflows = fs.readdirSync(wfDir).filter((f) => /\.ya?ml$/.test(f) && !/^intel-/.test(f));
-check("production workflows: none names an intel file, secret, environment or the intel workflow",
-  prodWorkflows.every((f) => !/intel/i.test(fs.readFileSync(path.join(wfDir, f), "utf8"))), prodWorkflows.filter((f) => /intel/i.test(fs.readFileSync(path.join(wfDir, f), "utf8"))));
+// Other intel work (CI intelligence records, #1076) may appear in production
+// workflows by owner decision; the deploy plumbing of this change may not.
+const prodWorkflows = fs.readdirSync(wfDir).filter((f) => /\.ya?ml$/.test(f) && f !== path.basename(WF_PATH));
+const DEPLOY_PLUMBING = new RegExp([path.basename(WF_PATH), DEPLOY.environment, DEPLOY.credential.name, ...DEPLOY.variables.map((v) => v.name), "INTEL_DEPLOY_", "tools/intel/infra", "tools/intel/migrations", "intel-deploy-gate", "intel-infra-check", DEPLOY.worker].map((x) => x.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|"));
+const plumbed = prodWorkflows.filter((f) => DEPLOY_PLUMBING.test(fs.readFileSync(path.join(wfDir, f), "utf8")));
+check("production workflows: none names the intel deploy workflow, environment, credential, config, migrations, gate or Worker", plumbed.length === 0, plumbed);
 check("production wrangler.jsonc names no intel resource (intel-*, INTEL_*, tools/intel)", !/intel-|INTEL_|tools\/intel/.test(read("wrangler.jsonc")));
 check("deploy contract: the workflow and job it names exist", fs.existsSync(path.join(root, WF_PATH)) && !!D);
 const pub = JSON.parse(read("docs/publishers.json")).publishers.find((r) => r.workflow === WF_PATH);
@@ -399,11 +402,13 @@ check("docs/publishers.json lists the intel deploy job as isolated, serving no h
 
 // ---------------------------------------------------------------- isolation
 const intelFiles = (dir) => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => e.isDirectory() ? intelFiles(`${dir}/${e.name}`) : [`${dir}/${e.name}`]);
-const code = intelFiles("tools/intel").filter((f) => /\.m?js$/.test(f));
+// This change's code: the infra library and the Worker it deploys. Other intel
+// modules under tools/intel belong to other issues and carry their own checks.
+const code = [...intelFiles("tools/intel/worker"), "tools/intel/lib/infra.mjs"].filter((f) => /\.m?js$/.test(f));
 const imports = code.flatMap((f) => [...read(f).matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)]
   .map((m) => m[1].startsWith(".") ? path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1])) : m[1]));
-check("isolation: intel modules import only node: built-ins and files inside tools/intel (never worker/)",
-  code.length >= 3 && imports.every((i) => i.startsWith("node:") || i.startsWith("tools/intel/")), imports);
+check("isolation: the infra library and the intel Worker import only node: built-ins and files inside tools/intel (never worker/)",
+  code.length >= 2 && imports.every((i) => i.startsWith("node:") || i.startsWith("tools/intel/")), imports);
 // Every other way to load code: require, createRequire, an import whose
 // specifier is not a plain string literal (template, variable, concatenation).
 const otherLoads = code.flatMap((f) => {
@@ -414,7 +419,7 @@ const otherLoads = code.flatMap((f) => {
     ...[...t.matchAll(/\bfrom\s*`/g)].map(() => `${f}: template specifier`),
   ];
 });
-check("isolation: no intel module loads code by require, createRequire or a non-literal import", otherLoads.length === 0, otherLoads);
+check("isolation: neither loads code by require, createRequire or a non-literal import", otherLoads.length === 0, otherLoads);
 const links = (function walk(dir) { return fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => e.isSymbolicLink() ? [`${dir}/${e.name}`] : e.isDirectory() ? walk(`${dir}/${e.name}`) : []); })("tools/intel");
 check("isolation: tools/intel holds no symlink", links.length === 0, links);
 check("isolation: the Jekyll build excludes tools/ and the publish manifest does not list it",

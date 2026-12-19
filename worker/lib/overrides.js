@@ -106,9 +106,27 @@ export class OverrideError extends Error {
   constructor(code, detail) { super(`${code}${detail ? `: ${detail}` : ''}`); this.code = code; this.detail = detail; }
 }
 const ms = (t) => Date.parse(t);
+// A stored date is an ISO 8601 instant (date, optional time, optional zone);
+// both Date.parse and SQLite julianday() read that form alike. Anything else
+// ('never', '', 'Dec 1 2026') is unparseable here and fails closed (#184 A1).
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+const instant = (t) => (typeof t === 'string' && ISO_INSTANT.test(t.trim()) ? Date.parse(t.trim()) : NaN);
+// The instant an override is evaluated at: an ISO string, epoch ms or a Date.
+const atInstant = (t) => (typeof t === 'number' ? (Number.isFinite(t) ? t : NaN) : t instanceof Date ? t.getTime() : instant(t));
+export const OVERRIDE_DATES_INVALID = 'override_dates_invalid';
+/** True when an override's start, expiry or review-by date cannot be parsed (or the term is not positive). Such a row never applies. */
+export function overrideDatesInvalid(o) {
+  const [s, e, r] = [instant(o.starts_at), instant(o.expires_at), instant(o.review_by)];
+  return Number.isNaN(s) || Number.isNaN(e) || Number.isNaN(r) || e <= s;
+}
 const hex = (s) => bytesToHex(sha256(new TextEncoder().encode(s)));
 
-/** Problems with a proposed override; empty means storable. `max_seconds` is the governance bound (#117). */
+/** Governance maximum for how long one override may stay in force: 90 days.
+ * Owner decision 2026-12-16 (#184, #117). Callers pass it as `max_seconds`;
+ * it is never applied implicitly, so a caller that passes nothing stores nothing. */
+export const OVERRIDE_MAX_SECONDS = 90 * 24 * 60 * 60;
+
+/** Problems with a proposed override; empty means storable. `max_seconds` is the governance bound (#117); the owner's value is OVERRIDE_MAX_SECONDS. */
 export function overrideProblems(o, { max_seconds }) {
   const p = [];
   if (!Number.isFinite(max_seconds) || max_seconds <= 0) p.push('max_duration_unset');
@@ -117,15 +135,17 @@ export function overrideProblems(o, { max_seconds }) {
   if (o.kind === 'cap_dimension' && (!o.dimension_key || !Number.isInteger(o.min_severity) || o.min_severity < 0 || o.min_severity > 100)) p.push('cap_requires_dimension_and_severity');
   if (o.kind === 'withhold' && (o.dimension_key != null || o.min_severity != null)) p.push('withhold_takes_no_dimension');
   if (!OVERRIDE_REASON_CODES.includes(o.reason_code)) p.push('reason_code_required');
-  if (!o.reason_text || !String(o.reason_text).trim()) p.push('reason_text_required');
+  if (typeof o.reason_text !== 'string' || !o.reason_text.trim()) p.push('reason_text_required');
   if (!Array.isArray(o.evidence_refs) || !o.evidence_refs.length || o.evidence_refs.some((r) => !r || typeof r !== 'string')) p.push('evidence_required');
   if (!o.actor_role) p.push('actor_role_required');
   if (!o.approval_ref) p.push('approval_ref_required');
-  if (!o.starts_at || Number.isNaN(ms(o.starts_at))) p.push('starts_at_required');
-  if (!o.expires_at || Number.isNaN(ms(o.expires_at))) p.push('expiry_required');
-  else if (ms(o.expires_at) <= ms(o.starts_at)) p.push('expiry_not_after_start');
-  else if (Number.isFinite(max_seconds) && ms(o.expires_at) - ms(o.starts_at) > max_seconds * 1000) p.push('expiry_beyond_maximum');
-  if (!o.review_by || ms(o.review_by) < ms(o.starts_at) || ms(o.review_by) > ms(o.expires_at)) p.push('review_by_within_term');
+  const [start, expiry, review] = [instant(o.starts_at), instant(o.expires_at), instant(o.review_by)];
+  if (Number.isNaN(start)) p.push('starts_at_required');
+  if (Number.isNaN(expiry)) p.push('expiry_required');
+  else if (!Number.isNaN(start) && expiry <= start) p.push('expiry_not_after_start');
+  else if (!Number.isNaN(start) && Number.isFinite(max_seconds) && expiry - start > max_seconds * 1000) p.push('expiry_beyond_maximum');
+  if (Number.isNaN(review)) p.push('review_by_required');
+  else if (Number.isNaN(start) || Number.isNaN(expiry) || review < start || review > expiry) p.push('review_by_within_term');
   p.push(...conditionProblems(o));
   return p;
 }
@@ -240,15 +260,21 @@ function rowToPublic(r) {
 
 export function overrideState(o, now, soon_seconds = 0) {
   if (!o.audited) return 'proposed';
+  // Fail closed (#184 A1): a row whose dates cannot be read (D1's julianday
+  // CHECKs pass on NULL, so 'never' or '' can be stored by hand) is never in
+  // force; NaN comparisons would otherwise keep it active forever. An
+  // unreadable instant to evaluate at is treated the same way.
+  const t = atInstant(now);
+  if (overrideDatesInvalid(o) || Number.isNaN(t)) return 'expired';
   // Point in time (S05-N42): at an instant before the override was recorded
   // (its audit row), it did not exist yet, whatever its starts_at says. A
   // back-dated start therefore never changes a snapshot already published,
   // nor a re-run or revision of an earlier cutoff.
-  if (o.recorded_at && ms(now) < ms(o.recorded_at)) return 'proposed';
-  if (o.revoked_at && ms(o.revoked_at) <= ms(now)) return 'revoked';
-  if (ms(now) >= ms(o.expires_at)) return 'expired';
-  if (ms(now) < ms(o.starts_at)) return 'proposed';
-  return ms(o.expires_at) - ms(now) <= soon_seconds * 1000 ? 'expiring_soon' : 'active';
+  if (o.recorded_at && t < ms(o.recorded_at)) return 'proposed';
+  if (o.revoked_at && ms(o.revoked_at) <= t) return 'revoked';
+  if (t >= instant(o.expires_at)) return 'expired';
+  if (t < instant(o.starts_at)) return 'proposed';
+  return instant(o.expires_at) - t <= soon_seconds * 1000 ? 'expiring_soon' : 'active';
 }
 
 const SELECT = `SELECT o.*, a.override_id AS audited, a.at AS recorded_at,
@@ -264,7 +290,8 @@ export async function activeOverrides(db, { subject_type, subject_id }, as_of) {
 /** For the console (#117): every override with its state at `now`. */
 export async function listOverrides(db, { now, soon_seconds }) {
   const { results } = await db.prepare(`${SELECT} ORDER BY o.expires_at, o.override_id`).all();
-  return results.map(rowToPublic).map((o) => ({ ...o, state: overrideState(o, now, soon_seconds) }));
+  return results.map(rowToPublic).map((o) => ({ ...o, state: overrideState(o, now, soon_seconds),
+    ...(overrideDatesInvalid(o) ? { state_reason: OVERRIDE_DATES_INVALID } : {}) }));
 }
 
 /** History for one subject: created, revoked and expired entries, in time order, up to `now`. */
@@ -273,6 +300,7 @@ export async function overrideHistory(db, { subject_type, subject_id }, now) {
   const out = [];
   for (const o of results.map(rowToPublic)) {
     if (!o.audited) continue;
+    if (overrideDatesInvalid(o)) { out.push({ at: o.recorded_at, entry: 'override_dates_invalid', override_id: o.override_id, reason: OVERRIDE_DATES_INVALID }); continue; }
     out.push({ at: o.starts_at, entry: 'override_started', override_id: o.override_id, kind: o.kind, reason_code: o.reason_code, expires_at: o.expires_at,
       ...(o.condition_code ? { condition_code: o.condition_code } : {}) });
     const cond = o.condition_code ? { condition_code: o.condition_code } : {};

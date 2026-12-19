@@ -1,0 +1,165 @@
+# Failure records (INT-010, #1078)
+
+Status: **provisional**. Contract `intel.failure-records/1.0.0` in `tools/intel/contracts/failure-records.v1.json`. Library `tools/intel/lib/failures.mjs`. Test `test/intel-failures.mjs`.
+
+This is part of the internal engineering intelligence system (architecture: `docs/intel/architecture.md`, #1069). Nothing here is customer-facing, and nothing here changes CI. The library reads what the GitHub Actions API already says about a run and turns it into records. It does not call the API itself. INT-011 (collector) and INT-012 (backfill) supply the inputs.
+
+## What is recorded
+
+| Kind | One per | Says |
+|---|---|---|
+| `ci.run-outcome` | run | Outcome across all attempts, whether it was retried, each attempt's conclusion, missing or expired artifacts |
+| `ci.attempt` | attempt | Normalised conclusion, `retry_of`, start and end time, job counts by conclusion |
+| `ci.job` | job and attempt | Normalised conclusion, the raw GitHub value, the failed step. Skipped and cancelled jobs are included |
+| `ci.failure` | failing suite or failing job | Redacted message, where it came from, fingerprint, `root_cause: null` |
+
+### Example
+
+One line of the JSONL output, taken from the `retry` fixture and wrapped here for reading:
+
+```json
+{"kind":"ci.failure","schema_version":"intel.failure-records/1.0.0",
+ "id":"ci.failure:example-org/example-repo:9001:1:501:0",
+ "repo":"example-org/example-repo","run_id":9001,"attempt":1,
+ "job_id":501,"job_name":"Worker integration suite",
+ "step_name":"Run npm test","conclusion":"failed",
+ "failure_kind":"test-suite","suite":"changelog",
+ "message":"_changelog/ on this checkout validates (took 412ms)",
+ "message_source":"suite-summary","redactions":0,
+ "fingerprint":"fp1:…","fingerprint_version":"fp1",
+ "fingerprint_basis":{…},"root_cause":null,
+ "provenance":{"source":"github-actions-api","repo":"example-org/example-repo","fetched_at":"2026-12-19T09:00:00Z"}}
+```
+
+Ids are stable and readable: `ci.<kind>:<repo>:<run>[:<attempt>[:<job>[:<index>]]]`.
+
+## Conclusions
+
+GitHub's conclusions are mapped through one table in the contract:
+
+| GitHub | Recorded |
+|---|---|
+| `success` | `passed` |
+| `failure` | `failed` |
+| `cancelled` | `cancelled` |
+| `skipped` | `skipped` |
+| `timed_out` | `timed_out` |
+| `action_required` | `blocked` |
+| `neutral` | `neutral` |
+| `stale` | `stale` |
+| `startup_failure` | `infrastructure` |
+
+Three cases fall outside the table:
+- **Not completed:** a run or job whose status is not `completed` is `incomplete`.
+- **Completed with no conclusion, or an unrecognised value:** recorded as `unknown`, and listed in `problems`.
+- **Never `passed`:** none of these is ever coerced to `passed`.
+
+Only `failed`, `timed_out` and `infrastructure` jobs produce `ci.failure` records. Cancelled and skipped jobs are recorded as `ci.job` only. A run that fails at startup and has no jobs produces only its `ci.run-outcome` (`infrastructure`).
+
+### Outcome across attempts
+
+The last attempt decides the outcome:
+- `passed` on attempt 1 is `passed_first_attempt`;
+- `passed` on a later attempt is `passed_after_retry`;
+- otherwise the outcome is the last attempt's conclusion.
+
+An attempt the input does not supply is recorded `unknown` and listed in `problems`. "Passed after retry" is a fact about the attempts, not a flakiness verdict.
+
+## Missing artifacts
+
+`expectedArtifacts` lists the artifact names a workflow should upload. Each one is recorded as one of three states:
+
+| State | When |
+|---|---|
+| `absent` | not listed for the run |
+| `expired` | every listing for that name is expired |
+| `unknown` | the listing was not read; a reason is given |
+
+An artifact that is present is not listed.
+
+## Messages and root causes
+
+A failure's message comes only from the job log, in this order:
+1. **Run-summary block:** each `FAILED <suite> n/m` block of the run summary (`test/lib/run-summary.mjs`), with its `first failing check:` line. Each failing suite becomes its own record.
+2. **Error annotation:** otherwise, the first specific `##[error]` line. The generic `Process completed with exit code N.` is used only when it is the only error, and it is kept as written.
+3. **Nothing:** otherwise the record is `conclusion-only`, with `message: null` and `message_source: "none"`.
+
+`root_cause` is always `null`, and the validator refuses any other value. Deciding why something failed is left to review.
+
+## Redaction
+
+Messages are redacted before they are stored or fingerprinted. The following are each replaced with `[REDACTED:<label>]`:
+- private keys;
+- GitHub tokens;
+- JWTs;
+- AWS and Slack keys;
+- credentials in URLs;
+- `Bearer`, `Basic` and `token` values;
+- `password`/`secret`/`token`/`api_key`… assignments;
+- e-mail addresses.
+
+The record keeps only the number of redactions. The message is then cut to 500 characters.
+
+This is a first line of defence for this record kind only. The programme-wide secret detection and data classification are INT-015 (#1083).
+
+## Fingerprints
+
+`fp1:<sha256>` is computed over the workflow path, job name, step name, failure kind, suite and normalised message. Normalisation removes only noise that is specific to one run:
+- ISO and clock times;
+- durations (`412ms`, `1.8 s`);
+- SHAs (7–64 hex characters with at least one digit and one letter);
+- UUIDs;
+- `/actions/runs/<id>` paths;
+- temporary paths;
+- local ports.
+
+It keeps:
+- every other number, so `expected 1, found 2` and `expected 1, found 3` differ;
+- words;
+- the suite, job, step and workflow.
+
+The same failure in another run therefore gets the same fingerprint, and unrelated failures do not merge. `fingerprint_basis` stores the normalised inputs so a reviewer can see why two failures match.
+
+## Validation
+
+`validateRecord(record)` returns a list of problems, empty when the record is valid. It refuses:
+- an unknown kind or `schema_version`;
+- a missing or wrongly typed field, or an unknown field;
+- a missing provenance block, or one that lacks `source`, `repo` or an ISO-8601 UTC `fetched_at`;
+- a provenance source other than `github-actions-api`, or an unknown provenance field;
+- a non-null `root_cause`;
+- a malformed fingerprint;
+- a message over 500 characters;
+- a message whose source is `none`;
+- a present artifact listed as missing.
+
+`parseJsonl(text)` validates every line and reports problems with line numbers.
+
+## Running the test
+
+```bash
+node --no-warnings --import ./test/lib/net-guard.mjs test/intel-failures.mjs
+```
+
+It runs offline on `test/fixtures/intel-failures/runs.json`, 16 synthetic scenarios:
+- a retry that passes;
+- a cancellation;
+- skipped jobs;
+- missing, expired and unread artifacts;
+- a timeout with no log;
+- a startup failure;
+- a run in progress;
+- an unknown conclusion;
+- missing attempts;
+- secrets in the log;
+- a generic error;
+- four fingerprint cases.
+
+The suite is listed as `deferred` in `test/manifest.json`. Session 03 adds the runner line through #200.
+
+## Limits
+
+- **Provisional:** these record kinds will be aligned with `intel.ci-records.v1` (INT-007, #1075) when it lands, and the version will change if fields move.
+- **Log format:** the log reader understands only this repository's run-summary format and `##[error]` annotations. Other tools' output becomes `error-annotation` or `conclusion-only`.
+- **Matrix jobs:** job names are taken as GitHub reports them. A matrix job's name includes its matrix values, so each matrix cell gets its own fingerprint.
+- **Redaction is pattern-based:** it can miss a secret in an unusual format, so INT-015 must still scan everything before admission.

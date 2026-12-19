@@ -135,6 +135,24 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("no FDV or TVL under the ranking row", d.every((x) => !("fully_diluted_valuation" in x) && !("protocol_tvl" in x)));
   check("previous_snapshot_id points to T1", r.body.meta.coverage.snapshot.previous_snapshot_id === T1ID);
   check("current read: short revalidated cache", r.headers.get("cache-control") === "public, max-age=60, must-revalidate");
+  // #166: every ranked row names snapshot time, cap value and unit, and the
+  // price and supply source ids and observation times. Walk each cited id to
+  // its stored observation row: same subject, same source, same time.
+  const walk = [];
+  for (const x of d) {
+    for (const kind of ["price", "supply"]) {
+      const id = x.inputs[`${kind}_obs_id`];
+      const o = id ? db.db.prepare(`SELECT subject_id, source_id, observed_at FROM ${kind}_observations WHERE obs_id = ?`).get(id) : null;
+      walk.push({ subject: x.subject.subject_id, kind, ok: !!o && o.subject_id === x.subject.subject_id && o.source_id === x.inputs[`${kind}_source_id`]
+        && new Date(o.observed_at).toISOString() === x.inputs[`${kind}_observed_at`] });
+    }
+  }
+  check("chain (#166): each ranked row's price and supply ids lead to stored observations with the same subject, source and time",
+    walk.length === 2 * d.length && walk.every((w) => w.ok), walk.filter((w) => !w.ok));
+  check("chain (#166): snapshot time, cap value and unit are on every ranked response",
+    !!r.body.meta.coverage.snapshot.snapshot_at && d.every((x) => typeof x[MEASURE_KEY].value === "string" && x[MEASURE_KEY].unit === "USD"), r.body.meta.coverage.snapshot);
+  const fxFree = d.filter((x) => x.inputs.fx_obs_id === null);
+  check("chain (#166): no FX cited → fx source and time are null, never invented", fxFree.every((x) => x.inputs.fx_source_id === null && x.inputs.fx_observed_at === null));
 }
 
 // Withheld / excluded / tombstoned, and counts.
@@ -601,6 +619,29 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("S04-065: history of a subject excluded later still has its ranked points", hq.body.data.filter((x) => x.rank_status === "ranked").length === 7 &&
     hq.body.data.filter((x) => x.rank_status === "excluded").length === 5, hq.body.data.map((x) => x.rank_status));
   check("history reads the restated revision for day 3", hq.body.data.find((x) => x.snapshot_at === iso(day(3))).snapshot_id === rs.snapshot_id);
+
+  // #166 consistency: for every point in a subject's history, the same snapshot
+  // read through /rankings?snapshot= and /capitalization?snapshot= gives the
+  // same rank and rank status. Three routes, one frozen answer.
+  {
+    const mismatches = [];
+    let compared = 0, ranked = 0;
+    for (const subj of [P, Q]) {
+      const hist = await g(`/api/v1/assets/${subj}/capitalization/history?limit=500`, { now: NOWA + 2 * H });
+      for (const pt of hist.body.data) {
+        const sid = encodeURIComponent(pt.snapshot_id);
+        const list = await g(`/api/v1/rankings/fungible?snapshot=${sid}&include=all`, { now: NOWA + 2 * H });
+        const row = list.body.data.find((r) => r.subject.subject_id === subj);
+        const cap = await g(`/api/v1/assets/${subj}/capitalization?snapshot=${sid}`, { now: NOWA + 2 * H });
+        compared++;
+        const a = { h: [pt.rank ?? null, pt.rank_status], l: row ? [row.rank ?? null, row.rank_status] : null, c: cap.status === 200 ? [cap.body.data.rank ?? null, cap.body.data.rank_status] : cap.status };
+        if (!pt.rank_status) mismatches.push({ subj, snapshot: pt.snapshot_id, why: "history point has no rank_status" });
+        if (JSON.stringify(a.h) !== JSON.stringify(a.l) || JSON.stringify(a.h) !== JSON.stringify(a.c)) mismatches.push({ subj, snapshot: pt.snapshot_id, ...a });
+        if (pt.rank != null) ranked++;
+      }
+    }
+    check(`#166: history, rankings?snapshot= and capitalization?snapshot= agree on rank and status (${compared} points)`, compared >= 20 && ranked >= 10 && mismatches.length === 0, { ranked, mismatches: mismatches.slice(0, 3) });
+  }
 
   // S04-068: history pages are stable across a snapshot and a restatement published mid-walk.
   const p1 = await g(`/api/v1/assets/${P}/capitalization/history?limit=5`, { now: NOWA + 2 * H });
