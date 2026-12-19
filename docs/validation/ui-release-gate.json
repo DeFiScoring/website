@@ -586,11 +586,13 @@
       "route": null,
       "entry": "Position",
       "surface": "Before and after comparison",
-      "design_status": "Partial",
+      "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
         "phone": [],
-        "desktop": []
+        "desktop": [
+          "K4AStressDesk"
+        ]
       },
       "capability": null,
       "owner": null,
@@ -601,7 +603,7 @@
       "test": null,
       "reviewer": null,
       "stages": {
-        "design_complete": false,
+        "design_complete": true,
         "implemented": false,
         "tested": false,
         "released": false
@@ -718,11 +720,15 @@
       "route": null,
       "entry": "Alerts",
       "surface": "Delivery preferences",
-      "design_status": "Partial",
+      "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
-        "phone": [],
-        "desktop": []
+        "phone": [
+          "K4AWatchPhone"
+        ],
+        "desktop": [
+          "K4AWatchDesk"
+        ]
       },
       "capability": null,
       "owner": null,
@@ -733,7 +739,7 @@
       "test": null,
       "reviewer": null,
       "stages": {
-        "design_complete": false,
+        "design_complete": true,
         "implemented": false,
         "tested": false,
         "released": false
@@ -1081,11 +1087,13 @@
       "route": null,
       "entry": "Client workspace",
       "surface": "Mandate and consent",
-      "design_status": "Partial",
+      "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
         "phone": [],
-        "desktop": []
+        "desktop": [
+          "K4CSetupDesk"
+        ]
       },
       "capability": null,
       "owner": null,
@@ -1096,7 +1104,7 @@
       "test": null,
       "reviewer": null,
       "stages": {
-        "design_complete": false,
+        "design_complete": true,
         "implemented": false,
         "tested": false,
         "released": false
@@ -1576,10 +1584,12 @@
       "route": "/pricing/",
       "entry": null,
       "surface": "Upgrade Plan",
-      "design_status": "Partial",
+      "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
-        "phone": [],
+        "phone": [
+          "K4CPlansDevPhone"
+        ],
         "desktop": []
       },
       "capability": null,
@@ -1591,7 +1601,7 @@
       "test": null,
       "reviewer": null,
       "stages": {
-        "design_complete": false,
+        "design_complete": true,
         "implemented": false,
         "tested": false,
         "released": false
@@ -1807,10 +1817,12 @@
       "route": null,
       "entry": "Developer",
       "surface": "Scope editor",
-      "design_status": "Partial",
+      "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
-        "phone": [],
+        "phone": [
+          "K4CPlansDevPhone"
+        ],
         "desktop": []
       },
       "capability": null,
@@ -1822,7 +1834,7 @@
       "test": null,
       "reviewer": null,
       "stages": {
-        "design_complete": false,
+        "design_complete": true,
         "implemented": false,
         "tested": false,
         "released": false
@@ -1972,11 +1984,13 @@
       "route": null,
       "entry": "Connections",
       "surface": "Claude setup",
-      "design_status": "Partial",
+      "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
         "phone": [],
-        "desktop": []
+        "desktop": [
+          "K4CSetupDesk"
+        ]
       },
       "capability": null,
       "owner": null,
@@ -1987,7 +2001,7 @@
       "test": null,
       "reviewer": null,
       "stages": {
-        "design_complete": false,
+        "design_complete": true,
         "implemented": false,
         "tested": false,
         "released": false
@@ -2005,11 +2019,13 @@
       "route": null,
       "entry": "Connections",
       "surface": "Generic client setup",
-      "design_status": "Partial",
+      "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
         "phone": [],
-        "desktop": []
+        "desktop": [
+          "K4CSetupDesk"
+        ]
       },
       "capability": null,
       "owner": null,
@@ -2020,7 +2036,7 @@
       "test": null,
       "reviewer": null,
       "stages": {
-        "design_complete": false,
+        "design_complete": true,
         "implemented": false,
         "tested": false,
         "released": false
@@ -2479,14 +2495,15 @@
       "route": null,
       "entry": "Discovery",
       "surface": "Saved research",
-      "design_status": "Partial",
+      "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
         "phone": [
           "R13Phone"
         ],
         "desktop": [
-          "R13Desk"
+          "R13Desk",
+          "K4DResearchDesk"
         ]
       },
       "capability": null,
@@ -2498,7 +2515,7 @@
       "test": null,
       "reviewer": null,
       "stages": {
-        "design_complete": false,
+        "design_complete": true,
         "implemented": false,
         "tested": false,
         "released": false
@@ -3558,14 +3575,15 @@
       "route": "/dashboard/rwa-chatbot/",
       "entry": null,
       "surface": "AI RWA Advisor",
-      "design_status": "Partial",
+      "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
         "phone": [
           "S17Phone"
         ],
         "desktop": [
-          "S17Dossier"
+          "S17Dossier",
+          "K4DResearchDesk"
         ]
       },
       "capability": null,
@@ -3577,7 +3595,7 @@
       "test": null,
       "reviewer": null,
       "stages": {
-        "design_complete": false,
+        "design_complete": true,
         "implemented": false,
         "tested": false,
         "released": false
@@ -3893,14 +3911,15 @@
       "route": null,
       "entry": "Specialty",
       "surface": "Issuer review",
-      "design_status": "Partial",
+      "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
         "phone": [
           "S17Phone"
         ],
         "desktop": [
-          "S17Dossier"
+          "S17Dossier",
+          "K4DResearchDesk"
         ]
       },
       "capability": null,
@@ -3912,7 +3931,7 @@
       "test": null,
       "reviewer": null,
       "stages": {
-        "design_complete": false,
+        "design_complete": true,
         "implemented": false,
         "tested": false,
         "released": false
@@ -5583,10 +5602,12 @@
       "route": null,
       "entry": "Integrations",
       "surface": "Stale embed",
-      "design_status": "Designed · desktop only",
+      "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
-        "phone": [],
+        "phone": [
+          "K4CPlansDevPhone"
+        ],
         "desktop": [
           "G22Embed"
         ]
@@ -5600,7 +5621,7 @@
       "test": null,
       "reviewer": null,
       "stages": {
-        "design_complete": false,
+        "design_complete": true,
         "implemented": false,
         "tested": false,
         "released": false
@@ -6026,10 +6047,12 @@
       "route": null,
       "entry": "Source health",
       "surface": "Source policy",
-      "design_status": "Designed · desktop only",
+      "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
-        "phone": [],
+        "phone": [
+          "K4DOpsPhone"
+        ],
         "desktop": [
           "O24Desk"
         ]
@@ -6043,7 +6066,7 @@
       "test": null,
       "reviewer": null,
       "stages": {
-        "design_complete": false,
+        "design_complete": true,
         "implemented": false,
         "tested": false,
         "released": false
@@ -6248,10 +6271,12 @@
       "route": null,
       "entry": "Source health",
       "surface": "Recovery rehearsal",
-      "design_status": "Designed · desktop only",
+      "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
-        "phone": [],
+        "phone": [
+          "K4DOpsPhone"
+        ],
         "desktop": [
           "O24Desk",
           "O24Incident"
@@ -6266,7 +6291,7 @@
       "test": null,
       "reviewer": null,
       "stages": {
-        "design_complete": false,
+        "design_complete": true,
         "implemented": false,
         "tested": false,
         "released": false
@@ -7385,7 +7410,7 @@
   "summary": {
     "rows": 203,
     "stages": {
-      "design_complete": 133,
+      "design_complete": 146,
       "implemented": 0,
       "tested": 0,
       "released": 0

@@ -279,7 +279,7 @@
       "name": "Public blockchain RPC endpoints",
       "purpose": "Chain-state reads such as balances, positions and gas prices",
       "data": "The public wallet or contract address being read",
-      "call_sites": ["worker/lib/providers.js#ethCall", "worker/index.js#ethCall", "worker/index.js#fetchGasPriceGwei"],
+      "call_sites": ["worker/lib/providers.js#ethCall", "worker/index.js#fetchGasPriceGwei"],
       "browser_hosts": ["ethereum-rpc.publicnode.com", "eth.llamarpc.com", "arb1.arbitrum.io", "polygon-rpc.com"],
       "hosts": ["publicnode.com"],
       "privacy_names": [],
@@ -290,7 +290,7 @@
       "name": "Snapshot",
       "purpose": "Governance participation, one input to the wallet score",
       "data": "The public wallet address being read",
-      "call_sites": ["worker/lib/score.js#pillarGovernance", "worker/index.js#fetchSnapshotVotes"],
+      "call_sites": ["worker/lib/score.js#pillarGovernance"],
       "browser_hosts": ["hub.snapshot.org"],
       "hosts": ["hub.snapshot.org"],
       "privacy_names": [],
@@ -302,11 +302,9 @@
       "purpose": "Token prices, exchange rates and protocol figures",
       "data": "Token, chain and protocol identifiers; no account data",
       "call_sites": [
-        "worker/lib/prices.js#priceTokens", "worker/lib/prices.js#priceNative", "worker/lib/prices.js#cgIdForSymbol",
-        "worker/lib/prices.js#priceBySymbols", "worker/lib/prices.js#usdToFiatRate", "worker/lib/prices.js#priceByLlama",
+        "worker/lib/prices.js#priceTokens", "worker/lib/prices.js#priceNative", "worker/lib/prices.js#priceByLlama",
         "worker/lib/prices.js#nativesByLlama", "worker/lib/prices.js#priceMultipleNatives", "worker/lib/fx.js#getUsdFxRate",
-        "worker/lib/protocols.js#fetchDefillamaTvl", "worker/index.js#getTokenPricesByContract", "worker/index.js#handleProtocolScore",
-        "worker/lib/ingest-market-sink.js#fetchTransport"
+        "worker/lib/protocols.js#fetchDefillamaTvl", "worker/index.js#getTokenPricesByContract", "worker/index.js#handleProtocolScore"
       ],
       "browser_hosts": ["api.coingecko.com", "api.llama.fi"],
       "hosts": ["api.coingecko.com", "pro-api.coingecko.com", "api.llama.fi", "coins.llama.fi"],

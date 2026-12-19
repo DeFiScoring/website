@@ -76,8 +76,8 @@
     "/api/v1/ratings/{snapshot_id}": "rating permalinks (#220, S08)",
     "/api/v1/methodology/changes": "methodology change history (#220, S08)",
     "/api/v1/licences": "licence register (#195)",
-    "/api/v1/subjects/{type}/{id}/dependencies": "dependency view (#518; library worker/lib/dependency-view.js, route S03)",
-    "/api/v1/dependencies/shared": "shared dependencies (#518; library worker/lib/dependency-view.js, route S03)",
+    "/api/v1/subjects/{type}/{id}/dependencies": "dependency view (issue 518; library worker/lib/dependency-view.js, route S03)",
+    "/api/v1/dependencies/shared": "shared dependencies (issue 518; library worker/lib/dependency-view.js, route S03)",
   };
 
   var KIND_BY_CODE = {

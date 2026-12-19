@@ -7,7 +7,8 @@ Tracks: #79 (frontend build) · #80 (API boundary) · #81 (release pipeline) ·
 after the cutover: #570.
 
 > **Status (2026-12-14): candidate, not cut over.** The apex is served by the
-> `defiscoring` Worker from Jekyll's `_site`. `pages.yml` is on `main` and
+> `defiscoring` Worker from Jekyll's `_site` (until the retirement patch
+> below is applied; owner decision: Jekyll is not kept). `pages.yml` is on `main` and
 > publishes every push to the `defiscoring-web` project with real credentials:
 > production upload and verify succeeded for `2bef7707` (run 49277670514) and
 > for `df2de95d` (run 49398245492). That project has no custom domain, so it
@@ -18,14 +19,22 @@ after the cutover: #570.
 > Worker through the `API` service binding. Every publisher, with its role,
 > gate and dated evidence: [`docs/publishers.json`](publishers.json).
 
+Release promotion (build once, verify on `rc-<sha12>`, then promote the
+same artifact): [`docs/release-promote.md`](release-promote.md).
+
 ## What exists now
 
 | Piece | Where | Proven by |
 |---|---|---|
 | Node build, no Ruby: `npm ci && npm run build` → `dist/` | `scripts/build-site.mjs` | `test/site-build.mjs` |
-| Old-vs-new parity, every file | `scripts/parity.mjs` | 2,320 files compared, builds made at different times: 2,261 byte-identical, 59 identical once the named build-time places are normalised; 0 differing, 0 unexplained. `test/site-build.mjs` proves the check is strict |
-| Router: static on Pages, dynamic to the API Worker | `functions-src/pages-router.js` → `dist/_worker.js` | `test/pages-router.mjs`: 76/81 requests identical to production end to end; the other 5 are the documented deviations |
-| Preview isolation | same router | no binding → every dynamic route answers `503 api_not_bound` |
+| Old-vs-new parity, every file | `scripts/parity.mjs` | Last run against Jekyll (main `cabd152a`, 2026-12-15): 2,399 files compared, builds made at different times: 2,338 byte-identical, 61 identical once the named build-time places are normalised; 0 differing, 0 unexplained (added on purpose: `_worker.js`, `release.json`). `test/site-build.mjs` proves the check is strict. This is the final parity report: the retirement patch removes the CI job |
+| One build, two targets: `--target pages` → `dist/` with `_worker.js`; `--target worker` → the Worker's `_site/` without it | `scripts/build-site.mjs` (`SITE_TARGET`, `--target`) | `test/site-build.mjs`: the worker tree equals the pages tree minus `_worker.js` byte for byte and passes `release-assets.mjs check-publish` |
+| Config overlay (Jekyll's `--config a,b`, later files win, deep merge), so the research flag-on rehearsal needs no Ruby | `scripts/build-site.mjs` (`SITE_CONFIG`, `--config`) | `test/site-build.mjs` (a flag-on build links `/research/`; nothing leaks into the next build); `test/research-entry.mjs` accepts the Node form of the rehearsal step |
+| Output-dir delete guard: the build refuses to empty `/`, the home directory, the repository or any in-repo directory but `dist`, `_site` and `test-dist-*`, and (without `--force-out` / `SITE_OUT_FORCE=1`) anything outside the repo and the temp dir | `outputProblem()` in `scripts/build-site.mjs`; overlaps #682, which adds the same `path.resolve(ROOT, out)` line and `test-dist-` ignore | `test/site-build.mjs` (pure cases, plus the CLI against a throwaway copy with a canary file) |
+| Facts, claims and RWA provenance also checked on the generated HTML, not only the sources | `test/lib/built-site.mjs` | `test/facts.mjs`, `test/claims.mjs`, `test/rwa-provenance.mjs` |
+| Router: static on Pages, dynamic to the API Worker | `functions-src/pages-router.js` → `dist/_worker.js` | `test/pages-router.mjs`: 93/98 requests identical to production end to end; the other 5 are the documented deviations |
+| Preview isolation | same router | no binding → every dynamic route answers `503 api_not_bound`. `test/preview-isolation.mjs`: the router reads only `ASSETS` and `API`; every Worker binding type has a preview counterpart or is a recorded owner gap (today: KV, D1, crons and AI have no preview/staging counterpart, and there is no preview environment), and a new binding type fails the suite until it is classified |
+| Sign-in is bound to the page's host: a SIWE message signed for one allowlisted host is refused when presented from another (`401 domain_mismatch`) | `siweDomainsFor()` in `worker/lib/auth.js`, used by SIWE verify and wallet link | `test/pages-router.mjs` (apex, `www` 301, pages.dev and a foreign origin, through the router to the Worker); `test/flow2.mjs` |
 | Canonical host: a request on `www` is one 301 to the same path and query on the apex, from the router as from the Worker | `canonicalRedirect()` in `worker/lib/edge-headers.js`, called by both | `test/pages-router.mjs`: every matrix row as GET, HEAD and POST on `www`, router compared with the Worker, each `Location` followed once; pages.dev hosts are not redirected. `test/smoke.mjs`: the Worker canary through router + Worker |
 | Real runtime | `wrangler pages dev` (workerd) | `scripts/verify-pages.mjs` 8/8 against the bundle |
 | Publish once, verify, keep bytes identical | `.github/workflows/pages.yml` | `test/pages-workflow.mjs` (structure + the workflow's shell on fixtures) |
@@ -229,7 +238,7 @@ the only row answered there.
 
 No row's expected answer is what the Worker gives a path it does not route:
 the home page (200) while it has its `assets` binding, `404 text/plain`
-"Not found" once retirement step R2 removes it. The test asks the Worker for
+"Not found" once retirement step R2b removes it. The test asks the Worker for
 an unrouted path in both configurations and fails if a row would pass on the
 answer. The `onchain` and `card` rows ask for a name that is not an address on
 purpose: the handler's validation answer (a 400) proves the route without a
@@ -369,9 +378,43 @@ publisher can redeploy the Worker with its routes mid-cutover.
 
 ## Retirement plan — after the cutover only
 
-Parity with Jekyll is **temporary evidence**: it proves the Node build matches
-what production serves today. It stays until there is no Jekyll production left
-to compare with. Until then it is strict (#563):
+**Owner decision (2026-12-15): Jekyll is not kept** (to be recorded on #79
+and #583). Ruby removal is therefore no longer tied to the cutover:
+
+1. **The Worker's static files move to the Node build now.** `wrangler.jsonc`
+   `build.command` becomes `node scripts/build-site.mjs --target worker --out
+   _site && node scripts/release-assets.mjs check-publish --site _site`; the
+   `assets` binding, its directory and the SPA fallback are unchanged, so the
+   whole-frontend rollback below keeps working. Parity has shown 0 differences
+   (above), and every browser suite already runs on the Node build.
+2. **Jekyll is removed when S03 applies the patch**
+   [`docs/handoffs/2026-12-15/S02R-jekyll-retirement.patch`](handoffs/2026-12-15/S02R-jekyll-retirement.patch).
+   Apply order: #908 (promote branch) → this branch → the S02-S03
+   integration patch (`docs/handoffs/2026-12-16/S02-S03-integration.rebased-580e24bb.patch`) →
+   `S02R-pages-promote.patch` (the `rc` and `verify-rc` jobs) → this
+   retirement patch. It
+   changes `build.command`; drops Ruby from `deploy.yml` (and the `printf`
+   `release.json` stamp: the build writes its own) and `tests.yml` (job
+   `site-build`, flag-on rehearsal via `SITE_CONFIG`); deletes the `parity`
+   job from `pages.yml` and from every `needs` (`rc`, `production` and
+   `Pages result`; the promote lane's `rc`/`verify-rc` stay); drops the Dependabot
+   `bundler` entry; deletes `Gemfile`, `Gemfile.lock`, `.ruby-version`,
+   `cloudflare.toml`, `github.toml` and the Ruby lines in `.replit`; and
+   updates the tests that asserted Jekyll. `scripts/parity.mjs` stays as a
+   tool (no CI job runs it). `scripts/pages-outcome.mjs` and
+   `scripts/ci-baseline.mjs` already treat `parity` as optional, so the
+   `Pages result` job (which runs the base branch's script) passes on the
+   PR that deletes it.
+3. **Before it is applied, the owner** turns off Workers Builds or changes
+   its build command: it is recorded as `bundle exec jekyll build`, which
+   fails once the Gemfile is gone (the `workers-builds` row of
+   `docs/publishers.json`).
+4. **GitHub Pages source None remains owner card A5** (R1 below). GitHub
+   Pages builds the repository with its own Jekyll, whatever the `Gemfile`
+   says; only that setting stops it.
+
+Parity with Jekyll was **temporary evidence**: it proved the Node build matches
+what production served. While it ran it was strict (#563):
 
 - Both trees must exist, hold files, share files, and each carry the routes in
   `REQUIRED_ROUTES` (not empty). Two missing or empty trees fail.
@@ -388,22 +431,23 @@ to compare with. Until then it is strict (#563):
   that list by name, not by widening a pattern. A file that is not valid
   UTF-8 is not normalised at all: its bytes differ, and the report says so.
 
-The report's first line is the count of files compared. Each step below is its
-own PR, in this order, and each is gated:
+The report's first line is the count of files compared. The retirement
+table, as revised by the owner decision:
 
 | # | Retire | Gate | Rollback impact |
 |---|---|---|---|
 | R1 | GitHub Pages publishing (Settings › Pages: source None) | The gate in the `github-pages-legacy` row of `docs/publishers.json` (#583). If the owner records it as **unused**, it does not wait for this cutover: DNS and Pages-settings confirmation, then unpublish, then 14 quiet days while main moves and 7 days with no GitHub Pages answer. Only if the owner keeps it as a **fallback** does it wait for the apex on Pages with the `pages_bound` matrix green for 7 days | none on record: no evidence shows it serving the apex, and the rollback below goes to the Worker, not to GitHub Pages |
-| R2 | The Worker's `assets` binding and `build.command` (`bundle exec jekyll build`) in `wrangler.jsonc` | R1, plus the decision that whole-frontend rollback to the Worker is no longer needed | **removes** the instant whole-frontend rollback below; after R2, rollback is Pages deployment rollback only |
-| R3 | The `parity` job, `scripts/parity.mjs`, Jekyll's `_config.yml` exclusions that only parity needs | R2 (nothing left to be at parity with) | none |
-| R4 | Ruby: `Gemfile`, `Gemfile.lock`, `.ruby-version`, the Jekyll steps in `tests.yml` and `deploy.yml` | R3, plus no workflow still installing Ruby | none |
+| R2a | Jekyll as the Worker's `build.command` (replaced by the Node worker target) | the retirement patch; no cutover needed | none: the Worker keeps its assets, so the rollback below is unchanged |
+| R2b | The Worker's `assets` binding and its `build.command` in `wrangler.jsonc` | R1, the apex on Pages, and the decision that whole-frontend rollback to the Worker is no longer needed | **removes** the instant whole-frontend rollback below; after R2b, rollback is Pages deployment rollback only |
+| R3 | The `parity` job | the retirement patch (the owner decision removes the baseline) | none; `scripts/parity.mjs` stays as a tool |
+| R4 | Ruby: `Gemfile`, `Gemfile.lock`, `.ruby-version`, the Jekyll host configs, the Ruby steps in `tests.yml` and `deploy.yml`, the Dependabot `bundler` entry | the retirement patch; Workers Builds off or re-pointed first | none |
 
 ## Rollback
 
 Record first (cutover step 1): the Worker's routes, the Worker version id, and
 the last good Pages deployment id. Each path below ends with a read-only check.
 
-**Whole frontend back to the Worker** (valid until retirement step R2):
+**Whole frontend back to the Worker** (valid until retirement step R2b):
 1. Pause publishers that could interfere: hold merges to main, so neither
    `pages.yml` nor the Worker publishers run mid-rollback.
 2. Remove the `defiscoring.com` and `www` custom domains from `defiscoring-web`.
@@ -411,7 +455,8 @@ the last good Pages deployment id. Each path below ends with a read-only check.
    (or redeploy the recorded Worker version whose `wrangler.jsonc` still lists them).
 4. Check: `pages-smoke-matrix.mjs --stage worker_today --base https://defiscoring.com --apex`,
    then the same with `--base https://www.defiscoring.com` (`www` rule).
-   The Worker serves its last Jekyll `_site`, exactly as before the cutover.
+   The Worker serves its last `_site` (Jekyll before the retirement patch, the
+   Node worker target after it), exactly as before the cutover.
 
 **A bad Pages deploy only:** Pages › defiscoring-web › Deployments › the
 recorded good deployment › *Rollback to this deployment*. Check:

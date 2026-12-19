@@ -1,8 +1,8 @@
 # Decision package: compute and analytical storage outside Cloudflare (#528)
 
-**Status:** proposed, 2026-12-15. Owner action. Nothing is purchased, signed, configured or switched on by this record. Register: [`prerequisites.json`](prerequisites.json) rows `outside-cpu-batch-compute`, `outside-accelerator-compute` and `outside-analytical-store`, all `undecided`. Sits beside the data-plane decision of #193 ([`data-plane.md`](data-plane.md)).
+**Status:** decided 2026-12-19 by the designated owner (package proposed 2026-12-15). Nothing is purchased, signed, configured or switched on by this record. Register: [`prerequisites.json`](prerequisites.json) rows `outside-cpu-batch-compute`, `outside-accelerator-compute` and `outside-analytical-store`, all `undecided`. Sits beside the data-plane decision of #193 ([`data-plane.md`](data-plane.md)).
 
-**Proposed outcome for the owner:** stay on option (a) and revisit when a measured run exceeds it. No measured workload today needs any of the three rows. This is a proposal; the owner records the decision.
+**Decision:** stay on option (a), in-repository tooling, CI and Cloudflare-hosted jobs; revisit when a measured run exceeds it. No measured workload today needs any of the three rows, so all three stay `undecided` in the register and none is approved. Reopening any of them needs the evidence listed for that option below and a new dated decision.
 
 ## Register rows
 
@@ -45,7 +45,7 @@ No measured run is real-data: every figure above comes from synthetic fixtures. 
 | (d) Self-managed orchestration cluster | Deferred. Reopen only if (b) is adopted and its measured queueing or concurrency limits are exceeded | No |
 | Analytical store | D1 size and scan figures from #203 against the limits recorded in #193 | No (#203 not run) |
 
-No option is recorded as chosen.
+Option (a) is the recorded choice (2026-12-19). No other option is chosen.
 
 ## Candidate providers (candidates only)
 
@@ -65,8 +65,7 @@ Contract; processing location; retention; sub-processors; incident notification;
 - Request handlers and scheduled jobs run no unbounded numerical work.
 - No contract, quotation or account identifier is committed to this public repository.
 
-## What remains for the owner
+## What remains open
 
-1. Record a dated decision on each row, or "stay on (a); revisit when a measured run exceeds it".
-2. Answer the residency and spend questions.
-3. If (b) or (c) is considered: list candidates with terms link and date read.
+1. The residency and spend questions stay open; they matter only when a row is reconsidered.
+2. If (b) or (c) is reconsidered: list candidates with terms link and date read, and attach the measured run that does not fit (a).

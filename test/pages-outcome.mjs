@@ -83,6 +83,16 @@ for (const [ev, needs, want] of cases) {
   const r = pagesEndState(ev, needs);
   check(`${ev}: ${want}${NEUTRAL.includes(want) ? " (neutral, ok)" : " (failing)"} — ${r.why}`, r.state === want && r.ok === NEUTRAL.includes(want), r);
 }
+// Without the parity job (after the Jekyll retirement, #79): the same end
+// states, and a missing parity entry is not malformed.
+const noParity = (o) => { const x = { ...o }; delete x.parity; return x; };
+const withoutParity = cases.filter(([, n]) => !(n.parity && n.parity.result === "failure"));
+const npWrong = withoutParity.map(([ev, n, want]) => [ev, want, pagesEndState(ev, noParity(n))]).filter(([, want, r]) => r.state !== want);
+check(`without a parity job: the same ${withoutParity.length} end states`, npWrong.length === 0, npWrong.slice(0, 3));
+check("without a parity job: the disabled summary does not claim parity ran",
+  !/parity/.test(pagesEndState("pull_request", noParity(pr({ intent: J("success", { mode: "disabled" }), preview: J("skipped"), "verify-preview": J("skipped") }))).why));
+let pm = 0; try { pagesEndState("push", push({ parity: { result: "weird" } })); } catch (x) { if (x instanceof MalformedNeeds) pm++; }
+check("a listed parity job with no job result is still malformed", pm === 1);
 check("every listed state is reached by a fixture", [...NEUTRAL, ...FAILING].every((s) => cases.some(([, , w]) => w === s)), [...NEUTRAL, ...FAILING].filter((s) => !cases.some(([, , w]) => w === s)));
 check("neutral and failing states are disjoint", NEUTRAL.every((s) => !FAILING.includes(s)));
 const nc = pagesEndState("pull_request", pr({ preview: J("success", { state: "not-configured" }), "verify-preview": J("skipped") }));

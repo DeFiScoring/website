@@ -30,6 +30,7 @@
 import fs from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
+import os from "node:os";
 import { Liquid } from "liquidjs";
 import MarkdownIt from "markdown-it";
 import * as yaml from "js-yaml";
@@ -56,8 +57,38 @@ const PUBLIC_EXCLUDE = [
   "eleventy.config.js",
 ];
 
-const config = yaml.load(fs.readFileSync(path.join(ROOT, "_config.yml"), "utf8"));
-const EXCLUDE = new Set([...(config.exclude || []), ...PUBLIC_EXCLUDE]);
+// ------------------------------------------------------------------ config
+//
+// Jekyll's `--config a.yml,b.yml`: the files are read in order and each is
+// deep-merged over the ones before it (mappings merge key by key; any other
+// value, lists included, replaces). SITE_CONFIG / --config take the same
+// comma-separated list, resolved against the repository root, so the #597
+// research_entry rehearsal copy is
+//   SITE_CONFIG=_config.yml,"$RUNNER_TEMP/flag-on.yml" node scripts/build-site.mjs
+// with no Jekyll. The default is _config.yml alone.
+const isMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date);
+export function mergeConfig(base, over) {
+  const out = { ...base };
+  for (const [k, v] of Object.entries(over || {})) out[k] = isMap(v) && isMap(out[k]) ? mergeConfig(out[k], v) : v;
+  return out;
+}
+export function loadConfig(files = ["_config.yml"]) {
+  const list = (Array.isArray(files) ? files : String(files).split(",")).map((f) => f.trim()).filter(Boolean);
+  if (!list.length) throw new Error("no site config given (SITE_CONFIG / --config is empty)");
+  let merged = {};
+  for (const f of list) {
+    const abs = path.resolve(ROOT, f);
+    if (!fs.existsSync(abs)) throw new Error(`site config ${f} does not exist (${abs})`);
+    const doc = yaml.load(fs.readFileSync(abs, "utf8"));
+    if (doc != null && !isMap(doc)) throw new Error(`site config ${f} is not a YAML mapping`);
+    merged = mergeConfig(merged, doc || {});
+  }
+  return merged;
+}
+
+// Set by build(); the filters and defaultsFor() read these when they run.
+let config = loadConfig();
+let EXCLUDE = new Set([...(config.exclude || []), ...PUBLIC_EXCLUDE]);
 
 // ---------------------------------------------------------------- discovery
 
@@ -285,11 +316,27 @@ function loadData(dir) {
 // Options are read when build() is called, not when this module loads, so a
 // caller (test/pages-router.mjs) can choose the output directory and pin the
 // build time.
+//
+// target "pages" (default): dist/ for Cloudflare Pages, with the router bundle
+// at _worker.js. target "worker": the Worker's static assets (wrangler.jsonc
+// assets.directory). Pages-only files (the publish manifest's only_pages,
+// today just _worker.js) are not written, so the output passes
+// `release-assets.mjs check-publish` and the Worker bundle never picks up a
+// second worker script from its assets directory.
+export const TARGETS = ["pages", "worker"];
 export async function build({
   out = process.env.SITE_OUT || "dist",
   time = process.env.SITE_TIME,
+  target = process.env.SITE_TARGET || "pages",
+  config: configFiles = process.env.SITE_CONFIG || "_config.yml",
+  force = process.env.SITE_OUT_FORCE === "1",
 } = {}) {
+  if (!TARGETS.includes(target)) throw new Error(`unknown build target ${JSON.stringify(target)} (${TARGETS.join(" | ")})`);
   const OUT = path.resolve(ROOT, out);
+  const refused = outputProblem(OUT, { force });
+  if (refused) throw new Error(`refusing to build into ${OUT}: ${refused}`);
+  config = loadConfig(configFiles);
+  EXCLUDE = new Set([...(config.exclude || []), ...PUBLIC_EXCLUDE]);
   const BUILD_TIME = time ? new Date(time) : new Date();
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });
@@ -356,13 +403,16 @@ export async function build({
 
   // The Pages router (functions-src/pages-router.js), bundled with the shared
   // header module into the single-file advanced-mode worker Pages expects.
-  const { build: esbuild } = await import("esbuild");
-  await esbuild({
-    entryPoints: [path.join(ROOT, "functions-src/pages-router.js")],
-    outfile: path.join(OUT, "_worker.js"),
-    bundle: true, format: "esm", platform: "neutral", target: "es2022",
-    minify: false, legalComments: "none", logLevel: "warning",
-  });
+  // Pages only: in the Worker's assets it would be a stray worker script.
+  if (target === "pages") {
+    const { build: esbuild } = await import("esbuild");
+    await esbuild({
+      entryPoints: [path.join(ROOT, "functions-src/pages-router.js")],
+      outfile: path.join(OUT, "_worker.js"),
+      bundle: true, format: "esm", platform: "neutral", target: "es2022",
+      minify: false, legalComments: "none", logLevel: "warning",
+    });
+  }
 
   // Identifies this build to the production canary (scripts/smoke.mjs) and
   // to scripts/verify-pages.mjs.
@@ -372,11 +422,42 @@ export async function build({
 
   // Nothing outside the publish manifest may reach dist/ (see below).
   const files = listFiles(OUT);
-  const unexpected = checkPublishManifest(files, undefined, "pages");
+  const unexpected = checkPublishManifest(files, undefined, target);
   if (unexpected.length)
-    throw new Error(`dist/ holds files outside the publish manifest (scripts/publish-manifest.json): ${unexpected.slice(0, 10).join(", ")}`);
+    throw new Error(`${path.basename(OUT)}/ holds files outside the publish manifest (scripts/publish-manifest.json, target ${target}): ${unexpected.slice(0, 10).join(", ")}`);
 
-  return { pages: docs.length, statics: statics.length, out: OUT, release, files: files.length };
+  return { pages: docs.length, statics: statics.length, out: OUT, release, files: files.length, target };
+}
+
+// ---------------------------------------------------------------- output guard
+//
+// build() empties its output directory first, recursively. SITE_OUT=.. would
+// otherwise delete the checkout's parent, SITE_OUT=. the checkout and
+// SITE_OUT=assets a source directory. Allowed without question: the
+// gitignored build outputs inside the checkout (dist, _site, test-dist-*) and
+// a directory strictly inside the system temp dir or $RUNNER_TEMP. Anything
+// else needs force (SITE_OUT_FORCE=1 / --force-out). Never, even forced: the
+// filesystem root, the home directory, the checkout or one of its parents.
+const OUTPUT_NAMES = /^(dist|_site|test-dist-[\w.-]+)$/;
+const inside = (child, parent) => {
+  const r = path.relative(parent, child);
+  return r !== "" && !r.startsWith("..") && !path.isAbsolute(r);
+};
+export function outputProblem(out, { force = false, root = ROOT, env = process.env } = {}) {
+  const OUT = path.resolve(root, out);
+  if (OUT === path.parse(OUT).root) return "it is the filesystem root";
+  const home = os.homedir();
+  if (home && OUT === path.resolve(home)) return "it is the home directory";
+  if (OUT === root) return "it is the repository root";
+  if (inside(root, OUT)) return "it contains the repository";
+  if (inside(OUT, root)) {
+    const top = path.relative(root, OUT).split(path.sep)[0];
+    if (OUTPUT_NAMES.test(top) || force) return null;
+    return `it is inside the repository but not a build output (dist, _site, test-dist-*); set SITE_OUT_FORCE=1 to build there anyway`;
+  }
+  const temps = [os.tmpdir(), env.RUNNER_TEMP].filter(Boolean).map((t) => path.resolve(t));
+  if (temps.some((t) => inside(OUT, t)) || force) return null;
+  return `it is outside the repository and outside the temp directory (${temps.join(", ")}); set SITE_OUT_FORCE=1 to build there anyway`;
 }
 
 // ---------------------------------------------------------------- release identity
@@ -408,8 +489,28 @@ export function releaseIdentity(env = process.env) {
 // scripts/publish-manifest.mjs; re-exported here for test/site-build.mjs.
 export { checkPublishManifest };
 
+// CLI: flags override the matching environment variables.
+//   node scripts/build-site.mjs [--target pages|worker] [--out DIR]
+//     [--config _config.yml,overlay.yml] [--force-out]
+export function cliOptions(argv) {
+  const opts = {};
+  const names = { "--target": "target", "--out": "out", "--config": "config", "--time": "time" };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const [flag, inline] = a.includes("=") ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a, undefined];
+    if (flag === "--force-out") { opts.force = true; continue; }
+    if (!names[flag]) throw new Error(`unknown option ${a} (--target, --out, --config, --time, --force-out)`);
+    const v = inline !== undefined ? inline : argv[++i];
+    if (v === undefined || v === "") throw new Error(`${flag} needs a value`);
+    opts[names[flag]] = v;
+  }
+  return opts;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const t0 = Date.now();
-  const r = await build();
-  console.log(`built ${r.pages} pages + ${r.statics} static files → ${path.relative(ROOT, r.out)}/ in ${Date.now() - t0}ms`);
+  let r;
+  try { r = await build(cliOptions(process.argv.slice(2))); }
+  catch (e) { console.error(`build-site: ${e.message}`); process.exit(1); }
+  console.log(`built ${r.pages} pages + ${r.statics} static files → ${path.relative(ROOT, r.out) || "."}/ (target ${r.target}) in ${Date.now() - t0}ms`);
 }

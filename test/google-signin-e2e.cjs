@@ -30,17 +30,17 @@
 // Fixture identities only (example.test). No real credential, mailbox or
 // account; no connection leaves the machine.
 //
-//   bundle exec jekyll build && node test/google-signin-e2e.cjs     (CI: the browser job's _site/)
-//   node scripts/build-site.mjs && node test/google-signin-e2e.cjs --site dist
+//   npm run build && node test/google-signin-e2e.cjs        (dist/; CI: the browser job's _site/)
+//   node test/google-signin-e2e.cjs --site <dir>             (any other build)
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const HS = require("./lib/https-session.cjs");
 
-const ROOT = path.resolve(__dirname, "..");
 const args = process.argv.slice(2);
-const SITE = path.resolve(args.includes("--site") ? args[args.indexOf("--site") + 1] : path.join(ROOT, "_site"));
+// --site, else SITE_DIR, else dist/ (npm run build) or _site/: test/lib/site-dir.cjs.
+const SITE = require("./lib/site-dir.cjs").siteDir({ explicit: args.includes("--site") ? args[args.indexOf("--site") + 1] : undefined });
 const APP = HS.APP;                                // the harness dispatches on this origin
 const CONSENT = HS.CONSENT;
 
@@ -206,7 +206,7 @@ async function unconfirmed(browser) {
 // ---- main ----------------------------------------------------------------------------------------
 async function main() {
   if (!fs.existsSync(path.join(SITE, "account", "index.html"))) {
-    console.error(`No ${SITE}/account/index.html — build the site first (bundle exec jekyll build, or node scripts/build-site.mjs and --site dist)`);
+    console.error(`No ${SITE}/account/index.html — build the site first: npm run build (or --site <dir>)`);
     return 1;
   }
   let browser, origin;

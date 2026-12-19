@@ -1,4 +1,4 @@
-## Unreleased — Missing prices are null, cached prices are dated, a pricing outage is partial (#73, #146)
+## Unreleased — Missing prices are null, cached prices are dated, a pricing outage is partial (#146, #73)
 
 Owner decision 2026-12-16; all three changes.
 

@@ -446,6 +446,10 @@ const SUITES = [
   ["pro-acceptance", "Pro acceptance over one frozen two-wallet fixture: reports, reconciliation, review and issuance end to end (#743-#782)"],
   ["dependency-explorer", "dependency explorer renderer on library answers, no claim-class wording (#518)"],
   ["dependency-view", "dependency queries over the as-of graph (#518)"],
+  ["preview-isolation", "preview isolation: Pages binds only ASSETS/API; each Worker binding has a non-production counterpart or a recorded gap (#80)"],
+  ["design-tokens", "design tokens: one source, four semantic groups, contrast and the literal ratchet (#533)"],
+  ["alert-claim-cron", "scheduled alert scan sends nothing without a durable claim (#757)"],
+  ["recovery-fence", "fenced recovery drill: write authority survives a restore (#755)"],
   ["field-permissions", "field permissions from preview through distribution and source exit (#744)"],
 ];
 

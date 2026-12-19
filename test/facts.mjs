@@ -12,8 +12,10 @@
  * constants disagree, so bumping `SCORE_MODEL_VERSION` or promoting a chain to
  * Tier 1 forces the prose to move in the same commit.
  *
- * It deliberately reads the SOURCE files rather than the built `_site`: no
- * other suite runs Jekyll, and CI does not build the site on pull requests.
+ * It reads the SOURCE files first, so a failure names the file to edit, and
+ * then checks the same facts on the GENERATED HTML (scripts/build-site.mjs,
+ * built once into a temp directory; BUILT_SITE_DIR reads an existing build),
+ * which is what visitors are served (#79).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -23,6 +25,7 @@ import {
 } from "../worker/lib/score.js";
 import { CHAINS } from "../worker/lib/chains.js";
 import { BAND_META, UNKNOWN_BAND, MARK_PATHS, fractionOf } from "../worker/lib/bands.js";
+import { builtSite, BUILT_SITE_TIME } from "./lib/built-site.mjs";
 import { publishedFiles } from "./lib/claims-lint.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -520,12 +523,84 @@ for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.h
   check("footer and api.md agree on whether a status page exists", footerStatus !== apiNoStatus, { footerStatus, apiNoStatus });
 }
 
+/* ---------- the same facts on the generated HTML (#79) ----------
+ *
+ * The checks above read templates. These read what the build serves: a
+ * Liquid typo, a data file the build does not load, or a filter the Node
+ * build renders differently from Jekyll would pass every source check and
+ * still put a wrong fact in front of visitors.
+ */
+{
+  const site = await builtSite();
+  try {
+    const pages = site.html();
+    check("generated: the build produced the pages these checks read",
+      pages.length > 50 && ["index.html", "methodology/index.html", "404.html"].every(site.exists), pages.length);
+
+    const methodologyOut = site.read("methodology/index.html");
+    const builtVersion = (methodologyOut.match(/currently\s+<code[^>]*>([0-9]{4}\.[0-9]{2})<\/code>/) || [])[1];
+    check("generated: methodology states the current model version as SCORE_MODEL_VERSION",
+      builtVersion === SCORE_MODEL_VERSION, { builtVersion, SCORE_MODEL_VERSION });
+
+    // The scored-coverage pages (PROSE_PAGES above, rendered) and every
+    // footer. Not the exposure scanner: /api/exposure really does scan
+    // Ethereum, Arbitrum and Polygon only, and is pinned to that below.
+    const STALE = /Ethereum,\s*Arbitrum,?\s*and\s*Polygon/i;
+    const COVERAGE_PAGES = ["index.html", "methodology/index.html", "dashboard/score/index.html"];
+    const staleOut = COVERAGE_PAGES.filter((f) => STALE.test(site.text(f)));
+    check("generated: no scored-coverage page claims the stale three-chain coverage", staleOut.length === 0, staleOut);
+    const exposureChains = Object.keys(JSON.parse(((read("worker/index.js").match(/^const CHAIN_IDS = (\{[^}]*\})/m) || [])[1] || "{}")
+      .replace(/(\w+):/g, '"$1":')));
+    const scannerText = site.text("dashboard/scanner/index.html");
+    const scannerClaims = [...scannerText.matchAll(/across Ethereum,\s*Arbitrum,?\s*and\s*Polygon|on Ethereum,\s*Arbitrum,?\s*and\s*Polygon/gi)].length;
+    check("generated: the exposure scanner's chain list is the one /api/exposure scans (CHAIN_IDS in worker/index.js)",
+      exposureChains.join() === "ethereum,arbitrum,polygon" ? scannerClaims > 0 : scannerClaims === 0, { exposureChains, scannerClaims });
+
+    const unrendered = pages.filter((f) => /\{\{-?\s*(site|page|include|layout|content)\b|\{%-?\s*(if|for|include|assign|capture|unless)\b/.test(site.read(f)));
+    check("generated: no page carries unrendered Liquid", unrendered.length === 0, unrendered.slice(0, 5));
+
+    // Footer: tagline chains from config, review date from config, never the build time.
+    const footerOf = (f) => { const h = site.read(f); const i = h.indexOf('<footer class="df-footer">'); return i < 0 ? null : h.slice(i, h.indexOf("</footer>", i)); };
+    const withFooter = pages.filter((f) => footerOf(f) !== null);
+    check("generated: the public layouts render the site footer", withFooter.length > 20 && ["index.html", "pricing/index.html", "dashboard/index.html"].every((f) => withFooter.includes(f)), withFooter.length);
+    const placeholder = withFooter.filter((f) => footerOf(f).includes("%CHAINS%"));
+    check("generated: no footer shows the literal %CHAINS% placeholder", placeholder.length === 0, placeholder.slice(0, 5));
+    const missingChain = withFooter.filter((f) => {
+      const tag = (footerOf(f).match(/<p class="df-footer__tagline">([\s\S]*?)<\/p>/) || [])[1] || "";
+      return !tier1.every((n) => tag.includes(n));
+    });
+    check("generated: every footer tagline names every Tier-1 chain", missingChain.length === 0, missingChain.slice(0, 5));
+    const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const reviewLabel = cfgReview ? `${MONTHS[Number(cfgReview.slice(5, 7)) - 1]} ${cfgReview.slice(0, 4)}` : null;
+    const buildYear = BUILT_SITE_TIME.slice(0, 4);
+    const badReview = withFooter.filter((f) => {
+      const clause = (footerOf(f).match(/·\s*Last [^:·]+:\s*([^·<]+?)\s*·/) || [])[1];
+      return clause !== reviewLabel;
+    });
+    check(`generated: every footer states the review date from _config.yml (${reviewLabel}), whatever the build time`,
+      !!reviewLabel && !process.env.BUILT_SITE_DIR ? badReview.length === 0 && !reviewLabel.includes(buildYear) : badReview.length === 0,
+      badReview.slice(0, 5));
+    if (!process.env.BUILT_SITE_DIR) {
+      const rendered = withFooter.filter((f) => !footerOf(f).includes(`Page rendered ${BUILT_SITE_TIME.slice(0, 10)} ${BUILT_SITE_TIME.slice(11, 16)} UTC`));
+      check("generated: the build time appears only as the labelled render time", rendered.length === 0, rendered.slice(0, 5));
+    }
+
+    // Landing page facts.
+    const landingOut = site.read("index.html");
+    check(`generated: the home page states ${CHAINS.length} chains supported`, landingOut.includes(`${CHAINS.length} chains supported`));
+    const missingTier1 = tier1.filter((n) => !site.text("index.html").includes(n.split(" ")[0]));
+    check("generated: the home page names every Tier-1 chain", missingTier1.length === 0, missingTier1);
+    const missingRange = BAND_META.filter((b) => !landingOut.includes(`<em>${b.floor}–${b.ceil}</em>`)).map((b) => b.label);
+    check("generated: the home page's band legend states every band range from the table", missingRange.length === 0, missingRange);
+  } finally { site.cleanup(); }
+}
 /* ---------- #510: no claim that the platform runs code analysis ----------
  * Deployment-level code analysis (static analysis, fuzzing, symbolic
- * execution, formal verification) is an open owner decision (#510). Under
- * every option on the table today, and while it is undecided, no published
- * page may say the platform itself performs it. Third parties' own services
- * (the audit-firm directory) are descriptive and allowed. */
+ * execution, formal verification): the owner decided option 2, evidence-only
+ * use, on 2026-12-19 (docs/decisions/deployment-code-analysis.md). The
+ * platform runs no analyser, so no published page may say it performs one.
+ * Third parties' own services (the audit-firm directory) and findings cited
+ * as evidence are descriptive and allowed. */
 {
   const methods = "(?:static analysis|static analy[sz]er|fuzz(?:ing|er|es|ed)?|symbolic execution|formal(?:ly)? verif(?:y|ies|ied|ication))";
   const selfClaim = new RegExp(
@@ -546,6 +621,9 @@ for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.h
     !selfClaim.test("it does not perform static analysis of contract logic."));
   check("#510: the methodology states that the protocol score does not perform static analysis",
     /does not perform static analysis of contract logic/.test(methodology));
+  check("#510: the decision record names option 2 (evidence-only) with a date",
+    /^\*\*Status:\*\* decided \d{4}-\d{2}-\d{2}/m.test(read("docs/decisions/deployment-code-analysis.md")) &&
+    /\*\*Decision:\*\* option 2, evidence-only use/.test(read("docs/decisions/deployment-code-analysis.md")));
 }
 
 /* ---------- decision cards (#539, #542, #543, #544, #545) ----------

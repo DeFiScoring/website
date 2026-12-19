@@ -298,7 +298,12 @@ GET /api/wallet-score?address=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
     { "name": "over_concentrated", "delta": -50, "reason": "100% in single position" }
   ],
   "methodology": "Hs = 0.35*Lr + 0.25*Ph + 0.15*Lp + 0.10*Gv + 0.15*Ag, mapped to 300..850. Bonuses: +50 HF>2, +30 multichain. Penalties: -150 HF<1, -50 concentration>80%.",
-  "timestamp": "2026-12-08T16:00:00.000Z"
+  "timestamp": "2026-12-08T16:00:00.000Z",
+  "as_of": "2026-12-08T16:00:00.000Z",
+  "freshness": {
+    "dataset": "wallet_score", "state": "fresh", "age_seconds": 0,
+    "stale_budget_seconds": 1209600, "budget": "provisional"
+  }
 }
 ```
 
@@ -322,6 +327,17 @@ five pillars are real, but they weigh 0.25 + 0.10 + 0.15, so `coverage` is
 `0.5`: half of the score rests on observed data and half on neutral
 placeholders. A 720 at `coverage: 1.0` and a 720 at `coverage: 0.4` are not
 the same claim, and the API tells you which one you have.
+
+**`as_of` and `freshness` (#146).** Every wallet score response, scored or
+not, carries `as_of`, the time the score describes (the same instant as
+`timestamp`), and `freshness`, the label the `wallet_score` budget of the
+freshness registry (`worker/lib/freshness.js`) gives that time.
+`freshness.state` is `fresh`, `stale` (served and labelled), `expired`,
+`unknown-age` or `invalid-age`. `age_seconds` is the age at serve time,
+`stale_budget_seconds` the withhold budget (currently 14 days) and `budget` is
+`provisional` until the owner approves measured numbers. This route scores
+live, so its answer is `fresh` with `age_seconds` 0. Both fields are additive
+and never stored with the score.
 
 `score_band` is `excellent` (720+), `good` (660–719), `fair` (580–659) or
 `poor` (300–579). `model` names the scoring model version; when it changes, a
