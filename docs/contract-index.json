@@ -1879,6 +1879,12 @@
    "owner_issue": 1079,
    "status": "draft",
    "doc": "docs/intel/collector.md"
+  },
+  {
+   "id": "intel-backfill-checkpoint",
+   "owner_issue": 1080,
+   "status": "draft",
+   "doc": "docs/intel/backfill.md"
   }
  ],
  "shared_files": [
