@@ -1875,6 +1875,24 @@
    "doc": "docs/data-contracts/universe-change.md"
   },
   {
+   "id": "intel-architecture",
+   "owner_issue": 1069,
+   "status": "draft",
+   "doc": "docs/intel/architecture.md"
+  },
+  {
+   "id": "intel-resources",
+   "owner_issue": 1070,
+   "status": "draft",
+   "doc": "docs/intel/resources.md"
+  },
+  {
+   "id": "intel-isolation",
+   "owner_issue": 1071,
+   "status": "draft",
+   "doc": "docs/intel/isolation.md"
+  },
+  {
    "id": "intel-failure-records",
    "owner_issue": 1078,
    "status": "draft",
@@ -4473,6 +4491,30 @@
    "status": "requested",
    "note": "DFS-20261218-S27: requested on #200 with the 0060 claim; anchor after account-export",
    "pr": 1009
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-architecture",
+   "test": "test/intel-architecture.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S01: requested on #200; anchor after preview-isolation",
+   "pr": 1141
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-resources",
+   "test": "test/intel-resources.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S01: requested on #200; anchor after intel-architecture",
+   "pr": 1144
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-isolation",
+   "test": "test/intel-isolation.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S01: requested on #200; anchor after intel-resources",
+   "pr": 1146
   },
   {
    "file": "test/run.mjs",
