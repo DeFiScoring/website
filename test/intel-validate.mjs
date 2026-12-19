@@ -9,7 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { validateBatch, createRegistry, resolveLimits, LIMITS, HARD_LIMITS, BATCH_HEADER_V1, CONTRACT_VERSION } from "../workers/intelligence-ingest/validate.js";
+import { validateBatch, createRegistry, resolveLimits, LIMITS, HARD_LIMITS, BATCH_HEADER_V1, CONTRACT_VERSION, ERROR_CODES } from "../tools/intel/lib/validate.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FIX = path.join(root, "test/fixtures/intel/validate");
@@ -122,7 +122,7 @@ check("header schema is frozen", Object.isFrozen(BATCH_HEADER_V1));
 
 // 5. Mutation fuzz: no input makes the validator throw, and every rejection
 // uses a known code.
-const KNOWN = new Set(["not_bytes", "empty_batch", "batch_too_large", "bom_not_allowed", "invalid_utf8", "cr_not_allowed", "nul_not_allowed", "too_many_records", "blank_line", "line_too_large", "json_syntax", "number_invalid", "string_too_long", "invalid_unicode", "too_deep", "forbidden_key", "duplicate_key", "too_many_keys", "array_too_long", "not_object", "header_missing", "unsupported_schema", "second_header", "duplicate_record_id", "record_count_mismatch", "unknown_field", "missing_field", "wrong_type", "value_not_allowed", "format_mismatch", "pattern_mismatch", "out_of_range"]);
+const KNOWN = new Set(ERROR_CODES);
 let seed = 20261219;
 const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
 const base = fs.readFileSync(path.join(FIX, "valid-two-records.jsonl"));
@@ -145,10 +145,40 @@ for (let k = 0; k < 3000; k++) {
 }
 check("fuzz: 3,000 mutated batches never throw", crashes === 0, crashes);
 check("fuzz: every rejection uses a documented code", unknownCodes.size === 0, [...unknownCodes]);
-check("fuzz: some mutations still pass (the fuzz is not trivially all-reject)", accepted >= 0);
+check("fuzz: some mutations still pass (the fuzz is not trivially all-reject)", accepted > 0, accepted);
+
+// 5a. Provenance header fields (INT-016 patterns).
+{
+  const base = fs.readFileSync(path.join(FIX, "valid-header-only.jsonl"), "utf8").trim();
+  const withH = (o) => bytes(JSON.stringify({ ...JSON.parse(base), ...o }) + "\n");
+  const ok = validateBatch(withH({ source_run_id: 7, source_run_attempt: 2, source_workflow: "CI (node)", source_artifact: "test-results_v1.jsonl" }), { registry });
+  check("provenance: workflow, artifact, run id and attempt accepted", ok.ok && ok.header.source_workflow === "CI (node)", ok);
+  for (const [name, o, code, p] of [
+    ["workflow with trailing space", { source_workflow: "CI " }, "pattern_mismatch", "source_workflow"],
+    ["workflow with a control character", { source_workflow: "CI\u0007" }, "pattern_mismatch", "source_workflow"],
+    ["artifact with a slash", { source_artifact: "a/b" }, "pattern_mismatch", "source_artifact"],
+    ["run attempt over 1000", { source_run_attempt: 1001 }, "out_of_range", "source_run_attempt"],
+  ]) {
+    const r = validateBatch(withH(o), { registry });
+    check(`provenance: ${name} → ${code}`, !r.ok && r.error.code === code && r.error.path === p, r);
+  }
+}
+
+// 5b. Contract drift: the versioned contract and the module agree.
+{
+  const c = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/payload-validation.v1.json"), "utf8"));
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  check("contract: version matches the module", c.contract_version === CONTRACT_VERSION && c.schema === "intel.payload-validation.v1", c.contract_version);
+  check("contract: default limits match", same(c.limits, LIMITS), { contract: c.limits, module: LIMITS });
+  check("contract: hard limits match", same(c.hard_limits, HARD_LIMITS), { contract: c.hard_limits, module: HARD_LIMITS });
+  check("contract: error codes match, no duplicates", same(c.error_codes, ERROR_CODES) && new Set(ERROR_CODES).size === ERROR_CODES.length, c.error_codes);
+  const hdr = Object.fromEntries(Object.entries(BATCH_HEADER_V1.fields).map(([k, v]) => [k, v.optional ? "optional" : "required"]));
+  check("contract: batch header fields and optionality match", same(c.header.fields, hdr), { contract: c.header.fields, module: hdr });
+  check("contract: hard batch ceiling equals INT-006's collector object cap (25 MiB)", HARD_LIMITS.maxBatchBytes === 26214400);
+}
 
 // 6. Isolation: the module imports nothing.
-const src = fs.readFileSync(path.join(root, "workers/intelligence-ingest/validate.js"), "utf8");
+const src = fs.readFileSync(path.join(root, "tools/intel/lib/validate.js"), "utf8");
 check("isolation: validate.js has no import (no production code, no bindings)", !/^\s*import\s/m.test(src) && !/require\(/.test(src));
 
 const failed = results.filter((r) => !r.ok);
