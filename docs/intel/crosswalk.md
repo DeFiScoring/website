@@ -48,7 +48,7 @@ The kinds are `resource` (a file, run or artifact), `evidence` (a result, a cove
   - an append-only event table, which is the source of truth;
   - projections for canonicals, revisions, aliases, idempotency keys and candidates.
 
-  This PR adds no migration; #1087 owns that. One requirement for the schema: the idempotency key must be unique, so that a concurrent replay cannot add a second event.
+  The tables follow the `ei_` prefix of the INT-019 schema in PR #1143. They are named `ei_identity_*`, so they do not collide with `ei_candidates`, which means admission candidates there. This PR adds no migration; #1087 owns that. One requirement for the schema: the idempotency key must be unique, so that a concurrent replay cannot add a second event.
 - **INT-021 (#1089), Master Register export.** `snapshot(store)` is the export input. This module does not write the register.
 - **INT-023 (#1091), rights.** `namesOf(store, id)` returns every canonical id and alias that resolves to `id`, so a revocation reaches merged records and agent aliases. Ambiguous aliases are excluded: they belong to no single canonical until a reviewer decides.
 - **INT-026 (#1094), reviewer authorization.** The reviewer check is injected and denies by default.

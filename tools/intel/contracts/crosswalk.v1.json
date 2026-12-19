@@ -36,12 +36,12 @@
   "reviewer_authorization": "injected authorize(reviewer) callback; default denies. Reviewer roles are owned by INT-026 (#1094).",
   "migration_owner": "#1087",
   "proposed_d1_tables": [
-    { "name": "intel_crosswalk_events", "purpose": "append-only event log (source of truth)", "columns": ["seq INTEGER PRIMARY KEY", "type TEXT NOT NULL", "body TEXT NOT NULL", "at TEXT NOT NULL"] },
-    { "name": "intel_canonicals", "purpose": "projection: one row per canonical", "columns": ["canonical_id TEXT PRIMARY KEY", "kind TEXT NOT NULL", "system TEXT NOT NULL", "uri TEXT NOT NULL", "merged_into TEXT", "created_at TEXT NOT NULL"], "unique": [["kind", "system", "uri"]] },
-    { "name": "intel_revisions", "purpose": "projection: revisions per canonical", "columns": ["canonical_id TEXT NOT NULL", "source_revision TEXT NOT NULL", "content_digest TEXT NOT NULL", "agent_id TEXT NOT NULL", "observed_at TEXT NOT NULL"], "unique": [["canonical_id", "source_revision", "content_digest"]] },
-    { "name": "intel_aliases", "purpose": "projection: alias to canonical (multiple rows mean ambiguous)", "columns": ["alias TEXT NOT NULL", "canonical_id TEXT NOT NULL"], "unique": [["alias", "canonical_id"]] },
-    { "name": "intel_observation_keys", "purpose": "idempotency keys for exact replays", "columns": ["exact_key_sha256 TEXT PRIMARY KEY", "first_seen TEXT NOT NULL"] },
-    { "name": "intel_crosswalk_candidates", "purpose": "projection: candidates and their single decision", "columns": ["candidate_id TEXT PRIMARY KEY", "kind TEXT NOT NULL", "a TEXT NOT NULL", "b TEXT NOT NULL", "reason TEXT NOT NULL", "alias TEXT", "proposed_by TEXT NOT NULL", "status TEXT NOT NULL CHECK (status IN ('pending','decided'))", "decision TEXT", "reviewer TEXT", "decision_reason TEXT", "decided_at TEXT"] }
+    { "name": "ei_identity_events", "purpose": "append-only event log (source of truth)", "columns": ["seq INTEGER PRIMARY KEY", "type TEXT NOT NULL", "body TEXT NOT NULL", "at TEXT NOT NULL"] },
+    { "name": "ei_identities", "purpose": "projection: one row per canonical", "columns": ["canonical_id TEXT PRIMARY KEY", "kind TEXT NOT NULL", "system TEXT NOT NULL", "uri TEXT NOT NULL", "merged_into TEXT", "created_at TEXT NOT NULL"], "unique": [["kind", "system", "uri"]] },
+    { "name": "ei_identity_revisions", "purpose": "projection: revisions per canonical", "columns": ["canonical_id TEXT NOT NULL", "source_revision TEXT NOT NULL", "content_digest TEXT NOT NULL", "agent_id TEXT NOT NULL", "observed_at TEXT NOT NULL"], "unique": [["canonical_id", "source_revision", "content_digest"]] },
+    { "name": "ei_identity_aliases", "purpose": "projection: alias to canonical (multiple rows mean ambiguous)", "columns": ["alias TEXT NOT NULL", "canonical_id TEXT NOT NULL"], "unique": [["alias", "canonical_id"]] },
+    { "name": "ei_identity_observation_keys", "purpose": "idempotency keys for exact replays", "columns": ["exact_key_sha256 TEXT PRIMARY KEY", "first_seen TEXT NOT NULL"] },
+    { "name": "ei_identity_candidates", "purpose": "projection: candidates and their single decision", "columns": ["candidate_id TEXT PRIMARY KEY", "kind TEXT NOT NULL", "a TEXT NOT NULL", "b TEXT NOT NULL", "reason TEXT NOT NULL", "alias TEXT", "proposed_by TEXT NOT NULL", "status TEXT NOT NULL CHECK (status IN ('pending','decided'))", "decision TEXT", "reviewer TEXT", "decision_reason TEXT", "decided_at TEXT"] }
   ],
   "exports": {
     "master_register": "snapshot(store) gives canonical JSON for INT-021 (#1089) to export; this module does not write the register.",
