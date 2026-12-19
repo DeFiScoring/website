@@ -25,7 +25,7 @@ export const ALLOWED_KEYS = new Set([
 ]);
 // Keys an env block may set: bindings and vars are not inherited by
 // Wrangler environments, so a block that sets them is checked in full.
-const ENV_KEYS = new Set([...ALLOWED_KEYS].filter((k) => !["$schema", "env", "account_id", "main", "compatibility_date"].includes(k)));
+const ENV_KEYS = new Set([...ALLOWED_KEYS].filter((k) => !["$schema", "env", "account_id", "main", "compatibility_date", "name"].includes(k)));
 const SECRETISH = /(SECRET|TOKEN|PASSWORD|PRIVATE|_KEY$|^KEY_|PEPPER|CREDENTIAL)/i;
 
 const norm = (s) => String(s).toLowerCase().replace(/-/g, "");

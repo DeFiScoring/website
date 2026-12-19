@@ -23,7 +23,7 @@ Everything is denied by default. The config passes only if every rule below hold
 | `workers_dev: false` and `preview_urls: false`, set explicitly (Wrangler infers `true` when they are left out). There are no routes, no custom domain and no crons. | `workers-dev`, `preview-urls`, `routes`, `crons` |
 | The vars are exactly the inventory's. A secret-looking name (`*SECRET*`, `*TOKEN*`, `*_KEY`, …) is refused outright. | `unexpected-var`, `var-mismatch`, `missing-var`, `secret-var` |
 | `main` and the D1 `migrations_dir` resolve inside `tools/intel/`. | `main-outside-intel`, `migrations-outside-intel` |
-| An env block may use only an allowlisted environment name (`intel`). Each block is checked with the same rules. `--env` must also be allowlisted. | `unknown-environment` |
+| An env block may use only an allowlisted environment name (`intel`). Each block is checked with the same rules. `--env` must also be allowlisted. | `unknown-environment` (and `unexpected-key` for an env block that sets `name`, `account_id` or `main`) |
 | No import crosses between `tools/intel/` and `worker/`, and `tools/intel/` imports nothing else outside itself. | `cross-import`, `import-outside-intel` |
 | The inventory itself names no production identifier. | `production-id` |
 | **Preflight only:** no `UNPROVISIONED-` placeholder remains. | `placeholder` |

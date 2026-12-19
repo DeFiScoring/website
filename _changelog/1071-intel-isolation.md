@@ -6,5 +6,5 @@
   - no route, workers.dev URL, cron or secret-looking var, and no environment outside the allowlist;
   - no import may cross between `tools/intel` and `worker/`.
 - `scripts/intel-isolation-check.mjs --preflight` also refuses unprovisioned placeholders. It is the check INT-005's deploy gate runs.
-- `test/intel-isolation.mjs` drives 39 fixture cases (36 negative). The negative cases cover production ids, unexpected bindings and the wrong account; the test also runs the CLI.
+- `test/intel-isolation.mjs` drives 40 fixture cases (37 negative). The negative cases cover production ids, unexpected bindings and the wrong account; the test also runs the CLI.
 - No workflow or required check changes.

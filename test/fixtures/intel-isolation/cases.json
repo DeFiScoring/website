@@ -73,6 +73,8 @@
       "ops": [{ "op": "set", "path": "env", "value": { "intel": { "kv_namespaces": [{ "binding": "CACHE", "id": "$PROD:kv0" }] } } }] },
     { "name": "allowlisted env.intel with workers_dev true", "group": "routes and environments", "expect": ["workers-dev"],
       "ops": [{ "op": "set", "path": "env", "value": { "intel": { "workers_dev": true } } }] },
+    { "name": "allowlisted env.intel that renames the Worker", "group": "routes and environments", "expect": ["unexpected-key"],
+      "ops": [{ "op": "set", "path": "env", "value": { "intel": { "name": "some-other-worker" } } }] },
     { "name": "--env for an environment that is not allowlisted", "group": "routes and environments", "env": "production", "expect": ["unknown-environment"] },
     { "name": "main pointed at the production Worker", "group": "routes and environments", "expect": ["main-outside-intel"],
       "ops": [{ "op": "set", "path": "main", "value": "../../../worker/index.js" }] },
