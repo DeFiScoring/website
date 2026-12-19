@@ -1,0 +1,279 @@
+{
+ "schema": "intel.replay-report/1",
+ "split": "heldout",
+ "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+ "corpus": {
+  "records": 546,
+  "cases": 259,
+  "issues": 127
+ },
+ "params": {
+  "k1": 0.9,
+  "b": 0.5,
+  "w_subject": 1,
+  "w_path": 2
+ },
+ "summary": {
+  "lexical": {
+   "hit1": 0.3514,
+   "hit5": 0.4788,
+   "mrr10": 0.4005
+  },
+  "lexical:strict": {
+   "hit1": 0.1004,
+   "hit5": 0.2278,
+   "mrr10": 0.1505
+  },
+  "recency": {
+   "hit1": 0.0425,
+   "hit5": 0.1699,
+   "mrr10": 0.0929
+  },
+  "recency:strict": {
+   "hit1": 0.027,
+   "hit5": 0.0927,
+   "mrr10": 0.0574
+  },
+  "system": {
+   "hit1": 0.3822,
+   "hit5": 0.5019,
+   "mrr10": 0.4332
+  },
+  "system:strict": {
+   "hit1": 0.1622,
+   "hit5": 0.3012,
+   "mrr10": 0.2198
+  }
+ },
+ "comparisons": {
+  "system vs lexical (hit1)": {
+   "mean_delta": 0.0309,
+   "ci95": [
+    -0.0074,
+    0.0717
+   ],
+   "wins": 16,
+   "losses": 8,
+   "ties": 235,
+   "cases": 259,
+   "issues": 127
+  },
+  "system vs lexical (hit5)": {
+   "mean_delta": 0.0232,
+   "ci95": [
+    -0.0125,
+    0.0602
+   ],
+   "wins": 13,
+   "losses": 7,
+   "ties": 239,
+   "cases": 259,
+   "issues": 127
+  },
+  "system vs lexical (mrr10)": {
+   "mean_delta": 0.0327,
+   "ci95": [
+    0.0045,
+    0.0636
+   ],
+   "wins": 42,
+   "losses": 20,
+   "ties": 197,
+   "cases": 259,
+   "issues": 127
+  },
+  "system vs recency (hit1)": {
+   "mean_delta": 0.3398,
+   "ci95": [
+    0.2561,
+    0.4215
+   ],
+   "wins": 94,
+   "losses": 6,
+   "ties": 159,
+   "cases": 259,
+   "issues": 127
+  },
+  "system vs recency (hit5)": {
+   "mean_delta": 0.332,
+   "ci95": [
+    0.259,
+    0.3993
+   ],
+   "wins": 101,
+   "losses": 15,
+   "ties": 143,
+   "cases": 259,
+   "issues": 127
+  },
+  "system vs recency (mrr10)": {
+   "mean_delta": 0.3404,
+   "ci95": [
+    0.266,
+    0.4133
+   ],
+   "wins": 127,
+   "losses": 22,
+   "ties": 110,
+   "cases": 259,
+   "issues": 127
+  },
+  "system:strict vs lexical:strict (hit1)": {
+   "mean_delta": 0.0618,
+   "ci95": [
+    0.015,
+    0.1096
+   ],
+   "wins": 22,
+   "losses": 6,
+   "ties": 231,
+   "cases": 259,
+   "issues": 127
+  },
+  "system:strict vs lexical:strict (hit5)": {
+   "mean_delta": 0.0734,
+   "ci95": [
+    0.0253,
+    0.1236
+   ],
+   "wins": 29,
+   "losses": 10,
+   "ties": 220,
+   "cases": 259,
+   "issues": 127
+  },
+  "system:strict vs lexical:strict (mrr10)": {
+   "mean_delta": 0.0693,
+   "ci95": [
+    0.0311,
+    0.1089
+   ],
+   "wins": 60,
+   "losses": 19,
+   "ties": 180,
+   "cases": 259,
+   "issues": 127
+  },
+  "system:strict vs recency:strict (hit1)": {
+   "mean_delta": 0.1351,
+   "ci95": [
+    0.0757,
+    0.1975
+   ],
+   "wins": 41,
+   "losses": 6,
+   "ties": 212,
+   "cases": 259,
+   "issues": 127
+  },
+  "system:strict vs recency:strict (hit5)": {
+   "mean_delta": 0.2085,
+   "ci95": [
+    0.1462,
+    0.2723
+   ],
+   "wins": 65,
+   "losses": 11,
+   "ties": 183,
+   "cases": 259,
+   "issues": 127
+  },
+  "system:strict vs recency:strict (mrr10)": {
+   "mean_delta": 0.1624,
+   "ci95": [
+    0.1033,
+    0.2248
+   ],
+   "wins": 83,
+   "losses": 20,
+   "ties": 156,
+   "cases": 259,
+   "issues": 127
+  }
+ },
+ "contamination": [
+  {
+   "id": "no_future_records",
+   "ok": true,
+   "detail": {
+    "violations": 0
+   }
+  },
+  {
+   "id": "fix_commit_never_retrieved",
+   "ok": true,
+   "detail": {
+    "violations": 0
+   }
+  },
+  {
+   "id": "statistics_from_records_before_cutoff_only",
+   "ok": true,
+   "detail": {
+    "mismatched_pools": 0
+   }
+  },
+  {
+   "id": "strict_mode_excludes_same_issue",
+   "ok": true,
+   "detail": {
+    "violations": 0
+   }
+  },
+  {
+   "id": "answer_key_unreadable_by_retriever",
+   "ok": true,
+   "detail": {
+    "runtime_readable": false,
+    "named_in_retriever_source": false
+   }
+  },
+  {
+   "id": "canary_absent_outside_answer_key",
+   "ok": true,
+   "detail": {
+    "found_in": []
+   }
+  },
+  {
+   "id": "split_disjoint_by_issue",
+   "ok": true,
+   "detail": {
+    "tune_issues": 36,
+    "heldout_cases_sharing_a_tune_issue": 0
+   }
+  },
+  {
+   "id": "params_tuned_on_tune_split_only",
+   "ok": true,
+   "detail": {
+    "recorded": "sha256:7db46820453fbfff3bc3ef224a5316a518deae3a91eb0e21e6dc87dee0ec8a03",
+    "expected": "sha256:7db46820453fbfff3bc3ef224a5316a518deae3a91eb0e21e6dc87dee0ec8a03"
+   }
+  },
+  {
+   "id": "query_written_before_fix",
+   "ok": true,
+   "detail": {
+    "violations": 0
+   }
+  },
+  {
+   "id": "fix_commit_not_in_query",
+   "ok": true,
+   "detail": {
+    "violations": 0
+   }
+  },
+  {
+   "id": "disclosure_query_names_a_gold_file",
+   "ok": true,
+   "detail": {
+    "cases": 55,
+    "of": 259
+   }
+  }
+ ],
+ "rejected_solutions_listed": 0,
+ "statement": "Measured on this repository's own history with a file-overlap relevance proxy. Not a qualified capability; no model is involved."
+}

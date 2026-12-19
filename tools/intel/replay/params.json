@@ -1,0 +1,253 @@
+{
+ "schema": "intel.replay-params/1",
+ "params": {
+  "k1": 0.9,
+  "b": 0.5,
+  "w_subject": 1,
+  "w_path": 2
+ },
+ "objective": "system MRR@10 on the tune split",
+ "tuning_cases_digest": "sha256:7db46820453fbfff3bc3ef224a5316a518deae3a91eb0e21e6dc87dee0ec8a03",
+ "grid": [
+  {
+   "params": {
+    "k1": 0.9,
+    "b": 0.5,
+    "w_subject": 1,
+    "w_path": 2
+   },
+   "mrr10": 0.3454,
+   "hit5": 0.4355
+  },
+  {
+   "params": {
+    "k1": 1.6,
+    "b": 0.75,
+    "w_subject": 1,
+    "w_path": 0.5
+   },
+   "mrr10": 0.3385,
+   "hit5": 0.4032
+  },
+  {
+   "params": {
+    "k1": 0.9,
+    "b": 0.5,
+    "w_subject": 1,
+    "w_path": 1
+   },
+   "mrr10": 0.3349,
+   "hit5": 0.4032
+  },
+  {
+   "params": {
+    "k1": 1.2,
+    "b": 0.5,
+    "w_subject": 1,
+    "w_path": 1
+   },
+   "mrr10": 0.3341,
+   "hit5": 0.4194
+  },
+  {
+   "params": {
+    "k1": 1.6,
+    "b": 0.75,
+    "w_subject": 1,
+    "w_path": 1
+   },
+   "mrr10": 0.3332,
+   "hit5": 0.4032
+  },
+  {
+   "params": {
+    "k1": 1.2,
+    "b": 0.75,
+    "w_subject": 1,
+    "w_path": 1
+   },
+   "mrr10": 0.3329,
+   "hit5": 0.4032
+  },
+  {
+   "params": {
+    "k1": 0.9,
+    "b": 0.75,
+    "w_subject": 1,
+    "w_path": 1
+   },
+   "mrr10": 0.3326,
+   "hit5": 0.3871
+  },
+  {
+   "params": {
+    "k1": 0.9,
+    "b": 0.75,
+    "w_subject": 1,
+    "w_path": 0.5
+   },
+   "mrr10": 0.3308,
+   "hit5": 0.3871
+  },
+  {
+   "params": {
+    "k1": 0.9,
+    "b": 0.5,
+    "w_subject": 1,
+    "w_path": 0.5
+   },
+   "mrr10": 0.3276,
+   "hit5": 0.3871
+  },
+  {
+   "params": {
+    "k1": 1.6,
+    "b": 0.5,
+    "w_subject": 1,
+    "w_path": 0.5
+   },
+   "mrr10": 0.3273,
+   "hit5": 0.3871
+  },
+  {
+   "params": {
+    "k1": 1.2,
+    "b": 0.5,
+    "w_subject": 1,
+    "w_path": 0.5
+   },
+   "mrr10": 0.3272,
+   "hit5": 0.3871
+  },
+  {
+   "params": {
+    "k1": 1.6,
+    "b": 0.5,
+    "w_subject": 1,
+    "w_path": 1
+   },
+   "mrr10": 0.3262,
+   "hit5": 0.4194
+  },
+  {
+   "params": {
+    "k1": 1.6,
+    "b": 0.75,
+    "w_subject": 1,
+    "w_path": 2
+   },
+   "mrr10": 0.3228,
+   "hit5": 0.4032
+  },
+  {
+   "params": {
+    "k1": 1.2,
+    "b": 0.5,
+    "w_subject": 1,
+    "w_path": 2
+   },
+   "mrr10": 0.3227,
+   "hit5": 0.4032
+  },
+  {
+   "params": {
+    "k1": 1.2,
+    "b": 0.75,
+    "w_subject": 1,
+    "w_path": 0.5
+   },
+   "mrr10": 0.3225,
+   "hit5": 0.3871
+  },
+  {
+   "params": {
+    "k1": 0.9,
+    "b": 0.75,
+    "w_subject": 1,
+    "w_path": 2
+   },
+   "mrr10": 0.3211,
+   "hit5": 0.4032
+  },
+  {
+   "params": {
+    "k1": 1.2,
+    "b": 0.75,
+    "w_subject": 1,
+    "w_path": 2
+   },
+   "mrr10": 0.3184,
+   "hit5": 0.4032
+  },
+  {
+   "params": {
+    "k1": 1.6,
+    "b": 0.5,
+    "w_subject": 1,
+    "w_path": 2
+   },
+   "mrr10": 0.3181,
+   "hit5": 0.4032
+  },
+  {
+   "params": {
+    "k1": 0.9,
+    "b": 0.5,
+    "w_subject": 1,
+    "w_path": 0
+   },
+   "mrr10": 0.312,
+   "hit5": 0.3548
+  },
+  {
+   "params": {
+    "k1": 1.2,
+    "b": 0.5,
+    "w_subject": 1,
+    "w_path": 0
+   },
+   "mrr10": 0.3099,
+   "hit5": 0.3548
+  },
+  {
+   "params": {
+    "k1": 1.6,
+    "b": 0.5,
+    "w_subject": 1,
+    "w_path": 0
+   },
+   "mrr10": 0.3099,
+   "hit5": 0.3548
+  },
+  {
+   "params": {
+    "k1": 0.9,
+    "b": 0.75,
+    "w_subject": 1,
+    "w_path": 0
+   },
+   "mrr10": 0.3005,
+   "hit5": 0.3548
+  },
+  {
+   "params": {
+    "k1": 1.2,
+    "b": 0.75,
+    "w_subject": 1,
+    "w_path": 0
+   },
+   "mrr10": 0.3005,
+   "hit5": 0.3548
+  },
+  {
+   "params": {
+    "k1": 1.6,
+    "b": 0.75,
+    "w_subject": 1,
+    "w_path": 0
+   },
+   "mrr10": 0.3003,
+   "hit5": 0.3548
+  }
+ ]
+}
