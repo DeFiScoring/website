@@ -1903,6 +1903,12 @@
    "owner_issue": 1118,
    "status": "draft",
    "doc": "docs/intel/hardware.md"
+  },
+  {
+   "id": "intel-model-registry",
+   "owner_issue": 1119,
+   "status": "draft",
+   "doc": "docs/intel/model-registry.md"
   }
  ],
  "shared_files": [
@@ -4545,6 +4551,14 @@
    "status": "requested",
    "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
    "pr": 1176
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-model-registry",
+   "test": "test/intel-model-registry.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
+   "pr": 1181
   }
  ]
 }
