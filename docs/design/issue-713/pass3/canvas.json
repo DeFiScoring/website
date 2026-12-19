@@ -77,6 +77,18 @@
   {
    "id": "cov",
    "name": "Traceability"
+  },
+  {
+   "id": "q4a",
+   "name": "Gap boards \u00b7 alert delivery and stress side by side"
+  },
+  {
+   "id": "q4c",
+   "name": "Gap boards \u00b7 plans and developer on phone, workspace setup"
+  },
+  {
+   "id": "q4d",
+   "name": "Gap boards \u00b7 research and source health on phone"
   }
  ],
  "boards": {
@@ -537,6 +549,73 @@
    "page": "p26",
    "is_interactive": true,
    "reflow": true
+  },
+  "K4AWatchPhone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Gap board \u00b7 phone \u00b7 duplicate watch, inline welcome, alert escalation",
+   "page": "q4a",
+   "is_interactive": true
+  },
+  "K4AWatchDesk.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 1440,
+   "h": 2400,
+   "title": "Gap board \u00b7 desktop \u00b7 watchlist sort, change attribution, delivery editor, escalation",
+   "page": "q4a",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "K4AStressDesk.dc.html": {
+   "x": 1990,
+   "y": 0,
+   "w": 1440,
+   "h": 2000,
+   "title": "Gap board \u00b7 desktop \u00b7 stress before and after side by side, scale definitions page",
+   "page": "q4a",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "K4CPlansDevPhone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Gap board \u00b7 phone \u00b7 plan change, downgrade, limits; developer explorer, key, scopes, codes",
+   "page": "q4c",
+   "is_interactive": true
+  },
+  "K4CSetupDesk.dc.html": {
+   "x": 1330,
+   "y": 0,
+   "w": 1440,
+   "h": 2200,
+   "title": "Gap board \u00b7 desktop \u00b7 mandate editing and AI client setup steps",
+   "page": "q4c",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "K4DOpsPhone.dc.html": {
+   "x": 430,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Gap board \u00b7 phone \u00b7 source policy, rehearsal, backtests, cohorts, exceptions, rollback, methodology (read-only)",
+   "page": "q4d",
+   "is_interactive": true
+  },
+  "K4DResearchDesk.dc.html": {
+   "x": 900,
+   "y": 0,
+   "w": 1440,
+   "h": 2200,
+   "title": "Gap board \u00b7 desktop \u00b7 saved comparisons, issuer review workflow, RWA assistant states",
+   "page": "q4d",
+   "is_interactive": true,
+   "expand": "fill"
   }
  },
  "order": [
@@ -587,7 +666,14 @@
   "Q12Oracle430.dc.html",
   "Q12Defects.dc.html",
   "Q12Handoff.dc.html",
-  "Coverage3.dc.html"
+  "Coverage3.dc.html",
+  "K4AWatchPhone.dc.html",
+  "K4AWatchDesk.dc.html",
+  "K4AStressDesk.dc.html",
+  "K4CPlansDevPhone.dc.html",
+  "K4CSetupDesk.dc.html",
+  "K4DOpsPhone.dc.html",
+  "K4DResearchDesk.dc.html"
  ],
  "notes": {
   "hubTitle": {
