@@ -1,0 +1,131 @@
+{
+  "schema": "intel.identities",
+  "version": 1,
+  "issue": "#1072 (INT-004)",
+  "status": "proposed",
+  "_comment": "Service identities of the internal Local AI Engineering Intelligence system. Names only: no secret value, key material or token ever appears in this file or anywhere in the repository. Values live in GitHub environment secrets or Cloudflare Worker secrets; see docs/intel/identities.md. Validated by tools/intel/lib/identities.mjs (validateContract) and test/intel-identities.mjs.",
+  "environments": ["intel-local", "intel-staging", "intel-production"],
+  "resource_prefix": "intel-",
+  "forbidden_resources": {
+    "_comment": "Production names on main at 0fb0165a. An intel identity never acts on them; authorize() refuses them even when a grant would otherwise match.",
+    "workers": ["defiscoring"],
+    "d1_databases": ["defi_health"],
+    "environments": ["production", "pages-preview", "pages-production", "github-pages"],
+    "secrets": ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_PAGES_API_TOKEN", "ATTEST_HEARTBEAT_URL"]
+  },
+  "resources": {
+    "ingest-endpoint": "Authenticated ingestion route of the intel Worker (INT-013).",
+    "quarantine": "Quarantine R2 bucket for unadmitted artifacts (INT-016).",
+    "work-queue": "Intel processing queue and its dead-letter queue (INT-017).",
+    "metadata-db": "Intel D1 metadata database (INT-019).",
+    "artifact-store": "Content-addressed R2 artifact bucket (INT-020).",
+    "admission": "Knowledge admission decisions (INT-025, INT-026).",
+    "release-manifest": "Versioned release manifests before signing (INT-027).",
+    "release-channel": "Published, signed releases that clients synchronize (INT-027, INT-028).",
+    "revocation-list": "Signed revocation and rollback notices (INT-029)."
+  },
+  "actions": {
+    "ingest.submit": { "resource": "ingest-endpoint", "writes": true },
+    "quarantine.write": { "resource": "quarantine", "writes": true },
+    "quarantine.read": { "resource": "quarantine", "writes": false },
+    "queue.produce": { "resource": "work-queue", "writes": true },
+    "queue.consume": { "resource": "work-queue", "writes": true },
+    "metadata.write": { "resource": "metadata-db", "writes": true },
+    "metadata.read": { "resource": "metadata-db", "writes": false },
+    "artifact.write": { "resource": "artifact-store", "writes": true },
+    "artifact.read": { "resource": "artifact-store", "writes": false },
+    "admission.decide": { "resource": "admission", "writes": true },
+    "admission.read": { "resource": "admission", "writes": false },
+    "release.build": { "resource": "release-manifest", "writes": true },
+    "release.sign": { "resource": "release-manifest", "writes": true },
+    "release.publish": { "resource": "release-channel", "writes": true },
+    "release.read": { "resource": "release-channel", "writes": false },
+    "revocation.publish": { "resource": "revocation-list", "writes": true },
+    "revocation.read": { "resource": "revocation-list", "writes": false }
+  },
+  "separation_of_duties": [
+    { "actions": ["ingest.submit", "admission.decide"], "why": "Whoever supplies an artifact never admits it." },
+    { "actions": ["ingest.submit", "release.sign"], "why": "Whoever supplies an artifact never signs a release." },
+    { "actions": ["admission.decide", "release.sign"], "why": "Admission and release signing are separate approvals." },
+    { "actions": ["quarantine.write", "admission.decide"], "why": "The processor that stores an artifact never admits it." },
+    { "actions": ["artifact.write", "release.sign"], "why": "The processor that stores artifacts never signs what clients trust." }
+  ],
+  "read_only_identities": ["sync"],
+  "identities": {
+    "collector": {
+      "purpose": "Runs in a trusted GitHub Actions job on the default branch and submits CI artifacts with their digests (INT-011). Reads nothing back.",
+      "principal": "github-actions-job",
+      "grants": ["ingest.submit"],
+      "credentials": [
+        {
+          "name": "INTEL_COLLECTOR_SIGNING_KEY",
+          "kind": "hmac-sha256",
+          "holder": { "store": "github-environment-secret", "scope": "intel-collector" },
+          "verifier": { "store": "cloudflare-worker-secret", "scope": "intel-ingest-endpoint", "name": "INTEL_COLLECTOR_VERIFY_KEYS" },
+          "rotation_max_days": 90,
+          "overlap_days": 7
+        }
+      ]
+    },
+    "processor": {
+      "purpose": "The intel Worker and its queue consumer: verifies submissions, writes quarantine, metadata and content-addressed artifacts (INT-013-INT-020). Its capabilities are the Worker's own bindings; it holds no shared secret of its own.",
+      "principal": "cloudflare-worker-bindings",
+      "grants": ["quarantine.write", "quarantine.read", "queue.produce", "queue.consume", "metadata.write", "metadata.read", "artifact.write"],
+      "credentials": []
+    },
+    "reviewer": {
+      "purpose": "A named human reviewer recording admission decisions through a protected GitHub environment (INT-025, INT-026). Never submits, stores or signs.",
+      "principal": "github-environment-approver",
+      "grants": ["quarantine.read", "metadata.read", "artifact.read", "admission.decide", "admission.read"],
+      "credentials": [
+        {
+          "name": "INTEL_REVIEWER_TOKEN",
+          "kind": "bearer",
+          "holder": { "store": "github-environment-secret", "scope": "intel-review" },
+          "verifier": { "store": "cloudflare-worker-secret", "scope": "intel-ingest-endpoint", "name": "INTEL_REVIEWER_TOKEN_HASHES" },
+          "rotation_max_days": 30,
+          "overlap_days": 3
+        }
+      ]
+    },
+    "release": {
+      "purpose": "Builds, signs and publishes release manifests of admitted knowledge, and publishes revocations (INT-027, INT-029). Cannot admit.",
+      "principal": "github-actions-job",
+      "grants": ["metadata.read", "artifact.read", "admission.read", "release.build", "release.sign", "release.publish", "revocation.publish"],
+      "credentials": [
+        {
+          "name": "INTEL_RELEASE_SIGNING_KEY",
+          "kind": "ed25519-private",
+          "holder": { "store": "github-environment-secret", "scope": "intel-release" },
+          "verifier": { "store": "public-key", "scope": "release trust root (INT-027)", "name": "INTEL_RELEASE_PUBLIC_KEYS" },
+          "rotation_max_days": 180,
+          "overlap_days": 14
+        }
+      ]
+    },
+    "sync": {
+      "purpose": "The local synchronization client: reads signed releases and revocations only (INT-028).",
+      "principal": "local-client",
+      "grants": ["release.read", "revocation.read"],
+      "credentials": [
+        {
+          "name": "INTEL_SYNC_TOKEN",
+          "kind": "bearer",
+          "holder": { "store": "operator-supplied-at-runtime", "scope": "local sync client" },
+          "verifier": { "store": "cloudflare-worker-secret", "scope": "intel-ingest-endpoint", "name": "INTEL_SYNC_TOKEN_HASHES" },
+          "rotation_max_days": 30,
+          "overlap_days": 3,
+          "open_decision": "#1096 (INT-028): where the operator's copy is held. It is supplied at runtime through the environment and never written to disk or the repository; the verifier keeps only hashes."
+        }
+      ]
+    }
+  },
+  "credential_stores": {
+    "github-environment-secret": "GitHub Actions environment secret, readable only by jobs that name that environment.",
+    "cloudflare-worker-secret": "Cloudflare Worker secret on an intel-* Worker (wrangler secret put).",
+    "public-key": "Not a secret: a public verification key distributed with the release trust root.",
+    "operator-supplied-at-runtime": "Supplied by the operator's environment at run time; never stored by the repository or the client. Allowed only with an open_decision."
+  },
+  "credential_name_pattern": "^INTEL_[A-Z0-9_]+$",
+  "max_rotation_days": 180
+}
