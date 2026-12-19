@@ -25,7 +25,7 @@ This is part of the internal engineering intelligence system (#1069). It is not 
 | The archive is safe to read | See [Archive limits](#archive-limits) | see below |
 | Artifact content is never run | Entries are kept as bytes with their SHA-256. Nothing is written to disk, imported, evaluated or spawned | — |
 | Trust comes from the API, never from the artifact | See [Trust and provenance](#trust-and-provenance) | (accepted as `untrusted`) |
-| HTTP errors are named | `classifyHttp` from `scripts/release-evidence.mjs` | `rate-limited`, `permission-denied`, `not-found` |
+| HTTP errors are named | `classifyHttp` (copied from `scripts/release-evidence.mjs` into `tools/intel/lib/http.mjs`, because tools/intel may not import outside itself; the test checks the copies still agree) | `rate-limited`, `permission-denied`, `not-found` |
 
 A refusal returns `{state: "refused", reason, detail, schema_version, collected_at, provenance}`. Every reason is listed in the contract's `refusals` map.
 
@@ -95,7 +95,7 @@ The envelope has the fields `schema_version`, `collected_at`, `trust`, `trust_re
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-collector.mjs
 ```
 
-Result on this branch: **116/116 passed**, offline. `test/lib/net-guard.mjs` blocks real network access; the GitHub API and the storage host are fakes that record every request. Every zip is built by the test, including hostile ones. The token and key are made-up strings.
+Result on this branch: **118/118 passed**, offline. `test/lib/net-guard.mjs` blocks real network access; the GitHub API and the storage host are fakes that record every request. Every zip is built by the test, including hostile ones. The token and key are made-up strings.
 
 What the test covers:
 - **Positive control:** a trusted artifact is accepted, the envelope validates, and the signature verifies. Changing the body, the nonce or the key breaks the signature.

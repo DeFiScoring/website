@@ -342,6 +342,16 @@ await archive([{ name: "x", data: "1" }], "a zip64 marker", "unsupported-zip", {
 
 // ── boundaries ──────────────────────────────────────────────────────────────
 {
+  const local = await import("../tools/intel/lib/http.mjs");
+  const orig = await import("../scripts/release-evidence.mjs");
+  const times = ["2026-12-19T10:00:00Z", "2026-12-19T10:00:00.123+02:00", "2026-02-30T00:00:00Z", "2026-12-19 10:00", null, 5, "2026-12-19T24:00:00Z"];
+  const http = [null, { error: true }, { status: 200 }, { status: 410 }, { status: 429 }, { status: 403, headers: { "x-ratelimit-remaining": "0" } }, { status: 403, headers: { "retry-after": "1" } }, { status: 403 }, { status: 401 }, { status: 404 }, { status: 502 }];
+  check("tools/intel/lib/http.mjs agrees with scripts/release-evidence.mjs (isoTimeMs, classifyHttp)",
+    times.every((t) => local.isoTimeMs(t) === orig.isoTimeMs(t)) && http.every((r) => local.classifyHttp(r) === orig.classifyHttp(r)));
+  const libs = ["collector.mjs", "backfill.mjs", "http.mjs"].map((f) => path.join(root, "tools/intel/lib", f)).filter((f) => fs.existsSync(f));
+  check("the collector libraries import nothing outside tools/intel (INT-003 isolation)", libs.every((f) => !/from\s+["']\.\.\/\.\.\//.test(fs.readFileSync(f, "utf8"))));
+}
+{
   const src = read("tools/intel/lib/collector.mjs");
   check("the collector never executes or writes artifact content", !/node:child_process|\beval\(|new Function|import\(|writeFile|createWriteStream|vm\./.test(src));
   check("the collector holds no secret value", !/INTEL_COLLECTOR_SIGNING_KEY\s*=|ghp_|github_pat_/.test(src));

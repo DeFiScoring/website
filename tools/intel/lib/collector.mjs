@@ -41,7 +41,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { classifyHttp, isoTimeMs } from "../../../scripts/release-evidence.mjs";
+import { classifyHttp, isoTimeMs } from "./http.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CONTRACT = JSON.parse(fs.readFileSync(path.join(here, "../contracts/collector-upload.v1.json"), "utf8"));

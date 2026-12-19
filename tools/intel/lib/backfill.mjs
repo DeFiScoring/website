@@ -16,7 +16,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { classifyHttp, isoTimeMs } from "../../../scripts/release-evidence.mjs";
+import { classifyHttp, isoTimeMs } from "./http.mjs";
 import { collectArtifact, canonicalJson, CONTRACT as COLLECTOR } from "./collector.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));

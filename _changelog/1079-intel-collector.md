@@ -11,4 +11,4 @@
 
   Artifact content is never executed. Trust and provenance come from the API, never from the artifact. A fork or pull-request artifact is accepted only as `untrusted`.
 - `tools/intel/contracts/collector-upload.v1.json` is the versioned contract (`intel.collector-upload/1.0.0`, provisional until INT-007 and INT-018). It covers the upload envelope, the HMAC signature, the limits and the refusal codes. A collector workflow context check and a workflow lint are included; `docs/intel/collector.md` documents everything, and `docs/intel/collector.workflow.example.yml` is an example workflow that is not active.
-- `test/intel-collector.mjs` runs 116 offline checks. Internal only: no workflow, secret, required check or production file changes.
+- `test/intel-collector.mjs` runs 118 offline checks. Internal only: no workflow, secret, required check or production file changes.
