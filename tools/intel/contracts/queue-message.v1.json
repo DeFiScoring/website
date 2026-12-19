@@ -1,0 +1,413 @@
+{
+  "$comment": "Queue message, idempotency ledger, retry, dead-letter and replay contract (INT-017, DeFiScoring/website#1085). Internal engineering-intelligence pipeline only. tools/intel/lib/queue.js implements it; test/intel-queue.mjs fails when the two disagree. Breaking changes bump contract_version and add queue-message.v2.json. Wrangler queue configuration is proposed in docs/intel/queue.md and is not applied by this change.",
+  "contract": "intel.queue",
+  "contract_version": "1",
+  "status": "proposed",
+  "message": {
+    "type": "object",
+    "additionalProperties": false,
+    "version": 1,
+    "max_bytes": 2048,
+    "forbidden_keys": [
+      "__proto__",
+      "constructor",
+      "prototype"
+    ],
+    "required": [
+      "v",
+      "message_id",
+      "kind",
+      "digest",
+      "provenance_id",
+      "enqueued_at",
+      "producer"
+    ],
+    "field_order": [
+      "v",
+      "message_id",
+      "kind",
+      "digest",
+      "provenance_id",
+      "enqueued_at",
+      "producer",
+      "replay_of",
+      "replay_count"
+    ],
+    "properties": {
+      "v": {
+        "type": "integer",
+        "const": 1
+      },
+      "message_id": {
+        "type": "string",
+        "pattern": "^(?:[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+        "description": "ULID (Crockford base32) or lowercase UUID; unique per enqueue; never reused for a different effect"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "artifact.ingested"
+        ]
+      },
+      "digest": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "description": "quarantine digest of the artifact"
+      },
+      "provenance_id": {
+        "type": "string",
+        "pattern": "^prov_[0-9a-f]{32}$",
+        "description": "quarantine provenance row id; must be recorded for digest"
+      },
+      "enqueued_at": {
+        "type": "string",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,3})?Z$",
+        "description": "UTC ISO-8601 with Z"
+      },
+      "producer": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+        "description": "collector instance id"
+      },
+      "replay_of": {
+        "type": "string",
+        "pattern": "^(?:[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+        "description": "optional; root message_id of the replay lineage; present only with replay_count"
+      },
+      "replay_count": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3,
+        "description": "optional; 1-based replay number in the lineage"
+      }
+    },
+    "malformed_handling": "poison: dead-lettered at once with a reason, acknowledged, never retried"
+  },
+  "effect_key": {
+    "format": "<kind>:<digest>",
+    "pattern": "^artifact\\.ingested:sha256:[0-9a-f]{64}$"
+  },
+  "ledger": {
+    "states": [
+      "received",
+      "processing",
+      "retry",
+      "done",
+      "dead"
+    ],
+    "claimable_states": [
+      "received",
+      "retry"
+    ],
+    "transitions": [
+      [
+        "(none)",
+        "processing",
+        "claim"
+      ],
+      [
+        "received",
+        "processing",
+        "claim"
+      ],
+      [
+        "retry",
+        "processing",
+        "claim"
+      ],
+      [
+        "processing*",
+        "processing",
+        "claim (lease expired; previous holder loses ownership)"
+      ],
+      [
+        "processing",
+        "done",
+        "complete (owner only)"
+      ],
+      [
+        "processing",
+        "retry",
+        "release after a transient error (owner only)"
+      ],
+      [
+        "processing",
+        "dead",
+        "permanent error, max attempts or bad result (owner only)"
+      ],
+      [
+        "processing*",
+        "retry",
+        "reconcile: stale lease released"
+      ],
+      [
+        "received",
+        "dead",
+        "reconcile: object missing / platform dead letter"
+      ],
+      [
+        "retry",
+        "dead",
+        "reconcile: object missing / platform dead letter"
+      ],
+      [
+        "processing*",
+        "dead",
+        "reconcile: object missing / platform dead letter"
+      ],
+      [
+        "dead",
+        "received",
+        "replay (reviewer, audited)"
+      ]
+    ],
+    "lease": "processing holds owner + lease_until; an expired lease may be re-claimed and the previous owner can no longer complete, release or dead-letter",
+    "proposed_tables": {
+      "$comment": "Intended D1 shape; the schema is owned by INT-019 (DeFiScoring/website#1087). No migration in this change.",
+      "intel_queue_messages": [
+        "message_id",
+        "effect_key",
+        "first_seen_at",
+        "last_seen_at",
+        "deliveries"
+      ],
+      "intel_queue_effects": [
+        "effect_key",
+        "kind",
+        "digest",
+        "state",
+        "attempts",
+        "owner",
+        "lease_until",
+        "message_id",
+        "body",
+        "result",
+        "last_error_class",
+        "last_error",
+        "dead_reason",
+        "first_seen_at",
+        "updated_at",
+        "done_at"
+      ],
+      "intel_queue_findings": [
+        "kind",
+        "key",
+        "digest",
+        "first_seen_at"
+      ],
+      "intel_queue_dlq": [
+        "dlq_id",
+        "message_id",
+        "effect_key",
+        "poison",
+        "body",
+        "raw",
+        "reason",
+        "error_class",
+        "error_message",
+        "attempts",
+        "platform_attempts",
+        "first_seen_at",
+        "last_seen_at",
+        "dead_at",
+        "state",
+        "replayed_by",
+        "replayed_at",
+        "replay_message_id"
+      ],
+      "intel_queue_audit": [
+        "audit_id",
+        "action",
+        "actor_role",
+        "actor_id",
+        "at",
+        "reason",
+        "message_id",
+        "effect_key",
+        "prior_state",
+        "replay_count",
+        "new_message_id",
+        "outcome"
+      ]
+    }
+  },
+  "retry_policy": {
+    "defaults": {
+      "max_attempts": 5,
+      "base_delay_s": 10,
+      "max_delay_s": 600,
+      "lease_s": 120
+    },
+    "bounds": {
+      "max_attempts": {
+        "min": 1,
+        "max": 10
+      },
+      "base_delay_s": {
+        "min": 1,
+        "max": 3600
+      },
+      "max_delay_s": {
+        "min": 1,
+        "max": 43200
+      },
+      "lease_s": {
+        "min": 10,
+        "max": 900
+      }
+    },
+    "backoff": "delay_s(n) = min(max_delay_s, base_delay_s * 2^(n-1) + floor(r * base_delay_s)), r = random() in [0,1)",
+    "attempt_counting": "attempts = claims of the effect key (survives consumer crashes); transient failure at attempts >= max_attempts dead-letters; a claim beyond max_attempts dead-letters without running the handler",
+    "max_result_bytes": 2048
+  },
+  "outcomes": {
+    "DONE": "done",
+    "DUPLICATE": "duplicate",
+    "DEAD_DUPLICATE": "dead_duplicate",
+    "BUSY": "busy",
+    "RETRY": "retry",
+    "DEAD": "dead",
+    "POISON": "poison",
+    "LEASE_LOST": "lease_lost",
+    "STORE_ERROR": "store_error"
+  },
+  "dlq_record": {
+    "fields": [
+      "dlq_id",
+      "message_id",
+      "effect_key",
+      "poison",
+      "body",
+      "raw",
+      "reason",
+      "error_class",
+      "error_message",
+      "attempts",
+      "platform_attempts",
+      "first_seen_at",
+      "last_seen_at",
+      "dead_at",
+      "state",
+      "replayed_by",
+      "replayed_at",
+      "replay_message_id"
+    ],
+    "states": [
+      "dead",
+      "replayed",
+      "superseded"
+    ],
+    "max_error_chars": 512,
+    "max_raw_chars": 512,
+    "redaction": "error text and raw poison bodies are redacted (tokens, keys, credentials, opaque runs of 32+ characters other than lowercase hex) before truncation"
+  },
+  "audit_record": {
+    "fields": [
+      "audit_id",
+      "action",
+      "actor_role",
+      "actor_id",
+      "at",
+      "reason",
+      "message_id",
+      "effect_key",
+      "prior_state",
+      "replay_count",
+      "new_message_id",
+      "outcome"
+    ],
+    "actions": [
+      "queue.replay",
+      "queue.replay.denied",
+      "queue.replay.result"
+    ],
+    "max_reason_chars": 500,
+    "order": "the queue.replay record is appended before any state change or re-enqueue; failure to append refuses the replay"
+  },
+  "replay": {
+    "max_replays": 3,
+    "lineage": "new message_id; replay_of = root message_id; replay_count increments"
+  },
+  "reconcile": {
+    "finding_kinds": [
+      "orphan_object",
+      "missing_object",
+      "missing_after_done",
+      "foreign_key"
+    ]
+  },
+  "identity": {
+    "shape": "plain object { role, id } read once via quarantine snapshotPlain; string roles are invalid_identity",
+    "required": [
+      "role",
+      "id"
+    ],
+    "id_pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+    "consumer_default": {
+      "role": "processor",
+      "id": "intel-queue-consumer"
+    },
+    "authorize": "receives the frozen snapshot and must bind role and id to the authenticated principal"
+  },
+  "actions": {
+    "REPLAY": "queue.replay",
+    "RECONCILE": "queue.reconcile"
+  },
+  "policy": {
+    "collector": [],
+    "processor": [
+      "queue.reconcile"
+    ],
+    "reviewer": [
+      "queue.replay",
+      "queue.reconcile"
+    ],
+    "release": [],
+    "sync": []
+  },
+  "quarantine_classification": {
+    "transient": [
+      "store_error",
+      "unregistered"
+    ],
+    "missing": [
+      "missing",
+      "not_found"
+    ],
+    "other": "artifact_rejected (permanent); provenance_mismatch with no rows recorded is transient"
+  },
+  "reasons": {
+    "MALFORMED_BODY": "malformed_body",
+    "TOO_LARGE": "too_large",
+    "FORBIDDEN_KEY": "forbidden_key",
+    "UNKNOWN_FIELD": "unknown_field",
+    "MISSING_FIELD": "missing_field",
+    "BAD_VERSION": "bad_version",
+    "BAD_MESSAGE_ID": "bad_message_id",
+    "BAD_KIND": "bad_kind",
+    "BAD_DIGEST": "bad_digest",
+    "BAD_PROVENANCE_ID": "bad_provenance_id",
+    "BAD_TIMESTAMP": "bad_timestamp",
+    "BAD_PRODUCER": "bad_producer",
+    "BAD_REPLAY": "bad_replay",
+    "MESSAGE_ID_CONFLICT": "message_id_conflict",
+    "PERMANENT_ERROR": "permanent_error",
+    "MAX_ATTEMPTS_EXCEEDED": "max_attempts_exceeded",
+    "BAD_RESULT": "bad_result",
+    "ARTIFACT_MISSING": "artifact_missing",
+    "ARTIFACT_REJECTED": "artifact_rejected",
+    "PLATFORM_DEAD_LETTER": "platform_dead_letter",
+    "DENIED": "denied",
+    "LOCAL_CLIENT_DENIED": "local_client_denied",
+    "INVALID_IDENTITY": "invalid_identity",
+    "REASON_REQUIRED": "reason_required",
+    "NOT_IN_DLQ": "not_in_dlq",
+    "ALREADY_REPLAYED": "already_replayed",
+    "NOT_REPLAYABLE": "not_replayable",
+    "REPLAY_LIMIT": "replay_limit",
+    "EFFECT_DONE": "effect_done",
+    "AUDIT_FAILED": "audit_failed",
+    "ENQUEUE_FAILED": "enqueue_failed",
+    "STORE_ERROR": "store_error"
+  }
+}
