@@ -1,0 +1,80 @@
+{
+ "schema": "intel.rejected-solution/1",
+ "id": "rs1:fe6223216097831d1e1ff70b6ccc7cdd6f50d4c2b62abb209d340cf4dffd8dae",
+ "polarity": "rejected",
+ "knowledge_state": "knowledge-candidate",
+ "problem": {
+  "summary": "Make the freshness budget inclusive at stale_after (owner decision on #759).",
+  "issues": [
+   "#759",
+   "#362"
+  ],
+  "fingerprint": null,
+  "regression_fixture": null
+ },
+ "approach": {
+  "summary": "Make both freshness boundaries inclusive: a value exactly at withhold_after is still stale, not expired.",
+  "change": "worker/lib/freshness.js: `a < b.withhold_after_ms ? STALE` changed to `a <= b.withhold_after_ms ? STALE`",
+  "status": "tried"
+ },
+ "context": {
+  "revision": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "files": [
+   {
+    "path": "worker/lib/freshness.js",
+    "sha256": "697d0838204ca33fbbb3fa1bd06b172ea466805f40764dfe2654b06ee5fe7e91"
+   }
+  ],
+  "environment": "Node 22, offline, test/lib/net-guard.mjs preloaded"
+ },
+ "reason": {
+  "code": "regressed",
+  "detail": "The owner decision covers stale_after only. Extending it to withhold_after serves values the release gate requires to be withheld: at exactly the withhold age they stay usable instead of expired.",
+  "evidence": [
+   {
+    "kind": "test_run",
+    "ref": "node test/release-candidates.mjs at 681edb54 with the one-line change",
+    "observed": "exit 1; 4 unresolved #362 findings, e.g. freshness(wallet_score, at withhold): age 14.0d >= withhold 14.0d but status stale",
+    "verification": "re_run"
+   },
+   {
+    "kind": "test_run",
+    "ref": "node test/freshness.mjs at 681edb54 with the one-line change",
+    "observed": "64/66; 'scoreFreshness: at the withhold budget it is expired' and the 56-case boundary table fail",
+    "verification": "re_run"
+   },
+   {
+    "kind": "commit",
+    "ref": "10440bcdbbd853a74d4546b963bd1786d0b6c8d7",
+    "observed": "commit message: 'The withhold limit is unchanged.'",
+    "verification": "recorded"
+   }
+  ]
+ },
+ "invalidation": {
+  "criteria": [
+   {
+    "kind": "file_changed",
+    "path": "worker/lib/freshness.js"
+   },
+   {
+    "kind": "decision_reversed",
+    "ref": "#759 owner decision 2026-12-16 (inclusive at stale_after only)"
+   },
+   {
+    "kind": "review_after",
+    "at": "2027-06-19T00:00:00Z"
+   }
+  ]
+ },
+ "provenance": {
+  "recorded_by": "DFS-20261219-INT-S14",
+  "recorded_at": "2026-12-19T16:30:00Z",
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "source_refs": [
+   "#759",
+   "PR #906",
+   "experiment re-run 2026-12-19 by DFS-20261219-INT-S14"
+  ]
+ }
+}
