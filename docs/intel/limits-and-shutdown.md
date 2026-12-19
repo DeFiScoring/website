@@ -1,0 +1,154 @@
+# Intel cost limits, retention and emergency shutdown (INT-006, #1074)
+
+Status: **proposed**. Claimed by session `DFS-20261219-INT-S02`. Audited on
+`main` `0fb0165a`; the intel system had no limits there.
+
+| | |
+|---|---|
+| Contract | `tools/intel/contracts/limits.v1.json` (schema `intel.limits`, version 1) |
+| Module | `tools/intel/lib/limits.mjs` (pure; injected counter store and clock; imports nothing from `worker/`) |
+| Tests | `node test/intel-limits.mjs` |
+| Depends on | `tools/intel/contracts/identities.v1.json` (INT-004, #1072) for identity names |
+
+**No spending is authorized.** The contract requires `spending.authorized: false`
+and `spending.budget: null`; the validator refuses anything else. Every figure
+below is a proposed starting value in usage units (requests, bytes, rows,
+milliseconds), not a price. The designated owner confirms or changes them after
+a baseline run. Nothing in the code raises a limit, a budget or a plan.
+
+The production Worker's equivalents (`worker/lib/workload-isolation.js`,
+`docs/architecture/data-plane.json` retention) were followed as patterns. They are not
+imported or shared: the intel system has its own resources (INT-002, #1070).
+
+## 1. Request and byte quotas
+
+Fixed windows keyed by `floor(now / window_s)`. A request is counted against its
+identity's window and then the global window; if either is over its limit,
+neither keeps the request (it is subtracted again) and the answer is a refusal
+with `retry_after_s` set to the end of the window. The store never over-admits;
+under concurrency it can over-refuse briefly, which is the safe side.
+
+| Identity | Window | Requests | Bytes | One request |
+|---|---|---|---|---|
+| `collector` | 1 h | 600 | 256 MiB | 25 MiB |
+| `reviewer` | 1 h | 300 | 1 MiB | 64 KiB |
+| `sync` | 1 h | 120 | 64 KiB | 4 KiB |
+| all identities together | 24 h | 20,000 | 2 GiB | — |
+
+`processor` and `release` have no external request quota: the processor is
+bounded by the queue (§3) and the release job by its environment approval.
+
+Refusal reasons: `malformed-request`, `unknown-identity`, `object-too-large`,
+`quota-requests`, `quota-bytes`, `global-requests`, `global-bytes`, and
+`store-unavailable` (the counter store failed: **refuse**, never admit blind).
+
+The counter store is injected. `memoryCounterStore()` serves tests and local
+emulation; the durable store (a Durable Object or a D1 row with an atomic
+update) comes with the resources of INT-002.
+
+## 2. Retention classes
+
+| Class | Store | Kept for | Rule |
+|---|---|---|---|
+| `quarantine` | R2 | 14 days | unadmitted artifacts |
+| `rejected` | R2 | 7 days | refused at admission; the decision itself stays in `audit-log` |
+| `dead-letter` | queue | 14 days | exhausted retries (INT-017) |
+| `operational-log` | logs | 30 days | never contains a secret value (INT-004) |
+| `admitted-artifact` | R2 | 365 days | unless a live release cites it |
+| `metadata` | D1 | 400 days | run, artifact and provenance metadata |
+| `audit-log` | D1 | 400 days | append-only decisions, including kill-switch changes |
+| `release` | R2 | while referenced | signed manifests, at least as long as their revocations |
+
+`retentionDecision` answers one of:
+- `delete`: the record's age reached the class's days.
+- `keep`: within retention, cited by a live release, or kept while referenced.
+- `hold`: a legal hold names the record; this wins over every class.
+- `report`: unknown class, malformed record, or unknown or future age. Such a
+  record is **never deleted**; an operator classifies it.
+
+`sweepPlan` groups a batch into those four lists. Deleting is the caller's job,
+and only for `delete`.
+
+## 3. Queue backpressure
+
+Read before a submission is enqueued.
+
+| Metric | Defer (429, Retry-After 60 s) | Reject (503, Retry-After 300 s) |
+|---|---|---|
+| queue depth | ≥ 5,000 | ≥ 20,000 |
+| age of the oldest message | ≥ 15 min | ≥ 60 min |
+
+Rejection wins over deferral. Missing, negative or non-numeric metrics give
+`defer` with `queue-state-unknown`: nothing is accepted onto a queue whose state
+cannot be read.
+
+## 4. Ingestion kill switch
+
+One value, `INTEL_INGEST_STATE`, read at the start of every operation. Only the
+exact strings `enabled`, `drain` and `stopped` count. Anything else is read as
+`stopped`: missing, unreadable, `"Enabled"`, `" enabled"`, `"true"`, `1`.
+
+| Operation | enabled | drain | stopped |
+|---|---|---|---|
+| `ingest.submit` | yes | no | no |
+| `queue.consume` | yes | yes | no |
+| `admission.decide` | yes | yes | no |
+| `release.publish` | yes | no | no |
+| `release.read` | yes | yes | yes |
+| `revocation.publish` | yes | yes | yes |
+| `revocation.read` | yes | yes | yes |
+
+Revocations keep working when stopped, so a bad release can still be withdrawn
+from clients during an incident (INT-029). An operation the table does not list
+is refused in every state.
+
+### Shutting down
+
+Immediate. Set `INTEL_INGEST_STATE` to `stopped` (or `drain` to finish the
+queue first) on the intel Worker. `transition()` needs only a reason, and
+records an `audit-log` entry.
+
+### Recovery (documented and enforced)
+
+`stopped` never goes straight to `enabled` (`recover-through-drain`).
+
+1. **Find the cause.** Record it in the reason. Check the budget alerts (§5) and
+   the dead-letter queue.
+2. **`stopped` → `drain`**, with a named approver. The queue drains; no new
+   submissions are accepted.
+3. **Verify.** Backpressure answers `accept`, the dead-letter queue is triaged,
+   and budget alerts are below 100%.
+4. **`drain` → `enabled`**, with a named approver.
+5. **Watch one full quota window**, then close the incident.
+
+Every transition returns an `audit` record (`class: audit-log`, from, to,
+reason, approver). A missing reason (`reason-required`) or approver
+(`approver-required`) refuses the change.
+
+## 5. Budget alerts
+
+Six usage metrics: `requests`, `ingested_bytes`, `stored_bytes`,
+`queue_operations`, `d1_rows_written`, `worker_cpu_ms`. Each is compared with a
+per-metric budget that the owner sets outside the repository.
+
+| Used | Level | Action |
+|---|---|---|
+| ≥ 50% | info | notify |
+| ≥ 80% | high | notify |
+| ≥ 100% | critical | `recommend-stop`: an operator sets the kill switch to `stopped` |
+| no budget | warn (`budget-not-set`) | none |
+| no usage figure | warn (`usage-unknown`) | none |
+
+An alert never spends, raises a limit or changes a plan. Where alerts are
+delivered (email, chat, a status page) is an owner decision. INT-002 (#1070)
+provisions it; it is not configured here.
+
+## Dependencies and limits of this change
+
+- INT-002 (#1070) provides the durable counter store, the switch storage and
+  the queue metrics; until then the module runs on fixtures.
+- INT-004 (#1072) supplies the identity names; the validator cross-checks them.
+- INT-013 and INT-017 (#1081, #1085) call `admitRequest`, `backpressure` and
+  `operationAllowed` at the route and consumer. Nothing calls them yet.
+- The figures are unmeasured proposals. #1069 (INT-001) and the owner set the
+  final values.

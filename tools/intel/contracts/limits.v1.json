@@ -1,0 +1,66 @@
+{
+  "schema": "intel.limits",
+  "version": 1,
+  "issue": "#1074 (INT-006)",
+  "status": "proposed",
+  "_comment": "Quotas, retention, queue backpressure, the ingestion kill switch and budget alerts of the internal Local AI Engineering Intelligence system. Every figure is a proposed starting value in usage units, to be confirmed by the designated owner after a baseline run; none is a price. Nothing here authorizes spending. Validated by tools/intel/lib/limits.mjs (validateLimits) and test/intel-limits.mjs; operations in docs/intel/limits-and-shutdown.md.",
+  "spending": {
+    "authorized": false,
+    "budget": null,
+    "note": "No spend, plan change or quota increase is authorized by this contract or by any code that reads it. A budget is an owner decision recorded outside the repository; until it is set, budget alerts report budget-not-set."
+  },
+  "quotas": {
+    "_comment": "Fixed windows keyed by floor(now / window_s). max_bytes counts request bodies; max_object_bytes caps one request. Identities are those of tools/intel/contracts/identities.v1.json; processor and release have no external request quota (they are bounded by the queue and by release approvals).",
+    "per_identity": {
+      "collector": { "window_s": 3600, "max_requests": 600, "max_bytes": 268435456, "max_object_bytes": 26214400 },
+      "reviewer": { "window_s": 3600, "max_requests": 300, "max_bytes": 1048576, "max_object_bytes": 65536 },
+      "sync": { "window_s": 3600, "max_requests": 120, "max_bytes": 65536, "max_object_bytes": 4096 }
+    },
+    "global": { "window_s": 86400, "max_requests": 20000, "max_bytes": 2147483648 }
+  },
+  "retention": {
+    "_comment": "days is the age after which a record of the class may be deleted; null means kept while referenced (see rule). A legal hold keeps any record regardless of class. A record of an unknown class is never deleted; it is reported.",
+    "classes": {
+      "quarantine": { "store": "r2", "days": 14, "rule": "Unadmitted artifacts. Deleted 14 days after receipt unless admitted, rejected earlier, or held." },
+      "rejected": { "store": "r2", "days": 7, "rule": "Artifacts refused at admission; kept 7 days for appeal, then deleted. The decision record stays (audit-log)." },
+      "dead-letter": { "store": "queue", "days": 14, "rule": "Messages that exhausted their retries (INT-017); inspected, replayed or dropped within 14 days." },
+      "operational-log": { "store": "logs", "days": 30, "rule": "Worker and job logs. Never contain secret values (INT-004)." },
+      "admitted-artifact": { "store": "r2", "days": 365, "rule": "Content-addressed admitted artifacts; deleted after 365 days unless a live release cites them." },
+      "metadata": { "store": "d1", "days": 400, "rule": "Run, artifact and provenance metadata." },
+      "audit-log": { "store": "d1", "days": 400, "rule": "Append-only admission, release, revocation and kill-switch decisions." },
+      "release": { "store": "r2", "days": null, "rule": "Signed release manifests: kept while any client may hold them, and at least as long as their revocation notices." }
+    }
+  },
+  "backpressure": {
+    "_comment": "Applied before a submission is enqueued. defer answers 429 with Retry-After; reject answers 503. Unknown or malformed queue metrics defer (fail safe, no data accepted on a blind queue).",
+    "depth": { "defer_at": 5000, "reject_at": 20000 },
+    "oldest_age_s": { "defer_at": 900, "reject_at": 3600 },
+    "retry_after_s": { "defer": 60, "reject": 300 }
+  },
+  "kill_switch": {
+    "_comment": "One switch, read at the start of every operation. Any value other than the three states (missing, unreadable, mistyped, extra whitespace or case) is read as stopped.",
+    "name": "INTEL_INGEST_STATE",
+    "states": ["enabled", "drain", "stopped"],
+    "fail_closed_to": "stopped",
+    "operations": {
+      "ingest.submit": { "enabled": true, "drain": false, "stopped": false },
+      "queue.consume": { "enabled": true, "drain": true, "stopped": false },
+      "admission.decide": { "enabled": true, "drain": true, "stopped": false },
+      "release.publish": { "enabled": true, "drain": false, "stopped": false },
+      "release.read": { "enabled": true, "drain": true, "stopped": true },
+      "revocation.publish": { "enabled": true, "drain": true, "stopped": true },
+      "revocation.read": { "enabled": true, "drain": true, "stopped": true }
+    },
+    "transitions": {
+      "_comment": "Shutting down is immediate and needs only a reason. Leaving stopped goes through drain, and each step back up names an approver.",
+      "allowed": [["enabled", "drain"], ["enabled", "stopped"], ["drain", "stopped"], ["drain", "enabled"], ["stopped", "drain"]],
+      "require_approver": [["drain", "enabled"], ["stopped", "drain"]]
+    }
+  },
+  "budget_alerts": {
+    "_comment": "Usage-unit metrics compared with an owner-set budget per metric. Alerts only: at 100% the recommended action is to set the kill switch to stopped, which an operator does. Nothing raises a limit or a budget.",
+    "thresholds_pct": [50, 80, 100],
+    "metrics": ["requests", "ingested_bytes", "stored_bytes", "queue_operations", "d1_rows_written", "worker_cpu_ms"],
+    "at_100_pct": "recommend-stop"
+  }
+}
