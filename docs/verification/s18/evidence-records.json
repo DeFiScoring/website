@@ -678,9 +678,9 @@
    "issue": 821,
    "criterion": "Reject a measured claim without fixture or cohort, version, population, uncertainty, reviewer and result.",
    "expected": "refused: a quantitative claim with only a reviewer",
-   "observed": "accepted",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "refused measured_claim_missing:fixture_or_cohort,version,population,uncertainty,result",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "E02",
@@ -705,45 +705,45 @@
    "issue": 821,
    "criterion": "Conflicted reviewer differing from an author only by case and whitespace.",
    "expected": "refused as conflicted",
-   "observed": "accepted",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "refused conflicted_reviewer",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "E05",
    "issue": 821,
    "criterion": "Independent check with no author list supplied.",
    "expected": "refused: independence cannot be established without authors",
-   "observed": "accepted",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "refused authors_required_for_independent_check",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "E06",
    "issue": 821,
    "criterion": "Reopening after a new source revision removes the measured status and its claim.",
    "expected": "status planned, permitted_claim none",
-   "observed": "status planned, permitted_claim \"measured: 40% fewer misses\"",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "status planned, permitted_claim \"none\"",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "E07",
    "issue": 821,
    "criterion": "A superseded row permits no claim.",
    "expected": "permitted_claim none",
-   "observed": "status withdrawn, permitted_claim \"measured: 40% fewer misses\"",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "status withdrawn, permitted_claim \"none\"",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "E08",
    "issue": 821,
    "criterion": "A superseded (withdrawn) row cannot be revived by a later evidence event.",
    "expected": "refused",
-   "observed": "accepted, status reproduced",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "refused",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "E09",

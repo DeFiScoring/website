@@ -1,6 +1,6 @@
 /* DeFiScoring – on-chain snapshot for the browser
  *
- *   GET /api/onchain/snapshot?wallet=0x…[&chains=ethereum,arbitrum]
+ *   GET /api/onchain/snapshot?wallet=0x…[&chains=ethereum,arbitrum][&fiat=JPY]
  *
  * Replaces the direct browser→public-RPC calls that assets/js/defi-onchain.js
  * used to make against eth.llamarpc.com, polygon-rpc.com and CoinGecko.
@@ -18,11 +18,22 @@
  * → Moralis → Etherscan) the rest of the worker uses, and a chain that could
  * not be read reports an error instead of a zero balance — "we could not look"
  * and "there is nothing here" are different answers.
+ *
+ * CURRENCY (#73): positions are priced in USD. `price_usd` / `value_usd` are
+ * always dollars. `fiat` names the currency of `price` / `value`: the
+ * requested `?fiat=` when its USD→fiat rate is observed (worker/lib/fx.js),
+ * otherwise USD, with `requested_fiat` and `fx` saying why — the same contract
+ * as /api/portfolio. A holding with no usable price is `price_status:
+ * "unpriced"` (with `unpriced_reason`) and null prices and values, never 0;
+ * a priced one is `price_status: "priced"`, as on /api/portfolio.
  */
 
 import { CHAINS } from "../lib/chains.js";
 import { getNativeBalance, getTransactionCount, getLatestBlockNumber } from "../lib/providers.js";
 import { priceMultipleNatives } from "../lib/prices.js";
+import { getUsdFxRate, FIAT_RE } from "../lib/fx.js";
+import { STATUS } from "../lib/data-status.js";
+import { UNPRICED_NO_NATIVE_PRICE } from "./portfolio.js";
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -78,28 +89,43 @@ export async function handleOnchainSnapshot(request, env, corsHeaders = {}) {
     }
   }));
 
-  // One priced call for every distinct native asset across the set.
+  // One priced call for every distinct native asset across the set, always in
+  // USD (#73): the requested currency is a conversion of that, never a quote
+  // filed under `price_usd`.
   const ids = [...new Set(chains.map((c) => c.nativeCoingeckoId).filter(Boolean))];
   let prices = {};
   try {
-    prices = await priceMultipleNatives(env, url.searchParams.get("fiat") || "USD", ids);
+    prices = await priceMultipleNatives(env, "USD", ids);
   } catch { /* priced positions degrade to unpriced, never to an error */ }
 
-  const fiat = (url.searchParams.get("fiat") || "USD").toLowerCase();
+  const rawFiat = (url.searchParams.get("fiat") || "USD").toUpperCase();
+  const requestedFiat = FIAT_RE.test(rawFiat) ? rawFiat : "USD";
+  const fxProbe = await getUsdFxRate(env, requestedFiat);
+  const fiat = fxProbe.status === STATUS.OBSERVED ? requestedFiat : "USD";
+  const rate = fiat === "USD" ? 1 : fxProbe.rate;
+  const fx = { status: fxProbe.status, requested_fiat: requestedFiat, rate: fxProbe.rate,
+    as_of: fxProbe.as_of, source: fxProbe.source, ...(fxProbe.reason ? { reason: fxProbe.reason } : {}) };
+
   const positions = [];
   for (let i = 0; i < chains.length; i++) {
     const s = snapshots[i];
     if (s.error || !s.nativeAmount) continue;
     const id = chains[i].nativeCoingeckoId;
-    const price = (id && prices[id] && prices[id][fiat]) || 0;
+    const usd = Number(id && prices[id] && prices[id].usd);
+    const priced = Number.isFinite(usd) && usd > 0;
     positions.push({
       name: "Native " + s.symbol,
       chain: s.chainName,
       chainId: s.chain,
       amount: s.nativeAmount,
       symbol: s.symbol,
-      price_usd: price,
-      value_usd: s.nativeAmount * price,
+      // Same per-position words as /api/portfolio's legacy positions.
+      price_status: priced ? "priced" : STATUS.UNPRICED,
+      ...(priced ? {} : { unpriced_reason: UNPRICED_NO_NATIVE_PRICE }),
+      price_usd: priced ? usd : null,
+      value_usd: priced ? s.nativeAmount * usd : null,
+      price: priced ? usd * rate : null,
+      value: priced ? s.nativeAmount * usd * rate : null,
       source: "rpc",
     });
   }
@@ -116,6 +142,9 @@ export async function handleOnchainSnapshot(request, env, corsHeaders = {}) {
     snapshots,
     positions,
     priced: Object.keys(prices).length > 0,
+    fiat,
+    requested_fiat: requestedFiat,
+    fx,
     fetched_at: Date.now(),
   }, 200, corsHeaders);
 }

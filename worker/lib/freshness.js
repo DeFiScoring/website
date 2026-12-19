@@ -16,7 +16,7 @@
 // `budget: "provisional"` for those rows so a consumer can say so.
 // ----------------------------------------------------------------------------
 
-export const FRESHNESS_REGISTRY_VERSION = "1";
+export const FRESHNESS_REGISTRY_VERSION = "2";
 
 // Evaluation results.
 export const FRESHNESS = Object.freeze({
@@ -75,7 +75,7 @@ export const DATASETS = Object.freeze({
   sanctions_list: {
     owner_job: "sanctions-refresh", owner_issue: "#116",
     cadence_ms: 1 * DAY, stale_after_ms: 48 * HOUR, withhold_after_ms: 7 * DAY, approved: false,
-    basis: "daily 03:17 cron; sanctions.js status reads this row (exactly 48 h is stale)",
+    basis: "daily 03:17 cron; sanctions.js status reads this row (exactly 48 h is fresh; inclusive budget, #759)",
     consequence: "screening shows the list age; past withhold the seed floor is the only list",
   },
   nft_floor: {
@@ -125,8 +125,9 @@ function toMs(asOf) {
  *   now     — unix ms (injectable for tests)
  * Returns { dataset, freshness, status, age_ms, as_of, stale_after_ms,
  *           withhold_after_ms, budget: "approved" | "provisional", usable }.
- * Boundaries: age < stale_after is fresh; stale_after <= age < withhold_after
- * is stale; age >= withhold_after is expired.
+ * Boundaries: the freshness budget is inclusive (owner decision, #759,
+ * 2026-12-16): age <= stale_after is fresh; stale_after < age <
+ * withhold_after is stale; age >= withhold_after is expired.
  */
 export function freshness(dataset, asOf, now = Date.now()) {
   const b = budgetFor(dataset);
@@ -145,7 +146,7 @@ export function freshness(dataset, asOf, now = Date.now()) {
     if (age < -CLOCK_SKEW_MS) f = FRESHNESS.INVALID_AGE;
     else {
       const a = Math.max(0, age);
-      f = a < b.stale_after_ms ? FRESHNESS.FRESH : a < b.withhold_after_ms ? FRESHNESS.STALE : FRESHNESS.EXPIRED;
+      f = a <= b.stale_after_ms ? FRESHNESS.FRESH : a < b.withhold_after_ms ? FRESHNESS.STALE : FRESHNESS.EXPIRED;
     }
   }
   return {

@@ -33,9 +33,9 @@ Severity uses the issues' own terms. **Critical** means the acceptance text says
 | S18-F03 | #803 | high, fixed | Every revision withdrawn leaves no current revision | Was: B set current to `-Infinity` (`Math.max()` of an empty set), which the existing suite could not see because `JSON.stringify(-Infinity)` is `"null"`. **Fixed:** B now sets `null` | N02 |
 | S18-F04 | #803 | high, fixed | Exact decimals, integer blocks, and ISO 8601 instants with offsets | Was: A accepted `"1e3"`; A and B accepted block `"100.5"` (B truncated it to 100); A ordered `at` as strings and lost an acknowledgement. **Fixed:** A flags non-decimal amounts (`not_decimal`, as B already did); A and B withhold a non-integer block (`null`, `block_error: not_integer`); A orders by instant and reports an unparseable `at` in `ignored` | R04, R05, N03 |
 | S18-F05 | #871 | medium | The same position shows the same displayed HF on every surface | At HF = 1.00005 exactly, `worker/lib/loan-health.js` (half-up) shows `1.0001` and the Pro report (`canon.js`, half-even) shows `1.0000`. Breach flags use the exact value and are correct | cross-surface |
-| S18-F06 | #821 | high | Reject a measured claim without fixture, version, population, uncertainty, reviewer and result | `reproduced` with only a reviewer, plus the claim "Reduces missed liquidations by 40%", is **accepted**. Detection relies on the literal word "measured" or `claim_kind` | E01 (E02 holds) |
-| S18-F07 | #821 | high | Conflicted reviewer refused | The check only runs when the event carries an `authors` list (E05 accepted without one). It is case- and whitespace-sensitive (`"Session-X "` against `session-x` accepted) | E04, E05 |
-| S18-F08 | #821 | high | Reopening removes the claim. A superseded row permits no claim and stays superseded | After `source_revision` the row is `planned` but keeps `"measured: 40% fewer misses"`. After `supersede` it is `withdrawn` and keeps the claim. A later evidence event revives it to `reproduced` | E06, E07, E08 |
+| S18-F06 | #821 | high, fixed | Reject a measured claim without fixture, version, population, uncertainty, reviewer and result | Was: `reproduced` with only a reviewer and the claim "Reduces missed liquidations by 40%" was accepted, because detection relied on the word "measured". **Fixed:** a claim stating a number or a percentage, or sitting on a measured status, is a measured claim (`isMeasuredClaim`) | E01 (E02 holds) |
+| S18-F07 | #821 | high, fixed | Conflicted reviewer refused | Was: the check ran only when the event carried `authors`, and compared names exactly. **Fixed:** `independently_checked` requires an author list, and names are compared trimmed and without case | E04, E05 |
+| S18-F08 | #821 | high, fixed | Reopening removes the claim. A superseded row permits no claim and stays superseded | Was: reopening and supersession kept `permitted_claim`, and a superseded row could be revived to `reproduced`. **Fixed:** both set `permitted_claim` to `none` (the old claim is kept in `reopened.claim` or `withdrawn_claim`), and a superseded row refuses new evidence (`row_superseded`) | E06, E07, E08 |
 | S18-F09 | #823 | high | Fail closed when time is unknown | A missing `now` or an unparseable `expires_at` gives **permitted**: `NaN` comparisons are false, so expiry never triggers | U02, U03 |
 | S18-F10 | #823 | medium | Matching does not depend on letter case | A matrix entry `"Guaranteed"` never matches. A request kind `"Automated_Credit_Decision"` skips the prohibition and is permitted by the matrix | U05, U06 |
 | S18-F11 | #808 | high, fixed | A wrapper name cannot imply enforceability, accounting treatment, investor protection or legal immunity | Was: "Investor-protected Trust", "Off-balance-sheet vehicle" and "Cash-equivalent note" were shown as `verified`, and an object value bypassed the filter. **Fixed:** the filter reads every string in a value, however nested, and covers more phrasings of each category. A word list still cannot be complete; the annex keeps "Classification remains with the reviewer" | D01–D03, D05 (D04 holds) |
@@ -132,6 +132,12 @@ The probe is not committed, because that module is not on `main`. Run it again o
 - **Behaviour change to note.** The filter now also rejects "insured", "guaranteed", "cash equivalent" and similar wording anywhere in a fact value unless the fact carries `reviewed_legal_statement`. A legitimate fact using such words (for example a reserve held at an insured depository) is withheld until reviewed. That is the conservative reading of the criterion.
 - **Independence.** Written by the session that found the defects. Not independently reviewed.
 
+### Fix record, 2026-12-18 (#821: F06, F07, F08)
+
+- **Evidence.** Seven new checks in `test/risk-evidence-register.mjs` fail on the module at `12e853ac` (20/27) and pass with the fix (27/27). The existing 20 checks still pass. `register.json` regenerates byte-identical, so no seeded row changes. `test/s18-assurance-probes.mjs` reported all six #821 probes fixed, and its known list is updated.
+- **Behaviour change to note.** Any claim containing a digit or `%` is now treated as measured, even if it also says "no measured claim". Free text such as "see 2026 study" would need full evidence too. That is the conservative reading.
+- **Independence.** Written by the session that found the defects. Not independently reviewed.
+
 ## 6. Acceptance status by issue
 
 "Open (owner)" means the criterion needs a person or decision this session cannot supply.
@@ -152,9 +158,9 @@ The probe is not committed, because that module is not on `main`. Run it again o
 
 ### #821
 
-- "Reject a measured claim without …": **failed** (F06).
-- Conflicted reviewer: **partially met** (F07).
-- Superseded measure and reopening: **failed** (F08).
+- "Reject a measured claim without …": **met** after the F06 fix.
+- Conflicted reviewer: **met** after the F07 fix, for authors. Whether the owner role is conflicted is owner decision E03.
+- Superseded measure and reopening: **met** after the F08 fix.
 - Per-study mapping and named owners: **open (owner)**.
 
 ### #823
@@ -187,7 +193,7 @@ The probe is not committed, because that module is not on `main`. Run it again o
 
 1. **#803 integration.** F01–F04 are fixed. The blocker that remains is independent human sign-off, plus the owner decisions on the contract-silent cases in §4.
 2. **#808 external annex.** F11–F13 are fixed. External use stays off until scope, source-rights and intended-use review and an independent sign-off pass (owner).
-3. **#821 claim publication.** F06 and F08. A quantitative claim can be registered without evidence and can survive reopening and supersession.
+3. **#821 claim publication.** F06–F08 are fixed. Owner roles, release gates and per-study mappings are still unassigned (owner).
 4. **#823 external distribution.** F09. The decision fails open when time is unknown.
 5. **#873.** No per-product release rows for portfolio, news, paid analysis or connectors. Every row is `untested`.
 

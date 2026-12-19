@@ -278,6 +278,18 @@ const ev1 = (d) => run(d).ev;
 
 check("card claims no probability, price view or safety", !/probability of (loss|failure|halt) is|price target|\bis safe\b/i.test(CARD));
 
+// #187: an unknown venue share adds no severity, so it must lower confidence and be named, never read as a spread market.
+{
+  const base = FIXTURES.find((f) => f.id === "first_party_data") || FIXTURES.find((f) => f.id === "pos_distributed");
+  const known = evaluateNative(base.dossier, FIXTURE_PARAMS, { as_of: AS_OF });
+  const liq = { ...base.dossier.liquidity }; delete liq.top_venue_share;
+  const unknown = evaluateNative({ ...base.dossier, liquidity: liq }, FIXTURE_PARAMS, { as_of: AS_OF });
+  const LV = ["Low confidence", "Medium confidence", "High confidence"];
+  check("#187: a missing top_venue_share is named (venue_share_unknown) and never raises confidence",
+    unknown.notes.includes("venue_share_unknown") && !known.notes.includes("venue_share_unknown") && LV.indexOf(unknown.confidence_level) <= LV.indexOf(known.confidence_level) && LV.indexOf(unknown.confidence_level) < 2,
+    { known: known.confidence_level, unknown: unknown.confidence_level, notes: unknown.notes });
+}
+
 // ── #621 robustness regressions (point in time, redelivery) ─────────────────
 // Synthetic variants of fixture dossiers; the relational versions run in test/validation-class-robustness.mjs.
 {

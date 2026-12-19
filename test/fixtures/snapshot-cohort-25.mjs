@@ -23,7 +23,8 @@ export function evaluator(params, features) {
     if (!f) return { key, state: "insufficient" };
     if (f.status === "conflicting") return { key, state: "conflicting" };
     if (f.value_text == null || !["observed", "partial", "stale"].includes(f.status)) return { key, state: "insufficient" };
-    return { key, state: "assessed", severity: Math.max(0, Math.min(100, fn(f.value_text))), top_features: [f.feature_key] };
+    // Dated by its feature's window end: an undated dimension reads as stale (#178).
+    return { key, state: "assessed", severity: Math.max(0, Math.min(100, fn(f.value_text))), as_of: f.window_end, top_features: [f.feature_key] };
   };
   return [
     dim("peg", by.price_consensus, (v) => Math.round(Math.abs(1 - Number(v)) * 2000)),

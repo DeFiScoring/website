@@ -5,8 +5,8 @@
   "failures": 0,
   "warnings": 480,
   "invariants": {
-   "checked": 164,
-   "passed": 164
+   "checked": 166,
+   "passed": 166
   },
   "widths": [
    320,
@@ -2721,6 +2721,10 @@
     {
      "desc": "activity log holds no private values",
      "ok": true
+    },
+    {
+     "desc": "activity history kept 90 days, with field counts (S06-2, S06-4)",
+     "ok": true
     }
    ],
    "tabStops": 26,
@@ -3662,6 +3666,10 @@
    "invariants": [
     {
      "desc": "compatibility table claims nothing",
+     "ok": true
+    },
+    {
+     "desc": "activity history kept 90 days, with field counts (S06-2, S06-4)",
      "ok": true
     },
     {

@@ -1,0 +1,97 @@
+{
+  "fixture": "e2e-acceptance/portfolios",
+  "note": "Frozen synthetic portfolio for test/e2e-portfolios.mjs. Every address, key, amount and time is invented. No real person, wallet, protocol or price. fixture_digest is hashOf (worker/lib/pi-hash.js) of every other field.",
+  "tenant_id": "tenant_e2e",
+  "other_tenant_id": "tenant_other",
+  "book_id": "book_e2e",
+  "times": {
+    "join": "2026-12-01T00:00:00Z",
+    "cutoff": "2026-12-15T12:00:00Z",
+    "late": "2026-12-15T12:01:00Z",
+    "remove_b": "2026-12-16T00:00:00Z",
+    "correction_effective": "2026-12-10T00:00:00Z",
+    "correction_known": "2026-12-17T00:00:00Z"
+  },
+  "accounts": {
+    "A": { "chain": 1, "chain_name": "ethereum", "address": "0x0000000000000000000000000000000000000001", "source": "linked", "role": "primary_login", "proof": true },
+    "B": { "chain": 8453, "chain_name": "base", "address": "0x0000000000000000000000000000000000000002", "source": "watched", "role": "member", "proof": true },
+    "C": { "chain": 1, "chain_name": "ethereum", "address": "0x0000000000000000000000000000000000000003", "source": "imported", "role": "member", "proof": true }
+  },
+  "late_correction_account": { "chain": 1, "address": "0x0000000000000000000000000000000000000004", "source": "imported" },
+  "externals": {
+    "EXT": "0x00000000000000000000000000000000000000e1",
+    "ROUTER": "0x00000000000000000000000000000000000000f0",
+    "POOL1": "0x00000000000000000000000000000000000000f1",
+    "POOL2": "0x00000000000000000000000000000000000000f2"
+  },
+  "policy": {
+    "revision": "pol-e2e-1",
+    "market": ["ast_eth"],
+    "token": ["ast_usdc"],
+    "fx": ["EUR"],
+    "supported_chains": ["eip155:1", "eip155:8453"]
+  },
+  "reads": {
+    "A": { "outcome": "ok", "observed_at": "2026-12-15T11:55:00Z", "chain": "eip155:1", "branch": { "height": 100, "hash": "0xh100" }, "input_hash": "in-a",
+      "rows": [
+        { "type": "holding", "asset_id": "ast_usdc", "quantity": "5000" },
+        { "type": "loan", "claim_id": "A-col", "protocol": "lend-x", "scope": "account", "side": "collateral", "asset_id": "ast_eth", "value_usd": "12500", "threshold": "0.80", "issuer": "iss_x", "oracle": "orc_eth" },
+        { "type": "loan", "claim_id": "A-debt", "protocol": "lend-x", "scope": "account", "side": "debt", "asset_id": "ast_usdc", "value_usd": "8000" }
+      ] },
+    "B": { "outcome": "ok", "observed_at": "2026-12-15T11:56:00Z", "chain": "eip155:8453", "branch": { "height": 7, "hash": "0xb7" }, "input_hash": "in-b",
+      "rows": [
+        { "type": "loan", "claim_id": "B-col", "protocol": "lend-y", "scope": "account", "side": "collateral", "asset_id": "ast_eth_base", "value_usd": "1249.9995", "threshold": "0.80", "issuer": "iss_y", "oracle": "orc_eth_base" },
+        { "type": "loan", "claim_id": "B-debt", "protocol": "lend-y", "scope": "account", "side": "debt", "asset_id": "ast_usdc", "value_usd": "1000" }
+      ] },
+    "C": { "outcome": "ok", "observed_at": "2026-12-15T11:50:00Z", "chain": "eip155:1", "branch": { "height": 100, "hash": "0xh100" }, "input_hash": "in-c",
+      "rows": [
+        { "type": "loan", "claim_id": "C-col", "protocol": "lend-x", "scope": "account", "side": "collateral", "asset_id": "ast_eth_c", "value_usd": "2000", "threshold": "0.80", "issuer": "iss_x", "oracle": "orc_eth" },
+        { "type": "loan", "claim_id": "C-debt", "protocol": "lend-x", "scope": "account", "side": "debt", "asset_id": "ast_usdc", "value_usd": "2000" }
+      ] },
+    "market:ast_eth": { "outcome": "ok", "observed_at": "2026-12-15T11:57:00Z", "chain": "eip155:1", "branch": { "height": 101, "hash": "0xh101", "parent_hash": "0xh100" }, "input_hash": "in-m", "rows": [{ "price": "2500.00" }] },
+    "token:ast_usdc": { "outcome": "ok", "observed_at": "2026-12-15T11:57:00Z", "input_hash": "in-t", "rows": [{ "decimals": 6 }] },
+    "fx:EUR": { "outcome": "ok", "observed_at": "2026-12-15T11:58:00Z", "input_hash": "in-f", "rows": [{ "rate": "0.92" }] }
+  },
+  "balance_rows": [
+    { "chain": "eip155:1", "address": "0x0000000000000000000000000000000000000001", "asset_id": "ast_usdc", "quantity": "5000", "source": "linked", "row_ref": "linked:A" },
+    { "chain": "ethereum", "address": "0x0000000000000000000000000000000000000001", "asset_id": "ast_usdc", "quantity": "5000", "source": "watched", "row_ref": "watch:A" },
+    { "chain": "1", "address": "0x0000000000000000000000000000000000000001", "asset_id": "ast_usdc", "quantity": "4999.50", "source": "imported", "row_ref": "csv:A:2" }
+  ],
+  "import_csv": "asset_id,chain,contract,symbol,quantity,label\nast_stbc1,,,,2000.000001,imported-c\n",
+  "movements": [
+    { "chain": "eip155:1", "tx_hash": "0xint1", "event_index": 0, "kind": "transfer", "from": "A", "to": "C", "asset_id": "ast_usdc", "amount": "300" },
+    { "chain": "eip155:8453", "tx_hash": "0xdep1", "event_index": 0, "kind": "transfer", "from": "EXT", "to": "B", "asset_id": "ast_usdc", "amount": "500", "purpose": "deposit" },
+    { "chain": "eip155:1", "tx_hash": "0xswap1", "event_index": 1, "kind": "swap_leg", "route_id": "r1", "from": "A", "to": "POOL1", "asset_id": "ast_usdc", "amount": "200" },
+    { "chain": "eip155:1", "tx_hash": "0xswap1", "event_index": 2, "kind": "swap_leg", "route_id": "r1", "from": "ROUTER", "to": "POOL2", "asset_id": "ast_dai", "amount": "199.50" },
+    { "chain": "eip155:1", "tx_hash": "0xswap1", "event_index": 3, "kind": "swap_leg", "route_id": "r1", "from": "POOL2", "to": "A", "asset_id": "ast_eth", "amount": "0.0655" },
+    { "chain": "eip155:1", "tx_hash": "0xswap1", "event_index": 1, "kind": "swap_leg", "route_id": "r1", "from": "A", "to": "POOL1", "asset_id": "ast_usdc", "amount": "200", "duplicate_receipt": true },
+    { "chain": "eip155:8453", "tx_hash": "0xbnd1", "event_index": 0, "kind": "transfer", "from": "A@8453", "to": "B", "asset_id": "ast_usdc", "amount": "50" }
+  ],
+  "valuation": { "start": "1040", "close": "1557.40" },
+  "scenario": {
+    "as_of": "2026-12-15T12:00:00Z",
+    "feed_id": "feed:synthetic-eth-usd",
+    "late_depth_as_of": "2026-12-15T13:00:00Z",
+    "depth": "10000"
+  },
+  "siwe": {
+    "domain": "defiscoring.com",
+    "key_fill": [17, 34],
+    "unsupported_chain_id": 999999,
+    "rpc_url_chain_1": "http://rpc-chain-1.invalid/"
+  },
+  "expected": {
+    "hf": { "A": "1.2500", "B": "1.0000", "C": "0.8000" },
+    "state": { "A": "healthy", "B": "breached", "C": "breached" },
+    "deficit": { "C": "400.00" },
+    "b_exact_hf": "0.9999996",
+    "pooled_hf_4dp": "1.1455",
+    "a_shocked_hf": "1.0625",
+    "a_shocked_buffer": "500.00",
+    "known_debt_usd": "11000.00",
+    "pool_leg_inputs_total": "399.50",
+    "external_inflow_total": "500",
+    "net_pnl": "17.40"
+  },
+  "fixture_digest": "sha256:f87e02168547ecc99c30d14dbc680d6242f246634e88bb2dc893a7657fa2684b"
+}

@@ -166,8 +166,11 @@ console.log(`INFO  relations run across all class case sets: ${relationCount}`);
         o.status === "abstained" && o.reasons.some((x) => x.includes("exchange_rate_stale")), o);
     }
     for (const o of r.optional) {
-      check(`${name}: NOT APPLICABLE outage for optional ${o.name} (${o.note}): without it the subject is still rated and the dimension is absent, not defaulted`,
-        o.result.status === "rated" && !o.dims.includes(o.name), o);
+      // Absent stays out of the rating. Shown (#189 freeze_controls) it is insufficient, with a reason and no severity standing in for the fact.
+      const dim = o.dimension;
+      const notDefaulted = !dim || (dim.state === "insufficient" && !!dim.reason && dim.severity == null);
+      check(`${name}: NOT APPLICABLE outage for optional ${o.name} (${o.note}): without it the subject is still rated and the dimension is absent or insufficient, never a default severity`,
+        o.result.status === "rated" && notDefaulted, o);
     }
   }
   // Negative control: a bridge that re-denominates the ladder but not the reference size must be caught.
