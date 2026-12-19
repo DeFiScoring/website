@@ -128,4 +128,3 @@ export async function runControlEventCollection(env, {
     deployments: deployments.length,
   };
 }
-
