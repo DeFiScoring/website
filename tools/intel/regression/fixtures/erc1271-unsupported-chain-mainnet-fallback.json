@@ -1,6 +1,6 @@
 {
  "schema": "intel.regression-fixture/1",
- "id": "rf1:daff757c0da888106fd63747541ee81b4d0c5000b39cb9b2b6db739f9d486367",
+ "id": "rf1:8d58f0eb1f2b825c675997314b75b5e626afcdaf0abe55883ef3a4036722282a",
  "slug": "erc1271-unsupported-chain-mainnet-fallback",
  "title": "EIP-1271 proof for an unsupported chain is checked against Ethereum mainnet",
  "knowledge_state": "knowledge-candidate",
@@ -27,7 +27,8 @@
   "tree_paths": [
    "worker/lib"
   ],
-  "probe": "tools/intel/regression/probes/erc1271-unsupported-chain.mjs"
+  "probe": "tools/intel/regression/probes/erc1271-unsupported-chain.mjs",
+  "probe_sha256": "1873a37b9b0d8a96b3777ebaea85c164d37db69c92a7dd5fe75bd41fb49ddfa4"
  },
  "input": {
   "env": {

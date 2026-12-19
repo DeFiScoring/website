@@ -52,7 +52,11 @@ export function canonicalJson(v) {
 
 export const sha256Hex = (s) => createHash("sha256").update(s).digest("hex");
 
-/** The id covers everything that decides the verdict, so editing any of it changes the id. */
+/** The id covers the record content that decides the verdict, including the
+ * probe's SHA-256 (subject.probe_sha256), so editing the record or the probe in
+ * place without recomputing the id is detected. It is an unkeyed content hash:
+ * it detects accidental or partial edits, not a deliberate forgery that
+ * recomputes it; tamper resistance belongs to signed admission (INT-025). */
 export function fixtureId(f) {
   const basis = {
     schema: f.schema, slug: f.slug, revisions: f.revisions, reproducibility: f.reproducibility,
@@ -119,11 +123,12 @@ export function validateFixture(f) {
   const s = f.subject;
   if (!plain(s)) p.push("subject: not an object");
   else {
-    onlyKeys(s, ["paths", "tree_paths", "probe"], "subject", p);
+    onlyKeys(s, ["paths", "tree_paths", "probe", "probe_sha256"], "subject", p);
     if (!Array.isArray(s.paths) || !s.paths.length || !s.paths.every((x) => typeof x === "string" && REL.test(x))) p.push("subject.paths: need relative paths");
     if (!Array.isArray(s.tree_paths) || !s.tree_paths.length || !s.tree_paths.every((x) => typeof x === "string" && REL.test(x))) p.push("subject.tree_paths: need relative paths");
     else if (Array.isArray(s.paths) && !s.paths.every((x) => s.tree_paths.some((t) => x === t || x.startsWith(t.replace(/\/?$/, "/"))))) p.push("subject.tree_paths: must cover every subject path");
     if (typeof s.probe !== "string" || !PROBE.test(s.probe)) p.push("subject.probe: must be tools/intel/regression/probes/<name>.mjs");
+    if (typeof s.probe_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(s.probe_sha256)) p.push("subject.probe_sha256: SHA-256 of the probe file");
   }
 
   // input / expected
@@ -175,17 +180,22 @@ export const VERDICTS = Object.freeze({
 
 export function verdictFor(f, obs) {
   const want = canonicalJson(f.expected.output);
-  const same = (o) => o && o.ok && canonicalJson(o.output) === want;
+  const same = (o) => o && o.ok === true && canonicalJson(o.output) === want;
   if (f.reproducibility.declared === "pending") return { verdict: VERDICTS.PENDING, reason: f.reproducibility.pending_reason };
+  if (obs.probe_changed) return { verdict: VERDICTS.INVALID, reason: "probe_changed_since_recorded" };
   if (!obs.failing || obs.failing.error_kind === "revision_unavailable") return { verdict: VERDICTS.INVALID, reason: "failing_revision_unavailable" };
-  if (obs.failing.error_kind === "probe_crash") return { verdict: VERDICTS.INVALID, reason: "probe_crash_at_failing" };
+  // The failure must be observed as a genuine probe output. A crash, timeout,
+  // network attempt, missing tree path or failed extraction at the failing
+  // revision proves nothing about the defect, so it never counts as reproducing it.
+  if (obs.failing.ok !== true) return { verdict: VERDICTS.INVALID, reason: `failing_observation_${obs.failing.error_kind || "failed"}` };
   if (same(obs.failing)) return { verdict: VERDICTS.NOT_REPRODUCED, reason: "failing_revision_matches_expected" };
+  if (obs.head && obs.head.ok !== true) return { verdict: VERDICTS.INVALID, reason: `head_observation_${obs.head.error_kind || "failed"}` };
   if (f.reproducibility.declared === "open") {
     if (obs.head && same(obs.head)) return { verdict: VERDICTS.OPEN, reason: "fixed_at_head_without_recorded_fix", fixed_at_head: true };
     return { verdict: VERDICTS.OPEN, reason: "fails_at_failing_no_fix_recorded", fixed_at_head: false };
   }
   if (!obs.fixing || obs.fixing.error_kind === "revision_unavailable") return { verdict: VERDICTS.INVALID, reason: "fixing_revision_unavailable" };
-  if (!same(obs.fixing)) return { verdict: VERDICTS.FIX_NOT_VERIFIED, reason: "fixing_revision_differs_from_expected" };
+  if (!same(obs.fixing)) return { verdict: VERDICTS.FIX_NOT_VERIFIED, reason: obs.fixing.ok === true ? "fixing_revision_differs_from_expected" : `fixing_observation_${obs.fixing.error_kind || "failed"}` };
   if (obs.head && !same(obs.head)) return { verdict: VERDICTS.REGRESSED_AT_HEAD, reason: "head_differs_from_expected" };
   return { verdict: VERDICTS.REPRODUCED, reason: "fails_before_fix_passes_after" };
 }

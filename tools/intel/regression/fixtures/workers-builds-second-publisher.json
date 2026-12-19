@@ -1,6 +1,6 @@
 {
  "schema": "intel.regression-fixture/1",
- "id": "rf1:49286222f4b239b2458bfc10fcbc0bc3dc0097be242c262cfbd5f857cc38a907",
+ "id": "rf1:2a43eb5dd51e19faebb64fd674a39e12a9572ebb293f222242c2b127f7de91c0",
  "slug": "workers-builds-second-publisher",
  "title": "Workers Builds publishes a production version for a commit whose release gates failed",
  "knowledge_state": "knowledge-candidate",
@@ -30,7 +30,8 @@
   "tree_paths": [
    "wrangler.jsonc"
   ],
-  "probe": "tools/intel/regression/probes/workers-builds-second-publisher.mjs"
+  "probe": "tools/intel/regression/probes/workers-builds-second-publisher.mjs",
+  "probe_sha256": "1641d9183f482d361a6755a1db7484111a9e819554a4af71d8510fac2fc7ba70"
  },
  "input": null,
  "expected": {

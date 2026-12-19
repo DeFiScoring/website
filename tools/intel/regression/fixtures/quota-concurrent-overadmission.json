@@ -1,6 +1,6 @@
 {
  "schema": "intel.regression-fixture/1",
- "id": "rf1:75e05af70d6eceeba105ce83521bec98c540f0fd3ec27e247ac7089ab7bed5f3",
+ "id": "rf1:4fe7278011e77d0542096678dc74404974d71c0473f8644c44e12bb667c5554d",
  "slug": "quota-concurrent-overadmission",
  "title": "Concurrent quota consumption admits more calls than the tier limit",
  "knowledge_state": "knowledge-candidate",
@@ -30,7 +30,8 @@
    "test/d1.mjs",
    "migrations"
   ],
-  "probe": "tools/intel/regression/probes/quota-concurrent-admission.mjs"
+  "probe": "tools/intel/regression/probes/quota-concurrent-admission.mjs",
+  "probe_sha256": "7d025d2ed4a8564dd88a78aadfb77eab90f4e5087260a09d13a53fca5e4e31aa"
  },
  "input": {
   "concurrent": 40,

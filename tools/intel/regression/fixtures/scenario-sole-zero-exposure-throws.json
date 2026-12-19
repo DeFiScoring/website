@@ -1,6 +1,6 @@
 {
  "schema": "intel.regression-fixture/1",
- "id": "rf1:ba6022d1d961b7b7f92db9b64c22c711e29ea5abac16f4674143d38c255c5a6a",
+ "id": "rf1:d972c2e1b1708543dffcd22766d6d742af2ea54e3956fe3cfcf52af2e91e5681",
  "slug": "scenario-sole-zero-exposure-throws",
  "title": "Scenario engine throws division by zero on a sole zero-valued holding",
  "knowledge_state": "knowledge-candidate",
@@ -28,7 +28,8 @@
   "tree_paths": [
    "worker/lib"
   ],
-  "probe": "tools/intel/regression/probes/scenario-sole-zero-exposure.mjs"
+  "probe": "tools/intel/regression/probes/scenario-sole-zero-exposure.mjs",
+  "probe_sha256": "e8487ff53f02734ab4f3347442a0366c95f67b814c330e40d86ae938f4ea20a2"
  },
  "input": {
   "request": {
@@ -76,15 +77,14 @@
    "threw": null,
    "ok": true,
    "affected_exposure": "0",
-   "share_before_status": "not_defined",
-   "share_before_value": null
+   "share_before_value": null,
+   "share_before_reason_given": true
   },
   "derived_from": "issue_text",
   "source_refs": [
-   "#567: a structured zero-exposure result with an undefined share",
-   "docs/data-contracts/scenarios.md: zero affected exposure is not an error"
+   "#567: a structured zero-exposure result; null shares carrying a reason"
   ],
-  "rationale": "A share over a zero total is undefined, reported as such, and never an exception.",
+  "rationale": "A share over a zero total is undefined: null with a reason, never an exception. The status string the fix chose (not_defined) is not asserted, because #567 does not name it.",
   "derived_by": "DFS-20261219-INT-S14"
  },
  "provenance": {

@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   FIXTURE_SCHEMA, REPRODUCIBILITY, PENDING_REASONS, EXPECTED_SOURCES, VERDICTS,
   validateFixture, fixtureId, verdictFor, canonicalJson,
@@ -136,8 +136,21 @@ const run1 = fixtures.map(({ fixture }) => replayFixture(fixture, { scratch }));
   try {
     const net = runProbe(TP("net-attempt.mjs"), m.dir, null);
     check("a probe that reaches for the network yields network_attempt, not an observation", net.ok === false && net.error_kind === "network_attempt", net);
-    const esc = runProbe(TP("escape-tree.mjs"), m.dir, null);
-    check("a probe cannot load a module from outside the replay tree", esc.ok === false && esc.error_kind === "probe_crash", esc);
+    const outside = path.join(root, "test/fixtures/intel-regression/outside/outside-module.mjs");
+    const esc = runProbe(TP("escape-tree.mjs"), m.dir, { relative_escape: path.relative(m.dir, outside) });
+    check("load() of a valid module outside the replay tree is refused", esc.ok === false && esc.error_kind === "probe_crash", esc);
+    const imp = runProbe(TP("escape-import.mjs"), m.dir, { outside_url: pathToFileURL(outside).href });
+    check("a plain import() of a valid module outside the tree is refused (permission model)", imp.ok === false && imp.error_kind === "probe_crash", imp);
+    const rd = runProbe(TP("escape-fs.mjs"), m.dir, { outside_path: path.join(root, "package.json") });
+    check("fs reads outside the tree are refused", rd.ok === false && rd.error_kind === "probe_crash", rd);
+    const wr = runProbe(TP("write-tree.mjs"), m.dir, null);
+    check("file writes are refused, even inside the tree", wr.ok === false && !fs.existsSync(path.join(m.dir, "planted.txt")), wr);
+    const sp = runProbe(TP("spawn.mjs"), m.dir, null);
+    check("child processes are refused", sp.ok === false, sp);
+    const fg = runProbe(TP("forge-result.mjs"), m.dir, null);
+    check("result lines printed by the probe cannot forge an observation", fg.ok === false && fg.error_kind === "probe_crash" && !JSON.stringify(fg).includes("forged"), fg);
+    const t0 = Date.now(), hg = runProbe(TP("hang.mjs"), m.dir, null, { timeoutMs: 1500 });
+    check("a probe that never returns is stopped as timeout", hg.ok === false && hg.error_kind === "timeout" && Date.now() - t0 < 10000, hg);
     const env = runProbe(TP("env-snapshot.mjs"), m.dir, null);
     check("probes see only PATH from the environment (no tokens or keys inherited)", env.ok && canonicalJson(env.output.env_keys) === canonicalJson(["PATH"]), env);
     const leak = runProbe(TP("leak-message.mjs"), m.dir, null);
@@ -145,9 +158,38 @@ const run1 = fixtures.map(({ fixture }) => replayFixture(fixture, { scratch }));
   } finally { fs.rmSync(m.dir, { recursive: true, force: true }); }
 
   const tampered = clone(bySlug["scenario-sole-zero-exposure-throws"]);
-  tampered.expected.output.share_before_status = "value";
+  tampered.expected.output.share_before_value = "1";
   const rt = replayFixture(tampered, { scratch });
   check("a tampered fixture is refused before anything runs", rt.verdict === VERDICTS.INVALID && rt.reason === "invalid_record" && !rt.observations, rt);
+}
+
+/* ---------- a failed observation never counts as reproducing a defect ---------- */
+{
+  const f = bySlug["alert-state-threshold-shadowed"], open = bySlug["quota-concurrent-overadmission"];
+  const good = { ok: true, output: f.expected.output }, bad = { ok: true, output: [{ kind: "health_factor", trigger: 1.5 }] };
+  for (const kind of ["timeout", "network_attempt", "tree_path_missing", "extract_failed", "probe_crash"]) {
+    const v = verdictFor(f, { failing: { ok: false, error_kind: kind }, fixing: good, head: good });
+    const vo = verdictFor(open, { failing: { ok: false, error_kind: kind }, fixing: null, head: null });
+    check(`failing observation ${kind}: invalid, for reproducible and open fixtures`, v.verdict === VERDICTS.INVALID && vo.verdict === VERDICTS.INVALID, [v, vo]);
+  }
+  check("a failed head observation is invalid, not reproduced", verdictFor(f, { failing: bad, fixing: good, head: { ok: false, error_kind: "timeout" } }).verdict === VERDICTS.INVALID);
+  check("a failed fixing observation is fix_not_verified", verdictFor(f, { failing: bad, fixing: { ok: false, error_kind: "timeout" }, head: good }).verdict === VERDICTS.FIX_NOT_VERIFIED);
+  const ow = { ok: true, output: open.expected.output }, ob = { ok: true, output: { limit: 20, admitted: 40 } };
+  const o1 = verdictFor(open, { failing: ob, fixing: null, head: ow }), o2 = verdictFor(open, { failing: ob, fixing: null, head: ob });
+  check("open fixture: fixed_at_head reported true only when HEAD gives the expected output", o1.verdict === "open" && o1.fixed_at_head === true && o2.fixed_at_head === false, [o1, o2]);
+
+  const q = clone(open); q.subject.tree_paths = [...q.subject.tree_paths, "does/not/exist"];
+  const rq = replayFixture(reid(q), { scratch });
+  check("replay: an open fixture whose tree is missing at the failing revision is invalid, not open", rq.verdict === VERDICTS.INVALID && /tree_path_missing/.test(rq.reason), rq);
+  const a = clone(f); a.subject.tree_paths = [...a.subject.tree_paths, "docs/release-evidence/2026-12-16-portfolio-e2e.md"];
+  const ra = replayFixture(reid(a), { scratch, head: null });
+  check("replay: a tree path added only by the fix makes the failing observation invalid", ra.verdict === VERDICTS.INVALID, ra);
+  const pd = clone(f); pd.subject.probe_sha256 = "0".repeat(64);
+  const rp = replayFixture(reid(pd), { scratch });
+  check("replay: a probe edited since the fixture was recorded is invalid and not run", rp.verdict === VERDICTS.INVALID && rp.reason === "probe_changed_since_recorded" && rp.observations.failing === null, rp);
+  const before = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("rf-scratch-")).length;
+  replayFixture(bySlug["freshness-stale-after-inclusive"], { head: null });
+  check("replay without a scratch dir removes the one it created", fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("rf-scratch-")).length === before);
 }
 
 /* ---------- static: tooling stays offline and internal ---------- */

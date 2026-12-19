@@ -17,11 +17,12 @@
  * arguments. Pending fixtures are not run and never count as a pass.
  */
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { validateFixture, verdictFor, VERDICTS } from "./fixture.mjs";
+import { validateFixture, verdictFor, VERDICTS, sha256Hex } from "./fixture.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(HERE, "../../..");
@@ -49,31 +50,49 @@ export function materialise(rev, treePaths, { repo = REPO_ROOT, scratch = os.tmp
   const tx = spawnSync("tar", ["-x", "-C", dir], { input: ar.stdout });
   if (tx.status !== 0) { fs.rmSync(dir, { recursive: true, force: true }); return { ok: false, error_kind: "extract_failed", commit }; }
   const nm = path.join(repo, "node_modules");
-  if (fs.existsSync(nm)) fs.symlinkSync(nm, path.join(dir, "node_modules"), "dir");
+  try { if (fs.existsSync(nm)) fs.symlinkSync(nm, path.join(dir, "node_modules"), "dir"); }
+  catch { fs.rmSync(dir, { recursive: true, force: true }); return { ok: false, error_kind: "extract_failed", commit }; }
   return { ok: true, commit, dir };
 }
 
-export function runProbe(probeAbs, dir, input, { timeoutMs = 30000 } = {}) {
-  const r = spawnSync(process.execPath, ["--no-warnings", "--import", pathToFileURL(NET_GUARD).href, PROBE_HOST, probeAbs, dir], {
-    cwd: dir, input: JSON.stringify(input ?? null), encoding: "utf8", timeout: timeoutMs,
-    env: { PATH: process.env.PATH || "/usr/bin:/bin" },
+/* The probe runs under Node's permission model: it may read only the replay
+ * tree, the dependencies it links to, the probe itself and the two host files;
+ * it may not write files, spawn processes or start workers. net-guard refuses
+ * sockets. The result line carries a per-run nonce passed on stdin (the probe
+ * never sees it), and the last such line wins, so stdout written by the probe
+ * or by subject code cannot forge an observation. */
+export function runProbe(probeAbs, dir, input, { timeoutMs = 30000, repo = REPO_ROOT } = {}) {
+  const nonce = randomBytes(16).toString("hex");
+  const reads = [dir, probeAbs, PROBE_HOST, NET_GUARD, path.join(repo, "worker/lib/evidence.js")]; // net-guard imports evidence.js
+  const nm = path.join(repo, "node_modules");
+  if (fs.existsSync(nm)) reads.push(nm, fs.realpathSync(nm));
+  const r = spawnSync(process.execPath, ["--no-warnings", "--permission", ...reads.map((x) => "--allow-fs-read=" + x),
+    "--import", pathToFileURL(NET_GUARD).href, PROBE_HOST, probeAbs, dir], {
+    cwd: dir, input: JSON.stringify({ nonce, input: input ?? null }), encoding: "utf8", timeout: timeoutMs,
+    env: { PATH: process.env.PATH || "/usr/bin:/bin", ...(process.env.RF_DEBUG === "1" ? { RF_DEBUG: "1" } : {}) },
   });
+  if (process.env.RF_DEBUG === "1" && r.stderr) process.stderr.write(r.stderr);
   if (r.error && r.error.code === "ETIMEDOUT") return { ok: false, error_kind: "timeout" };
-  const line = (r.stdout || "").split("\n").find((l) => l.startsWith("RF-RESULT "));
+  const tag = `RF-RESULT ${nonce} `;
+  const line = (r.stdout || "").split("\n").filter((l) => l.startsWith(tag)).pop();
   if (!line) return { ok: false, error_kind: "probe_crash", exit: r.status };
-  const res = JSON.parse(line.slice("RF-RESULT ".length));
+  let res;
+  try { res = JSON.parse(line.slice(tag.length)); } catch { return { ok: false, error_kind: "probe_crash", exit: r.status }; }
   // net-guard marks the process failed when anything tried to open a socket;
   // a probe that reached for the network did not produce a valid observation.
   if (res.ok && r.status !== 0 && /net-guard/.test(r.stderr || "")) return { ok: false, error_kind: "network_attempt" };
+  if (res.ok && r.status !== 0) return { ok: false, error_kind: "probe_crash", exit: r.status };
   return res;
 }
+
+export const probeDigest = (probeAbs) => { try { return sha256Hex(fs.readFileSync(probeAbs)); } catch { return null; } };
 
 function observe(fixture, rev, opts) {
   if (rev == null) return null;
   const m = materialise(rev, fixture.subject.tree_paths, opts);
   if (!m.ok) return { ok: false, error_kind: m.error_kind, revision: m.commit || rev };
   try {
-    const o = runProbe(path.join(opts.repo || REPO_ROOT, fixture.subject.probe), m.dir, fixture.input, opts);
+    const o = runProbe(path.join(opts.repo || REPO_ROOT, fixture.subject.probe), m.dir, fixture.input, { timeoutMs: opts.timeoutMs, repo: opts.repo || REPO_ROOT });
     return { ...o, revision: m.commit };
   } finally {
     fs.rmSync(m.dir, { recursive: true, force: true });
@@ -84,12 +103,20 @@ function observe(fixture, rev, opts) {
 export function replayFixture(fixture, { head = "HEAD", repo = REPO_ROOT, scratch, timeoutMs } = {}) {
   const problems = validateFixture(fixture);
   if (problems.length) return { slug: fixture?.slug ?? null, id: fixture?.id ?? null, verdict: VERDICTS.INVALID, reason: "invalid_record", problems };
+  const ownScratch = !scratch;
   const opts = { repo, scratch: scratch || fs.mkdtempSync(path.join(os.tmpdir(), "rf-scratch-")), timeoutMs };
   const obs = { failing: null, fixing: null, head: null };
-  if (fixture.reproducibility.declared !== "pending") {
-    obs.failing = observe(fixture, fixture.revisions.failing, opts);
-    obs.fixing = observe(fixture, fixture.revisions.fixing, opts);
-    obs.head = head ? observe(fixture, head, opts) : null;
+  try {
+    if (fixture.reproducibility.declared !== "pending") {
+      if (probeDigest(path.join(repo, fixture.subject.probe)) !== fixture.subject.probe_sha256) obs.probe_changed = true;
+      else {
+        obs.failing = observe(fixture, fixture.revisions.failing, opts);
+        obs.fixing = observe(fixture, fixture.revisions.fixing, opts);
+        obs.head = head ? observe(fixture, head, opts) : null;
+      }
+    }
+  } finally {
+    if (ownScratch) fs.rmSync(opts.scratch, { recursive: true, force: true });
   }
   const v = verdictFor(fixture, obs);
   return { slug: fixture.slug, id: fixture.id, ...v, observations: obs };

@@ -1,6 +1,6 @@
 {
  "schema": "intel.regression-fixture/1",
- "id": "rf1:560e7275329998543f783ef2ad055f11f00dad9ebc70af9fbccb383a90f9ce09",
+ "id": "rf1:169cb1768f049a0f5348175d5883afd49d1d2dde10161464b6c8ff88861b9ab5",
  "slug": "alert-state-threshold-shadowed",
  "title": "A stored alert rule's own threshold is shadowed by the kind's default trigger",
  "knowledge_state": "knowledge-candidate",
@@ -28,7 +28,8 @@
   "tree_paths": [
    "worker/lib"
   ],
-  "probe": "tools/intel/regression/probes/alert-state-threshold.mjs"
+  "probe": "tools/intel/regression/probes/alert-state-threshold.mjs",
+  "probe_sha256": "24d34e957ee9083b7aeffb6d91df363c42f5d94c6842c8ccfd517135da63e142"
  },
  "input": {
   "rules": [
@@ -62,7 +63,7 @@
   "derived_from": "specification",
   "source_refs": [
    "worker/handlers/alerts.js stores the user-set level as params.threshold",
-   "worker/lib/alerts.js DEFAULTS use `threshold` as the rule level"
+   "worker/lib/alerts.js PARAM_DEFAULTS use `threshold` as the rule level"
   ],
   "rationale": "A rule created with a threshold must trigger at that threshold; the kind default applies only when the rule names no level.",
   "derived_by": "DFS-20261219-INT-S14"

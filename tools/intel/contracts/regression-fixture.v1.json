@@ -5,7 +5,7 @@
   "status": "provisional",
   "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
   "schema_name": "intel.regression-fixture/1",
-  "id": "rf1:<sha256 hex of canonical JSON of {schema, slug, revisions, reproducibility, subject, input, expected_output}>",
+  "id": "rf1:<sha256 hex of canonical JSON of {schema, slug, revisions, reproducibility, subject (incl. probe_sha256), input, expected_output}>; unkeyed: detects accidental edits, not deliberate re-hashing",
   "provides": ["intel.regression-fixture.v1", "intel.regression-replay.v1"],
   "consumes": [
     { "interface": "intel.failure-records", "from": "INT-010", "issue": 1078, "status": "provisional", "use": "failure.fingerprint holds an fp1: fingerprint when a CI failure record exists; null with a note otherwise" },
@@ -39,8 +39,8 @@
     "errors": "the probe catches subject-code errors and reports them in its output; a probe that throws is probe_crash"
   },
   "replay": {
-    "materialise": "git archive <commit> -- package.json <tree_paths> into a fresh scratch directory; node_modules linked; removed afterwards",
-    "isolation": "one fresh Node process per revision; test/lib/net-guard.mjs preloaded; environment is PATH only; timeout 30 s",
+    "materialise": "git archive <commit> -- package.json <tree_paths> into a fresh scratch directory; node_modules linked (current checkout, not the revision's lock); tree and runner-created scratch removed afterwards",
+    "isolation": "one fresh Node process per revision under --permission (reads limited to the tree, node_modules, probe and host files; no writes, child processes or workers); net-guard preloaded; environment PATH only; result line carries a stdin nonce; timeout 30 s",
     "network": "never; a socket attempt makes the observation network_attempt",
     "history": "offline: an unknown commit is revision_unavailable; the runner never fetches"
   }

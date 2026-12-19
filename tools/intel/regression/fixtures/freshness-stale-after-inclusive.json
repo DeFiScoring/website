@@ -1,6 +1,6 @@
 {
  "schema": "intel.regression-fixture/1",
- "id": "rf1:30ff9d5f6eab034f7a939b3c96d352dcf5bd0f8b8419a34cc761563e5e668475",
+ "id": "rf1:b88843fe9792984ac47cf88d334c3a15c48d6986d24f357ae2c6ba701cbb7841",
  "slug": "freshness-stale-after-inclusive",
  "title": "A value aged exactly stale_after is reported stale instead of fresh",
  "knowledge_state": "knowledge-candidate",
@@ -27,7 +27,8 @@
   "tree_paths": [
    "worker/lib"
   ],
-  "probe": "tools/intel/regression/probes/freshness-inclusive-boundary.mjs"
+  "probe": "tools/intel/regression/probes/freshness-inclusive-boundary.mjs",
+  "probe_sha256": "e06448362fdd1174ac9b9f2a3ff666dddfa271b24e9876b543786d81e40a1d23"
  },
  "input": {
   "dataset": "wallet_score",

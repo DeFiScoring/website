@@ -10,7 +10,9 @@ export default async function probe({ load, input }) {
     threw,
     ok: r ? !!r.ok : null,
     affected_exposure: m("affected_exposure")?.value ?? null,
-    share_before_status: before ? (before.status ?? "value") : null,
+    // #567 asks for a null share that carries a reason; the status string the
+    // fix chose is not part of the requirement, so it is not asserted.
     share_before_value: before ? before.value : null,
+    share_before_reason_given: before ? typeof before.reason === "string" && before.reason.length > 0 : null,
   };
 }
