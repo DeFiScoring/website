@@ -1,0 +1,50 @@
+{
+  "version": "intel-crosswalk/1",
+  "issue": "#1090",
+  "description": "Identity crosswalk for the isolated internal engineering-intelligence system. Maps agent-local identifiers, source references and content digests onto stable canonical ids. Exact replays are idempotent; anything not exact becomes a pending candidate decided by a reviewer other than the proposer.",
+  "module": "tools/intel/lib/crosswalk.js",
+  "kinds": ["resource", "evidence", "knowledge"],
+  "decisions": ["merge", "distinct", "alias"],
+  "candidate_reasons": ["same_content_other_source", "similarity_hint", "agent_ref_moved"],
+  "ingest_results": ["created", "new_revision", "alias_added", "duplicate_replay", "pending_candidate"],
+  "rejections": [
+    "invalid_kind", "invalid_field", "invalid_digest", "invalid_time",
+    "unknown_candidate", "already_decided", "reviewer_is_proposer", "reviewer_not_authorized",
+    "invalid_decision", "kind_mismatch", "merge_cycle", "missing_reason"
+  ],
+  "observation": {
+    "required": ["kind", "agent_id", "agent_ref", "source.system", "source.uri", "source_revision", "content_digest", "observed_at"],
+    "optional": ["similar_to"],
+    "content_digest": "sha256:<64 lowercase hex>",
+    "observed_at": "ISO 8601 UTC with Z",
+    "exact_key": ["kind", "agent_id", "agent_ref", "source.system", "source.uri", "source_revision", "content_digest"]
+  },
+  "ids": {
+    "canonical": "int:<kind>:<first 32 hex of sha256(canonicalJson({kind, system, uri}))>",
+    "agent_alias": "agent:<agent_id>/<agent_ref>",
+    "candidate": "cand:<first 24 hex of sha256(canonicalJson({a, b, reason, kind, alias}))> with a, b sorted"
+  },
+  "events": ["canonical_created", "revision_recorded", "alias_added", "observation_seen", "candidate_opened", "decision_recorded"],
+  "invariants": [
+    "An exact duplicate observation appends no event and changes no state.",
+    "No two canonicals merge without a decision_recorded event from an authorized reviewer who is not the proposer.",
+    "An alias that names more than one unmerged canonical, or has an open agent_ref_moved candidate, resolves to pending.",
+    "Decisions are append-only; a candidate is decided once.",
+    "Merges join the current finals, so the merge graph is a forest and every id resolves.",
+    "replay(log) reproduces the store exactly."
+  ],
+  "reviewer_authorization": "injected authorize(reviewer) callback; default denies. Reviewer roles are owned by INT-026 (#1094).",
+  "migration_owner": "#1087",
+  "proposed_d1_tables": [
+    { "name": "intel_crosswalk_events", "purpose": "append-only event log (source of truth)", "columns": ["seq INTEGER PRIMARY KEY", "type TEXT NOT NULL", "body TEXT NOT NULL", "at TEXT NOT NULL"] },
+    { "name": "intel_canonicals", "purpose": "projection: one row per canonical", "columns": ["canonical_id TEXT PRIMARY KEY", "kind TEXT NOT NULL", "system TEXT NOT NULL", "uri TEXT NOT NULL", "merged_into TEXT", "created_at TEXT NOT NULL"], "unique": [["kind", "system", "uri"]] },
+    { "name": "intel_revisions", "purpose": "projection: revisions per canonical", "columns": ["canonical_id TEXT NOT NULL", "source_revision TEXT NOT NULL", "content_digest TEXT NOT NULL", "agent_id TEXT NOT NULL", "observed_at TEXT NOT NULL"], "unique": [["canonical_id", "source_revision", "content_digest"]] },
+    { "name": "intel_aliases", "purpose": "projection: alias to canonical (multiple rows mean ambiguous)", "columns": ["alias TEXT NOT NULL", "canonical_id TEXT NOT NULL"], "unique": [["alias", "canonical_id"]] },
+    { "name": "intel_observation_keys", "purpose": "idempotency keys for exact replays", "columns": ["exact_key_sha256 TEXT PRIMARY KEY", "first_seen TEXT NOT NULL"] },
+    { "name": "intel_crosswalk_candidates", "purpose": "projection: candidates and their single decision", "columns": ["candidate_id TEXT PRIMARY KEY", "kind TEXT NOT NULL", "a TEXT NOT NULL", "b TEXT NOT NULL", "reason TEXT NOT NULL", "alias TEXT", "proposed_by TEXT NOT NULL", "status TEXT NOT NULL CHECK (status IN ('pending','decided'))", "decision TEXT", "reviewer TEXT", "decision_reason TEXT", "decided_at TEXT"] }
+  ],
+  "exports": {
+    "master_register": "snapshot(store) gives canonical JSON for INT-021 (#1089) to export; this module does not write the register.",
+    "rights": "namesOf(store, id) lists every canonical id and alias that resolves to id, for INT-023 (#1091) revocation propagation."
+  }
+}
