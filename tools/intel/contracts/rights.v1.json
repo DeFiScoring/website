@@ -123,7 +123,7 @@
   "migration_owner": "#1087",
   "proposed_d1_tables": [
     {
-      "name": "intel_rights_events",
+      "name": "ei_rights_events",
       "purpose": "append-only ledger (source of truth)",
       "columns": [
         "seq INTEGER PRIMARY KEY",
@@ -135,7 +135,7 @@
       ]
     },
     {
-      "name": "intel_rights_derivations",
+      "name": "ei_rights_derivations",
       "purpose": "projection: child to parent edges",
       "columns": [
         "child TEXT NOT NULL",
