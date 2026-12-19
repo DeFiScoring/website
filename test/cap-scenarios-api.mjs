@@ -387,6 +387,58 @@ console.log("\n── 8-rank-replay");
   check("integrated", "API: an exact tie (6000 = 6000) is flagged and ordered by subject id", tie.every((t) => t.tie === true) && ((xs[0].id < xs[1].id) === (tie[0].rank < tie[1].rank)), tie);
 }
 
+// ---- 9. reorder and replay at the API stage (#168) -----------------------------------------
+// The depeg world is rebuilt with its observation events in input order, in
+// three seeded shuffles, and with every event delivered twice. Ids are random
+// and a replayed event writes a second row, so the comparison is over what the
+// API publishes: per ticker the rank, status, tie, cap value and reason, and
+// for each cited input its source, observation time and value. A mutant world
+// (one price changed) must differ, so the comparison is not vacuous.
+console.log("\n── 9-reorder-replay (API stage)");
+{
+  const seeded = (seed) => () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const shuffle = (xs, seed) => { const r = seeded(seed), a = [...xs]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  async function depegWorld({ order = (e) => e, twice = false, stbT2 = "0.8700" } = {}) {
+    const db = new D1(MIG);
+    const stb = await asset(db, { ticker: "STB", legs: [{ chain: "1", decimals: 6 }] });
+    const nbr = await asset(db, { ticker: "NBR", legs: [{ chain: "1", decimals: 6 }] });
+    const eur = await asset(db, { ticker: "EURX" });
+    const events = [];
+    for (const [t, p] of [[T1 - H, "1.0000"], [T2 - H, stbT2]]) for (const src of ["src:venue", "src:agg"]) events.push(() => price(db, stb.id, t, p, src));
+    for (const t of [T1 - H, T2 - H]) {
+      for (const src of ["src:venue", "src:agg"]) events.push(() => price(db, nbr.id, t, "1", src));
+      events.push(() => supply(db, S(stb.id), t, "1000000" + E6, 6), () => supply(db, S(nbr.id), t, "900000" + E6, 6));
+      events.push(() => price(db, eur.id, t, "2", "src:venue", "EUR"), () => supply(db, S(eur.id), t, "500" + E18, 18));
+    }
+    for (const e of order(events)) { await e(); if (twice) await e(); }
+    for (const at of [T1, T2]) await publish(db, "fungible", at, [await member(db, stb, at, { cls: "stablecoin" }), await member(db, nbr, at), await member(db, eur, at)]);
+    const tickers = { [stb.id]: "STB", [nbr.id]: "NBR", [eur.id]: "EURX" };
+    const obs = (kind, id) => id ? db.db.prepare(`SELECT source_id, observed_at, ${kind === "price" ? "price" : "amount_base"} AS v FROM ${kind}_observations WHERE obs_id = ?`).get(id) : null;
+    const view = async (url) => {
+      const r = await api(db, url);
+      return { status: r.status, rows: r.body.data.map((x) => ({ t: tickers[x.subject.subject_id], rank: x.rank, st: x.rank_status, tie: x.tie, prev: x.previous_rank,
+        cap: x[MEASURE_KEY], reason: x.reason, price: obs("price", x.inputs.price_obs_id), supply: obs("supply", x.inputs.supply_obs_id),
+        src: [x.inputs.price_source_id, x.inputs.price_observed_at, x.inputs.supply_source_id, x.inputs.supply_observed_at] })) };
+    };
+    return JSON.stringify([await view("/api/v1/rankings/fungible?include=all"),
+      await view(`/api/v1/rankings/fungible?include=all&snapshot=${encodeURIComponent(`rsn:fungible:${iso(T1)}:r1`)}`)]);
+  }
+  const base = await depegWorld();
+  const variants = [
+    ["seeded shuffle 168", { order: (e) => shuffle(e, 168) }],
+    ["seeded shuffle 7", { order: (e) => shuffle(e, 7) }],
+    ["reversed", { order: (e) => [...e].reverse() }],
+    ["every event delivered twice", { twice: true }],
+    ["shuffled and delivered twice", { order: (e) => shuffle(e, 42), twice: true }],
+  ];
+  for (const [label, opts] of variants) {
+    const got = await depegWorld(opts);
+    check("integrated", `API reorder/replay: ${label} publishes the same ranks, statuses, caps and cited inputs as input order`, got === base, { base: base.slice(0, 300), got: got.slice(0, 300) });
+  }
+  const mutant = await depegWorld({ stbT2: "0.8600" });
+  check("integrated", "API reorder/replay mutant: one changed price (0.86) changes the published view, so the comparison is not vacuous", mutant !== base && mutant.includes("860000.000000"));
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\nModes: integrated ${tally.integrated}, fixture-only ${tally["fixture-only"]}, gap ${tally.gap} (${gaps.filter((g) => !g.holds).length} open)`);
 for (const g of gaps.filter((x) => !x.holds)) console.log(`  open gap: ${g.name}\n            owner: ${g.owner}`);

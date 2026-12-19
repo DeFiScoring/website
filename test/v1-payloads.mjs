@@ -329,6 +329,39 @@ for (const [name, p] of Object.entries(A)) {
     historyPoint: ["capitalization-history"].flatMap((n) => rowsOf(n, (d) => d)),
     correctionEntry: [...rowsOf("corrections-log", (d) => d), ...rowsOf("asset-corrections", (d) => d.entries)],
   };
+  // #157: directory items (list and detail). Every field the schema lets be
+  // null must, when null, carry a null_reasons entry. The nullable set is read
+  // from the schema, so a field added later is covered without editing this.
+  KINDS.directoryItem = [...rowsOf("directory-list", (d) => d),
+    ...["asset-detail", "asset-detail-excluded", "asset-detail-licence-withheld", "asset-detail-corrected"].flatMap((n) => rowsOf(n, (d) => d))];
+  {
+    const props = D.directoryItem.properties;
+    const nullable = Object.keys(props).filter((k) => [].concat(props[k].type ?? []).includes("null"));
+    const missingReasons = (items) => {
+      const out = [];
+      for (const it of items) {
+        for (const k of nullable) if (it[k] === null && !it.null_reasons?.[k]) out.push(`${it.id}.${k}`);
+        // Detail-only fields outside the schema's property list follow the same rule.
+        for (const k of ["legal_name", "issuer"]) if (k in it && it[k] === null && !it.null_reasons?.[k]) out.push(`${it.id}.${k}`);
+        for (const d of it.deployments || []) if (d.decimals === null && !it.null_reasons?.["deployments.decimals"]) out.push(`${it.id}.deployments.decimals`);
+      }
+      return out;
+    };
+    const missing = missingReasons(KINDS.directoryItem);
+    const stripped = JSON.parse(JSON.stringify(KINDS.directoryItem.find((it) => it.class === null)));
+    delete stripped.null_reasons.class;
+    check("null reasons (#157): a null without its reason is caught (mutation: class reason removed)",
+      JSON.stringify(missingReasons([stripped])) === JSON.stringify([`${stripped.id}.class`]), missingReasons([stripped]));
+    check(`null reasons (#157): every null in a directory item carries a reason (nullable per schema: ${nullable.join(", ")})`,
+      nullable.length > 0 && missing.length === 0, missing.slice(0, 5));
+    check("null reasons (#157): lifecycle is never null; the schema requires one of the registry statuses",
+      !nullable.includes("lifecycle") && D.directoryItem.required.includes("lifecycle") &&
+      JSON.stringify(props.lifecycle.enum) === JSON.stringify(["candidate", "active", "delisted", "migrated", "redenominated", "merged", "retired"]));
+    const migration = fs.readFileSync(path.join(root, "migrations/0018_registry.sql"), "utf8");
+    const dbEnum = /status\s+TEXT\s+NOT NULL DEFAULT 'candidate'\s+CHECK \(status IN \(([^)]*)\)\)/.exec(migration);
+    check("null reasons (#157): the lifecycle enum equals registry_assets.status in migration 0018",
+      dbEnum && JSON.stringify(dbEnum[1].split(",").map((x) => x.trim().replace(/'/g, ""))) === JSON.stringify(props.lifecycle.enum), dbEnum && dbEnum[1]);
+  }
   for (const [def, items] of Object.entries(KINDS)) {
     check(`schema (#166): $defs.${def} exists and the pinned payloads give it at least one example`, !!D[def] && items.length > 0, { def, n: items.length });
     const bad = items.map((x, i) => [i, v(def, x)]).filter(([, e]) => e.length);
@@ -345,6 +378,9 @@ for (const [name, p] of Object.entries(A)) {
     ["capitalizationDetail", KINDS.capitalizationDetail[0], (y) => { y.circulating_market_cap.cap_status = "estimated"; }, "unknown cap_status"],
     ["capitalizationDetail", KINDS.capitalizationDetail[0], (y) => { y.protocol_tvl = { value: "5" }; }, "a TVL value where only null is published"],
     ["historyPoint", KINDS.historyPoint[0], (y) => { y.revision = "1"; }, "revision as a string"],
+    ["directoryItem", KINDS.directoryItem[0], (y) => { y.lifecycle = null; }, "a null lifecycle"],
+    ["directoryItem", KINDS.directoryItem[0], (y) => { delete y.lifecycle; }, "a missing lifecycle"],
+    ["directoryItem", KINDS.directoryItem[0], (y) => { y.lifecycle = "hidden"; }, "an unknown lifecycle"],
     ["correctionEntry", KINDS.correctionEntry[0], (y) => { y.reporter_contact = "x@example.invalid"; }, "reporter contact published"],
     ["correctionEntry", KINDS.correctionEntry[0], (y) => { y.state = "approved"; }, "unknown state"],
   ];
