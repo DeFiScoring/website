@@ -33,6 +33,15 @@ that aborts.
 | `ei_releases` | 0002 | A versioned release whose manifest bytes are in the releases bucket, signed by role `release`. | Immutable. `version` and `manifest_digest` are unique. |
 | `ei_release_members` | 0002 | The candidates in a release. | Immutable. A member must cite the candidate's **current** decision, and that decision must be `admitted`. A later revocation keeps the candidate out of future releases without rewriting earlier ones. |
 
+Migration 0003 (INT-021, #1089) adds the Master Register tables:
+- `ei_register_snapshots`: one row per imported export, unique by manifest digest;
+- `ei_register_snapshot_sheets`;
+- `ei_register_rows`: versioned rows. A version is contiguous and must differ from the latest;
+- `ei_register_snapshot_rows`;
+- `ei_register_deviations`.
+
+All of them are append-only or immutable. See `docs/intel/master-register.md`.
+
 The role names follow INT-004 (#1072, `tools/intel/contracts/identities.v1.json`
 in PR #1142). The schema records roles and ids only. It holds no credentials.
 
