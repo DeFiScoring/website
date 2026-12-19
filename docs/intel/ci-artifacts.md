@@ -73,16 +73,19 @@ A rejection reports `{ line, code, field }`. It never includes a record value, s
 | Schema and version | `schema_unrecognised`, `kind_unknown`, `version_unsupported` |
 | Fields | `unknown_field`, `missing_field`, `invalid_type`, `invalid_length`, `invalid_format`, `invalid_range`, `invalid_enum` |
 | Identity | `id_mismatch`, `key_mismatch`, `duplicate_id` |
-| Provenance | `provenance_missing`, `provenance_unresolved`, `provenance_inconsistent` |
+| Provenance | `provenance_missing`, `provenance_unresolved`, `provenance_inconsistent`, `provenance_conflict` |
 | References | `reference_unresolved`, `source_path_mismatch`, `run_missing` |
-| Consistency | `passed_inconsistent`, `passed_exceeds_total`, `time_order`, `source_line_inconsistent`, `covered_exceeds_total`, `not_loaded_with_counts`, `measured_without_lines`, `scope_path_mismatch` |
+| Consistency | `conclusion_inconsistent`, `failure_kind_inconsistent`, `test_outcome_inconsistent`, `occurrence_gap`, `coverage_not_reconciled`, `passed_inconsistent`, `passed_exceeds_total`, `time_order`, `source_line_inconsistent`, `covered_exceeds_total`, `not_loaded_with_counts`, `measured_without_lines`, `scope_path_mismatch` |
 
 The rules behind those codes:
 - **Field rules.** Unknown fields are rejected at every level, and so is `__proto__`. Every listed field is required; optional values are `null`.
 - **Times and paths.** Times are RFC 3339 in UTC (`Z`). Paths are repository-relative POSIX paths, with no `.`, `..`, empty segment, backslash or drive letter.
 - **Provenance and references.** A record's parent and its provenance must both appear earlier in the file. A child must carry its parent's provenance, so records from two provenances cannot be spliced into one chain.
-- **Test status.** A test is `passed` only when it has at least one check and passed every one.
-- **Coverage.** `not_loaded` coverage carries no counts: it is not reported as 0%. `measured` coverage carries line counts, and covered never exceeds total.
+- **Test status.** A test is `passed` only when it has at least one check and passed every one. A passed test holds no failed assertion and no failure record.
+- **Restated facts agree.** A run's repository, commit, event, run id and workflow, an attempt's number and a job's name must equal those of its provenance (`provenance_conflict`). A job concluded `success` has exit code 0, and one concluded `failure` does not. A failure of kind `assertion` names its assertion, and no other kind does.
+- **Occurrences.** The occurrences of one check name in one test arrive as 1, 2, 3, and so on, with no gap.
+- **Versions and times.** A version must be listed exactly: `ci-intel/run/01` is not version 1. A time must exist on the calendar: 30 February is rejected, not rolled over.
+- **Coverage.** `not_loaded` coverage carries no counts: it is not reported as 0%. `measured` coverage carries line counts, and covered never exceeds total. A job has at most one run-scope record. When it is `measured`, each of its totals equals the sum over the job's measured file records. When it is `not_loaded`, the job has no measured file (`coverage_not_reconciled`). The consumer checks this itself; it does not rely on the producer.
 
 ## Versioning
 

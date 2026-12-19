@@ -142,6 +142,28 @@ rejects("measured coverage without line counts", (rs) => { rs[10].lines = null; 
 rejects("run-scope coverage with a path", (rs) => { rs[12].path = "worker/x.js"; reid(rs, 12); }, "scope_path_mismatch", "path");
 rejects("file-scope coverage without a path", (rs) => { rs[10].path = null; reid(rs, 10); }, "scope_path_mismatch", "path");
 
+// ---- review findings (independent review of the stack): consistency across records
+rejects("a version with a leading zero (run/01)", (rs) => { rs[1].schema = "ci-intel/run/01"; }, "version_unsupported", "schema");
+rejects("a version padded to 0001", (rs) => { rs[1].schema = "ci-intel/run/0001"; }, "version_unsupported", "schema");
+rejects("a date that does not exist (30 February)", (rs) => { rs[2].started_at = "2026-02-30T00:00:00Z"; }, "invalid_format", "started_at");
+rejects("hour 24", (rs) => { rs[0].produced_at = "2026-12-19T24:00:00Z"; }, "invalid_format", "produced_at");
+check("a real leap day is accepted", (() => { const rs = recs(); rs[0].produced_at = "2028-02-29T12:00:00Z"; return validateArtifact(jsonl(rs)).ok; })());
+rejects("a run whose repository differs from its provenance", (rs) => { rs[1].repository = "other/repo"; reid(rs, 1); }, "provenance_conflict", "repository");
+rejects("a run whose commit differs from its provenance", (rs) => { rs[1].commit = "f".repeat(40); }, "provenance_conflict", "commit");
+rejects("a run whose event differs from its provenance", (rs) => { rs[1].event = "push"; }, "provenance_conflict", "event");
+rejects("an attempt number that differs from the provenance attempt", (rs) => { rs[2].attempt = 2; reid(rs, 2); }, "provenance_conflict", "attempt");
+rejects("a job name that differs from the provenance job", (rs) => { rs[3].name = "build"; reid(rs, 3); }, "provenance_conflict", "name");
+rejects("a job that succeeded with exit code 1", (rs) => { rs[3].conclusion = "success"; }, "conclusion_inconsistent", "exit_code");
+rejects("a job that failed with exit code 0", (rs) => { rs[3].exit_code = 0; }, "conclusion_inconsistent", "exit_code");
+rejects("an assertion failure without its assertion", (rs) => { rs[9].assertion = null; reid(rs, 9); }, "failure_kind_inconsistent", "assertion");
+rejects("a crash failure that names an assertion", (rs) => { rs[9].kind = "crash"; reid(rs, 9); }, "failure_kind_inconsistent", "assertion");
+rejects("a passed test holding a failed assertion", (rs) => { rs[5].outcome = "failed"; }, "test_outcome_inconsistent", "outcome");
+rejects("a failure record under a passed test", (rs) => { rs[9].test = rs[4].id; rs[9].assertion = null; rs[9].kind = "crash"; reid(rs, 9); }, "test_outcome_inconsistent", "test");
+rejects("occurrence 2 with no occurrence 1", (rs) => jsonl(rs.filter((_, i) => i !== 5)), "occurrence_gap", "occurrence");
+rejects("a run coverage total that is not the sum of its files", (rs) => { rs[12].lines = { covered: 1, total: 99999 }; }, "coverage_not_reconciled", "lines");
+rejects("a run coverage record marked not_loaded while files were measured", (rs) => { rs[12].status = "not_loaded"; rs[12].lines = rs[12].branches = rs[12].functions = null; }, "coverage_not_reconciled", "lines");
+rejects("two run coverage records for one job", (rs) => { const { schema, id, ...f } = rs[12]; return jsonl([...rs, record("coverage", { ...f, scope: "run" })]); }, "duplicate_id", "id");
+
 // ---- diagnostics never echo values
 const secretish = "ghp_" + "A".repeat(36);
 const leak = validateArtifact(jsonl(recs().map((r, i) => (i === 9 ? { ...r, message: secretish + "x".repeat(600) } : i === 4 ? { ...r, secret: secretish } : r))));
@@ -173,7 +195,7 @@ check("operational document names every rejection code the validator can emit", 
   "schema_unrecognised", "kind_unknown", "version_unsupported", "provenance_missing", "provenance_unresolved", "provenance_inconsistent",
   "unknown_field", "missing_field", "invalid_type", "invalid_length", "invalid_format", "invalid_range", "invalid_enum", "id_mismatch", "duplicate_id",
   "reference_unresolved", "key_mismatch", "source_path_mismatch", "run_missing", "passed_inconsistent", "passed_exceeds_total", "time_order", "source_line_inconsistent",
-  "covered_exceeds_total", "not_loaded_with_counts", "measured_without_lines", "scope_path_mismatch", "too_many_records",
+  "covered_exceeds_total", "not_loaded_with_counts", "provenance_conflict", "conclusion_inconsistent", "failure_kind_inconsistent", "test_outcome_inconsistent", "occurrence_gap", "coverage_not_reconciled", "measured_without_lines", "scope_path_mismatch", "too_many_records",
 ].filter((c) => !doc.includes("`" + c + "`")).length === 0);
 
 suiteResult(passed, failed);

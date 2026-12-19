@@ -44,12 +44,14 @@ const SEMVERISH = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$/;
 
 // Field types. Each returns null when the value is acceptable, else a code.
 const D = (fn, d) => Object.assign(fn, { d });
+// A time that exists: Date.parse would roll 2026-02-30 over to 2026-03-02.
+const realTime = (v) => { const t = Date.parse(v); return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 19) === v.slice(0, 19); };
 const t = {
   str: (max = LIMITS.string, re = null) => D((v) => typeof v !== "string" ? "type" : v.length === 0 || v.length > max ? "length" : re && !re.test(v) ? "format" : null, { type: "string", max_length: max, ...(re ? { pattern: re.source } : {}) }),
   int: (min = 0, max = Number.MAX_SAFE_INTEGER) => D((v) => !Number.isInteger(v) ? "type" : v < min || v > max ? "range" : null, { type: "integer", min, ...(max !== Number.MAX_SAFE_INTEGER ? { max } : {}) }),
   num: (min = 0) => D((v) => typeof v !== "number" || !Number.isFinite(v) ? "type" : v < min ? "range" : null, { type: "number", min }),
   enum: (...vals) => D((v) => vals.includes(v) ? null : "enum", { type: "string", enum: vals }),
-  time: () => D((v) => typeof v !== "string" || !RFC3339Z.test(v) || Number.isNaN(Date.parse(v)) ? "format" : null, { type: "string", format: "RFC 3339 UTC (Z)" }),
+  time: () => D((v) => typeof v !== "string" || !RFC3339Z.test(v) || !realTime(v) ? "format" : null, { type: "string", format: "RFC 3339 UTC (Z)" }),
   path: () => D((v) => {
     if (typeof v !== "string" || v.length === 0 || v.length > 300) return "type";
     if (v.startsWith("/") || v.includes("\\") || /^[A-Za-z]:/.test(v) || v.split("/").some((s) => s === ".." || s === "." || s === "")) return "format";
@@ -223,7 +225,8 @@ export function validateRecord(r) {
   if (!m || m[1] !== FAMILY) return { kind: null, errors: [{ code: "schema_unrecognised", field: "schema" }] };
   const kind = m[2];
   if (!FIELDS[kind]) return { kind: null, errors: [{ code: "kind_unknown", field: "schema" }] };
-  if (!SCHEMAS[kind].includes(Number(m[3]))) return { kind, errors: [{ code: "version_unsupported", field: "schema" }] };
+  // The exact string must be listed: "ci-intel/run/01" is not version 1.
+  if (!SCHEMAS[kind].some((v) => r.schema === schemaName(kind, v))) return { kind, errors: [{ code: "version_unsupported", field: "schema" }] };
   const fields = { schema: () => null, id: t.str(28, new RegExp(`^${PREFIX[kind]}_[0-9a-f]{24}$`)), ...(kind === "provenance" ? {} : { provenance: t.ref("provenance") }), ...FIELDS[kind] };
   if (kind !== "provenance" && !Object.prototype.hasOwnProperty.call(r, "provenance")) errors.push({ code: "provenance_missing", field: "provenance" });
   checkFields(fields, r, "", errors);
@@ -244,6 +247,8 @@ export function validateRecord(r) {
     if (kind === "test" && r.checks_total !== null && r.checks_passed !== null && r.checks_passed > r.checks_total) out.push({ code: "passed_exceeds_total", field: "checks_passed" });
     if (kind === "test" && r.status === "passed" && (r.checks_total === null || r.checks_passed !== r.checks_total || r.checks_total === 0)) out.push({ code: "passed_inconsistent", field: "status" });
     if (kind === "assertion" && (r.source_line === null) !== (r.source_line_status !== "found")) out.push({ code: "source_line_inconsistent", field: "source_line" });
+    if (kind === "job" && ((r.conclusion === "success" && r.exit_code !== 0) || (r.conclusion === "failure" && r.exit_code === 0))) out.push({ code: "conclusion_inconsistent", field: "exit_code" });
+    if (kind === "failure" && (r.kind === "assertion") !== (r.assertion !== null)) out.push({ code: "failure_kind_inconsistent", field: "assertion" });
     for (const [a, b] of [["started_at", "finished_at"]]) if (r[a] && r[b] && Date.parse(r[b]) < Date.parse(r[a])) out.push({ code: "time_order", field: b });
   }
   return { kind, errors: out };
@@ -268,6 +273,7 @@ export function validateArtifact(text, { maxErrors = 100, requireRun = true } = 
   if (lines[lines.length - 1] === "") lines.pop();
   if (lines.length > LIMITS.records) return { ok: false, records: 0, by_kind, errors: [{ line: 0, code: "too_many_records" }] };
   let records = 0;
+  const cov = new Map(); // job id -> sums of measured file coverage, and the run record
   lines.forEach((raw, idx) => {
     const line = idx + 1;
     if (Buffer.byteLength(raw) > LIMITS.lineBytes) return add(line, { code: "line_too_long" });
@@ -294,17 +300,41 @@ export function validateArtifact(text, { maxErrors = 100, requireRun = true } = 
       // Cross-run keys are derived too: a test key from the provenance's
       // repository, the source path and the suite; an assertion key from its
       // test's key, its name and its occurrence.
-      if (kind === "test" && r.key !== testKey({ repository: p.repository, source_path: r.source_path, suite: r.suite })) return add(line, { code: "key_mismatch", field: "key" });
+      if (kind === "test" && r.key !== testKey({ repository: p.rec.repository, source_path: r.source_path, suite: r.suite })) return add(line, { code: "key_mismatch", field: "key" });
       if (kind === "assertion") {
         const tst = seen.get(r.test);
         if (r.key !== assertionKey({ test_key: tst.key, name: r.name, occurrence: r.occurrence })) return add(line, { code: "key_mismatch", field: "key" });
         if (r.source_path !== tst.source_path) return add(line, { code: "source_path_mismatch", field: "source_path" });
+        // Occurrences of one name in one test arrive as 1, 2, 3, ...
+        const occ = tst.occ ?? (tst.occ = new Map());
+        if (r.occurrence !== (occ.get(r.name) || 0) + 1) return add(line, { code: "occurrence_gap", field: "occurrence" });
+        occ.set(r.name, r.occurrence);
+        if (tst.status === "passed" && r.outcome !== "passed") return add(line, { code: "test_outcome_inconsistent", field: "outcome" });
+      }
+      if (kind === "failure" && seen.get(r.test).status === "passed") return add(line, { code: "test_outcome_inconsistent", field: "test" });
+      // A record restates facts of its provenance; they must agree.
+      const agree = { run: [["repository", "repository"], ["commit", "commit"], ["event", "event"], ["run_id", "run_id"], ["workflow", "workflow"]], attempt: [["attempt", "run_attempt"]], job: [["name", "job"]] }[kind] || [];
+      for (const [f, pf] of agree) if (r[f] !== p.rec[pf]) return add(line, { code: "provenance_conflict", field: f });
+      if (kind === "coverage") {
+        const c = cov.get(r.job) ?? { files: { lines: [0, 0], branches: [0, 0], functions: [0, 0] }, measured: 0, run: null };
+        cov.set(r.job, c);
+        if (r.scope === "file" && r.status === "measured") { c.measured++; for (const k of ["lines", "branches", "functions"]) if (r[k]) { c.files[k][0] += r[k].covered; c.files[k][1] += r[k].total; } }
+        if (r.scope === "run") { if (c.run) return add(line, { code: "duplicate_id", field: "id" }); c.run = { r, line }; }
       }
     }
-    seen.set(r.id, { kind, provenance: kind === "provenance" ? r.id : r.provenance, test: r.test, key: r.key, source_path: r.source_path, repository: r.repository });
+    seen.set(r.id, { kind, provenance: kind === "provenance" ? r.id : r.provenance, test: r.test, key: r.key, source_path: r.source_path, status: r.status, ...(kind === "provenance" ? { rec: r } : {}) });
     by_kind[kind]++;
     records++;
   });
+  // Coverage totals reconcile: a measured run record is the sum of the
+  // measured file records of its job; a not_loaded run record has none.
+  for (const c of cov.values()) {
+    if (!c.run) continue;
+    const { r, line } = c.run;
+    const ok = r.status === "not_loaded" ? c.measured === 0
+      : c.measured > 0 && ["lines", "branches", "functions"].every((k) => r[k] && r[k].covered === c.files[k][0] && r[k].total === c.files[k][1]);
+    if (!ok) add(line, { code: "coverage_not_reconciled", field: "lines" });
+  }
   if (!records && !errors.length) add(0, { code: "empty" });
   if (requireRun && records && !by_kind.run && !errors.length) add(0, { code: "run_missing" });
   return { ok: errors.length === 0, records, by_kind, errors };
