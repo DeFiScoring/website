@@ -2,8 +2,8 @@
 // Public asset detail (#218) in a real Chromium, at 1280px and 390px, on the
 // demo fixtures. Each #218 state is one case.
 //
-// Not part of `npm test` (needs _site/ and a browser). CI runs it in the
-// "Jekyll site build" job. Locally: bundle exec jekyll build && node test/research-asset-a11y.cjs
+// Not part of `npm test` (needs a built site and a browser). CI runs it in the
+// tests.yml site build job. Locally: npm run build && node test/research-asset-a11y.cjs
 "use strict";
 
 const fs = require("node:fs");
