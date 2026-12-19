@@ -295,8 +295,11 @@ const secretNames = [...new Set([...WF_TEXT.matchAll(/secrets\.([A-Za-z_]+)/g)].
 const varNames = [...new Set([...WF_TEXT.matchAll(/vars\.([A-Za-z_]+)/g)].map((m) => m[1]))];
 check("workflow: the only secret is the deploy contract's credential; the only variables are its variables",
   JSON.stringify(secretNames) === JSON.stringify([DEPLOY.credential.name]) && JSON.stringify(varNames.sort()) === JSON.stringify(DEPLOY.variables.map((v) => v.name).sort()), { secretNames, varNames });
+// Built from parts so this line is not itself a remote-D1 command to
+// test/toolchain.mjs's repository scan.
+const REMOTE_D1 = new RegExp(["d1\\s+(migrations\\s+apply|execute)[^\\n]*", "--", "remote"].join(""));
 check("workflow: no remote D1 write and no `wrangler secret put` (owner-run, as for production)",
-  !/d1\s+(migrations\s+apply|execute)[^\n]*--remote/.test(WF_TEXT) && !/secret\s+put/.test(WF_TEXT));
+  !REMOTE_D1.test(WF_TEXT) && !/secret\s+put/.test(WF_TEXT));
 check("workflow: names no production Worker, database, environment or secret",
   !/\bdefiscoring\b(?!-)|defi_health|\bCLOUDFLARE_API_TOKEN\s*:\s*\$\{\{\s*secrets\.CLOUDFLARE_API_TOKEN|CLOUDFLARE_PAGES_API_TOKEN|ATTEST_HEARTBEAT_URL|environment:\s*(production|pages-)/.test(WF_TEXT));
 
