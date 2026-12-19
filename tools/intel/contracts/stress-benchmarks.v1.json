@@ -1,0 +1,247 @@
+{
+  "schema": "intel.stress-benchmarks.contract/1",
+  "issue": "DeFiScoring/website#1115",
+  "title": "INT-047 systemic risk and stress-testing benchmark fixtures",
+  "scope": "Internal engineering-intelligence pipeline only; never customer-facing.",
+  "claims": "Synthetic benchmarks for checking engines. No predictive claim: every value is a scenario result, not a probability, forecast or expected loss, and none describes a real institution, protocol or asset.",
+  "families": [
+    "contagion",
+    "liquidity",
+    "solvency"
+  ],
+  "scenario": {
+    "schema": "intel.stress-scenario/1",
+    "generator_version": "stress-scenarios/1",
+    "required": [
+      "id",
+      "family",
+      "seed",
+      "params",
+      "assumptions",
+      "expected",
+      "expected_sha256",
+      "provenance",
+      "status"
+    ],
+    "optional": [
+      "title"
+    ],
+    "fields": {
+      "id": "lower-case slug, unique in the benchmark file",
+      "family": "one of families",
+      "seed": "uint32 for seeded cases (replay: generateScenario(family, seed)); null for hand-derived cases",
+      "params": "per-family parameters (params below); every value a non-negative exact string: decimal with ≤ 18 places or n/d",
+      "assumptions": "the family's full assumption set (assumptions.per_family), ids from assumptions.vocabulary",
+      "expected": "the result fields of the family (result.fields), derived independently: by hand (provenance.derivation = hand) or by the exact oracles (oracle)",
+      "expected_sha256": "SHA-256 of the canonical JSON (sorted keys, no spaces) of { family, params, expected }",
+      "provenance": "{ derivation: hand | oracle, ... }; hand cases name their derivation in docs/intel/stress-benchmarks.md, seeded cases the generator, oracle, PRNG and replay call",
+      "status": "synthetic (the only status)"
+    },
+    "params": {
+      "contagion": [
+        "nodes",
+        "external_assets",
+        "shock",
+        "liabilities",
+        "external_liabilities"
+      ],
+      "liquidity": [
+        "nodes",
+        "cash",
+        "holdings",
+        "withdrawals",
+        "price",
+        "ladder",
+        "floor_fraction"
+      ],
+      "solvency": [
+        "nodes",
+        "assets",
+        "prices",
+        "holdings",
+        "liabilities",
+        "shock",
+        "threshold"
+      ]
+    },
+    "bounds": {
+      "min_nodes": 3,
+      "max_nodes": 8,
+      "value_max": "1000000000000",
+      "max_scale": 18,
+      "max_fraction_digits": 40,
+      "max_ladder_levels": 4,
+      "max_assets": 3
+    }
+  },
+  "benchmarks": {
+    "schema": "intel.stress-benchmarks/1",
+    "path": "tools/intel/finance/stress-benchmarks.v1.json",
+    "hand_cases_min_per_family": 4,
+    "generated": {
+      "seed": 1115,
+      "per_family": 5,
+      "case_seed": "caseSeed(seed, familyIndex·1000 + i) (tools/intel/finance/prng.js)"
+    }
+  },
+  "oracles": {
+    "version": "stress-oracles/1",
+    "module": "tools/intel/finance/stress-oracles.js",
+    "arithmetic": "exact BigInt rationals; no floating point",
+    "algorithms": {
+      "contagion": "Eisenberg–Noe greatest clearing vector by the fictitious-default algorithm from full payment downward: ≤ n rounds that add a defaulting node plus one confirming round; each round an exact Gauss–Jordan solve; result verified as a fixed point of Φ in [0, pbar]",
+      "liquidity": "greatest uniform-price fire-sale equilibrium by iteration from p0 downward on a step ladder: ≤ L + 1 strict decreases",
+      "solvency": "one-round mark-to-market capital after per-asset proportional shocks; strict breach below τ·A"
+    },
+    "states": [
+      "computed",
+      "invalid",
+      "singular"
+    ]
+  },
+  "result": {
+    "common": [
+      "version",
+      "state",
+      "basis"
+    ],
+    "fields": {
+      "contagion": [
+        "clearing",
+        "default_set",
+        "default_rounds",
+        "rounds",
+        "total_shortfall",
+        "equity",
+        "external_recovery",
+        "uniqueness"
+      ],
+      "liquidity": [
+        "price",
+        "rounds",
+        "units_sold",
+        "total_sold",
+        "proceeds",
+        "illiquid_set",
+        "shortfall",
+        "total_shortfall"
+      ],
+      "solvency": [
+        "assets_after",
+        "capital",
+        "breach_set",
+        "insolvent_set",
+        "capital_shortfall",
+        "insolvency_shortfall"
+      ]
+    }
+  },
+  "assumptions": {
+    "vocabulary": {
+      "common.synthetic": "Every node, value and parameter is invented; it describes no real institution, protocol or asset.",
+      "common.exact-rational": "All arithmetic is exact (BigInt rationals); comparisons are exact.",
+      "common.single-period": "One period: obligations, sales and shocks are simultaneous; no time value, no new funding.",
+      "common.no-predictive-claim": "The outcome is a scenario result for the stated inputs and rules, not a probability, forecast or expected loss.",
+      "contagion.limited-liability": "A node never pays more than it owes nor more than it has (external assets after the shock plus what it receives).",
+      "contagion.pro-rata": "A defaulting node pays every creditor, inside and outside the network, the same fraction of what it owes (equal priority).",
+      "contagion.no-default-costs": "Default destroys no value: no bankruptcy or liquidation costs, no recovery delay.",
+      "contagion.greatest-clearing-vector": "Where clearing payments are not unique, the greatest clearing vector is reported (the fixed point reached from full payment downward).",
+      "contagion.proportional-shock": "The shock removes the stated fraction of a node's external assets: e' = e·(1 − s).",
+      "contagion.strict-default": "A node defaults when what it has is strictly less than what it owes; exactly enough is not a default.",
+      "liquidity.uniform-clearing-price": "Every unit sold in the period clears at one price, read from the ladder at the total quantity sold.",
+      "liquidity.step-ladder": "The price is p0 when nothing is sold, p0·f_k on ladder level k (the first whose cumulative capacity covers the total sold), and p0·floor beyond the ladder.",
+      "liquidity.sell-to-meet-withdrawals": "A node sells just enough units to meet withdrawals not covered by cash, capped at its holdings; it has no other source of funds.",
+      "liquidity.greatest-equilibrium": "The reported price is the greatest equilibrium, reached by iterating from p0 downward.",
+      "solvency.mark-to-market": "Assets are holdings times prices after the per-asset proportional shock: A = Σ h·p·(1 − s).",
+      "solvency.strict-breach": "A node breaches when capital is strictly below the threshold share of its assets (C < τ·A); exactly at the threshold is not a breach.",
+      "solvency.no-contagion": "Nodes do not hold claims on each other here; a breach does not propagate."
+    },
+    "per_family": {
+      "contagion": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "liquidity": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "liquidity.uniform-clearing-price",
+        "liquidity.step-ladder",
+        "liquidity.sell-to-meet-withdrawals",
+        "liquidity.greatest-equilibrium"
+      ],
+      "solvency": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "solvency.mark-to-market",
+        "solvency.strict-breach",
+        "solvency.no-contagion"
+      ]
+    }
+  },
+  "interfaces": {
+    "reference": {
+      "shape": {
+        "id": "string",
+        "provisional_until": "array",
+        "contagion": "function",
+        "liquidity": "function",
+        "solvency": "function"
+      },
+      "default": "tools/intel/finance/stress-oracles.js (defaultReference)",
+      "provisional_until": "DeFiScoring/website#1112"
+    },
+    "fixtures": {
+      "shape": {
+        "id": "string",
+        "provisional_until": "array",
+        "synthetic": "boolean",
+        "scenarios": "function"
+      },
+      "accepted": "synthetic sources only",
+      "provisional_until": "DeFiScoring/website#1113"
+    }
+  },
+  "cross_checks": [
+    {
+      "engine": "validation/lib/liquidation-cascade.js",
+      "issue": "#509",
+      "coincides": "baseline_single_step breach count = solvency breach count (one asset, LT = 1 − τ); cascade shortfall = insolvency shortfall when no liquidation executes (one step, no impact); a liquidation's seize and proceeds = ladderProceeds; attribute() sum identity",
+      "differs": "multi-step path, impact, replenishment, profitability rule, oracle delay, close factor: no oracle counterpart"
+    },
+    {
+      "engine": "scripts/validation/stress-propagation.mjs",
+      "issue": "#520",
+      "coincides": "with transmission 1, threshold 0, delay 0: every Eisenberg–Noe default lies in the shocked node's reach, and default round − 1 ≥ propagation steps; equality on the hand chain",
+      "differs": "stress has no capacity or recovery: propagation reaches nodes that clearing leaves solvent; stress level is not a loss fraction"
+    },
+    {
+      "engine": "worker/lib/model-compare.js",
+      "issue": "#851",
+      "coincides": "jointShock liquidation need = solvency breach (one asset, threshold = 1 − τ, inputs with ≤ 2 decimals so 18-place fixed point is exact)",
+      "differs": "18-place truncation for longer decimals; depth draw-down is first come, first served by id"
+    }
+  ],
+  "mutants": {
+    "runner": "tools/intel/finance/mutants.js (#1114)",
+    "min": 8,
+    "files": [
+      "tools/intel/finance/stress-oracles.js",
+      "validation/lib/liquidation-cascade.js"
+    ],
+    "applied_to": "a temporary copy only"
+  },
+  "test": "test/intel-stress-benchmarks.mjs",
+  "doc": "docs/intel/stress-benchmarks.md"
+}

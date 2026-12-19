@@ -1,0 +1,3548 @@
+{
+  "schema": "intel.stress-benchmarks/1",
+  "version": 1,
+  "issue": "DeFiScoring/website#1115",
+  "status": "synthetic",
+  "note": "Synthetic stress benchmarks for checking engines. No predictive claim: no value here is a probability, forecast or expected loss.",
+  "generator": {
+    "version": "stress-scenarios/1",
+    "seed": 1115,
+    "per_family": 5,
+    "replay": "generatedSuite({ seed: 1115, perFamily: 5 })"
+  },
+  "reference": {
+    "id": "stress-oracles/1",
+    "provisional_until": "DeFiScoring/website#1112"
+  },
+  "fixtures": {
+    "provisional_until": "DeFiScoring/website#1113"
+  },
+  "hand_cases": [
+    {
+      "id": "contagion-chain",
+      "family": "contagion",
+      "seed": null,
+      "title": "Chain A→B→C→outside; C exactly at its obligations",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "external_assets": [
+          "5",
+          "3",
+          "2"
+        ],
+        "shock": [
+          "0",
+          "0",
+          "0"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "10",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "10"
+          ],
+          [
+            "0",
+            "0",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "0",
+          "0",
+          "10"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "A": "5",
+          "B": "8",
+          "C": "10"
+        },
+        "default_set": [
+          "A",
+          "B"
+        ],
+        "default_rounds": {
+          "A": 1,
+          "B": 2
+        },
+        "rounds": 2,
+        "total_shortfall": "7",
+        "equity": {
+          "A": "0",
+          "B": "0",
+          "C": "0"
+        },
+        "external_recovery": "10",
+        "uniqueness": "guaranteed"
+      },
+      "expected_sha256": "92e37927bba70035419284c0c1f8d74a2b97c24ebe2b5c55b0ff819bebf1b64b",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#contagion-chain",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "contagion-ring",
+      "family": "contagion",
+      "seed": null,
+      "title": "Ring A→B→C→A with outside creditors; A's external assets wiped out; everyone defaults",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "external_assets": [
+          "6",
+          "6",
+          "6"
+        ],
+        "shock": [
+          "1",
+          "0",
+          "0"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "10",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "10"
+          ],
+          [
+            "10",
+            "0",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "5",
+          "5",
+          "5"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "A": "180/19",
+          "B": "234/19",
+          "C": "270/19"
+        },
+        "default_set": [
+          "A",
+          "B",
+          "C"
+        ],
+        "default_rounds": {
+          "A": 1,
+          "B": 2,
+          "C": 3
+        },
+        "rounds": 3,
+        "total_shortfall": "9",
+        "equity": {
+          "A": "0",
+          "B": "0",
+          "C": "0"
+        },
+        "external_recovery": "12",
+        "uniqueness": "guaranteed"
+      },
+      "expected_sha256": "d2dfa963ec91e1d91014df5b2dc538657980529239afe7b9e1b9064bee963286",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#contagion-ring",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "contagion-star",
+      "family": "contagion",
+      "seed": null,
+      "title": "Star: hub H owes three leaves; the hub's default takes every leaf down in round 2",
+      "params": {
+        "nodes": [
+          "H",
+          "L1",
+          "L2",
+          "L3"
+        ],
+        "external_assets": [
+          "24",
+          "1",
+          "1",
+          "1"
+        ],
+        "shock": [
+          "0.5",
+          "0",
+          "0",
+          "0"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "10",
+            "10",
+            "10"
+          ],
+          [
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "0",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "0",
+          "8",
+          "8",
+          "8"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "H": "12",
+          "L1": "5",
+          "L2": "5",
+          "L3": "5"
+        },
+        "default_set": [
+          "H",
+          "L1",
+          "L2",
+          "L3"
+        ],
+        "default_rounds": {
+          "H": 1,
+          "L1": 2,
+          "L2": 2,
+          "L3": 2
+        },
+        "rounds": 2,
+        "total_shortfall": "27",
+        "equity": {
+          "H": "0",
+          "L1": "0",
+          "L2": "0",
+          "L3": "0"
+        },
+        "external_recovery": "15",
+        "uniqueness": "guaranteed"
+      },
+      "expected_sha256": "bf046ecab5a8f2d8b8bd81adc9bf77b964524e0016446409bcb2fc669c5acf58",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#contagion-star",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "contagion-complete",
+      "family": "contagion",
+      "seed": null,
+      "title": "Complete graph K3; A defaults, B and C land exactly at their obligations",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "external_assets": [
+          "2",
+          "12",
+          "12"
+        ],
+        "shock": [
+          "0",
+          "0",
+          "0"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "5",
+            "5"
+          ],
+          [
+            "5",
+            "0",
+            "5"
+          ],
+          [
+            "5",
+            "5",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "10",
+          "10",
+          "10"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "A": "12",
+          "B": "20",
+          "C": "20"
+        },
+        "default_set": [
+          "A"
+        ],
+        "default_rounds": {
+          "A": 1
+        },
+        "rounds": 1,
+        "total_shortfall": "8",
+        "equity": {
+          "A": "0",
+          "B": "0",
+          "C": "0"
+        },
+        "external_recovery": "26",
+        "uniqueness": "guaranteed"
+      },
+      "expected_sha256": "ad989510a342d8adcaea5bfde39191ec30993da246eb9f85fdd3432a00a06321",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#contagion-complete",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "contagion-zero-liabilities",
+      "family": "contagion",
+      "seed": null,
+      "title": "No obligations at all: nothing to pay, nobody defaults",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "external_assets": [
+          "1",
+          "2",
+          "3"
+        ],
+        "shock": [
+          "0",
+          "0",
+          "0"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "0",
+          "0",
+          "0"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "A": "0",
+          "B": "0",
+          "C": "0"
+        },
+        "default_set": [],
+        "default_rounds": {},
+        "rounds": 0,
+        "total_shortfall": "0",
+        "equity": {
+          "A": "1",
+          "B": "2",
+          "C": "3"
+        },
+        "external_recovery": "0",
+        "uniqueness": "guaranteed"
+      },
+      "expected_sha256": "5b4d8e8593f2588d0df78a34761877002cfc2160b18c546f59d42bac717c0902",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#contagion-zero-liabilities",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "contagion-nobody-defaults",
+      "family": "contagion",
+      "seed": null,
+      "title": "Chain with A fully funded: every node pays in full",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "external_assets": [
+          "20",
+          "0",
+          "0"
+        ],
+        "shock": [
+          "0",
+          "0",
+          "0"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "10",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "10"
+          ],
+          [
+            "0",
+            "0",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "0",
+          "0",
+          "10"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "A": "10",
+          "B": "10",
+          "C": "10"
+        },
+        "default_set": [],
+        "default_rounds": {},
+        "rounds": 0,
+        "total_shortfall": "0",
+        "equity": {
+          "A": "10",
+          "B": "0",
+          "C": "0"
+        },
+        "external_recovery": "10",
+        "uniqueness": "guaranteed"
+      },
+      "expected_sha256": "5ad31f8a5bcd5bf5b9e619768f39db0d851f0d42dc752c7149cd6eded49f4a95",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#contagion-nobody-defaults",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "contagion-everyone-fundamental",
+      "family": "contagion",
+      "seed": null,
+      "title": "No interbank obligations, everyone short of outside creditors: all default in round 1",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "external_assets": [
+          "1",
+          "2",
+          "3"
+        ],
+        "shock": [
+          "0",
+          "0",
+          "0"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "10",
+          "10",
+          "10"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "A": "1",
+          "B": "2",
+          "C": "3"
+        },
+        "default_set": [
+          "A",
+          "B",
+          "C"
+        ],
+        "default_rounds": {
+          "A": 1,
+          "B": 1,
+          "C": 1
+        },
+        "rounds": 1,
+        "total_shortfall": "24",
+        "equity": {
+          "A": "0",
+          "B": "0",
+          "C": "0"
+        },
+        "external_recovery": "6",
+        "uniqueness": "guaranteed"
+      },
+      "expected_sha256": "52d6cd43239609a484c9e93dd85ca0c7ca413777bd36b1f8ad66eb786345ee21",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#contagion-everyone-fundamental",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "contagion-just-below-threshold",
+      "family": "contagion",
+      "seed": null,
+      "title": "The chain with C 0.01 short: C defaults in round 3",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "external_assets": [
+          "5",
+          "3",
+          "1.99"
+        ],
+        "shock": [
+          "0",
+          "0",
+          "0"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "10",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "10"
+          ],
+          [
+            "0",
+            "0",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "0",
+          "0",
+          "10"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "A": "5",
+          "B": "8",
+          "C": "9.99"
+        },
+        "default_set": [
+          "A",
+          "B",
+          "C"
+        ],
+        "default_rounds": {
+          "A": 1,
+          "B": 2,
+          "C": 3
+        },
+        "rounds": 3,
+        "total_shortfall": "7.01",
+        "equity": {
+          "A": "0",
+          "B": "0",
+          "C": "0"
+        },
+        "external_recovery": "9.99",
+        "uniqueness": "guaranteed"
+      },
+      "expected_sha256": "952e3d49748df73301e7f48579d135eb947b7f5f8ac7f769b78e318ff7b9f5b5",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#contagion-just-below-threshold",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "contagion-non-unique-ring",
+      "family": "contagion",
+      "seed": null,
+      "title": "Closed ring with no external assets: every constant payment in [0, 10] clears; the greatest (10) is reported",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "external_assets": [
+          "0",
+          "0",
+          "0"
+        ],
+        "shock": [
+          "0",
+          "0",
+          "0"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "10",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "10"
+          ],
+          [
+            "10",
+            "0",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "0",
+          "0",
+          "0"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "A": "10",
+          "B": "10",
+          "C": "10"
+        },
+        "default_set": [],
+        "default_rounds": {},
+        "rounds": 0,
+        "total_shortfall": "0",
+        "equity": {
+          "A": "0",
+          "B": "0",
+          "C": "0"
+        },
+        "external_recovery": "0",
+        "uniqueness": "not_guaranteed"
+      },
+      "expected_sha256": "20e49e36d17c90241a76844351fbc86654ee9e8ca01f8533e673ac85ba04c801",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#contagion-non-unique-ring",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "liquidity-no-sale",
+      "family": "liquidity",
+      "seed": null,
+      "title": "Cash covers every withdrawal: nothing sold, price unchanged",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "cash": [
+          "10",
+          "10",
+          "10"
+        ],
+        "holdings": [
+          "5",
+          "5",
+          "5"
+        ],
+        "withdrawals": [
+          "5",
+          "10",
+          "0"
+        ],
+        "price": "100",
+        "ladder": [
+          {
+            "quantity": "10",
+            "price_fraction": "0.9"
+          },
+          {
+            "quantity": "10",
+            "price_fraction": "0.8"
+          },
+          {
+            "quantity": "20",
+            "price_fraction": "0.5"
+          }
+        ],
+        "floor_fraction": "0.25"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "liquidity.uniform-clearing-price",
+        "liquidity.step-ladder",
+        "liquidity.sell-to-meet-withdrawals",
+        "liquidity.greatest-equilibrium"
+      ],
+      "expected": {
+        "price": "100",
+        "rounds": 0,
+        "units_sold": {
+          "A": "0",
+          "B": "0",
+          "C": "0"
+        },
+        "total_sold": "0",
+        "proceeds": {
+          "A": "0",
+          "B": "0",
+          "C": "0"
+        },
+        "illiquid_set": [],
+        "shortfall": {
+          "A": "0",
+          "B": "0",
+          "C": "0"
+        },
+        "total_shortfall": "0"
+      },
+      "expected_sha256": "3d99c8ccc4c121f8aee164b694b9f1448479c4be219ddb8c5b6f1b0c5e1ca964",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#liquidity-no-sale",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "liquidity-spiral",
+      "family": "liquidity",
+      "seed": null,
+      "title": "Fire-sale spiral 100 → 80 → 50; A and B sell out and stay short",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "cash": [
+          "100",
+          "80",
+          "0"
+        ],
+        "holdings": [
+          "10",
+          "10",
+          "10"
+        ],
+        "withdrawals": [
+          "1000",
+          "800",
+          "300"
+        ],
+        "price": "100",
+        "ladder": [
+          {
+            "quantity": "10",
+            "price_fraction": "0.9"
+          },
+          {
+            "quantity": "10",
+            "price_fraction": "0.8"
+          },
+          {
+            "quantity": "20",
+            "price_fraction": "0.5"
+          }
+        ],
+        "floor_fraction": "0.25"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "liquidity.uniform-clearing-price",
+        "liquidity.step-ladder",
+        "liquidity.sell-to-meet-withdrawals",
+        "liquidity.greatest-equilibrium"
+      ],
+      "expected": {
+        "price": "50",
+        "rounds": 2,
+        "units_sold": {
+          "A": "10",
+          "B": "10",
+          "C": "6"
+        },
+        "total_sold": "26",
+        "proceeds": {
+          "A": "500",
+          "B": "500",
+          "C": "300"
+        },
+        "illiquid_set": [
+          "A",
+          "B"
+        ],
+        "shortfall": {
+          "A": "400",
+          "B": "220",
+          "C": "0"
+        },
+        "total_shortfall": "620"
+      },
+      "expected_sha256": "c61b1efb42c40cfdf1e37c2512de4b802baafe6949dabea37548742e5eb0612f",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#liquidity-spiral",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "liquidity-at-level-boundary",
+      "family": "liquidity",
+      "seed": null,
+      "title": "Total sold exactly fills level 1 (10 units at 90); A exactly meets its withdrawal",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "cash": [
+          "0",
+          "0",
+          "0"
+        ],
+        "holdings": [
+          "10",
+          "10",
+          "10"
+        ],
+        "withdrawals": [
+          "900",
+          "0",
+          "0"
+        ],
+        "price": "100",
+        "ladder": [
+          {
+            "quantity": "10",
+            "price_fraction": "0.9"
+          },
+          {
+            "quantity": "10",
+            "price_fraction": "0.8"
+          },
+          {
+            "quantity": "20",
+            "price_fraction": "0.5"
+          }
+        ],
+        "floor_fraction": "0.25"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "liquidity.uniform-clearing-price",
+        "liquidity.step-ladder",
+        "liquidity.sell-to-meet-withdrawals",
+        "liquidity.greatest-equilibrium"
+      ],
+      "expected": {
+        "price": "90",
+        "rounds": 1,
+        "units_sold": {
+          "A": "10",
+          "B": "0",
+          "C": "0"
+        },
+        "total_sold": "10",
+        "proceeds": {
+          "A": "900",
+          "B": "0",
+          "C": "0"
+        },
+        "illiquid_set": [],
+        "shortfall": {
+          "A": "0",
+          "B": "0",
+          "C": "0"
+        },
+        "total_shortfall": "0"
+      },
+      "expected_sha256": "0990788355810ab022b6d98b2ca2ec241b0a3a0e156864b4344165d0b12f795c",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#liquidity-at-level-boundary",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "liquidity-beyond-ladder",
+      "family": "liquidity",
+      "seed": null,
+      "title": "Everyone sells out past the ladder: floor price 25, everyone short",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "cash": [
+          "0",
+          "0",
+          "0"
+        ],
+        "holdings": [
+          "20",
+          "20",
+          "20"
+        ],
+        "withdrawals": [
+          "10000",
+          "10000",
+          "10000"
+        ],
+        "price": "100",
+        "ladder": [
+          {
+            "quantity": "10",
+            "price_fraction": "0.9"
+          },
+          {
+            "quantity": "10",
+            "price_fraction": "0.8"
+          },
+          {
+            "quantity": "20",
+            "price_fraction": "0.5"
+          }
+        ],
+        "floor_fraction": "0.25"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "liquidity.uniform-clearing-price",
+        "liquidity.step-ladder",
+        "liquidity.sell-to-meet-withdrawals",
+        "liquidity.greatest-equilibrium"
+      ],
+      "expected": {
+        "price": "25",
+        "rounds": 1,
+        "units_sold": {
+          "A": "20",
+          "B": "20",
+          "C": "20"
+        },
+        "total_sold": "60",
+        "proceeds": {
+          "A": "500",
+          "B": "500",
+          "C": "500"
+        },
+        "illiquid_set": [
+          "A",
+          "B",
+          "C"
+        ],
+        "shortfall": {
+          "A": "9500",
+          "B": "9500",
+          "C": "9500"
+        },
+        "total_shortfall": "28500"
+      },
+      "expected_sha256": "71dd244874cdd91a16ec1dc0440d761400daaf841b79af7fdf4fbaf95fca054d",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#liquidity-beyond-ladder",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "liquidity-zero-holdings",
+      "family": "liquidity",
+      "seed": null,
+      "title": "No asset to sell: the uncovered withdrawals are the shortfall",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "cash": [
+          "0",
+          "50",
+          "100"
+        ],
+        "holdings": [
+          "0",
+          "0",
+          "0"
+        ],
+        "withdrawals": [
+          "100",
+          "100",
+          "100"
+        ],
+        "price": "100",
+        "ladder": [
+          {
+            "quantity": "10",
+            "price_fraction": "0.9"
+          },
+          {
+            "quantity": "10",
+            "price_fraction": "0.8"
+          },
+          {
+            "quantity": "20",
+            "price_fraction": "0.5"
+          }
+        ],
+        "floor_fraction": "0.25"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "liquidity.uniform-clearing-price",
+        "liquidity.step-ladder",
+        "liquidity.sell-to-meet-withdrawals",
+        "liquidity.greatest-equilibrium"
+      ],
+      "expected": {
+        "price": "100",
+        "rounds": 0,
+        "units_sold": {
+          "A": "0",
+          "B": "0",
+          "C": "0"
+        },
+        "total_sold": "0",
+        "proceeds": {
+          "A": "0",
+          "B": "0",
+          "C": "0"
+        },
+        "illiquid_set": [
+          "A",
+          "B"
+        ],
+        "shortfall": {
+          "A": "100",
+          "B": "50",
+          "C": "0"
+        },
+        "total_shortfall": "150"
+      },
+      "expected_sha256": "06d74dc6e0db4557a16184ccb1bbf03db87a1fa4b3d7f59e6d894f45f6a63d09",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#liquidity-zero-holdings",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "solvency-mixed",
+      "family": "solvency",
+      "seed": null,
+      "title": "Two assets, 10% shock on X, τ = 0.1: B breaches, nobody insolvent",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "assets": [
+          "X",
+          "Y"
+        ],
+        "prices": [
+          "100",
+          "10"
+        ],
+        "holdings": [
+          [
+            "1",
+            "0"
+          ],
+          [
+            "0",
+            "10"
+          ],
+          [
+            "1",
+            "10"
+          ]
+        ],
+        "liabilities": [
+          "80",
+          "95",
+          "150"
+        ],
+        "shock": [
+          "0.1",
+          "0"
+        ],
+        "threshold": "0.1"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "solvency.mark-to-market",
+        "solvency.strict-breach",
+        "solvency.no-contagion"
+      ],
+      "expected": {
+        "assets_after": {
+          "A": "90",
+          "B": "100",
+          "C": "190"
+        },
+        "capital": {
+          "A": "10",
+          "B": "5",
+          "C": "40"
+        },
+        "breach_set": [
+          "B"
+        ],
+        "insolvent_set": [],
+        "capital_shortfall": "5",
+        "insolvency_shortfall": "0"
+      },
+      "expected_sha256": "caed95186fa6e0706b001310f65915559ae8a8c4311f31b1e6e358617e6e039d",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#solvency-mixed",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "solvency-exactly-at-threshold",
+      "family": "solvency",
+      "seed": null,
+      "title": "A exactly at τ·A (no breach); B 0.01 over; C at zero capital (breach, not insolvent)",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "assets": [
+          "X",
+          "Y"
+        ],
+        "prices": [
+          "100",
+          "10"
+        ],
+        "holdings": [
+          [
+            "1",
+            "0"
+          ],
+          [
+            "1",
+            "0"
+          ],
+          [
+            "1",
+            "0"
+          ]
+        ],
+        "liabilities": [
+          "81",
+          "81.01",
+          "90"
+        ],
+        "shock": [
+          "0.1",
+          "0"
+        ],
+        "threshold": "0.1"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "solvency.mark-to-market",
+        "solvency.strict-breach",
+        "solvency.no-contagion"
+      ],
+      "expected": {
+        "assets_after": {
+          "A": "90",
+          "B": "90",
+          "C": "90"
+        },
+        "capital": {
+          "A": "9",
+          "B": "8.99",
+          "C": "0"
+        },
+        "breach_set": [
+          "B",
+          "C"
+        ],
+        "insolvent_set": [],
+        "capital_shortfall": "9.01",
+        "insolvency_shortfall": "0"
+      },
+      "expected_sha256": "f8bcc8915b596b4f9fa33c008fa57ca65b7df0eeda4da18956cf433746034d9f",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#solvency-exactly-at-threshold",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "solvency-nobody-breaches",
+      "family": "solvency",
+      "seed": null,
+      "title": "No shock, light liabilities (C has none): nobody breaches",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "assets": [
+          "X",
+          "Y"
+        ],
+        "prices": [
+          "100",
+          "10"
+        ],
+        "holdings": [
+          [
+            "1",
+            "0"
+          ],
+          [
+            "0",
+            "1"
+          ],
+          [
+            "1",
+            "1"
+          ]
+        ],
+        "liabilities": [
+          "10",
+          "1",
+          "0"
+        ],
+        "shock": [
+          "0",
+          "0"
+        ],
+        "threshold": "0.1"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "solvency.mark-to-market",
+        "solvency.strict-breach",
+        "solvency.no-contagion"
+      ],
+      "expected": {
+        "assets_after": {
+          "A": "100",
+          "B": "10",
+          "C": "110"
+        },
+        "capital": {
+          "A": "90",
+          "B": "9",
+          "C": "110"
+        },
+        "breach_set": [],
+        "insolvent_set": [],
+        "capital_shortfall": "0",
+        "insolvency_shortfall": "0"
+      },
+      "expected_sha256": "09888f857a8af749b8b7575f2e66b47051ac853bd75b277b89607e4d0fe30651",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#solvency-nobody-breaches",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "solvency-everyone-insolvent",
+      "family": "solvency",
+      "seed": null,
+      "title": "X wiped out, Y halved: everyone insolvent",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "assets": [
+          "X",
+          "Y"
+        ],
+        "prices": [
+          "100",
+          "10"
+        ],
+        "holdings": [
+          [
+            "1",
+            "0"
+          ],
+          [
+            "0",
+            "10"
+          ],
+          [
+            "1",
+            "10"
+          ]
+        ],
+        "liabilities": [
+          "1",
+          "60",
+          "51"
+        ],
+        "shock": [
+          "1",
+          "0.5"
+        ],
+        "threshold": "0.1"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "solvency.mark-to-market",
+        "solvency.strict-breach",
+        "solvency.no-contagion"
+      ],
+      "expected": {
+        "assets_after": {
+          "A": "0",
+          "B": "50",
+          "C": "50"
+        },
+        "capital": {
+          "A": "-1",
+          "B": "-10",
+          "C": "-1"
+        },
+        "breach_set": [
+          "A",
+          "B",
+          "C"
+        ],
+        "insolvent_set": [
+          "A",
+          "B",
+          "C"
+        ],
+        "capital_shortfall": "22",
+        "insolvency_shortfall": "12"
+      },
+      "expected_sha256": "bbb0fc1d052df5478957443b5f32c551c6b47ae5a2c0b8ec42146109357aa38b",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#solvency-everyone-insolvent",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "solvency-empty-nodes",
+      "family": "solvency",
+      "seed": null,
+      "title": "Zero holdings: A with no liabilities is at 0 = τ·0 (no breach); B with liabilities is insolvent",
+      "params": {
+        "nodes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "assets": [
+          "X",
+          "Y"
+        ],
+        "prices": [
+          "100",
+          "10"
+        ],
+        "holdings": [
+          [
+            "0",
+            "0"
+          ],
+          [
+            "0",
+            "0"
+          ],
+          [
+            "2",
+            "0"
+          ]
+        ],
+        "liabilities": [
+          "0",
+          "5",
+          "0"
+        ],
+        "shock": [
+          "0.5",
+          "0"
+        ],
+        "threshold": "0.1"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "solvency.mark-to-market",
+        "solvency.strict-breach",
+        "solvency.no-contagion"
+      ],
+      "expected": {
+        "assets_after": {
+          "A": "0",
+          "B": "0",
+          "C": "100"
+        },
+        "capital": {
+          "A": "0",
+          "B": "-5",
+          "C": "100"
+        },
+        "breach_set": [
+          "B"
+        ],
+        "insolvent_set": [
+          "B"
+        ],
+        "capital_shortfall": "5",
+        "insolvency_shortfall": "5"
+      },
+      "expected_sha256": "faae53d629e83afe61307cf049f0ef74114539fe78bfdc5038bbfba6401f196e",
+      "provenance": {
+        "derivation": "hand",
+        "derivation_ref": "docs/intel/stress-benchmarks.md#solvency-empty-nodes",
+        "independent_of": [
+          "tools/intel/finance/stress-oracles.js",
+          "validation/lib/liquidation-cascade.js",
+          "scripts/validation/stress-propagation.mjs"
+        ]
+      },
+      "status": "synthetic"
+    }
+  ],
+  "generated_cases": [
+    {
+      "id": "contagion-gen-01",
+      "family": "contagion",
+      "seed": 2161885738,
+      "params": {
+        "nodes": [
+          "N0",
+          "N1",
+          "N2",
+          "N3",
+          "N4",
+          "N5",
+          "N6",
+          "N7"
+        ],
+        "external_assets": [
+          "0.01",
+          "0.02",
+          "0.02",
+          "50.2",
+          "39.52",
+          "5.22",
+          "58.39",
+          "60.09"
+        ],
+        "shock": [
+          "0.32",
+          "0.56",
+          "0.62",
+          "0.51",
+          "0.05",
+          "0.97",
+          "0.62",
+          "0.99"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "30.1",
+            "0",
+            "57.5",
+            "14.4",
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "52.6",
+            "56.3",
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "25.8",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0.1"
+          ],
+          [
+            "0",
+            "60",
+            "50.1",
+            "0",
+            "0",
+            "0",
+            "25.1",
+            "0"
+          ],
+          [
+            "31.1",
+            "20.4",
+            "0",
+            "6.6",
+            "0",
+            "10.4",
+            "0",
+            "30"
+          ],
+          [
+            "0",
+            "9.3",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "0",
+            "0.1",
+            "7.4",
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "33.3",
+            "8.4",
+            "10.1",
+            "12.7",
+            "0",
+            "0",
+            "0",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "0",
+          "21.7",
+          "0",
+          "39.9",
+          "0.1",
+          "2.8",
+          "10.7",
+          "0"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "N0": "854191349439/16817170000",
+          "N1": "2460170307073667887091/39659885931954200000",
+          "N2": "25.9",
+          "N3": "20659821844808001470429/237959315591725200000",
+          "N4": "1095528260501/21021462500",
+          "N5": "237689275183/42042925000",
+          "N6": "18.2",
+          "N7": "278447177293/16817170000"
+        },
+        "default_set": [
+          "N0",
+          "N1",
+          "N3",
+          "N4",
+          "N5",
+          "N7"
+        ],
+        "default_rounds": {
+          "N0": 1,
+          "N1": 1,
+          "N3": 1,
+          "N4": 1,
+          "N5": 1,
+          "N7": 1
+        },
+        "rounds": 1,
+        "total_shortfall": "14702512086176097334733/47591863118345040000",
+        "equity": {
+          "N0": "0",
+          "N1": "0",
+          "N2": "6311949959366436496069/237959315591725200000",
+          "N3": "0",
+          "N4": "0",
+          "N5": "0",
+          "N6": "3910545780505059144569/237959315591725200000",
+          "N7": "0"
+        },
+        "external_recovery": "1671739295587378114007/39659885931954200000",
+        "uniqueness": "guaranteed"
+      },
+      "expected_sha256": "ba4afa13be5d6306d979597e6aa3f84e01cd4de52d62bc7a0a73f865048ff334",
+      "provenance": {
+        "derivation": "oracle",
+        "generator": "stress-scenarios/1",
+        "oracle": "stress-oracles/1",
+        "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
+        "replay": "generateScenario(\"contagion\", 2161885738)",
+        "reference_provisional_until": "DeFiScoring/website#1112",
+        "fixtures_provisional_until": "DeFiScoring/website#1113"
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "contagion-gen-02",
+      "family": "contagion",
+      "seed": 1331540951,
+      "params": {
+        "nodes": [
+          "N0",
+          "N1",
+          "N2",
+          "N3"
+        ],
+        "external_assets": [
+          "0.01",
+          "0.02",
+          "71.32",
+          "10.54"
+        ],
+        "shock": [
+          "0.21",
+          "0.01",
+          "0.57",
+          "0.91"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "0",
+            "0.2",
+            "0"
+          ],
+          [
+            "0.1",
+            "0",
+            "53.7",
+            "59.9"
+          ],
+          [
+            "0",
+            "0",
+            "0",
+            "59.9"
+          ],
+          [
+            "0",
+            "0",
+            "0",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "1.7",
+          "18.9",
+          "34.4",
+          "27.7"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "N0": "4373/552500",
+          "N1": "0.0198",
+          "N2": "99084939/3230000",
+          "N3": "404744945817/19798285000"
+        },
+        "default_set": [
+          "N0",
+          "N1",
+          "N2",
+          "N3"
+        ],
+        "default_rounds": {
+          "N0": 1,
+          "N1": 1,
+          "N2": 1,
+          "N3": 2
+        },
+        "rounds": 2,
+        "total_shortfall": "1626250125983/7919314000",
+        "equity": {
+          "N0": "0",
+          "N1": "0",
+          "N2": "0",
+          "N3": "0"
+        },
+        "external_recovery": "31.6439",
+        "uniqueness": "guaranteed"
+      },
+      "expected_sha256": "7b14b62093039f28c1b8c2624f67505c7dba202e2fea78f56a97185017635e5e",
+      "provenance": {
+        "derivation": "oracle",
+        "generator": "stress-scenarios/1",
+        "oracle": "stress-oracles/1",
+        "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
+        "replay": "generateScenario(\"contagion\", 1331540951)",
+        "reference_provisional_until": "DeFiScoring/website#1112",
+        "fixtures_provisional_until": "DeFiScoring/website#1113"
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "contagion-gen-03",
+      "family": "contagion",
+      "seed": 925202575,
+      "params": {
+        "nodes": [
+          "N0",
+          "N1",
+          "N2",
+          "N3",
+          "N4",
+          "N5",
+          "N6"
+        ],
+        "external_assets": [
+          "7.51",
+          "49.42",
+          "0.02",
+          "19.36",
+          "100",
+          "56.64",
+          "25.39"
+        ],
+        "shock": [
+          "0.99",
+          "0.01",
+          "0.54",
+          "0",
+          "0.01",
+          "0.01",
+          "0.57"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "59.9",
+            "36.4",
+            "0",
+            "8.8",
+            "56",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "26.3",
+            "0",
+            "60",
+            "0",
+            "33.5"
+          ],
+          [
+            "15.9",
+            "23",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "33.8",
+            "46.4",
+            "0",
+            "0",
+            "0",
+            "60",
+            "36.4"
+          ],
+          [
+            "40.1",
+            "26.3",
+            "0",
+            "48.9",
+            "0",
+            "0",
+            "60"
+          ],
+          [
+            "19.8",
+            "54.4",
+            "0",
+            "0",
+            "57.9",
+            "0",
+            "25.7"
+          ],
+          [
+            "0",
+            "23.4",
+            "36.1",
+            "24.3",
+            "0",
+            "0",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "0",
+          "0",
+          "0.1",
+          "0",
+          "15.4",
+          "11.8",
+          "36.9"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "N0": "7037375411149/80370660000",
+          "N1": "119.8",
+          "N2": "39",
+          "N3": "92.56",
+          "N4": "190.7",
+          "N5": "5332713150409/45208496250",
+          "N6": "120.7"
+        },
+        "default_set": [
+          "N0",
+          "N3",
+          "N5"
+        ],
+        "default_rounds": {
+          "N0": 1,
+          "N3": 1,
+          "N5": 2
+        },
+        "rounds": 2,
+        "total_shortfall": "30267311729743/144667188000",
+        "equity": {
+          "N0": "0",
+          "N1": "69829211813837/723335940000",
+          "N2": "7810839046883/180833985000",
+          "N3": "0",
+          "N4": "19317307713343/1446671880000",
+          "N5": "0",
+          "N6": "29903163857497/1446671880000"
+        },
+        "external_recovery": "43839219781927/723335940000",
+        "uniqueness": "guaranteed"
+      },
+      "expected_sha256": "85b884dd5b48e35cf2e245ac9c688bd79337b0a4ef2b333ad0fa1ea58bb0d627",
+      "provenance": {
+        "derivation": "oracle",
+        "generator": "stress-scenarios/1",
+        "oracle": "stress-oracles/1",
+        "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
+        "replay": "generateScenario(\"contagion\", 925202575)",
+        "reference_provisional_until": "DeFiScoring/website#1112",
+        "fixtures_provisional_until": "DeFiScoring/website#1113"
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "contagion-gen-04",
+      "family": "contagion",
+      "seed": 602433320,
+      "params": {
+        "nodes": [
+          "N0",
+          "N1",
+          "N2",
+          "N3",
+          "N4",
+          "N5",
+          "N6",
+          "N7"
+        ],
+        "external_assets": [
+          "0.02",
+          "44.44",
+          "6.07",
+          "58.47",
+          "54.43",
+          "0.01",
+          "47.89",
+          "84.79"
+        ],
+        "shock": [
+          "0.99",
+          "0.01",
+          "0.41",
+          "0.38",
+          "0.5",
+          "0.66",
+          "0.43",
+          "0.62"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "4",
+            "42.4",
+            "0",
+            "0",
+            "0",
+            "15",
+            "0"
+          ],
+          [
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "59.9"
+          ],
+          [
+            "19.7",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "48.8",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "60",
+            "59.9"
+          ],
+          [
+            "21.3",
+            "0",
+            "0",
+            "30.8",
+            "0",
+            "0",
+            "0",
+            "17.8"
+          ],
+          [
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "34.4",
+            "0"
+          ],
+          [
+            "0.2",
+            "0",
+            "23.1",
+            "52.6",
+            "24.1",
+            "0",
+            "0",
+            "38.5"
+          ],
+          [
+            "0.2",
+            "59.9",
+            "0",
+            "0",
+            "0.2",
+            "0",
+            "54.5",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "16.4",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "N0": "342060461855917339/5093333621700000",
+          "N1": "59.9",
+          "N2": "19.7",
+          "N3": "278424157654598641/2546666810850000",
+          "N4": "86023188277755653/1697777873900000",
+          "N5": "0.0034",
+          "N6": "45375827296871541/339555574780000",
+          "N7": "114.8"
+        },
+        "default_set": [
+          "N0",
+          "N3",
+          "N4",
+          "N5",
+          "N6"
+        ],
+        "default_rounds": {
+          "N0": 2,
+          "N3": 1,
+          "N4": 1,
+          "N5": 1,
+          "N6": 2
+        },
+        "rounds": 2,
+        "total_shortfall": "379440621630169/2952657172000",
+        "equity": {
+          "N0": "0",
+          "N1": "12083546241170777/254666681085000",
+          "N2": "217842112466969491/5093333621700000",
+          "N3": "0",
+          "N4": "0",
+          "N5": "0",
+          "N6": "0",
+          "N7": "337123065734843267/5093333621700000"
+        },
+        "external_recovery": "36052645079929591/2546666810850000",
+        "uniqueness": "guaranteed"
+      },
+      "expected_sha256": "1bfd1ee6a6fb7c9eae4f74eb72a21cd77c8f49a3893a5abd3fcc7abfb64059b8",
+      "provenance": {
+        "derivation": "oracle",
+        "generator": "stress-scenarios/1",
+        "oracle": "stress-oracles/1",
+        "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
+        "replay": "generateScenario(\"contagion\", 602433320)",
+        "reference_provisional_until": "DeFiScoring/website#1112",
+        "fixtures_provisional_until": "DeFiScoring/website#1113"
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "contagion-gen-05",
+      "family": "contagion",
+      "seed": 3716922693,
+      "params": {
+        "nodes": [
+          "N0",
+          "N1",
+          "N2",
+          "N3",
+          "N4",
+          "N5",
+          "N6"
+        ],
+        "external_assets": [
+          "100",
+          "71.3",
+          "100",
+          "19.87",
+          "75.43",
+          "79.2",
+          "0.01"
+        ],
+        "shock": [
+          "0.7",
+          "0.42",
+          "0.74",
+          "0.99",
+          "0.71",
+          "0.52",
+          "0.98"
+        ],
+        "liabilities": [
+          [
+            "0",
+            "0",
+            "23.6",
+            "0",
+            "26",
+            "6.8",
+            "0"
+          ],
+          [
+            "40.2",
+            "0",
+            "15.2",
+            "0",
+            "0",
+            "10.1",
+            "0"
+          ],
+          [
+            "20.5",
+            "0",
+            "0",
+            "9.4",
+            "1.2",
+            "59.9",
+            "47.6"
+          ],
+          [
+            "0",
+            "0",
+            "56.7",
+            "0",
+            "6.3",
+            "47.5",
+            "0"
+          ],
+          [
+            "0",
+            "39.1",
+            "0.1",
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "23.8",
+            "0.2",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0"
+          ],
+          [
+            "51.3",
+            "0",
+            "0",
+            "49.3",
+            "59.9",
+            "0",
+            "0"
+          ]
+        ],
+        "external_liabilities": [
+          "0",
+          "0.1",
+          "0.2",
+          "32",
+          "0",
+          "40",
+          "0"
+        ]
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "contagion.limited-liability",
+        "contagion.pro-rata",
+        "contagion.no-default-costs",
+        "contagion.greatest-clearing-vector",
+        "contagion.proportional-shock",
+        "contagion.strict-default"
+      ],
+      "expected": {
+        "clearing": {
+          "N0": "56.4",
+          "N1": "65.6",
+          "N2": "57299451610181/821091515000",
+          "N3": "403183245751/32843660600",
+          "N4": "39.2",
+          "N5": "64",
+          "N6": "491260210761/20527287875"
+        },
+        "default_set": [
+          "N2",
+          "N3",
+          "N6"
+        ],
+        "default_rounds": {
+          "N2": 1,
+          "N3": 1,
+          "N6": 1
+        },
+        "rounds": 1,
+        "total_shortfall": "68932197535651/205272878750",
+        "equity": {
+          "N0": "182466563896371/3284366060000",
+          "N1": "15.054",
+          "N2": "0",
+          "N3": "0",
+          "N4": "30794868584241/1642183030000",
+          "N5": "247547981121511/9853098180000",
+          "N6": "0"
+        },
+        "external_recovery": "211630912147429/4926549090000",
+        "uniqueness": "guaranteed"
+      },
+      "expected_sha256": "f9f71df29cd9db2e6b8b9d9f092d80e3463324fc2c1641476652882651c9a66a",
+      "provenance": {
+        "derivation": "oracle",
+        "generator": "stress-scenarios/1",
+        "oracle": "stress-oracles/1",
+        "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
+        "replay": "generateScenario(\"contagion\", 3716922693)",
+        "reference_provisional_until": "DeFiScoring/website#1112",
+        "fixtures_provisional_until": "DeFiScoring/website#1113"
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "liquidity-gen-01",
+      "family": "liquidity",
+      "seed": 1334859887,
+      "params": {
+        "nodes": [
+          "N0",
+          "N1",
+          "N2",
+          "N3",
+          "N4",
+          "N5"
+        ],
+        "cash": [
+          "256.04",
+          "0",
+          "93.21",
+          "0.01",
+          "499.99",
+          "334.69"
+        ],
+        "holdings": [
+          "6.6",
+          "50",
+          "50",
+          "16.4",
+          "36.3",
+          "16.2"
+        ],
+        "withdrawals": [
+          "1081.22",
+          "2536.58",
+          "2999.99",
+          "2385.18",
+          "2752.77",
+          "2999.99"
+        ],
+        "price": "0.02",
+        "ladder": [
+          {
+            "quantity": "23.6",
+            "price_fraction": "0.99"
+          },
+          {
+            "quantity": "5.6",
+            "price_fraction": "0.53"
+          },
+          {
+            "quantity": "15.8",
+            "price_fraction": "0.29"
+          },
+          {
+            "quantity": "49.9",
+            "price_fraction": "0.01"
+          }
+        ],
+        "floor_fraction": "0.01"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "liquidity.uniform-clearing-price",
+        "liquidity.step-ladder",
+        "liquidity.sell-to-meet-withdrawals",
+        "liquidity.greatest-equilibrium"
+      ],
+      "expected": {
+        "price": "0.0002",
+        "rounds": 1,
+        "units_sold": {
+          "N0": "6.6",
+          "N1": "50",
+          "N2": "50",
+          "N3": "16.4",
+          "N4": "36.3",
+          "N5": "16.2"
+        },
+        "total_sold": "175.5",
+        "proceeds": {
+          "N0": "0.00132",
+          "N1": "0.01",
+          "N2": "0.01",
+          "N3": "0.00328",
+          "N4": "0.00726",
+          "N5": "0.00324"
+        },
+        "illiquid_set": [
+          "N0",
+          "N1",
+          "N2",
+          "N3",
+          "N4",
+          "N5"
+        ],
+        "shortfall": {
+          "N0": "825.17868",
+          "N1": "2536.57",
+          "N2": "2906.77",
+          "N3": "2385.16672",
+          "N4": "2252.77274",
+          "N5": "2665.29676"
+        },
+        "total_shortfall": "13571.7549"
+      },
+      "expected_sha256": "da2aee74acd6df77f05cd244841d2f33d78f5f560d368c230c762a1c4ccc350f",
+      "provenance": {
+        "derivation": "oracle",
+        "generator": "stress-scenarios/1",
+        "oracle": "stress-oracles/1",
+        "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
+        "replay": "generateScenario(\"liquidity\", 1334859887)",
+        "reference_provisional_until": "DeFiScoring/website#1112",
+        "fixtures_provisional_until": "DeFiScoring/website#1113"
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "liquidity-gen-02",
+      "family": "liquidity",
+      "seed": 261977875,
+      "params": {
+        "nodes": [
+          "N0",
+          "N1",
+          "N2",
+          "N3",
+          "N4"
+        ],
+        "cash": [
+          "0.04",
+          "0",
+          "304.76",
+          "351.63",
+          "5.78"
+        ],
+        "holdings": [
+          "37.5",
+          "25.3",
+          "0",
+          "29",
+          "33"
+        ],
+        "withdrawals": [
+          "1282.66",
+          "309.77",
+          "215.45",
+          "1798.75",
+          "457.47"
+        ],
+        "price": "309.05",
+        "ladder": [
+          {
+            "quantity": "37.5",
+            "price_fraction": "0.59"
+          },
+          {
+            "quantity": "44.2",
+            "price_fraction": "0.01"
+          }
+        ],
+        "floor_fraction": "0.01"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "liquidity.uniform-clearing-price",
+        "liquidity.step-ladder",
+        "liquidity.sell-to-meet-withdrawals",
+        "liquidity.greatest-equilibrium"
+      ],
+      "expected": {
+        "price": "182.3395",
+        "rounds": 1,
+        "units_sold": {
+          "N0": "2565240/364679",
+          "N1": "619540/364679",
+          "N2": "0",
+          "N3": "2894240/364679",
+          "N4": "903380/364679"
+        },
+        "total_sold": "6982400/364679",
+        "proceeds": {
+          "N0": "1282.62",
+          "N1": "309.77",
+          "N2": "0",
+          "N3": "1447.12",
+          "N4": "451.69"
+        },
+        "illiquid_set": [],
+        "shortfall": {
+          "N0": "0",
+          "N1": "0",
+          "N2": "0",
+          "N3": "0",
+          "N4": "0"
+        },
+        "total_shortfall": "0"
+      },
+      "expected_sha256": "9073945af94e57d2a1f6f443f1d3010867679b1ef37aa3e6cff06de039703521",
+      "provenance": {
+        "derivation": "oracle",
+        "generator": "stress-scenarios/1",
+        "oracle": "stress-oracles/1",
+        "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
+        "replay": "generateScenario(\"liquidity\", 261977875)",
+        "reference_provisional_until": "DeFiScoring/website#1112",
+        "fixtures_provisional_until": "DeFiScoring/website#1113"
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "liquidity-gen-03",
+      "family": "liquidity",
+      "seed": 3794916292,
+      "params": {
+        "nodes": [
+          "N0",
+          "N1",
+          "N2",
+          "N3",
+          "N4",
+          "N5",
+          "N6",
+          "N7"
+        ],
+        "cash": [
+          "0.01",
+          "254.3",
+          "254.85",
+          "337.66",
+          "495.21",
+          "0.01",
+          "416.58",
+          "499.99"
+        ],
+        "holdings": [
+          "50",
+          "32.7",
+          "7.7",
+          "4.9",
+          "49.9",
+          "41.2",
+          "43",
+          "11.9"
+        ],
+        "withdrawals": [
+          "1009.76",
+          "1773.23",
+          "1370.63",
+          "0",
+          "1580.62",
+          "677.39",
+          "2744.69",
+          "869.66"
+        ],
+        "price": "1000",
+        "ladder": [
+          {
+            "quantity": "20.5",
+            "price_fraction": "0.78"
+          }
+        ],
+        "floor_fraction": "0.66"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "liquidity.uniform-clearing-price",
+        "liquidity.step-ladder",
+        "liquidity.sell-to-meet-withdrawals",
+        "liquidity.greatest-equilibrium"
+      ],
+      "expected": {
+        "price": "780",
+        "rounds": 1,
+        "units_sold": {
+          "N0": "4039/3120",
+          "N1": "50631/26000",
+          "N2": "55789/39000",
+          "N3": "0",
+          "N4": "108541/78000",
+          "N5": "33869/39000",
+          "N6": "232811/78000",
+          "N7": "36967/78000"
+        },
+        "total_sold": "810503/78000",
+        "proceeds": {
+          "N0": "1009.75",
+          "N1": "1518.93",
+          "N2": "1115.78",
+          "N3": "0",
+          "N4": "1085.41",
+          "N5": "677.38",
+          "N6": "2328.11",
+          "N7": "369.67"
+        },
+        "illiquid_set": [],
+        "shortfall": {
+          "N0": "0",
+          "N1": "0",
+          "N2": "0",
+          "N3": "0",
+          "N4": "0",
+          "N5": "0",
+          "N6": "0",
+          "N7": "0"
+        },
+        "total_shortfall": "0"
+      },
+      "expected_sha256": "d06237f5d4765ffd61303fa2e4e9527b70a696a644fb6e8904af5271c4e95188",
+      "provenance": {
+        "derivation": "oracle",
+        "generator": "stress-scenarios/1",
+        "oracle": "stress-oracles/1",
+        "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
+        "replay": "generateScenario(\"liquidity\", 3794916292)",
+        "reference_provisional_until": "DeFiScoring/website#1112",
+        "fixtures_provisional_until": "DeFiScoring/website#1113"
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "liquidity-gen-04",
+      "family": "liquidity",
+      "seed": 1411781069,
+      "params": {
+        "nodes": [
+          "N0",
+          "N1",
+          "N2",
+          "N3",
+          "N4",
+          "N5",
+          "N6",
+          "N7"
+        ],
+        "cash": [
+          "500",
+          "320.96",
+          "43.73",
+          "0.01",
+          "499.99",
+          "499.99",
+          "82.39",
+          "499.99"
+        ],
+        "holdings": [
+          "27.2",
+          "7.3",
+          "49.9",
+          "7.4",
+          "19.6",
+          "12.9",
+          "36.1",
+          "9"
+        ],
+        "withdrawals": [
+          "3000",
+          "1060.3",
+          "1031.63",
+          "385.09",
+          "0",
+          "0",
+          "664.86",
+          "1056.37"
+        ],
+        "price": "865.54",
+        "ladder": [
+          {
+            "quantity": "26.8",
+            "price_fraction": "0.5"
+          },
+          {
+            "quantity": "11.8",
+            "price_fraction": "0.02"
+          }
+        ],
+        "floor_fraction": "0.01"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "liquidity.uniform-clearing-price",
+        "liquidity.step-ladder",
+        "liquidity.sell-to-meet-withdrawals",
+        "liquidity.greatest-equilibrium"
+      ],
+      "expected": {
+        "price": "432.77",
+        "rounds": 1,
+        "units_sold": {
+          "N0": "250000/43277",
+          "N1": "73934/43277",
+          "N2": "98790/43277",
+          "N3": "38508/43277",
+          "N4": "0",
+          "N5": "0",
+          "N6": "58247/43277",
+          "N7": "55638/43277"
+        },
+        "total_sold": "575117/43277",
+        "proceeds": {
+          "N0": "2500",
+          "N1": "739.34",
+          "N2": "987.9",
+          "N3": "385.08",
+          "N4": "0",
+          "N5": "0",
+          "N6": "582.47",
+          "N7": "556.38"
+        },
+        "illiquid_set": [],
+        "shortfall": {
+          "N0": "0",
+          "N1": "0",
+          "N2": "0",
+          "N3": "0",
+          "N4": "0",
+          "N5": "0",
+          "N6": "0",
+          "N7": "0"
+        },
+        "total_shortfall": "0"
+      },
+      "expected_sha256": "7cea6cc1e777e51d5c915676ec7959d2838d9b9f87c724f56d012989ca814be1",
+      "provenance": {
+        "derivation": "oracle",
+        "generator": "stress-scenarios/1",
+        "oracle": "stress-oracles/1",
+        "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
+        "replay": "generateScenario(\"liquidity\", 1411781069)",
+        "reference_provisional_until": "DeFiScoring/website#1112",
+        "fixtures_provisional_until": "DeFiScoring/website#1113"
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "liquidity-gen-05",
+      "family": "liquidity",
+      "seed": 4145137580,
+      "params": {
+        "nodes": [
+          "N0",
+          "N1",
+          "N2"
+        ],
+        "cash": [
+          "0.01",
+          "499.99",
+          "62.87"
+        ],
+        "holdings": [
+          "1.5",
+          "35.9",
+          "12.4"
+        ],
+        "withdrawals": [
+          "3000",
+          "245.96",
+          "985.09"
+        ],
+        "price": "1000",
+        "ladder": [
+          {
+            "quantity": "0.2",
+            "price_fraction": "1"
+          },
+          {
+            "quantity": "2.3",
+            "price_fraction": "0.8"
+          },
+          {
+            "quantity": "8.3",
+            "price_fraction": "0.37"
+          },
+          {
+            "quantity": "0.2",
+            "price_fraction": "0.01"
+          }
+        ],
+        "floor_fraction": "0.01"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "liquidity.uniform-clearing-price",
+        "liquidity.step-ladder",
+        "liquidity.sell-to-meet-withdrawals",
+        "liquidity.greatest-equilibrium"
+      ],
+      "expected": {
+        "price": "370",
+        "rounds": 2,
+        "units_sold": {
+          "N0": "1.5",
+          "N1": "0",
+          "N2": "46111/18500"
+        },
+        "total_sold": "73861/18500",
+        "proceeds": {
+          "N0": "555",
+          "N1": "0",
+          "N2": "922.22"
+        },
+        "illiquid_set": [
+          "N0"
+        ],
+        "shortfall": {
+          "N0": "2444.99",
+          "N1": "0",
+          "N2": "0"
+        },
+        "total_shortfall": "2444.99"
+      },
+      "expected_sha256": "1da82272a7d5f24141e4998677d3f05b9d23cce7898345c78586ea562d478931",
+      "provenance": {
+        "derivation": "oracle",
+        "generator": "stress-scenarios/1",
+        "oracle": "stress-oracles/1",
+        "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
+        "replay": "generateScenario(\"liquidity\", 4145137580)",
+        "reference_provisional_until": "DeFiScoring/website#1112",
+        "fixtures_provisional_until": "DeFiScoring/website#1113"
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "solvency-gen-01",
+      "family": "solvency",
+      "seed": 2593332258,
+      "params": {
+        "nodes": [
+          "N0",
+          "N1",
+          "N2",
+          "N3",
+          "N4"
+        ],
+        "assets": [
+          "X",
+          "Y"
+        ],
+        "prices": [
+          "783.34",
+          "0.02"
+        ],
+        "holdings": [
+          [
+            "45.2",
+            "0"
+          ],
+          [
+            "13.9",
+            "0.1"
+          ],
+          [
+            "0",
+            "3.9"
+          ],
+          [
+            "99.9",
+            "87"
+          ],
+          [
+            "14.8",
+            "12.9"
+          ]
+        ],
+        "liabilities": [
+          "49970.83",
+          "40490.11",
+          "2681.79",
+          "42280.33",
+          "17005.44"
+        ],
+        "shock": [
+          "0.3",
+          "0.21"
+        ],
+        "threshold": "0.77"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "solvency.mark-to-market",
+        "solvency.strict-breach",
+        "solvency.no-contagion"
+      ],
+      "expected": {
+        "assets_after": {
+          "N0": "24784.8776",
+          "N1": "7621.89978",
+          "N2": "0.06162",
+          "N3": "54780.3408",
+          "N4": "8115.60622"
+        },
+        "capital": {
+          "N0": "-25185.9524",
+          "N1": "-32868.21022",
+          "N2": "-2681.72838",
+          "N3": "12500.0108",
+          "N4": "-8889.83378"
+        },
+        "breach_set": [
+          "N0",
+          "N1",
+          "N2",
+          "N3",
+          "N4"
+        ],
+        "insolvent_set": [
+          "N0",
+          "N1",
+          "N2",
+          "N4"
+        ],
+        "capital_shortfall": "130508.8592154",
+        "insolvency_shortfall": "69625.72478"
+      },
+      "expected_sha256": "6330822bfb98ada1ebc039ef8aa686153ca9f2c9ca4be392dd08e1513927b9c8",
+      "provenance": {
+        "derivation": "oracle",
+        "generator": "stress-scenarios/1",
+        "oracle": "stress-oracles/1",
+        "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
+        "replay": "generateScenario(\"solvency\", 2593332258)",
+        "reference_provisional_until": "DeFiScoring/website#1112",
+        "fixtures_provisional_until": "DeFiScoring/website#1113"
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "solvency-gen-02",
+      "family": "solvency",
+      "seed": 2836991562,
+      "params": {
+        "nodes": [
+          "N0",
+          "N1",
+          "N2"
+        ],
+        "assets": [
+          "X"
+        ],
+        "prices": [
+          "384.52"
+        ],
+        "holdings": [
+          [
+            "76.6"
+          ],
+          [
+            "100"
+          ],
+          [
+            "16.1"
+          ]
+        ],
+        "liabilities": [
+          "49592.41",
+          "0",
+          "45775.17"
+        ],
+        "shock": [
+          "0.99"
+        ],
+        "threshold": "0.37"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "solvency.mark-to-market",
+        "solvency.strict-breach",
+        "solvency.no-contagion"
+      ],
+      "expected": {
+        "assets_after": {
+          "N0": "294.54232",
+          "N1": "384.52",
+          "N2": "61.90772"
+        },
+        "capital": {
+          "N0": "-49297.86768",
+          "N1": "384.52",
+          "N2": "-45713.26228"
+        },
+        "breach_set": [
+          "N0",
+          "N2"
+        ],
+        "insolvent_set": [
+          "N0",
+          "N2"
+        ],
+        "capital_shortfall": "95143.0164748",
+        "insolvency_shortfall": "95011.12996"
+      },
+      "expected_sha256": "ae978f51bdefa73638a6ea384f17ea4c4eeb632ed01ec7e8c12eec86be6cc03a",
+      "provenance": {
+        "derivation": "oracle",
+        "generator": "stress-scenarios/1",
+        "oracle": "stress-oracles/1",
+        "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
+        "replay": "generateScenario(\"solvency\", 2836991562)",
+        "reference_provisional_until": "DeFiScoring/website#1112",
+        "fixtures_provisional_until": "DeFiScoring/website#1113"
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "solvency-gen-03",
+      "family": "solvency",
+      "seed": 1828959482,
+      "params": {
+        "nodes": [
+          "N0",
+          "N1",
+          "N2",
+          "N3",
+          "N4"
+        ],
+        "assets": [
+          "X"
+        ],
+        "prices": [
+          "21.33"
+        ],
+        "holdings": [
+          [
+            "54.6"
+          ],
+          [
+            "71.1"
+          ],
+          [
+            "0"
+          ],
+          [
+            "98.3"
+          ],
+          [
+            "23"
+          ]
+        ],
+        "liabilities": [
+          "50000",
+          "0.01",
+          "50000",
+          "49999.99",
+          "50000"
+        ],
+        "shock": [
+          "0.11"
+        ],
+        "threshold": "0.75"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "solvency.mark-to-market",
+        "solvency.strict-breach",
+        "solvency.no-contagion"
+      ],
+      "expected": {
+        "assets_after": {
+          "N0": "1036.51002",
+          "N1": "1349.74107",
+          "N2": "0",
+          "N3": "1866.09771",
+          "N4": "436.6251"
+        },
+        "capital": {
+          "N0": "-48963.48998",
+          "N1": "1349.73107",
+          "N2": "-50000",
+          "N3": "-48133.89229",
+          "N4": "-49563.3749"
+        },
+        "breach_set": [
+          "N0",
+          "N2",
+          "N3",
+          "N4"
+        ],
+        "insolvent_set": [
+          "N0",
+          "N2",
+          "N3",
+          "N4"
+        ],
+        "capital_shortfall": "199165.1817925",
+        "insolvency_shortfall": "196660.75717"
+      },
+      "expected_sha256": "94e99157acd1b5f7de41b5b29e510e47365e650b8adf1623cee46ac78fd1a79b",
+      "provenance": {
+        "derivation": "oracle",
+        "generator": "stress-scenarios/1",
+        "oracle": "stress-oracles/1",
+        "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
+        "replay": "generateScenario(\"solvency\", 1828959482)",
+        "reference_provisional_until": "DeFiScoring/website#1112",
+        "fixtures_provisional_until": "DeFiScoring/website#1113"
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "solvency-gen-04",
+      "family": "solvency",
+      "seed": 1493614057,
+      "params": {
+        "nodes": [
+          "N0",
+          "N1",
+          "N2",
+          "N3"
+        ],
+        "assets": [
+          "X"
+        ],
+        "prices": [
+          "189.39"
+        ],
+        "holdings": [
+          [
+            "72.9"
+          ],
+          [
+            "27.5"
+          ],
+          [
+            "0.1"
+          ],
+          [
+            "99.9"
+          ]
+        ],
+        "liabilities": [
+          "11356.06",
+          "7049.66",
+          "38454.31",
+          "28033.06"
+        ],
+        "shock": [
+          "0.57"
+        ],
+        "threshold": "0.1"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "solvency.mark-to-market",
+        "solvency.strict-breach",
+        "solvency.no-contagion"
+      ],
+      "expected": {
+        "assets_after": {
+          "N0": "5936.80833",
+          "N1": "2239.53675",
+          "N2": "8.14377",
+          "N3": "8135.62623"
+        },
+        "capital": {
+          "N0": "-5419.25167",
+          "N1": "-4810.12325",
+          "N2": "-38446.16623",
+          "N3": "-19897.43377"
+        },
+        "breach_set": [
+          "N0",
+          "N1",
+          "N2",
+          "N3"
+        ],
+        "insolvent_set": [
+          "N0",
+          "N1",
+          "N2",
+          "N3"
+        ],
+        "capital_shortfall": "70204.986428",
+        "insolvency_shortfall": "68572.97492"
+      },
+      "expected_sha256": "91152908e518442fb580312324f13b8474fc982c6969db395fe3b28b37dae74e",
+      "provenance": {
+        "derivation": "oracle",
+        "generator": "stress-scenarios/1",
+        "oracle": "stress-oracles/1",
+        "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
+        "replay": "generateScenario(\"solvency\", 1493614057)",
+        "reference_provisional_until": "DeFiScoring/website#1112",
+        "fixtures_provisional_until": "DeFiScoring/website#1113"
+      },
+      "status": "synthetic"
+    },
+    {
+      "id": "solvency-gen-05",
+      "family": "solvency",
+      "seed": 2660050497,
+      "params": {
+        "nodes": [
+          "N0",
+          "N1",
+          "N2"
+        ],
+        "assets": [
+          "X",
+          "Y"
+        ],
+        "prices": [
+          "0.02",
+          "999.99"
+        ],
+        "holdings": [
+          [
+            "23.8",
+            "37.6"
+          ],
+          [
+            "96.7",
+            "1.9"
+          ],
+          [
+            "70.3",
+            "99.9"
+          ]
+        ],
+        "liabilities": [
+          "36796.21",
+          "50000",
+          "0.01"
+        ],
+        "shock": [
+          "0.99",
+          "0.29"
+        ],
+        "threshold": "0.1"
+      },
+      "assumptions": [
+        "common.synthetic",
+        "common.exact-rational",
+        "common.single-period",
+        "common.no-predictive-claim",
+        "solvency.mark-to-market",
+        "solvency.strict-breach",
+        "solvency.no-contagion"
+      ],
+      "expected": {
+        "assets_after": {
+          "N0": "26695.7378",
+          "N1": "1349.00585",
+          "N2": "70928.30477"
+        },
+        "capital": {
+          "N0": "-10100.4722",
+          "N1": "-48650.99415",
+          "N2": "70928.29477"
+        },
+        "breach_set": [
+          "N0",
+          "N1"
+        ],
+        "insolvent_set": [
+          "N0",
+          "N1"
+        ],
+        "capital_shortfall": "61555.940715",
+        "insolvency_shortfall": "58751.46635"
+      },
+      "expected_sha256": "4a77ac55064cf3bdd2e9d36463ee5eb61f2d564988f8516fc031cb25240e8988",
+      "provenance": {
+        "derivation": "oracle",
+        "generator": "stress-scenarios/1",
+        "oracle": "stress-oracles/1",
+        "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
+        "replay": "generateScenario(\"solvency\", 2660050497)",
+        "reference_provisional_until": "DeFiScoring/website#1112",
+        "fixtures_provisional_until": "DeFiScoring/website#1113"
+      },
+      "status": "synthetic"
+    }
+  ]
+}
