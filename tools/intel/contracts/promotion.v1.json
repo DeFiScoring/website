@@ -1,0 +1,108 @@
+{
+  "$comment": "Comparative evaluation, promotion and rollback contract (INT-072, DeFiScoring/website#1140). Internal engineering-intelligence tooling only; pure module, no model, no deployment. tools/intel/experience/promotion.mjs implements it; test/intel-promotion.mjs fails when the two disagree. Status provisional: every consumed interface is an open PR or an unbuilt issue at the audited commit, and INT-064 keeps its own contract provisional, so no decision made today is effective.",
+  "contract": "intel.promotion",
+  "contract_version": "1",
+  "status": "provisional",
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "decision_schema": "intel.promotion-decision/1",
+  "log_schema": "intel.promotion-log/1",
+  "provides": [
+    "intel.promotion-decision.v1",
+    "intel.promotion-log.v1"
+  ],
+  "consumes": [
+    {
+      "interface": "intel.experience-generation.v1",
+      "from": "INT-070",
+      "issue": 1138,
+      "status": "provisional",
+      "use": "candidate kind experience_generation, verified with verifyGeneration(gen, notice) (PR #1199)"
+    },
+    {
+      "interface": "intel.experiment-protocol.v1",
+      "from": "INT-071",
+      "issue": 1139,
+      "status": "provisional",
+      "use": "candidate kind model_adapter: digest-bound descriptor { id, protocol_digest, trained_from, lessons, built_by } (PR #1200); no adapter exists"
+    },
+    {
+      "interface": "intel.longitudinal-eval.v1",
+      "from": "INT-067",
+      "issue": 1135,
+      "status": "provisional",
+      "use": "comparison evidence: verdict must be improved and both source_kinds measured (PR #1189)"
+    },
+    {
+      "interface": "intel.qualification-gates.v1",
+      "from": "INT-064",
+      "issue": 1132,
+      "status": "provisional",
+      "use": "mandatory gates passed; contract_status qualified, else rehearsal only; evidence max_age_days 90 (PR #1185)"
+    },
+    {
+      "interface": "intel.negative-tests.v1",
+      "from": "INT-066",
+      "issue": 1134,
+      "status": "provisional",
+      "use": "runNegativeSuite details { id, area, mandatory, status }; every mandatory test passed (PR #1194)"
+    },
+    {
+      "interface": "intel.regression-fixture.v1",
+      "from": "INT-040",
+      "issue": 1108,
+      "status": "provisional",
+      "use": "replay verdicts; only reproduced, open and pending pass (PR #1177)"
+    },
+    {
+      "interface": "intel.revocation-notice.v1",
+      "from": "INT-029",
+      "issue": 1097,
+      "status": "provisional",
+      "use": "{ schema, sequence, issued_at, revoked[] } over lesson, source, generation, protocol and evidence digests; unbuilt (S10 claim, no PR)"
+    }
+  ],
+  "candidate_kinds": [
+    "experience_generation",
+    "model_adapter"
+  ],
+  "blockers": [
+    "candidate_invalid",
+    "candidate_contains_revoked",
+    "evidence_missing",
+    "evidence_invalid",
+    "evidence_revoked",
+    "evidence_stale",
+    "evidence_for_other_candidate",
+    "comparison_not_measured",
+    "comparison_regressed",
+    "comparison_not_improved",
+    "gate_failed",
+    "gate_not_run",
+    "negative_test_failed",
+    "negative_test_not_run",
+    "fixture_not_passing",
+    "approval_missing",
+    "approval_for_other_decision",
+    "approval_expired",
+    "approver_not_independent",
+    "contract_provisional"
+  ],
+  "max_evidence_age_days": 90,
+  "passing_fixture_verdicts": [
+    "reproduced",
+    "open",
+    "pending"
+  ],
+  "decision_digest": "sha256 over canonical { schema, candidate_digest, candidate_label, baseline_digest, evidence_digests, notice_sequence }",
+  "approval": "{ decision_digest, approver, role: owner, approved_at, expires_at }; the approver differs (case and surrounding space ignored) from the builder, the evaluator and the requester",
+  "log_rule": "append-only; each entry carries seq, prev (the previous hash) and hash over canonical JSON; an effective log accepts only effective decisions; a promotion's baseline_digest must equal the entry in force",
+  "rollback_rule": "to the most recent earlier promoted entry whose candidate still verifies with nothing revoked and whose evidence is not revoked; else the baseline (baseline:unchanged)",
+  "log_refusals": [
+    "log_invalid",
+    "decision_blocked",
+    "decision_not_effective",
+    "candidate_mismatch",
+    "baseline_not_current",
+    "already_at_baseline"
+  ]
+}
