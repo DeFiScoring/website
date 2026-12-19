@@ -375,7 +375,8 @@
    "status": "main",
    "owner_issue": 508,
    "note": "allocated by session 03 on #200 for session 06's request 7715163430; claimed for #508 by session 06 on #200 (issuecomment-7873950225) after the S03 integrator lane closed; CONTROL_EVENTS_SCHEMA in worker/lib/control-events-d1.js unchanged; additive",
-   "sha256": "ad54bf0361bacdca9c7c55db5a6fa41c60cfbc7ac02a906ae0c8a35b329a0dac"
+   "sha256": "ad54bf0361bacdca9c7c55db5a6fa41c60cfbc7ac02a906ae0c8a35b329a0dac",
+   "pr": 1206
   },
   {
    "slot": "0044",
