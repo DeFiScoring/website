@@ -1,6 +1,7 @@
 # Inclusion policy
 
 **Version 1.0.0. Effective 2026-12-01.**
+Published at `/methodology/inclusion-policy/` from `policies/inclusion.md`, which the API links; `test/inclusion.mjs` keeps the two in step.
 Code: `worker/lib/inclusion.js` (`POLICY_V1`). Storage: `migrations/0024_inclusion_decisions.sql`. Issue #153.
 
 This policy says which subjects (assets, NFT collections, deployments) are

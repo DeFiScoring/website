@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"643a0fbc261daab052b0ffd3a9625e13\""
+    "etag": "\"873a3b27a98361b0d7e04975db61b2ee\""
   },
   "body": {
     "data": [
@@ -183,7 +183,7 @@
           "superseded_by": null,
           "restatement_note": null,
           "previous_snapshot_id": null,
-          "corrections_policy_url": "/docs/methodology/corrections/",
+          "corrections_policy_url": "/methodology/corrections/",
           "current_alias": "latest",
           "coverage_metrics": [
             {
