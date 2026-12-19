@@ -1,0 +1,101 @@
+{
+  "rehearsed_on": "2026-12-19",
+  "fixture": "test/fixtures/restore-rehearsal/fixture.json",
+  "status": "passed",
+  "failed": [],
+  "target": "local-d1",
+  "restore_point": "2026-12-01T00:00:00Z",
+  "checks": [
+    {
+      "name": "d1_roundtrip_verified",
+      "ok": true
+    },
+    {
+      "name": "immutable_hash_mismatch",
+      "ok": true
+    },
+    {
+      "name": "append_only_not_enforced",
+      "ok": true
+    },
+    {
+      "name": "snapshot_evidence_missing",
+      "ok": true
+    },
+    {
+      "name": "audit_gap",
+      "ok": true
+    },
+    {
+      "name": "credential_rerevoked",
+      "ok": true
+    },
+    {
+      "name": "account_redeleted",
+      "ok": true
+    },
+    {
+      "name": "billing_not_reapplied",
+      "ok": true
+    },
+    {
+      "name": "relationship_orphaned",
+      "ok": true
+    },
+    {
+      "name": "link_rerevoked",
+      "ok": true
+    },
+    {
+      "name": "audit_actor_unattributable",
+      "ok": true
+    }
+  ],
+  "d1": {
+    "wrangler": "4.173.1",
+    "steps_ms": {
+      "migrations": 17578.839,
+      "seed": 1207.93,
+      "export": 1112.501,
+      "import": 1257.335,
+      "roundtrip_check": 1.004
+    },
+    "dump_bytes": 4144,
+    "triggers_restored": 2,
+    "migrations": {
+      "files": 50,
+      "applied": 50
+    }
+  },
+  "duration_ms": 3593.317,
+  "load_ms": 3584.57,
+  "by_class": [
+    {
+      "class": 1,
+      "verify_ms": 3.886
+    },
+    {
+      "class": 2,
+      "verify_ms": 3.886
+    },
+    {
+      "class": 5,
+      "verify_ms": 0.192
+    },
+    {
+      "class": 7,
+      "verify_ms": 0.591
+    },
+    {
+      "class": 9,
+      "verify_ms": 0.192
+    }
+  ],
+  "unmeasured_classes": [
+    3,
+    4,
+    6,
+    8,
+    10
+  ]
+}
