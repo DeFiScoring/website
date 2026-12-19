@@ -1,0 +1,26 @@
+{
+  "$comment": "Pinned outputs for the SYNTHETIC fixtures in synthetic-candidates.json (INT-048, DeFiScoring/website#1116). A change to any hash means the report is no longer byte-for-byte reproducible from the same inputs, or the inputs changed: review before updating. Candidate A passing describes synthetic evidence only; no real model is qualified.",
+  "A": {
+    "methodology_id": "sha256:9528bc1d103868045ca7f7b6a884982102ccf2e1714e6074d8871b9d0963d241",
+    "report_hash": "sha256:e5ed863cababa4eadb92e77c6e76d254c22e502cf1f389a063a4162625f94ff3",
+    "blockers": []
+  },
+  "B": {
+    "methodology_id": "sha256:0b5ab211154585ab14df78f88de8bec64bfff61b367a63c0d4c2cb7a2eb0fcf3",
+    "report_hash": "sha256:8a7d949c6bb5cbc57b9169d40c841685d7b0e9ef0b15c5d04aa040097043c805",
+    "blockers": [
+      "admission_missing",
+      "claim_refused:refused_word:qualified",
+      "claim_without_measured_evidence",
+      "drift_not_assessed",
+      "evidence_missing:reference_comparison",
+      "evidence_not_executed:stress_benchmark",
+      "leakage_detected:answer_key_in_corpus",
+      "leakage_detected:record_hash_overlap",
+      "leakage_detected:record_look_ahead",
+      "leakage_detected:window_embargo",
+      "leakage_detected:window_overlap",
+      "signature_missing"
+    ]
+  }
+}
