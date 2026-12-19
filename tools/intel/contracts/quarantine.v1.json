@@ -13,8 +13,29 @@
       "contract": "contract_version at write time"
     },
     "write_mode": "create-only; an existing key is never overwritten",
-    "default_max_bytes": 52428800
+    "default_max_bytes": 52428800,
+    "max_bytes_hard_cap": 536870912,
+    "max_bytes_rule": "createQuarantine maxBytes must be a safe integer from 1 to max_bytes_hard_cap; anything else throws at construction"
   },
+  "identity": {
+    "type": "object",
+    "description": "Required for both quarantine.write and quarantine.read. A plain object (prototype Object.prototype or null) whose properties are own, enumerable, string-keyed data properties; read once into a frozen snapshot. Role strings, arrays, class instances, getters, Proxies whose traps throw and inherited properties are invalid_identity. Extra keys are allowed and passed to authorize in the snapshot.",
+    "required": ["role", "id"],
+    "additionalProperties": true,
+    "properties": {
+      "role": { "type": "string", "enum": ["collector", "processor", "reviewer", "release", "sync"], "description": "unknown role is denied; sync is local_client_denied even without an id" },
+      "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$", "description": "principal id; for quarantine.write it must equal provenance.collector" }
+    },
+    "binding": "authorize must verify that role and id belong to the authenticated principal (derived from authentication, never trusted from the caller). The policy ceiling and the sync hard rule are applied to the declared role."
+  },
+  "input_handling": [
+    "identity, provenance and expect are snapshotted once from own enumerable data properties of a plain object; validation and storage use only the snapshot.",
+    "Symbol keys, non-enumerable keys, accessor properties, inherited properties and non-plain objects are refused (invalid_identity, invalid_provenance or invalid_expect).",
+    "String fields may not contain control characters (U+0000-U+001F, U+007F-U+009F).",
+    "bytes must be a Uint8Array or ArrayBuffer not backed by a SharedArrayBuffer; it is copied once at entry and only the copy is hashed and stored.",
+    "On read, the stored bytes are read from the adapter once; that one copy is hashed, verified and returned.",
+    "put and read never throw or reject."
+  ],
   "provenance": {
     "type": "object",
     "additionalProperties": false,
@@ -27,11 +48,11 @@
       "run_id": { "type": ["string", "integer"], "pattern": "^[1-9][0-9]{0,19}$", "description": "GitHub Actions run id, positive; stored as a decimal string" },
       "run_attempt": { "type": "integer", "minimum": 1, "maximum": 1000 },
       "artifact": { "type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$", "description": "artifact name; may not contain '..'" },
-      "collector": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$", "description": "collector instance id; must equal the caller identity id when one is presented" },
+      "collector": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$", "description": "collector instance id; must equal the caller identity id (collector_mismatch otherwise)" },
       "declared_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "optional digest the collector computed; must equal the stored digest" }
     },
     "row_identity": ["repository", "commit", "run_id", "run_attempt", "artifact"],
-    "provenance_id": "prov_ + first 32 hex of sha256(hex digest, repository, commit, run_id, run_attempt, artifact joined by newline)"
+    "provenance_id": "prov_ + first 32 hex of sha256(JSON.stringify([hex digest, repository, commit, run_id (string), run_attempt (integer), artifact]))"
   },
   "expect_fields": ["repository", "commit", "workflow", "run_id", "run_attempt", "artifact", "collector"],
   "identities": ["collector", "processor", "reviewer", "release", "sync"],
@@ -48,7 +69,9 @@
     "No authorize function: every request is denied.",
     "authorize must return exactly true; anything else, including a throw, denies.",
     "A local-client identity (sync) is refused with local_client_denied before the injected policy is consulted.",
-    "The policy map above is a ceiling: an injected authorize cannot grant a role an action outside it."
+    "The policy map above is a ceiling: an injected authorize cannot grant a role an action outside it.",
+    "The ceiling and the local-client rule apply to the declared identity.role; authorize must bind role and id to the authenticated principal.",
+    "quarantine.write requires identity.id to equal provenance.collector."
   ],
   "reasons": {
     "DENIED": "denied",
@@ -71,6 +94,15 @@
     "PROVENANCE_MISMATCH": "provenance_mismatch",
     "STORE_ERROR": "store_error"
   },
+  "store_error_details": {
+    "$comment": "store_error detail is one of these fixed values; adapter error text is never returned (an injected log callback receives the raw error).",
+    "ADAPTER": "adapter_error",
+    "CLOCK": "clock_error",
+    "CREATE_REFUSED": "create_refused",
+    "INTERNAL": "internal_error"
+  },
+  "incident_reasons": ["digest_mismatch", "collector_mismatch", "immutable_conflict", "missing", "unregistered", "tampered", "metadata_mismatch"],
+  "manifest_races": "A UNIQUE-constraint failure on putObjectRow or insertProvenance (D1 under concurrent writers) is resolved by re-reading: an equal row is success (idempotent), a different workflow or collector for the same tuple is provenance_conflict, no row is store_error.",
   "manifest_tables": {
     "$comment": "Intended D1 shape; the schema itself is owned by INT-019 (DeFiScoring/website#1087). Append-only.",
     "quarantine_objects": ["digest", "key", "size", "contract_version", "created_at"],

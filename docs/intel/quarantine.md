@@ -65,7 +65,14 @@ by this change.
 
 ## Provenance record
 
-Every field is validated strictly; unknown fields are rejected.
+Every field is validated strictly; unknown fields are rejected. The provenance
+object is read once into a snapshot of its own, enumerable, string-keyed data
+properties, and only the snapshot is validated and stored. Getters, symbol keys,
+non-enumerable or inherited properties (including a polluted
+`Object.prototype`), class instances and Proxies whose traps throw are
+`invalid_provenance`. No string field may contain a control character
+(U+0000 to U+001F, U+007F to U+009F). `expect` on read follows the same rules
+(`invalid_expect`).
 
 | Field | Rule |
 | --- | --- |
@@ -75,14 +82,23 @@ Every field is validated strictly; unknown fields are rejected.
 | `run_id` | positive integer (number or decimal string); stored as a string |
 | `run_attempt` | integer 1 to 1000 (no string coercion) |
 | `artifact` | 1 to 128 of `A-Za-z0-9_.-`, not starting with `.`, no `..` |
-| `collector` | collector instance id, `^[a-z0-9][a-z0-9_.-]{0,63}$`; must equal the caller identity's `id` when one is presented |
+| `collector` | collector instance id, `^[a-z0-9][a-z0-9_.-]{0,63}$`; must equal the caller identity's `id` (`collector_mismatch`) |
 | `declared_digest` | optional `sha256:<hex>`; must equal the computed digest |
 
 A provenance row is distinct per `(digest, repository, commit, run_id,
 run_attempt, artifact)`. Its id is `prov_` plus the first 32 hex characters of
-the SHA-256 of that tuple, so the same upload always yields the same id. The
-same tuple arriving with a different `workflow` or `collector` is refused as
+the SHA-256 of `JSON.stringify([hex, repository, commit, run_id, run_attempt,
+artifact])` (`run_id` as a string, `run_attempt` as an integer), so the same
+upload always yields the same id and no two tuples share an encoding. The same
+tuple arriving with a different `workflow` or `collector` is refused as
 `provenance_conflict` rather than merged.
+
+Concurrent writers: D1 enforces the primary key and the unique tuple. If
+`insertProvenance` (or `putObjectRow`) fails, for example with
+`UNIQUE constraint failed` because another request inserted the same row first,
+quarantine re-reads the rows: an equal row is an idempotent success
+(`provenance_created: false`), a different `workflow` or `collector` is
+`provenance_conflict`, and no row at all is `store_error`.
 
 Intended D1 shape (the schema itself belongs to INT-019, DeFiScoring/website#1087;
 this change adds no migration). `commit` maps to a `commit_sha` column.
@@ -100,8 +116,20 @@ The manifest adapter interface is `getObjectRow(digest)`, `putObjectRow(row)`,
 ## Access
 
 Identities follow the INT identity set (DeFiScoring/website#1072, not yet merged):
-`collector`, `processor`, `reviewer`, `release`, `sync`. An identity is a role
-string or `{ role, id }`.
+`collector`, `processor`, `reviewer`, `release`, `sync`.
+
+Both `put` and `read` take an identity object `{ role, id, ...extra }`:
+
+- It must be a plain object whose properties are own, enumerable data
+  properties. A bare role string, a missing identity, an array, a getter or a
+  throwing Proxy is `invalid_identity`.
+- `role` must be one of the identities above (`denied` otherwise).
+- `id` must match `^[a-z0-9][a-z0-9_.-]{0,63}$` (`invalid_identity`).
+- For `quarantine.write`, `provenance.collector` must equal `id`
+  (`collector_mismatch`).
+- Extra keys (for example a reference to the authenticated credential) are
+  allowed. `authorize` receives a frozen snapshot of the identity, never the
+  caller's object.
 
 | Identity | quarantine.write | quarantine.read |
 | --- | --- | --- |
@@ -122,7 +150,18 @@ Rules, in order:
 4. The table above is a ceiling: an injected `authorize` cannot grant a role
    an action outside it (`denied`).
 
-`defaultQuarantinePolicy` implements the table and can be passed as `authorize`.
+**`authorize` must bind the declared identity to the authenticated principal.**
+Rules 2 and 4 are applied to the *declared* `role`, because this module does not
+authenticate anyone. The Worker's `authorize` must derive the principal from
+authentication (INT-013/INT-014) and return `true` only when that principal's
+role and id equal `identity.role` and `identity.id`. An authorizer that only
+checks "is this a valid credential" lets a `sync` credential declare
+`role: "processor"` and read quarantine; `test/intel-quarantine.mjs` (R7)
+demonstrates exactly that, alongside a binding authorizer that refuses it.
+
+`defaultQuarantinePolicy` implements the table and can be passed as `authorize`
+in tests and local emulation; it does not authenticate and is not suitable as the
+production authorizer.
 
 ## Read rules
 
@@ -141,8 +180,37 @@ A read returns bytes only when all of these hold:
    different rows never combine. Unknown or mistyped `expect` fields are
    `invalid_expect`.
 
-On any failure no bytes and no provenance are returned. `tampered` and
-`metadata_mismatch` are recorded with `recordIncident`.
+On any failure no bytes and no provenance are returned. The object is fetched
+from the store once; its bytes are copied once and that same copy is hashed,
+verified and returned, so an adapter cannot swap the bytes after verification.
+
+## Input handling and errors
+
+- `bytes` must be a `Uint8Array` or `ArrayBuffer` that is not backed by a
+  `SharedArrayBuffer`; other typed arrays, `DataView`, Proxies and look-alike
+  objects are `invalid_bytes`. The body is copied once on entry; only the copy is
+  hashed and stored, so the caller mutating its buffer mid-put has no effect.
+- `put` and `read` never throw and never reject, whatever the arguments
+  (including `put()`, `put(null)`, throwing getters, throwing clocks and
+  adapters).
+- `store_error` carries one fixed `detail`: `adapter_error` (an adapter threw),
+  `clock_error` (`now()` threw or did not return a non-empty string),
+  `create_refused` (the create-only put was refused and no object is present),
+or `internal_error` (anything else). Adapter error text is
+  never returned. Pass `log` to `createQuarantine` to receive
+  `{ event: "store_error", op, error }` with the raw error; a throwing `log` is
+  ignored.
+- `createQuarantine` throws only on misconfiguration: missing adapters,
+  `maxBytes` that is not a safe integer from 1 to 512 MiB (`RangeError`), or a
+  non-function `now` or `log` (`TypeError`).
+
+## Incidents
+
+`recordIncident` receives `{ kind, digest, key, detail, recorded_at }`, never
+bytes. `detail` is a fixed sentence. Recorded kinds: `digest_mismatch`,
+`collector_mismatch`, `immutable_conflict`, `missing`, `unregistered`,
+`tampered`, `metadata_mismatch`. `not_found` and input-validation failures are
+not incidents. A failing `recordIncident` does not change the result.
 
 ## Failure reasons and operator actions
 
@@ -150,23 +218,23 @@ On any failure no bytes and no provenance are returned. `tampered` and
 | --- | --- | --- |
 | `denied` | Identity unknown, no authorizer, or action outside the role | Check the caller's identity and the authorizer wiring; never widen the role table to fix a caller |
 | `local_client_denied` | A local client (`sync`) asked for quarantine | Expected; local clients use signed releases. Investigate if seen from a pipeline component |
-| `invalid_identity` | Identity `id` malformed | Fix the collector identity configuration |
+| `invalid_identity` | Identity not a plain `{ role, id }` object, or `id` missing or malformed | Fix the caller's identity wiring; role strings are no longer accepted |
 | `invalid_provenance` | Provenance failed the contract (detail names the field) | Fix the collector payload; do not relax the contract |
-| `invalid_bytes` | Body was not bytes | Fix the caller |
+| `invalid_bytes` | Body was not a `Uint8Array`/`ArrayBuffer`, or was backed by shared memory | Fix the caller |
 | `invalid_digest` | Read digest not `sha256:<64 lowercase hex>` | Fix the caller; repeated traversal-shaped input is worth a security look |
 | `invalid_expect` | `expect` has unknown, empty or mistyped fields | Fix the caller |
 | `too_large` | Body over the limit (default 50 MiB) | Split the artifact or agree a new limit in the contract |
-| `digest_mismatch` | Collector's declared digest differs from the computed one | Treat as corruption in transit; re-run the collector, do not retry blindly |
-| `collector_mismatch` | `provenance.collector` differs from the caller's id | Possible spoofing; check the collector credential |
-| `immutable_conflict` | Other bytes found under a digest key during create | Incident: freeze writes, compare the stored object with the run's artifact, check bucket lock |
+| `digest_mismatch` | Collector's declared digest differs from the computed one (incident) | Treat as corruption in transit; re-run the collector, do not retry blindly |
+| `collector_mismatch` | `provenance.collector` differs from the caller's id (incident) | Possible spoofing; check the collector credential |
+| `immutable_conflict` | Other bytes found under a digest key during create (incident) | Incident: freeze writes, compare the stored object with the run's artifact, check bucket lock |
 | `provenance_conflict` | Same run tuple re-sent with a different workflow or collector | Investigate the run; the first record stands |
 | `not_found` | Neither object nor manifest row | Nothing was quarantined under this digest |
-| `missing` | Manifest row present, object absent | Incident: object deleted or lost; restore from the run artifact if still retained, never re-create from another source |
-| `unregistered` | Object present without a manifest row | Incident: something wrote outside quarantine; do not admit |
-| `tampered` | Stored bytes, or the manifest row, disagree with the digest | Incident: preserve the object for analysis, block admission of the digest, check bucket lock and access logs |
-| `metadata_mismatch` | Object metadata digest differs from the key | Incident: treat as tampering |
+| `missing` | Manifest row present, object absent (incident) | Incident: object deleted or lost; restore from the run artifact if still retained, never re-create from another source |
+| `unregistered` | Object present without a manifest row (incident) | Incident: something wrote outside quarantine; do not admit |
+| `tampered` | Stored bytes, or the manifest row, disagree with the digest (incident) | Incident: preserve the object for analysis, block admission of the digest, check bucket lock and access logs |
+| `metadata_mismatch` | Object metadata digest differs from the key (incident) | Incident: treat as tampering |
 | `provenance_mismatch` | No recorded row matches the expected provenance, or none recorded | Admission must refuse; check which run actually produced the bytes |
-| `store_error` | Object store or manifest failed | Retry later; no partial success is reported |
+| `store_error` | Object store, manifest or clock failed; `detail` is a fixed code, never adapter text | Retry later; no partial success is reported. Read the raw error from the `log` sink |
 
 ## Limitations
 
@@ -177,9 +245,12 @@ On any failure no bytes and no provenance are returned. `tampered` and
 - A create followed by a failed manifest write leaves an object without a row
   (`unregistered` on read) until the same upload is retried, which completes
   the row. Reconciliation is part of admission/queue work.
-- Identities are role strings until the identity contract (DeFiScoring/website#1072)
-  lands; authentication of the caller happens in the Worker (INT-013/INT-014),
-  not here.
+- The identity shape `{ role, id }` is local to this contract until the identity
+  contract (DeFiScoring/website#1072) lands; authentication of the caller, and
+  binding the declared role and id to it, happen in the Worker's `authorize`
+  (INT-013/INT-014), not here.
+- Existence checks use `get`, not `head`: every path that finds an object also
+  needs its bytes to verify them, so `head` would add a round trip.
 - Bucket lock, retention and D1 grants are infrastructure actions for the owner.
 
 ## Dependencies
