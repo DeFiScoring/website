@@ -1,0 +1,364 @@
+{
+  "schema": "intel.financial-counterexamples/1",
+  "$comment": "Minimal counterexamples found by the INT-046 properties (DeFiScoring/website#1114), replayed by test/intel-financial-invariants.mjs. Internal engineering-intelligence pipeline only. status: known_divergence = the system under test still diverges (replay must still report divergence_id); fixed = regression case that must pass; open = unresolved failure that must still fail. Worker code is not changed by INT-046.",
+  "entries": [
+    {
+      "id": "CX-001",
+      "property": "PM-08",
+      "status": "known_divergence",
+      "divergence_id": "DIV-001",
+      "sut": "worker/lib/position-math.js",
+      "reason": "Exact HF 0.994999999996 (below 1) displays 1.00; correctly rounded half even it is 0.99. Double rounding: div to 8 places gives 0.99500000, then half even to 2 rounds up. The relation is still below.",
+      "found_at": "681edb54",
+      "seed": null,
+      "case_index": null,
+      "source": "example",
+      "input": {
+        "legs": [
+          {
+            "id": "c",
+            "side": "collateral",
+            "amount": "1243.749999995",
+            "price": "1",
+            "price_status": "observed",
+            "lt_bps": 8000
+          },
+          {
+            "id": "d",
+            "side": "debt",
+            "amount": "1000",
+            "price": "1",
+            "price_status": "observed"
+          }
+        ],
+        "shocks": {},
+        "basis": "observed"
+      }
+    },
+    {
+      "id": "CX-002",
+      "property": "PM-08",
+      "status": "known_divergence",
+      "divergence_id": "DIV-001",
+      "sut": "worker/lib/position-math.js",
+      "reason": "Exact HF 1.014999999996 displays 1.02; correctly rounded it is 1.01 (same double rounding).",
+      "found_at": "681edb54",
+      "seed": null,
+      "case_index": null,
+      "source": "example",
+      "input": {
+        "legs": [
+          {
+            "id": "c",
+            "side": "collateral",
+            "amount": "1268.749999995",
+            "price": "1",
+            "price_status": "observed",
+            "lt_bps": 8000
+          },
+          {
+            "id": "d",
+            "side": "debt",
+            "amount": "1000",
+            "price": "1",
+            "price_status": "observed"
+          }
+        ],
+        "shocks": {},
+        "basis": "observed"
+      }
+    },
+    {
+      "id": "CX-003",
+      "property": "PM-03",
+      "status": "known_divergence",
+      "divergence_id": "DIV-004",
+      "sut": "worker/lib/position-math.js",
+      "reason": "Debt 0.000000001 (base value truncates to 0 at 8 places) makes positionMeasures throw RangeError: Division by zero in wadDiv, despite the module's 'nothing divides by zero' contract.",
+      "found_at": "681edb54",
+      "seed": null,
+      "case_index": null,
+      "source": "example",
+      "input": {
+        "legs": [
+          {
+            "id": "c",
+            "side": "collateral",
+            "amount": "100",
+            "price": "1",
+            "price_status": "observed",
+            "lt_bps": 8000
+          },
+          {
+            "id": "d",
+            "side": "debt",
+            "amount": "0.000000001",
+            "price": "1",
+            "price_status": "observed"
+          }
+        ],
+        "shocks": {},
+        "basis": "observed"
+      }
+    },
+    {
+      "id": "CX-004",
+      "property": "LH-02",
+      "status": "known_divergence",
+      "divergence_id": "DIV-003",
+      "sut": "worker/lib/loan-health.js",
+      "reason": "Debt 0.5 shocked by -1e-18 is exactly 0.4999999999999999995 and is truncated to 0.499999999999999999, equal to weighted collateral: reported at_threshold while exactly breached (by 5e-19 USD).",
+      "found_at": "681edb54",
+      "seed": null,
+      "case_index": null,
+      "source": "example",
+      "input": {
+        "positions": [
+          {
+            "claim_id": "p0",
+            "protocol": "lend-x",
+            "account_id": "acct_A",
+            "scope": "account",
+            "side": "collateral",
+            "asset_id": "ast_c0",
+            "value_usd": "0.499999999999999999",
+            "threshold": "1"
+          },
+          {
+            "claim_id": "p1",
+            "protocol": "lend-x",
+            "account_id": "acct_A",
+            "scope": "account",
+            "side": "debt",
+            "asset_id": "ast_d0",
+            "value_usd": "0.5"
+          }
+        ],
+        "shock": {
+          "ast_d0": "-0.000000000000000001"
+        },
+        "keys": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "CX-005",
+      "property": "LH-02",
+      "status": "known_divergence",
+      "divergence_id": "DIV-003",
+      "sut": "worker/lib/loan-health.js",
+      "reason": "A shocked dust debt (1e-18 × (1 − 1e-18)) truncates to 0: the scope is reported no_debt although exact debt is positive.",
+      "found_at": "681edb54",
+      "seed": null,
+      "case_index": null,
+      "source": "example",
+      "input": {
+        "positions": [
+          {
+            "claim_id": "p0",
+            "protocol": "lend-x",
+            "account_id": "acct_A",
+            "scope": "account",
+            "side": "collateral",
+            "asset_id": "ast_c0",
+            "value_usd": "1",
+            "threshold": "1"
+          },
+          {
+            "claim_id": "p1",
+            "protocol": "lend-x",
+            "account_id": "acct_A",
+            "scope": "account",
+            "side": "debt",
+            "asset_id": "ast_d0",
+            "value_usd": "0.000000000000000001"
+          }
+        ],
+        "shock": {
+          "ast_d0": "-0.000000000000000001"
+        },
+        "keys": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "CX-006",
+      "property": "LH-01",
+      "status": "known_divergence",
+      "divergence_id": "DIV-002",
+      "sut": "worker/lib/loan-health.js",
+      "reason": "Exact HF 1.0000000000000000005 (> 1) is truncated to 1 at 18 places: reported at_threshold, exactly healthy. Conservative.",
+      "found_at": "681edb54",
+      "seed": null,
+      "case_index": null,
+      "source": "example",
+      "input": {
+        "positions": [
+          {
+            "claim_id": "p0",
+            "protocol": "lend-x",
+            "account_id": "acct_A",
+            "scope": "account",
+            "side": "collateral",
+            "asset_id": "ast_c0",
+            "value_usd": "2.000000000000000001",
+            "threshold": "1"
+          },
+          {
+            "claim_id": "p1",
+            "protocol": "lend-x",
+            "account_id": "acct_A",
+            "scope": "account",
+            "side": "debt",
+            "asset_id": "ast_d0",
+            "value_usd": "2"
+          }
+        ],
+        "shock": {},
+        "keys": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "CX-007",
+      "property": "PM-06",
+      "status": "known_divergence",
+      "divergence_id": "DIV-005",
+      "sut": "worker/lib/position-math.js",
+      "reason": "With a stale collateral leg and an unknown debt leg, the outcome is stale_input in one order and unknown_price in the other.",
+      "found_at": "681edb54",
+      "seed": null,
+      "case_index": null,
+      "source": "example",
+      "input": {
+        "legs": [
+          {
+            "id": "c0",
+            "side": "collateral",
+            "amount": "1",
+            "price": "1",
+            "price_status": "stale",
+            "lt_bps": 8000
+          },
+          {
+            "id": "d0",
+            "side": "debt",
+            "amount": "1",
+            "price": "1",
+            "price_status": "unknown"
+          }
+        ],
+        "keys": [
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "id": "CX-008",
+      "property": "PM-04",
+      "status": "fixed",
+      "divergence_id": null,
+      "sut": "worker/lib/position-math.js",
+      "reason": "Regression: the #791 table at -20% collateral is exactly at the threshold (weighted 8000 = debt 8000).",
+      "found_at": "681edb54",
+      "seed": null,
+      "case_index": null,
+      "source": "example",
+      "input": {
+        "legs": [
+          {
+            "id": "weth",
+            "side": "collateral",
+            "amount": "12500",
+            "price": "1",
+            "price_status": "observed",
+            "lt_bps": 8000
+          },
+          {
+            "id": "usdc",
+            "side": "debt",
+            "amount": "8000",
+            "price": "1",
+            "price_status": "observed"
+          }
+        ],
+        "shocks": {
+          "collateral_pct": "-20"
+        },
+        "basis": "hypothetical"
+      }
+    },
+    {
+      "id": "CX-009",
+      "property": "LH-03",
+      "status": "fixed",
+      "divergence_id": null,
+      "sut": "worker/lib/loan-health.js",
+      "reason": "Regression: two isolated markets in one account stay two scopes; m1 is breached while the pooled figure would look healthy.",
+      "found_at": "681edb54",
+      "seed": null,
+      "case_index": null,
+      "source": "example",
+      "input": {
+        "positions": [
+          {
+            "claim_id": "m1-c",
+            "protocol": "iso-y",
+            "account_id": "acct_A",
+            "scope": "market",
+            "side": "collateral",
+            "asset_id": "ast_c0",
+            "value_usd": "1000",
+            "threshold": "0.80",
+            "market": "m1"
+          },
+          {
+            "claim_id": "m1-d",
+            "protocol": "iso-y",
+            "account_id": "acct_A",
+            "scope": "market",
+            "side": "debt",
+            "asset_id": "ast_d0",
+            "value_usd": "900",
+            "market": "m1"
+          },
+          {
+            "claim_id": "m2-c",
+            "protocol": "iso-y",
+            "account_id": "acct_A",
+            "scope": "market",
+            "side": "collateral",
+            "asset_id": "ast_c1",
+            "value_usd": "5000",
+            "threshold": "0.80",
+            "market": "m2"
+          },
+          {
+            "claim_id": "m2-d",
+            "protocol": "iso-y",
+            "account_id": "acct_A",
+            "scope": "market",
+            "side": "debt",
+            "asset_id": "ast_d0",
+            "value_usd": "100",
+            "market": "m2"
+          }
+        ],
+        "shock": {},
+        "keys": [
+          0,
+          1,
+          2,
+          3
+        ]
+      }
+    }
+  ]
+}

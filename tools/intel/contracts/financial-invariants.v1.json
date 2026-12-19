@@ -1,0 +1,536 @@
+{
+  "$comment": "Financial invariant catalogue, counterexample record and report shape (INT-046, DeFiScoring/website#1114). Internal engineering-intelligence pipeline only; never customer-facing. tools/intel/finance/invariants.js and property.js implement it; test/intel-financial-invariants.mjs fails when the two drift. The reference and fixture interfaces are provisional until DeFiScoring/website#1112 and DeFiScoring/website#1113.",
+  "contract": "intel.financial-invariants",
+  "contract_version": "1",
+  "status": "proposed",
+  "areas": [
+    "Shock",
+    "Monotonicity",
+    "Bounds",
+    "Liquidation boundary",
+    "Scaling",
+    "Permutation",
+    "Conservation",
+    "Display rounding",
+    "Protocol rounding",
+    "Applicability",
+    "Scope netting",
+    "Rounding direction",
+    "Decimal rounding"
+  ],
+  "system_under_test": {
+    "injected": true,
+    "modules": [
+      {
+        "path": "worker/lib/position-math.js",
+        "exports": [
+          "positionMeasures"
+        ],
+        "commit": "cf14268f"
+      },
+      {
+        "path": "worker/lib/loan-health.js",
+        "exports": [
+          "scopeHealth"
+        ],
+        "commit": "d9073157"
+      },
+      {
+        "path": "worker/lib/decimal.js",
+        "exports": [
+          "add",
+          "sub",
+          "mul",
+          "div",
+          "cmp",
+          "round",
+          "normalize"
+        ],
+        "commit": "45d86367"
+      }
+    ],
+    "audited_at": "681edb54"
+  },
+  "interfaces": {
+    "sut": {
+      "positionMeasures": "function",
+      "scopeHealth": "function",
+      "decimal": {
+        "add": "function",
+        "sub": "function",
+        "mul": "function",
+        "div": "function",
+        "cmp": "function",
+        "round": "function",
+        "normalize": "function"
+      }
+    },
+    "reference": {
+      "shape": {
+        "id": "string",
+        "provisional_until": "array",
+        "positionTotals": "function",
+        "protocolHealth": "function",
+        "scopeTotals": "function",
+        "scopeOf": "function"
+      },
+      "default_id": "intel-fininv-rational/1",
+      "provisional_until": "DeFiScoring/website#1112"
+    },
+    "fixtures": {
+      "shape": {
+        "id": "string",
+        "provisional_until": "array",
+        "synthetic": "boolean",
+        "legs": "function",
+        "positions": "function"
+      },
+      "provisional_until": "DeFiScoring/website#1113",
+      "synthetic_only": true
+    }
+  },
+  "divergences": {
+    "DIV-001": {
+      "sut": "position-math",
+      "kind": "display",
+      "summary": "HF, LTV and threshold displays are double rounded (half even to 8 places, then to 2), so an exact value just below a 2-place midpoint can display one step high (0.994999999996 shows 1.00, not 0.99). The relation is still decided from the exact value."
+    },
+    "DIV-002": {
+      "sut": "loan-health",
+      "kind": "resolution-conservative",
+      "summary": "18-place fixed point truncates products and the health factor: within that resolution a scope can be reported one state worse than its exact value (breached or at_threshold for an exactly at or above position)."
+    },
+    "DIV-003": {
+      "sut": "loan-health",
+      "kind": "resolution-non-conservative",
+      "summary": "A shocked debt value is truncated (rounded down) to 18 places, so a scope breached by less than 1e-18 USD per shocked debt position can be reported at_threshold or healthy, and a shocked dust debt below 1e-18 USD becomes no_debt."
+    },
+    "DIV-004": {
+      "sut": "position-math",
+      "kind": "crash",
+      "summary": "positionMeasures throws RangeError (division by zero) when debt is positive but below one base unit (1e-8) in total: the protocol rounding divides by the truncated base debt."
+    },
+    "DIV-005": {
+      "sut": "position-math",
+      "kind": "order",
+      "summary": "When one leg is stale and another unknown, the outcome kind (stale_input or unknown_price) is that of the first such leg in input order."
+    }
+  },
+  "invariants": [
+    {
+      "id": "PM-01",
+      "area": "Shock",
+      "sut": "position-math",
+      "statement": "The health factor is non-increasing as the collateral price shock deepens, and the relation to the threshold never improves.",
+      "applicability": [
+        "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded)",
+        "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)",
+        "debt is positive",
+        "both shocks lie in [-100%, 0%] and only collateral is shocked",
+        "basis is hypothetical"
+      ],
+      "units": "shock in percent; HF dimensionless",
+      "rounding": "exact fractions compared",
+      "fixture": null,
+      "known_divergences": [
+        "DIV-004"
+      ]
+    },
+    {
+      "id": "PM-02",
+      "area": "Monotonicity",
+      "sut": "position-math",
+      "statement": "The health factor is non-decreasing in any collateral amount and non-increasing in any debt amount.",
+      "applicability": [
+        "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded)",
+        "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)",
+        "debt is positive before and after",
+        "only one leg amount changes, by a positive amount"
+      ],
+      "units": "amounts in asset units; HF dimensionless",
+      "rounding": "exact fractions compared",
+      "fixture": null,
+      "known_divergences": [
+        "DIV-004"
+      ]
+    },
+    {
+      "id": "PM-03",
+      "area": "Bounds",
+      "sut": "position-math",
+      "statement": "0 ≤ weighted collateral ≤ eligible collateral; the weighted threshold lies in [0, 1]; LTV = debt / eligible ≥ 0; buffer = weighted − debt; HF = weighted / debt; each ratio is defined exactly when its denominator is positive.",
+      "applicability": [
+        "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded)",
+        "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)"
+      ],
+      "units": "base currency; ratios dimensionless",
+      "rounding": "exact",
+      "fixture": "legs",
+      "known_divergences": [
+        "DIV-004"
+      ]
+    },
+    {
+      "id": "PM-04",
+      "area": "Liquidation boundary",
+      "sut": "position-math",
+      "statement": "The position is below the threshold (liquidatable, HF < 1) if and only if exact weighted collateral < exact debt; at iff equal; above iff greater, including at the exact boundary.",
+      "applicability": [
+        "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded)",
+        "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)",
+        "debt is positive",
+        "the expectation is computed by the injected reference from the inputs, not from the module's outputs"
+      ],
+      "units": "base currency",
+      "rounding": "exact; displays are not consulted",
+      "fixture": "legs",
+      "known_divergences": [
+        "DIV-004"
+      ]
+    },
+    {
+      "id": "PM-05",
+      "area": "Scaling",
+      "sut": "position-math",
+      "statement": "Results are invariant to how a value is written: moving k decimal places between amount and price, appending trailing zeros, or rescaling every price by 10^m leaves HF, LTV, weighted threshold, relation and displays unchanged (amount totals scale by 10^m).",
+      "applicability": [
+        "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded)",
+        "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)",
+        "the protocol (Aave base-currency) fields are excluded under price rescaling: 8-place base truncation is unit dependent by design",
+        "k in [1, 10], m in [-4, 4]"
+      ],
+      "units": "base currency and asset units",
+      "rounding": "exact",
+      "fixture": null,
+      "known_divergences": [
+        "DIV-004"
+      ]
+    },
+    {
+      "id": "PM-06",
+      "area": "Permutation",
+      "sut": "position-math",
+      "statement": "Every aggregate (totals, LTV, threshold, HF exact, display and protocol values, relation) is invariant to the order of the legs.",
+      "applicability": [
+        "legs have unique ids",
+        "for non-computed outcomes only the outcome kind is compared; the reported leg id is the first offending leg in input order (documented)",
+        "DIV-005: with both stale and unknown legs the outcome kind itself depends on order"
+      ],
+      "units": "-",
+      "rounding": "exact",
+      "fixture": null,
+      "known_divergences": [
+        "DIV-004",
+        "DIV-005"
+      ]
+    },
+    {
+      "id": "PM-07",
+      "area": "Conservation",
+      "sut": "position-math",
+      "statement": "Weighted collateral equals the sum of per-leg weighted values, eligible collateral the sum of eligible leg values and debt the sum of debt leg values, each equal to the reference Σ amount × price × shock (× threshold); disabled collateral contributes nothing.",
+      "applicability": [
+        "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded)",
+        "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)"
+      ],
+      "units": "base currency",
+      "rounding": "exact",
+      "fixture": "legs",
+      "known_divergences": [
+        "DIV-004"
+      ]
+    },
+    {
+      "id": "PM-08",
+      "area": "Display rounding",
+      "sut": "position-math",
+      "statement": "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold); display rounding never decides the relation, which follows the exact comparison even when HF displays 1.00.",
+      "applicability": [
+        "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded)",
+        "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)",
+        "DIV-001: a display equal to the double-rounded value (8 places, then 2) is a known divergence, counted and reported"
+      ],
+      "units": "HF dimensionless; LTV and threshold in percent",
+      "rounding": "half even, 2 places",
+      "fixture": "legs",
+      "known_divergences": [
+        "DIV-001",
+        "DIV-004"
+      ]
+    },
+    {
+      "id": "PM-09",
+      "area": "Protocol rounding",
+      "sut": "position-math",
+      "statement": "The protocol health factor equals the Aave V3 style reference: base values truncated to 8 places, average threshold truncated, percentMul and wadDiv half up.",
+      "applicability": [
+        "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded)",
+        "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)",
+        "debt is positive",
+        "the reference rounding is the injected one, provisional until DeFiScoring/website#1112 qualifies it against the protocol source"
+      ],
+      "units": "WAD (1e18) and basis points",
+      "rounding": "trunc 8 places; half up (percentMul, wadDiv)",
+      "fixture": "legs",
+      "known_divergences": [
+        "DIV-004"
+      ]
+    },
+    {
+      "id": "PM-10",
+      "area": "Applicability",
+      "sut": "position-math",
+      "statement": "A stale or unknown price is never computed through: the outcome is stale_input or unknown_price for the first such leg in input order, with no health factor, ratio or relation.",
+      "applicability": [
+        "at least one leg is stale, unknown or has no price; all other fields valid"
+      ],
+      "units": "-",
+      "rounding": "-",
+      "fixture": null,
+      "known_divergences": []
+    },
+    {
+      "id": "LH-01",
+      "area": "Liquidation boundary",
+      "sut": "loan-health",
+      "statement": "Per scope, the state is breached iff exact weighted collateral < exact debt, at_threshold iff equal, healthy iff greater, including at the exact boundary.",
+      "applicability": [
+        "values and thresholds have at most 18 decimal places (more is treated as a missing price by the module)",
+        "the scope has no missing price and positive debt",
+        "no shocks (LH-02 covers shocked, sub-step values)",
+        "DIV-002: a state one step worse than exact within the 18-place fixed-point resolution is a known divergence"
+      ],
+      "units": "USD",
+      "rounding": "exact reference; module truncates to 18 places",
+      "fixture": "positions",
+      "known_divergences": [
+        "DIV-002"
+      ]
+    },
+    {
+      "id": "LH-02",
+      "area": "Rounding direction",
+      "sut": "loan-health",
+      "statement": "Fixed-point rounding is conservative: an exactly breached scope is never reported at_threshold or healthy, and rounding never reports a scope better than its exact state.",
+      "applicability": [
+        "values with 18 decimal places and thresholds with 4, so products fall below the 18-place step",
+        "collateral and debt shocks allowed; shocked assets are drawn independently",
+        "DIV-003: a better-than-exact state caused only by truncating a shocked debt, within one step per shocked debt, is a known divergence",
+        "DIV-002 as LH-01"
+      ],
+      "units": "USD",
+      "rounding": "module: trunc at 18 places for every product and the HF",
+      "fixture": null,
+      "known_divergences": [
+        "DIV-002",
+        "DIV-003"
+      ]
+    },
+    {
+      "id": "LH-03",
+      "area": "Scope netting",
+      "sut": "loan-health",
+      "statement": "No netting across collateral scopes: there is one result per (protocol, account, isolated market) scope, each scope's result equals its result computed alone, and no cross-scope health factor is produced.",
+      "applicability": [
+        "claim ids are unique",
+        "scope identity comes from the reference (protocol, account, market when scope is market), not from the module's key"
+      ],
+      "units": "USD",
+      "rounding": "-",
+      "fixture": "positions",
+      "known_divergences": []
+    },
+    {
+      "id": "LH-04",
+      "area": "Shock",
+      "sut": "loan-health",
+      "statement": "Per scope, a deeper collateral price shock never raises the health factor and never improves the state.",
+      "applicability": [
+        "the shocked asset is held only as collateral (a shock also moves debt in the same asset, which can raise HF; that case is excluded)",
+        "shocks in [-100%, 0%]",
+        "no missing price"
+      ],
+      "units": "shock as a fraction; HF dimensionless",
+      "rounding": "4-place HF display compared (monotone rounding preserves order)",
+      "fixture": null,
+      "known_divergences": []
+    },
+    {
+      "id": "LH-05",
+      "area": "Display rounding",
+      "sut": "loan-health",
+      "statement": "The 4-place HF and 2-place deficit/buffer are within half a display step (plus the fixed-point resolution) of the exact values, and the display is consistent with the state (breached ⇒ HF ≤ 1.0000, healthy ⇒ HF ≥ 1.0000).",
+      "applicability": [
+        "the scope has no missing price and positive debt",
+        "tolerance adds (2·collateral + debt positions) × 1e-18 / debt for 18-place truncation"
+      ],
+      "units": "HF dimensionless; USD",
+      "rounding": "half up (away from zero), 4 places HF, 2 places USD",
+      "fixture": "positions",
+      "known_divergences": []
+    },
+    {
+      "id": "LH-06",
+      "area": "Permutation",
+      "sut": "loan-health",
+      "statement": "scopeHealth is invariant to the order of positions.",
+      "applicability": [
+        "claim ids are unique (with a duplicate claim id the first position in input order is counted: order dependent by design)"
+      ],
+      "units": "-",
+      "rounding": "-",
+      "fixture": null,
+      "known_divergences": []
+    },
+    {
+      "id": "LH-07",
+      "area": "Applicability",
+      "sut": "loan-health",
+      "statement": "A scope with a missing price or threshold is unknown with no health factor and counts every missing input; scopes without missing inputs are unaffected.",
+      "applicability": [
+        "missing means value_usd null or with more than 18 decimals, or a collateral threshold absent"
+      ],
+      "units": "-",
+      "rounding": "-",
+      "fixture": "positions",
+      "known_divergences": []
+    },
+    {
+      "id": "DEC-01",
+      "area": "Decimal rounding",
+      "sut": "decimal",
+      "statement": "div(a, b, s) is a / b rounded half even to s places, exactly.",
+      "applicability": [
+        "b ≠ 0",
+        "scale s in [0, 20]",
+        "a, b canonical decimal strings (no exponent)"
+      ],
+      "units": "-",
+      "rounding": "half even",
+      "fixture": null,
+      "known_divergences": []
+    },
+    {
+      "id": "DEC-02",
+      "area": "Decimal rounding",
+      "sut": "decimal",
+      "statement": "add, sub, mul are exact; cmp is the sign of a − b; round(a, s) is half even; normalize keeps the value and drops trailing zeros.",
+      "applicability": [
+        "canonical decimal strings (no exponent, no leading zeros)",
+        "scale s in [0, 20]"
+      ],
+      "units": "-",
+      "rounding": "half even for round(); none otherwise",
+      "fixture": null,
+      "known_divergences": []
+    }
+  ],
+  "check_result": {
+    "pass": "true | { ok: true }",
+    "fail": "false | { ok: false, reason, detail }",
+    "discard": "{ discard: true, reason } (an applicability condition is not met)",
+    "known_divergence": "{ ok: true, known_divergence: DIV-NNN, detail } (counted and sampled in the report)"
+  },
+  "counterexample": {
+    "required": [
+      "property",
+      "seed",
+      "case_index",
+      "source",
+      "input",
+      "shrunk",
+      "error",
+      "shrunk_error",
+      "shrink_steps",
+      "shrink_exhausted"
+    ],
+    "sources": [
+      "random",
+      "example",
+      "register"
+    ],
+    "encoding": "BigInt values are written as { \"$bigint\": \"<digits>\" }",
+    "replay": "input = gen(mulberry32(caseSeed(seed, case_index))) for source random; examples are replayed by value"
+  },
+  "counterexample_register": {
+    "schema": "intel.financial-counterexamples/1",
+    "file": "tools/intel/finance/counterexamples.v1.json",
+    "statuses": [
+      "open",
+      "known_divergence",
+      "fixed"
+    ],
+    "entry_required": [
+      "id",
+      "property",
+      "status",
+      "reason",
+      "input"
+    ],
+    "replay": {
+      "fixed": "property passes",
+      "known_divergence": "property still reports divergence_id",
+      "open": "property still fails"
+    }
+  },
+  "report": {
+    "schema": "intel.financial-invariants.report/1",
+    "fields": [
+      "schema",
+      "seed",
+      "runs",
+      "provenance",
+      "reference",
+      "fixtures",
+      "results",
+      "ok"
+    ],
+    "property_fields": [
+      "property",
+      "seed",
+      "runs_requested",
+      "passed",
+      "discarded",
+      "cases",
+      "discard_ratio",
+      "max_discard_ratio",
+      "examples_checked",
+      "discard_reasons",
+      "known_divergences",
+      "divergence_samples",
+      "ok",
+      "failure",
+      "counterexample"
+    ],
+    "failures": {
+      "COUNTEREXAMPLE": "counterexample",
+      "TOO_MANY_DISCARDS": "too_many_discards",
+      "TOO_FEW_CASES": "too_few_cases"
+    },
+    "defaults": {
+      "runs": 200,
+      "maxDiscardRatio": 0.5,
+      "maxShrinkAttempts": 2000
+    }
+  },
+  "mutants": {
+    "fields": [
+      "id",
+      "area",
+      "file",
+      "before",
+      "after"
+    ],
+    "kill_rule": "detected only by a FAIL line whose name starts with \"<area>: \"",
+    "exit_codes": {
+      "DETECTED": 0,
+      "SURVIVED": 1,
+      "SETUP_ERROR": 2
+    },
+    "outcomes": [
+      "detected",
+      "survived",
+      "setup-error"
+    ]
+  }
+}
