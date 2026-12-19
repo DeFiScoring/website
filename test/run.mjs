@@ -403,6 +403,7 @@ const SUITES = [
   ["test-manifest", "test manifest: every test/ script classified once; runner and workflow steps agree (#556)"],
   ["known-failures", "known-failures register: exact signatures, expiry, mutated registers fail the suites (#568)"],
   ["ci-verdict", "one CI verdict: rule table, prerequisite outcomes, merge-queue evidence, workflow shape (#572)"],
+  ["ci-intel-schema", "CI intelligence artifact schemas: valid fixtures accepted; malformed, unknown version, missing provenance, forged ids rejected (#1075)"],
   ["preview-consent", "post-approval consent re-check: eight codes against the commit the build merged onto (#569)"],
   ["pages-outcome", "one Pages end state from the workflow needs (#78, #582)"],
   ["workflow-guards", "workflow guard steps run offline through stand-ins; known gaps listed with their issues (#78, #569, #582)"],
