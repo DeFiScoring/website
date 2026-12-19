@@ -61,7 +61,7 @@
           "name": "INTEL_COLLECTOR_SIGNING_KEY",
           "kind": "hmac-sha256",
           "holder": { "store": "github-environment-secret", "scope": "intel-collector" },
-          "verifier": { "store": "cloudflare-worker-secret", "scope": "intel-ingest", "name": "INTEL_COLLECTOR_VERIFY_KEYS" },
+          "verifier": { "store": "cloudflare-worker-secret", "scope": "intel-ingest-endpoint", "name": "INTEL_COLLECTOR_VERIFY_KEYS" },
           "rotation_max_days": 90,
           "overlap_days": 7
         }
@@ -82,7 +82,7 @@
           "name": "INTEL_REVIEWER_TOKEN",
           "kind": "bearer",
           "holder": { "store": "github-environment-secret", "scope": "intel-review" },
-          "verifier": { "store": "cloudflare-worker-secret", "scope": "intel-ingest", "name": "INTEL_REVIEWER_TOKEN_HASHES" },
+          "verifier": { "store": "cloudflare-worker-secret", "scope": "intel-ingest-endpoint", "name": "INTEL_REVIEWER_TOKEN_HASHES" },
           "rotation_max_days": 30,
           "overlap_days": 3
         }
@@ -112,7 +112,7 @@
           "name": "INTEL_SYNC_TOKEN",
           "kind": "bearer",
           "holder": { "store": "operator-supplied-at-runtime", "scope": "local sync client" },
-          "verifier": { "store": "cloudflare-worker-secret", "scope": "intel-ingest", "name": "INTEL_SYNC_TOKEN_HASHES" },
+          "verifier": { "store": "cloudflare-worker-secret", "scope": "intel-ingest-endpoint", "name": "INTEL_SYNC_TOKEN_HASHES" },
           "rotation_max_days": 30,
           "overlap_days": 3,
           "open_decision": "#1096 (INT-028): where the operator's copy is held. It is supplied at runtime through the environment and never written to disk or the repository; the verifier keeps only hashes."
