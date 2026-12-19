@@ -7,6 +7,10 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as H from "../validation/lib/history-selectors.js";
+import { D1 } from "./d1.mjs";
+import { recordObservation } from "../worker/lib/lineage.js";
+import { admitObservation } from "../validation/lib/pit-archive.js";
+import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FX = "validation/fixtures/history-selectors/case-0955.json";
@@ -128,6 +132,54 @@ check("every fixture receipt validates (observation identity: unit, effective re
   check("the replay command prints the same machine-readable result", parsed && parsed.replay_hash === out.replay_hash, cli.stderr);
   const usage = spawnSync(process.execPath, ["scripts/validation/history-replay.mjs"], { cwd: root, encoding: "utf8" });
   check("the replay command without a fixture is a usage error (exit 2)", usage.status === 2);
+}
+
+// ── receiptFromObservation: worker observations and #245 archive entries (scope 1) ──
+{
+  const db = new D1(path.join(root, "migrations"));
+  const S = { subject_type: "asset", subject_id: "synthetic-746" };
+  const base = { ...S, metric_key: "price_usd", unit: "USD", source_class: "market_feed", evidence: syntheticEvidence("market_feed"), observed_at: T("09:55"), ingested_at: T("09:58") };
+  await recordObservation(db, { ...base, source_id: "feed_a", value_text: "100", status: "observed" });
+  await recordObservation(db, { ...base, source_id: "feed_b", value_text: "100.5", status: "observed" });
+  await recordObservation(db, { ...base, source_id: "feed_c", value_text: null, status: "unavailable" });
+  const rows = db.db.prepare("SELECT * FROM observations WHERE metric_key = 'price_usd' ORDER BY source_id").all();
+  const [ra, rb, rc] = rows.map((r) => H.receiptFromObservation(r));
+  check("adapter: a stored worker observation maps onto a receipt that validates (source → collector, observed → effective, ingested → admitted, licence → rights)",
+    H.validateReceipt(ra).ok && ra.id === rows[0].observation_id && ra.collector === "feed_a" && ra.effective_at === T("09:55") && ra.admitted_at === T("09:58") &&
+    ra.value === "100" && ra.unit === "USD" && ra.rights_ref === "licence:unregistered" && ra.digest === (rows[0].raw_hash ?? rows[0].content_hash), { ra, problems: H.validateReceipt(ra).problems });
+  check("adapter: fields the envelope lacks are explicit unknowns, listed by name (known_by null, no access, upstream unresolved, own claim)",
+    ra.known_by === null && ra.access.length === 0 && ra.upstream === "unresolved" && ra.claim_root === `unknown:${ra.id}` && ra.manifest === "unknown" &&
+    ["access", "claim_root", "known_by", "manifest", "transform", "upstream"].every((k) => ra.unknown.includes(k)), ra.unknown);
+  const avail = H.asAvailable([ra, rb], { cutoff: T("10:00"), observer: "study-1" });
+  check("adapter: a mapped observation without known-by evidence is availability_unknown and never available",
+    avail.rows.length === 0 && avail.excluded.length === 2 && avail.excluded.every((x) => x.reason === "availability_unknown"), avail);
+  const opUnknown = H.asOperated([ra], { cutoff: T("10:00"), serviceManifests: fx.service_manifests });
+  const named = H.receiptFromObservation(rows[0], { manifest: "mf_adapter" });
+  const opNamed = H.asOperated([named], { cutoff: T("10:00"), serviceManifests: [{ id: "svc-adapter", from: T("00:00"), until: null, selects: ["mf_adapter"] }] });
+  check("adapter: an unknown selection manifest is not in any service manifest; one named by the caller is used as operated (ingested 09:58 ≤ 10:00)",
+    opUnknown.rows.length === 0 && opUnknown.excluded[0]?.reason === "not_in_service_manifest" && opNamed.rows.length === 1 && opNamed.rows[0].value === "100", { opUnknown, opNamed });
+  check("adapter: acquisition is bounded by ingestion and says so; ingested after the cutoff is not operated",
+    named.acquired_at === named.admitted_at && named.acquired_at_basis === "ingested_at_upper_bound" &&
+    H.asOperated([named], { cutoff: T("09:57"), serviceManifests: [{ id: "svc-adapter", from: T("00:00"), until: null, selects: ["mf_adapter"] }] }).rows.length === 0);
+  const ind = H.meetsIndependence([ra, rb], 2);
+  check("adapter: two mapped sources with unresolved upstream do not satisfy a two-source independence requirement", ind.ok === false && ind.independent === 0 && ind.unresolved === 2, ind);
+  check("adapter: an unavailable observation keeps value null and is refused as a value receipt", rc.value === null && rc.observation_status === "unavailable" &&
+    H.validateReceipt(rc).problems.includes("value must be a decimal string"), H.validateReceipt(rc));
+  const chainShape = rows.slice(0, 2).map((r) => ({ observation_id: r.observation_id, metric_key: r.metric_key, value_text: r.value_text, status: r.status, source_id: r.source_id,
+    source_class: r.source_class, observed_at: r.observed_at, ingested_at: r.ingested_at, raw_pointer: r.raw_pointer, raw_hash: null, subject_id: r.subject_id, unit: r.unit }));
+  const cr = chainShape.map((o) => H.receiptFromObservation(o));
+  check("adapter: lineage-chain observations without a hash get distinct digests (never merged as duplicates) and an unknown rights reference",
+    cr[0].digest !== cr[1].digest && H.dedupeDeliveries(cr).duplicates.length === 0 && cr.every((r) => r.rights_ref === "unknown" && r.unknown.includes("rights_ref")), cr.map((r) => r.digest));
+  const AST = "ast_" + "0".repeat(25) + "1";
+  const full = admitObservation({ kind: "observation", subject_id: AST, source: "feed_a", dataset: "price_usd", observed_at: T("09:55"), effective_date: "2026-12-01",
+    unit: "USD", value: "100", status: "observed", storage_class: "full", ingested_at: T("09:58") });
+  const hashOnly = admitObservation({ kind: "observation", subject_id: AST, source: "feed_x", dataset: "price_usd", observed_at: T("09:55"), effective_date: "2026-12-01",
+    unit: "USD", value: "101", status: "observed", storage_class: "hash_only", ingested_at: T("09:58") });
+  const [pa, ph] = [full, hashOnly].map((e) => H.receiptFromObservation(e));
+  check("adapter: a #245 archive entry maps too (dataset → metric, storage class → rights) and a full entry validates",
+    H.validateReceipt(pa).ok && pa.metric === "price_usd" && pa.collector === "feed_a" && pa.rights_ref === "storage_class:full" && pa.value === "100" && /^pit:/.test(pa.id), H.validateReceipt(pa).problems);
+  check("adapter: a hash-only archive entry has no value to replay and is refused as a value receipt", ph.value === null && !H.validateReceipt(ph).ok);
+  check("adapter: mapping is deterministic", JSON.stringify(H.receiptFromObservation(rows[0])) === JSON.stringify(ra) && JSON.stringify(H.receiptFromObservation(full)) === JSON.stringify(pa));
 }
 
 console.log(`\n${pass}/${pass + fail} history-selectors checks passed`);
