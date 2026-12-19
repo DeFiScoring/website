@@ -199,9 +199,9 @@
       ],
       "owners": ["INT-002", "INT-003"],
       "negative_tests": [
-        { "id": "NT-T13-a", "test": "A config that uses the production account id is refused.", "owner": "INT-003", "status": "specified" },
-        { "id": "NT-T13-b", "test": "A config that binds the production D1 database id, a production KV namespace id or the production Worker name is refused.", "owner": "INT-003", "status": "specified" },
-        { "id": "NT-T13-c", "test": "A config with a binding absent from the inventory, or of the wrong type, is refused.", "owner": "INT-003", "status": "specified" }
+        { "id": "NT-T13-a", "test": "A config that uses the production account id is refused.", "owner": "INT-003", "status": "implemented", "file": "test/intel-isolation.mjs" },
+        { "id": "NT-T13-b", "test": "A config that binds the production D1 database id, a production KV namespace id or the production Worker name is refused.", "owner": "INT-003", "status": "implemented", "file": "test/intel-isolation.mjs" },
+        { "id": "NT-T13-c", "test": "A config with a binding absent from the inventory, or of the wrong type, is refused.", "owner": "INT-003", "status": "implemented", "file": "test/intel-isolation.mjs" }
       ]
     },
     {
@@ -215,7 +215,7 @@
       ],
       "owners": ["INT-003", "INT-005"],
       "negative_tests": [
-        { "id": "NT-T14-a", "test": "A config with a defiscoring.com route, workers_dev true, a cron, or an env block that binds a production id is refused.", "owner": "INT-003", "status": "specified" }
+        { "id": "NT-T14-a", "test": "A config with a defiscoring.com route, workers_dev true, a cron, or an env block that binds a production id is refused.", "owner": "INT-003", "status": "implemented", "file": "test/intel-isolation.mjs" }
       ]
     },
     {
@@ -228,7 +228,7 @@
       ],
       "owners": ["INT-003"],
       "negative_tests": [
-        { "id": "NT-T15-a", "test": "An import of ../../worker/ from tools/intel, or of tools/intel from worker/, is refused.", "owner": "INT-003", "status": "specified" }
+        { "id": "NT-T15-a", "test": "An import of ../../worker/ from tools/intel, or of tools/intel from worker/, is refused.", "owner": "INT-003", "status": "implemented", "file": "test/intel-isolation.mjs" }
       ]
     },
     {
