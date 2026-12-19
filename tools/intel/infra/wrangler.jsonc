@@ -1,0 +1,56 @@
+// Wrangler configuration of the internal intelligence Worker (INT-002, #1070).
+//
+// SEPARATE from the production ./wrangler.jsonc: no shared name, account,
+// route, binding or resource. The binding set is fixed by
+// tools/intel/contracts/bindings.v1.json and checked by INT-003
+// (scripts/intel-isolation-check.mjs).
+//
+// Every id below is an UNPROVISIONED- placeholder. It runs under local
+// emulation (Miniflare / `wrangler dev --local`) and can never be deployed:
+// the preflight refuses placeholders. Real ids are filled in only after the
+// designated owner approves provisioning (docs/intel/resources.md).
+//
+// No routes, no custom domain, no workers.dev URL, no cron, no secret.
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "defiscoring-intel",
+  "main": "../worker/index.js",
+  "compatibility_date": "2025-04-01",
+  "account_id": "UNPROVISIONED-intel-account",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [],
+  "triggers": { "crons": [] },
+  "vars": {
+    "INTEL_ENVIRONMENT": "intel",
+    // Inert until INT-013 implements authenticated ingest.
+    "INTEL_INGEST_ENABLED": "0"
+  },
+  "d1_databases": [
+    {
+      "binding": "INTEL_DB",
+      "database_name": "defiscoring-intel-metadata",
+      "database_id": "UNPROVISIONED-d1-intel-metadata",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    { "binding": "INTEL_QUARANTINE", "bucket_name": "defiscoring-intel-quarantine" },
+    { "binding": "INTEL_EVIDENCE", "bucket_name": "defiscoring-intel-evidence" },
+    { "binding": "INTEL_RELEASES", "bucket_name": "defiscoring-intel-releases" }
+  ],
+  "queues": {
+    "producers": [
+      { "binding": "INTEL_PROCESSING", "queue": "defiscoring-intel-processing" }
+    ],
+    "consumers": [
+      {
+        "queue": "defiscoring-intel-processing",
+        "dead_letter_queue": "defiscoring-intel-processing-dlq",
+        "max_retries": 3,
+        "max_batch_size": 10
+      }
+    ]
+  },
+  "observability": { "enabled": false }
+}
