@@ -1,7 +1,8 @@
 /* Read-only feed monitor (#201): probes over #332 replay datasets, per-source
  * state, data status, licence, retries, incident dedupe, probe budget, and
  * the guarantees that the monitor imports no product writer and stores no
- * credential or URL. Offline: every fetch is a createReplay() fetch.
+ * credential or URL; then the source_probe_results store over the real
+ * migrations. Offline: every fetch is a createReplay() fetch.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -15,6 +16,7 @@ import { safeLocator } from "../worker/lib/evidence.js";
 import { freshness as realFreshness, DATASETS } from "../worker/lib/freshness.js";
 import { createHash } from "node:crypto";
 import { D1, KV } from "./d1.mjs";
+import { probeResultsChecks } from "./lib/probe-results-checks.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -35,6 +37,8 @@ const CFG = { now: NOW, monitorLastRunAt: NOW, intervalMs: 15 * MIN, failAfter: 
 // A key-shaped value built at run time; it must never reach a result row.
 const KEY = ["MON", "ITOR", "KEY", String(123456)].join("-");
 const replays = [];
+// Every runTicks() result list, for the source_probe_results round trip (#201).
+const RUNS = [];
 
 // Deterministic clock: each fetch takes `latency` ms of simulated time.
 function timed(fetchFn, clock, latency) {
@@ -64,6 +68,7 @@ async function runTicks(dataset, probes, ticks, { latency = 120, intervalMs = 15
     clock.t = now - (ticks - 1 - k) * intervalMs;
     for (const p of probes) out.push(await probeOnce(timed(rp.fetch, clock, latency), p, { clock: () => clock.t, retries }));
   }
+  RUNS.push(out);
   return { out, rp };
 }
 const one = (src, rows, cfg = CFG) => aggregate([{ configured: true, licence_class: "synthetic", ...src }], rows, cfg)[0];
@@ -360,6 +365,9 @@ for (const r of replays) r.close();
 for (const s of Object.values(SOURCE_STATE)) check(`doc defines state ${s}`, doc.includes("`" + s + "`"), s);
 for (const e of Object.values(PROBE_ERROR)) check(`doc defines probe error ${e}`, doc.includes("`" + e + "`"), e);
 for (const d of Object.values(DATA_STATUS)) check(`doc defines data status ${d}`, doc.includes("`" + d + "`"), d);
+
+/* ---------- persistence: source_probe_results (migration 0062), test/lib/probe-results-checks.mjs ---------- */
+await probeResultsChecks(check, { runs: RUNS, cfg: CFG, safeLocator, key: KEY });
 
 const nfail = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} passed`);
