@@ -1,0 +1,69 @@
+{
+ "schema": "intel.regression-fixture/1",
+ "id": "rf1:75e05af70d6eceeba105ce83521bec98c540f0fd3ec27e247ac7089ab7bed5f3",
+ "slug": "quota-concurrent-overadmission",
+ "title": "Concurrent quota consumption admits more calls than the tier limit",
+ "knowledge_state": "knowledge-candidate",
+ "failure": {
+  "summary": "consumeQuota() reads `used`, then writes `used = excluded.used`; concurrent calls each read the same count and are all admitted.",
+  "issues": [
+   "#843"
+  ],
+  "fingerprint": null,
+  "fingerprint_note": "Found by an acceptance suite; no CI failure record. INT-010 (#1161) not merged."
+ },
+ "revisions": {
+  "failing": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "fixing": null,
+  "failing_basis": "the audited main commit; the defect is still present there"
+ },
+ "reproducibility": {
+  "declared": "open",
+  "note": "Reproduces on the D1 shim. Not fixed on main at audit; the fixture turns into a regression guard once a fixing revision is recorded."
+ },
+ "subject": {
+  "paths": [
+   "worker/lib/tiers.js"
+  ],
+  "tree_paths": [
+   "worker/lib",
+   "test/d1.mjs",
+   "migrations"
+  ],
+  "probe": "tools/intel/regression/probes/quota-concurrent-admission.mjs"
+ },
+ "input": {
+  "concurrent": 40,
+  "user_id": "usr_synthetic_1",
+  "tier": "pro",
+  "quota_key": "ai.explain.day"
+ },
+ "expected": {
+  "output": {
+   "limit": 20,
+   "admitted": 20
+  },
+  "derived_from": "specification",
+  "source_refs": [
+   "worker/lib/tiers.js TIERS.pro.limits['ai.explain.day'] = 20",
+   "#843 findings: 150 concurrent calls passed a 100/day limit"
+  ],
+  "rationale": "A daily limit of 20 admits exactly 20 of 40 concurrent calls, whatever their interleaving.",
+  "derived_by": "DFS-20261219-INT-S14"
+ },
+ "provenance": {
+  "recorded_by": "DFS-20261219-INT-S14",
+  "recorded_at": "2026-12-19T15:30:00Z",
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "source_refs": [
+   "docs/release-evidence/2026-12-16-portfolio-e2e.md",
+   "#200 comment 7767393817"
+  ]
+ },
+ "sanitization": {
+  "production_data": false,
+  "secrets": false,
+  "personal_data": false,
+  "note": "Synthetic inputs written for the probe; no value is taken from production, logs or user records."
+ }
+}

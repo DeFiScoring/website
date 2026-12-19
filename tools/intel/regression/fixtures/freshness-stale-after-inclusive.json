@@ -1,0 +1,79 @@
+{
+ "schema": "intel.regression-fixture/1",
+ "id": "rf1:30ff9d5f6eab034f7a939b3c96d352dcf5bd0f8b8419a34cc761563e5e668475",
+ "slug": "freshness-stale-after-inclusive",
+ "title": "A value aged exactly stale_after is reported stale instead of fresh",
+ "knowledge_state": "knowledge-candidate",
+ "failure": {
+  "summary": "freshness() used `a < stale_after_ms` for FRESH, so a value exactly at its budget was stale; the owner decided budgets are inclusive.",
+  "issues": [
+   "#759"
+  ],
+  "fingerprint": null,
+  "fingerprint_note": "Decision-driven change; no CI failure record. INT-010 (#1161) not merged."
+ },
+ "revisions": {
+  "failing": "9a3165dc4800bd7a7b0b2cc4dd4d0c5bfe96a97a",
+  "fixing": "ebde3183817ec291980790554c764f9a5028b813",
+  "failing_basis": "first parent of the fixing commit"
+ },
+ "reproducibility": {
+  "declared": "reproducible"
+ },
+ "subject": {
+  "paths": [
+   "worker/lib/freshness.js"
+  ],
+  "tree_paths": [
+   "worker/lib"
+  ],
+  "probe": "tools/intel/regression/probes/freshness-inclusive-boundary.mjs"
+ },
+ "input": {
+  "dataset": "wallet_score",
+  "now": "2026-01-10T00:00:00Z",
+  "offsets_ms": [
+   -1,
+   0,
+   1
+  ]
+ },
+ "expected": {
+  "output": [
+   {
+    "offset_ms": -1,
+    "freshness": "fresh"
+   },
+   {
+    "offset_ms": 0,
+    "freshness": "fresh"
+   },
+   {
+    "offset_ms": 1,
+    "freshness": "stale"
+   }
+  ],
+  "derived_from": "owner_decision",
+  "source_refs": [
+   "#759 owner decision 2026-12-16: Inclusive",
+   "docs/data-contracts/freshness.md"
+  ],
+  "rationale": "Inclusive budget: age <= stale_after is fresh; one millisecond past it is stale.",
+  "derived_by": "DFS-20261219-INT-S14"
+ },
+ "provenance": {
+  "recorded_by": "DFS-20261219-INT-S14",
+  "recorded_at": "2026-12-19T15:30:00Z",
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "source_refs": [
+   "#759",
+   "PR #906"
+  ]
+ },
+ "sanitization": {
+  "production_data": false,
+  "secrets": false,
+  "personal_data": false,
+  "note": "Synthetic inputs written for the probe; no value is taken from production, logs or user records."
+ }
+}

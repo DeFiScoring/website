@@ -1,0 +1,61 @@
+{
+ "schema": "intel.regression-fixture/1",
+ "id": "rf1:49286222f4b239b2458bfc10fcbc0bc3dc0097be242c262cfbd5f857cc38a907",
+ "slug": "workers-builds-second-publisher",
+ "title": "Workers Builds publishes a production version for a commit whose release gates failed",
+ "knowledge_state": "knowledge-candidate",
+ "failure": {
+  "summary": "On 580e24bb the GitHub Actions deploy refused (claims suite red) but the Cloudflare Workers Builds integration still produced a production version.",
+  "issues": [
+   "#548",
+   "#583"
+  ],
+  "fingerprint": null,
+  "fingerprint_note": "The failure is in a hosted build system, not a CI record this programme collects."
+ },
+ "revisions": {
+  "failing": "580e24bb67db4b3c81f538fd647a4075067ecbb7",
+  "fixing": null,
+  "failing_basis": "the commit the hosted build published"
+ },
+ "reproducibility": {
+  "declared": "pending",
+  "pending_reason": "requires_external_service",
+  "note": "Needs a live Workers Builds check run and Cloudflare account settings; cannot be emulated from the repository."
+ },
+ "subject": {
+  "paths": [
+   "wrangler.jsonc"
+  ],
+  "tree_paths": [
+   "wrangler.jsonc"
+  ],
+  "probe": "tools/intel/regression/probes/workers-builds-second-publisher.mjs"
+ },
+ "input": null,
+ "expected": {
+  "output": {
+   "production_versions_from_second_publisher": 0
+  },
+  "derived_from": "issue_text",
+  "source_refs": [
+   "#548: Workers Builds must not publish production"
+  ],
+  "rationale": "Only the GitHub Actions publisher may activate a production version.",
+  "derived_by": "DFS-20261219-INT-S14"
+ },
+ "provenance": {
+  "recorded_by": "DFS-20261219-INT-S14",
+  "recorded_at": "2026-12-19T15:30:00Z",
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "source_refs": [
+   "docs/release-evidence/2026-12-16-main.md"
+  ]
+ },
+ "sanitization": {
+  "production_data": false,
+  "secrets": false,
+  "personal_data": false,
+  "note": "Synthetic inputs written for the probe; no value is taken from production, logs or user records."
+ }
+}
