@@ -26,6 +26,7 @@ export function validRecords({ repository = REPO, commit = COMMIT, run_id = "100
   const cf = record("coverage", { ...P, job: job.id, scope: "file", path: "worker/lib/a.js", status: "measured", lines: { covered: 8, total: 10 }, branches: { covered: 1, total: 2 }, functions: { covered: 2, total: 2 } });
   const cn = record("coverage", { ...P, job: job.id, scope: "file", path: "worker/lib/b.js", status: "not_loaded", lines: null, branches: null, functions: null });
   const cr = record("coverage", { ...P, job: job.id, scope: "run", path: null, status: "measured", lines: { covered: 8, total: 10 }, branches: { covered: 1, total: 2 }, functions: { covered: 2, total: 2 } });
-  return [prv, run, att, job, tA, a1, a2, tB, b1, f1, cf, cn, cr];
+  const ex = record("execution", { ...P, job: job.id, node_version: "22.23.5", v8_version: "12.4.254.21-node.33", platform: "linux", arch: "x64", os_release: "6.8.0", runner_os: "Linux", runner_image: "ubuntu24/20261201.1", cpu_count: 4, tools: { npm: "10.9.4", wrangler: "4.173.1", esbuild: "0.28.2", playwright: "1.65.2" }, lockfile_sha256: "a".repeat(64), coverage: "enabled", coverage_method: "v8-precise", coverage_scope: "worker/" });
+  return [prv, run, att, job, tA, a1, a2, tB, b1, f1, cf, cn, cr, ex];
 }
 export const jsonl = (records) => records.map((r) => JSON.stringify(r)).join("\n") + "\n";

@@ -493,6 +493,118 @@
           "nullable": true
         }
       }
+    },
+    "execution": {
+      "schema": [
+        "ci-intel/execution/1"
+      ],
+      "id_prefix": "exe",
+      "id_fields": [
+        "job"
+      ],
+      "parent": "job",
+      "fields": {
+        "job": {
+          "type": "string",
+          "ref": "job"
+        },
+        "node_version": {
+          "type": "string",
+          "max_length": 64,
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$"
+        },
+        "v8_version": {
+          "type": "string",
+          "max_length": 64,
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$"
+        },
+        "platform": {
+          "type": "string",
+          "max_length": 32,
+          "pattern": "^[a-z0-9]+$"
+        },
+        "arch": {
+          "type": "string",
+          "max_length": 32,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "os_release": {
+          "type": "string",
+          "max_length": 100,
+          "nullable": true
+        },
+        "runner_os": {
+          "type": "string",
+          "max_length": 32,
+          "nullable": true
+        },
+        "runner_image": {
+          "type": "string",
+          "max_length": 100,
+          "nullable": true
+        },
+        "cpu_count": {
+          "type": "integer",
+          "min": 1,
+          "max": 4096
+        },
+        "tools": {
+          "type": "object",
+          "fields": {
+            "npm": {
+              "type": "string",
+              "max_length": 64,
+              "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$",
+              "nullable": true
+            },
+            "wrangler": {
+              "type": "string",
+              "max_length": 64,
+              "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$",
+              "nullable": true
+            },
+            "esbuild": {
+              "type": "string",
+              "max_length": 64,
+              "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$",
+              "nullable": true
+            },
+            "playwright": {
+              "type": "string",
+              "max_length": 64,
+              "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$",
+              "nullable": true
+            }
+          }
+        },
+        "lockfile_sha256": {
+          "type": "string",
+          "max_length": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "nullable": true
+        },
+        "coverage": {
+          "type": "string",
+          "enum": [
+            "enabled",
+            "disabled",
+            "failed"
+          ]
+        },
+        "coverage_method": {
+          "type": "string",
+          "enum": [
+            "v8-precise"
+          ],
+          "nullable": true
+        },
+        "coverage_scope": {
+          "type": "string",
+          "max_length": 300,
+          "pattern": "^(?:[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*\\/)+(?:,(?:[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*\\/)+)*$",
+          "nullable": true
+        }
+      }
     }
   }
 }

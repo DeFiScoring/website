@@ -41,6 +41,7 @@ Every record has these fields:
 | `assertion` | `asr` | test | test, key | One check: name, occurrence, ordinal, outcome, source path and line |
 | `failure` | `fal` | test | test, assertion, kind, ordinal | One failure: kind, message (truncated), fingerprint |
 | `coverage` | `cov` | job | job, scope, path | Line, branch and function counts for one file or the whole run |
+| `execution` | `exe` | job | job | Runtime and tool versions: Node, V8, platform, architecture, OS release, runner image, CPU count, npm, Wrangler, esbuild and Playwright, lockfile SHA-256, and whether coverage was enabled, with method and scope (added by INT-009, #1077) |
 
 The ids are derived from the key fields, not chosen. The id is the SHA-256 of the canonical JSON of the family, kind and key fields, cut to its first 24 hex digits. The validator recomputes each id and each key and rejects a mismatch (`id_mismatch`, `key_mismatch`), so the same fact always has the same id, and an id or key cannot point at something it does not describe.
 
@@ -75,7 +76,7 @@ A rejection reports `{ line, code, field }`. It never includes a record value, s
 | Identity | `id_mismatch`, `key_mismatch`, `duplicate_id` |
 | Provenance | `provenance_missing`, `provenance_unresolved`, `provenance_inconsistent`, `provenance_conflict` |
 | References | `reference_unresolved`, `source_path_mismatch`, `run_missing` |
-| Consistency | `conclusion_inconsistent`, `failure_kind_inconsistent`, `test_outcome_inconsistent`, `occurrence_gap`, `coverage_not_reconciled`, `passed_inconsistent`, `passed_exceeds_total`, `time_order`, `source_line_inconsistent`, `covered_exceeds_total`, `not_loaded_with_counts`, `measured_without_lines`, `scope_path_mismatch` |
+| Consistency | `conclusion_inconsistent`, `failure_kind_inconsistent`, `test_outcome_inconsistent`, `occurrence_gap`, `coverage_not_reconciled`, `passed_inconsistent`, `passed_exceeds_total`, `time_order`, `source_line_inconsistent`, `covered_exceeds_total`, `not_loaded_with_counts`, `measured_without_lines`, `scope_path_mismatch`, `coverage_method_inconsistent` |
 
 The rules behind those codes:
 - **Field rules.** Unknown fields are rejected at every level, and so is `__proto__`. Every listed field is required; optional values are `null`.
