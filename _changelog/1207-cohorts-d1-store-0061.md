@@ -1,5 +1,7 @@
-## Unreleased — Cohort storage: migration 0061 and the D1 cohort store (#198)
+## Unreleased — Cohort storage: migration 0061 and the D1 cohort store (#1207)
 
+
+For #198.
 Nothing in the worker uses the store yet. Endpoint wiring is #110/#111.
 
 - `migrations/0061_cohorts.sql` creates `cohorts` and `current_cohort`

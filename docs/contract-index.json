@@ -519,7 +519,8 @@
    "status": "main",
    "owner_issue": 198,
    "note": "released by S32; claimed for #198 by session 06 on #200 (issuecomment-7873950225) after the S03 integrator lane closed; COHORTS_SCHEMA in worker/lib/cohorts-d1.js unchanged; additive",
-   "sha256": "da3d4d645aaf8e9f90feff2fcef046139e585d1164209c40ecc70fec4efc77e8"
+   "sha256": "da3d4d645aaf8e9f90feff2fcef046139e585d1164209c40ecc70fec4efc77e8",
+   "pr": 1207
   }
  ],
  "tables": [
