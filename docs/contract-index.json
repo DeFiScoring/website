@@ -4470,6 +4470,14 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "intel-validate",
+   "test": "test/intel-validate.mjs",
+   "status": "requested",
+   "note": "S05 (INT-014): requested on #200; anchor: any (standalone, offline, no migration, no binding)",
+   "pr": 1154
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "intel-redaction",
    "test": "test/intel-redaction.mjs",
    "status": "requested",
