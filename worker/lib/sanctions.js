@@ -175,9 +175,10 @@ export async function refreshSanctionsList(env, now = Date.now()) {
  * of the freshness registry (worker/lib/freshness.js, #146) is reported as
  * stale — silence is the failure mode that matters here.
  *
- * The threshold is the registry's, not a local constant. Boundary change
- * (#146): the old local check was `age > 48h`. The registry's budget is
- * inclusive (#759), so a feed exactly 48 h old is fresh and older is stale.
+ * The threshold is the registry's, not a local constant. Boundary history:
+ * the old local check was `age > 48h`; #146 made an age equal to the budget
+ * stale; the owner decision on #759 (2026-12-16) made the budget inclusive
+ * again, so a feed exactly 48 h old is fresh and 48 h + 1 ms is stale.
  * Anything other than `fresh` (stale, expired, unknown-age for a missing
  * updated_at, invalid-age for a future one) counts as stale here. An
  * unconfigured feed is never stale: there is nothing to refresh.
