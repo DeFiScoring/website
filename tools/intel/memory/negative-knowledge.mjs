@@ -64,10 +64,16 @@ export function contentDigest(r) {
   const { id, ...rest } = r;
   return "sha256:" + sha256Hex(canonicalJson(rest));
 }
-/** The id covers schema, polarity, problem, approach, context and reason. */
+/** The id covers schema, polarity, problem, approach, context, reason and
+ * invalidation, so weakening a criterion is an edit. Provenance is outside it
+ * (the admission digest covers that). Unkeyed: it detects accidental or
+ * partial edits, not a forgery that recomputes it. */
 export function rejectedId(r) {
-  return REJECTED_PREFIX + sha256Hex(canonicalJson({ schema: r.schema, polarity: r.polarity, problem: r.problem, approach: r.approach, context: r.context, reason: r.reason }));
+  return REJECTED_PREFIX + sha256Hex(canonicalJson({ schema: r.schema, polarity: r.polarity, problem: r.problem, approach: r.approach, context: r.context, reason: r.reason, invalidation: r.invalidation }));
 }
+/** A plain-data snapshot: accessors, prototypes and later mutation cannot reach it. */
+const snapshot = (o) => { try { return JSON.parse(JSON.stringify(o)); } catch { return null; } };
+const sameIdentity = (a, b) => typeof a === "string" && typeof b === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const TOP = ["schema", "id", "polarity", "knowledge_state", "problem", "approach", "context", "reason", "invalidation", "provenance"];
 
@@ -163,8 +169,14 @@ export function validateGuidance(g) {
   if (g.schema !== GUIDANCE_SCHEMA) p.push("schema: unknown version");
   if (g.polarity !== POLARITY.APPROVED) p.push("polarity: guidance must have polarity approved");
   if (g.knowledge_state !== KNOWLEDGE_STATE) p.push("knowledge_state: must be knowledge-candidate");
-  if (!plain(g.problem) || !str(g.problem.summary, 600) || !Array.isArray(g.problem.issues)) p.push("problem: malformed");
+  if (!plain(g.problem) || !str(g.problem.summary, 600) || !Array.isArray(g.problem.issues) || !g.problem.issues.every((i) => typeof i === "string" && ISSUE.test(i)) ||
+    (g.problem.fingerprint != null && !(typeof g.problem.fingerprint === "string" && FP.test(g.problem.fingerprint)))) p.push("problem: malformed");
+  else keys(g.problem, ["summary", "issues", "fingerprint"], "problem", p);
   if (!plain(g.guidance) || !str(g.guidance.summary, 1200)) p.push("guidance: malformed");
+  else {
+    keys(g.guidance, ["summary", "paths"], "guidance", p); // no nested reason, evidence or invalidation
+    if (g.guidance.paths != null && !(Array.isArray(g.guidance.paths) && g.guidance.paths.every((x) => typeof x === "string" && REL.test(x)))) p.push("guidance.paths: relative paths");
+  }
   if (!plain(g.provenance) || !str(g.provenance.recorded_by, 80)) p.push("provenance: malformed");
   if (!p.length && g.id !== guidanceId(g)) p.push("id: does not match the content");
   return p;
@@ -185,7 +197,7 @@ export function verifyAdmission(rec, adm) {
   if (adm.state !== "admitted") return { ok: false, reason: "not_admitted" };
   if (adm.digest !== contentDigest(rec)) return { ok: false, reason: "digest_mismatch" };
   if (!str(adm.reviewer, 80) || !str(adm.submitter, 80)) return { ok: false, reason: "admission_identities_missing" };
-  if (adm.reviewer === adm.submitter || adm.reviewer === rec.provenance?.recorded_by) return { ok: false, reason: "reviewer_not_independent" };
+  if (sameIdentity(adm.reviewer, adm.submitter) || sameIdentity(adm.reviewer, rec.provenance?.recorded_by)) return { ok: false, reason: "reviewer_not_independent" };
   return { ok: true };
 }
 
@@ -198,6 +210,22 @@ export function evaluateRejection(r, ctx = {}) {
   const reasons = [];
   let state = STATES.ACTIVE;
   const worse = (s) => { if (s === STATES.INVALIDATED || (s === STATES.STALE && state === STATES.ACTIVE)) state = s; };
+  // Every file and dependency in the context is checked, whether or not a
+  // criterion names it: a rejection is about that context, so any change or
+  // gap in it means revalidate. The criteria add reasons on top.
+  const named = new Set(r.invalidation.criteria.filter((c) => c.kind === "file_changed").map((c) => c.path));
+  const namedDeps = new Set(r.invalidation.criteria.filter((c) => c.kind === "dependency_changed").map((c) => c.name));
+  for (const f of r.context.files) if (!named.has(f.path)) {
+    const now = ctx.files ? ctx.files[f.path] : undefined;
+    if (now === undefined) { worse(STATES.STALE); reasons.push({ kind: "context_file", path: f.path, outcome: "unknown" }); }
+    else if (now !== f.sha256) { worse(STATES.STALE); reasons.push({ kind: "context_file", path: f.path, outcome: now === null ? "deleted" : "changed" }); }
+  }
+  for (const [name, ver] of Object.entries(r.context.dependencies || {})) if (!namedDeps.has(name)) {
+    const now = ctx.dependencies ? ctx.dependencies[name] : undefined;
+    if (now === undefined) { worse(STATES.STALE); reasons.push({ kind: "context_dependency", name, outcome: "unknown" }); }
+    else if (now !== ver) { worse(STATES.STALE); reasons.push({ kind: "context_dependency", name, outcome: "changed" }); }
+  }
+  const nowMs = typeof ctx.now === "string" && ISO.test(ctx.now) ? Date.parse(ctx.now) : NaN;
   for (const c of r.invalidation.criteria) {
     if (c.kind === "decision_reversed") {
       if ((ctx.reversed || []).includes(c.ref)) { worse(STATES.INVALIDATED); reasons.push({ kind: c.kind, ref: c.ref, outcome: "reversed" }); }
@@ -215,7 +243,8 @@ export function evaluateRejection(r, ctx = {}) {
       if (v === undefined) { worse(STATES.STALE); reasons.push({ kind: c.kind, fixture: c.fixture, outcome: "unknown" }); }
       else if (v !== c.verdict) { worse(STATES.STALE); reasons.push({ kind: c.kind, fixture: c.fixture, outcome: "changed" }); }
     } else if (c.kind === "review_after") {
-      if (!ctx.now || Date.parse(ctx.now) >= Date.parse(c.at)) { worse(STATES.STALE); reasons.push({ kind: c.kind, at: c.at, outcome: ctx.now ? "due" : "unknown" }); }
+      // An absent or unparseable clock is unknown, which means revalidate.
+      if (!Number.isFinite(nowMs) || nowMs >= Date.parse(c.at)) { worse(STATES.STALE); reasons.push({ kind: c.kind, at: c.at, outcome: Number.isFinite(nowMs) ? "due" : "unknown" }); }
     }
   }
   return { state, reasons };
@@ -234,14 +263,19 @@ export function render(entry) {
 /** An in-memory store. The channel is derived from the record; callers cannot choose it. */
 export function createMemory() {
   const byId = new Map();
-  function add(rec) {
+  function add(input) {
+    // Snapshot first; the channel, the validation and the key all come from the
+    // same plain copy, so a getter cannot answer differently between them.
+    const rec = snapshot(input);
+    if (!rec) return { ok: false, reason: "not_plain_data" };
     const channel = channelOf(rec);
     if (!channel) return { ok: false, reason: "schema_polarity_mismatch" };
     const problems = channel === "rejected" ? validateRejected(rec) : validateGuidance(rec);
     if (problems.length) return { ok: false, reason: "invalid_record", problems };
-    const frozen = JSON.parse(JSON.stringify(rec));
-    if (byId.has(rec.id)) return { ok: true, channel, id: rec.id, created: false };
-    byId.set(rec.id, { channel, record: frozen });
+    const have = byId.get(rec.id);
+    if (have && (have.channel !== channel || canonicalJson(have.record) !== canonicalJson(rec))) return { ok: false, reason: "id_collision" };
+    if (have) return { ok: true, channel, id: rec.id, created: false };
+    byId.set(rec.id, { channel, record: rec });
     return { ok: true, channel, id: rec.id, created: true };
   }
   /**
@@ -265,7 +299,7 @@ export function createMemory() {
       const adm = admissions.find((a) => a && a.id === record.id);
       const admitted = verifyAdmission(record, adm).ok;
       if (!admitted && !includeCandidates) continue;
-      const entry = { channel, id: record.id, admitted, record };
+      const entry = { channel, id: record.id, admitted, record: snapshot(record) }; // callers get copies
       if (channel === "guidance") { out.guidance.push({ ...entry, label: "APPROVED GUIDANCE" }); continue; }
       const ev = evaluateRejection(record, ctx);
       const e = { ...entry, state: ev.state, reasons: ev.reasons, label: "REJECTED" };

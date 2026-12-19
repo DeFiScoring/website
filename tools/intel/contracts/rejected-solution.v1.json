@@ -6,7 +6,7 @@
   "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
   "schema_name": "intel.rejected-solution/1",
   "polarity": "rejected",
-  "id": "rs1:<sha256 hex of canonical JSON of {schema, polarity, problem, approach, context, reason}>",
+  "id": "rs1:<sha256 hex of canonical JSON of {schema, polarity, problem, approach, context, reason, invalidation}>",
   "content_digest": "sha256:<hex of canonical JSON of the record without id>; admissions bind to it",
   "provides": ["intel.rejected-solution.v1", "intel.memory-query.v1"],
   "consumes": [
@@ -21,9 +21,10 @@
   "invalidation_kinds": ["file_changed", "dependency_changed", "decision_reversed", "fixture_verdict_changed", "review_after"],
   "states": ["active", "stale", "invalidated"],
   "state_rules": [
+    "every context file and dependency is checked whether or not a criterion names it: changed, deleted or unknown -> stale",
     "decision_reversed with a matching ref: invalidated (retired; never guidance)",
     "file_changed, dependency_changed, fixture_verdict_changed: stale when the value differs or is unknown",
-    "review_after: stale once the time is reached or when the time is unknown",
+    "review_after: stale once the time is reached (inclusive) or when the clock is absent or unparseable",
     "no rule produces an approved or guidance state"
   ],
   "channels": {

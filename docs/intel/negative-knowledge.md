@@ -32,9 +32,14 @@ Each evidence item says whether it was `re_run` in this session or only
 ## Kept apart from approved guidance
 
 - Its own schema, `intel.rejected-solution/1`, and polarity `rejected`. Both
-  are inside the content-derived id, so flipping polarity or schema without
+  (with problem, approach, context, reason and invalidation) are inside the
+  content-derived id, so flipping polarity or schema without
   recomputing the id is detected, and a record with polarity `approved` is
   invalid even when the id is recomputed.
+- `add()` takes a plain-data snapshot first and derives the channel, the
+  validation and the key from that one copy, so accessor-backed objects cannot
+  answer differently between checks. A different record under an existing id
+  is refused (`id_collision`). Query results are copies.
 - The memory decides the channel from schema **and** polarity together. A
   record whose two disagree (for example a guidance schema with polarity
   `rejected`) is refused as `schema_polarity_mismatch`; callers cannot choose
@@ -52,10 +57,11 @@ Each evidence item says whether it was `re_run` in this session or only
 
 | Criterion | Becomes |
 |---|---|
+| every `context.files` entry and `context.dependencies` entry, named by a criterion or not (changed, deleted or unknown) | `stale` |
 | `file_changed` (the file's SHA-256 differs, the file is deleted, or its digest is unknown) | `stale` |
 | `dependency_changed` (version differs or unknown) | `stale` |
 | `fixture_verdict_changed` (INT-040 verdict differs or unknown) | `stale` |
-| `review_after` (time reached, or no clock given) | `stale` |
+| `review_after` (time reached, inclusive, or no or unparseable clock) | `stale` |
 | `decision_reversed` (the recorded decision ref is listed as reversed) | `invalidated` |
 
 - `active`: every criterion holds; the rejection applies.
@@ -95,7 +101,7 @@ node tools/intel/memory/status.mjs --at 9a3165dc4800bd7a7b0b2cc4dd4d0c5bfe96a97a
 
 | Record | Reason | Evidence |
 |---|---|---|
-| `freshness-withhold-boundary-inclusive` | `regressed` | re-run on a scratch copy of main: making `withhold_after` inclusive too failed `release-candidates` (exit 1, four unresolved #362 findings) and `freshness` 64/66 |
+| `freshness-withhold-boundary-inclusive` | `regressed` | re-run on a scratch copy of main: making `withhold_after` inclusive too failed `release-candidates` (exit 1, eight unresolved #362 findings, one per dataset at `withhold_after`) and `freshness` 64/66 |
 | `boundary-table-edited-in-place` | `violates_policy` | re-run: editing the frozen v1 freshness row failed `score-boundaries` 421/422 ("Frozen table … matches its recorded sha256") |
 | `alert-reference-advanced-before-dispatch` | `regressed` | recorded only (commit message and PR #906); not re-run |
 
@@ -106,6 +112,10 @@ The scratch edits were reverted; nothing in the repository was changed by them.
 - Admission, root-cause links and approved guidance are provisional interfaces
   (INT-025, INT-038, INT-039 unbuilt). The guidance shape here is the minimum
   needed to keep channels apart.
+- A revision that is not in the local history (for example a shallow clone)
+  leaves the context unknown, so every record is `stale`.
+- Identity independence compares names case- and space-insensitively; it
+  cannot detect one person using two names (INT-025's identities can).
 - The id is an unkeyed content hash: it detects accidental or partial edits,
   not a deliberate forgery that recomputes it. Tamper resistance belongs to
   signed admission (INT-025), which binds the digest.
