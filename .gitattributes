@@ -18,3 +18,6 @@ docs/handoffs/2026-12-15/browser-evidence/**/*.pdf binary
 test/fixtures/pro-reports/risk-sections/*.csv whitespace=cr-at-eol
 # S35 synthetic Pro report examples: CRLF CSVs and exact bytes are checked against manifest.json.
 docs/validation/pro-reports-s35/examples/* -text -whitespace
+# Payload-validator fixture (#1082): CRLF line endings are the input the
+# validator must reject, so the carriage returns stay. Only this file is exempt.
+test/fixtures/intel/validate/crlf.jsonl -whitespace
