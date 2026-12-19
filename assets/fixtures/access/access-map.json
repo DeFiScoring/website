@@ -532,6 +532,47 @@
    ],
    "min_tier": "plus",
    "quota_status": "proposed"
+  },
+  {
+   "id": "page.dependencies",
+   "kind": "page",
+   "route": "/research/dependencies/",
+   "issue": "#518",
+   "class": "public",
+   "data": "published",
+   "quota_key": null,
+   "limit_source": "per-IP rate limit (#80)",
+   "refusals": [
+    "rate_limited"
+   ]
+  },
+  {
+   "id": "api.subject-dependencies",
+   "kind": "api",
+   "route": "GET /api/v1/subjects/{type}/{id}/dependencies",
+   "issue": "#518",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "per-IP rate limit without a key; the account's bulk_api.requests.day with a key (budget only, never visibility); proposed route, not served (S03)",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.shared-dependencies",
+   "kind": "api",
+   "route": "GET /api/v1/dependencies/shared",
+   "issue": "#518",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "per-IP rate limit without a key; the account's bulk_api.requests.day with a key (budget only, never visibility); proposed route, not served (S03)",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
   }
  ]
 }

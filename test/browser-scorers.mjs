@@ -212,8 +212,16 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   check("an unlisted band table fails", table.some((p) => p.startsWith("unlisted band table in assets/js/new-module.js")), table);
   const moved = inventoryProblems({ ...scan, tables: scan.tables.map((t) => t.file === "assets/js/rwa-grade-bands.js" ? { ...t, floors: [800, 740, 700, 650, 600, 550, 500] } : t) }, inv);
   check("a changed shared-table floor fails", moved.some((p) => p.startsWith("floors differ for table assets/js/rwa-grade-bands.js")), moved);
-  const comment = scanSource("assets/js/x.js", "// score >= 700 is Low Risk\n * score < 60\nconst a = 1;\n");
-  check("comment lines are not scorers or labels", comment.sites.length === 0 && comment.severity.length === 0, comment);
+  const comment = scanSource("assets/js/x.js", "// score >= 700 is Low Risk\n/**\n * score < 60\n */\nconst a = 1; /* score >= 9 High risk */\n");
+  check("comments are not scorers or labels: line, block, JSDoc and trailing block", comment.sites.length === 0 && comment.severity.length === 0, comment);
+  const lead = scanSource("assets/js/x.js", "function gradeFor(score) {\n  /* rationale */ return score >= 700 ? 'A' : 'B';\n}\n");
+  check("code after a leading block comment on the same line is scanned", lead.sites.length === 1 && lead.sites[0].function === "gradeFor" && lead.sites[0].cutoffs[0] === 700, lead.sites);
+  const leadUnlisted = inventoryProblems(merged({ file: "assets/js/new-module.js", text: "function gradeFor(score) {\n  /* rationale */ return score >= 700 ? 'A' : 'B';\n}\n" }), inv);
+  check("a scorer after a leading block comment is reported unlisted", leadUnlisted.some((p) => p.startsWith("unlisted scorer assets/js/new-module.js#gradeFor")), leadUnlisted);
+  const multi = scanSource("assets/js/x.js", "function tierFor(score) {\n  /* starts here\n     score >= 1 inside */ return score >= 750 ? 'x' : 'y';\n}\n");
+  check("a multi-line block comment hides only its own text", multi.sites.length === 1 && JSON.stringify(multi.sites[0].cutoffs) === "[750]", multi.sites);
+  const url = scanSource("assets/js/x.js", "const u = 'https://example.test'; if (score >= 640) go();\n");
+  check("a // inside a string does not hide the rest of the line", url.sites.length === 1 && url.sites[0].cutoffs[0] === 640, url.sites);
   const arrow = scanSource("assets/js/x.js", "const tier = (score) =>\n  score >= 750 ? 'x' : 'y';\n");
   check("an arrow-function scorer is keyed by its name", arrow.sites.length === 1 && arrow.sites[0].function === "tier", arrow.sites);
 }
