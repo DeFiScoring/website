@@ -32,7 +32,7 @@ flowchart LR
     A[GitHub Actions run<br/>tests.yml / ci.yml] -->|artifact upload| B[(Actions artifact)]
   end
   subgraph COL[Trusted collector: GitHub environment, protected branch]
-    C[Collector<br/>workflow_run, no checkout of the run's code] 
+    C[Collector<br/>workflow_run, no checkout of the run's code]
   end
   B -->|download, SHA-256| C
   C -->|signed upload: identity collector| D
