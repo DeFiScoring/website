@@ -15,3 +15,7 @@
   - `-- deploy …` checks the exact deploy command line, refusing `--name`, `--route`, `--var` and other overrides.
 
   The threat matrix gains T17 to T20 (binding scope, signing-key custody, sync-client unpacking, supply chain) and NT-T14-b.
+- Per-environment checks:
+  - each env block is checked against its own resource names and ids, so a staging block bound to a production resource, id or DLQ is refused;
+  - `--env intel-production` and an `env.intel-production` block are refused;
+  - the preflight refuses placeholders only in what the checked deploy uses, so staging can be provisioned first.

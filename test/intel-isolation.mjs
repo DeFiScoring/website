@@ -93,7 +93,7 @@ for (const c of fx.cases) {
     (groups[c.group] ||= []).push(c.name);
   }
 }
-for (const [g, min] of [["wrong account", 4], ["production ids", 5], ["unexpected bindings", 6], ["routes and environments", 6], ["preflight", 2]]) {
+for (const [g, min] of [["wrong account", 4], ["production ids", 5], ["unexpected bindings", 6], ["routes and environments", 6], ["environment resources", 6], ["preflight", 2]]) {
   check(`#1071 acceptance: at least ${min} negative fixtures for "${g}" (${(groups[g] || []).length})`, (groups[g] || []).length >= min);
 }
 
@@ -136,6 +136,19 @@ const real = validate(baseCfg, { inventory: baseInv, production });
 check("NT-T13 baseline: tools/intel/infra/wrangler.jsonc passes in config mode", real.length === 0, real);
 const pre = validate(baseCfg, { inventory: baseInv, production, mode: "preflight" });
 check("preflight refuses the committed config, and only for its placeholders (nothing is provisioned)", pre.length > 0 && pre.every((p) => p.code === "placeholder"), pre);
+{
+  // Staging provisioned (synthetic ids), production still UNPROVISIONED.
+  const cfg = clone(baseCfg), inv = clone(baseInv);
+  cfg.account_id = inv.account.account_id = fx.provisioned.account_id;
+  cfg.env["intel-staging"].d1_databases[0].database_id = inv.environment_resources["intel-staging"].ids["intel-metadata-db"] = fx.provisioned.d1_id;
+  const st = validate(cfg, { inventory: inv, production, mode: "preflight", env: "intel-staging" });
+  check("preflight --env intel-staging passes once staging is provisioned, while production is still unprovisioned", st.length === 0, st);
+  const pr = validate(cfg, { inventory: inv, production, mode: "preflight" });
+  check("…and the intel-production preflight of that same config still refuses production's placeholder D1 id",
+    pr.length === 1 && pr[0].code === "placeholder" && pr[0].path === "d1_databases[0].database_id", pr);
+  const placeholderStaging = validate(baseCfg, { inventory: baseInv, production, mode: "preflight", env: "intel-staging" });
+  check("preflight --env intel-staging refuses the staging block's own placeholder", placeholderStaging.some((p) => p.path === "env.intel-staging.d1_databases[0].database_id"), placeholderStaging);
+}
 
 // ---------------------------------------------------------------- CLI
 console.log("CLI");
@@ -224,12 +237,14 @@ check("the real tree: resolved graphs stay on their side and tools/intel holds n
 console.log("deploy command line (review finding 2)");
 const dap = (s) => [...new Set(deployArgsProblems(s.split(" "), { inventory: baseInv }).map((p) => p.code))];
 check("NT-T14-b: the fixed command `wrangler deploy --config <intel config> --env <allowlisted>` is accepted",
-  dap(`wrangler deploy --config tools/intel/infra/wrangler.jsonc --env ${baseInv.environments[0]}`).length === 0 && dap("deploy -c tools/intel/infra/wrangler.jsonc --dry-run --outdir /tmp/x").length === 0);
+  dap(`wrangler deploy --config tools/intel/infra/wrangler.jsonc --env ${baseInv.environments[1]}`).length === 0 && dap("wrangler deploy --config tools/intel/infra/wrangler.jsonc").length === 0 && dap("deploy -c tools/intel/infra/wrangler.jsonc --dry-run --outdir /tmp/x").length === 0);
 for (const extra of ["--name defiscoring", "--route defiscoring.com/*", "--routes a.example/*", "--domain intel.example.org", "--triggers */5_*_*_*_*", "--schedule */5_*_*_*_*", "--var A:1", "--keep-vars", "--compatibility-date 2020-01-01", "--name=other"]) {
   check(`NT-T14-b: a deploy with ${extra.split(" ")[0].split("=")[0]} is refused`, dap(`wrangler deploy --config tools/intel/infra/wrangler.jsonc ${extra}`).includes("deploy-flag"));
 }
 check("a deploy of another config, an unallowlisted --env, or no --config is refused",
   dap("deploy --config wrangler.jsonc").includes("deploy-flag") && dap("deploy --config tools/intel/infra/wrangler.jsonc --env production").includes("deploy-flag") && dap("deploy").includes("deploy-flag"));
+check("deploying intel-production with --env is refused (the top level is deployed without --env)",
+  dap(`deploy --config tools/intel/infra/wrangler.jsonc --env ${baseInv.environments[0]}`).includes("deploy-flag"));
 check("only `wrangler deploy` is allowed (versions upload and every other subcommand are refused)", dap("wrangler versions upload --config tools/intel/infra/wrangler.jsonc").includes("deploy-command"));
 
 // ---------------------------------------------------------------- INT-001 matrix

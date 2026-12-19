@@ -8,7 +8,7 @@
 //       and the production wrangler.jsonc; also check that no import crosses
 //       between tools/intel and worker/. Placeholders are allowed (local
 //       emulation). Exit 0 when clean, 1 on any problem, 2 on a usage error.
-//   node scripts/intel-isolation-check.mjs --preflight [--env <name>]
+//   node scripts/intel-isolation-check.mjs --preflight [--env intel-staging]   (no --env: intel-production)
 //       the same, and refuse any UNPROVISIONED- placeholder: what a deploy
 //       gate (INT-005) runs before anything is uploaded. Today it fails by
 //       design, because nothing has been provisioned.
@@ -17,7 +17,7 @@
 //   --production <file>  another production config to derive the deny-list from
 //   --no-imports         skip the import, module-graph and symlink checks (fixtures)
 //   -- deploy [flags]    also check the deploy command line a gate will run:
-//                        only --config <this config>, --env <allowlisted>,
+//                        only --config <this config>, --env intel-staging,
 //                        --dry-run and --outdir are allowed (deployArgsProblems)
 //
 // Import isolation is checked on the resolved module graph: esbuild bundles

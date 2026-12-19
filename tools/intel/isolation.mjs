@@ -11,8 +11,10 @@
 //     (compared case-insensitively and with dashes removed, to catch
 //     look-alikes), read from the production wrangler.jsonc at check time;
 //   - no route, custom domain, workers.dev or preview URL, cron or secret;
-//   - env blocks only for allowlisted environment names, each checked as a
-//     full config;
+//   - the top level is the inventory's first environment (intel-production)
+//     and is deployed without --env; env blocks only for the other allowlisted
+//     environments, each checked as a full config against that environment's
+//     own resource names (inventoryFor);
 //   - in preflight mode, also no UNPROVISIONED- placeholder.
 //
 // Problems are {code, path, detail}. An empty list means the config passed.
@@ -95,6 +97,47 @@ export function insideIntel(configDir, p) {
   return parts[0] === "tools" && parts[1] === "intel";
 }
 
+// The inventory as it applies to one environment. The top level is
+// environments[0]; every other environment renames each resource through
+// environment_resources[name].resources and takes its ids from .ids, so an
+// env block can never be bound to the top level's (production) resources.
+// A D1 id missing from .ids is null, which no config can match by accident.
+export function inventoryFor(inventory, envName = null) {
+  if (envName == null || envName === inventory.environments[0]) return inventory;
+  const o = inventory.environment_resources?.[envName];
+  if (!o) return null;
+  const rn = (x) => (x != null && o.resources?.[x]) || x;
+  return {
+    ...inventory,
+    vars: { ...inventory.vars, ...(o.vars || {}) },
+    bindings: inventory.bindings.map((b) => ({
+      ...b,
+      resource: rn(b.resource),
+      ...(b.dead_letter_queue !== undefined ? { dead_letter_queue: rn(b.dead_letter_queue) } : {}),
+      ...(b.id !== undefined ? { id: o.ids?.[b.resource] ?? null } : {}),
+    })),
+  };
+}
+
+// The inventory's own consistency: every non-top-level environment renames
+// every resource (and DLQ) to a distinct name, and no two environments share
+// a resource name.
+export function inventoryProblems(inventory) {
+  const out = [];
+  const names = (inv) => inv.bindings.flatMap((b) => [b.resource, b.dead_letter_queue]).filter((x) => x != null);
+  const seen = new Map();
+  for (const env of inventory.environments) {
+    const inv = inventoryFor(inventory, env);
+    if (!inv) { out.push({ code: "inventory", path: `environment_resources.${env}`, detail: `environment ${env} has no resource map` }); continue; }
+    for (const n of new Set(names(inv))) {
+      if (seen.has(n)) out.push({ code: "inventory", path: `environment_resources.${env}`, detail: `resource ${n} is shared with ${seen.get(n)}` });
+      else seen.set(n, env);
+    }
+    for (const b of inv.bindings) if (b.type === "d1" && (b.id == null || b.id === "")) out.push({ code: "inventory", path: `environment_resources.${env}.ids`, detail: `no id for ${b.resource}` });
+  }
+  return out;
+}
+
 function checkOne(cfg, ctx, at, problems) {
   const { inventory, deny, mode, configDir } = ctx;
   const add = (code, path, detail) => problems.push({ code, path: at ? `${at}.${path}` : path, detail });
@@ -169,17 +212,32 @@ function checkOne(cfg, ctx, at, problems) {
   }
 
   // Production identifiers anywhere: values and keys, look-alikes included.
-  for (const [p, s] of strings(cfg)) {
+  // At the top level, env blocks are scanned by their own checkOne (only
+  // their names are scanned here), so nothing is reported twice.
+  const own = isEnv ? cfg : { ...cfg, ...(cfg.env ? { env: Object.fromEntries(Object.keys(cfg.env).map((k) => [k, null])) } : {}) };
+  for (const [p, s] of strings(own)) {
     for (const d of deny) {
       const hit = s === d.value || norm(s) === norm(d.value) || (d.value.length >= 12 && norm(s).includes(norm(d.value)));
       if (hit) add("production-id", p, `equals the production ${d.from}`);
     }
   }
 
-  // Placeholders: allowed for local emulation, refused by the preflight.
-  if (mode === "preflight") {
-    for (const [p, s] of strings(cfg)) if (s.startsWith(inventory.placeholder_prefix)) add("placeholder", p, "unprovisioned placeholder; provisioning needs owner approval");
-  }
+}
+
+// Placeholders: allowed for local emulation, refused by the preflight, but
+// only in what the deploy being checked uses: the shared top-level settings,
+// plus the top level's bindings and vars for intel-production, or the env
+// block for another environment. Staging can then be provisioned and
+// deployed before production.
+const ENV_SCOPED = ["vars", "d1_databases", "r2_buckets", "queues"];
+function placeholderProblems(cfg, inventory, env) {
+  const out = [];
+  const scan = (obj, at) => { for (const [p, s] of strings(obj)) if (s.startsWith(inventory.placeholder_prefix)) out.push({ code: "placeholder", path: at ? `${at}.${p}` : p, detail: "unprovisioned placeholder; provisioning needs owner approval" }); };
+  const block = env != null && env !== inventory.environments[0];
+  const shared = Object.fromEntries(Object.entries(cfg).filter(([k]) => k !== "env" && !(block && ENV_SCOPED.includes(k))));
+  scan(shared, "");
+  if (block && cfg.env?.[env]) scan(cfg.env[env], `env.${env}`);
+  return out;
 }
 
 // validate(cfg, { inventory, production, mode: "config" | "preflight", env, configDir })
@@ -195,13 +253,19 @@ export function validate(cfg, { inventory, production, mode = "config", env = nu
     for (const d of deny) if (s === d.value || norm(s) === norm(d.value)) problems.push({ code: "production-id", path: `inventory.${p}`, detail: `the inventory names the production ${d.from}` });
   }
 
+  problems.push(...inventoryProblems(inventory));
+  const top = inventory.environments[0];
+  const blocks = inventory.environments.slice(1);
   checkOne(cfg, ctx, "", problems);
   for (const [name, block] of Object.entries(cfg.env || {})) {
-    if (!inventory.environments.includes(name)) problems.push({ code: "unknown-environment", path: `env.${name}`, detail: `environment ${name} is not allowlisted (${inventory.environments.join(", ")})` });
-    checkOne(block || {}, ctx, `env.${name}`, problems);
+    if (name === top) problems.push({ code: "unknown-environment", path: `env.${name}`, detail: `${top} is the top level of the config, never an env block` });
+    else if (!blocks.includes(name)) problems.push({ code: "unknown-environment", path: `env.${name}`, detail: `environment ${name} is not allowlisted (${blocks.join(", ")})` });
+    checkOne(block || {}, { ...ctx, inventory: inventoryFor(inventory, name) || inventory }, `env.${name}`, problems);
   }
-  if (env != null && !inventory.environments.includes(env)) problems.push({ code: "unknown-environment", path: "--env", detail: `environment ${env} is not allowlisted` });
-  if (env != null && env !== inventory.environments[0] && !(cfg.env && env in cfg.env)) problems.push({ code: "unknown-environment", path: "--env", detail: `the config has no env.${env}` });
+  if (mode === "preflight") problems.push(...placeholderProblems(cfg, inventory, env));
+  if (env === top) problems.push({ code: "unknown-environment", path: "--env", detail: `${top} is the top level; check and deploy it without --env` });
+  else if (env != null && !blocks.includes(env)) problems.push({ code: "unknown-environment", path: "--env", detail: `environment ${env} is not allowlisted` });
+  else if (env != null && !(cfg.env && env in cfg.env)) problems.push({ code: "unknown-environment", path: "--env", detail: `the config has no env.${env}` });
   return problems;
 }
 
@@ -237,7 +301,7 @@ export function importViolations(files) {
 // The command line a deploy gate (INT-005) is about to run. A file-only
 // preflight cannot see flags that override the file, so the command itself
 // is allowlisted: `deploy`, optionally --config/-c <file>, --env/-e <name>
-// (an allowlisted environment), --dry-run and --outdir <dir>. Anything else
+// (an allowlisted env block; the top-level environment takes no --env), --dry-run and --outdir <dir>. Anything else
 // (--name, --route(s), --domain(s), --triggers/--schedule(s), --var,
 // --keep-vars, --compatibility-*, …) is refused. Independent review, #1071
 // finding 2.
@@ -250,7 +314,7 @@ export function deployArgsProblems(args, { inventory, configPath = "tools/intel/
     let [flag, inline] = a[i].split(/=(.*)/s, 2);
     const take = () => inline ?? a[++i];
     if (flag === "--config" || flag === "-c") { const v = take(); if (v !== configPath) out.push({ code: "deploy-flag", path: flag, detail: `--config must be ${configPath}` }); }
-    else if (flag === "--env" || flag === "-e") { const v = take(); if (!inventory?.environments?.includes(v)) out.push({ code: "deploy-flag", path: flag, detail: `environment ${v} is not allowlisted` }); }
+    else if (flag === "--env" || flag === "-e") { const v = take(); if (!inventory?.environments?.slice(1).includes(v)) out.push({ code: "deploy-flag", path: flag, detail: v === inventory?.environments?.[0] ? `${v} is the top level; deploy it without --env` : `environment ${v} is not allowlisted` }); }
     else if (flag === "--dry-run") { if (inline != null) out.push({ code: "deploy-flag", path: flag, detail: "--dry-run takes no value" }); }
     else if (flag === "--outdir") take();
     else {
