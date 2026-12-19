@@ -2,19 +2,24 @@
  *
  * The one way a rating is cited (#220). Wherever a rating appears, it carries
  * its subject type, its value or the reason there is none, its band, its
- * as-of date, the model version that produced it, and a link to the rating
- * as published. test/rating-citation.mjs fails any research page script that
- * renders a severity without calling this.
+ * as-of date, the model version that produced it, a link to the rating as
+ * published and a link to the methodology that produced it.
+ * test/rating-citation.mjs keeps an explicit list of rating renderers and
+ * fails any that shows a rating without this citation (or, outside the
+ * research pages, without an as-of and a /methodology/ link).
  *
  *   html(r, opts)  → a <details> whose summary reads "subject · band · date"
  *                    (the 390px form); the full citation is one activation
  *                    away and the record link is always visible beside it.
  *   text(r, opts)  → the same citation as one line, for exports and copy.
  *   href(r)        → the rating permalink.
+ *   methodology(r) → the methodology link: r.methodology_url when given, else
+ *                    the methodology section for the subject type.
  *
  * r: { subject_type, asset_id, snapshot_id, value|null, band|null, status,
  *      withheld_reason|null, as_of, model_version|null, horizon,
- *      snapshot_as_of (optional, to flag a rating older than its snapshot) }
+ *      snapshot_as_of (optional, to flag a rating older than its snapshot),
+ *      methodology_url (optional) }
  * opts: { name, budgetHours (default 24) }
  *
  * The permalink is /research/rating/?id=…&snapshot=… until #216 settles the
@@ -32,11 +37,18 @@
     missing_circulating_supply: "circulating supply not published",
   };
   var HORIZON = { P30D: "30-day horizon", P7D: "7-day horizon", P90D: "90-day horizon" };
+  // Methodology section per subject type (methodology.md anchors). Asset
+  // ratings have no per-version anchor yet; section 7 describes the model.
+  var METHOD = { asset: "/methodology/#asset-risk" };
 
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function day(iso) { return iso ? String(iso).slice(0, 10) : "date not recorded"; }
   function href(r) {
     return "/research/rating/?id=" + encodeURIComponent(r.asset_id) + "&snapshot=" + encodeURIComponent(r.snapshot_id);
+  }
+  function methodology(r) {
+    var u = r && r.methodology_url;
+    return typeof u === "string" && /^\/methodology\//.test(u) ? u : METHOD[(r && r.subject_type) || "asset"] || "/methodology/";
   }
   function outcome(r) {
     if (r.value != null) return r.value + "/100 severity, " + (BAND[r.band] || r.band);
@@ -54,7 +66,7 @@
   function text(r, opts) {
     return (r.subject_type || "asset") + " rating" + (opts && opts.name ? " of " + opts.name : "") + ": " + outcome(r) +
       "; as of " + day(r.as_of) + (stale(r, opts) ? " (older than its snapshot)" : "") + "; " + model(r) +
-      (HORIZON[r.horizon] ? "; " + HORIZON[r.horizon] : "") + "; " + href(r);
+      (HORIZON[r.horizon] ? "; " + HORIZON[r.horizon] : "") + "; " + href(r) + "; methodology " + methodology(r);
   }
 
   function html(r, opts) {
@@ -70,8 +82,10 @@
       '<span class="defi-sr-only">. Show the full citation' + (opts.name ? " for " + esc(opts.name) : "") + "</span></summary>" +
       '<span class="defi-cite__full">' + esc(text(r, opts).replace(/; \/research\/rating\/.*$/, "")) + "</span></details> " +
       '<a class="defi-cite__link" href="' + esc(href(r)) + '">Rating record<span class="defi-sr-only">' + (opts.name ? " for " + esc(opts.name) : "") +
-      ", " + esc(day(r.as_of)) + "</span></a></span>";
+      ", " + esc(day(r.as_of)) + "</span></a> · " +
+      '<a class="defi-cite__method" data-methodology href="' + esc(methodology(r)) + '">Methodology<span class="defi-sr-only"> behind this rating' +
+      (opts.name ? " of " + esc(opts.name) : "") + "</span></a></span>";
   }
 
-  root.DefiCitation = { html: html, text: text, href: href };
+  root.DefiCitation = { html: html, text: text, href: href, methodology: methodology };
 })(typeof window !== "undefined" ? window : globalThis);
