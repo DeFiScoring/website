@@ -1879,6 +1879,12 @@
    "owner_issue": 1087,
    "status": "draft",
    "doc": "docs/intel/d1-schema.md"
+  },
+  {
+   "id": "intel-cas-store",
+   "owner_issue": 1088,
+   "status": "draft",
+   "doc": "docs/intel/r2-cas.md"
   }
  ],
  "shared_files": [
@@ -4481,6 +4487,14 @@
    "status": "requested",
    "note": "DFS-20261219-INT-S07: requested on #200; anchor after intel-architecture (or preview-isolation if #1141 has not landed)",
    "pr": 1143
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-r2-cas",
+   "test": "test/intel-r2-cas.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S07: requested on #200; anchor after intel-d1-schema",
+   "pr": 1147
   }
  ]
 }
