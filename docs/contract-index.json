@@ -4581,6 +4581,14 @@
    "status": "requested",
    "note": "S05 (INT-014): requested on #200; anchor: any (standalone, offline, no migration, no binding)",
    "pr": 1154
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-infra",
+   "test": "test/intel-infra.mjs",
+   "status": "requested",
+   "note": "Intel infrastructure checks, deploy gate and offline dry-run (#1073)",
+   "pr": 1153
   }
  ]
 }
