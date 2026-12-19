@@ -1,0 +1,80 @@
+{
+  "$comment": "Quarantine storage and artifact provenance contract (INT-016, DeFiScoring/website#1084). Internal engineering-intelligence pipeline only. tools/intel/lib/quarantine.js implements it; test/intel-quarantine.mjs fails when the two disagree. Breaking changes bump contract_version and add quarantine.v2.json.",
+  "contract": "intel.quarantine",
+  "contract_version": "1",
+  "status": "proposed",
+  "object": {
+    "key_prefix": "quarantine/sha256/",
+    "key_pattern": "^quarantine/sha256/[0-9a-f]{64}$",
+    "digest_pattern": "^sha256:[0-9a-f]{64}$",
+    "digest_algorithm": "SHA-256 over the exact stored bytes; lowercase hex",
+    "custom_metadata": {
+      "digest": "sha256:<hex>, must equal the key digest",
+      "contract": "contract_version at write time"
+    },
+    "write_mode": "create-only; an existing key is never overwritten",
+    "default_max_bytes": 52428800
+  },
+  "provenance": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["repository", "commit", "workflow", "run_id", "run_attempt", "artifact", "collector"],
+    "field_order": ["repository", "commit", "workflow", "run_id", "run_attempt", "artifact", "collector", "declared_digest"],
+    "properties": {
+      "repository": { "type": "string", "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9_.-]{1,100}$", "description": "owner/name; name may not be '.' or '..' or contain '..'" },
+      "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$", "description": "full lowercase commit SHA the run built" },
+      "workflow": { "type": "string", "pattern": "^[A-Za-z0-9 _./()-]{1,200}$", "description": "workflow name or path; no leading or trailing space" },
+      "run_id": { "type": ["string", "integer"], "pattern": "^[1-9][0-9]{0,19}$", "description": "GitHub Actions run id, positive; stored as a decimal string" },
+      "run_attempt": { "type": "integer", "minimum": 1, "maximum": 1000 },
+      "artifact": { "type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$", "description": "artifact name; may not contain '..'" },
+      "collector": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$", "description": "collector instance id; must equal the caller identity id when one is presented" },
+      "declared_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "optional digest the collector computed; must equal the stored digest" }
+    },
+    "row_identity": ["repository", "commit", "run_id", "run_attempt", "artifact"],
+    "provenance_id": "prov_ + first 32 hex of sha256(hex digest, repository, commit, run_id, run_attempt, artifact joined by newline)"
+  },
+  "expect_fields": ["repository", "commit", "workflow", "run_id", "run_attempt", "artifact", "collector"],
+  "identities": ["collector", "processor", "reviewer", "release", "sync"],
+  "local_client_identities": ["sync"],
+  "actions": { "WRITE": "quarantine.write", "READ": "quarantine.read" },
+  "policy": {
+    "collector": ["quarantine.write"],
+    "processor": ["quarantine.read"],
+    "reviewer": ["quarantine.read"],
+    "release": [],
+    "sync": []
+  },
+  "hard_rules": [
+    "No authorize function: every request is denied.",
+    "authorize must return exactly true; anything else, including a throw, denies.",
+    "A local-client identity (sync) is refused with local_client_denied before the injected policy is consulted.",
+    "The policy map above is a ceiling: an injected authorize cannot grant a role an action outside it."
+  ],
+  "reasons": {
+    "DENIED": "denied",
+    "LOCAL_CLIENT_DENIED": "local_client_denied",
+    "INVALID_IDENTITY": "invalid_identity",
+    "INVALID_PROVENANCE": "invalid_provenance",
+    "INVALID_BYTES": "invalid_bytes",
+    "INVALID_DIGEST": "invalid_digest",
+    "INVALID_EXPECT": "invalid_expect",
+    "TOO_LARGE": "too_large",
+    "DIGEST_MISMATCH": "digest_mismatch",
+    "COLLECTOR_MISMATCH": "collector_mismatch",
+    "IMMUTABLE_CONFLICT": "immutable_conflict",
+    "PROVENANCE_CONFLICT": "provenance_conflict",
+    "NOT_FOUND": "not_found",
+    "MISSING": "missing",
+    "UNREGISTERED": "unregistered",
+    "TAMPERED": "tampered",
+    "METADATA_MISMATCH": "metadata_mismatch",
+    "PROVENANCE_MISMATCH": "provenance_mismatch",
+    "STORE_ERROR": "store_error"
+  },
+  "manifest_tables": {
+    "$comment": "Intended D1 shape; the schema itself is owned by INT-019 (DeFiScoring/website#1087). Append-only.",
+    "quarantine_objects": ["digest", "key", "size", "contract_version", "created_at"],
+    "quarantine_provenance": ["provenance_id", "digest", "repository", "commit", "workflow", "run_id", "run_attempt", "artifact", "collector", "declared_digest", "contract_version", "recorded_at"],
+    "quarantine_incidents": ["kind", "digest", "key", "detail", "recorded_at"]
+  }
+}
