@@ -131,6 +131,8 @@ function rewriteLinks(tree, pass) {
   const fix = (href) => {
     let m = /^([A-Za-z0-9_]+)\.dc\.html(#.*)?$/.exec(href);
     if (m) return `${m[1]}.html${m[2] || ""}`;
+    m = /^\.\.\/(pass[1-5])\/([A-Za-z0-9_]+)\.dc\.html(#.*)?$/.exec(href);
+    if (m) return `../${m[1]}/${m[2]}.html${m[3] || ""}`;
     m = /^https:\/\/claude\.ai\/artifact\/([A-Za-z0-9]+)(?:#artboard-([A-Za-z0-9_-]+))?$/.exec(href);
     if (m && canvasPass[m[1]]) {
       const to = canvasPass[m[1]];

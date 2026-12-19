@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>23 desktop · legacy route landings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t th,.t td{border-bottom:1px solid #222;padding:7px 10px;vertical-align:top;text-align:left}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; font-variant-numeric: tabular-nums; padding: 32px 4%">
+  <div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
+    <nav aria-label="Related boards" style="display: flex; flex-wrap: wrap; gap: 16px; font-size: 14px">
+      <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Journey hub</a>
+      <a href="A23RoutePhone.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Phone: legacy route landings</a>
+      <a href="A23Desk.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Desktop: research assistant</a>
+    </nav>
+    <header style="display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+        <h1 style="margin: 0; font-size: 30px; letter-spacing: -0.02em">Legacy route landings</h1>
+        <span style="font-size: 14px; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 1px 8px">Proposed</span>
+      </div>
+      <p style="margin: 0; color: #A3A3A3; font-size: 14px">Research prototype · simulated data · simulated clock {{ clock }} UTC, 15 Dec 2026 · Book North · P-01 to P-03</p>
+      <p style="margin: 0; color: #C4C4C4; max-width: 900px">What someone sees when they open Risk Profiler or AI Risk Advisor after both move into the research assistant. Old addresses keep working; retired parts say what replaces them.</p>
+    </header>
+
+    <fieldset style="margin: 0; padding: 12px 14px; border: 1px solid #262626; border-radius: 6px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center">
+      <legend style="font-size: 13px; color: #A3A3A3; padding: 0 4px">Prototype state</legend>
+      <div role="group" aria-label="Old route" style="display: flex; flex-wrap: wrap; gap: 6px">
+        <sc-for list="{{ routes }}" as="r" hint-placeholder-count="2">
+          <button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="min-height: 44px; font: inherit; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ r.fg }}; background: {{ r.bg }}; border: 1px solid {{ r.bd }}">{{ r.label }}</button>
+        </sc-for>
+      </div>
+      <div role="group" aria-label="What the old route shows" style="display: flex; flex-wrap: wrap; gap: 6px">
+        <sc-for list="{{ states }}" as="s" hint-placeholder-count="4">
+          <button type="button" onClick="{{ s.pick }}" aria-pressed="{{ s.on }}" style="min-height: 44px; font: inherit; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ s.fg }}; background: {{ s.bg }}; border: 1px solid {{ s.bd }}">{{ s.label }}</button>
+        </sc-for>
+      </div>
+    </fieldset>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+      <section aria-label="Simulated page" style="flex: 2 1 640px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; display: flex; flex-direction: column">
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #262626">
+          <span style="font-size: 13px; color: #A3A3A3">Address</span>
+          <span style="flex: 1 1 200px; min-width: 0; background: #0A0A0A; border: 1px solid #262626; border-radius: 4px; padding: 4px 10px; overflow-wrap: anywhere">{{ path }}</span>
+          <span style="font-size: 13px; color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 1px 6px">Existing route · behaviour not verified</span>
+          <span style="font-size: 13px; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 1px 6px">Proposed landing</span>
+        </div>
+        <div style="padding: 24px; display: flex; flex-direction: column; gap: 16px">
+
+          <sc-if value="{{ isArrive }}" hint-placeholder-val="{{ true }}">
+            <div style="background: #141414; border: 1px solid #3A3A3A; border-left: 3px solid #00F5FF; border-radius: 6px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; max-width: 760px">
+              <h2 style="margin: 0; font-size: 22px">{{ movedTitle }}</h2>
+              <p style="margin: 0; color: #C4C4C4">This page used to show {{ wasLower }}</p>
+              <h3 style="margin: 0; font-size: 16px">What changed</h3>
+              <ul style="margin: 0; padding: 0 0 0 20px; display: flex; flex-direction: column; gap: 4px">
+                <sc-for list="{{ changes }}" as="c" hint-placeholder-count="3">
+                  <li>{{ c.text }}</li>
+                </sc-for>
+              </ul>
+              <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+                <a href="A23Desk.dc.html" style="min-height: 48px; padding: 0 20px; display: inline-flex; align-items: center; border-radius: 6px; text-decoration: none; font-weight: 600; background: #00F5FF; color: #0A0A0A">Open the research assistant</a>
+                <button type="button" onClick="{{ goRetired }}" style="min-height: 48px; font: inherit; border-radius: 6px; padding: 0 16px; cursor: pointer; background: transparent; color: #E5E5E5; border: 1px solid #3A3A3A">What was retired</button>
+              </div>
+              <p style="margin: 0; font-size: 14px; color: #A3A3A3">Bookmarks keep working: this address redirects to the research assistant at [ASSISTANT ROUTE].</p>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isRedirect }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 12px; max-width: 760px">
+              <h2 style="margin: 0; font-size: 20px">Direct visit · redirect</h2>
+              <p style="margin: 0; font-size: 14px; color: #A3A3A3">Most visits never see this: the server answers with the redirect first. This is what shows if the page loads before it.</p>
+              <div role="group" aria-label="Scripts in the browser" style="display: flex; flex-wrap: wrap; gap: 6px">
+                <sc-for list="{{ jsOpts }}" as="j" hint-placeholder-count="2">
+                  <button type="button" onClick="{{ j.pick }}" aria-pressed="{{ j.on }}" style="min-height: 44px; font: inherit; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ j.fg }}; background: {{ j.bg }}; border: 1px solid {{ j.bd }}">{{ j.label }}</button>
+                </sc-for>
+              </div>
+              <div style="background: #0A0A0A; border: 1px solid #262626; border-radius: 6px; padding: 32px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start">
+                <p role="status" style="margin: 0; font-size: 20px">{{ rdLine }}</p>
+                <p style="margin: 0; color: #C4C4C4">{{ rdSub }}</p>
+                <a href="A23Desk.dc.html" style="min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">{{ rdLink }}</a>
+              </div>
+              <p style="margin: 0; font-size: 14px; color: #A3A3A3">Visited {{ clock }} UTC. The link is plain HTML, so it works with scripts off.</p>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isRetired }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 12px">
+              <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+                <h2 style="margin: 0; font-size: 20px">Retired</h2>
+                <span style="font-size: 13px; color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 1px 6px">Retired from [RETIREMENT DATE]</span>
+              </div>
+              <p style="margin: 0; color: #C4C4C4">These parts of the old pages are gone. Each row says what replaces it.</p>
+              <div style="overflow-x: auto">
+                <table class="t" style="width: 100%; min-width: 640px">
+                  <caption style="text-align: left; font-size: 13px; color: #A3A3A3; padding-bottom: 6px">Retired parts and their replacements · {{ routeName }} first</caption>
+                  <thead><tr><th scope="col" style="width: 24%; font-weight: 500; color: #A3A3A3">Old part</th><th scope="col" style="width: 22%; font-weight: 500; color: #A3A3A3">Status</th><th scope="col" style="font-weight: 500; color: #A3A3A3">What replaces it</th><th scope="col" style="width: 20%; font-weight: 500; color: #A3A3A3">Go to</th></tr></thead>
+                  <tbody>
+                    <sc-for list="{{ rows }}" as="i" hint-placeholder-count="8">
+                      <tr>
+                        <th scope="row" style="font-weight: 500"><span style="display: block; font-size: 12px; color: #A3A3A3; font-weight: 400">{{ i.group }}</span>{{ i.what }}</th>
+                        <td style="color: #C4C4C4">{{ i.kind }}</td>
+                        <td style="color: {{ i.fg }}">{{ i.now }}</td>
+                        <td>
+                          <sc-if value="{{ i.hasLink }}" hint-placeholder-val="{{ false }}">
+                            <a href="{{ i.href }}" style="min-height: 44px; display: inline-flex; align-items: center">{{ i.linkText }}</a>
+                          </sc-if>
+                          <sc-if value="{{ i.noLink }}" hint-placeholder-val="{{ true }}">
+                            <span style="color: #A3A3A3">None</span>
+                          </sc-if>
+                        </td>
+                      </tr>
+                    </sc-for>
+                  </tbody>
+                </table>
+              </div>
+              <p style="margin: 0; font-size: 14px; color: #A3A3A3">Rows in yellow wait for an owner decision. This board does not set them.</p>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isDown }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 12px; max-width: 760px">
+              <h2 style="margin: 0; font-size: 20px">{{ movedTitle }}</h2>
+              <div role="status" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 10px 12px; color: #FDE68A; display: flex; gap: 8px; align-items: flex-start">
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FACC15" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 1px"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg>
+                <span>{{ downLine }}</span>
+              </div>
+              <p style="margin: 0; color: #C4C4C4">No old questionnaire, score or recommendation is shown in its place.</p>
+              <div style="display: flex; flex-wrap: wrap; gap: 10px">
+                <button type="button" onClick="{{ retry }}" style="min-height: 44px; font: inherit; border-radius: 6px; padding: 0 16px; cursor: pointer; background: transparent; color: #F5F5F5; border: 1px solid #3A3A3A">Check again</button>
+                <a href="T26Methods.dc.html" style="min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Read the methodology</a>
+                <a href="T26Status.dc.html" style="min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Service status</a>
+              </div>
+            </div>
+          </sc-if>
+        </div>
+      </section>
+
+      <div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+        <section aria-labelledby="rm" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+          <h2 id="rm" style="margin: 0; font-size: 17px">Route map</h2>
+          <sc-for list="{{ map }}" as="m" hint-placeholder-count="2">
+            <div style="border-top: 1px solid #262626; padding-top: 8px; display: flex; flex-direction: column; gap: 2px">
+              <strong style="color: {{ m.fg }}">{{ m.name }}</strong>
+              <span style="font-size: 14px; overflow-wrap: anywhere">{{ m.path }} → [ASSISTANT ROUTE]</span>
+              <span style="font-size: 13px; color: #A3A3A3">Today: {{ m.was }}</span>
+            </div>
+          </sc-for>
+          <p style="margin: 0; font-size: 13px; color: #A3A3A3">Redirect type: [OWNER DECISION: redirect status]. Old links in issued emails and PDFs land here too.</p>
+        </section>
+        <section aria-labelledby="ck" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+          <h2 id="ck" style="margin: 0; font-size: 17px">This state</h2>
+          <ul style="margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: #C4C4C4">
+            <sc-for list="{{ notes }}" as="n" hint-placeholder-count="3">
+              <li>{{ n.text }}</li>
+            </sc-for>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1800},"route":{"editor":"enum","options":["profiler","advisor"],"default":"advisor","label":"Old route"},"view":{"editor":"enum","options":["arrive","redirect","retired","down"],"default":"arrive","label":"State"}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); const pr = p || {}; this.state = { route: pr.route || 'advisor', view: pr.view || 'arrive', js: true, checks: 0 }; }
+  renderVals() {
+    const st = this.state, W = '#FDE68A';
+    const pill = on => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
+    const R = {
+      profiler: { name: 'Risk Profiler', path: '/dashboard/risk-profiler/', was: 'target profiles, an alignment score and AI-generated recommendations.' },
+      advisor: { name: 'AI Risk Advisor', path: '/dashboard/risk-chatbot/', was: 'an email step, 5 to 7 questions and a personalised PDF report.' }
+    };
+    const cur = R[st.route] || R.advisor;
+    const routes = [['profiler', 'Risk Profiler'], ['advisor', 'AI Risk Advisor']].map(([k, label]) => ({ label, ...pill(st.route === k), pick: () => this.setState({ route: k, checks: 0 }) }));
+    const states = [['arrive', 'Arrival'], ['redirect', 'Redirect'], ['retired', 'Retired'], ['down', 'Assistant unavailable']].map(([k, label]) => ({ label, ...pill(st.view === k), pick: () => this.setState({ view: k, checks: 0 }) }));
+    const jsOpts = [[true, 'Scripts on'], [false, 'Scripts off']].map(([k, label]) => ({ label, ...pill(st.js === k), pick: () => this.setState({ js: k }) }));
+    const changes = [
+      { text: 'No recommendations. The assistant explains computed figures and cites evidence.' },
+      { text: 'A person answers suitability questions, not the assistant.' },
+      { text: 'No email or name needed.' }
+    ];
+    const row = (group, what, kind, now, link, owner) => ({ group, what, kind, now, fg: owner ? W : '#E5E5E5', hasLink: !!link, noLink: !link, href: link ? link[0] : '', linkText: link ? link[1] : '' });
+    const A = 'AI Risk Advisor', P = 'Risk Profiler', K = 'Already collected';
+    const adv = [
+      row(A, 'Email step', 'Retired · replaced by nothing', 'The assistant asks for no email or name.', null, false),
+      row(A, '5 to 7 question flow', 'Retired · replaced by the questionnaire', 'Three questions in the research assistant. Any can be skipped or edited.', ['A23Desk.dc.html', 'Questionnaire'], false),
+      row(A, 'Personalised PDF report', 'Retired · replaced by an evidence-linked answer', 'Each answer links its evidence. To keep a copy, export it from the report flow.', ['K4BTemplates.dc.html', 'Report flow export'], false)
+    ];
+    const prof = [
+      row(P, 'Target profiles and alignment score', 'Retired · replaced by an evidence-linked answer', 'Ask about a figure for Book North, for example P-01; the answer cites its source.', ['A23Desk.dc.html', 'Research assistant'], false),
+      row(P, 'AI-generated recommendations', 'Retired · replaced by a person', 'No picks or suitability judgements. A person answers those questions.', null, false)
+    ];
+    const kept = [
+      row(K, 'PDF reports already issued', 'Not regenerated or edited', 'Whether old links keep working, and for how long: [OWNER DECISION: retention].', null, true),
+      row(K, 'Emails from the email step', 'Not used for anything new', 'Kept or deleted, and when: [OWNER DECISION: retention].', null, true),
+      row(K, 'Answers from the old flows', 'Not carried into the assistant', 'Kept or deleted, and when: [OWNER DECISION: retention].', null, true)
+    ];
+    const rows = (st.route === 'profiler' ? prof.concat(adv) : adv.concat(prof)).concat(kept);
+    const map = ['profiler', 'advisor'].map(k => ({ name: R[k].name, path: R[k].path, was: R[k].was, fg: k === st.route ? '#F5F5F5' : '#C4C4C4' }));
+    const t = st.checks * 30 + 5, at = '12:' + String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+    const downLine = st.checks === 0
+      ? 'The research assistant is unavailable right now (checked 12:00:05 UTC). This page still works.'
+      : 'Still unavailable at ' + at + ' UTC. Checked ' + (st.checks + 1) + ' times. This page still works.';
+    const NOTES = {
+      arrive: ['The banner is the first thing read; its heading is a status message.', 'One primary action: open the research assistant.', 'Nothing from the old flow is asked for again.'],
+      redirect: ['Shown only if the page renders before the server redirect.', 'With scripts off, nothing moves; the plain link still works.', 'No email, question or report step on the way.'],
+      retired: ['Every retired part names its replacement or says none.', 'Retention for issued PDFs, stored emails and old answers is an owner decision, not set here.', 'Links go to the questionnaire and the report flow.'],
+      down: ['A status line, not an error page or a blank screen.', 'The methodology and service status stay reachable.', 'No old score or recommendation fills the gap.']
+    };
+    return {
+      clock: '12:00:00', routeName: cur.name, path: cur.path,
+      routes, states, jsOpts,
+      isArrive: st.view === 'arrive', isRedirect: st.view === 'redirect', isRetired: st.view === 'retired', isDown: st.view === 'down',
+      movedTitle: cur.name + ' has moved into the research assistant',
+      wasLower: cur.was, changes,
+      goRetired: () => this.setState({ view: 'retired' }),
+      rdLine: st.js ? 'Opening the research assistant' : 'This page has moved to the research assistant',
+      rdSub: st.js ? 'Moves on its own at 12:00:01 UTC. If nothing happens, use the link.' : 'Scripts are off, so this page does not move on its own.',
+      rdLink: st.js ? 'Go now' : 'Continue to the research assistant',
+      rows, map, notes: (NOTES[st.view] || NOTES.arrive).map(text => ({ text })),
+      downLine, retry: () => this.setState({ checks: st.checks + 1 })
+    };
+  }
+}
+</script>
+</body>
+</html>

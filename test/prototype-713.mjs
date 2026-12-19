@@ -89,6 +89,8 @@ check("an entry marked designed on phone and desktop has both frames; a gap has 
   reg.entries.every((e) => (e.status !== "Designed · phone and desktop" || (e.phone.length && e.desktop.length)) && (e.status !== "Gap" || (!e.phone.length && !e.desktop.length))));
 check("frame resolution: a note after a frame name is not a frame", JSON.stringify(frames("P15Desk · reserves | Unknown proxy state (version intervals | P1 · Overview", new Map([["pass3/P15Desk", 1], ["pass1/Overview", 1]]))) ===
   JSON.stringify({ frames: ["pass3/P15Desk", "pass1/Overview"], unresolved: [] }));
+check("frame resolution: P4 and P5 prefixes resolve to pass 4 and pass 5 boards", JSON.stringify(frames("P4 · D10Phone · sandbox | P5 · P03_1440", new Map([["pass4/D10Phone", 1], ["pass5/P03_1440", 1]]))) ===
+  JSON.stringify({ frames: ["pass4/D10Phone", "pass5/P03_1440"], unresolved: [] }));
 check("frame resolution: an unknown board name is reported, never dropped", frames("Q99Desk", new Map()).unresolved.length === 1);
 const readme = fs.readFileSync(path.join(DESIGN, "README.md"), "utf8").replace(/\s+/g, " ");
 const t = reg.totals;
