@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
+import { resolvePublished } from "./lib/published-url.mjs";
 import {
   POLICY_V1, POLICIES, POLICY_URL, REASONS, EXCLUSION_REASONS, UNRANKED_REASONS, DECISIONS,
   evaluate, policyAt, impersonationSignals, recordDecision, decisionAt, inclusionQueue, inclusionCounts,
@@ -196,6 +197,24 @@ const subj = (n, t = "asset") => ({ subject_type: t, subject_id: a(n) });
   check("counts: catalogued equals an independent distinct count of registry assets ∪ decided subjects", c.catalogued === independent, { c, independent });
   const dupes = db.db.prepare("SELECT subject_type, subject_id, COUNT(*) AS n FROM inclusion_decisions WHERE superseded_at IS NULL GROUP BY 1, 2 HAVING n > 1").all();
   check("counts: no subject has two current decisions (each is counted once)", dupes.length === 0, dupes);
+}
+
+// ---- the policy link in API responses is a published page (#153) ----------
+{
+  const pub = resolvePublished(root, POLICY_URL);
+  check("published policy: POLICY_URL resolves to a page the site builds (not under the excluded docs/)", !!pub && !pub.file.startsWith("docs/"), POLICY_URL);
+  const t = pub ? pub.text : "";
+  const eff = new Date(POLICY_V1.effective_from).toISOString().slice(0, 10);
+  check("published policy: names the current version and effective date", t.includes(`Version ${POLICY_V1.version}. Effective ${eff}.`), { version: POLICY_V1.version, eff });
+  check("published policy: lists every decision", DECISIONS.every((d) => t.includes(`\`${d}\``)), DECISIONS.filter((d) => !t.includes(`\`${d}\``)));
+  const codes = Object.values(REASONS);
+  check("published policy: names every reason code", codes.every((c) => t.includes(`\`${c}\``)), codes.filter((c) => !t.includes(`\`${c}\``)));
+  check("published policy: thresholds match the code (sources, data age)",
+    t.includes(`fewer than ${POLICY_V1.rank.min_independent_sources} independent sources`) && t.includes(`older than ${POLICY_V1.rank.max_data_age_s / 3600} hours`));
+  check("published policy: says inclusion is not an endorsement and exclusion is not an accusation", /not an endorsement/.test(t) && /not an accusation/.test(t));
+  const meth = resolvePublished(root, "/methodology/#inclusion");
+  check("methodology: an #inclusion section links the published policy", !!meth && meth.anchorOk && meth.text.includes(`](${POLICY_URL})`));
+  check("canonical doc and published page carry the same version line", readFileSync(path.join(root, "docs/methodology/inclusion-policy.md"), "utf8").includes(`**Version ${POLICY_V1.version}. Effective ${eff}.**`));
 }
 
 const failed = results.filter((r) => !r.ok);

@@ -208,7 +208,8 @@ for (const [text, code] of BAD) {
 {
   const r = checkRegister(reg, { ...ctx, callSites: [...ctx.callSites, "worker/lib/new-analytics.js#beacon"] }, { today: TODAY });
   check("fixture: a new outbound call site with no processor row fails", r.problems.some((p) => p.code === "egress-undisclosed" && p.where === "worker/lib/new-analytics.js#beacon"), null);
-  const s = checkRegister(reg, { ...ctx, callSites: ctx.callSites.filter((c) => c !== "worker/lib/telegram.js#getMe") }, { today: TODAY });
+  const gone = (c) => c !== "worker/lib/telegram.js#getMe";
+  const s = checkRegister(reg, { ...ctx, callSites: ctx.callSites.filter(gone), scannedSites: ctx.scannedSites.filter(gone) }, { today: TODAY });
   check("fixture: a mapped call site that no longer exists fails as stale", codes(s).includes("egress-stale"), null);
   const c = checkRegister(reg, { ...ctx, csp: CSP.replace("connect-src 'self' ", "connect-src 'self' https://collector.example-analytics.com ") }, { today: TODAY });
   check("fixture: a new browser origin in the CSP with no processor row fails", c.problems.some((p) => p.code === "browser-egress-undisclosed" && p.where === "collector.example-analytics.com"), null);
@@ -216,6 +217,22 @@ for (const [text, code] of BAD) {
   check("fixture: a new literal host in worker/ fails", codes(checkRegister(reg, { ...ctx, hosts }, { today: TODAY })).includes("host-undisclosed"), null);
   const d = clone(reg); d.not_processors.push({ call_site: "worker/lib/stripe.js#stripeRequest", reason: "x" });
   check("fixture: a call site listed twice fails", codes(checkRegister(d, ctx, { today: TODAY })).includes("egress-duplicate"), null);
+}
+
+/* ---------- egress: injected fetchImpl() call sites ---------- */
+{
+  const procOf = (cs) => (reg.processors.find((p) => (p.call_sites || []).includes(cs)) || {}).id;
+  check("the scan feeds the register and finds both injected fetchImpl() sites",
+    ctx.scannedSites.includes("worker/lib/ingest-market-sink.js#fetchTransport") && ctx.scannedSites.includes("worker/lib/chain/egress.js#rpcCall"), null);
+  check("ingest-market-sink.js#fetchTransport (market_feed) maps to the configured-feeds processor",
+    procOf("worker/lib/ingest-market-sink.js#fetchTransport") === "configured-feeds", procOf("worker/lib/ingest-market-sink.js#fetchTransport"));
+  check("chain/egress.js#rpcCall (chain RPC) maps to the public-rpc processor",
+    procOf("worker/lib/chain/egress.js#rpcCall") === "public-rpc", procOf("worker/lib/chain/egress.js#rpcCall"));
+  const SYN = "worker/lib/synthetic-feed.js#readFeed";
+  const r = checkRegister(reg, { ...ctx, scannedSites: [...ctx.scannedSites, SYN] }, { today: TODAY });
+  check("fixture: a new fetchImpl() site the scan finds but CALL_SITES lacks fails as unclassified and undisclosed",
+    r.problems.some((p) => p.code === "egress-unclassified" && p.where === SYN) && r.problems.some((p) => p.code === "egress-undisclosed" && p.where === SYN), r.problems);
+  check("the live scan has no unclassified site", !codes(live).includes("egress-unclassified"), live.problems.filter((p) => p.code === "egress-unclassified"));
 }
 {
   const { origins, wildcards } = cspOrigins("default-src 'self'; img-src 'self' https:; connect-src 'self' https://a.example wss:");
