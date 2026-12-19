@@ -13,7 +13,7 @@ import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, getSnapshot, reconstruct } from "../worker/lib/snapshot.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
 import { overrideExpiryRequests } from "../worker/lib/review-queue.js";
-import { RISK_OVERRIDE_AUDIT, composeAudit, toReviewQueueOverrides, storedEvidence } from "../worker/lib/overrides.js";
+import { RISK_OVERRIDE_AUDIT, composeAudit, toReviewQueueOverrides, storedEvidence, overrideState, overrideDatesInvalid, OVERRIDE_MAX_SECONDS } from "../worker/lib/overrides.js";
 import { createOverride, revokeOverride, overrideProblems, listOverrides, overrideHistory, activeOverrides, applyOverrides, OVERRIDE_KINDS,
   CONDITION_CODES, CRITICAL_CONDITIONS, CONDITIONS_VERSION, CONDITION_STATES, conditionSummary, conditionState, conditionAbsentText, overrideExportFields } from "../worker/lib/overrides.js";
 import { TYPE_NAMES } from "../worker/lib/evidence.js";
@@ -93,9 +93,13 @@ for (const [label, code] of [["missing", undefined], ["unknown", "made_up"], ["e
 }
 check("an expiry beyond the governance maximum is rejected", overrideProblems(base({ expires_at: T(40) }), { max_seconds: MAX }).includes("expiry_beyond_maximum"));
 check("with no governance maximum set, nothing can be stored", overrideProblems(base(), { max_seconds: undefined }).includes("max_duration_unset"));
+check("the owner's governance maximum is 90 days (2026-12-16)", OVERRIDE_MAX_SECONDS === 90 * DAY, OVERRIDE_MAX_SECONDS);
+check("under the owner's maximum, a 90-day override is storable and 90 days + 1 hour is not",
+  !overrideProblems(base({ expires_at: T(90) }), { max_seconds: OVERRIDE_MAX_SECONDS }).includes("expiry_beyond_maximum") &&
+  overrideProblems(base({ expires_at: T(90, 1) }), { max_seconds: OVERRIDE_MAX_SECONDS }).includes("expiry_beyond_maximum"));
 check("an override that would improve a rating cannot be expressed", overrideProblems(base({ kind: "improve" }), { max_seconds: MAX }).some((p) => p.startsWith("kind_not_allowed")) &&
   OVERRIDE_KINDS.length === 2);
-const raw = (cols) => { try { db.db.prepare(`INSERT INTO risk_overrides (override_id, subject_type, subject_id, kind, dimension_key, min_severity, reason_code, reason_text, evidence_refs_json, actor_role, approval_ref, starts_at, expires_at, review_by, created_at)
+const raw = (cols, d = db) => { try { d.db.prepare(`INSERT INTO risk_overrides (override_id, subject_type, subject_id, kind, dimension_key, min_severity, reason_code, reason_text, evidence_refs_json, actor_role, approval_ref, starts_at, expires_at, review_by, created_at)
   VALUES (@override_id,@subject_type,@subject_id,@kind,@dimension_key,@min_severity,@reason_code,@reason_text,@evidence_refs_json,@actor_role,@approval_ref,@starts_at,@expires_at,@review_by,@created_at)`).run(
   { override_id: "ovr_raw", subject_type: "asset", subject_id: "x", kind: "withhold", dimension_key: null, min_severity: null, reason_code: "material_incident", reason_text: "r",
     evidence_refs_json: '["e"]', actor_role: "a", approval_ref: "p", starts_at: T(0), expires_at: T(1), review_by: T(0), created_at: T(0), ...cols }); return null; } catch (e) { return e.message; } };
@@ -106,6 +110,65 @@ check("the schema refuses a blank reason", /CHECK/.test(raw({ reason_text: "  " 
 check("the schema refuses an improving kind", /CHECK/.test(raw({ kind: "raise" }) || ""));
 check("the schema refuses an expiry before the start", /CHECK/.test(raw({ expires_at: T(0), starts_at: T(1) }) || ""));
 check("the schema refuses a cap without a severity", /CHECK/.test(raw({ kind: "cap_dimension", dimension_key: "peg" }) || ""));
+
+// ── #184 A1: unparseable dates are refused on write and never in force ─────
+const refused = async (over, code) => (await err(() => createOverride(db, base({ ...SUBJECTS[23], ...over }), { max_seconds: MAX, at: T(0) })));
+for (const [label, over, code] of [
+  ["a missing reason code", { reason_code: undefined }, "reason_code_required"],
+  ["a blank reason", { reason_text: "   " }, "reason_text_required"],
+  ["a non-text reason", { reason_text: 42 }, "reason_text_required"],
+  ["an expiry of 'never'", { expires_at: "never" }, "expiry_required"],
+  ["an empty expiry", { expires_at: "" }, "expiry_required"],
+  ["an expiry in a non-ISO form", { expires_at: "Dec 2 2026" }, "expiry_required"],
+  ["an expiry equal to the start", { expires_at: T(0) }, "expiry_not_after_start"],
+  ["an expiry before the start", { expires_at: T(0), starts_at: T(1) }, "expiry_not_after_start"],
+  ["an unparseable start", { starts_at: "soon" }, "starts_at_required"],
+  ["an unparseable review-by", { review_by: "later" }, "review_by_required"],
+]) {
+  const e = await refused(over);
+  check(`#184 A1: createOverride refuses ${label} (${code})`, e?.code === "override_invalid" && e.message.includes(code), e?.message);
+}
+check("#184 A1: nothing was written by the refused creates", db.db.prepare("SELECT COUNT(*) AS n FROM risk_overrides WHERE subject_id = ?").get(SUBJECTS[23].subject_id).n === 0);
+
+// Rows written straight into D1: migration 0034's julianday() CHECKs pass when
+// julianday() is NULL, so these are stored. With an audit row they must still
+// never apply (fail closed), and the console names why.
+const RAW_DATES = [["never", { expires_at: "never" }], ["empty", { expires_at: "" }], ["start", { starts_at: "unknown" }], ["review", { review_by: "n/a" }]];
+const dR = new D1(path.join(root, "migrations")); // its own database, so the console and history checks below see only the cohort's overrides
+const stored = [];
+for (const [tag, over] of RAW_DATES) {
+  const id = `ovr_rawdate_${tag}`;
+  const msg = raw({ override_id: id, ...SUBJECTS[24], ...over }, dR);
+  stored.push(msg === null);
+  dR.db.prepare("INSERT INTO risk_override_audit (override_id, record_hash, actor_role, at) VALUES (?,?,?,?)").run(id, "c".repeat(64), "risk_reviewer", T(0));
+}
+check("#184 A1: the 0034 schema stores rows with expires_at 'never' or '', or an unparseable start or review-by (documented gap; S03 trigger requested)", stored.every(Boolean), stored);
+const atTimes = [T(0, 12), T(1, 12), T(20), "2099-01-01T00:00:00Z"];
+const inForce = [];
+for (const t of atTimes) inForce.push((await activeOverrides(dR, SUBJECTS[24], t)).length);
+check("#184 A1: an audited row with an unparseable expiry, start or review-by is never in force, at any as-of", inForce.every((n) => n === 0), inForce);
+const listedRaw = (await listOverrides(dR, { now: T(0, 12), soon_seconds: DAY })).filter((o) => o.override_id.startsWith("ovr_rawdate_"));
+check("#184 A1: the console lists each such row as expired with reason override_dates_invalid", listedRaw.length === 4 &&
+  listedRaw.every((o) => o.state === "expired" && o.state_reason === "override_dates_invalid"), listedRaw.map((o) => [o.override_id, o.state, o.state_reason]));
+const histRaw = await overrideHistory(dR, SUBJECTS[24], T(20));
+check("#184 A1: history records the rows as override_dates_invalid, never as started", histRaw.length === 4 && histRaw.every((h) => h.entry === "override_dates_invalid"), histRaw);
+check("#184 A1: an unreadable evaluation instant fails closed too", overrideState({ audited: true, starts_at: T(0), expires_at: T(1), review_by: T(0) }, "not-a-date") === "expired" &&
+  overrideState({ audited: true, starts_at: T(0), expires_at: T(1), review_by: T(0) }, T(0, 12)) === "active");
+check("#184 A1: the evaluation instant may be epoch ms or a Date, read the same as its ISO string",
+  ["active", "expired"].every((want, k) => { const at = [T(0, 12), T(2)][k], row = { audited: true, starts_at: T(0), expires_at: T(1), review_by: T(0) };
+    return overrideState(row, at) === want && overrideState(row, Date.parse(at)) === want && overrideState(row, new Date(at)) === want; }));
+check("#184 A1: a row with readable dates is still in force (control)", !overrideDatesInvalid({ starts_at: T(0), expires_at: T(1), review_by: T(0) }) &&
+  overrideDatesInvalid({ starts_at: T(0), expires_at: "never", review_by: T(0) }) && overrideDatesInvalid({ starts_at: T(0), expires_at: "", review_by: T(0) }));
+// The proposed D1 trigger (S03 migration request on #200), run here against a copy of the schema.
+const PROPOSED_TRIGGER = fs.readFileSync(path.join(root, "test/fixtures/overrides/proposed-override-dates-trigger.sql"), "utf8");
+const dT = new D1(path.join(root, "migrations"));
+dT.db.exec(PROPOSED_TRIGGER);
+const rawT = (cols) => { try { dT.db.prepare(`INSERT INTO risk_overrides (override_id, subject_type, subject_id, kind, reason_code, reason_text, evidence_refs_json, actor_role, approval_ref, starts_at, expires_at, review_by, created_at)
+  VALUES (@override_id,'asset','x','withhold','material_incident','r','["e"]','a','p',@starts_at,@expires_at,@review_by,@created_at)`).run({ override_id: "ovr_t", starts_at: T(0), expires_at: T(1), review_by: T(0), created_at: T(0), ...cols }); return null; } catch (e) { return e.message; } };
+check("#184 A1: with the proposed trigger the schema refuses expires_at 'never' and '', and an unparseable start or review-by",
+  ["never", ""].every((v) => /override_dates_invalid/.test(rawT({ override_id: `ovr_t_${v || "empty"}`, expires_at: v }) || "")) &&
+  /override_dates_invalid/.test(rawT({ override_id: "ovr_t_s", starts_at: "x" }) || "") && /override_dates_invalid/.test(rawT({ override_id: "ovr_t_r", review_by: "x" }) || ""));
+check("#184 A1: with the proposed trigger a well-formed row is still stored", rawT({ override_id: "ovr_t_ok" }) === null);
 
 // ── fail closed: no audit row → not applied ────────────────────────────────
 const failing = new Proxy(db, { get(t, k) {

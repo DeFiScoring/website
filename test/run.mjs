@@ -450,6 +450,7 @@ const SUITES = [
   ["proof-binding", "proof of control bound to account, network, purpose and membership generation; one use; withdrawal and relink invalidate (#846)"],
   ["pro-acceptance", "Pro acceptance over one frozen two-wallet fixture: reports, reconciliation, review and issuance end to end (#743-#782)"],
   ["risk-cohort-oracle", "independent cohort oracle reproduces published states and withholds blanked inputs (#183)"],
+  ["read-api-v1-lineage", "ranked rows walk from the list read to the detail read to the observation row (#166)"],
   ["admin-evidence", "admin evidence lookup and replay-dataset manifests (#196)"],
   ["archive-retention", "archive hash coverage and retention checks (#245)"],
   ["risk-workflow-walkthrough", "one synthetic portfolio walked through the risk workflow libraries (#224)"],

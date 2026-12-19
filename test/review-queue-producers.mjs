@@ -94,7 +94,7 @@ async function override(db, id, subject, { starts, expires, review_by, revoked =
     ev.reason === "evidence reached its review-by date" && ev.due_at === NOW - DAY && ev.cause_ref === `dec_due@${NOW - DAY}` && ev.links.feed === "inclusion_decisions" && ev.source === PRODUCER_SOURCE, ev);
   const ex = requests.find((r) => r.type === "override_expiring");
   check("override A is queued 10 days before it expires, while it still applies",
-    ex.reason === "override expires within the notice period" && ex.due_at === NOW + 10 * DAY && overrideState({ audited: true, recorded_at: iso(NOW - 30 * DAY), starts_at: iso(NOW - 30 * DAY), expires_at: iso(NOW + 10 * DAY) }, iso(NOW)) === "active", ex);
+    ex.reason === "override expires within the notice period" && ex.due_at === NOW + 10 * DAY && overrideState({ audited: true, recorded_at: iso(NOW - 30 * DAY), starts_at: iso(NOW - 30 * DAY), expires_at: iso(NOW + 10 * DAY), review_by: iso(NOW - 2 * DAY) }, iso(NOW)) === "active", ex);
 
   const first = await runReviewQueueProducers(env, { now: NOW });
   const store = d1QueueStore(db);
