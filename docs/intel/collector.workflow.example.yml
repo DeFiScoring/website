@@ -1,0 +1,48 @@
+# INT-011 (#1079): example collector workflow. NOT ACTIVE.
+#
+# This file is documentation. It lives outside .github/workflows, so GitHub
+# never runs it, and it changes no required check. test/intel-collector.mjs
+# lints it with lintCollectorWorkflow() as the positive control for NT-T04-a.
+# Activating it (copying it to .github/workflows/intel-collector.yml, creating
+# the intel-collector environment and its secret) is an owner decision, after
+# INT-001 to INT-005 and INT-013 are reviewed.
+name: Intel collector
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intel-collector-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    name: Collect CI artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: intel-collector
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # The default branch only: never the run's head.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      # The collector CLI is not part of INT-011: the library is
+      # tools/intel/lib/collector.mjs, and the upload target is INT-013.
+      - name: Collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          INTEL_COLLECTOR_SIGNING_KEY: ${{ secrets.INTEL_COLLECTOR_SIGNING_KEY }}
+        run: echo "collector CLI lands with INT-013; run $RUN_ID"

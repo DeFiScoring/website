@@ -1873,6 +1873,12 @@
    "owner_issue": 241,
    "status": "draft",
    "doc": "docs/data-contracts/universe-change.md"
+  },
+  {
+   "id": "intel-collector-upload",
+   "owner_issue": 1079,
+   "status": "draft",
+   "doc": "docs/intel/collector.md"
   }
  ],
  "shared_files": [
