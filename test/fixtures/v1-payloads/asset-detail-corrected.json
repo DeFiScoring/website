@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"f7f2b28640a55ab7ebbe04afbfec0c23\""
+    "etag": "\"1e4ab4c797f1e875b41ff8e372be06d2\""
   },
   "body": {
     "data": {
@@ -93,7 +93,7 @@
       "relationships": [],
       "corrections": {
         "marker": "none",
-        "policy_url": "/docs/methodology/corrections/",
+        "policy_url": "/methodology/corrections/",
         "log": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj/corrections"
       }
     },

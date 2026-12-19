@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Browser checks for the S38 route-sweep fixes (#1032–#1039, #1043). Each
+// Browser checks for the S38 route-sweep fixes (#1032–#1039, #1043 incl. the
+// shared wallet-bar session-ended signal). Each
 // check asserts the rendered result, not an attribute: #1032 shipped because
 // the admin suite read `hidden` on a DOM stub while CSS kept the card on
 // screen.
@@ -160,6 +161,82 @@ function contrastOf(sel) {
     if (canRetry) { await page.click("#channels-error [data-alerts-retry]"); await page.waitForTimeout(600); }
     ok("#1043 alerts retry: failure cleared, true empty state shown",
       canRetry && await page.locator("#channels-error").isHidden() && await page.locator("#channels-empty").isVisible());
+    await ctx.close();
+  }
+
+  // #1043 wallet bar: once a data call answers 401 while /api/auth/me still
+  // says signed in (a session that ended mid-task), the bar stops presenting
+  // the wallet and plan as live and one shared notice says so.
+  const all401 = (u, r) => json(r, 401, { success: false, error: "unauthenticated" });
+  const bar = (page) => page.evaluate(() => {
+    const vis = (s) => { const e = document.querySelector(s); return !!e && !e.hidden && getComputedStyle(e).display !== "none" && e.getClientRects().length > 0; };
+    const link = document.querySelector("#defi-session-ended-signin");
+    return {
+      notice: vis("#defi-session-ended"),
+      noticeText: (document.querySelector("#defi-session-ended") || {}).textContent || "",
+      href: link ? link.getAttribute("href") : null,
+      status: (document.querySelector("#defi-wallet-status") || {}).textContent || "",
+      tier: vis("#defi-tier-pill"),
+      picker: vis("#defi-wallet-picker"),
+      quota: vis("#defi-quota-widget"),
+      connect: ((document.querySelector("#defi-connect-btn") || {}).textContent || "").trim(),
+    };
+  });
+  for (const [route, width] of [["/dashboard/watchlist/", 390], ["/dashboard/reports/", 390], ["/dashboard/settings/", 390], ["/dashboard/alerts/", 1440]]) {
+    const { ctx, page } = await open(route, { me: ME.member, width, height: width === 390 ? 844 : 900, api: all401 });
+    await page.waitForTimeout(600);
+    const b = await bar(page);
+    ok(`#1043 bar ${route}@${width}: shared 'session ended' notice is shown`, b.notice && /session has ended/.test(b.noticeText) && /Nothing you saved was deleted/.test(b.noticeText), b);
+    ok(`#1043 bar ${route}@${width}: wallet and plan no longer shown as live`, b.status === "Session ended" && !b.tier && !b.picker && !b.quota, b);
+    ok(`#1043 bar ${route}@${width}: sign-in returns to this page`, b.connect === "Sign in again" && b.href === "/account/?next=" + encodeURIComponent(route), b);
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await open("/dashboard/watchlist/", { me: ME.member, width: 320, height: 568, api: all401 });
+    await page.waitForTimeout(600);
+    ok("#1043 bar at 320: notice shown without horizontal overflow", (await bar(page)).notice && (await H.horizontalOverflow(page)) <= 0, await H.horizontalOverflow(page));
+    await ctx.close();
+  }
+  {
+    // Control: other failures (404/5xx) are not an ended session.
+    const { ctx, page } = await open("/dashboard/watchlist/", { me: ME.member, width: 390, height: 844, api: (u, r) => json(r, 503, { success: false }) });
+    await page.waitForTimeout(600);
+    const b = await bar(page);
+    ok("#1043 bar control: a 503 leaves the session shown as live", !b.notice && b.tier && b.status !== "Session ended", b);
+    // A rejected sign-in code under /api/auth/ is not an ended session either.
+    await page.evaluate(() => fetch("/api/auth/email/verify", { method: "POST" }).catch(() => {}));
+    await page.waitForTimeout(300);
+    ok("#1043 bar control: a 401 from /api/auth/email/verify is ignored", !(await bar(page)).notice);
+    await ctx.close();
+  }
+  {
+    // Signed out from the start: no session to end, no notice.
+    const { ctx, page } = await open("/dashboard/watchlist/", { width: 390, height: 844, api: all401 });
+    await page.waitForTimeout(600);
+    const b = await bar(page);
+    ok("#1043 bar signed out: no 'session ended' notice", !b.notice && b.status === "Not signed in", b);
+    await ctx.close();
+  }
+  {
+    // Late expiry and recovery: the bar is live, a later call answers 401,
+    // then signing in again (DefiAuth.refresh with a live /me) clears it.
+    let expire = false;
+    const { ctx, page } = await open("/dashboard/watchlist/", {
+      me: ME.member, width: 390, height: 844,
+      api: (u, r) => expire ? all401(u, r) : json(r, 404, { success: false, error: "stubbed" }),
+    });
+    ok("#1043 bar late: live before the 401", !(await bar(page)).notice && (await bar(page)).tier);
+    expire = true;
+    await page.evaluate(() => fetch("/api/quota", { credentials: "include" }).catch(() => {}));
+    await page.waitForTimeout(300);
+    const b = await bar(page);
+    ok("#1043 bar late: a later 401 ends the session in the bar", b.notice && b.status === "Session ended" && !b.tier, b);
+    ok("#1043 bar late: DefiAuth exposes the signal", await page.evaluate(() => window.DefiAuth.snapshot().sessionExpired === true && window.DefiAuth.isSessionExpired()));
+    expire = false;
+    await page.evaluate(() => window.DefiAuth.refresh());
+    await page.waitForTimeout(300);
+    const after = await bar(page);
+    ok("#1043 bar recovery: a live /me clears the notice and restores the bar", !after.notice && after.tier && after.status !== "Session ended", after);
     await ctx.close();
   }
 

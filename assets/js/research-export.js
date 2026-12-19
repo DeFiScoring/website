@@ -70,15 +70,23 @@
     var missing = [];
     var dims = (s.dimensions || []).map(function (d) {
       var feats = (d.features || []).map(function (f) {
+        // A value the server already withheld under licence stays withheld, named; it is not a missing input.
+        if (f.withheld_under_licence) return { key: f.key, label: f.label, withheld_under_licence: true, source: f.source, licence: f.licence };
         if (f.value == null) missing.push({ dimension: d.key, input: f.key, label: f.label, status: f.status, reason: f.reason || null });
-        if (f.value != null && restricted(register, f.source)) return Object.assign({ key: f.key, label: f.label }, withheld(register, f.source));
+        // A feature built from several sources (an array) is withheld if any of them is restricted.
+        var srcs = [].concat(f.source == null ? [] : f.source);
+        var bad = srcs.filter(function (x) { return restricted(register, x); })[0];
+        if (f.value != null && (bad !== undefined || !srcs.length)) return Object.assign({ key: f.key, label: f.label }, withheld(register, bad !== undefined ? bad : "(no source recorded)"));
         return { key: f.key, label: f.label, value: headline(f.status, f.value), unit: f.unit, status: f.status,
-          reason: f.reason || null, observed_at: f.observed_at || null, source: f.source, window: f.window };
+          reason: f.reason || null, observed_at: f.observed_at || null, source: srcs.join(" + "), window: f.window };
       });
       var out = {
         key: d.key, label: d.label, required: !!d.required, status: d.status, reason: d.reason || null,
         severity: measure(d.severity, SEV, derived(d.status, d.reason)),
-        weight: measure(d.weight, "share of the overall rating", { status: "observed", observed_at: s.as_of, source: "model card " + model }),
+        // A model that aggregates without weights (e.g. worst-of) has no weight to report: labelled, never 0.
+        weight: measure(d.weight, "share of the overall rating", d.weight == null
+          ? { status: "unavailable", reason: "not_weighted" + (typeof s.aggregation === "string" ? ": " + s.aggregation : ""), observed_at: s.as_of, source: "model card " + model }
+          : { status: "observed", observed_at: s.as_of, source: "model card " + model }),
         contribution: measure(d.contribution, "severity points", derived(d.contribution == null ? "insufficient" : d.status, d.contribution == null ? (d.reason || g.withheld_reason || "not_aggregated") : d.reason)),
         evidence_ids: d.evidence_ids || [], inputs: feats,
       };
@@ -204,6 +212,48 @@
     return [x.subject.symbol, x.subject.asset_id, x.snapshot.snapshot_id].join("_").replace(/[^A-Za-z0-9_.-]/g, "-") + "." + ext;
   }
 
+  // ---- Cohort export (#222 scope 3): one ranking snapshot ------------------------
+  // The rows the index shows for one snapshot, in the order the source returned
+  // them (the index never re-orders), each carrying the snapshot identifier and
+  // as-of. A rating with no value exports its status and reason, never a number.
+  var COHORT_COLUMNS = ["snapshot_id", "cohort", "as_of", "rank", "rank_status", "rank_reason", "asset_id", "name", "symbol", "classes",
+    "cap_usd", "cap_unit", "cap_status", "cap_as_of", "rating_status", "rating_lifecycle", "rating_value", "rating_unit", "band",
+    "reason", "confidence", "coverage", "rating_as_of", "model_version"];
+  function str(v) { return v == null ? "" : String(v); }
+  function cohortRows(ans, rows) {
+    var s = ans.snapshot;
+    return (rows || ans.rows || []).map(function (r) {
+      var g = r.rating || {}, rated = g.value != null;
+      return {
+        snapshot_id: str(s.id || s.snapshot_id), cohort: str(s.cohort), as_of: str(s.as_of),
+        rank: str(r.rank), rank_status: str(r.rank_status), rank_reason: str(r.rank_reason),
+        asset_id: str(r.asset_id), name: str(r.name), symbol: str(r.symbol), classes: (r.classes || []).join(" "),
+        cap_usd: str(r.cap_usd), cap_unit: r.cap_usd == null ? "" : "USD", cap_status: str(r.cap_status), cap_as_of: str(r.cap_as_of),
+        rating_status: ratingStatus(g.status), rating_lifecycle: str(g.status),
+        rating_value: rated ? String(g.value) : "", rating_unit: rated ? SEV : "", band: rated ? str(g.band) : "",
+        reason: str(g.withheld_reason || (g.status === "pending_review" ? "pending_review" : "")),
+        confidence: str(g.confidence), coverage: str(g.coverage), rating_as_of: str(g.as_of), model_version: str(g.model_version || s.model_version),
+      };
+    });
+  }
+  function cohortCSV(ans, rows) {
+    return [COHORT_COLUMNS.map(csvCell).join(",")].concat(cohortRows(ans, rows).map(function (r) {
+      return COHORT_COLUMNS.map(function (c) { return csvCell(r[c]); }).join(",");
+    })).join("\r\n") + "\r\n";
+  }
+  function cohortJSON(ans, rows, filters) {
+    var s = ans.snapshot;
+    return JSON.stringify({ export_version: EXPORT_VERSION, kind: "cohort_ranking", demo: !!ans.demo,
+      notice: ans.demo ? "Demo data: invented assets and figures from the research fixture, not market data." : null,
+      snapshot: { snapshot_id: s.id || s.snapshot_id, cohort: s.cohort, as_of: s.as_of, model_version: s.model_version || null, tie_policy: s.tie_policy || null,
+        universe_count: s.universe_count == null ? null : s.universe_count, coverage: s.coverage || null },
+      filters: filters || {}, rows: cohortRows(ans, rows) }, null, 2) + "\n";
+  }
+  function cohortFileName(ans, ext) {
+    var s = ans.snapshot;
+    return ["ranking", s.cohort, s.id || s.snapshot_id].join("_").replace(/[^A-Za-z0-9_.-]/g, "-") + "." + ext;
+  }
+
   // ---- Page (asset detail) ----------------------------------------------------
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function section(ans) {
@@ -248,5 +298,6 @@
   }
 
   root.DefiResearchExport = { EXPORT_VERSION: EXPORT_VERSION, COLUMNS: COLUMNS, RATING_STATUS: RATING_STATUS, build: build, rows: rows, toCSV: toCSV, toJSON: toJSON,
-    csvCell: csvCell, fileName: fileName, section: section, wire: wire };
+    csvCell: csvCell, fileName: fileName, section: section, wire: wire, download: download,
+    COHORT_COLUMNS: COHORT_COLUMNS, cohortRows: cohortRows, cohortCSV: cohortCSV, cohortJSON: cohortJSON, cohortFileName: cohortFileName };
 })(typeof window !== "undefined" ? window : globalThis);

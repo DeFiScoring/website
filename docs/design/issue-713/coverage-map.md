@@ -12,8 +12,8 @@ product area that has no route yet, so only the prototype board exists.
 
 | Coverage3 status | Checks |
 |---|---|
-| Designed · phone and desktop | 132 |
-| Partial | 34 |
+| Designed · phone and desktop | 133 |
+| Partial | 33 |
 | Designed · desktop only | 19 |
 | Designed · phone only | 17 |
 | Gap | 1 |
@@ -52,9 +52,9 @@ No desktop frame (32 checks):
 
 U005 Alerts · U006 Watched Wallets · U020 Audit & Export Toolkit · U034 Risk landing · U036 Address lookup · U038 Onboarding · U044 Watchlist sorting · U045 Change attribution · U050 Zero-debt result · U051 Rules and thresholds · U052 Delivery preferences · U053 Inbox · U054 Incident history · U055 Retraction · U056 Acknowledgment and escalation · U057 Scale definitions · U058 Version and factor comparison · U060 Corrections timeline · U069 Section editor · U070 Privacy redaction · U071 Frozen as-of preview · U072 PDF print · U073 CSV and JSON · U074 Exceptions-only packet · U075 Archive consent · U076 Failed job and retry · U087 ChatGPT setup · U088 Claude setup · U089 Generic client setup · U090 Grant preview · U091 Revoke and history · U092 Internal only toggle
 
-Designed in part (34 checks): the frame exists but Coverage3's note names a missing state.
+Designed in part (33 checks): the frame exists but Coverage3's note names a missing state.
 
-U006 Watched Wallets · U007 Risk Profiler · U008 AI Risk Advisor · U012 AI RWA Advisor · U022 Wallets, Billing & API · U023 Upgrade Plan · U032 Health · U038 Onboarding · U044 Watchlist sorting · U045 Change attribution · U049 Before and after comparison · U052 Delivery preferences · U056 Acknowledgment and escalation · U057 Scale definitions · U058 Version and factor comparison · U063 Mandate and consent · U070 Privacy redaction · U072 PDF print · U075 Archive consent · U076 Failed job and retry · U078 Feature entitlement · U083 Scope editor · U087 ChatGPT setup · U088 Claude setup · U089 Generic client setup · U093 Keyboard and zoom run · U094 Physical-device test · U095 Accessibility audit · U101 Saved research · U126 Issuer review · U131 Manual entry · U132 CSV mapping · U133 Import errors and undo · U197 Methodology
+U006 Watched Wallets · U007 Risk Profiler · U008 AI Risk Advisor · U012 AI RWA Advisor · U022 Wallets, Billing & API · U023 Upgrade Plan · U032 Health · U038 Onboarding · U044 Watchlist sorting · U045 Change attribution · U049 Before and after comparison · U052 Delivery preferences · U056 Acknowledgment and escalation · U057 Scale definitions · U058 Version and factor comparison · U063 Mandate and consent · U070 Privacy redaction · U072 PDF print · U075 Archive consent · U076 Failed job and retry · U078 Feature entitlement · U083 Scope editor · U087 ChatGPT setup · U088 Claude setup · U089 Generic client setup · U093 Keyboard and zoom run · U094 Physical-device test · U095 Accessibility audit · U101 Saved research · U126 Issuer review · U131 Manual entry · U132 CSV mapping · U133 Import errors and undo
 
 ## Screens with no linked acceptance check
 
@@ -135,7 +135,8 @@ Only `pass2/Tablet` is a product screen; the others are hubs and traceability ta
 | pass3/S17Nft | U128 U129 | default only |
 | pass3/S17Phone | U011 U012 U013 U014 U015 U016 U017 U018 U019 U125 U126 U127 U128 U129 U130 | default only |
 | pass3/T26Help | U026 U197 U198 U199 U200 U201 U202 | default only |
-| pass3/T26Phone | U026 U195 U196 U197 U198 U199 U200 U201 U202 U203 | default only |
+| pass3/T26Methods | U197 | scenario=index, scenario=card, scenario=legacy, scenario=draft, scenario=retired, scenario=notscored, scenario=missing, scenario=loading, scenario=offline, scenario=error |
+| pass3/T26Phone | U026 U195 U196 U197 U198 U199 U200 U201 U202 U203 | scenario=offline, scenario=nf, scenario=forbidden, scenario=quota, scenario=degraded, scenario=ok, scenario=report, scenario=pol |
 | pass3/T26Status | U037 U195 U196 U197 U202 U203 | default only |
 | pass3/V19Desk | U138 U139 U140 U145 U150 | role=preparer, role=viewer |
 | pass3/V19Library | U141 U142 U143 U144 U145 | default only |
@@ -343,7 +344,7 @@ Only `pass2/Tablet` is a product screen; the others are hubs and traceability ta
 | U194 | Publisher | *area:* Governance | Access audit | [M25Phone](../../../prototype/713/pass3/M25Phone.html) | [M25Admin](../../../prototype/713/pass3/M25Admin.html) | phone and desktop |
 | U195 | Visitor | *area:* Trust | Availability | [T26Phone](../../../prototype/713/pass3/T26Phone.html) | [T26Status](../../../prototype/713/pass3/T26Status.html) | phone and desktop |
 | U196 | Visitor | *area:* Trust | Incident updates | [T26Phone](../../../prototype/713/pass3/T26Phone.html) | [T26Status](../../../prototype/713/pass3/T26Status.html) | phone and desktop |
-| U197 | Visitor | *area:* Trust | Methodology | [T26Phone](../../../prototype/713/pass3/T26Phone.html) | [T26Status](../../../prototype/713/pass3/T26Status.html), [T26Help](../../../prototype/713/pass3/T26Help.html) | Partial |
+| U197 | Visitor | *area:* Trust | Methodology | [T26Methods](../../../prototype/713/pass3/T26Methods.html), [T26Phone](../../../prototype/713/pass3/T26Phone.html) | [T26Methods](../../../prototype/713/pass3/T26Methods.html), [T26Status](../../../prototype/713/pass3/T26Status.html), [T26Help](../../../prototype/713/pass3/T26Help.html) | phone and desktop |
 | U198 | Visitor | *area:* Trust | Contact support | [T26Phone](../../../prototype/713/pass3/T26Phone.html) | [T26Help](../../../prototype/713/pass3/T26Help.html) | phone and desktop |
 | U199 | Visitor | *area:* Trust | Terms | [T26Phone](../../../prototype/713/pass3/T26Phone.html) | [T26Help](../../../prototype/713/pass3/T26Help.html) | phone and desktop |
 | U200 | Visitor | *area:* Trust | Privacy | [T26Phone](../../../prototype/713/pass3/T26Phone.html) | [T26Help](../../../prototype/713/pass3/T26Help.html) | phone and desktop |

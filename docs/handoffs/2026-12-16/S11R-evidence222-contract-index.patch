@@ -1,0 +1,18 @@
+diff --git a/docs/contract-index.json b/docs/contract-index.json
+index 64876070..0c034007 100644
+--- a/docs/contract-index.json
++++ b/docs/contract-index.json
+@@ -1335,6 +1335,13 @@
+    "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4",
+    "merged_via": 394
+   },
++  {
++   "route": "/api/v1/assets/{id}/evidence",
++   "method": "GET",
++   "owner_issue": 222,
++   "status": "implemented",
++   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js; handler worker/handlers/v1/evidence.js (signed-out published-snapshot evidence, ?format=json|csv)"
++  },
+   {
+    "route": "/api/v1/coverage",
+    "method": "GET",

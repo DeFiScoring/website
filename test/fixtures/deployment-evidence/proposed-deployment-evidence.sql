@@ -2,7 +2,7 @@
 -- Not a migration: no slot has been allocated. The #200 integrator assigns
 -- the slot; until then test/deployment-evidence.mjs applies this file on top
 -- of every landed migration in the node:sqlite D1 shim.
--- Contract: docs/data-contracts/deployment-evidence.md v1.0.0.
+-- Contract: docs/data-contracts/deployment-evidence.md v1.1.0.
 -- Additive only. Does not alter registry_control_facets or registry_deployments.
 -- Rows are closed, never deleted; identity and provenance columns are immutable.
 
@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS protocol_control_observations (
   recorded_by      TEXT    NOT NULL,
   evidence_locator TEXT    NOT NULL,
   evidence_hash    TEXT    CHECK (evidence_hash IS NULL OR (length(evidence_hash) = 64 AND evidence_hash NOT GLOB '*[^0-9a-f]*')),
+  closes_prior     INTEGER NOT NULL DEFAULT 0 CHECK (closes_prior IN (0,1)),   -- 1: a #508 control event closes earlier views (contract 1.1.0)
   CHECK ((value_state = 'value') = (value IS NOT NULL)),
   CHECK (recorded_at >= observed_at)
 );

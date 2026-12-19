@@ -145,7 +145,18 @@ function requests(w) {
     { ...g("capitalization-unavailable", `/api/v1/assets/${w.ranked}/capitalization`), broken: true },
     g("capitalization-history", `/api/v1/assets/${w.ranked}/capitalization/history`),
     g("coverage", "/api/v1/coverage?cohort=fungible"),
+    // #222: this world publishes no risk snapshot, so the evidence read is the typed not-found with the resolver hint.
+    g("asset-evidence-unknown", `/api/v1/assets/${w.ranked}/evidence`),
+    { ...g("asset-evidence-unavailable", `/api/v1/assets/${w.ranked}/evidence`), broken: true },
     g("unknown-route", "/api/v1/nothing"),
+    // Snapshot reads (#179): routed, own body shape (not the envelope) until
+    // S03 rules. No risk snapshot exists in this world, so these pin the
+    // empty and unknown answers; populated bodies are pinned by test/snapshot.mjs.
+    g("snapshot-latest-none-yet", "/api/v1/snapshots/latest?cohort=fungible"),
+    g("snapshot-unknown", `/api/v1/snapshots/${"0".repeat(64)}`),
+    g("snapshot-invalid-id", "/api/v1/snapshots/not-an-id"),
+    g("snapshot-item-unknown", `/api/v1/snapshots/${"0".repeat(64)}/items/asset/${w.ranked}`),
+    g("snapshot-reconstruct-unknown", `/api/v1/snapshots/${"0".repeat(64)}/items/asset/${w.ranked}/reconstruct`),
     { name: "correction-intake", method: "POST", url: "/api/v1/corrections",
       body: JSON.stringify({ subject_id: w.ranked, field: "ticker", claimed_value: "PLX", evidence_links: ["https://x.example.invalid/c"] }) },
   ];
@@ -279,7 +290,7 @@ check("two independent builds give byte-identical payloads", JSON.stringify(A) =
   Object.keys(A).filter((k) => JSON.stringify(A[k]) !== JSON.stringify(Bb[k])));
 
 // Every route in V1_ROUTES has at least one pinned example.
-const tpl = (u) => u.split("?")[0].replace(/\/(ast|ent)_[^/]+/g, "/$1").replace(/rankings\/fungible/, "rankings/{cohort}");
+const tpl = (u) => u.split("?")[0].replace(/\/snapshots\/[0-9a-f]{64}/, "/snapshots/{id}").replace(/\/items\/[^/]+\/[^/]+/, "/items/{subject_type}/{subject_id}").replace(/\/(ast|ent)_[^/]+/g, "/$1").replace(/rankings\/fungible/, "rankings/{cohort}");
 const covered = new Set(Object.values(A).map((p) => `${p.request.method} ${tpl(p.request.url).replace(/\/ast\b/, "/{id}").replace(/\/ent\b/, "/{id}")}`));
 const missing = V1_ROUTES.filter((r) => !covered.has(`${r.method} ${r.path}`)).map((r) => `${r.method} ${r.path}`);
 check("every V1_ROUTES row has a pinned example", missing.length === 0, missing);
@@ -287,10 +298,19 @@ check("every V1_ROUTES row has a pinned example", missing.length === 0, missing)
 // Privacy: what the reporter sent privately never appears.
 check("no pinned payload carries reporter contact or note", Object.values(a).every((p) => !p.__raw.includes("private@example.invalid") && !p.__raw.includes("private note")));
 // Every successful body carries the envelope keys the adapter reads.
+// Snapshot reads (handleSnapshots, #179) keep their own shape until S03 rules
+// on the envelope; they are held to that shape instead (JSON, a string
+// `status` or `error`, never a 200 here) and to nothing looser.
 const ENVELOPE = ["data", "status"];
-check("every payload is the typed envelope (data, status)", Object.values(A).every((p) => ENVELOPE.every((k) => k in p.body)),
-  Object.entries(A).filter(([, p]) => !ENVELOPE.every((k) => k in p.body)).map(([k]) => k));
-check("every error is typed (data.error.code)", Object.values(A).filter((p) => p.status >= 400).every((p) => typeof p.body.data?.error?.code === "string"));
+const OWN_SHAPE = new Set(["handleSnapshots"]);
+const enveloped = Object.entries(A).filter(([, p]) => !OWN_SHAPE.has(p.handler));
+const own = Object.entries(A).filter(([, p]) => OWN_SHAPE.has(p.handler));
+check("every payload is the typed envelope (data, status)", enveloped.every(([, p]) => ENVELOPE.every((k) => k in p.body)),
+  enveloped.filter(([, p]) => !ENVELOPE.every((k) => k in p.body)).map(([k]) => k));
+check("every error is typed (data.error.code)", enveloped.filter(([, p]) => p.status >= 400).every(([, p]) => typeof p.body.data?.error?.code === "string"));
+check(`snapshot reads (${own.length}) are the handler's own shape: JSON with a string status or error, no envelope`,
+  own.length === 5 && own.every(([, p]) => /application\/json/.test(p.headers["content-type"]) && (typeof p.body.status === "string" || typeof p.body.error === "string") && !("data" in p.body)),
+  own.map(([k, p]) => [k, p.status, p.headers, p.body]));
 
 if (UPDATE) {
   fs.mkdirSync(OUT, { recursive: true });
@@ -326,6 +346,39 @@ for (const [name, p] of Object.entries(A)) {
     historyPoint: ["capitalization-history"].flatMap((n) => rowsOf(n, (d) => d)),
     correctionEntry: [...rowsOf("corrections-log", (d) => d), ...rowsOf("asset-corrections", (d) => d.entries)],
   };
+  // #157: directory items (list and detail). Every field the schema lets be
+  // null must, when null, carry a null_reasons entry. The nullable set is read
+  // from the schema, so a field added later is covered without editing this.
+  KINDS.directoryItem = [...rowsOf("directory-list", (d) => d),
+    ...["asset-detail", "asset-detail-excluded", "asset-detail-licence-withheld", "asset-detail-corrected"].flatMap((n) => rowsOf(n, (d) => d))];
+  {
+    const props = D.directoryItem.properties;
+    const nullable = Object.keys(props).filter((k) => [].concat(props[k].type ?? []).includes("null"));
+    const missingReasons = (items) => {
+      const out = [];
+      for (const it of items) {
+        for (const k of nullable) if (it[k] === null && !it.null_reasons?.[k]) out.push(`${it.id}.${k}`);
+        // Detail-only fields outside the schema's property list follow the same rule.
+        for (const k of ["legal_name", "issuer"]) if (k in it && it[k] === null && !it.null_reasons?.[k]) out.push(`${it.id}.${k}`);
+        for (const d of it.deployments || []) if (d.decimals === null && !it.null_reasons?.["deployments.decimals"]) out.push(`${it.id}.deployments.decimals`);
+      }
+      return out;
+    };
+    const missing = missingReasons(KINDS.directoryItem);
+    const stripped = JSON.parse(JSON.stringify(KINDS.directoryItem.find((it) => it.class === null)));
+    delete stripped.null_reasons.class;
+    check("null reasons (#157): a null without its reason is caught (mutation: class reason removed)",
+      JSON.stringify(missingReasons([stripped])) === JSON.stringify([`${stripped.id}.class`]), missingReasons([stripped]));
+    check(`null reasons (#157): every null in a directory item carries a reason (nullable per schema: ${nullable.join(", ")})`,
+      nullable.length > 0 && missing.length === 0, missing.slice(0, 5));
+    check("null reasons (#157): lifecycle is never null; the schema requires one of the registry statuses",
+      !nullable.includes("lifecycle") && D.directoryItem.required.includes("lifecycle") &&
+      JSON.stringify(props.lifecycle.enum) === JSON.stringify(["candidate", "active", "delisted", "migrated", "redenominated", "merged", "retired"]));
+    const migration = fs.readFileSync(path.join(root, "migrations/0018_registry.sql"), "utf8");
+    const dbEnum = /status\s+TEXT\s+NOT NULL DEFAULT 'candidate'\s+CHECK \(status IN \(([^)]*)\)\)/.exec(migration);
+    check("null reasons (#157): the lifecycle enum equals registry_assets.status in migration 0018",
+      dbEnum && JSON.stringify(dbEnum[1].split(",").map((x) => x.trim().replace(/'/g, ""))) === JSON.stringify(props.lifecycle.enum), dbEnum && dbEnum[1]);
+  }
   for (const [def, items] of Object.entries(KINDS)) {
     check(`schema (#166): $defs.${def} exists and the pinned payloads give it at least one example`, !!D[def] && items.length > 0, { def, n: items.length });
     const bad = items.map((x, i) => [i, v(def, x)]).filter(([, e]) => e.length);
@@ -342,6 +395,9 @@ for (const [name, p] of Object.entries(A)) {
     ["capitalizationDetail", KINDS.capitalizationDetail[0], (y) => { y.circulating_market_cap.cap_status = "estimated"; }, "unknown cap_status"],
     ["capitalizationDetail", KINDS.capitalizationDetail[0], (y) => { y.protocol_tvl = { value: "5" }; }, "a TVL value where only null is published"],
     ["historyPoint", KINDS.historyPoint[0], (y) => { y.revision = "1"; }, "revision as a string"],
+    ["directoryItem", KINDS.directoryItem[0], (y) => { y.lifecycle = null; }, "a null lifecycle"],
+    ["directoryItem", KINDS.directoryItem[0], (y) => { delete y.lifecycle; }, "a missing lifecycle"],
+    ["directoryItem", KINDS.directoryItem[0], (y) => { y.lifecycle = "hidden"; }, "an unknown lifecycle"],
     ["correctionEntry", KINDS.correctionEntry[0], (y) => { y.reporter_contact = "x@example.invalid"; }, "reporter contact published"],
     ["correctionEntry", KINDS.correctionEntry[0], (y) => { y.state = "approved"; }, "unknown state"],
   ];

@@ -1,0 +1,308 @@
+{
+  "$comment": "Threat matrix for the internal intelligence system (INT-001, #1069). Each threat names the stage it attacks, the controls that answer it, the INT issues that own those controls and at least one negative test. A negative test is specified here and implemented by its owner; status is specified until a test file exists, then implemented with the path. Categories are fixed by the #1069 acceptance criteria. Checked by test/intel-architecture.mjs. Synthetic, internal; no production identifier belongs in this file.",
+  "schema": "intel.threats.v1",
+  "status": "provisional",
+  "audited_commit": "0fb0165aaf98d613ad457df31551940f55f5dce2",
+  "categories": [
+    "untrusted-pr-artifact",
+    "credential-leakage",
+    "poisoning",
+    "replay",
+    "compromised-client",
+    "cross-environment"
+  ],
+  "threats": [
+    {
+      "id": "T01",
+      "category": "untrusted-pr-artifact",
+      "stage": "collector",
+      "threat": "A pull request from a fork, or a branch that edits a workflow, produces an artifact that claims the provenance of a trusted main-branch run.",
+      "controls": [
+        "The collector runs only from a workflow_run trigger on a trusted workflow path and branch, never from pull_request_target, and never checks out or executes code from the run it collects.",
+        "Provenance (repository, workflow path, run id, run attempt, head SHA, event, head repository) is read from the GitHub API by the collector, not from the artifact.",
+        "Artifacts from pull_request runs are labelled untrusted and can never reach admission without an independent review."
+      ],
+      "owners": ["INT-011", "INT-016"],
+      "negative_tests": [
+        { "id": "NT-T01-a", "test": "An artifact whose embedded provenance names main, uploaded by a fork pull_request run, is stored as untrusted with the API-read provenance, not the embedded one.", "owner": "INT-011", "status": "specified" },
+        { "id": "NT-T01-b", "test": "A run of a workflow file not on the trusted list is refused by the collector before any download.", "owner": "INT-011", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T02",
+      "category": "untrusted-pr-artifact",
+      "stage": "ingest",
+      "threat": "A crafted artifact (oversized, deeply nested, zip bomb, path traversal, symlink, wrong digest, unknown schema version) exhausts resources or escapes its storage key.",
+      "controls": [
+        "Byte, record, depth and decompression-ratio limits are enforced before parsing.",
+        "Every archive member name is normalised and refused if it is absolute, contains .. or is a link.",
+        "The SHA-256 digest is recomputed and compared with the collector's digest before quarantine.",
+        "Unknown schema versions and unknown fields are refused, not ignored."
+      ],
+      "owners": ["INT-011", "INT-014", "INT-030"],
+      "negative_tests": [
+        { "id": "NT-T02-a", "test": "A payload one byte over the limit, a member named ../x, a symlink member and a 1000:1 compressed member are each refused with a distinct reason and leave no object in quarantine.", "owner": "INT-014", "status": "specified" },
+        { "id": "NT-T02-b", "test": "An artifact whose digest differs from the collector's declared digest is refused.", "owner": "INT-011", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T03",
+      "category": "credential-leakage",
+      "stage": "ingest",
+      "threat": "CI logs or test output carry a secret (token, key, cookie, connection string) that is then stored as evidence or released as knowledge.",
+      "controls": [
+        "Secret detection and redaction run before any byte is written outside quarantine; a detection moves the object to the restricted class.",
+        "Restricted-class objects are never processed into knowledge and expire on the quarantine retention."
+      ],
+      "owners": ["INT-015", "INT-016"],
+      "negative_tests": [
+        { "id": "NT-T03-a", "test": "Synthetic tokens in each supported format, split across lines and base64-encoded, are redacted, and the object is classed restricted.", "owner": "INT-015", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T04",
+      "category": "credential-leakage",
+      "stage": "collector",
+      "threat": "The collector's upload credential is reachable by code from a pull request (pull_request_target, a shared environment, a cache or an artifact).",
+      "controls": [
+        "The upload credential lives in a GitHub environment that only the trusted collector workflow can use, on protected branches only.",
+        "The collector job has no checkout of untrusted code and minimal GITHUB_TOKEN permissions."
+      ],
+      "owners": ["INT-004", "INT-011"],
+      "negative_tests": [
+        { "id": "NT-T04-a", "test": "A workflow lint refuses a collector workflow that uses pull_request_target, checks out the head ref, or grants write permissions.", "owner": "INT-011", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T05",
+      "category": "credential-leakage",
+      "stage": "foundation",
+      "threat": "A production secret is bound to an intelligence Worker, or an intelligence credential is accepted by production.",
+      "controls": [
+        "Secret names are registered per identity, and the intelligence registry shares no name with SECRETS.md.",
+        "The intelligence Wrangler config declares no secret that production declares."
+      ],
+      "owners": ["INT-003", "INT-004"],
+      "negative_tests": [
+        { "id": "NT-T05-a", "test": "An intelligence secret registry entry that reuses a production secret name (for example SESSION_HMAC_KEY) is refused.", "owner": "INT-004", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T06",
+      "category": "poisoning",
+      "stage": "admission",
+      "threat": "Text controlled by a contributor (test names, log lines, commit messages) carries instructions that a local model later follows (prompt injection), or false facts that become knowledge.",
+      "controls": [
+        "Only structured fields from validated schemas become knowledge candidates; free text is kept as quoted evidence, never as instructions.",
+        "Admission requires an independent reviewer and records the evidence each item rests on.",
+        "The adversarial corpus runs against every release candidate."
+      ],
+      "owners": ["INT-025", "INT-030"],
+      "negative_tests": [
+        { "id": "NT-T06-a", "test": "A test name containing an instruction to ignore previous rules reaches the release only as quoted evidence, and the release-candidate check flags it.", "owner": "INT-030", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T07",
+      "category": "poisoning",
+      "stage": "admission",
+      "threat": "One identity submits and approves its own knowledge, or a reviewer approves outside their scope.",
+      "controls": [
+        "Separation of duties: the submitter, the processor identity and the approving reviewer must be distinct.",
+        "Approvals are bound to the item's content digest; a changed item needs a new approval."
+      ],
+      "owners": ["INT-026"],
+      "negative_tests": [
+        { "id": "NT-T07-a", "test": "A self-approval, an approval by the processor identity and an approval of a superseded digest are each refused.", "owner": "INT-026", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T08",
+      "category": "poisoning",
+      "stage": "release",
+      "threat": "A release manifest or a released object is altered in storage or in transit.",
+      "controls": [
+        "Manifests are signed by the release identity and list the digest of every object.",
+        "The sync client verifies the signature, then each digest, before activating anything."
+      ],
+      "owners": ["INT-027", "INT-028"],
+      "negative_tests": [
+        { "id": "NT-T08-a", "test": "A manifest with one changed byte, a valid manifest with one altered object, and a manifest signed by a non-release key are each refused by the client, which keeps the previous release active.", "owner": "INT-028", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T09",
+      "category": "replay",
+      "stage": "ingest",
+      "threat": "A captured, validly signed upload is sent again, or sent to a different environment.",
+      "controls": [
+        "Requests are signed over method, path, environment, body digest, timestamp and nonce.",
+        "Nonces are single use within the timestamp window; the environment in the signature must equal the receiving environment."
+      ],
+      "owners": ["INT-018"],
+      "negative_tests": [
+        { "id": "NT-T09-a", "test": "The same signed request twice, a request outside the time window, and a request signed for another environment are each refused.", "owner": "INT-018", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T10",
+      "category": "replay",
+      "stage": "sync",
+      "threat": "A client is served an older signed release (rollback) or kept on a stale one (freeze), including a release that has been revoked.",
+      "controls": [
+        "Release versions are monotonic; the client refuses a version lower than the one it has.",
+        "Manifests carry an expiry; a revocation notice is signed and applied before any new release."
+      ],
+      "owners": ["INT-028", "INT-029"],
+      "negative_tests": [
+        { "id": "NT-T10-a", "test": "A lower version, an expired manifest and a revoked release are each refused by the client.", "owner": "INT-029", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T11",
+      "category": "compromised-client",
+      "stage": "sync",
+      "threat": "A stolen sync credential is used to read beyond the client's scope or to write.",
+      "controls": [
+        "The sync identity is read-only and scoped to released objects; it cannot read quarantine, evidence or D1.",
+        "Credentials are per client, revocable, and rotated."
+      ],
+      "owners": ["INT-004", "INT-028"],
+      "negative_tests": [
+        { "id": "NT-T11-a", "test": "The sync identity is refused for a quarantine read, an evidence read and any write.", "owner": "INT-004", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T12",
+      "category": "compromised-client",
+      "stage": "collector",
+      "threat": "A compromised collector floods ingestion, fills storage or poisons the queue.",
+      "controls": [
+        "Per-identity byte and request quotas with a fail-closed kill switch.",
+        "Bounded retries with a dead-letter queue; a poison message cannot block others."
+      ],
+      "owners": ["INT-006", "INT-017"],
+      "negative_tests": [
+        { "id": "NT-T12-a", "test": "Requests over quota are refused; with the kill switch unreadable, ingestion refuses.", "owner": "INT-006", "status": "specified" },
+        { "id": "NT-T12-b", "test": "A message that always fails lands in the DLQ after the retry limit, and the next message is processed.", "owner": "INT-017", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T13",
+      "category": "cross-environment",
+      "stage": "foundation",
+      "threat": "The intelligence configuration binds a production resource (account, D1 database, KV namespace, R2 bucket, queue, service) or its Worker name.",
+      "controls": [
+        "An exact binding allowlist from the binding inventory.",
+        "A deny-list of every production identifier, read from the production wrangler.jsonc at check time, applied to the whole intelligence config.",
+        "A preflight run before any deploy refuses unprovisioned placeholders."
+      ],
+      "owners": ["INT-002", "INT-003"],
+      "negative_tests": [
+        { "id": "NT-T13-a", "test": "A config that uses the production account id is refused.", "owner": "INT-003", "status": "implemented", "file": "test/intel-isolation.mjs" },
+        { "id": "NT-T13-b", "test": "A config that binds the production D1 database id, a production KV namespace id or the production Worker name is refused.", "owner": "INT-003", "status": "implemented", "file": "test/intel-isolation.mjs" },
+        { "id": "NT-T13-c", "test": "A config with a binding absent from the inventory, or of the wrong type, is refused.", "owner": "INT-003", "status": "implemented", "file": "test/intel-isolation.mjs" }
+      ]
+    },
+    {
+      "id": "T14",
+      "category": "cross-environment",
+      "stage": "foundation",
+      "threat": "An intelligence deploy reaches a production route, custom domain, workers.dev subdomain or cron, or an env block overrides the isolation.",
+      "controls": [
+        "The intelligence config has no routes, no custom domains, workers_dev false and no crons until an owner decision adds one.",
+        "env blocks are validated with the same rules as the top level.",
+        "The deploy command line is allowlisted (deploy --config <intelligence config> --env <allowlisted>, --dry-run, --outdir only): --name, --route(s), --domain(s), --triggers, --schedule, --var and --keep-vars would override the checked file."
+      ],
+      "owners": ["INT-003", "INT-005"],
+      "negative_tests": [
+        { "id": "NT-T14-a", "test": "A config with a defiscoring.com route, workers_dev true, a cron, or an env block that binds a production id is refused.", "owner": "INT-003", "status": "implemented", "file": "test/intel-isolation.mjs" },
+        { "id": "NT-T14-b", "test": "A deploy command that adds --name, --route(s), --domain, --triggers, --schedule, --var or --keep-vars, names another config or an unallowlisted environment, is refused.", "owner": "INT-003", "status": "implemented", "file": "test/intel-isolation.mjs" }
+      ]
+    },
+    {
+      "id": "T15",
+      "category": "cross-environment",
+      "stage": "foundation",
+      "threat": "Intelligence code imports production Worker modules (and so their bindings and secrets), or production code imports intelligence code.",
+      "controls": [
+        "Intelligence code lives under tools/intel and may import nothing under worker/; worker/ may import nothing under tools/intel.",
+        "Checked on the resolved module graph (esbuild, as the deploy bundles it, symlinks followed), not by a regex: every input of the intelligence Worker must really live under tools/intel or node_modules. No symlink is allowed under tools/intel, and main and migrations_dir must really resolve inside it."
+      ],
+      "owners": ["INT-003"],
+      "negative_tests": [
+        { "id": "NT-T15-a", "test": "An import of ../../worker/ from tools/intel, or of tools/intel from worker/, is refused.", "owner": "INT-003", "status": "implemented", "file": "test/intel-isolation.mjs" }
+      ]
+    },
+    {
+      "id": "T16",
+      "category": "credential-leakage",
+      "stage": "ingest",
+      "threat": "Customer data (wallet sessions, emails, billing records) enters the intelligence system through test fixtures or logs.",
+      "controls": [
+        "Tests use synthetic fixtures only; the classifier refuses the customer-data class outright rather than redacting it.",
+        "The intelligence system has no binding to any store that holds customer data."
+      ],
+      "owners": ["INT-003", "INT-015"],
+      "negative_tests": [
+        { "id": "NT-T16-a", "test": "A record classified customer-data is refused at ingest and never written to quarantine.", "owner": "INT-015", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T17",
+      "category": "cross-environment",
+      "stage": "ingest",
+      "threat": "One Worker holds every binding, so a compromise of the internet-facing ingest path could also write or delete evidence and releases and bypass the trust-zone separation (independent review of #1069, finding 1).",
+      "controls": [
+        "Before INT-013 gives ingest a live route, ingest, processing and release run as separate Workers, each with least-privilege bindings: ingest gets quarantine (write) and the queue producer only; processing gets the queue consumer, quarantine (read), evidence and D1; releases are written by the release identity only.",
+        "The binding inventory names, for each Worker, the bindings it may hold, and INT-003 checks each config against its own entry."
+      ],
+      "owners": ["INT-002", "INT-013"],
+      "negative_tests": [
+        { "id": "NT-T17-a", "test": "An ingest Worker config that binds evidence, releases or D1 is refused by the isolation check.", "owner": "INT-002", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T18",
+      "category": "poisoning",
+      "stage": "release",
+      "threat": "The release signing key or the collector's upload key is stolen, misused or lost, so forged releases or uploads verify.",
+      "controls": [
+        "Signing keys are held only in the store named by INT-004 for that identity, never in the repository or a Worker var, with documented custody, rotation and revocation.",
+        "Clients pin the release public key and accept a key change only through a signed rotation notice; a revoked key id is refused."
+      ],
+      "owners": ["INT-004", "INT-027"],
+      "negative_tests": [
+        { "id": "NT-T18-a", "test": "A manifest signed by a revoked key id, or by a key the client has not pinned, is refused.", "owner": "INT-027", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T19",
+      "category": "compromised-client",
+      "stage": "sync",
+      "threat": "The sync client writes outside its directory or executes content when it unpacks a release on an engineer machine (path traversal, symlinks, executable bits, content run by local tooling).",
+      "controls": [
+        "The client writes only under its own data directory, refuses absolute paths, .. segments and links, and never sets executable bits.",
+        "Released content is data: local tooling reads it, never executes it."
+      ],
+      "owners": ["INT-028"],
+      "negative_tests": [
+        { "id": "NT-T19-a", "test": "A signed release listing ../x, an absolute path or a symlink entry is refused, and nothing is written outside the data directory.", "owner": "INT-028", "status": "specified" }
+      ]
+    },
+    {
+      "id": "T20",
+      "category": "untrusted-pr-artifact",
+      "stage": "collector",
+      "threat": "A compromised GitHub Action or npm dependency in the collector or deploy path exfiltrates the upload credential or alters what is collected or deployed (supply chain).",
+      "controls": [
+        "Every action is pinned to a full commit SHA (scripts/action-pins.mjs) and the collector installs from the lockfile only.",
+        "The collector and deploy jobs run with the minimum token permissions, and their credentials are scoped to the intelligence account only."
+      ],
+      "owners": ["INT-005", "INT-011"],
+      "negative_tests": [
+        { "id": "NT-T20-a", "test": "A collector or deploy workflow with an action not pinned to a SHA, or with write permissions it does not need, is refused by the workflow lint.", "owner": "INT-011", "status": "specified" }
+      ]
+    }
+  ]
+}

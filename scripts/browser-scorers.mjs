@@ -52,14 +52,37 @@ const MAP_INV_RE = new RegExp(`\\(\\s*${IDENT}\\s*-\\s*${NUM}\\s*\\)\\s*\\/\\s*$
 const SCORE_LIKE = /score|composite|^hs$|_h_s$/i;
 const WEIGHT_RE = /[A-Za-z_$][\w$]*\s*\*\s*(0?\.\d+)\b/g;
 
-function isComment(line) {
-  const t = line.trim();
-  return t.startsWith("//") || t.startsWith("*") || t.startsWith("/*");
+// The code on each line with comments removed. Block comments are removed
+// wherever they sit, across lines, so code before or after one on the same
+// line is still scanned (`/* why */ return score >= 700`). A line comment is
+// removed only when it starts the line: a "//" later in a line may be inside
+// a string, such as a URL.
+export function codeLines(lines) {
+  let inBlock = false;
+  return lines.map((line) => {
+    let out = "";
+    let i = 0;
+    while (i < line.length) {
+      if (inBlock) {
+        const end = line.indexOf("*/", i);
+        if (end < 0) { i = line.length; break; }
+        inBlock = false;
+        i = end + 2;
+        out += " ";
+        continue;
+      }
+      const start = line.indexOf("/*", i);
+      if (start < 0) { out += line.slice(i); break; }
+      out += line.slice(i, start);
+      inBlock = true;
+      i = start + 2;
+    }
+    return out.trim().startsWith("//") ? "" : out;
+  });
 }
 
 function enclosingFunction(lines, i) {
   for (let j = i; j >= 0; j--) {
-    if (isComment(lines[j])) continue;
     for (const re of FN_RES) {
       const m = lines[j].match(re);
       if (m) return m[1];
@@ -70,7 +93,7 @@ function enclosingFunction(lines, i) {
 
 /** Scan one file's source. `file` is the repository-relative path. */
 export function scanSource(file, text) {
-  const lines = String(text).split("\n");
+  const lines = codeLines(String(text).split("\n"));
   const sites = new Map();
   const severity = [];
   const bandClass = [];
@@ -86,7 +109,7 @@ export function scanSource(file, text) {
     return s;
   };
   lines.forEach((line, i) => {
-    if (isComment(line)) return;
+    if (!line.trim()) return;
     for (const m of line.matchAll(FLOOR_RE)) floors.add(Number(m[1]));
     const hit = (n) => {
       const fn = enclosingFunction(lines, i);

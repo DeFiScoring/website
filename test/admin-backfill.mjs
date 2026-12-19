@@ -7,7 +7,7 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { eip191Digest } from "../worker/lib/auth.js";
 import worker from "../worker/index.js";
-import { runBackfillTick } from "../worker/lib/backfill.js";
+import { runBackfillTick, planBackfill } from "../worker/lib/backfill.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -38,6 +38,11 @@ const anon = await call("/api/admin/backfill", { method: "POST", body: JSON.stri
 check("signed out: plan refused", anon.status === 401 || anon.status === 403, anon.status);
 const nonAdmin = await call("/api/admin/backfill", { method: "POST", body: JSON.stringify(SPEC), headers: { cookie } });
 check("non-admin session: plan refused", nonAdmin.status === 403, nonAdmin.status);
+{
+  // #148 item 7: backfill progress rides on admin health, which stays admin-only.
+  const h = await call("/api/admin/health", { headers: { cookie } });
+  check("non-admin session: admin health (with backfill progress) refused", h.status === 403 && !(await h.text()).includes("backfills"), h.status);
+}
 
 await env.HEALTH_DB.prepare("UPDATE users SET is_admin = 1 WHERE primary_wallet = ?").bind(addr).run();
 const dry = await (await call("/api/admin/backfill?dry_run=1", { method: "POST", body: JSON.stringify(SPEC), headers: { cookie } })).json();
@@ -74,6 +79,30 @@ check("every write left an audit entry (plan, start, pause), and refusals none",
   await env.HEALTH_DB.exec("DROP TRIGGER fail_audit");
   const n = (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM admin_audit_log WHERE action = 'backfill.resume'").first()).n;
   check("an audit write failure is a 503 audit_unavailable, not an unrecorded success", r.status === 503 && body.error === "audit_unavailable" && n === 0, { status: r.status, body, n });
+}
+
+{
+  // #148 item 7: admin health lists backfill progress. A plan with one
+  // partition done carrying one gap and one partition still pending.
+  await planBackfill(env, { id: "gap-1", source_id: "fixture-prices", adapter: "fixture", partitions: ["x", "y"] });
+  await env.HEALTH_DB.prepare("UPDATE job_checkpoints SET cursor = ?, updated_at = updated_at + 1 WHERE job = 'backfill' AND partition_key = 'gap-1:x'")
+    .bind(JSON.stringify({ page: "4", state: "done", gaps: [{ page: 2, reason: "http_503", at: 1 }], pages_done: 3, attempts: 0, rewinds: 0, block: null, rows: 5 })).run();
+  const res = await call("/api/admin/health", { headers: { cookie } });
+  const body = await res.json();
+  const g = (body.backfills || []).find((b) => b.id === "gap-1");
+  check("admin health lists a backfill with one gap: status, partitions done/total, gap count",
+    res.status === 200 && g && g.status === "planned" && g.partitions_done === 1 && g.partitions_total === 2 && g.gaps === 1, body.backfills);
+  const h1 = (body.backfills || []).find((b) => b.id === "hist-1");
+  const hr = await (await call("/api/admin/backfill/hist-1", { headers: { cookie } })).json();
+  check("admin health also lists the earlier backfill, newest first, with the status its report gives",
+    h1 && h1.status === hr.backfill?.status && h1.partitions_total === 2 && h1.gaps === 0 && body.backfills[0].id === "gap-1", { backfills: body.backfills, report: hr.backfill?.status });
+
+  // Old schema: no job_checkpoints table. backfills is null, health still 200.
+  await env.HEALTH_DB.exec("DROP TABLE job_checkpoints");
+  const old = await call("/api/admin/health", { headers: { cookie } });
+  const oldBody = await old.json();
+  check("old schema (no job_checkpoints): backfills is null and admin health still answers 200",
+    old.status === 200 && oldBody.success === true && "backfills" in oldBody && oldBody.backfills === null, { status: old.status, backfills: oldBody.backfills });
 }
 
 const failed = results.filter((r) => !r.ok);

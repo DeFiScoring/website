@@ -12,7 +12,6 @@
 //   - The issue's three failing fixtures fail.
 //
 // Strict expected failures, owned elsewhere:
-//   - `card_ref` on the registry entries (S08, worker/lib/model-registry.js);
 //   - the status sentence on the shared surfaces (methodology.md, api.md, the
 //     wallet breakdown and the protocol score view).
 // Each fails this suite, asking for its entry to be removed, once it starts
@@ -33,7 +32,6 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 600)));
 }
 const KNOWN_GAPS = {
-  "registry:card_ref": "S08: set card_ref on the legacy entries (#524)",
   "surface:methodology-wallet": "shared methodology.md §1 hunk (#524)",
   "surface:methodology-protocol": "shared methodology.md §3 hunk (#524)",
   "surface:api-protocol": "shared api.md §3A hunk (#524)",

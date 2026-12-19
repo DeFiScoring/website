@@ -107,6 +107,11 @@ for (const { quantity, label } of owners) {
 check("no label string is shared between two quantities, pillar tiers, the absent-score label, protocol bands or RWA grades/tiers (beyond the recorded RWA tier clash)", clashes.length === 0, clashes);
 check("wallet_creditworthiness labels are the wallet band labels, by reference",
   JSON.stringify(QUANTITIES.wallet_creditworthiness.labels) === JSON.stringify(BANDS.map((b) => b.label)));
+check("#174 must_not_compare_with is symmetric: if A must not be compared with B, B must not be compared with A",
+  QUANTITY_KEYS.every((a) => QUANTITIES[a].must_not_compare_with.every((b) => QUANTITIES[b].must_not_compare_with.includes(a))),
+  QUANTITY_KEYS.flatMap((a) => QUANTITIES[a].must_not_compare_with.filter((b) => !QUANTITIES[b].must_not_compare_with.includes(a)).map((b) => `${b} lacks ${a}`)));
+check("#174 the inventory covers the public coverage numbers (item coverage, the /api/v1/coverage ratios)",
+  ["snapshot_item_coverage", "v1_coverage_entity_ratio", "v1_coverage_cap_weighted_ratio"].every((id) => LEGACY_INVENTORY.some((i) => i.id === id)));
 check("must_not_compare_with names only real quantities and never itself",
   QUANTITY_KEYS.every((k) => QUANTITIES[k].must_not_compare_with.every((o) => o !== k && QUANTITIES[o])));
 check("wallet_creditworthiness is bound to wallet subjects only",

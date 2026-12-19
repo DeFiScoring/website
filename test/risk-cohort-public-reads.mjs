@@ -1,9 +1,9 @@
 /* Public reads trigger no provider collection (#182): with a published first-cohort snapshot and
  * stored risk evidence in the database, every public read path this work touches is driven with a
  * fail-closed fetch spy, and no outbound request may happen. Paths:
- *  - the snapshot reads (worker/handlers/snapshots.js; not routed yet, called directly),
+ *  - the snapshot reads (worker/handlers/snapshots.js), called directly,
  *  - every GET in V1_ROUTES through handleV1 and through worker.fetch (the deployed entry point),
- *  - the snapshot paths through worker.fetch (unrouted today: a typed 404, still no fetch),
+ *  - the snapshot paths through worker.fetch (routed by the v1 dispatcher, #179; HEALTH_DB only),
  *  - the reviewer export and recompute (worker/lib/risk-cohort.js).
  * A static check also proves no module reachable from these paths imports a collector or provider.
  * Synthetic and offline. Standalone: `node test/risk-cohort-public-reads.mjs`.
@@ -63,7 +63,7 @@ const statuses = {};
 const drive = async (label, fn) => {
   try { const r = await fn(); statuses[label] = r ? r.status : null; } catch (e) { statuses[label] = `threw:${e.message.slice(0, 80)}`; }
 };
-const env = { HEALTH_DB: db, DB: db };
+const env = { HEALTH_DB: db };
 const sid = pub.snapshot_id;
 const SNAP_PATHS = [
   `/api/v1/snapshots/latest?cohort=${COHORT}`,
@@ -91,6 +91,9 @@ const worker = (await import("../worker/index.js")).default;
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 for (const p of [...V1_GETS, ...SNAP_PATHS]) await drive(`worker.fetch ${p}`, () => worker.fetch(req(p), env, ctx));
 check("the same paths through worker.fetch (the deployed entry point) make no outbound request", calls.length === 0, calls);
+check("snapshot paths through worker.fetch answer as the handler does (routed, #179)",
+  SNAP_PATHS.every((p) => statuses[`worker.fetch ${p}`] === statuses[`handleSnapshots ${p}`]),
+  SNAP_PATHS.map((p) => [p, statuses[`handleSnapshots ${p}`], statuses[`worker.fetch ${p}`]]));
 check("…every one answered (no path fell through to a provider call)", [...V1_GETS, ...SNAP_PATHS].every((p) => typeof statuses[`worker.fetch ${p}`] === "number"), statuses);
 
 for (const m of MEMBERS) {

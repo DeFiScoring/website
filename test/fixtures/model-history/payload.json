@@ -167,7 +167,7 @@
    "unranked": 0,
    "entity_coverage": "1.000000",
    "cap_weighted_coverage": null,
-   "snapshot_id": "2a38fc0565f31955f8bafca7a6dfb421f4f31763be112a952a37154fcfe5345f"
+   "snapshot_id": "a98bf490861faf7fd9a1262784f2e24aa6c679abbf4c9cd56974de2824926330"
   },
   {
    "snapshot_date": "2026-12-02",
@@ -181,7 +181,7 @@
    "unranked": 0,
    "entity_coverage": "1.000000",
    "cap_weighted_coverage": null,
-   "snapshot_id": "652534e77815500d27c3d70bed1bd049303fdddcbac9c6cfcafda24b05ce7ea4"
+   "snapshot_id": "d411a96f4e89c5a02cc95735dddc18d365c0c38dae0cac0c229c341246e9b187"
   },
   {
    "snapshot_date": "2026-12-03",
@@ -210,7 +210,7 @@
    "unranked": 0,
    "entity_coverage": "1.000000",
    "cap_weighted_coverage": null,
-   "snapshot_id": "dc3148e3d902b68421f0cf2d92a73f617fc29a0d374ff7435f912c0af6d6d798"
+   "snapshot_id": "91977bd4b7e538256e5595c7e125d517df0180f8b2c52b0e269cdecc8047977b"
   },
   {
    "snapshot_date": "2026-12-05",
@@ -224,7 +224,7 @@
    "unranked": 0,
    "entity_coverage": "1.000000",
    "cap_weighted_coverage": null,
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be"
   },
   {
    "snapshot_date": "2026-12-06",
@@ -238,12 +238,12 @@
    "unranked": 0,
    "entity_coverage": "1.000000",
    "cap_weighted_coverage": null,
-   "snapshot_id": "93b319a6eaa0a7e4a9256f745147e9c4d04ed079ec889fee7eabe087364ff95d"
+   "snapshot_id": "6964a46aadc75f38381dfeeb24bfbeeb885ddfd78b5de166b60da6a3d297e5d5"
   }
  ],
  "revisions": [
   {
-   "revision_id": "2a38fc0565f3:asset:asset:synthetic/stable-06:dimension.peg",
+   "revision_id": "a98bf490861f:asset:asset:synthetic/stable-06:dimension.peg",
    "revised_at": "2026-12-03",
    "snapshot_date": "2026-12-01",
    "subject": "asset:asset:synthetic/stable-06",
@@ -253,11 +253,11 @@
    "reason": "data_correction",
    "reason_status": "recorded",
    "explanation": "feed_b restated its 1 Dec price for stable-06",
-   "snapshot_id": "2a38fc0565f31955f8bafca7a6dfb421f4f31763be112a952a37154fcfe5345f",
-   "revision_of": "8ef5cae1dcc5d4d0e6b9b400f2ebdd8d0ea97fe041770a410775e33d0ac8cfe0"
+   "snapshot_id": "a98bf490861faf7fd9a1262784f2e24aa6c679abbf4c9cd56974de2824926330",
+   "revision_of": "6f889cf60cd19608501b0ac78f57e448d7cb10b0999953a9235e49277edd3cb5"
   },
   {
-   "revision_id": "2a38fc0565f3:asset:asset:synthetic/stable-06:overall",
+   "revision_id": "a98bf490861f:asset:asset:synthetic/stable-06:overall",
    "revised_at": "2026-12-03",
    "snapshot_date": "2026-12-01",
    "subject": "asset:asset:synthetic/stable-06",
@@ -267,11 +267,11 @@
    "reason": "data_correction",
    "reason_status": "recorded",
    "explanation": "feed_b restated its 1 Dec price for stable-06",
-   "snapshot_id": "2a38fc0565f31955f8bafca7a6dfb421f4f31763be112a952a37154fcfe5345f",
-   "revision_of": "8ef5cae1dcc5d4d0e6b9b400f2ebdd8d0ea97fe041770a410775e33d0ac8cfe0"
+   "snapshot_id": "a98bf490861faf7fd9a1262784f2e24aa6c679abbf4c9cd56974de2824926330",
+   "revision_of": "6f889cf60cd19608501b0ac78f57e448d7cb10b0999953a9235e49277edd3cb5"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-01:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-01:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-01",
@@ -282,11 +282,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-02:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-02:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-02",
@@ -297,11 +297,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-03:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-03:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-03",
@@ -312,11 +312,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-04:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-04:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-04",
@@ -327,11 +327,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-05:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-05:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-05",
@@ -342,11 +342,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-06:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-06:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-06",
@@ -357,11 +357,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-07:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-07:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-07",
@@ -372,11 +372,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-08:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-08:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-08",
@@ -387,11 +387,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-09:label",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-09:label",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-09",
@@ -402,11 +402,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-09:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-09:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-09",
@@ -417,11 +417,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-09:overall",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-09:overall",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-09",
@@ -432,11 +432,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-10:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-10:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-10",
@@ -447,11 +447,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-11:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-11:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-11",
@@ -462,11 +462,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-12:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-12:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-12",
@@ -477,11 +477,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-13:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-13:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-13",
@@ -492,11 +492,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-14:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-14:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-14",
@@ -507,11 +507,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-15:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-15:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-15",
@@ -522,11 +522,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-16:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-16:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-16",
@@ -537,11 +537,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-17:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-17:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-17",
@@ -552,11 +552,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-18:label",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-18:label",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-18",
@@ -567,11 +567,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-18:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-18:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-18",
@@ -582,11 +582,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-18:overall",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-18:overall",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-18",
@@ -597,11 +597,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-19:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-19:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-19",
@@ -612,11 +612,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-20:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-20:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-20",
@@ -627,11 +627,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-21:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-21:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-21",
@@ -642,11 +642,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-22:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-22:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-22",
@@ -657,11 +657,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-23:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-23:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-23",
@@ -672,11 +672,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-24:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-24:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-24",
@@ -687,11 +687,11 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   },
   {
-   "revision_id": "19620536fe57:asset:asset:synthetic/stable-25:model_version",
+   "revision_id": "6d479ae33c38:asset:asset:synthetic/stable-25:model_version",
    "revised_at": "2026-12-06",
    "snapshot_date": "2026-12-05",
    "subject": "asset:asset:synthetic/stable-25",
@@ -702,8 +702,8 @@
    "reason_status": "recorded",
    "explanation": "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0",
    "rolled_back_version": "1.1.0",
-   "snapshot_id": "19620536fe57a2eecb23d44708cfc2e2161a3fcf12254bdd7a3a02e365fc0577",
-   "revision_of": "d31d843cd586489b983b75a5dd9e05d97da742ec6ea8b08bf4db5e62f15c9e91"
+   "snapshot_id": "6d479ae33c389836c4d46aaf9f000a27182f352a210c7d87212115de24bb28be",
+   "revision_of": "717de42a55c6fc556c5b56f2594b4111bead4213b29b4bffa44a0220fd0e29f6"
   }
  ],
  "checks": {
@@ -711,5 +711,5 @@
   "revisions_without_kind": 0,
   "undated_periods": 4
  },
- "records_hash": "ac239ec354580573712a5fbd4d2d80f597a69d029d429f912d37ea82624cbd2e"
+ "records_hash": "ccc745e75c730f14fd34d8b056e224263caebc9fb02979207f2d606054d12ee1"
 }

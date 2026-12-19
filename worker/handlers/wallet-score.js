@@ -24,6 +24,7 @@ import { failedInputs, markFailedInputs, hasFailedInputs } from '../lib/score-in
 import { scoringBudgetExhausted } from '../lib/scoring-fetch.js';
 import { walletSubject } from '../lib/subject.js';
 import { walletAdditive } from '../lib/legacy-additive.js';
+import { scoreFreshness } from '../lib/score-freshness.js';
 
 // The unit the score is computed in. Not a preference — a property of the
 // model. pillarPortfolioHealth buckets portfolio size against fixed dollar
@@ -75,7 +76,10 @@ export async function handleWalletScore(request, env, baseHeaders = {}) {
   const { result } = await scoreAndPersistWallet(env, url.origin, address, { chainFilter, allChains, chainsToScan, requestedFiat });
   // Additive fields only (#180): quantity and scale, stated scored or not.
   // The result itself is what was persisted; it is not changed.
-  return jsonRes(walletAdditive(result), 200, baseHeaders);
+  // #146: `as_of` (the time the score describes, its own `timestamp`) and
+  // `freshness` (the wallet_score budget's label for it), scored or not.
+  // Added to the served body only, never to the stored row.
+  return jsonRes(walletAdditive({ ...result, ...scoreFreshness(result.timestamp) }), 200, baseHeaders);
 }
 
 /**

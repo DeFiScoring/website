@@ -40,6 +40,7 @@ import { fileURLToPath } from "node:url";
 
 export const STATES = ["match", "behind", "ahead/unknown-commit", "unknown-release", "mixed", "unreachable"];
 const SHA_RE = /^[0-9a-f]{7,40}$/i;
+const VERSION_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function get(fetchImpl, url, { timeoutMs, retries, retryDelayMs }) {
   let last;
@@ -62,7 +63,16 @@ export function readWorker(r) {
   let j; try { j = JSON.parse(r.body); } catch { return { unknown: "/health body is not JSON" }; }
   if (!j.release) return { unknown: "/health reports release null (deployed without RELEASE_SHA)" };
   if (!SHA_RE.test(j.release)) return { unknown: `/health release ${JSON.stringify(j.release)} is not a commit id` };
-  return { sha: j.release.toLowerCase() };
+  const out = { sha: j.release.toLowerCase() };
+  // The Worker's own version id (#585, owner decision A of 2026-12-16): the
+  // version_metadata binding's id, reported on /health as `version`. Absent
+  // or null until the binding is deployed; anything else that is not a
+  // version id is kept as `version_invalid`, never treated as one.
+  if (j.version != null) {
+    if (typeof j.version === "string" && VERSION_RE.test(j.version)) out.version_id = j.version.toLowerCase();
+    else out.version_invalid = String(JSON.stringify(j.version)).slice(0, 80);
+  }
+  return out;
 }
 export function readSite(r) {
   if (r.error) return { unreachable: r.error };

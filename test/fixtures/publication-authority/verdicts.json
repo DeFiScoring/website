@@ -1,0 +1,125 @@
+{
+ "note": "Synthetic stand-ins P01-P10 for the F01-F10 serving fixtures, which wait on #179/#198. Ids and verdicts only; no bodies.",
+ "rows": [
+  {
+   "fixture": "P01",
+   "route": "/v1/assets/{id}/rating",
+   "method": "GET",
+   "if_none_match": false,
+   "http": 200,
+   "cache_control": "public, max-age=60, must-revalidate",
+   "body_status": "populated",
+   "package": "A",
+   "verdict": "serve_current",
+   "reason": "current"
+  },
+  {
+   "fixture": "P02",
+   "route": "/v1/assets/{id}/rating",
+   "method": "GET",
+   "if_none_match": true,
+   "http": 304,
+   "cache_control": "public, max-age=60, must-revalidate",
+   "body_status": null,
+   "package": "B",
+   "verdict": "revalidate",
+   "reason": "unchanged"
+  },
+  {
+   "fixture": "P03",
+   "route": "/v1/assets/{id}/rating",
+   "method": "GET",
+   "if_none_match": true,
+   "http": 200,
+   "cache_control": "no-store",
+   "body_status": "unavailable",
+   "package": "A",
+   "verdict": "denied",
+   "reason": "superseded"
+  },
+  {
+   "fixture": "P04",
+   "route": "/v1/assets/{id}/rating",
+   "method": "HEAD",
+   "if_none_match": true,
+   "http": 200,
+   "cache_control": "no-store",
+   "body_status": null,
+   "package": "A",
+   "verdict": "denied",
+   "reason": "withdrawn"
+  },
+  {
+   "fixture": "P05",
+   "route": "/v1/assets/{id}/rating",
+   "method": "GET",
+   "if_none_match": false,
+   "http": 200,
+   "cache_control": "public, max-age=60, must-revalidate",
+   "body_status": "populated",
+   "package": "NEG",
+   "verdict": "serve_current",
+   "reason": "current"
+  },
+  {
+   "fixture": "P06",
+   "route": "/v1/assets/{id}/rating",
+   "method": "GET",
+   "if_none_match": false,
+   "http": 200,
+   "cache_control": "no-store",
+   "body_status": "unavailable",
+   "package": "ME",
+   "verdict": "denied",
+   "reason": "missing_evidence"
+  },
+  {
+   "fixture": "P07",
+   "route": "/v1/assets/{id}/rating",
+   "method": "GET",
+   "if_none_match": false,
+   "http": 200,
+   "cache_control": "no-store",
+   "body_status": "unavailable",
+   "package": "MIX",
+   "verdict": "denied",
+   "reason": "identity_conflict"
+  },
+  {
+   "fixture": "P08",
+   "route": "/v1/assets/{id}/rating",
+   "method": "GET",
+   "if_none_match": false,
+   "http": 200,
+   "cache_control": "no-store",
+   "body_status": "unavailable",
+   "package": "CD",
+   "verdict": "denied",
+   "reason": "control_read_outage"
+  },
+  {
+   "fixture": "P09",
+   "route": "/v1/assets/{id}/rating",
+   "method": "GET",
+   "if_none_match": false,
+   "http": 200,
+   "cache_control": "no-store",
+   "body_status": "unavailable",
+   "package": "UNK",
+   "verdict": "denied",
+   "reason": "authority_unknown"
+  },
+  {
+   "fixture": "P10",
+   "route": "/v1/assets/{id}/rating",
+   "method": "GET",
+   "if_none_match": false,
+   "http": 200,
+   "cache_control": "no-store",
+   "body_status": "populated",
+   "package": "A",
+   "verdict": "serve_stale_marked",
+   "reason": "superseded"
+  }
+ ]
+}

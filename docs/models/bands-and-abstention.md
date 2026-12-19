@@ -61,7 +61,7 @@ Stable codes, in precedence order. The first that applies is the primary reason;
 | `below_onboarding_threshold` | Fails a set onboarding threshold | yes, if assessed |
 | `required_dimension_insufficient` | A required dimension is missing or unusable | yes, if assessed |
 | `sources_in_conflict` | A required dimension has unresolved source conflict | yes, if assessed |
-| `input_stale` | A required input is older than `max_input_age_days` | yes, if assessed |
+| `input_stale` | A required input is older than `max_input_age_days`, or an assessed required dimension carries no parseable `as_of` (an undated input cannot be checked, so it is never read as fresh) | yes, if assessed |
 
 ## 6. Publication states
 

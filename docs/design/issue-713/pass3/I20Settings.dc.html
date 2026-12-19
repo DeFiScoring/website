@@ -118,11 +118,51 @@ table.t20 caption{text-align:left;color:#A3A3A3;font-size:14px;padding:0 0 6px 0
           </li>
         </sc-for>
       </ul>
-      <h2 style="margin: 4px 0 0 0; font-size: 18px">Billing and API</h2>
+      <h2 style="margin: 4px 0 0 0; font-size: 18px">Billing</h2>
+      <div role="group" aria-label="Prototype billing status" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
+        <span style="font-size: 14px; color: #A3A3A3">Prototype:</span>
+        <sc-for list="{{ billStates }}" as="b" hint-placeholder-count="3">
+          <button type="button" onClick="{{ b.pick }}" aria-pressed="{{ b.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 8px; cursor: pointer; color: {{ b.fg }}; background: {{ b.bg }}; border: 1px solid {{ b.bd }}">{{ b.label }}</button>
+        </sc-for>
+      </div>
       <dl style="margin: 0; display: flex; flex-direction: column">
-        <div style="display: flex; gap: 12px; border-top: 1px solid #222; padding: 8px 0"><dt style="flex: 0 0 96px; color: #A3A3A3; font-size: 15px">Plan</dt><dd style="margin: 0">[TEST PLAN] · [TEST PRICE] · <a href="B21Phone.dc.html">Manage</a></dd></div>
-        <div style="display: flex; gap: 12px; border-top: 1px solid #222; padding: 8px 0"><dt style="flex: 0 0 96px; color: #A3A3A3; font-size: 15px">API key</dt><dd style="margin: 0">One sandbox key, masked: <code>sk_test_••••a1f3</code> · <a href="G22Phone.dc.html">Keys</a></dd></div>
+        <div style="display: flex; gap: 12px; border-top: 1px solid #222; padding: 8px 0"><dt style="flex: 0 0 96px; color: #A3A3A3; font-size: 15px">Plan</dt><dd style="margin: 0">[TEST PLAN]</dd></div>
+        <div style="display: flex; gap: 12px; border-top: 1px solid #222; padding: 8px 0"><dt style="flex: 0 0 96px; color: #A3A3A3; font-size: 15px">Price</dt><dd style="margin: 0">[TEST PRICE]</dd></div>
+        <div style="display: flex; gap: 12px; border-top: 1px solid #222; padding: 8px 0"><dt style="flex: 0 0 96px; color: #A3A3A3; font-size: 15px">Status</dt><dd style="margin: 0; font-weight: 600; color: {{ billFg }}">{{ billStatus }}</dd></div>
+        <div style="display: flex; gap: 12px; border-top: 1px solid #222; padding: 8px 0"><dt style="flex: 0 0 96px; color: #A3A3A3; font-size: 15px">{{ renewKey }}</dt><dd style="margin: 0">{{ renewVal }}</dd></div>
       </dl>
+      <div role="status" style="font-size: 15px; color: {{ billFg }}; border: 1px solid {{ billBd }}; background: {{ billBg }}; border-radius: 6px; padding: 10px 12px">{{ billNote }}</div>
+      <a href="B21Phone.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">{{ billLink }}</a>
+
+      <h2 style="margin: 4px 0 0 0; font-size: 18px">API keys</h2>
+      <div role="group" aria-label="Prototype key list" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
+        <span style="font-size: 14px; color: #A3A3A3">Prototype:</span>
+        <sc-for list="{{ keyStates }}" as="b" hint-placeholder-count="3">
+          <button type="button" onClick="{{ b.pick }}" aria-pressed="{{ b.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 8px; cursor: pointer; color: {{ b.fg }}; background: {{ b.bg }}; border: 1px solid {{ b.bd }}">{{ b.label }}</button>
+        </sc-for>
+      </div>
+      <sc-if value="{{ noKeys }}" hint-placeholder-val="{{ false }}">
+        <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+          <strong>No keys yet</strong>
+          <span style="font-size: 15px; color: #C4C4C4">Create a read-only sandbox key to start. Sandbox answers with fixture data only. The full key is shown once, at creation.</span>
+          <a href="G22Phone.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; font-weight: 600; text-decoration: none; border-radius: 6px; color: #0A0A0A; background: #00F5FF">Create sandbox key</a>
+        </div>
+      </sc-if>
+      <ul aria-label="Sandbox keys" style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+        <sc-for list="{{ keys }}" as="k" hint-placeholder-count="2">
+          <li style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; color: {{ k.fg }}">
+            <div style="display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap"><strong style="text-decoration: {{ k.strike }}">{{ k.name }}</strong><span style="font-size: 14px; color: {{ k.stFg }}; border: 1px solid {{ k.stBd }}; border-radius: 4px; padding: 0 6px">{{ k.st }}</span></div>
+            <code style="font-family: ui-monospace, Menlo, monospace; font-size: 15px; text-decoration: {{ k.strike }}">{{ k.mask }} · sandbox</code>
+            <span style="font-size: 14px; color: #C4C4C4">Scope: read only · {{ k.scopes }}</span>
+            <span style="font-size: 14px; color: #C4C4C4">Created {{ k.created }} · {{ k.used }}</span>
+          </li>
+        </sc-for>
+      </ul>
+      <p style="margin: 0; border-top: 1px solid #222; padding: 8px 0 0 0; font-weight: 600">Production keys: none</p>
+      <p style="margin: 0; font-size: 14px; color: #A3A3A3">Keys are never shown in full after creation. A revoked key cannot be restored.</p>
+      <sc-if value="{{ hasKeys }}" hint-placeholder-val="{{ true }}">
+        <a href="G22Phone.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Manage keys and usage</a>
+      </sc-if>
     </sc-if>
 
     <!-- U025 privacy preferences -->
@@ -298,16 +338,17 @@ table.t20 caption{text-align:left;color:#A3A3A3;font-size:14px;padding:0 0 6px 0
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["list","loading","error","offline","fx","seats","invite-expired","invite-seats","consent","export","delete","viewer"],"default":"list"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["list","loading","error","offline","fx","seats","invite-expired","invite-seats","consent","export","delete","viewer","wallets","pay-failed","cancel-end","keys-revoked","no-keys"],"default":"list"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   constructor(p) {
     super(p);
     const s = this.props.scenario ?? 'list';
-    const base = { sec: 'list', mode: 'ok', online: true, role: 'owner', msg: '', msgKind: 'info', tick: 0, changes: [], full: {}, unwatched: {}, prefs: { store: true, assist: true, analytics: false, email: true, fullAddr: false }, fx: 'USD', seatsRevoked: false, confirmRevoke: false, resent: false, inv: 'expired', asked: false, withdrawn: {}, saved: {}, exState: 'idle', corr: '', corrMsg: '', delAck: false, delDone: false };
+    const base = { sec: 'list', mode: 'ok', online: true, role: 'owner', msg: '', msgKind: 'info', tick: 0, changes: [], full: {}, unwatched: {}, prefs: { store: true, assist: true, analytics: false, email: true, fullAddr: false }, fx: 'USD', seatsRevoked: false, confirmRevoke: false, resent: false, inv: 'expired', asked: false, withdrawn: {}, saved: {}, exState: 'idle', corr: '', corrMsg: '', delAck: false, delDone: false, bill: 'active', keyset: 'one' };
     const S = {
       loading: { mode: 'loading' }, error: { mode: 'error' }, offline: { online: false, sec: 'privacy' }, fx: { sec: 'fiat', fx: 'GBP' },
       seats: { sec: 'team' }, 'invite-expired': { sec: 'invite', inv: 'expired', role: 'member' }, 'invite-seats': { sec: 'invite', inv: 'seats', role: 'member' },
-      consent: { sec: 'consent' }, export: { sec: 'export' }, delete: { sec: 'delete' }, viewer: { role: 'viewer' }
+      consent: { sec: 'consent' }, export: { sec: 'export' }, delete: { sec: 'delete' }, viewer: { role: 'viewer' },
+      wallets: { sec: 'wallets' }, 'pay-failed': { sec: 'wallets', bill: 'failed' }, 'cancel-end': { sec: 'wallets', bill: 'cancel' }, 'keys-revoked': { sec: 'wallets', keyset: 'revoked' }, 'no-keys': { sec: 'wallets', keyset: 'none' }
     };
     this.state = { ...base, ...(S[s] || {}) };
   }
@@ -365,6 +406,23 @@ class Component extends DCLogic {
     // wallets (U022)
     const WL = [['W1', 'Ethereum', '0x5a1c00000000000000000000000000000000009e02', '0x5a1c…9e02', 'Watched', '#E5E5E5', 'P-01 and P-02 · Aave V3 Core. P-02 has a missing oracle price.'], ['W2', 'Base', '0x7b3d0000000000000000000000000000000000c4a1', '0x7b3d…c4a1', 'Unsupported', W, 'Kept and listed, not scored in research mode. P-03 stays as excluded exposure.']];
     const wallets = WL.filter(w => !st.unwatched[w[0]]).map(([id, chain, full, short, s, sf, note]) => ({ id, chain, addr: st.full[id] ? full : short, st: s, stFg: sf, note, exp: st.full[id] ? 'true' : 'false', tLabel: st.full[id] ? 'Show short address' : 'Show full address', toggle: () => this.setState({ full: { ...st.full, [id]: !st.full[id] } }), unlink: () => say(st.online ? 'Stopped watching ' + id + '. Its history stays in dated reports.' : 'Stop watching ' + id + ' is queued offline and takes effect when you sync.', st.online ? 'ok' : 'warn', { unwatched: { ...st.unwatched, [id]: true }, changes: change('Stopped watching ' + id, false) }) }));
+
+    // billing (U022) · plan values as placeholders, same as B21 and K4C
+    const BS = {
+      active: { status: 'Active', fg: '#E5E5E5', bd: '#3A3A3A', bg: '#141414', rk: 'Renewal', rv: '[RENEWAL DATE]', note: 'Renews on [RENEWAL DATE]. No payment method is collected in this prototype.', link: 'Manage plan and invoices' },
+      failed: { status: 'Payment failed', fg: W, bd: '#6B5A0A', bg: '#1C1A0C', rk: 'Renewal', rv: '[RENEWAL DATE] · on hold', note: 'The last payment did not go through. Service continues during [GRACE PERIOD]. No card or bank details are collected here.', link: 'Manage payment' },
+      cancel: { status: 'Cancelled at period end', fg: '#E5E5E5', bd: '#3A3A3A', bg: '#141414', rk: 'Ends', rv: '[RENEWAL DATE] · does not renew', note: 'Everything keeps working until [RENEWAL DATE]. You can undo until then.', link: 'Manage or undo cancellation' }
+    };
+    const bs = BS[st.bill];
+    const billStates = [['active', 'Active'], ['failed', 'Payment failed'], ['cancel', 'Cancelled at period end']].map(([k, label]) => ({ label, ...chip(st.bill === k), pick: () => this.setState({ bill: k }) }));
+
+    // API keys (U022) · same fixture as G22Phone
+    const KA = { name: 'Key A · server', mask: 'dsk_sbx_••••3f2a', scopes: 'ratings:read, evidence:read', created: '2 Dec 2026', used: 'last used 12:04:52 UTC' };
+    const KB = { name: 'Key B · server', mask: 'dsk_sbx_••••8b1c', scopes: 'ratings:read, evidence:read', created: '15 Dec 2026 12:00 UTC', used: 'last used 12:04:40 UTC' };
+    const live = (k) => ({ ...k, st: 'Active', stFg: '#E5E5E5', stBd: '#3A3A3A', fg: '#F5F5F5', strike: 'none' });
+    const gone = (k, when) => ({ ...k, st: 'Revoked ' + when, stFg: '#A3A3A3', stBd: '#3A3A3A', fg: '#A3A3A3', strike: 'line-through', used: 'calls get 401 key_revoked' });
+    const keys = { one: [live(KA)], revoked: [live(KB), gone(KA, '15 Dec 2026 12:01:10 UTC')], none: [] }[st.keyset];
+    const keyStates = [['one', 'One key'], ['revoked', 'Revoked key'], ['none', 'No keys']].map(([k, label]) => ({ label, ...chip(st.keyset === k), pick: () => this.setState({ keyset: k }) }));
 
     // privacy (U025)
     const PR = [['store', 'Store watchlists and reports in my account', false], ['assist', 'Assisted analysis of my book', false], ['analytics', 'Product analytics', false], ['email', 'Email alerts', false], ['fullAddr', 'Show full addresses on this device', true]];
@@ -451,6 +509,8 @@ class Component extends DCLogic {
       sList: ok && sec === 'list', listLead: viewer ? 'You see your own account, consent receipts and data requests. Team sections stay closed.' : 'Account settings for Book North. Nothing here changes a score.', secs,
       sDenied: denied,
       sWallets: show('wallets'), wallets, noWallets: wallets.length === 0,
+      billStates, billStatus: bs.status, billFg: bs.fg, billBd: bs.bd, billBg: bs.bg, renewKey: bs.rk, renewVal: bs.rv, billNote: bs.note, billLink: bs.link,
+      keyStates, keys, noKeys: keys.length === 0, hasKeys: keys.length > 0,
       sPrivacy: show('privacy'), prefs, goConsent: () => this.setState({ sec: 'consent', from: 'privacy', msg: '' }),
       sFiat: show('fiat'), fxOpts, onFx: (e) => { const v = e.target.value; say(FX[v].ok ? 'Display currency set to ' + v + (st.online ? '.' : ' on this device; queued for your account.') : v + ' saved as your preference, but amounts stay in USD until a current ' + v + ' rate exists.', FX[v].ok ? 'ok' : 'warn', { fx: v, changes: change('Display currency ' + v, false) }); }, fxNote: fxc.note, fxFg: fxc.ok ? '#E5E5E5' : W, fxBd: fxc.ok ? '#3A3A3A' : '#6B5A0A', fxBg: fxc.ok ? '#141414' : '#1C1A0C', fxRows,
       sTeam: show('team'), seatLine, seatFg: full ? W : '#F5F5F5', people, teamFoot, confirmRevoke: st.confirmRevoke && owner, doRevoke: () => say('INV-33 revoked at ' + next + ' UTC. The link no longer works. 4 of 5 seats are in use or invited.', 'ok', { seatsRevoked: true, confirmRevoke: false, changes: change('Invitation INV-33 revoked', false) }), cancelRevoke: () => this.setState({ confirmRevoke: false }),
