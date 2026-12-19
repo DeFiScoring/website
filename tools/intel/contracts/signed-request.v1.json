@@ -1,0 +1,71 @@
+{
+  "$comment": "INT-018 (DeFiScoring/website#1086) signed-request contract for the internal engineering-intelligence pipeline. tools/intel/lib/signature.js implements it; test/intel-signature.mjs fails on any drift between the two. A change to the canonical form, scheme or algorithm is a new contract version, never an edit of this one.",
+  "contract": "intel-signed-request",
+  "version": "1",
+  "scheme": "intel-ed25519-v1",
+  "algorithm": "Ed25519",
+  "digest": "SHA-256, lowercase hex, over the exact body bytes (empty body hashes the empty string)",
+  "headers": {
+    "signature": "x-intel-signature",
+    "key_id": "x-intel-key-id",
+    "identity": "x-intel-identity",
+    "audience": "x-intel-audience",
+    "timestamp": "x-intel-timestamp",
+    "nonce": "x-intel-nonce",
+    "content_sha256": "x-intel-content-sha256"
+  },
+  "canonical": {
+    "separator": "\n",
+    "fields": ["scheme", "version", "method", "path", "query", "audience", "identity", "key_id", "timestamp", "nonce", "body_sha256"],
+    "methods": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+    "rules": [
+      "method is uppercased and must be one of methods",
+      "path starts with /, printable ASCII, no spaces, CR/LF, backslash, ?, #, dot segments, '..' or percent-encoded dots/slashes/control bytes; repeated slashes collapse to one",
+      "query pairs are decoded, re-encoded per RFC 3986 and sorted by key then value; empty when absent",
+      "audience, identity and key_id are lowercase tokens [a-z0-9][a-z0-9._-]{0,63}; no case or whitespace folding",
+      "timestamp is unix seconds as a decimal integer",
+      "nonce is canonical base64url of at least 16 random bytes, at most 128 characters",
+      "body_sha256 is 64 lowercase hex characters",
+      "no field may contain a line break"
+    ]
+  },
+  "signature_encoding": "base64url without padding, 64 bytes",
+  "windows": {
+    "skew_s": 300,
+    "max_age_s": 300,
+    "nonce_min_bytes": 16,
+    "nonce_retention": "timestamp + max_age_s + skew_s"
+  },
+  "verification_order": [
+    "parse", "key_lookup_and_state", "identity_bound_to_key", "audience", "timestamp_window", "body_digest", "signature", "nonce_reservation"
+  ],
+  "reasons": [
+    "missing_header", "malformed", "unknown_key", "key_not_yet_valid", "key_expired", "key_revoked",
+    "identity_key_mismatch", "wrong_audience", "timestamp_expired", "timestamp_in_future",
+    "body_digest_mismatch", "bad_signature", "replay", "nonce_store_unavailable"
+  ],
+  "identities": ["collector", "processor", "reviewer", "release", "sync"],
+  "keyring": {
+    "shape": "{ [key_id]: entry }",
+    "entry_fields": {
+      "identity": "one of identities; a key belongs to exactly one identity",
+      "public_key": "raw Ed25519 public key (32 bytes) as base64url, or a public JWK {kty: OKP, crv: Ed25519, x}",
+      "not_before": "unix seconds or ISO-8601",
+      "not_after": "unix seconds or ISO-8601, after not_before",
+      "status": "one of rotation_states",
+      "comment": "optional free text"
+    },
+    "forbidden": "any private key material: a JWK d member or any field named private*, secret* or seed*"
+  },
+  "rotation_states": {
+    "active": "signs and verifies inside [not_before, not_after)",
+    "retiring": "verifies only, inside [not_before, not_after); the overlap window while senders move to the new key",
+    "revoked": "rejected immediately regardless of window"
+  },
+  "nonce_store": {
+    "interface": "reserve(id, expires_at, now) -> true if newly reserved, false if already present and unexpired; throws when unavailable",
+    "id": "key_id + ':' + nonce",
+    "atomicity": "create-if-absent in one step; production store is owned by INT-019 (DeFiScoring/website#1087)",
+    "failure": "fail closed with nonce_store_unavailable"
+  }
+}
