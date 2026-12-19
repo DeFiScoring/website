@@ -74,7 +74,7 @@
       "status": "known_divergence",
       "divergence_id": "DIV-004",
       "sut": "worker/lib/position-math.js",
-      "reason": "Debt 0.000000001 (base value truncates to 0 at 8 places) makes positionMeasures throw RangeError: Division by zero in wadDiv, despite the module's 'nothing divides by zero' contract.",
+      "reason": "A single debt leg of 0.000000001 truncates to base 0 at 8 places, so positionMeasures throws RangeError: Division by zero in wadDiv, despite the module's 'nothing divides by zero' contract.",
       "found_at": "681edb54",
       "seed": null,
       "case_index": null,
@@ -358,6 +358,189 @@
           2,
           3
         ]
+      }
+    },
+    {
+      "id": "CX-010",
+      "property": "PM-03",
+      "status": "known_divergence",
+      "divergence_id": "DIV-004",
+      "sut": "worker/lib/position-math.js",
+      "reason": "Two debt legs of 0.000000009 (total 1.8e-8, above one base unit) still throw: each leg is truncated to base 0 separately.",
+      "found_at": "e554e5f4",
+      "seed": null,
+      "case_index": null,
+      "source": "example",
+      "input": {
+        "legs": [
+          {
+            "id": "c",
+            "side": "collateral",
+            "amount": "100",
+            "price": "1",
+            "price_status": "observed",
+            "lt_bps": 8000
+          },
+          {
+            "id": "d0",
+            "side": "debt",
+            "amount": "0.000000009",
+            "price": "1",
+            "price_status": "observed"
+          },
+          {
+            "id": "d1",
+            "side": "debt",
+            "amount": "0.000000009",
+            "price": "1",
+            "price_status": "observed"
+          }
+        ],
+        "shocks": {},
+        "basis": "observed"
+      }
+    },
+    {
+      "id": "CX-011",
+      "property": "PM-11",
+      "status": "known_divergence",
+      "divergence_id": "DIV-004",
+      "sut": "worker/lib/position-math.js",
+      "reason": "A debt of exactly 1e-8 is fine unshocked, but a -1% debt shock brings it to 9.9e-9, which truncates to base 0 and throws.",
+      "found_at": "e554e5f4",
+      "seed": null,
+      "case_index": null,
+      "source": "example",
+      "input": {
+        "legs": [
+          {
+            "id": "c",
+            "side": "collateral",
+            "amount": "100",
+            "price": "1",
+            "price_status": "observed",
+            "lt_bps": 8000
+          },
+          {
+            "id": "d",
+            "side": "debt",
+            "amount": "0.00000001",
+            "price": "1",
+            "price_status": "observed"
+          }
+        ],
+        "shocks": {
+          "debt_pct": "-1"
+        },
+        "basis": "hypothetical"
+      }
+    },
+    {
+      "id": "CX-012",
+      "property": "PM-13",
+      "status": "known_divergence",
+      "divergence_id": "DIV-006",
+      "sut": "worker/lib/position-math.js",
+      "reason": "shocks.lt_bps = 0 on an observed basis is computed (every threshold 0, HF 0, relation below) and labelled observed, instead of being refused as a hypothetical shock.",
+      "found_at": "e554e5f4",
+      "seed": null,
+      "case_index": null,
+      "source": "example",
+      "input": {
+        "legs": [
+          {
+            "id": "c",
+            "side": "collateral",
+            "amount": "100",
+            "price": "1",
+            "price_status": "observed",
+            "lt_bps": 8000
+          },
+          {
+            "id": "d",
+            "side": "debt",
+            "amount": "50",
+            "price": "1",
+            "price_status": "observed"
+          }
+        ],
+        "shocks": {
+          "lt_bps": 0
+        },
+        "basis": "observed",
+        "kind": "lt_shock_zero_observed"
+      }
+    },
+    {
+      "id": "CX-013",
+      "property": "PM-13",
+      "status": "known_divergence",
+      "divergence_id": "DIV-007",
+      "sut": "worker/lib/position-math.js",
+      "reason": "A threshold override of 20000 bps is accepted: weighted threshold 200%, HF 4 for collateral 100 against debt 50.",
+      "found_at": "e554e5f4",
+      "seed": null,
+      "case_index": null,
+      "source": "example",
+      "input": {
+        "legs": [
+          {
+            "id": "c",
+            "side": "collateral",
+            "amount": "100",
+            "price": "1",
+            "price_status": "observed",
+            "lt_bps": 8000
+          },
+          {
+            "id": "d",
+            "side": "debt",
+            "amount": "50",
+            "price": "1",
+            "price_status": "observed"
+          }
+        ],
+        "shocks": {
+          "lt_bps": 20000
+        },
+        "basis": "hypothetical",
+        "kind": "lt_shock_out_of_range"
+      }
+    },
+    {
+      "id": "CX-014",
+      "property": "PM-13",
+      "status": "known_divergence",
+      "divergence_id": "DIV-007",
+      "sut": "worker/lib/position-math.js",
+      "reason": "A non-integer threshold override (80.5) is not refused; with debt the protocol rounding throws RangeError from BigInt(80.5).",
+      "found_at": "e554e5f4",
+      "seed": null,
+      "case_index": null,
+      "source": "example",
+      "input": {
+        "legs": [
+          {
+            "id": "c",
+            "side": "collateral",
+            "amount": "100",
+            "price": "1",
+            "price_status": "observed",
+            "lt_bps": 8000
+          },
+          {
+            "id": "d",
+            "side": "debt",
+            "amount": "50",
+            "price": "1",
+            "price_status": "observed"
+          }
+        ],
+        "shocks": {
+          "lt_bps": 80.5
+        },
+        "basis": "hypothetical",
+        "kind": "lt_shock_out_of_range"
       }
     }
   ]

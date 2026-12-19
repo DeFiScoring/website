@@ -7,10 +7,13 @@
  * injected. Conventions kept from that script:
  *   - a mutant is { id, area, file, before, after }; `before` must occur
  *     exactly once in `file`, and is replaced once, in a temporary copy;
+ *     `after` may be "" (a deletion mutant);
  *   - the checkout is never edited: the listed paths are copied to a fresh
  *     temporary directory outside the checkout, node_modules is linked (never
  *     mutated), each change is made and undone there, the directory is removed
- *     at the end, and the run fails if a source file in the checkout changed;
+ *     at the end, and the run fails if ANY file under the copied paths in the
+ *     checkout was written, created or removed during the run (every file is
+ *     hashed before and after, not only the mutated ones);
  *   - the suite prints one line per check, "PASS  <name>" or
  *     "FAIL  <name>  →  <detail>"; a mutant is DETECTED (killed) only by a
  *     FAIL whose name starts with "<area>: " (a FAIL in another area does not
@@ -40,7 +43,7 @@ export function validateMutants(mutants) {
   const p = [], ids = new Set();
   if (!Array.isArray(mutants) || !mutants.length) return ["mutants must be a non-empty array"];
   for (const [i, m] of mutants.entries()) {
-    for (const f of FIELDS) if (typeof m?.[f] !== "string" || !m[f]) p.push(`mutants[${i}].${f}`);
+    for (const f of FIELDS) if (typeof m?.[f] !== "string" || (!m[f] && f !== "after")) p.push(`mutants[${i}].${f}`);
     if (m?.before === m?.after) p.push(`mutants[${i}] changes nothing`);
     if (ids.has(m?.id)) p.push(`mutants[${i}].id duplicate ${m.id}`);
     ids.add(m?.id);
@@ -50,6 +53,21 @@ export function validateMutants(mutants) {
 }
 
 const sha = (file) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+/** sha256 of every regular file under `paths` (relative to base), node_modules skipped: { relPath: hash }. */
+export function snapshot(base, paths) {
+  const out = {};
+  const walk = (rel) => {
+    const abs = path.join(base, rel);
+    if (!fs.existsSync(abs)) { out[rel] = null; return; }
+    const st = fs.lstatSync(abs);
+    if (st.isSymbolicLink()) { out[rel] = `link:${fs.readlinkSync(abs)}`; return; }
+    if (st.isDirectory()) { for (const e of fs.readdirSync(abs).sort()) if (e !== "node_modules") walk(path.join(rel, e)); return; }
+    out[rel] = sha(abs);
+  };
+  for (const p of paths) walk(p);
+  return out;
+}
+const diffSnapshots = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]).sort();
 
 /**
  * Run `mutants` against a suite in a temporary copy of `root`.
@@ -70,8 +88,8 @@ export function runMutants({ root, copy, mutants, command, linkNodeModules = tru
   if (problems.length) throw new TypeError(`runMutants: ${problems.join("; ")}`);
   const base = fs.realpathSync(root);
   const tmp = fs.mkdtempSync(path.join(fs.realpathSync(tmpdir), "intel-mutants-"));
-  const sources = [...new Set(mutants.map((m) => m.file))].filter((f) => fs.existsSync(path.join(base, f)));
-  const before = sources.map((f) => sha(path.join(base, f)));
+  const watched = [...new Set([...copy, ...mutants.map((m) => m.file)])];
+  const before = snapshot(base, watched);
   const run = (cwd) => {
     const t0 = Date.now();
     const r = spawnSync(process.execPath, command.args, { cwd, encoding: "utf8", timeout: command.timeoutMs ?? 120_000, env: { ...process.env, ...(command.env || {}) } });
@@ -111,7 +129,7 @@ export function runMutants({ root, copy, mutants, command, linkNodeModules = tru
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  const touched = sources.filter((f, i) => sha(path.join(base, f)) !== before[i]);
+  const touched = diffSnapshots(before, snapshot(base, watched));
   if (touched.length) throw new Error(`the checkout changed during the run: ${touched.join(", ")}`);
   return { setup_error, clean, results };
 }
