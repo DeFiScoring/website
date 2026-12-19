@@ -27,7 +27,7 @@
  * fails when the two drift.
  */
 import { G, formatScaled } from "./prng.js";
-import { checkProperty } from "./property.js";
+import { checkProperty, validateRegister } from "./property.js";
 
 export const INVARIANTS_VERSION = "1";
 export const REPORT_SCHEMA = "intel.financial-invariants.report/1";
@@ -49,10 +49,12 @@ export const PROVISIONAL = Object.freeze({ reference: "DeFiScoring/website#1112"
 
 /** Documented divergences of the system under test, found by these properties. */
 export const DIVERGENCES = Object.freeze({
-  "DIV-001": Object.freeze({ sut: "position-math", kind: "display", summary: "HF, LTV and threshold displays are double rounded (half even to 8 places, then to 2), so an exact value just below a 2-place midpoint can display one step high (0.994999999996 shows 1.00, not 0.99). The relation is still decided from the exact value." }),
+  "DIV-001": Object.freeze({ sut: "position-math", kind: "display", summary: "HF, LTV and threshold displays are double rounded (half even to 8 places, then to 2), so an exact value within 5e-9 of a 2-place midpoint can display one step off (0.994999999996 shows 1.00, not 0.99). The relation is still decided from the exact value." }),
   "DIV-002": Object.freeze({ sut: "loan-health", kind: "resolution-conservative", summary: "18-place fixed point truncates products and the health factor: within that resolution a scope can be reported one state worse than its exact value (breached or at_threshold for an exactly at or above position)." }),
   "DIV-003": Object.freeze({ sut: "loan-health", kind: "resolution-non-conservative", summary: "A shocked debt value is truncated (rounded down) to 18 places, so a scope breached by less than 1e-18 USD per shocked debt position can be reported at_threshold or healthy, and a shocked dust debt below 1e-18 USD becomes no_debt." }),
-  "DIV-004": Object.freeze({ sut: "position-math", kind: "crash", summary: "positionMeasures throws RangeError (division by zero) when debt is positive but below one base unit (1e-8) in total: the protocol rounding divides by the truncated base debt." }),
+  "DIV-004": Object.freeze({ sut: "position-math", kind: "crash", summary: "positionMeasures throws RangeError (division by zero) when debt is positive but every debt leg, after any debt shock, is below one base unit (1e-8): each leg is truncated to 8 places separately, so the base debt is 0 and wadDiv divides by it. The total can exceed 1e-8 (two legs of 9e-9 throw), and a debt_pct shock can bring a leg below 1e-8." }),
+  "DIV-006": Object.freeze({ sut: "position-math", kind: "labelling", summary: "A threshold override of 0 (shocks.lt_bps = 0) is falsy, so an observed-basis request with it is not refused as hypothetical: it is computed with every threshold set to 0 and labelled observed." }),
+  "DIV-007": Object.freeze({ sut: "position-math", kind: "validation", summary: "The shocks.lt_bps override is not validated: values outside [0, 10000] are computed (a 200% weighted threshold, a negative HF), and a non-integer throws RangeError from BigInt() in the protocol rounding." }),
   "DIV-005": Object.freeze({ sut: "position-math", kind: "order", summary: "When one leg is stale and another unknown, the outcome kind (stale_input or unknown_price) is that of the first such leg in input order." }),
 });
 
@@ -160,7 +162,7 @@ export const defaultReference = Object.freeze({
       if (seen.has(p.claim_id)) continue;
       seen.add(p.claim_id);
       const k = this.scopeOf(p);
-      if (!out.has(k)) out.set(k, { key: k, W: q(0n), D: q(0n), nCol: 0, nDebt: 0, colTruncated: false, debtTruncated: false, missing: 0 });
+      if (!out.has(k)) out.set(k, { key: k, W: q(0n), D: q(0n), G: q(0n), nCol: 0, nDebt: 0, colTruncated: false, debtTruncated: false, missing: 0 });
       const s = out.get(k);
       const v = parse18(p.value_usd);
       const sh = shock[p.asset_id] == null ? q(0n) : qDec(shock[p.asset_id]);
@@ -173,7 +175,7 @@ export const defaultReference = Object.freeze({
         const t = parse18(p.threshold ?? "");
         if (v === null || t === null) { s.missing++; continue; }
         const sv = qMul(v, qAdd(q(1n), sh));
-        s.W = qAdd(s.W, qMul(sv, t)); s.nCol++;
+        s.W = qAdd(s.W, qMul(sv, t)); s.G = qAdd(s.G, sv); s.nCol++;
         if (!qOnGrid(sv, 18) || !qOnGrid(qMul(qRound(sv, 18, "trunc"), t), 18)) s.colTruncated = true;
       }
     }
@@ -230,22 +232,72 @@ export function legsGen({ nonObserved = 0.02, minDebt = 0 } = {}) {
     return legs;
   };
 }
-/** Legs, with a boundary mode that adds a debt leg making debt exactly equal to, one step above or one step below weighted collateral. */
+/** A percentage with 4 places in [lo, hi] (integers), boundary-biased toward lo, hi and 0. */
+export function pctGen(lo, hi, edges = []) {
+  return G.map(G.int(lo * 10_000, hi * 10_000, { edges: [0, ...edges.map((e) => e * 10_000)] }), (n) => (n === 0 ? "0" : `${n < 0 ? "-" : ""}${formatScaled(BigInt(Math.abs(n)), 4)}`));
+}
+/** Hypothetical shocks: collateral_pct in [-100, 50], debt_pct in [-50, 100], lt_bps override in [0, 10000]; each present independently. */
+export function shocksGen() {
+  const c = pctGen(-100, 50, [-15, -20, -25]), d = pctGen(-50, 100, [10]), lt = G.int(0, 10_000, { edges: [6400, 8000] });
+  return (rnd) => {
+    const s = {};
+    if (rnd() < 0.7) s.collateral_pct = c(rnd);
+    if (rnd() < 0.6) s.debt_pct = d(rnd);
+    if (rnd() < 0.4) s.lt_bps = lt(rnd);
+    return s;
+  };
+}
+/**
+ * Legs, with a boundary mode that adds a debt leg making debt exactly equal to, one step above or one step below
+ * weighted collateral. opts.shocks (a shocks generator) makes the input hypothetical; the boundary leg is then sized
+ * under the shocks (skipped when its amount does not terminate).
+ */
 export function positionGen(ref = defaultReference, opts = {}) {
   const legs = legsGen(opts);
   const mode = G.weighted([[5, G.constant("free")], [2, G.constant("at")], [1, G.constant("above")], [1, G.constant("below")]]);
   return (rnd) => {
-    const out = { legs: legs(rnd), shocks: {}, basis: "observed", mode: mode(rnd) };
+    const shocks = opts.shocks ? opts.shocks(rnd) : {};
+    const out = { legs: legs(rnd), shocks, basis: opts.shocks ? "hypothetical" : "observed", mode: mode(rnd) };
     if (out.mode !== "free" && out.legs.every((l) => l.price_status === "observed")) {
       const t = ref.positionTotals(out);
       const scale = Math.max(1, (qToDecimal(t.weighted)?.split(".")[1] ?? "").length);
       const step = qPow10(-scale);
       const target = out.mode === "at" ? t.weighted : out.mode === "above" ? qAdd(t.weighted, step) : qSub(t.weighted, step);
-      const amt = qSub(target, t.debt);
-      if (qCmp(amt, q(0n)) >= 0) out.legs.push({ id: "dB", side: "debt", amount: qToDecimal(amt), price: "1", price_status: "observed" });
+      const dF = shockFactor(shocks.debt_pct);
+      const amt = qIsZero(dF) ? q(-1n) : qDiv(qSub(target, t.debt), dF);
+      const a = qCmp(amt, q(0n)) >= 0 ? qToDecimal(amt) : null;
+      if (a != null) out.legs.push({ id: "dB", side: "debt", amount: a, price: "1", price_status: "observed" });
     }
     return out;
   };
+}
+
+/**
+ * The outcome positionMeasures should return, from its documented input rules, computed independently:
+ * basis, then "any shock on an observed basis" (a shock is any provided value, 0 included), then the
+ * lt_bps override range, then each leg in order (duplicate id, side and non-negative amount, unknown
+ * price, stale price, positive price, collateral threshold in [0, 10000]), then no legs, then shock
+ * factors below zero. { outcome, reason?, leg? }.
+ */
+export function expectedOutcome({ legs = [], shocks = {}, basis = "observed" } = {}) {
+  const DEC_NN = /^(0|[1-9]\d*)(\.\d+)?$/;
+  if (!["observed", "hypothetical", "historical"].includes(basis)) return { outcome: "invalid_input", reason: "basis" };
+  const present = (v) => v != null && v !== "";
+  if (["collateral_pct", "debt_pct", "lt_bps"].some((k) => present(shocks[k])) && basis === "observed") return { outcome: "invalid_input", reason: "shocked_result_must_be_hypothetical" };
+  if (present(shocks.lt_bps) && !(Number.isInteger(shocks.lt_bps) && shocks.lt_bps >= 0 && shocks.lt_bps <= 10_000)) return { outcome: "invalid_input", reason: "lt_bps_shock" };
+  const ids = new Set();
+  for (const l of legs) {
+    if (ids.has(l.id)) return { outcome: "duplicate_input", leg: l.id };
+    ids.add(l.id);
+    if (!["collateral", "debt"].includes(l.side) || typeof l.amount !== "string" || !DEC_NN.test(l.amount)) return { outcome: "invalid_input", leg: l.id };
+    if (l.price_status === "unknown" || l.price == null) return { outcome: "unknown_price", leg: l.id };
+    if (l.price_status === "stale") return { outcome: "stale_input", leg: l.id };
+    if (typeof l.price !== "string" || !DEC_NN.test(l.price) || qIsZero(qDec(l.price))) return { outcome: "invalid_input", leg: l.id };
+    if (l.side === "collateral" && !(Number.isInteger(l.lt_bps) && l.lt_bps >= 0 && l.lt_bps <= 10_000)) return { outcome: "invalid_input", leg: l.id };
+  }
+  if (!legs.length) return { outcome: "no_position" };
+  if (qCmp(shockFactor(shocks.collateral_pct), q(0n)) < 0 || qCmp(shockFactor(shocks.debt_pct), q(0n)) < 0) return { outcome: "invalid_input", reason: "shock_below_minus_100" };
+  return { outcome: "computed" };
 }
 
 const LH_SCOPES = [
@@ -259,6 +311,7 @@ const lhValue = G.decimal({ maxInt: 7, maxScale: 18, edges: ["0", "1", "0.000000
 const lhValueShort = G.decimal({ maxInt: 7, maxScale: 14, edges: ["0", "1", "0.00000000000001"] });
 const lhThreshold = G.map(G.int(0, 10_000, { edges: [8000, 10_000, 1] }), (n) => formatScaled(BigInt(n), 4));
 const lhShock = (deep) => G.map(G.int(0, deep ? 10_000 : 5_000, { edges: [10_000, 1500] }), (n) => (n === 0 ? "0" : `-${formatScaled(BigInt(n), 4)}`));
+const lhSmall = G.map(G.bigint(1n, 10n ** 14n - 1n, { edges: [10n ** 13n] }), (n) => formatScaled(n, 14));
 const lhSubUlpShock = G.weighted([[1, G.constant("-0.000000000000000001")], [1, G.map(G.bigint(1n, 10n ** 18n - 1n), (n) => `-${formatScaled(n, 18)}`)]]);
 
 /**
@@ -266,11 +319,12 @@ const lhSubUlpShock = G.weighted([[1, G.constant("-0.000000000000000001")], [1, 
  *   mode: "free" | "boundary" (adds per scope a debt equal to, or one 1e-18 step around, exact weighted collateral)
  *   shocks: "none" | "collateral" | "both"; subUlp: draw 18-place values so products truncate
  */
-export function scopesGen(ref = defaultReference, { mode = "free", shocks = "none", subUlp = false, missing = 0 } = {}) {
+export function scopesGen(ref = defaultReference, { mode = "free", shocks = "none", subUlp = false, missing = 0, small = false } = {}) {
   const nScopes = G.int(1, 3), nCol = G.int(1, 2), nDebt = G.int(0, 2), scopePick = G.pick(LH_SCOPES);
   const colAsset = G.pick(["ast_c0", "ast_c1", "ast_c2"]), debtAsset = G.pick(["ast_d0", "ast_d1"]);
   const boundary = G.pick(["at", "at", "floor", "ceil", "plus", "minus"]);
-  const valGen = subUlp ? G.decimal({ maxInt: 3, minScale: 18, maxScale: 18, positive: true }) : mode === "boundary" ? lhValueShort : lhValue;
+  // small: values below 1 with at most 14 places, so 4-place thresholds never truncate and debt stays below 1.
+  const valGen = small ? lhSmall : subUlp ? G.decimal({ maxInt: 3, minScale: 18, maxScale: 18, positive: true }) : mode === "boundary" ? lhValueShort : lhValue;
   const tGen = subUlp ? G.map(G.int(1, 9999), (n) => formatScaled(BigInt(n), 4)) : lhThreshold;
   return (rnd) => {
     let id = 0;
@@ -305,6 +359,21 @@ export function scopesGen(ref = defaultReference, { mode = "free", shocks = "non
   };
 }
 
+/**
+ * One scope where collateral (threshold 1, below 1 USD, at most 14 places) equals the unshocked debt value and
+ * the debt is shocked by a tiny negative amount: exactly healthy by less than one 18-place step relative to debt.
+ * The case that separates "debt rounded down" (the module) from "debt rounded up".
+ */
+export function mirrorGen() {
+  const shock = G.weighted([[2, G.constant("-0.000000000000000001")], [1, lhSubUlpShock]]);
+  return (rnd) => {
+    const c = lhSmall(rnd);
+    const sc = { protocol: "lend-x", account_id: "acct_A", scope: "account" };
+    const positions = [{ claim_id: "p0", ...sc, side: "collateral", asset_id: "ast_c0", value_usd: c, threshold: "1" }, { claim_id: "p1", ...sc, side: "debt", asset_id: "ast_d0", value_usd: c }];
+    return { positions, shock: { ast_d0: shock(rnd) }, keys: [rnd(), rnd()] };
+  };
+}
+
 // ---------------------------------------------------------------- check helpers
 
 const fail = (reason, detail = null) => ({ ok: false, reason, detail });
@@ -317,9 +386,15 @@ const RANK_LH = { breached: 0, at_threshold: 1, healthy: 2 };
 /** Call positionMeasures; a dust-debt division by zero is DIV-004, any other throw a failure. */
 function measure(sut, ref, args) {
   try { return { r: sut.positionMeasures(args) }; } catch (e) {
-    const observed = args.legs.every((l) => l.price_status === "observed" && l.price != null);
-    const t = observed ? ref.positionTotals(args) : null;
-    if (e instanceof RangeError && /division by zero/i.test(e.message) && t && qCmp(t.debt, q(0n)) > 0 && ref.protocolHealth(args) === null) return { div: divergence("DIV-004", { debt: qToDecimal(t.debt) }) };
+    let dust = null;
+    try {
+      // Only for a valid input: the reference is not defined on invalid ones (e.g. a non-integer threshold).
+      if (expectedOutcome(args).outcome === "computed") {
+        const t = ref.positionTotals(args);
+        if (qCmp(t.debt, q(0n)) > 0 && ref.protocolHealth(args) === null) dust = qToDecimal(t.debt);
+      }
+    } catch { dust = null; }
+    if (e instanceof RangeError && /division by zero/i.test(e.message) && dust != null) return { div: divergence("DIV-004", { debt: dust }) };
     return { err: fail(`positionMeasures threw ${e?.name}: ${e?.message}`) };
   }
 }
@@ -327,7 +402,11 @@ function measure(sut, ref, args) {
 function computed(sut, ref, args, { needDebt = false } = {}) {
   const m = measure(sut, ref, args);
   if (m.div || m.err) return { early: m.div || m.err };
-  if (m.r.outcome !== "computed") return { early: discard(`outcome:${m.r.outcome}`) };
+  if (m.r.outcome !== "computed") {
+    const want = expectedOutcome(args);
+    if (want.outcome === "computed") return { early: fail(`a valid input was not computed (${m.r.outcome}${m.r.reason ? ": " + m.r.reason : ""})`, { outcome: m.r.outcome, reason: m.r.reason, leg: m.r.leg }) };
+    return { early: discard(`outcome:${m.r.outcome}`) };
+  }
   if (needDebt && !m.r.health_factor.defined) return { early: discard("no_debt") };
   return { r: m.r };
 }
@@ -352,7 +431,7 @@ function lhStateCheck(scope, t) {
   const exact = c < 0 ? "breached" : c === 0 ? "at_threshold" : "healthy";
   if (scope.state === exact) return null;
   const gap = qAbs(qSub(t.W, t.D));
-  const truncTol = q(BigInt(2 * t.nCol + t.nDebt)) ;
+  const truncTol = q(BigInt(2 * t.nCol));            // collateral truncation only: debt truncation never makes a state worse
   const within = (x) => qCmp(gap, qMul(x, ULP18)) <= 0;
   const rr = RANK_LH[scope.state], re = RANK_LH[exact];
   const detail = { scope: scope.scope, reported: scope.state, exact, W: qStr(t.W), D: qStr(t.D) };
@@ -367,6 +446,7 @@ function lhStateCheck(scope, t) {
 }
 function lhScopesCheck(res, totals, onlyIf = () => true) {
   let div = null;
+  const tags = new Set();
   for (const s of res.scopes) {
     const t = totals.get(JSON.stringify([s.protocol, s.account_id, s.market]));
     if (!t) return fail("a reported scope is not in the reference", s.scope);
@@ -374,15 +454,20 @@ function lhScopesCheck(res, totals, onlyIf = () => true) {
     const x = lhStateCheck(s, t);
     if (x?.fail) return fail("state differs from the exact relation", x.fail);
     if (x?.divergence) div ??= x.divergence;
+    else tags.add(`state:${s.state}`);
   }
-  return div ? divergence(div[0], div[1]) : PASS;
+  return div ? divergence(div[0], div[1]) : pass([...tags]);
 }
 
 // ---------------------------------------------------------------- the invariants
 
-const base = (extra = {}) => ({ legs: legsGen({ minDebt: 1, ...extra }) });
+const PM_BUDGETS = Object.freeze({ "outcome:stale_input": 0.1, "outcome:unknown_price": 0.1, no_debt: 0.2 });
+const relTag = (r) => (r.relation === "at" ? ["relation:at", "hf:1"] : [`relation:${r.relation}`]);
+const pass = (tags = []) => (tags.length ? { ok: true, tags } : PASS);
+/** Boundary-biased legs with positive debt (positionGen's at / one-step modes), without the boundary debt being sized under a shock. */
+const boundaryLegs = (ref) => G.map(positionGen(ref, { minDebt: 1 }), (x) => x.legs);
 const PM_APPLIES = [
-  "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded)",
+  "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded, but only when expectedOutcome agrees the input is not valid: a valid input that is not computed FAILS)",
   "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)",
 ];
 
@@ -392,7 +477,7 @@ export const INVARIANTS = Object.freeze([
     statement: "The health factor is non-increasing as the collateral price shock deepens, and the relation to the threshold never improves.",
     applicability: [...PM_APPLIES, "debt is positive", "both shocks lie in [-100%, 0%] and only collateral is shocked", "basis is hypothetical"],
     units: "shock in percent; HF dimensionless", rounding: "exact fractions compared", fixture: null, known_divergences: ["DIV-004"],
-    gen: () => G.record({ legs: legsGen({ minDebt: 1 }), a: G.int(0, 1_000_000, { edges: [200_000, 1_000_000] }), b: G.int(0, 1_000_000, { edges: [150_000, 250_000] }) }),
+    gen: (ctx) => G.record({ legs: boundaryLegs(ctx.reference), a: G.weighted([[1, G.constant(0)], [3, G.int(0, 1_000_000, { edges: [200_000, 1_000_000] })]]), b: G.int(0, 1_000_000, { edges: [150_000, 250_000] }) }),
     check(x, sut, { reference: ref }) {
       const [sh, dp] = [Math.min(x.a, x.b), Math.max(x.a, x.b)];
       const A = computed(sut, ref, { legs: x.legs, basis: "hypothetical", shocks: { collateral_pct: shockPct(sh) } }, { needDebt: true });
@@ -401,7 +486,7 @@ export const INVARIANTS = Object.freeze([
       if (B.early) return B.early;
       if (qCmp(qFrac(B.r.health_factor.exact), qFrac(A.r.health_factor.exact)) > 0) return fail("HF rose under a deeper shock", { shallow: shockPct(sh), deep: shockPct(dp), hf: [A.r.health_factor.exact, B.r.health_factor.exact] });
       if (RANK_PM[B.r.relation] > RANK_PM[A.r.relation]) return fail("relation improved under a deeper shock", [A.r.relation, B.r.relation]);
-      return PASS;
+      return pass(relTag(A.r));
     },
   },
   {
@@ -409,7 +494,7 @@ export const INVARIANTS = Object.freeze([
     statement: "The health factor is non-decreasing in any collateral amount and non-increasing in any debt amount.",
     applicability: [...PM_APPLIES, "debt is positive before and after", "only one leg amount changes, by a positive amount"],
     units: "amounts in asset units; HF dimensionless", rounding: "exact fractions compared", fixture: null, known_divergences: ["DIV-004"],
-    gen: () => G.record({ legs: legsGen({ minDebt: 1 }), index: G.int(0, 4), extra: G.decimal({ maxInt: 6, maxScale: 18, positive: true, edges: ["0.000000000000000001", "1"] }) }),
+    gen: (ctx) => G.record({ legs: boundaryLegs(ctx.reference), index: G.int(0, 5), extra: G.decimal({ maxInt: 6, maxScale: 18, positive: true, edges: ["0.000000000000000001", "1"] }) }),
     check(x, sut, { reference: ref }) {
       const i = x.index % x.legs.length;
       const A = computed(sut, ref, { legs: x.legs }, { needDebt: true });
@@ -419,7 +504,7 @@ export const INVARIANTS = Object.freeze([
       if (B.early) return B.early;
       const c = qCmp(qFrac(B.r.health_factor.exact), qFrac(A.r.health_factor.exact));
       if (x.legs[i].side === "collateral" ? c < 0 : c > 0) return fail(`HF moved the wrong way when ${x.legs[i].side} leg ${x.legs[i].id} grew`, { before: A.r.health_factor.exact, after: B.r.health_factor.exact });
-      return PASS;
+      return pass(relTag(A.r));
     },
   },
   {
@@ -459,7 +544,7 @@ export const INVARIANTS = Object.freeze([
       if (A.r.relation !== want) return fail("relation differs from the exact reference", { relation: A.r.relation, want, W: qStr(t.weighted), D: qStr(t.debt), mode: x.mode });
       const hf = qFrac(A.r.health_factor.exact);
       if ((qCmp(hf, q(1n)) < 0) !== (want === "below") || (qCmp(hf, q(1n)) === 0) !== (want === "at")) return fail("HF < 1 does not coincide with below", { hf: A.r.health_factor.exact, want });
-      return PASS;
+      return pass(relTag(A.r));
     },
   },
   {
@@ -493,7 +578,7 @@ export const INVARIANTS = Object.freeze([
   {
     id: "PM-06", area: "Permutation", sut: "position-math",
     statement: "Every aggregate (totals, LTV, threshold, HF exact, display and protocol values, relation) is invariant to the order of the legs.",
-    applicability: ["legs have unique ids", "for non-computed outcomes only the outcome kind is compared; the reported leg id is the first offending leg in input order (documented)", "DIV-005: with both stale and unknown legs the outcome kind itself depends on order"],
+    applicability: ["legs have unique ids", "for non-computed outcomes only the outcome kind is compared; the reported leg id is the first offending leg in input order (documented)", "DIV-005: with both stale and unknown legs the outcome kind depends on order; accepted only when each order reports stale_input or unknown_price for its own first stale-or-unknown leg"],
     units: "-", rounding: "exact", fixture: null, known_divergences: ["DIV-004", "DIV-005"],
     gen: () => G.record({ legs: legsGen({ nonObserved: 0.05 }), keys: G.array(G.int(0, 1_000_000), { min: 5, max: 5 }) }),
     check(x, sut, { reference: ref }) {
@@ -503,9 +588,12 @@ export const INVARIANTS = Object.freeze([
       if (A.div || B.div) return A.div || B.div;
       const a = A.r, b = B.r;
       if (a.outcome !== b.outcome) {
-        const st = new Set(x.legs.map((l) => (l.price == null ? "unknown" : l.price_status)));
-        if (st.has("stale") && st.has("unknown")) return divergence("DIV-005", [a.outcome, b.outcome]);
-        return fail("outcome depends on leg order", [a.outcome, b.outcome]);
+        // DIV-005 only: each outcome is stale_input / unknown_price for the FIRST stale-or-unknown leg of its own order.
+        const firstBad = (legs) => { const f = legs.find((l) => l.price_status !== "observed" || l.price == null); return f && { outcome: f.price == null || f.price_status === "unknown" ? "unknown_price" : "stale_input", leg: f.id }; };
+        const ea = firstBad(x.legs), eb = firstBad(perm);
+        const matches = (r, e) => e && r.outcome === e.outcome && r.leg === e.leg;
+        if (matches(a, ea) && matches(b, eb)) return divergence("DIV-005", [a.outcome, b.outcome]);
+        return fail("outcome depends on leg order", { a: [a.outcome, a.leg ?? a.reason], b: [b.outcome, b.leg ?? b.reason], expected: [ea, eb] });
       }
       if (a.outcome !== "computed") return PASS;
       if (!same(AGG(a), AGG(b))) return fail("aggregates depend on leg order", { a: AGG(a), b: AGG(b) });
@@ -537,7 +625,7 @@ export const INVARIANTS = Object.freeze([
   },
   {
     id: "PM-08", area: "Display rounding", sut: "position-math",
-    statement: "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold); display rounding never decides the relation, which follows the exact comparison even when HF displays 1.00.",
+    statement: "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), except the double-rounding cases of DIV-001; display rounding never decides the relation, which follows the exact comparison even when HF displays 1.00.",
     applicability: [...PM_APPLIES, "DIV-001: a display equal to the double-rounded value (8 places, then 2) is a known divergence, counted and reported"],
     units: "HF dimensionless; LTV and threshold in percent", rounding: "half even, 2 places", fixture: "legs", known_divergences: ["DIV-001", "DIV-004"],
     gen: (ctx) => positionGen(ctx.reference),
@@ -595,21 +683,126 @@ export const INVARIANTS = Object.freeze([
     },
   },
   {
+    id: "PM-11", area: "Shock", sut: "position-math",
+    statement: "Under any hypothetical collateral, debt and threshold shock, each leg's value, eligibility and weight, the eligible, weighted and debt totals, the exact HF and the protocol HF equal the reference computed from the inputs and shocks; a shock of exactly -100% is valid.",
+    applicability: ["basis hypothetical; every leg observed and valid (expectedOutcome is computed, otherwise discarded)", "collateral_pct in [-100, 50], debt_pct in [-50, 100], lt_bps override in [0, 10000], each present independently", "shock percentages have 4 decimal places (the module rounds the shock factor to 18 places)", "fixture examples: the #791 table at -15%, -20%, -25%, -15% with +10% debt, and a 64% threshold"],
+    units: "percent shocks; base currency; HF dimensionless; WAD", rounding: "exact; protocol HF as PM-09", fixture: null, known_divergences: ["DIV-004"],
+    examples: [["-15"], ["-20"], ["-25"], ["-15", "10"], [null, null, 6400]].map(([c, d, lt]) => ({
+      legs: [{ id: "weth", side: "collateral", amount: "12500", price: "1", price_status: "observed", lt_bps: 8000 }, { id: "usdc", side: "debt", amount: "8000", price: "1", price_status: "observed" }],
+      basis: "hypothetical", shocks: { ...(c ? { collateral_pct: c } : {}), ...(d ? { debt_pct: d } : {}), ...(lt != null ? { lt_bps: lt } : {}) },
+    })),
+    gen: (ctx) => positionGen(ctx.reference, { nonObserved: 0, shocks: shocksGen() }),
+    check(x, sut, { reference: ref }) {
+      const want = expectedOutcome(x);
+      if (want.outcome !== "computed") return discard(`expected:${want.outcome}`);
+      const m = measure(sut, ref, x);
+      if (m.div || m.err) return m.div || m.err;
+      const r = m.r;
+      if (r.outcome !== "computed") return fail("a valid shocked input was not computed", { outcome: r.outcome, reason: r.reason, shocks: x.shocks });
+      const t = ref.positionTotals(x);
+      for (const [i, l] of r.per_leg.entries()) {
+        const w = t.per_leg[i];
+        if (l.id !== w.id || l.eligible !== w.eligible || l.lt_bps !== w.lt || !eqQ(l.value, w.value) || !eqQ(l.weighted, w.weighted)) return fail(`leg ${l.id} under shock differs from the reference`, { got: { value: l.value, weighted: l.weighted, lt: l.lt_bps }, want: { value: qToDecimal(w.value), weighted: qToDecimal(w.weighted), lt: w.lt }, shocks: x.shocks });
+      }
+      if (!eqQ(r.eligible_collateral, t.eligible) || !eqQ(r.weighted_collateral, t.weighted) || !eqQ(r.debt, t.debt)) return fail("shocked totals differ from the reference", { got: [r.eligible_collateral, r.weighted_collateral, r.debt], want: [qToDecimal(t.eligible), qToDecimal(t.weighted), qToDecimal(t.debt)], shocks: x.shocks });
+      if (r.health_factor.defined !== !qIsZero(t.debt)) return fail("HF definedness under shock", { hf: r.health_factor, debt: qToDecimal(t.debt) });
+      if (r.health_factor.defined) {
+        if (qCmp(qFrac(r.health_factor.exact), qDiv(t.weighted, t.debt)) !== 0) return fail("shocked HF differs from the reference", { got: r.health_factor.exact, shocks: x.shocks });
+        const p = ref.protocolHealth(x);
+        if (!p || r.health_factor.protocol_wad !== p.wad.toString()) return fail("shocked protocol HF differs from the reference", { got: r.health_factor.protocol_wad, want: p?.wad?.toString() });
+      }
+      const k = Object.keys(x.shocks).sort().join("+") || "none";
+      return pass([`shocks:${k}`, ...(r.health_factor.defined ? relTag(r) : [])]);
+    },
+  },
+  {
+    id: "PM-12", area: "Shock", sut: "position-math",
+    statement: "The health factor is non-increasing as the debt shock rises and non-decreasing as the threshold override rises.",
+    applicability: [...PM_APPLIES, "debt is positive", "debt_pct in [-50, 100]; lt_bps override in [0, 10000]; basis hypothetical; one shock varied at a time"],
+    units: "percent and basis points; HF dimensionless", rounding: "exact fractions compared", fixture: null, known_divergences: ["DIV-004"],
+    gen: (ctx) => G.record({ legs: boundaryLegs(ctx.reference), d1: G.int(-500_000, 1_000_000, { edges: [0, 100_000] }), d2: G.int(-500_000, 1_000_000, { edges: [0] }), l1: G.int(0, 10_000, { edges: [6400, 8000] }), l2: G.int(0, 10_000) }),
+    check(x, sut, { reference: ref }) {
+      const pct = (n) => (n === 0 ? "0" : `${n < 0 ? "-" : ""}${formatScaled(BigInt(Math.abs(n)), 4)}`);
+      const hfAt = (shocks) => { const A = computed(sut, ref, { legs: x.legs, basis: "hypothetical", shocks }, { needDebt: true }); return A.early ? A : { hf: qFrac(A.r.health_factor.exact), r: A.r }; };
+      const [dl, dh] = [Math.min(x.d1, x.d2), Math.max(x.d1, x.d2)], [ll, lh] = [Math.min(x.l1, x.l2), Math.max(x.l1, x.l2)];
+      const a = hfAt({ debt_pct: pct(dl) }); if (a.early) return a.early;
+      const b = hfAt({ debt_pct: pct(dh) }); if (b.early) return b.early;
+      if (qCmp(b.hf, a.hf) > 0) return fail("HF rose with a larger debt shock", { low: pct(dl), high: pct(dh), hf: [a.r.health_factor.exact, b.r.health_factor.exact] });
+      const c = hfAt({ lt_bps: ll }); if (c.early) return c.early;
+      const d = hfAt({ lt_bps: lh }); if (d.early) return d.early;
+      if (qCmp(d.hf, c.hf) < 0) return fail("HF fell with a higher threshold override", { low: ll, high: lh, hf: [c.r.health_factor.exact, d.r.health_factor.exact] });
+      return pass(qCmp(b.hf, a.hf) < 0 ? ["debt_strict"] : []);
+    },
+  },
+  {
+    id: "PM-13", area: "Applicability", sut: "position-math",
+    statement: "The outcome is the one the documented input rules give (expectedOutcome): a valid input is computed; a duplicate id, an empty position, a shock on an observed basis, an unknown basis, a threshold outside [0, 10000], a negative amount, a shock below -100% and an out-of-range threshold override are each refused with their own outcome, reason or leg.",
+    applicability: ["every leg observed (stale and unknown prices are PM-10)", "exactly one rule is broken per generated case, chosen from a fixed list of kinds", "DIV-006 (threshold override 0 on an observed basis) and DIV-007 (threshold override not validated) are known divergences"],
+    units: "-", rounding: "-", fixture: null, known_divergences: ["DIV-004", "DIV-006", "DIV-007"],
+    gen: () => {
+      const legs = legsGen({ nonObserved: 0 }), sh = shocksGen();
+      const kind = G.pick(["valid", "valid_hypothetical", "historical", "duplicate", "empty", "observed_with_shock", "bad_basis", "lt_out_of_range", "lt_edge", "negative_amount", "zero_amount", "shock_below", "shock_floor", "lt_shock_zero_observed", "lt_shock_out_of_range"]);
+      const nonEmpty = (s) => (Object.keys(s).length ? s : { collateral_pct: "-10" });
+      return (rnd) => {
+        const k = kind(rnd);
+        const x = { legs: legs(rnd), shocks: {}, basis: "observed", kind: k };
+        const at = (arr) => Math.floor(rnd() * arr.length);
+        const cols = x.legs.filter((l) => l.side === "collateral");
+        const pick = (arr) => arr[at(arr)];
+        switch (k) {
+          case "valid_hypothetical": x.shocks = nonEmpty(sh(rnd)); x.basis = pick(["hypothetical", "historical"]); break;
+          case "historical": x.basis = "historical"; break;
+          case "duplicate": { const i = at(x.legs); const j = i + 1 + Math.floor(rnd() * (x.legs.length - i)); x.legs.splice(j, 0, { ...x.legs[i], side: pick(["collateral", "debt"]), lt_bps: 8000 }); break; }
+          case "empty": x.legs = []; break;
+          case "observed_with_shock": x.shocks = nonEmpty(sh(rnd)); break;
+          case "bad_basis": x.basis = pick(["simulated", "", "Observed"]); break;
+          case "lt_out_of_range": pick(cols).lt_bps = pick([-1, 10_001, 20_000, 80.5]); break;
+          case "lt_edge": pick(cols).lt_bps = pick([0, 10_000]); break;
+          case "negative_amount": { const l = pick(x.legs); l.amount = /^0(\.0*)?$/.test(l.amount) ? "-1" : `-${l.amount}`; break; }
+          case "zero_amount": pick(x.legs).amount = pick(["0", "0.000"]); break;
+          case "shock_below": x.basis = "hypothetical"; x.shocks = pick([{ collateral_pct: "-100.0001" }, { debt_pct: "-150" }]); break;
+          case "shock_floor": x.basis = "hypothetical"; x.shocks = pick([{ collateral_pct: "-100" }, { debt_pct: "-100" }, { collateral_pct: "-100", debt_pct: "-100" }]); break;
+          case "lt_shock_zero_observed": x.shocks = { lt_bps: 0 }; break;
+          case "lt_shock_out_of_range": x.basis = "hypothetical"; x.shocks = { lt_bps: pick([-1, 10_001, 15_000, 80.5]) }; break;
+          default: break;
+        }
+        return x;
+      };
+    },
+    check(x, sut, { reference: ref }) {
+      const args = { legs: x.legs, shocks: x.shocks, basis: x.basis };
+      const want = expectedOutcome(args);
+      const m = measure(sut, ref, args);
+      if (m.div) return m.div;
+      const onlyLtZero = Object.keys(x.shocks).filter((k) => x.shocks[k] != null && x.shocks[k] !== "").join() === "lt_bps" && x.shocks.lt_bps === 0;
+      // An input that should have been refused but was computed through can also hit DIV-004 or BigInt() on the way.
+      if (m.err && want.reason === "lt_bps_shock") return divergence("DIV-007", { threw: m.err.reason });
+      if (m.err && want.reason === "shocked_result_must_be_hypothetical" && onlyLtZero) return divergence("DIV-006", { threw: m.err.reason });
+      if (m.err) return m.err;
+      const r = m.r;
+      const ok = r.outcome === want.outcome && (want.leg === undefined || r.leg === want.leg) && (want.reason === undefined || r.reason === want.reason);
+      if (ok) return pass([`outcome:${want.outcome}`]);
+      if (want.reason === "shocked_result_must_be_hypothetical" && onlyLtZero && r.outcome === "computed") return divergence("DIV-006", { basis: r.basis });
+      if (want.reason === "lt_bps_shock" && r.outcome === "computed") return divergence("DIV-007", { lt_bps: x.shocks.lt_bps, threshold: r.weighted_threshold?.exact });
+      return fail(`outcome is not the documented one (${x.kind})`, { got: { outcome: r.outcome, reason: r.reason, leg: r.leg }, want });
+    },
+  },
+  {
     id: "LH-01", area: "Liquidation boundary", sut: "loan-health",
     statement: "Per scope, the state is breached iff exact weighted collateral < exact debt, at_threshold iff equal, healthy iff greater, including at the exact boundary.",
     applicability: ["values and thresholds have at most 18 decimal places (more is treated as a missing price by the module)", "the scope has no missing price and positive debt", "no shocks (LH-02 covers shocked, sub-step values)", "DIV-002: a state one step worse than exact within the 18-place fixed-point resolution is a known divergence"],
     units: "USD", rounding: "exact reference; module truncates to 18 places", fixture: "positions", known_divergences: ["DIV-002"],
-    gen: (ctx) => scopesGen(ctx.reference, { mode: "boundary" }),
+    gen: (ctx) => G.weighted([[3, scopesGen(ctx.reference, { mode: "boundary" })], [1, scopesGen(ctx.reference, { mode: "boundary", small: true })]]),
     check(x, sut, { reference: ref }) {
       return lhScopesCheck(sut.scopeHealth(x.positions, { shock: x.shock }), ref.scopeTotals(x.positions, { shock: x.shock }));
     },
   },
   {
     id: "LH-02", area: "Rounding direction", sut: "loan-health",
-    statement: "Fixed-point rounding is conservative: an exactly breached scope is never reported at_threshold or healthy, and rounding never reports a scope better than its exact state.",
-    applicability: ["values with 18 decimal places and thresholds with 4, so products fall below the 18-place step", "collateral and debt shocks allowed; shocked assets are drawn independently", "DIV-003: a better-than-exact state caused only by truncating a shocked debt, within one step per shocked debt, is a known divergence", "DIV-002 as LH-01"],
+    statement: "Fixed-point rounding is conservative, except DIV-003 (shocked debt truncated down): an exactly breached scope is never reported at_threshold or healthy, and rounding never reports a scope better than its exact state; a worse state is accepted only within the collateral truncation and HF resolution of DIV-002.",
+    applicability: ["values with 18 decimal places and thresholds with 4, so products fall below the 18-place step; one case in four is a single exactly healthy scope below 1 USD whose only rounding is a tiny debt shock (mirrorGen)", "collateral and debt shocks allowed; shocked assets are drawn independently", "DIV-003: a better-than-exact state caused only by truncating a shocked debt, within one step per shocked debt, is a known divergence", "DIV-002 as LH-01"],
     units: "USD", rounding: "module: trunc at 18 places for every product and the HF", fixture: null, known_divergences: ["DIV-002", "DIV-003"],
-    gen: (ctx) => scopesGen(ctx.reference, { mode: "boundary", shocks: "both", subUlp: true }),
+    gen: (ctx) => G.weighted([[3, scopesGen(ctx.reference, { mode: "boundary", shocks: "both", subUlp: true })], [1, mirrorGen()]]),
     check(x, sut, { reference: ref }) {
       return lhScopesCheck(sut.scopeHealth(x.positions, { shock: x.shock }), ref.scopeTotals(x.positions, { shock: x.shock }));
     },
@@ -635,31 +828,48 @@ export const INVARIANTS = Object.freeze([
   },
   {
     id: "LH-04", area: "Shock", sut: "loan-health",
-    statement: "Per scope, a deeper collateral price shock never raises the health factor and never improves the state.",
-    applicability: ["the shocked asset is held only as collateral (a shock also moves debt in the same asset, which can raise HF; that case is excluded)", "shocks in [-100%, 0%]", "no missing price"],
-    units: "shock as a fraction; HF dimensionless", rounding: "4-place HF display compared (monotone rounding preserves order)", fixture: null, known_divergences: [],
-    gen: (ctx) => G.record({ base: scopesGen(ctx.reference), asset: G.pick(["ast_c0", "ast_c1", "ast_c2"]), a: G.int(0, 10_000, { edges: [10_000, 1500] }), b: G.int(0, 10_000, { edges: [2000] }) }),
-    check(x, sut) {
+    statement: "Per scope, a deeper collateral price shock never raises the health factor and never improves the state, and under any shock the reported gross collateral, weighted collateral and debt are the reference's shocked values to the cent.",
+    applicability: ["the deepened asset is held only as collateral (a shock also moves debt in the same asset, which can raise HF; that case is excluded)", "collateral shocks in [-100%, 0%], debt shocks in [-50%, 0%] on other assets", "no missing price", "USD totals within half a cent plus (2·collateral + debt + 1) × 1e-18 of the exact shocked values"],
+    units: "shock as a fraction; HF dimensionless; USD", rounding: "4-place HF compared (monotone rounding preserves order); USD half up to 2 places", fixture: null, known_divergences: [],
+    gen: (ctx) => G.record({ base: scopesGen(ctx.reference, { shocks: "both" }), asset: G.pick(["ast_c0", "ast_c1", "ast_c2"]), a: G.int(0, 10_000, { edges: [10_000, 1500] }), b: G.int(0, 10_000, { edges: [2000] }) }),
+    check(x, sut, { reference: ref }) {
       const sh = (n) => (n === 0 ? "0" : `-${formatScaled(BigInt(n), 4)}`);
       const [s, d] = [Math.min(x.a, x.b), Math.max(x.a, x.b)];
-      const A = sut.scopeHealth(x.base.positions, { shock: { [x.asset]: sh(s) } }).scopes, B = sut.scopeHealth(x.base.positions, { shock: { [x.asset]: sh(d) } }).scopes;
+      const shockA = { ...x.base.shock, [x.asset]: sh(s) }, shockB = { ...x.base.shock, [x.asset]: sh(d) };
+      const A = sut.scopeHealth(x.base.positions, { shock: shockA }).scopes, B = sut.scopeHealth(x.base.positions, { shock: shockB }).scopes;
+      for (const [scopes, shock] of [[A, shockA], [B, shockB]]) {
+        const totals = ref.scopeTotals(x.base.positions, { shock });
+        for (const sc of scopes) {
+          const t = totals.get(JSON.stringify([sc.protocol, sc.account_id, sc.market]));
+          if (!t || t.missing) continue;
+          const tol = qAdd(q(5n, 1000n), qMul(q(BigInt(2 * t.nCol + t.nDebt + 1)), ULP18));
+          for (const [f, want] of [["known_collateral_usd", t.G], ["weighted_collateral_usd", t.W], ["known_debt_usd", t.D]]) {
+            if (qCmp(qAbs(qSub(qDec(sc[f]), want)), tol) > 0) return fail(`${f} is not the shocked reference value`, { scope: sc.scope, shock, got: sc[f], want: qFixed(want, 6) });
+          }
+        }
+      }
+      let strict = 0;
       for (const [i, a] of A.entries()) {
         const b = B[i];
         if (a.state === "unknown" || a.state === "no_debt") { if (b.state !== a.state) return fail("a shock changed unknown/no_debt", [a, b]); continue; }
         if (RANK_LH[b.state] > RANK_LH[a.state] || qCmp(qDec(b.health_factor), qDec(a.health_factor)) > 0) return fail("a deeper collateral shock improved a scope", { scope: a.scope, shallow: [sh(s), a.state, a.health_factor], deep: [sh(d), b.state, b.health_factor] });
+        if (qCmp(qDec(b.weighted_collateral_usd), qDec(a.weighted_collateral_usd)) < 0) strict++;
       }
-      return PASS;
+      return pass(strict ? ["strictly_lower"] : []);
     },
   },
   {
     id: "LH-05", area: "Display rounding", sut: "loan-health",
-    statement: "The 4-place HF and 2-place deficit/buffer are within half a display step (plus the fixed-point resolution) of the exact values, and the display is consistent with the state (breached ⇒ HF ≤ 1.0000, healthy ⇒ HF ≥ 1.0000).",
+    statement: "The 4-place HF and 2-place deficit/buffer are within half a display step (plus the fixed-point resolution) of the exact values; the display is consistent with the state (breached ⇒ HF ≤ 1.0000, healthy ⇒ HF ≥ 1.0000); a deficit is shown only for breached scopes and a buffer only for at_threshold or healthy ones.",
     applicability: ["the scope has no missing price and positive debt", "tolerance adds (2·collateral + debt positions) × 1e-18 / debt for 18-place truncation"],
     units: "HF dimensionless; USD", rounding: "half up (away from zero), 4 places HF, 2 places USD", fixture: "positions", known_divergences: [],
-    gen: (ctx) => scopesGen(ctx.reference, { shocks: "collateral" }),
+    gen: (ctx) => G.weighted([[1, scopesGen(ctx.reference, { shocks: "collateral" })], [1, scopesGen(ctx.reference, { mode: "boundary" })]]),
     check(x, sut, { reference: ref }) {
       const res = sut.scopeHealth(x.positions, { shock: x.shock }), totals = ref.scopeTotals(x.positions, { shock: x.shock });
       for (const s of res.scopes) {
+        // A deficit is shown exactly for breached scopes, a buffer exactly for at_threshold and healthy ones.
+        const wantDeficit = s.state === "breached", wantBuffer = s.state === "at_threshold" || s.state === "healthy";
+        if ((s.deficit_usd != null) !== wantDeficit || (s.buffer_usd != null) !== wantBuffer) return fail("deficit/buffer presence does not match the state", { scope: s.scope, state: s.state, deficit: s.deficit_usd, buffer: s.buffer_usd });
         const t = totals.get(JSON.stringify([s.protocol, s.account_id, s.market]));
         if (!t || t.missing || qIsZero(t.D) || s.health_factor == null) continue;
         const res18 = qMul(q(BigInt(2 * t.nCol + t.nDebt + 1)), ULP18);
@@ -705,6 +915,22 @@ export const INVARIANTS = Object.freeze([
     },
   },
   {
+    id: "LH-08", area: "Scope netting", sut: "loan-health",
+    statement: "A claim is counted once: with repeated claim ids the first position in input order wins, later copies (in any scope, with any value) change nothing, and every later copy's claim id is listed in duplicate_claims in input order.",
+    applicability: ["copies are appended after the original, sometimes in another scope or with another value", "portfolioLoans (portfolio ranking and the suppressed cross-scope HF) is outside the injected interface and not covered"],
+    units: "USD", rounding: "-", fixture: null, known_divergences: [],
+    gen: (ctx) => G.record({ base: scopesGen(ctx.reference, { shocks: "collateral" }), picks: G.array(G.int(0, 50), { min: 1, max: 3 }), moves: G.array(G.pick([false, true]), { min: 3, max: 3 }), values: G.array(lhValue, { min: 3, max: 3 }) }),
+    check(x, sut) {
+      const ps = x.base.positions;
+      if (!ps.length) return discard("no positions");
+      const copies = x.picks.map((n, i) => ({ ...ps[n % ps.length], value_usd: x.values[i], ...(x.moves[i] ? { account_id: "acct_Z", protocol: "lend-z", scope: "account" } : {}) }));
+      const got = sut.scopeHealth([...ps, ...copies], { shock: x.base.shock }), want = sut.scopeHealth(ps, { shock: x.base.shock });
+      if (!same(got.scopes, want.scopes)) return fail("a repeated claim id changed the result (the first must win)", { copies: copies.map((c) => [c.claim_id, c.value_usd, c.account_id]) });
+      if (!same(got.duplicate_claims, [...want.duplicate_claims, ...copies.map((c) => c.claim_id)])) return fail("duplicate_claims does not list every later copy in input order", { got: got.duplicate_claims });
+      return PASS;
+    },
+  },
+  {
     id: "DEC-01", area: "Decimal rounding", sut: "decimal",
     statement: "div(a, b, s) is a / b rounded half even to s places, exactly.",
     applicability: ["b ≠ 0", "scale s in [0, 20]", "a, b canonical decimal strings (no exponent)"],
@@ -739,7 +965,7 @@ export const INVARIANTS = Object.freeze([
       return PASS;
     },
   },
-].map((s) => Object.freeze({ ...s, applicability: Object.freeze([...s.applicability]), known_divergences: Object.freeze([...s.known_divergences]) })));
+].map((s) => Object.freeze({ ...s, applicability: Object.freeze([...s.applicability]), known_divergences: Object.freeze([...s.known_divergences]), ...(s.examples ? { examples: Object.freeze([...s.examples]) } : {}) })));
 
 export const byId = (id) => INVARIANTS.find((s) => s.id === id);
 
@@ -766,13 +992,19 @@ export function propertyFor(spec, { sut, reference = defaultReference, seed, run
   return {
     name: spec.id, gen: spec.gen(ctx), prop: (x) => spec.check(x, sut, ctx), seed, runs, examples,
     ...(maxDiscardRatio == null ? {} : { maxDiscardRatio }),
+    discardBudgets: spec.discard_budgets ?? (spec.sut === "position-math" ? PM_BUDGETS : {}),
   };
 }
+/** The catalogue validateRegister checks entries against: every property id, its declared divergences, and DIVERGENCES. */
+export const registerCatalogue = () => ({ properties: Object.fromEntries(INVARIANTS.map((s) => [s.id, s])), divergences: DIVERGENCES });
+/** validateRegister against this catalogue. */
+export const validateRegisterEntries = (reg) => validateRegister(reg, registerCatalogue());
 /** Examples for an invariant from a fixture source (provisional until #1113). */
 export function examplesFor(spec, fixtures) {
-  if (!fixtures || !spec.fixture) return [];
-  return spec.fixture === "legs" ? fixtures.legs().map((f) => ({ shocks: {}, basis: "observed", ...f }))
-    : fixtures.positions().map((f) => ({ shock: {}, keys: f.positions.map((_, i) => i), ...f }));
+  const own = spec.examples ? [...spec.examples] : [];
+  if (!fixtures || !spec.fixture) return own;
+  return own.concat(spec.fixture === "legs" ? fixtures.legs().map((f) => ({ shocks: {}, basis: "observed", ...f }))
+    : fixtures.positions().map((f) => ({ shock: {}, keys: f.positions.map((_, i) => i), ...f })));
 }
 /** Run every invariant (or `only`) and build the report described by the contract. */
 export function runInvariants({ sut, reference = defaultReference, fixtures = null, seed, runs = 200, only = null, provenance = {} } = {}) {
