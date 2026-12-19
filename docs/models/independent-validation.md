@@ -1,6 +1,8 @@
 # Decision package: who validates a model, by tier (#527)
 
-**Status:** undecided (proposed package, 2026-12-15). Owner decision through S15. Until it is decided, today's rule stands: a second role signs each gate artefact ([`signoff-checklist.md`](signoff-checklist.md)), and cards say "Not yet validated against outcomes".
+**Status:** decided 2026-12-19 by the designated owner (package proposed 2026-12-15).
+
+**Decision:** option 2, a separate person, for every tier: validation only by a person who wrote neither the model nor its parameters. Until the role model (#239) and audit (#236) can enforce that, option 1 applies as the interim rule, and the card says publicly "Reviewed internally by a second role". A model with no eligible validator stays unpublished. Option 3 (external review) is not adopted; it is reconsidered for the highest tier only once external quotes exist. No register row is needed, since the decision needs no spend or outside party. The card template ([`cards/_template.md`](cards/_template.md)) now quotes the definition below.
 
 No reviewer identity appears here or on any public page (#237).
 
@@ -32,7 +34,7 @@ Tiers are drafted in PR #670 (`docs/models/tiers-and-review.md`, open). This rec
 | 3. External review for the highest tier | An outside methodology reviewer for named models before publication; lower tiers use 1 or 2 | Budget and a confidentiality arrangement; a #202 register row | Highest tier stays unpublished |
 | 4. Standing review group | Charter, quorum and minutes | People and time | Per charter |
 
-**Proposed for the owner:** option 2 for every tier once #239 can enforce it, with option 1 and a public limit statement until then; option 3 considered for the highest tier only after the owner has external quotes. This is a proposal.
+**Decided (2026-12-19):** option 2 for every tier once #239 can enforce it, with option 1 and a public limit statement until then; option 3 considered for the highest tier only after external quotes exist.
 
 ## Evidence
 
@@ -43,8 +45,8 @@ Tiers are drafted in PR #670 (`docs/models/tiers-and-review.md`, open). This rec
 | Quotes for external review | Not obtained. Recorded as an accepted risk until obtained. |
 | Legal advice on whether supervisory model-risk guidance applies to the service as offered | Not obtained. Recorded as an accepted risk until obtained. |
 
-## Follow-ups once decided
+## Follow-ups
 
-- Option 2 or 3: a fixture where author and validator are the same principal and promotion is refused (enforcement through #239 and #236).
-- Option 3: a register row in `docs/architecture/prerequisites.json`.
-- Card template: quote the definition above and the tier's option.
+- Enforcement (#239, #236): a fixture where author and validator are the same principal and promotion is refused. This is a follow-up issue; no enforcement change is made by this record.
+- Option 3 is not adopted, so no register row is added.
+- Card template: done; it quotes the definition above and the interim wording.

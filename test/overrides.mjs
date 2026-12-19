@@ -84,6 +84,13 @@ check("an override without evidence or reason is rejected", (() => {
   const p = overrideProblems(base({ evidence_refs: [], reason_text: " " }), { max_seconds: MAX });
   return p.includes("evidence_required") && p.includes("reason_text_required");
 })());
+for (const [label, code] of [["missing", undefined], ["unknown", "made_up"], ["empty", ""]]) {
+  const before = db.db.prepare("SELECT COUNT(*) AS n FROM risk_overrides").get().n;
+  const e = await err(() => createOverride(db, base({ reason_code: code }), { max_seconds: MAX, at: T(0) }));
+  check(`an override with a ${label} reason code is rejected (reason_code_required) and nothing is stored`,
+    overrideProblems(base({ reason_code: code }), { max_seconds: MAX }).includes("reason_code_required") && e?.code === "override_invalid" &&
+    db.db.prepare("SELECT COUNT(*) AS n FROM risk_overrides").get().n === before, e?.message);
+}
 check("an expiry beyond the governance maximum is rejected", overrideProblems(base({ expires_at: T(40) }), { max_seconds: MAX }).includes("expiry_beyond_maximum"));
 check("with no governance maximum set, nothing can be stored", overrideProblems(base(), { max_seconds: undefined }).includes("max_duration_unset"));
 check("an override that would improve a rating cannot be expressed", overrideProblems(base({ kind: "improve" }), { max_seconds: MAX }).some((p) => p.startsWith("kind_not_allowed")) &&
@@ -94,6 +101,7 @@ const raw = (cols) => { try { db.db.prepare(`INSERT INTO risk_overrides (overrid
     evidence_refs_json: '["e"]', actor_role: "a", approval_ref: "p", starts_at: T(0), expires_at: T(1), review_by: T(0), created_at: T(0), ...cols }); return null; } catch (e) { return e.message; } };
 check("the schema refuses a missing expiry", /NOT NULL/.test(raw({ expires_at: null }) || ""));
 check("the schema refuses an empty evidence list", /CHECK/.test(raw({ evidence_refs_json: "[]" }) || ""));
+check("the schema refuses an unknown reason code", /CHECK/.test(raw({ override_id: "ovr_raw_rc", reason_code: "made_up" }) || ""));
 check("the schema refuses a blank reason", /CHECK/.test(raw({ reason_text: "  " }) || ""));
 check("the schema refuses an improving kind", /CHECK/.test(raw({ kind: "raise" }) || ""));
 check("the schema refuses an expiry before the start", /CHECK/.test(raw({ expires_at: T(0), starts_at: T(1) }) || ""));

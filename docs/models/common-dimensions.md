@@ -8,6 +8,7 @@ General rules:
 - **States** per dimension per subject are `assessed`, `not_applicable` (with reason), `insufficient` (a required feature is missing), `stale` and `conflicting`. An insufficient dimension never defaults to a mid value.
 - **Parameters, not constants.** Trade-size ladders, windows, `n` for concentration, and staleness limits belong to the model version (#176). Staleness limits are null until baseline measurement (#118).
 - **Observation quality is not severity.** The quality of *our* observations (source count, agreement, age) feeds model confidence and coverage, never severity (#174). An observation dated after the evaluation time is not known yet: it is dropped and counted as `future_observations`, never treated as fresh (#621).
+- **Horizon.** Every dimension describes the subject at the evaluation time (`as_of`). A feature with a window looks back over that window and never forward; a point-in-time feature uses the latest observation at or before `as_of`. No dimension is a forecast, and none states a holding period or a probability over a future horizon (#174).
 - **Availability tags.** `M1-external` means computable from external sources by Cloudflare-hosted jobs in M1. `M2-external` means external, but later. `later-first-party` needs our own chain reads. No M1 feature needs an owner-operated node.
 
 Out of scope: weights, bands and thresholds (#178, class cards); source licensing (#114); empirical validation (#118).
@@ -106,6 +107,17 @@ Not applicable: never. A subject with too few holders is `insufficient`.
 - Staleness limit: null (to be measured).
 - Failure mode: wash trading on one venue inflates its share.
 - Availability: M1-external.
+- Collected today: no.
+
+#### `top_n_lp_share`
+- Formula: sum of the top `n` liquidity-provider positions / total measured pool liquidity, after stated exclusions (for example a router or staking contract that holds positions for others is excluded with reason `contract`, and its underlying owners are counted instead when they are known).
+- Unit: fraction of measured pool liquidity.
+- Window: point in time.
+- Required observations: per-provider position value in each measured pool.
+- Sources: indexer.
+- Staleness limit: null (to be measured).
+- Failure mode: one provider spread over many addresses deflates the share; a wrapper contract that is not excluded inflates it. Fewer providers than `n` is `insufficient`.
+- Availability: M2-external.
 - Collected today: no.
 
 ## 4. Governance
@@ -213,7 +225,7 @@ Each class track maps its factors onto these keys, or records a class-specific d
 | | bid_depth | liquidity | Executable bids at item-count ladder sizes |
 | | metadata_mutability | governance | Who can change what the token points to |
 
-The factor keys are copied from each draft's evaluator. `test/class-acceptance.mjs` (#444) checks them against the modules once this PR and the drafts are integrated.
+The factor keys are copied from each draft's evaluator. `test/class-acceptance.mjs` (#444) checks them against the class modules on main. The draft numbers in the table are the PRs that first proposed each track.
 
 ## Keys and storage
 The dimension keys are `COMMON_DIMENSIONS` in `worker/lib/common-dimensions.js`, re-exported as `DIMENSION_KEYS` from `worker/lib/quantity.js`. Keys are stable once a snapshot uses them; a rename is an additive alias. Adopting the keys in the `dimension_values` table (#175) is a follow-up to #331.

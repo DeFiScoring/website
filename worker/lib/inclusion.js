@@ -11,7 +11,7 @@
 // (worker/lib/spam-filter.js stays as it is for personal dashboards).
 // ----------------------------------------------------------------------------
 
-export const POLICY_URL = '/docs/methodology/inclusion-policy/';
+export const POLICY_URL = '/methodology/inclusion-policy/';
 
 import { CLASS_NAMES, UNCLASSIFIED } from './classification.js';
 

@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"185180762b5bb8433391d5ea5376775a\""
+    "etag": "\"873a3b27a98361b0d7e04975db61b2ee\""
   },
   "body": {
     "data": [
@@ -32,7 +32,13 @@
         "inputs": {
           "price_obs_id": "pob_8df436caa49da031ebf9dab206730564",
           "supply_obs_id": "sob_fd45aadc1846bf30de9ce4d50b1d867e",
-          "fx_obs_id": null
+          "fx_obs_id": null,
+          "price_source_id": "src:fixture",
+          "price_observed_at": "2026-11-01T23:00:00.000Z",
+          "supply_source_id": "src:fixture",
+          "supply_observed_at": "2026-11-01T23:00:00.000Z",
+          "fx_source_id": null,
+          "fx_observed_at": null
         }
       },
       {
@@ -55,7 +61,13 @@
         "inputs": {
           "price_obs_id": "pob_94095ab306b4bb93692b051a9beda0f6",
           "supply_obs_id": "sob_3e19b66be9b24e95fe4726f8f9d2e599",
-          "fx_obs_id": null
+          "fx_obs_id": null,
+          "price_source_id": "src:fixture",
+          "price_observed_at": "2026-11-01T23:00:00.000Z",
+          "supply_source_id": "src:fixture",
+          "supply_observed_at": "2026-11-01T23:00:00.000Z",
+          "fx_source_id": null,
+          "fx_observed_at": null
         }
       },
       {
@@ -78,7 +90,13 @@
         "inputs": {
           "price_obs_id": "pob_e20e4a5cfec012432303ac921ecb45bc",
           "supply_obs_id": "sob_cfb2997686fb1c19c7b69a093fd5fa73",
-          "fx_obs_id": null
+          "fx_obs_id": null,
+          "price_source_id": "src:fixture",
+          "price_observed_at": "2026-11-01T23:00:00.000Z",
+          "supply_source_id": "src:fixture",
+          "supply_observed_at": "2026-11-01T23:00:00.000Z",
+          "fx_source_id": null,
+          "fx_observed_at": null
         }
       },
       {
@@ -101,7 +119,13 @@
         "inputs": {
           "price_obs_id": "pob_b01444e05921cc2647aaa090c3b32152",
           "supply_obs_id": "sob_38aec850ba3b609ab9c470b3a1d38fe6",
-          "fx_obs_id": null
+          "fx_obs_id": null,
+          "price_source_id": "src:fixture",
+          "price_observed_at": "2026-11-01T23:00:00.000Z",
+          "supply_source_id": "src:fixture",
+          "supply_observed_at": "2026-11-01T23:00:00.000Z",
+          "fx_source_id": null,
+          "fx_observed_at": null
         }
       }
     ],
@@ -159,7 +183,7 @@
           "superseded_by": null,
           "restatement_note": null,
           "previous_snapshot_id": null,
-          "corrections_policy_url": "/docs/methodology/corrections/",
+          "corrections_policy_url": "/methodology/corrections/",
           "current_alias": "latest",
           "coverage_metrics": [
             {
@@ -218,8 +242,14 @@
         },
         "inputs": {
           "fx_obs_id": "null",
+          "fx_observed_at": "null",
+          "fx_source_id": "null",
           "price_obs_id": "string",
-          "supply_obs_id": "string"
+          "price_observed_at": "string",
+          "price_source_id": "string",
+          "supply_obs_id": "string",
+          "supply_observed_at": "string",
+          "supply_source_id": "string"
         },
         "previous_rank": "null",
         "rank": "number",

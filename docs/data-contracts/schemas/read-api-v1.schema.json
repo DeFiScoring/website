@@ -50,13 +50,13 @@
     },
     "directoryItem": {
       "type": "object",
-      "required": ["subject", "id", "canonical_path", "status", "as_of", "ticker", "display_name", "class", "chains", "inclusion", "null_reasons", "provenance"],
+      "required": ["subject", "id", "canonical_path", "status", "lifecycle", "as_of", "ticker", "display_name", "class", "chains", "inclusion", "null_reasons", "provenance"],
       "properties": {
         "subject": { "$ref": "#/$defs/subject" },
         "id": { "$ref": "#/$defs/id" },
         "canonical_path": { "type": "string", "pattern": "^/api/v1/(assets|collections)/" },
         "status": { "type": "string", "enum": ["active", "unranked", "excluded", "pending", "tombstoned", "delisted", "disputed"] },
-        "lifecycle": { "type": ["string", "null"] },
+        "lifecycle": { "type": "string", "enum": ["candidate", "active", "delisted", "migrated", "redenominated", "merged", "retired"] },
         "as_of": { "$ref": "#/$defs/iso" },
         "ticker": { "type": ["string", "null"] },
         "display_name": { "type": ["string", "null"] },
@@ -142,9 +142,12 @@
             "circulating_market_cap": { "$ref": "#/$defs/capValue" },
             "indicative_value": { "$ref": "#/$defs/indicativeValue" },
             "inputs": {
-          "type": "object", "additionalProperties": false, "required": ["price_obs_id", "supply_obs_id", "fx_obs_id"],
+          "type": "object", "additionalProperties": false, "required": ["price_obs_id", "supply_obs_id", "fx_obs_id", "price_source_id", "price_observed_at", "supply_source_id", "supply_observed_at", "fx_source_id", "fx_observed_at"],
           "properties": {
-            "price_obs_id": { "type": ["string", "null"] }, "supply_obs_id": { "type": ["string", "null"] },             "fx_obs_id": { "type": ["string", "null"] }
+            "price_obs_id": { "type": ["string", "null"] }, "supply_obs_id": { "type": ["string", "null"] },             "fx_obs_id": { "type": ["string", "null"] },
+            "price_source_id": { "type": ["string", "null"] }, "price_observed_at": { "type": ["string", "null"] },
+            "supply_source_id": { "type": ["string", "null"] }, "supply_observed_at": { "type": ["string", "null"] },
+            "fx_source_id": { "type": ["string", "null"] }, "fx_observed_at": { "type": ["string", "null"] }
           }
         }
           }

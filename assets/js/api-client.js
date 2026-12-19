@@ -54,6 +54,7 @@
     "/api/v1/rankings/{cohort}/snapshots",
     "/api/v1/assets/{id}/capitalization",
     "/api/v1/assets/{id}/capitalization/history",
+    "/api/v1/assets/{id}/evidence",
     "/api/v1/coverage",
     "/api/v1/assets",
     "/api/v1/assets/{id}",
@@ -81,6 +82,8 @@
     "/api/v1/ratings/{snapshot_id}": "rating permalinks (#220, S08)",
     "/api/v1/methodology/changes": "methodology change history (#220, S08)",
     "/api/v1/licences": "licence register (#195)",
+    "/api/v1/subjects/{type}/{id}/dependencies": "dependency view (issue 518; library worker/lib/dependency-view.js, route S03)",
+    "/api/v1/dependencies/shared": "shared dependencies (issue 518; library worker/lib/dependency-view.js, route S03)",
   };
 
   var KIND_BY_CODE = {
@@ -254,6 +257,8 @@
       rating: accessor("/api/v1/ratings/{snapshot_id}", ["snapshot_id"], null),
       methodologyChanges: accessor("/api/v1/methodology/changes", [], null),
       licences: accessor("/api/v1/licences", [], null),
+      dependencies: accessor("/api/v1/subjects/{type}/{id}/dependencies", ["type", "id"], isRec),
+      sharedDependencies: accessor("/api/v1/dependencies/shared", [], isRec),
     };
   }
 

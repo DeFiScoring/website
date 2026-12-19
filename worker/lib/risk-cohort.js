@@ -241,8 +241,10 @@ export async function snapshotArchiveDeliveries(db, snapshot_id, { storageClassF
 /**
  * Recompute from the export alone (no database). Returns { equal, recomputed, missing_inputs }.
  * An item withheld before evaluation is re-derived from the export's `withholding`
- * basis (version subject types, active version and gate state as of the as-of);
- * an export without that basis is `equal: false`, `reason: 'withholding_basis_missing'`.
+ * basis (version subject types, active version and gate state as of the as-of).
+ * An export without that basis is not reconstructed: `equal` is false and the
+ * reason is `withholding_basis_missing`. Echoing the published outcome would
+ * accept any content (#183).
  */
 export function recomputeFromExport(exp, evaluator) {
   if (!exp.decision_inputs) {
@@ -254,7 +256,7 @@ export function recomputeFromExport(exp, evaluator) {
   }
   // A cap_dimension override in force at publication is re-applied from its marker, as reconstruct() does.
   const dims = applyOverrides(evaluator(exp.model.params, exp.features), (exp.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims;
-  const inputs = { ...exp.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || exp.decision_inputs.now })) };
+  const inputs = { ...exp.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || null })) };
   const r = decide(inputs, exp.model.params);
   const rec = { state: r.state, overall: r.overall, dimensions: r.dimensions, reasons: r.reasons };
   return {

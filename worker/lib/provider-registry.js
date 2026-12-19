@@ -41,6 +41,24 @@ export const CAPABILITY_KINDS = Object.freeze({
 export const CAPABILITY_STATES = Object.freeze(["declared", "verified", "failed_verification", "not_offered"]);
 export const ENDPOINT_STATES = Object.freeze(["registered", "verifying", "shadow", "canary", "serving", "quarantined", "retired"]);
 export const TRAFFIC_STATES = Object.freeze(["canary", "serving"]);
+
+/**
+ * States an endpoint may enter a traffic state from (#214). Traffic is reached
+ * only through shadow: canary from shadow (or serving, stepping back), serving
+ * from canary. Leaving traffic is never restricted, so quarantine stays fast.
+ * Migration 0054 enforces the same rule in the database.
+ */
+export const TRAFFIC_ENTRY_FROM = Object.freeze({
+  canary: Object.freeze(["shadow", "canary", "serving"]),
+  serving: Object.freeze(["canary", "serving"]),
+});
+
+/** null when the move is allowed, otherwise the refusal code. */
+export function enrollmentTransition(from, to) {
+  if (from === to || !Object.hasOwn(TRAFFIC_ENTRY_FROM, to)) return null;
+  if (TRAFFIC_ENTRY_FROM[to].includes(from)) return null;
+  return to === "canary" ? "enrollment_shadow_required" : "enrollment_canary_required";
+}
 export const PROVIDER_KINDS = Object.freeze(["managed", "https_rpc", "connector", "simulator"]);
 
 /**
@@ -307,6 +325,10 @@ export async function updateEndpoint(db, { id, baseVersion, patch = {}, actor, r
   if (baseVersion !== cur.version) throw new RegistryError("version_conflict", { live: cur.version });
   assertNotUnretired(cur, patch);
   const next = { ...cur, ...patch };
+  if (Object.hasOwn(patch, "enrollment_state")) {
+    const refusal = enrollmentTransition(cur.enrollment_state, patch.enrollment_state);
+    if (refusal) throw new RegistryError(refusal, { from: cur.enrollment_state, to: patch.enrollment_state });
+  }
 
   if (TRAFFIC_STATES.includes(next.enrollment_state) || next.traffic_bps > 0) {
     const [chain, provider, caps] = await Promise.all([

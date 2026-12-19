@@ -11,7 +11,7 @@
 // without any upload), signed-out, service missing, no portfolio chosen.
 // No horizontal overflow; no browser storage.
 //
-// Not part of `npm test`. Locally: bundle exec jekyll build && node test/portfolio-import-a11y.cjs
+// Not part of `npm test`. Locally: npm run build && node test/portfolio-import-a11y.cjs
 "use strict";
 
 const fs = require("node:fs");

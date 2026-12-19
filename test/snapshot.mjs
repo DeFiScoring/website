@@ -9,7 +9,8 @@ import { registerFamily, registerVersion, transition, paramsHash, canonicalJson 
 import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS } from "../worker/lib/class-gate.js";
 import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature, lineageChain, resolvedWeightsFor, recordEvaluation } from "../worker/lib/lineage.js";
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
-import { runPublicationJob, publishCohort, currentSnapshot, getSnapshot, getItem, reconstruct, repointCurrent, verifySnapshot } from "../worker/lib/snapshot.js";
+import { runPublicationJob, publishCohort, currentSnapshot, getSnapshot, getItem, reconstruct, repointCurrent, verifySnapshot, evaluationStatus, evaluationCoverage } from "../worker/lib/snapshot.js";
+import { REASON_CODES } from "../worker/lib/asset-bands.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
 import { SNAPSHOT_EVALUATORS } from "../worker/lib/risk-cohort.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, inputsFor, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
@@ -534,6 +535,36 @@ check("no response returns a rating without snapshot id and as-of", orphan.lengt
 const meth = fs.readFileSync(path.join(root, "methodology.md"), "utf8");
 check("methodology.md describes request-time (wallet) and snapshot (asset) publication separately",
   /computed at request time/i.test(meth) && /published snapshot/i.test(meth) && /revision/i.test(meth));
+
+// ── #175/#176/#178 integrity: missingness, evaluation status, tampered parameters ──
+{
+  const asOf = await ingest(20);
+  const record = { factors: { peg: "present", concentration: "present", reserves: "missing", redemption: "licence_missing" }, counted_sources: ["feed_a", "feed_b"] };
+  const ctxRec = async () => ({ class: "stablecoin", coverage: 0.5, sources: 2, history_days: 60, coverage_record: record });
+  const r = await runPublicationJob(db, { cohort_id: "integrity-cohort", family_id: "stablecoin-risk", class_label: "stablecoin", subjects: SUBJECTS, as_of: asOf, published_at: asOf, evaluators: EVAL, contextFor: ctxRec });
+  const evs = db.db.prepare("SELECT status, abstention_reason, coverage_json FROM model_evaluations WHERE as_of = ?").all(asOf);
+  const cov = JSON.parse(evs[0].coverage_json);
+  check("#175: evaluation coverage keeps the observed / required / missing factor lists from the coverage record", evs.length === SUBJECTS.length &&
+    JSON.stringify(cov.required) === JSON.stringify(["concentration", "peg", "redemption", "reserves"]) && JSON.stringify(cov.observed) === JSON.stringify(["concentration", "peg"]) &&
+    JSON.stringify(cov.missing) === JSON.stringify([{ factor: "redemption", state: "licence_missing" }, { factor: "reserves", state: "missing" }]) && cov.value === 0.5 && cov.sources === 2, cov);
+  check("#178: no evaluation stores a code outside the abstention contract", evs.every((e) => e.abstention_reason == null || REASON_CODES.includes(e.abstention_reason)), [...new Set(evs.map((e) => e.abstention_reason))]);
+  check("#178: pending_review completes the evaluation (a publication hold, not an abstention code); rated completes; withheld abstains",
+    evaluationStatus({ state: "pending_review", reasons: [] }) === "complete" && evaluationStatus({ state: "rated", reasons: [] }) === "complete" &&
+    evaluationStatus({ state: "withheld", reasons: ["input_stale"] }) === "abstained" && evaluationStatus({ state: "partially_assessed", reasons: ["input_stale"] }) === "abstained");
+  check("…a job with no coverage record keeps the two-field coverage (no invented lists)", JSON.stringify(evaluationCoverage({ coverage: 1, sources: 2 })) === JSON.stringify({ value: 1, sources: 2 }));
+  check("a clean run returns no integrity alerts", !("integrity_alerts" in r), r.integrity_alerts);
+
+  // #176: a parameter document edited after registration is refused (withheld) and alerted, never evaluated.
+  db.db.exec("DROP TRIGGER IF EXISTS model_versions_params_immutable");
+  db.db.prepare("UPDATE model_versions SET params_json = ? WHERE version_id = ?").run(JSON.stringify({ ...PARAMS, hysteresis: 9 }), v.version_id);
+  const before = count("model_evaluations");
+  const t = await runPublicationJob(db, { cohort_id: "integrity-cohort-2", family_id: "stablecoin-risk", class_label: "stablecoin", subjects: SUBJECTS, as_of: asOf, published_at: asOf, evaluators: EVAL, contextFor });
+  check("#176: a tampered parameter document → every item withheld, one integrity alert per subject naming the version", Array.isArray(t.integrity_alerts) &&
+    t.integrity_alerts.length === SUBJECTS.length && t.integrity_alerts.every((a) => a.kind === "parameter_hash_mismatch" && a.version_id === v.version_id && a.withheld_as === "class_model_not_ready"), t.integrity_alerts?.slice(0, 2));
+  const tsnap = await getSnapshot(db, t.snapshot_id);
+  check("…no item is rated and no evaluation was recorded under the tampered parameters", count("model_evaluations") === before &&
+    (tsnap?.items || []).length === SUBJECTS.length && tsnap.items.every((i) => i.state === "withheld"), { evals: count("model_evaluations") - before, states: (tsnap?.items || []).map((i) => i.state).slice(0, 3) });
+}
 
 const failed = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

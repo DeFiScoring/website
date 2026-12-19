@@ -1,8 +1,8 @@
 # Decision package: deployment-level code analysis in the product (#510)
 
-**Status:** undecided (proposed package, 2026-12-15). Owner decision through S15. Nothing is run, chosen or purchased by this record.
+**Status:** decided 2026-12-19 by the designated owner (package proposed 2026-12-15). Nothing is run or purchased by this record.
 
-**Proposed outcome for the owner:** option 2, evidence-only use, with option 1's public statement kept. This matches what the product already says and needs no compute, no tool licence review and no new liability. The owner records the decision; this is a proposal.
+**Decision:** option 2, evidence-only use, with option 1's public statement kept. Findings produced by others are recorded as evidence items with scope, tool version and limitations; the platform runs no analyser. This matches what the product already says and needs no compute, no tool licence review and no new liability. `test/facts.mjs` checks that no published page claims the platform runs an analyser.
 
 ## Current position (repository at this record)
 

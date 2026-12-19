@@ -298,7 +298,12 @@ GET /api/wallet-score?address=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
     { "name": "over_concentrated", "delta": -50, "reason": "100% in single position" }
   ],
   "methodology": "Hs = 0.35*Lr + 0.25*Ph + 0.15*Lp + 0.10*Gv + 0.15*Ag, mapped to 300..850. Bonuses: +50 HF>2, +30 multichain. Penalties: -150 HF<1, -50 concentration>80%.",
-  "timestamp": "2026-12-08T16:00:00.000Z"
+  "timestamp": "2026-12-08T16:00:00.000Z",
+  "as_of": "2026-12-08T16:00:00.000Z",
+  "freshness": {
+    "dataset": "wallet_score", "state": "fresh", "age_seconds": 0,
+    "stale_budget_seconds": 1209600, "budget": "provisional"
+  }
 }
 ```
 
@@ -322,6 +327,17 @@ five pillars are real, but they weigh 0.25 + 0.10 + 0.15, so `coverage` is
 `0.5`: half of the score rests on observed data and half on neutral
 placeholders. A 720 at `coverage: 1.0` and a 720 at `coverage: 0.4` are not
 the same claim, and the API tells you which one you have.
+
+**`as_of` and `freshness` (#146).** Every wallet score response, scored or
+not, carries `as_of`, the time the score describes (the same instant as
+`timestamp`), and `freshness`, the label the `wallet_score` budget of the
+freshness registry (`worker/lib/freshness.js`) gives that time.
+`freshness.state` is `fresh`, `stale` (served and labelled), `expired`,
+`unknown-age` or `invalid-age`. `age_seconds` is the age at serve time,
+`stale_budget_seconds` the withhold budget (currently 14 days) and `budget` is
+`provisional` until the owner approves measured numbers. This route scores
+live, so its answer is `fresh` with `age_seconds` 0. Both fields are additive
+and never stored with the score.
 
 `score_band` is `excellent` (720+), `good` (660–719), `fair` (580–659) or
 `poor` (300–579). `model` names the scoring model version; when it changes, a
@@ -545,6 +561,109 @@ GET /api/nfts?wallet=0x00000000000000000000000000000000000000e1&chains=ethereum
 }
 ```
 
+### D. Portfolio figures and display currency
+
+<span class="method-get">GET</span><span class="endpoint">/api/portfolio</span>
+
+Token balances and their value, per chain, for the dashboard. Pass the wallet as
+`?wallet=` or `?address=`. `?fiat=` asks for a display currency (an ISO 4217
+code, default `USD`). Display only: the wallet score is always computed in USD
+(`docs/scoring-currency.md`).
+
+**Which currency the figures are in (#73).** `fiat` is the currency every
+amount in the response is actually in. It is the requested currency only when
+the USD→currency rate was read; otherwise the whole portfolio is priced in USD
+and says so: `fiat: "USD"`, `requested_fiat` holds what was asked for, and `fx`
+is `unavailable` with a `reason` (`http_<status>`, `rate_missing`, `malformed`,
+`network_error`). Dollars are never relabelled as another currency, and no rate
+is ever assumed. A malformed `?fiat=` is not echoed; it is treated as `USD`.
+
+**Legacy field names.** `total_value_usd`, `positions[].price_usd`,
+`positions[].value_usd` and `chainSummaries[].total_value_usd` keep their old
+names for the existing dashboard, but hold amounts **in `fiat`**, the same as
+`portfolioFiat`, `chains[].totalFiat` and `chains[].tokens[].valueFiat`. Read
+them with `fiat`, never as dollars. A holding no source could price has
+`price_status: "unpriced"`, a null price and value, and is left out of every
+total.
+
+```http
+GET /api/portfolio?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f&chains=ethereum&fiat=JPY
+```
+
+```json
+// 200 — the USD→JPY rate could not be read, so the figures are USD
+{
+  "success": true,
+  "address": "0x71c7656ec7ab88b098defb751b7401b5f6d8976f",
+  "fiat": "USD",
+  "requested_fiat": "JPY",
+  "fx": {
+    "status": "unavailable",
+    "requested_fiat": "JPY",
+    "rate": null,
+    "as_of": null,
+    "source": "coingecko:usd-coin",
+    "reason": "rate_missing"
+  },
+  "portfolioFiat": 4500,
+  "total_value_usd": 4500,
+  "positions": [{
+    "name": "Native ETH", "chain": "Ethereum", "chainId": "ethereum",
+    "amount": 1.5, "symbol": "ETH",
+    "price_usd": 3000, "value_usd": 4500, "price_status": "priced"
+  }]
+}
+```
+
+With the rate read, `fiat` is `JPY`, `fx` is `observed` with its `rate`, `as_of`
+and `source`, and every amount, including the `*_usd`-named ones, is in yen.
+
+Two related routes follow the same rule:
+
+- <span class="endpoint">/api/defi</span> (lending and LP positions) reports
+  only USD amounts (`totalCollateralUsd`, `totalDebtUsd`, `totalNetUsd`), so its
+  `fiat` is always `USD`. A non-USD `?fiat=` is echoed as `requested_fiat`, with
+  `fx` `unavailable` and reason `usd_only`.
+- <span class="endpoint">/api/onchain/snapshot</span> (native balances) keeps
+  `price_usd` and `value_usd` in dollars. `price` and `value` are in `fiat`: the
+  requested currency when its rate was read, otherwise USD with `requested_fiat`
+  and `fx` as above. A balance with no usable price is `price_status: "unpriced"` with an `unpriced_reason` and null prices and values, never 0.
+
+```http
+GET /api/onchain/snapshot?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f&chains=ethereum&fiat=JPY
+```
+
+```json
+// 200
+{
+  "success": true,
+  "fiat": "USD",
+  "requested_fiat": "JPY",
+  "fx": { "status": "unavailable", "rate": null, "reason": "rate_missing" },
+  "positions": [{
+    "symbol": "ETH", "amount": 1.5, "price_status": "priced",
+    "price_usd": 3000, "value_usd": 4500, "price": 3000, "value": 4500
+  }]
+}
+```
+
+```http
+GET /api/defi?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f&chains=ethereum&fiat=JPY
+```
+
+```json
+// 200
+{
+  "success": true,
+  "fiat": "USD",
+  "requested_fiat": "JPY",
+  "fx": { "status": "unavailable", "rate": null, "reason": "usd_only" },
+  "totalCollateralUsd": 0,
+  "totalDebtUsd": 0,
+  "totalNetUsd": 0
+}
+```
+
 ## 4. Error Codes
 
 | Code | Meaning |
@@ -707,6 +826,7 @@ A value that is not known is `null`, and its reason is in `null_reasons` or `rea
 | `GET /api/v1/rankings/{cohort}/snapshots` | The cohort's published snapshots and their restatements. |
 | `GET /api/v1/assets/{id}/capitalization` | Cap, price and supply, with source ids and observation times, for one snapshot. |
 | `GET /api/v1/assets/{id}/capitalization/history` | The asset in each published snapshot revision. |
+| `GET /api/v1/assets/{id}/evidence` | The evidence of one asset in one published risk snapshot. The synthetic registry below has no risk snapshot, so the example is the unknown-subject answer. |
 | `GET /api/v1/coverage` | Entity and cap-weighted coverage. Filter by `cohort` or `snapshot`, plus `chain`, `metric`, and `from`/`to` for a time range. |
 | `GET /api/v1/snapshots/latest` | The cohort's current snapshot. `cohort` is required. With none published yet the status is `no_snapshot_yet`. |
 | `GET /api/v1/snapshots/{id}` | One snapshot and its items. An unknown id answers `unknown_id`. |
@@ -1279,6 +1399,29 @@ GET /api/v1/snapshots/0000000000000000000000000000000000000000000000000000000000
 ```json
 // 404
 { "status": "unknown_id" }
+```
+
+### Asset evidence
+
+The evidence of one asset in a published risk snapshot. This synthetic registry has no risk snapshot, so a known directory id answers `unknown_subject` and points at the directory record.
+
+```http
+GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/evidence
+```
+
+```json
+// 404
+{
+  "data": {
+    "error": {
+      "code": "not_found",
+      "message": "no published snapshot holds asset ast_5nq739atpdgetmqt0shkh58pwb",
+      "reason": "unknown_subject",
+      "hint": { "resolver": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb", "candidates": [] }
+    }
+  },
+  "status": "error"
+}
 ```
 
 ### Unknown routes

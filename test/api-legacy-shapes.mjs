@@ -157,6 +157,29 @@ const walk = (v, at, id) => {
 };
 for (const [id, o] of Object.entries(observed)) if (o.body) walk(o.body, "", id);
 check("no legacy response carries an asset-severity field", leaks.length === 0, leaks);
+// The reverse (#180): no pinned /api/v1 payload carries the legacy wallet
+// scale or bands — no `score_band`, no 300..850 integer under a `score` key,
+// no green/yellow/red band value, no safety/health score field.
+{
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures/v1-payloads");
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json"));
+  const v1Leaks = [];
+  for (const f of files) {
+    (function walk(v, at) {
+      if (Array.isArray(v)) return v.forEach((x, i) => walk(x, `${at}[${i}]`));
+      if (!v || typeof v !== "object") return;
+      for (const [k, x] of Object.entries(v)) {
+        if (at.endsWith(".shape") || k === "shape") continue;
+        if (k === "score_band" || k === "safety_score" || k === "health_score") v1Leaks.push(`${at}.${k}`);
+        if (/^(score|wallet_score)$/.test(k) && Number.isInteger(x) && x >= 300 && x <= 850) v1Leaks.push(`${at}.${k}=${x}`);
+        if (/band|grade|light/i.test(k) && typeof x === "string" && /^(green|yellow|red)$/i.test(x)) v1Leaks.push(`${at}.${k}=${x}`);
+        walk(x, `${at}.${k}`);
+      }
+    })(JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")).body, f);
+  }
+  check(`no pinned /api/v1 payload (${files.length}) carries a legacy 300–850 score, score_band or green/yellow/red band`,
+    files.length >= 10 && v1Leaks.length === 0, v1Leaks);
+}
 
 // Static: the modules that compute or serve asset risk are reachable from the router only under /api/v1/.
 const ASSET_MODULES = ["lib/asset-bands.js", "lib/snapshot.js", "handlers/snapshots.js", "lib/model-change.js", "lib/overrides.js", "lib/class-gate.js", "lib/lineage.js"];

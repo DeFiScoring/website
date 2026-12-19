@@ -1,0 +1,65 @@
+{
+  "$comment": "Recovery fence drill (#755). LOCAL SIMULATION, not a remote restore: in-memory control record standing in for a Durable Object, fake R2 bucket and evidence manifest, real evidence store. Regenerate with UPDATE_REHEARSAL=1 node test/recovery-fence.mjs.",
+  "issue": 755,
+  "date": "2026-12-16",
+  "kind": "local_simulation",
+  "remote_restore": false,
+  "sequence": [
+    "quiesce",
+    "drain",
+    "restore D1 to the restore point",
+    "rotate",
+    "reconcile",
+    "approve",
+    "reopen"
+  ],
+  "runs": [
+    {
+      "run": 1,
+      "checks_passed": 16,
+      "checks_total": 16,
+      "reconciliation_digest": "sha256:b542ccfd83171b89875cc3be75f2892b6e5d134ce6cf1db408320c874342eb52",
+      "quarantined": 1,
+      "unresolved_effects": [
+        {
+          "writer": "writer-b",
+          "generation": 1,
+          "outcome": "cancelled"
+        }
+      ],
+      "data_loss": [
+        {
+          "what": "manifest row for e3 (committed after the restore point)",
+          "bytes_kept_in_bucket": true
+        }
+      ],
+      "timings_ms": "recorded at run time, not committed (machine-dependent)"
+    },
+    {
+      "run": 2,
+      "checks_passed": 16,
+      "checks_total": 16,
+      "reconciliation_digest": "sha256:b542ccfd83171b89875cc3be75f2892b6e5d134ce6cf1db408320c874342eb52",
+      "quarantined": 1,
+      "unresolved_effects": [
+        {
+          "writer": "writer-b",
+          "generation": 1,
+          "outcome": "cancelled"
+        }
+      ],
+      "data_loss": [
+        {
+          "what": "manifest row for e3 (committed after the restore point)",
+          "bytes_kept_in_bucket": true
+        }
+      ],
+      "timings_ms": "recorded at run time, not committed (machine-dependent)"
+    }
+  ],
+  "exclusions": [
+    "no Durable Object is bound; the control record is the in-memory fixture",
+    "no remote D1 restore (Time Travel) was run",
+    "the stale-writer window is shown by a deliberate guard bypass, then caught by stamping"
+  ]
+}
