@@ -215,6 +215,18 @@ check("card states the applicability matrix row for every position type", POSITI
 }
 check("card claims no probability, price view or safety", !/probability of (loss|depeg|default) is|price target|\bis safe\b/i.test(CARD));
 
+// #191: a multisig bridge with an unknown signer threshold is insufficient, never "enough signers".
+{
+  const base = FIXTURES.find((f) => f.id === "bridged_canonical");
+  const ms = { ...F.bridgeOk, security_model: "multisig" }; delete ms.threshold;
+  const posn = { ...base.position, factors: { ...base.position.factors, bridge: ms } };
+  const ev = evaluatePosition(posn, { edges: EDGES, ratings: RATINGS, P: FIXTURE_PARAMS, as_of: AS_OF });
+  const b = ev.dimensions.find((d) => d.key === "bridge");
+  check("#191: multisig bridge with no threshold → bridge insufficient, reason multisig_threshold_unknown", b?.state === "insufficient" && ev.factors.bridge?.reason === "multisig_threshold_unknown", { b, f: ev.factors.bridge });
+  const withT = evaluatePosition({ ...posn, factors: { ...posn.factors, bridge: { ...ms, threshold: 7 } } }, { edges: EDGES, ratings: RATINGS, P: FIXTURE_PARAMS, as_of: AS_OF });
+  check("#191: the same multisig bridge with a stated threshold is assessed", withT.dimensions.find((d) => d.key === "bridge")?.state === "assessed", withT.dimensions);
+}
+
 // ── #621 robustness regressions (point in time, redelivery) ─────────────────
 // Synthetic variants of fixture edges and positions; the relational versions run in test/validation-class-robustness.mjs.
 {

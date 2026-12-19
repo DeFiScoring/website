@@ -1,6 +1,10 @@
 # Decision record: toolchain for offline model research (#530)
 
-Status: proposed (2026-12-14). Owner decision pending through the coordinating session (S15). Nothing is adopted by this record. CI, workflows and `test/toolchain.mjs` are unchanged.
+Status: accepted (2026-12-19, designated owner). Proposed 2026-12-14.
+
+**Decision:** option (A), JavaScript only, in the repository. Options (B) and (C) are deferred with the trigger stated below; compiled kernels stay deferred. Python is not admitted to CI, workflows or any request path. `scripts/refresh_scores.py` is rewritten in JavaScript as `scripts/refresh-scores.mjs`.
+
+**Revisit when:** an estimator is needed that has no verified JavaScript reference. Reopening is a new dated record.
 
 ## Question
 
@@ -91,12 +95,10 @@ These are the drift risks #530 describes. Admitting Python would therefore requi
 
 **Compiled kernels** (Rust, Numba): deferred until a profile of a real run shows the need. No run comes near that need: the fits above take milliseconds per asset.
 
-## Existing Python scripts (follow-up; not changed here)
+## Existing Python scripts (settled by the decision)
 
-- **`scripts/refresh_scores.py`** imports `yaml`, which is not pinned anywhere. Under (A) it would be rewritten in JavaScript or removed. Under (B) it would come under the pin.
-- **`scripts/research-fixtures.py`** uses the standard library only.
-
-The owner's choice decides which applies.
+- **`scripts/refresh_scores.py`** imported an unpinned `yaml`. Under (A) it is rewritten in JavaScript as `scripts/refresh-scores.mjs` (same inputs, same `_data/scores.yml` fields, `js-yaml` from `package-lock.json`), and the Python file is removed.
+- **`scripts/research-fixtures.py`** uses the standard library only, so it has nothing to pin. It stays a local helper and is never run in CI or a request path.
 
 ## What the test enforces now
 

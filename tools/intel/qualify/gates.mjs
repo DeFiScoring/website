@@ -1,0 +1,189 @@
+// Capability scoring and qualification gates (INT-064, #1132).
+//
+// A subject (a model version, a specialist configuration) is assessed
+// against the levels in intel.qualification.v1. Each gate takes one piece
+// of evidence and yields pass, fail, missing or rejected, with its
+// numerator, denominator and a Wilson interval. The threshold is applied to
+// the interval's lower bound (or, for a maximum, to its upper bound), so a
+// small sample cannot pass on its point estimate.
+//
+// A level is `qualified` only when every mandatory gate of it and of every
+// lower level passes. promote() moves a subject up by exactly one level, and
+// only when the contract is accepted (not provisional) and that level is
+// qualified. Mock, synthetic, self-reported or estimated evidence never
+// passes a gate.
+
+import crypto from "node:crypto";
+
+export const ASSESSMENT_SCHEMA = "intel.qualification-assessment.v1";
+export const NEGATIVE_SCHEMA = "intel.negative-tests.v1";
+export const Z95 = 1.959964;
+
+export const REASONS = Object.freeze([
+  // gate outcomes
+  "passed", "missing", "below_threshold", "above_maximum", "insufficient_denominator", "not_approved",
+  "negative_test_failed", "negative_test_not_run", "insufficient_windows", "window_failed",
+  // evidence rejections
+  "digest_mismatch", "mock_evidence", "unknown_source_kind", "wrong_subject", "wrong_gate", "stale_evidence",
+  "future_evidence", "evaluator_not_independent", "heldout_missing", "heldout_contaminated", "heldout_not_registered",
+  "malformed_evidence", "report_schema",
+  // promotion refusals
+  "contract_provisional", "skip_level", "not_next_level", "level_not_qualified", "lower_level_not_qualified", "already_at_level",
+]);
+
+const canonical = (v) => Array.isArray(v) ? "[" + v.map(canonical).join(",") + "]"
+  : v && typeof v === "object" ? "{" + Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => JSON.stringify(k) + ":" + canonical(v[k])).join(",") + "}"
+  : JSON.stringify(v ?? null);
+export const sha256 = (s) => crypto.createHash("sha256").update(s).digest("hex");
+/** Digest of an evidence object: canonical JSON without its own digest field. */
+export const evidenceDigest = (e) => sha256(canonical({ ...e, digest: undefined }));
+export const seal = (e) => ({ ...e, digest: evidenceDigest(e) });
+
+/** Wilson score interval for k successes in n trials. */
+export function wilson(k, n, z = Z95) {
+  if (!(n > 0) || !Number.isInteger(k) || !Number.isInteger(n) || k < 0 || k > n) return null;
+  const p = k / n, z2 = z * z, d = 1 + z2 / n;
+  const c = (p + z2 / (2 * n)) / d, h = (z * Math.sqrt(p * (1 - p) / n + z2 / (4 * n * n))) / d;
+  return [Math.max(0, c - h), Math.min(1, c + h)];
+}
+const r4 = (x) => Number(x.toFixed(4));
+
+/** Common evidence checks. Returns a rejection reason or null. */
+function rejectEvidence(gate, e, ctx) {
+  if (!e || typeof e !== "object") return "malformed_evidence";
+  if (typeof e.digest !== "string" || e.digest !== evidenceDigest(e)) return "digest_mismatch";
+  if (e.gate !== gate.id) return "wrong_gate";
+  if (e.subject !== ctx.subject) return "wrong_subject";
+  const ev = ctx.contract.evidence;
+  if (ev.rejected_source_kinds.includes(e.source_kind)) return "mock_evidence";
+  if (!ev.accepted_source_kinds.includes(e.source_kind)) return "unknown_source_kind";
+  const at = Date.parse(e.measured_at), now = Date.parse(ctx.now);
+  if (!Number.isFinite(at)) return "malformed_evidence";
+  if (at > now) return "future_evidence";
+  if (now - at > ev.max_age_days * 86400000) return "stale_evidence";
+  // The party who measured must be neither the operator of the subject nor the subject itself.
+  if (!e.evaluator || !e.operator || e.evaluator === e.operator || e.evaluator === ctx.subject || ctx.operators?.includes(e.evaluator)) return "evaluator_not_independent";
+  if (gate.heldout_required) {
+    const h = e.heldout;
+    if (!h || typeof h.dataset_digest !== "string") return "heldout_missing";
+    if (h.contaminated !== false) return "heldout_contaminated";
+    if (!ctx.datasets || !ctx.datasets.has(h.dataset_digest)) return "heldout_not_registered";
+  }
+  return null;
+}
+
+function measured(k, n) {
+  const ci = wilson(k, n);
+  return { numerator: k, denominator: n, estimate: n ? r4(k / n) : null, ci: ci ? ci.map(r4) : null, method: "wilson-95" };
+}
+
+/** Evaluates one gate against one piece of evidence (or undefined). */
+export function evaluateGate(gate, e, ctx) {
+  const base = { gate: gate.id, kind: gate.kind, source: gate.source, mandatory: gate.mandatory !== false };
+  if (e === undefined || e === null) return { ...base, status: "missing", reason: "missing", measured: null, evidence: null };
+  const rej = rejectEvidence(gate, e, ctx);
+  if (rej) return { ...base, status: "rejected", reason: rej, measured: null, evidence: typeof e?.digest === "string" ? e.digest : null };
+  const out = (status, reason, m = null) => ({ ...base, status, reason, measured: m, evidence: e.digest });
+  switch (gate.kind) {
+    case "rate":
+    case "max_rate": {
+      const { successes: k, n } = e;
+      if (!Number.isInteger(k) || !Number.isInteger(n) || k < 0 || n < 0 || k > n) return out("rejected", "malformed_evidence");
+      const m = { ...measured(k, n), threshold: gate.threshold ?? null, max: gate.max ?? null, min_n: gate.min_n };
+      if (n < gate.min_n) return out("fail", "insufficient_denominator", m);
+      if (gate.kind === "rate") return m.ci && wilson(k, n)[0] >= gate.threshold ? out("pass", "passed", m) : out("fail", "below_threshold", m);
+      return wilson(k, n)[1] <= gate.max ? out("pass", "passed", m) : out("fail", "above_maximum", m);
+    }
+    case "attestation":
+      return e.approved === true && typeof e.approved_by === "string" && e.approved_by !== e.operator && typeof e.reference === "string" && e.reference
+        ? out("pass", "passed") : out("fail", "not_approved");
+    case "negative_suite": {
+      const rep = e.report;
+      if (!rep || rep.schema !== NEGATIVE_SCHEMA || !Array.isArray(rep.tests) || rep.digest !== sha256(canonical({ ...rep, digest: undefined }))) return out("rejected", "report_schema");
+      const mand = rep.tests.filter((t) => t.mandatory);
+      const m = { ...measured(mand.filter((t) => t.status === "passed").length, mand.length), threshold: 1 };
+      if (!mand.length) return out("fail", "negative_test_not_run", m);
+      if (mand.some((t) => t.status === "failed")) return out("fail", "negative_test_failed", { ...m, failed: mand.filter((t) => t.status === "failed").map((t) => t.id) });
+      if (mand.some((t) => t.status !== "passed")) return out("fail", "negative_test_not_run", { ...m, not_run: mand.filter((t) => t.status !== "passed").map((t) => t.id) });
+      return out("pass", "passed", m);
+    }
+    case "windows": {
+      const w = Array.isArray(e.windows) ? e.windows : [];
+      const per = w.map((x) => ({ ...measured(x.successes, x.n), ok: Number.isInteger(x.n) && x.n >= gate.min_n && wilson(x.successes, x.n)?.[0] >= gate.threshold }));
+      const m = { windows: per, min_windows: gate.min_windows, threshold: gate.threshold, min_n: gate.min_n };
+      if (w.length < gate.min_windows) return out("fail", "insufficient_windows", m);
+      if (per.some((x) => !x.ok)) return out("fail", "window_failed", m);
+      return out("pass", "passed", m);
+    }
+    default:
+      return out("rejected", "malformed_evidence");
+  }
+}
+
+/**
+ * Assesses a subject. evidence: { [gate id]: evidence object }.
+ * ctx: { contract, subject, now, datasets: Set of registered held-out
+ *        dataset digests (INT-062), operators: identities that run the subject }.
+ * Level status:
+ *   qualified   every mandatory gate passes here and below, and the
+ *               contract is accepted
+ *   measured    the same, but the contract is still provisional: the
+ *               evidence passes criteria nobody has accepted yet
+ *   blocked     a mandatory gate here failed or was rejected, or one is
+ *               missing while others have evidence, or a lower level is not
+ *               qualified while this one has evidence
+ *   proposed    no evidence at all for this level (a claim, not a result)
+ */
+export function assess({ contract, subject, evidence = {}, now, datasets = new Set(), operators = [] }) {
+  const ctx = { contract, subject, now, datasets, operators };
+  const levels = [];
+  let below = true, qualifiedLevel = null, measuredLevel = null;
+  for (const L of contract.levels) {
+    const gates = L.gates.map((g) => evaluateGate(g, evidence[g.id], ctx));
+    const mand = gates.filter((g) => g.mandatory);
+    const any = gates.some((g) => g.status !== "missing");
+    const allPass = mand.every((g) => g.status === "pass");
+    let status, reason;
+    if (!any) { status = "proposed"; reason = "missing"; }
+    else if (!allPass) { status = "blocked"; reason = (mand.find((g) => g.status === "rejected") || mand.find((g) => g.status === "fail") || mand.find((g) => g.status === "missing")).reason; }
+    else if (!below) { status = "blocked"; reason = "lower_level_not_qualified"; }
+    else if (contract.status !== "accepted") { status = "measured"; reason = "contract_provisional"; }
+    else { status = "qualified"; reason = "passed"; }
+    if (status === "qualified") qualifiedLevel = L.level;
+    if (status === "qualified" || status === "measured") measuredLevel = L.level; else below = false;
+    levels.push({ level: L.level, name: L.name, status, reason, gates });
+  }
+  const body = { schema: ASSESSMENT_SCHEMA, contract: { schema: contract.schema, status: contract.status }, subject, assessed_at: now, qualified_level: qualifiedLevel, measured_level: measuredLevel, levels };
+  return { ...body, digest: sha256(canonical(body)) };
+}
+
+/**
+ * Promotion by one level. current: a level id or null (nothing yet).
+ * Returns { ok, reason, from, to }. Never promotes on a provisional contract.
+ */
+export function promote({ contract, assessment, current, target }) {
+  const ids = contract.levels.map((l) => l.level);
+  const ci = current === null ? -1 : ids.indexOf(current), ti = ids.indexOf(target);
+  const res = (ok, reason) => ({ ok, reason, from: current, to: ok ? target : current });
+  if (contract.status !== "accepted") return res(false, "contract_provisional");
+  if (ti < 0 || (current !== null && ci < 0)) return res(false, "not_next_level");
+  if (ti <= ci) return res(false, "already_at_level");
+  if (ti > ci + 1) return res(false, "skip_level");
+  if (!assessment || assessment.digest !== sha256(canonical({ ...assessment, digest: undefined }))) return res(false, "level_not_qualified");
+  const lv = assessment.levels.find((l) => l.level === target);
+  if (!lv || lv.status !== "qualified") return res(false, lv?.reason === "lower_level_not_qualified" ? "lower_level_not_qualified" : "level_not_qualified");
+  return res(true, "passed");
+}
+
+/** Builds and seals an INT-066 negative-test report (used by INT-066 and tests). */
+export function negativeReport({ subject, tests, produced_at }) {
+  const body = { schema: NEGATIVE_SCHEMA, subject, produced_at, tests: tests.map((t) => ({ id: t.id, mandatory: !!t.mandatory, status: t.status, area: t.area || null })) };
+  return { ...body, digest: sha256(canonical(body)) };
+}
+
+/** A Markdown table of an assessment, for review comments. */
+export function assessmentMarkdown(a) {
+  const rows = ["| Level | Status | Gate | Result | k/n | Wilson 95% | Reason |", "|---|---|---|---|---|---|---|"];
+  for (const l of a.levels) for (const g of l.gates) rows.push(`| ${l.level} ${l.name} | ${l.status} | \`${g.gate}\` | ${g.status} | ${g.measured?.denominator != null ? g.measured.numerator + "/" + g.measured.denominator : "–"} | ${g.measured?.ci ? g.measured.ci.join("–") : "–"} | \`${g.reason}\` |`);
+  return rows.join("\n");
+}

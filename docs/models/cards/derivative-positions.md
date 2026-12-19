@@ -62,7 +62,7 @@ Units are multiplied as exact rationals, so a weight such as 1.15 stays exactly 
 - **leverage:** stated leverage, or the geometric sum of a recursive loop at a loan-to-value below 1. Unknown leverage is `insufficient`, never 1×.
 - **slashing:** the largest operator share of the validator set against a limit, plus slashing history not covered by insurance.
 - **depeg:** the maximum discount and the longest run above the threshold, both exact on the observation grid. A single observation is not a series. A series older than its maximum age is `stale`.
-- **bridge:** the security model (native, light client, optimistic or multisig), a multisig threshold below the minimum, and a reviewed incident list. With no incident in the lookback window, the output is the dated statement "No bridge incident recorded as of <date>."
+- **bridge:** the security model (native, light client, optimistic or multisig), a multisig threshold below the minimum, and a reviewed incident list. A multisig bridge with no stated threshold is `insufficient` (`multisig_threshold_unknown`); an unknown threshold never counts as enough signers. With no incident in the lookback window, the output is the dated statement "No bridge incident recorded as of <date>."
 
 **Applicability matrix.** "yes" means required; "n/a" means `not_applicable`.
 
@@ -119,6 +119,7 @@ Weights carry their path of edges and the snapshot of the underlying ratings. Co
 - Depeg reads the discount series as given. Choosing executable quotes over last trades is the collector's job (#182).
 - Confidence is inherited from the underlyings and lowered for multi-hop look-through. It does not yet weigh edge age.
 - Thresholds are unmeasured. Every number in the fixtures is synthetic.
+- Redelivery and duplicates (#621; policy reviewed by the designated owner, 2026-12-19): an identical record delivered twice counts once. Two different records under one edge id make that edge disputed, and the position is not resolved through it. Two different supply rows for one subject leave that subject's supply unresolved; they are never summed.
 
 ## Fixture summary
 The fixtures are synthetic positions, edges and ratings in `test/fixtures/class-derivative/positions.mjs`; none describes a real subject. Results come from `test/class-derivative.mjs`. `behaviour` covers the issue's own cases (loop, over-depth, bridge incident, sustained discount, validator concentration, withheld underlying, recursive loop) and is not part of the #186 tally.

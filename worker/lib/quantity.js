@@ -130,7 +130,7 @@ export const QUANTITIES = Object.freeze({
     horizon_required: false,
     labels: Object.freeze([]),
     subject_types: Object.freeze(['asset', 'protocol', 'nft_collection']),
-    must_not_compare_with: Object.freeze(['risk_severity', 'model_confidence', 'wallet_creditworthiness']),
+    must_not_compare_with: Object.freeze(['risk_severity', 'model_confidence', 'wallet_creditworthiness', 'coverage']),
   }),
   wallet_creditworthiness: Object.freeze({
     field: 'wallet_creditworthiness',
@@ -145,7 +145,7 @@ export const QUANTITIES = Object.freeze({
     // Owned by worker/lib/score.js; copied by reference so this list cannot drift.
     labels: Object.freeze(WALLET_BANDS.map((b) => b.label)),
     subject_types: Object.freeze(['wallet']),
-    must_not_compare_with: Object.freeze(['risk_severity', 'market_size', 'model_confidence']),
+    must_not_compare_with: Object.freeze(['risk_severity', 'market_size', 'model_confidence', 'coverage']),
   }),
 });
 
@@ -341,6 +341,39 @@ export const LEGACY_INVENTORY = Object.freeze([
     conforms: false,
     note: 'A market size with no currency or as-of field and no `quantity` tag; class-nft.js labels it "Indicative, collection-level". Its subject is the collection, which class-nft.js writes as {type: asset, class: nft_collection}.',
     resolved_by: ['#172'],
+  },
+  {
+    id: 'snapshot_item_coverage',
+    where: 'risk_snapshot_items.item_json → coverage {value, sources, history_days} (GET /api/v1/snapshots/{id}/items/…)',
+    scale: '0–1 fraction, null when withheld before evaluation',
+    quantity: 'coverage',
+    direction: 'higher_is_more_observed',
+    horizon: null,
+    conforms: false,
+    note: 'Share of required inputs observed for the published item. Unlike evaluation_coverage it does not carry observed, required and missing, and it has no `quantity` tag.',
+    resolved_by: ['#175', '#179'],
+  },
+  {
+    id: 'v1_coverage_entity_ratio',
+    where: 'GET /api/v1/coverage → metrics[entity|entity_catalogued].ratio (coverage_metrics)',
+    scale: '0–1 fraction of subjects (ranked / eligible or catalogued)',
+    quantity: 'coverage',
+    direction: 'higher_is_more_observed',
+    horizon: null,
+    conforms: false,
+    note: 'Catalogue coverage of a ranking cohort: a share of subjects, not of one subject\'s required inputs. It must never be read as model confidence or as a risk signal. It has no `quantity` tag.',
+    resolved_by: ['#167', '#174'],
+  },
+  {
+    id: 'v1_coverage_cap_weighted_ratio',
+    where: 'GET /api/v1/coverage → metrics[cap_weighted] (coverage_metrics)',
+    scale: 'sum of published caps / a stated reference total (fraction), with the reference source',
+    quantity: 'market_size',
+    direction: 'none',
+    horizon: null,
+    conforms: false,
+    note: 'A ratio of two market sizes; meaningful only with its named reference, and never a share of "the market" without one. It has no `quantity` tag.',
+    resolved_by: ['#167', '#174'],
   },
 ]);
 

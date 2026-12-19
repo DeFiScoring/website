@@ -1,6 +1,6 @@
 # Model change control (#185)
 
-History: `CHANGE_CONTROL_VERSION` 0.2.0 (2026-12-14): role-only actors and public-text checks, no self-promotion, guarded canary and post-promotion publication cycles, live legacy families under change control, rollback rehearsal record. 2026-12-14: canary publications must match the recorded plan; published-only lineage reads. 0.1.0: first version.
+History: `CHANGE_CONTROL_VERSION` 0.2.0 (2026-12-14): role-only actors and public-text checks, no self-promotion, guarded canary and post-promotion publication cycles, live legacy families under change control, rollback rehearsal record. 2026-12-14: canary publications must match the recorded plan; published-only lineage reads. 2026-12-15: promotion checks the #526 activation rule once a governance cutover is recorded. 0.1.0: first version.
 
 Code: `worker/lib/model-change.js`. Schema: `migrations/0025_model_change_control.sql`. Test: `test/model-change.mjs`.
 
@@ -43,7 +43,7 @@ For a change, the database (not just the code) refuses each transition below unt
    The publication job takes `canary: { version_id, subject_ids }`. It serves those subjects on the candidate, marked `model_role: "canary"`, and everyone else on the active version.
 4. **Guarded canary cycle** (`publishCanaryCycle`). Publishes one canary snapshot from the **recorded** plan: the version must be in `canary` (`not_in_canary`), and a caller-supplied subset is refused (`canary_subset_from_plan_only`). It then calls `checkGuardrails` on the canary's excess over the eligible control (basis `excess_over_control`, negative excess read as 0); only when no control is comparable does it use the canary's own shares (basis `canary_only`). The basis is returned and written into any halt reason. `runPublicationJob` itself refuses a `canary` argument that does not match the recorded plan (step 3).
 5. **Guardrails** (`checkGuardrails`). Read the canary against an eligible control (`canaryVsControl`, S05-083): the active-served items of the same snapshot that had a previous label. A market move shifts both groups; only the canary's excess over the control (`excess_band_change_share`, `excess_abstention_rate`) is attributable to the candidate. With no eligible control the comparison is `null`, never 0. `checkGuardrails` compares the observed values it is given with the declared limits; `publishCanaryCycle` passes the excess (step 4), while a direct caller may still pass raw shares. Any breach records a guardrail event and halts the canary (`canary → rolled_back`); a halted version cannot be promoted.
-6. **Promotion** (`promote`). The approval must still cover what ships (S05-081): the latest approved review must name the version that is active now as the one replaced (`review_base_changed` otherwise), and no model card may have been recorded for the candidate after that review (`card_changed_after_review`). Either case needs a fresh review. Then one batch does all of the following:
+6. **Promotion** (`promote`). The approval must still cover what ships (S05-081): the latest approved review must name the version that is active now as the one replaced (`review_base_changed` otherwise), and no model card may have been recorded for the candidate after that review (`card_changed_after_review`). Either case needs a fresh review. Once the owner has recorded a governance cutover (migration 0045, #526), a version created after it also needs a review record and a 'Monitoring and review' card section (`gate_not_passed` otherwise; see tiers-and-review.md). Then one batch does all of the following:
    - writes the promotion row with its changelog (`what`, `why`, `expected_effect`);
    - retires the previous active version;
    - activates the candidate;
@@ -90,9 +90,33 @@ Limits: the list is targeted, not every possible edit. Not pinned:
 - the legacy four-pillar ladder in `worker/index.js` (#551, PR #300) and the protocol-score thresholds;
 - the freshness budgets of the other five datasets (`supply_observation`, `protocol_catalog`, `sanctions_list`, `nft_floor`, `rwa_dossier_review`): a changed budget there passes this suite and needs no version bump to do so;
 - in the alert rules, the default triggers of `health_factor` (1.5) and `liquidation_risk` (1.1) rules, dwell and the coverage grace period;
-- the content of an existing version's table. `row_counts` catches a dropped row, not a row and its count edited together; that is what review of the table is for.
+- ~~the content of an existing version's table~~: closed (#592, owner decision 2026-12-16). `BOUNDARY_TABLE_SHA256` in `worker/lib/model-registry.js` records the sha256 of each published table (`score_model`, `freshness_registry`, `alert_state`; comment keys excluded). The suite fails when a recorded table changes, and when any version older than the code's current one has no recorded hash. Editing a published version's thresholds therefore means a new version and a new table. Recording the hash is part of the change that publishes the version.
 
-**Open for the model owner.** Just above 80% the portfolio pillar and the concentration penalty disagree. The pillar bands the exact largest-holding share; the -50 `over_concentrated` adjustment compares the share after rounding to three decimals. A largest holding of 80.04% therefore takes the lower pillar value (63 instead of 73 in the fixture wallet) without the penalty, which applies only once the share rounds to 80.1%. The table pins this as it is today (80.00%: 678, 80.04%: 664, 80.10%: 614). Whether it is intended is not decided; changing it is a model revision.
+**Decided (#760, owner decision 2026-12-16): a candidate version, 2026.12.** Just above 80% the portfolio pillar and the concentration penalty disagree under 2026.11. The pillar bands the exact largest-holding share, but the −50 `over_concentrated` adjustment compares the share after rounding to three decimals. A largest holding of 80.04% therefore takes the lower pillar value (63 instead of 73 in the fixture wallet) without the penalty. The 2026.11 table keeps pinning this (80.00%: 678, 80.04%: 664, 80.10%: 614); a published table does not change.
+
+The candidate `CANDIDATE_MODEL_VERSION = '2026.12'` in `worker/lib/score.js` compares the exact share in basis points. Above 8000 bp the penalty applies and exactly 8000 bp it does not, so 80.004%, 80.04% and 80.06% give 614 and 80.00% gives 678. Its table is `score_model["2026.12"]` in `test/fixtures/score-boundaries.json`, which also checks every case with the inputs in reverse order. Some wallets just above 80% drop 50 points under it.
+
+**Added to the candidate (#146, owner decision 2026-12-19): expired-input exclusion.** Under 2026.12, `computeWalletScore` runs every dated input through `excludeExpiredInputs()` (`worker/lib/score-freshness.js`). This happens before the honest-score gate, the composite, the adjustments and coverage. An input that `freshness()` does not call usable (expired, unknown-age or invalid-age) turns its pillar into a neutral 50 (`real: false`, `excluded: <reason>`). Its weight then leaves coverage, and no adjustment reads it; for example, an excluded portfolio takes neither `multichain_user` nor `over_concentrated`. An excluded portfolio is not a footprint, either.
+
+Which inputs are dated:
+- **Governance:** the Snapshot read made by the call, dated at the read (`governance_votes`).
+- **Caller-supplied inputs:** `computeWalletScore(..., { model, inputs: [{ input, pillar, dataset, as_of }], now })`, for callers that score from stored observations.
+
+The other pillars carry no observation time yet, so they are reported as `undated`, not excluded. Their sources are read live by the call (portfolio, DeFi positions), or they are an immutable fact (first-transaction time).
+
+The result carries a top-level `input_freshness: { excluded, stale, undated }`, under the candidate only. Pillar objects keep their shape. With every input in budget the candidate scores exactly as before. On the live route this rule therefore changes nothing until a pillar is fed from stored observations. Tests are in `test/score-boundaries.mjs` (`Exclusion:` checks), and mutants X01–X05 are in `scripts/score-mutants.mjs`.
+
+It is **not served**. `computeWalletScore` evaluates it only when called with `{ model: '2026.12' }`, and every route still scores, stores and labels 2026.11. To serve it, the owner takes it through change control (#185) and the code then follows:
+
+1. Register `wallet-credit@2026.12` in the registry (a `LEGACY_MODELS` entry with the 2026.11 parameter document plus `concentration_penalty: { threshold_bp: 8000, share: "exact" }`).
+2. Record an approved review against 2026.11, with this table's hash as `fixtures_hash`.
+3. Run a shadow comparison of the stored wallets under both versions, and record the run and a canary plan.
+4. Record the promotion, retire 2026.11, and in the same reviewed change:
+   - set `SCORE_MODEL_VERSION = '2026.12'`;
+   - record the 2026.12 table hash in `BOUNDARY_TABLE_SHA256`;
+   - update `methodology.md` (version and history) and `_config.yml` `model_version`.
+
+Steps 2–4 are owner actions on live records. The wallet score has no shadow evaluator in `worker/lib/model-change.js` yet; that runner covers asset-risk families.
 
 ## Shadow privacy
 Shadow evaluations are written to lineage (`model_evaluations`) and the impact report to `model_shadow_runs`; no public read returns either. `test/model-change.mjs` runs a shadow cycle and then reads every `/api/v1/models` path, every GET path in `V1_ROUTES` (through `handleV1`) and the snapshot reads (latest, by id, items, and the shadow evaluation ids used as snapshot ids). None contains a shadow evaluation id, the impact hash or impact fields, and outside the registry listing none names the shadow version. The registry listing shows the shadow version's state and parameter hash only. Whether draft and shadow versions should be listed at all is an owner decision. The lineage reader `lineageChain(evaluation_id)` would return a shadow evaluation if a future route accepted an evaluation id; such a route must check that the id is referenced by a published snapshot item (request to the lineage/snapshot owner).

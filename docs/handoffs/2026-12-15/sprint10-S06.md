@@ -149,3 +149,18 @@ None of these is used in this PR. Each needs a reserved slot.
 ## Pull request
 
 DeFiScoring/website#693, from `claude/s06-ingestion-ops-17973484925437` (first commit `714c0b4d`).
+
+## Update 2026-12-19: follow-ups
+
+The follow-ups were done on branch `claude/s06-followups-179763973115962` (claim on DeFiScoring/website#200, comment 7857252494). Next actions 3–6 above:
+
+| Action | Status | Change |
+|---|---|---|
+| 3 (#194, after #670) | Done | Taxonomy version 2. `dataset` is now optional. Six stale call-site rows are gone, and three NFT rows are kept because they go through the `tierFetch` wrapper. A stale call site now fails the suite. Fingerprint re-pinned. Trust register and confirmation record regenerated. |
+| 4 (#512, after #645) | Done | `realizedVolatility` and `maxDrawdown` accept builder series: gaps are reported, not bridged, and redenomination produces no artificial return. Bare arrays are unchanged. |
+| 5 (#148) | Done | Admin health `backfills` (newest 20 plans: done/total, gaps). It is `null` without the job tables. |
+| 6 (#146) | Partial | `/api/wallet-score` gains additive `as_of` and `freshness` (documented in `api.md`, replayed by api-contract). `excludeExpiredInputs` is tested, but it is not applied inside `computeWalletScore`: that changes the frozen model and needs owner approval. |
+
+Still open:
+- Two outbound paths that use an injected `fetchImpl` are not in the call-site map: `ingest-market-sink.js#fetchTransport` and `chain/egress.js#rpcCall`. Classifying them is a disclosure decision for the #194 or trust-register owner.
+- On main, `test/changelog.mjs` fails on duplicate notes for #174 and #73. These are not from S06.

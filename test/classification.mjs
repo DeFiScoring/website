@@ -1,10 +1,11 @@
 // Classification and control facets (#151). Synthetic assets only.
 import { readFileSync } from "node:fs";
 import { D1 } from "./d1.mjs";
+import { resolvePublished } from "./lib/published-url.mjs";
 import { mintId } from "../worker/lib/ids.js";
 import { createAsset } from "../worker/lib/registry.js";
 import {
-  CLASSES, CLASS_NAMES, VOCABULARY_VERSION, FACET_NAMES, CLASSIFICATION_STATUS,
+  CLASSES, CLASS_NAMES, VOCABULARY_VERSION, FACET_NAMES, CLASSIFICATION_STATUS, METHODOLOGY_URL,
   mapProviderCategory, classify, choosePrimary, serializeFacet, validateLabel,
   assertLabel, expireLabel, setFacet, labelsAsOf, facetsAsOf, peerGroup, withLabel,
 } from "../worker/lib/classification.js";
@@ -148,6 +149,15 @@ const ev = (reason = "synthetic") => ({ reason });
     && /## \d*\.? ?Adding a class/.test(doc) && /Inclusion test/.test(doc));
   check("contract doc: primary-class rule lists the precedence order",
     doc.includes(CLASS_NAMES.map((c) => `\`${c}\``).join(" > ")));
+
+  // ---- the methodology link in API responses resolves (#151) ---------------
+  const pub = resolvePublished(".", METHODOLOGY_URL);
+  check("methodology: METHODOLOGY_URL resolves to a published page and an existing anchor", !!pub && pub.anchorOk, METHODOLOGY_URL);
+  const sec = pub ? (pub.text.split("{#classification}")[1] || "").split(/\n### /)[0] : "";
+  check("methodology: the classification section names every class and the primary-class order",
+    CLASS_NAMES.every((c) => sec.includes(`\`${c}\``)) && sec.includes(CLASS_NAMES.map((c) => `\`${c}\``).join(", ")));
+  check("methodology: the classification section names the four facets and the vocabulary version",
+    ["issuer control", "freeze", "upgrade", "custody"].every((x) => sec.toLowerCase().includes(x)) && sec.includes(`Vocabulary version ${VOCABULARY_VERSION}`) && FACET_NAMES.length === 4);
 
   const failed = results.filter((r) => !r.ok).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);

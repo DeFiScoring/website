@@ -96,19 +96,32 @@ export function envelope({ data, status, asOf, knownAt, now, policyVersion = nul
   };
 }
 
-/** A JSON Response with ETag and as-of cache semantics. */
-export async function respond(body, { httpStatus = 200, explicitAsOf = false, request, noStore = false } = {}) {
+/** A JSON Response with ETag and as-of cache semantics.
+ *
+ * `authority` (optional, #754): the publication-authority verdict for the
+ * package this body carries. When given and it does not allow a current
+ * answer, the response is never a 304 and never shared-cacheable, so a
+ * conditional read cannot endorse a withdrawn or superseded package. Callers
+ * that pass nothing keep the previous behaviour.
+ * `noStore` (optional): a write's answer, such as a corrections receipt that
+ * names one reporter's request_id, is never stored by any cache.
+ */
+export async function respond(body, { httpStatus = 200, explicitAsOf = false, request, authority = null, noStore = false } = {}) {
   const { generated_at, ...metaRest } = body.meta;
   const etag = `"${(await sha256Hex(canonicalJson({ ...body, meta: metaRest }))).slice(0, 32)}"`;
+  const endorses = authority == null || authority.verdict === 'serve_current' || authority.verdict === 'revalidate';
   // A past as-of with a pinned known-at never changes: cache it long.
   // A current read is a hot read: short, revalidated by ETag.
+  // A private (per-tenant) variant never goes to a shared cache.
   // Never stored by any cache: a server error, a rate-limit refusal (it says
-  // nothing about the resource), and any answer to a write (noStore), such as
-  // a corrections receipt that names one reporter's request_id.
-  const cache = httpStatus >= 500 || httpStatus === 429 || noStore ? 'no-store'
+  // nothing about the resource), a write (noStore), or a verdict that does
+  // not endorse the current package.
+  const cache = httpStatus >= 500 || httpStatus === 429 || noStore || !endorses ? 'no-store'
+    : authority?.private === true ? 'private, max-age=0, must-revalidate'
     : explicitAsOf ? 'public, max-age=86400' : 'public, max-age=60, must-revalidate';
   const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, etag, 'x-content-type-options': 'nosniff' };
-  if (request && httpStatus === 200 && request.headers.get('if-none-match') === etag) {
+  if (authority?.private === true) headers.vary = 'Authorization, Cookie';
+  if (request && httpStatus === 200 && endorses && request.headers.get('if-none-match') === etag) {
     return new Response(null, { status: 304, headers });
   }
   return new Response(JSON.stringify(body), { status: httpStatus, headers });

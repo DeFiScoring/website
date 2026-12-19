@@ -1,0 +1,1341 @@
+diff --git a/.github/dependabot.yml b/.github/dependabot.yml
+index 8775b9e0..e709d7f1 100644
+--- a/.github/dependabot.yml
++++ b/.github/dependabot.yml
+@@ -12,7 +12,8 @@
+ #
+ # test/dependabot-config.mjs checks this file against the repository: each
+ # ecosystem has its manifests, Wrangler and Playwright stay out of groups, and
+-# the bundler entry exists only while something still runs Bundler.
++# no bundler entry exists while nothing runs Bundler (Jekyll and its Gemfile
++# were retired together with that entry, #79).
+ version: 2
+ updates:
+   - package-ecosystem: "npm"
+@@ -53,21 +54,3 @@ updates:
+       actions-minor-and-patch:
+         patterns: ["*"]
+         update-types: ["minor", "patch"]
+-
+-  # Transitional. Bundler is still run by the Jekyll build in wrangler.jsonc
+-  # (build.command), the deploy and Tests dry-run jobs, and, while #86 lands,
+-  # the Jekyll baseline for scripts/parity.mjs. Remove this entry together with
+-  # Gemfile and Gemfile.lock in the PR that removes the last of them;
+-  # test/dependabot-config.mjs fails until both happen together.
+-  - package-ecosystem: "bundler"
+-    directory: "/"
+-    schedule:
+-      interval: "weekly"
+-    open-pull-requests-limit: 3
+-    cooldown:
+-      default-days: 5
+-      semver-major-days: 14
+-    groups:
+-      bundler-minor-and-patch:
+-        patterns: ["*"]
+-        update-types: ["minor", "patch"]
+diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+index 316c28d8..03ad353c 100644
+--- a/.github/workflows/deploy.yml
++++ b/.github/workflows/deploy.yml
+@@ -14,9 +14,10 @@ name: Deploy to Cloudflare
+ #                   tests. Blocking: nothing below runs unless it passes.
+ #   build           NO credential. Builds the candidate once, through the same
+ #                   `wrangler deploy --dry-run` gate pull requests run
+-#                   (scripts/check-dryrun.mjs: lockfile CLI, Jekyll via
+-#                   build.command, Worker bundle, pinned config facts). Stamps
+-#                   _site/release.json with the commit and hands _site plus a
++#                   (scripts/check-dryrun.mjs: lockfile CLI, the Node site
++#                   build via build.command, Worker bundle, pinned config
++#                   facts). The build writes _site/release.json with the
++#                   commit (GITHUB_SHA) and hands _site plus a
+ #                   digest manifest to upload (scripts/release-assets.mjs).
+ #   upload          the only job with the deploy token, in the `production`
+ #                   environment, main only. It runs no build tool: it deploys
+@@ -137,11 +138,6 @@ jobs:
+         with:
+           persist-credentials: false
+ 
+-      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+-        with:
+-          ruby-version: '3.3.14'   # ubuntu-latest is 26.04, which has no 3.3.5 build
+-          bundler-cache: true
+-
+       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+         with:
+           node-version-file: .node-version
+@@ -153,14 +149,12 @@ jobs:
+       - name: Toolchain preflight
+         run: node scripts/toolchain-check.mjs --summary
+ 
+-      # Stamp the static build with the commit it came from. Jekyll copies
+-      # this file into _site as-is, and scripts/smoke.mjs reads it back from
+-      # production to prove the site being served is THIS build. The file is
+-      # gitignored, so it only ever exists in a deploy.
+-      - name: Stamp static build with the release
+-        run: printf '{"sha":"%s"}\n' "$GITHUB_SHA" > release.json
+-
+-      # Jekyll (build.command) + Worker bundle + config facts, credential-free.
++      # The Node site build (build.command, worker target) + Worker bundle +
++      # config facts, credential-free. The build stamps _site/release.json
++      # with the commit it came from ({"sha": GITHUB_SHA, "built_at"}), which
++      # scripts/smoke.mjs reads back from production to prove the site being
++      # served is THIS build; release-assets manifest below refuses a stamp
++      # for any other commit.
+       - name: Build and dry-run the deploy candidate
+         run: node scripts/check-dryrun.mjs --run --outdir "$RUNNER_TEMP/bundle" --summary
+ 
+diff --git a/.github/workflows/pages.yml b/.github/workflows/pages.yml
+index 7c63218b..cca4ce49 100644
+--- a/.github/workflows/pages.yml
++++ b/.github/workflows/pages.yml
+@@ -5,7 +5,7 @@ name: Pages
+ # the artifact uploaded: its digest and build revision are job outputs, and
+ # every credentialed job re-checks the downloaded tree before uploading.
+ #
+-#   pull_request  build + tests + Jekyll parity, always, with no secrets.
++#   pull_request  build + tests, always, with no secrets.
+ #                 A preview upload runs only when requested (below).
+ #   push to main  same build; after the current-main guard, verify then
+ #                 promote (#81): the artifact is uploaded to the release-
+@@ -27,7 +27,7 @@ name: Pages
+ #              `pages-preview` environment's required reviewers.
+ #   disabled   label or variable absent: no upload, the run stays green and
+ #              the summary says why.
+-#   fork       fork PR: never credentialed; build, tests and parity still run.
++#   fork       fork PR: never credentialed; build and tests still run.
+ #   withdrawn  the PR is closed: nothing is built or uploaded.
+ # A requested preview that fails is a red job; a disabled one is a skip.
+ # Removing the label or closing the PR starts a run in the PR's concurrency
+@@ -43,7 +43,7 @@ name: Pages
+ # way a superseded run uploads nothing, verifies nothing and is not a
+ # failure; an unreadable head fails closed. Job `result` states one end state.
+ #
+-# Credentials (owner-configured, never read by build/test/parity/verify jobs):
++# Credentials (owner-configured, never read by build/test/verify jobs):
+ #   CLOUDFLARE_PAGES_API_TOKEN — Account › Cloudflare Pages › Edit only.
+ #     Separate from the Worker deploy token. Stored as an environment secret in
+ #     `pages-preview` (required reviewers) and `pages-production` (deployment
+@@ -158,43 +158,6 @@ jobs:
+           if-no-files-found: error
+           retention-days: 14
+ 
+-  # Transitional: Jekyll's _site is the baseline every page is compared
+-  # against until the cutover. Ruby exists only in this job, and this job is
+-  # deleted when Jekyll is (#79). Image and Ruby are the pair main's Tests
+-  # workflow runs today (ubuntu-26.04 has no 3.3.5 build).
+-  parity:
+-    name: Parity with Jekyll output
+-    needs: build
+-    runs-on: ubuntu-26.04
+-    timeout-minutes: 15
+-    steps:
+-      # The same revision the build job built, not whatever the ref points at now.
+-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+-        with:
+-          ref: ${{ needs.build.outputs.revision }}
+-          persist-credentials: false
+-      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+-        with:
+-          ruby-version: '3.3.14'
+-          bundler-cache: true
+-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+-        with:
+-          node-version-file: .node-version
+-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+-        with:
+-          name: dist
+-          path: dist
+-      - name: Same revision on both sides
+-        env:
+-          REVISION: ${{ needs.build.outputs.revision }}
+-        run: |
+-          [ "$(git rev-parse HEAD)" = "$REVISION" ] || { echo "::error::parity checkout $(git rev-parse HEAD) is not the build revision $REVISION"; exit 1; }
+-          stamped=$(jq -r .sha dist/release.json)
+-          [ "$stamped" = "$REVISION" ] || { echo "::error::downloaded dist/ is stamped $stamped, not the build revision $REVISION"; exit 1; }
+-      - run: bundle exec jekyll build
+-      - name: Compare every file
+-        run: node scripts/parity.mjs
+-
+   intent:
+     name: Preview intent
+     if: github.event_name == 'pull_request'
+@@ -218,7 +181,7 @@ jobs:
+             echo "::error::preview branch '$branch' is not pr-<number> or equals the production branch"; exit 1
+           fi
+           if [ "$STATE" != "open" ]; then mode=withdrawn; why="the PR is closed: nothing is built or uploaded"
+-          elif [ "$SAME_REPO" != "true" ]; then mode=fork; why="fork PR: previews never run with credentials (build, tests and parity still ran)"
++          elif [ "$SAME_REPO" != "true" ]; then mode=fork; why="fork PR: previews never run with credentials (build and tests still ran)"
+           elif [ "$ENABLED" != "true" ]; then mode=disabled; why="repository variable PAGES_PREVIEWS is not 'true'"
+           elif [ "$LABELLED" != "true" ]; then mode=disabled; why="this PR has no 'pages-preview' label"
+           else mode=requested; why="label + PAGES_PREVIEWS: upload of $branch awaits the pages-preview environment's reviewers"; fi
+@@ -228,7 +191,7 @@ jobs:
+ 
+   preview:
+     name: Preview upload (credentialed)
+-    needs: [intent, build, parity]
++    needs: [intent, build]
+     if: needs.intent.outputs.mode == 'requested'
+     runs-on: ubuntu-26.04
+     timeout-minutes: 15
+@@ -383,7 +346,7 @@ jobs:
+   # An unreadable head fails this job, and `production` does not run.
+   current:
+     name: Still the current main
+-    needs: [build, parity]
++    needs: [build]
+     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+     runs-on: ubuntu-26.04
+     timeout-minutes: 5
+@@ -410,7 +373,7 @@ jobs:
+   # verified. Same pre-upload checks as `production`; same environment.
+   rc:
+     name: Release candidate upload (credentialed)
+-    needs: [build, parity, current]
++    needs: [build, current]
+     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.current.outputs.superseded == ''
+     runs-on: ubuntu-26.04
+     timeout-minutes: 15
+@@ -576,7 +539,7 @@ jobs:
+   # Promote (#81): only the verified candidate's artifact, by digest.
+   production:
+     name: Production upload (credentialed)
+-    needs: [build, parity, current, rc, verify-rc]
++    needs: [build, current, rc, verify-rc]
+     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.current.outputs.superseded == '' && needs.verify-rc.result == 'success'
+     runs-on: ubuntu-26.04
+     timeout-minutes: 15
+@@ -829,7 +792,7 @@ jobs:
+   # test/workflow-guards.mjs fails if a job is added above and not listed.
+   result:
+     name: Pages result
+-    needs: [build, parity, intent, preview, verify-preview, current, rc, verify-rc, production, verify-production, pages-release-record]
++    needs: [build, intent, preview, verify-preview, current, rc, verify-rc, production, verify-production, pages-release-record]
+     if: always()
+     runs-on: ubuntu-26.04
+     timeout-minutes: 5
+diff --git a/.github/workflows/security-quality.yml b/.github/workflows/security-quality.yml
+index d97def2f..2f10f9b4 100644
+--- a/.github/workflows/security-quality.yml
++++ b/.github/workflows/security-quality.yml
+@@ -3,7 +3,9 @@ name: Security and quality
+ # Owner: Session 06 (#469). The check names "Dependency review" and
+ # "Source quality" are stable: branch protection and any merge queue key on
+ # them. CodeQL runs as GitHub's managed default setup (javascript-typescript,
+-# python, ruby, actions); do not add a second CodeQL workflow here.
++# python, actions; ruby left with Jekyll, #79, and default setup stops
++# scanning it once no Ruby source remains); do not add a second CodeQL
++# workflow here.
+ # What these checks cover, and each exclusion with its reason:
+ # docs/security-quality.md.
+ 
+@@ -78,7 +80,7 @@ jobs:
+         # major of one unit at most (docs/action-updates.md, #574).
+         run: node scripts/action-compat.mjs --base HEAD^1
+       - name: Check the Dependabot config against the repository
+-        # Ecosystems, groups, cooldowns and the Bundler removal condition (#578).
++        # Ecosystems, groups, cooldowns, and no Bundler left behind (#578, #79).
+         run: node test/dependabot-config.mjs
+       - name: Lint workflow files
+         # actionlint 1.7.12 from its release tarball, checked against the
+diff --git a/.github/workflows/tests.yml b/.github/workflows/tests.yml
+index bbe44200..d21a219f 100644
+--- a/.github/workflows/tests.yml
++++ b/.github/workflows/tests.yml
+@@ -126,10 +126,11 @@ jobs:
+ 
+   # Builds the static site exactly once, the way production does: through
+   # `wrangler deploy --dry-run`, whose build.command (wrangler.jsonc) runs the
+-  # Jekyll build. So the PR exercises the deploy toolchain — lockfile CLI,
+-  # config parsing, Worker bundle, bindings — with no credential (#131), and
+-  # the browser test then reuses that _site/.
+-  jekyll-build:
++  # Node build's worker target (scripts/build-site.mjs; Jekyll is retired,
++  # #79). So the PR exercises the deploy toolchain — lockfile CLI, config
++  # parsing, Worker bundle, bindings — with no credential (#131), and the
++  # browser tests then reuse that _site/ (test/lib/site-dir.cjs).
++  site-build:
+     name: Site build, deploy dry-run and browser checks
+     # Same pinned image as deploy.yml's browser job (#579); test/browser-env.mjs
+     # fails if the two differ.
+@@ -140,7 +141,6 @@ jobs:
+     env:
+       CLOUDFLARE_API_TOKEN: ''
+       WRANGLER_SEND_METRICS: 'false'
+-      SITE_BUILDER: jekyll
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+ 
+@@ -149,11 +149,6 @@ jobs:
+       - name: Browser failure directory
+         run: echo "BROWSER_FAILURE_DIR=$RUNNER_TEMP/browser-failures" >> "$GITHUB_ENV"
+ 
+-      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+-        with:
+-          ruby-version: '3.3.14'   # ubuntu-latest is 26.04, which has no 3.3.5 build
+-          bundler-cache: true
+-
+       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+         with:
+           node-version-file: .node-version
+@@ -167,7 +162,7 @@ jobs:
+       - name: Toolchain preflight
+         run: node scripts/toolchain-check.mjs --summary
+ 
+-      # Runs the Jekyll build (build.command) and bundles the Worker; nothing
++      # Runs the site build (build.command) and bundles the Worker; nothing
+       # is uploaded. Fails with a named state: fail-site-build, fail-config,
+       # fail-bundle or fail-version. Summary: CLI, Node, bundle size, digest.
+       - name: Build site + wrangler deploy --dry-run (no credentials)
+@@ -264,10 +259,12 @@ jobs:
+       - name: Research journey control, flag off (browser, #597)
+         run: node test/research-journey-a11y.cjs --expect-off
+ 
++      # The same Node build as _site/ (worker target) with a config overlay
++      # (scripts/build-site.mjs SITE_CONFIG, Jekyll's `--config a,b`).
+       - name: Build the research_entry rehearsal copy (#597)
+         run: |
+           printf 'research_entry: true\n' > "$RUNNER_TEMP/flag-on.yml"
+-          bundle exec jekyll build --config _config.yml,"$RUNNER_TEMP/flag-on.yml" --destination "$RUNNER_TEMP/site-research-on"
++          SITE_OUT="$RUNNER_TEMP/site-research-on" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/flag-on.yml" node scripts/build-site.mjs --target worker
+ 
+       - name: Research journey rehearsal, flag on (browser, #597)
+         run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/research-journey-a11y.cjs
+@@ -292,7 +289,7 @@ jobs:
+   # test/workflow-guards.mjs fails if a job is added above and not listed.
+   required:
+     name: Tests result
+-    needs: [worker-tests, jekyll-build]
++    needs: [worker-tests, site-build]
+     if: always()
+     runs-on: ubuntu-24.04
+     timeout-minutes: 2
+diff --git a/.replit b/.replit
+index ddd2de9d..1b098941 100644
+--- a/.replit
++++ b/.replit
+@@ -1,4 +1,4 @@
+-modules = ["web", "nodejs-20", "ruby-3.2", "python-3.11"]
++modules = ["web", "nodejs-20", "python-3.11"]
+ [agent]
+ expertMode = true
+ stack = "BEST_EFFORT_FALLBACK"
+@@ -25,7 +25,7 @@ author = "agent"
+ 
+ [[workflows.workflow.tasks]]
+ task = "shell.exec"
+-args = "bundle exec jekyll serve --host 0.0.0.0 --port 5000 --livereload"
++args = "npm run build && python3 -m http.server 5000 --bind 0.0.0.0 --directory dist"
+ waitForPort = 5000
+ 
+ [workflows.workflow.metadata]
+@@ -45,8 +45,8 @@ externalPort = 3001
+ 
+ [deployment]
+ deploymentTarget = "static"
+-build = ["bundle", "exec", "jekyll", "build"]
+-publicDir = "_site"
++build = ["npm", "run", "build"]
++publicDir = "dist"
+ 
+ [userenv]
+ 
+diff --git a/.ruby-version b/.ruby-version
+deleted file mode 100644
+index fa7adc7a..00000000
+--- a/.ruby-version
++++ /dev/null
+@@ -1 +0,0 @@
+-3.3.5
+diff --git a/Gemfile b/Gemfile
+deleted file mode 100644
+index 5a8c1618..00000000
+--- a/Gemfile
++++ /dev/null
+@@ -1,17 +0,0 @@
+-source "https://rubygems.org"
+-
+-gem 'jekyll', '~>4.4.1'
+-
+-group :jekyll_plugins do
+-  gem "jekyll-feed"
+-  gem "jekyll-paginate-v2"
+-  gem 'jekyll-archives'
+-end
+-
+-gem "webrick"
+-gem "kramdown-parser-gfm", "~> 1.1"
+-gem "rouge"
+-gem "csv"
+-gem "base64"
+-gem "logger"
+-gem "bigdecimal"
+diff --git a/Gemfile.lock b/Gemfile.lock
+deleted file mode 100644
+index d39d42e9..00000000
+--- a/Gemfile.lock
++++ /dev/null
+@@ -1,97 +0,0 @@
+-GEM
+-  remote: https://rubygems.org/
+-  specs:
+-    addressable (2.10.0)
+-      public_suffix (>= 2.0.2, < 8.0)
+-    base64 (0.3.0)
+-    bigdecimal (4.1.3)
+-    colorator (1.1.0)
+-    concurrent-ruby (1.3.8)
+-    csv (3.3.7)
+-    em-websocket (0.5.3)
+-      eventmachine (>= 0.12.9)
+-      http_parser.rb (~> 0)
+-    eventmachine (1.2.7)
+-    ffi (1.17.4-x86_64-linux-gnu)
+-    forwardable-extended (2.6.0)
+-    google-protobuf (4.37.0-x86_64-linux-gnu)
+-      rake (~> 13.3)
+-    http_parser.rb (0.8.1)
+-    i18n (1.15.2)
+-      concurrent-ruby (~> 1.0)
+-    jekyll (4.4.1)
+-      addressable (~> 2.4)
+-      base64 (~> 0.2)
+-      colorator (~> 1.0)
+-      csv (~> 3.0)
+-      em-websocket (~> 0.5)
+-      i18n (~> 1.0)
+-      jekyll-sass-converter (>= 2.0, < 4.0)
+-      jekyll-watch (~> 2.0)
+-      json (~> 2.6)
+-      kramdown (~> 2.3, >= 2.3.1)
+-      kramdown-parser-gfm (~> 1.0)
+-      liquid (~> 4.0)
+-      mercenary (~> 0.3, >= 0.3.6)
+-      pathutil (~> 0.9)
+-      rouge (>= 3.0, < 5.0)
+-      safe_yaml (~> 1.0)
+-      terminal-table (>= 1.8, < 4.0)
+-      webrick (~> 1.7)
+-    jekyll-archives (2.3.0)
+-      jekyll (>= 3.6, < 5.0)
+-    jekyll-feed (0.18.0)
+-      jekyll (>= 3.7, < 5.0)
+-    jekyll-paginate-v2 (3.0.0)
+-      jekyll (>= 3.0, < 5.0)
+-    jekyll-sass-converter (3.1.0)
+-      sass-embedded (~> 1.75)
+-    jekyll-watch (2.2.1)
+-      listen (~> 3.0)
+-    json (2.21.2)
+-    kramdown (2.6.1)
+-      rexml (>= 3.4.4)
+-    kramdown-parser-gfm (1.1.0)
+-      kramdown (~> 2.0)
+-    liquid (4.0.4)
+-    listen (3.10.1)
+-      logger
+-      rb-fsevent (~> 0.10, >= 0.10.3)
+-      rb-inotify (~> 0.9, >= 0.9.10)
+-    logger (1.7.0)
+-    mercenary (0.4.0)
+-    pathutil (0.16.2)
+-      forwardable-extended (~> 2.6)
+-    public_suffix (7.1.0)
+-    rake (13.4.2)
+-    rb-fsevent (0.11.2)
+-    rb-inotify (0.11.1)
+-      ffi (~> 1.0)
+-    rexml (3.4.7)
+-    rouge (4.7.0)
+-    safe_yaml (1.0.5)
+-    sass-embedded (1.109.0-x86_64-linux-gnu)
+-      google-protobuf (~> 4.31)
+-    terminal-table (3.0.2)
+-      unicode-display_width (>= 1.1.1, < 3)
+-    unicode-display_width (2.6.0)
+-    webrick (1.9.2)
+-
+-PLATFORMS
+-  x86_64-linux
+-
+-DEPENDENCIES
+-  base64
+-  bigdecimal
+-  csv
+-  jekyll (~> 4.4.1)
+-  jekyll-archives
+-  jekyll-feed
+-  jekyll-paginate-v2
+-  kramdown-parser-gfm (~> 1.1)
+-  logger
+-  rouge
+-  webrick
+-
+-BUNDLED WITH
+-   2.4.10
+diff --git a/SECRETS.md b/SECRETS.md
+index 0a02a565..c293a40c 100644
+--- a/SECRETS.md
++++ b/SECRETS.md
+@@ -13,7 +13,7 @@ Single source of truth for every credential the project uses, where it lives, an
+ 
+ ## Architecture (why this split)
+ 
+-- **Cloudflare Worker** (`worker/index.js`) is the only runtime. It serves the API *and* the static Jekyll site (`assets.directory: ./_site` in `wrangler.jsonc`).
++- **Cloudflare Worker** (`worker/index.js`) is the only runtime. It serves the API *and* the static site built by `scripts/build-site.mjs --target worker` (`assets.directory: ./_site` in `wrangler.jsonc`).
+ - **Static site** is fully prerendered — it never reads `process.env` / `import.meta.env` at runtime. Public values it needs (e.g. `STRIPE_PUBLISHABLE_KEY`) are fetched from Worker endpoints like `/api/billing/config` so they can rotate without a rebuild.
+ - **`scripts/refresh_scores.py`** is a local-dev helper that hits the deployed Worker. It only needs non-secret config (`WORKER_BASE_URL`, `REQUEST_TIMEOUT`).
+ - **GitHub Actions** (added in `.github/workflows/deploy.yml`) needs exactly **one** secret to deploy: `CLOUDFLARE_API_TOKEN`.
+diff --git a/_config.yml b/_config.yml
+index 13859aa3..f0112601 100644
+--- a/_config.yml
++++ b/_config.yml
+@@ -1,4 +1,6 @@
+-# DeFi Scoring – Jekyll site configuration
++# DeFi Scoring – site configuration, read by the Node build
++# (scripts/build-site.mjs, which reproduces the Jekyll semantics these
++# templates use; Jekyll itself is retired, #79).
+ #
+ # This site has been stripped down from the original Snowlake theme to keep the
+ # codebase focused on the DeFi Scoring app surface (landing page, dashboard,
+@@ -78,9 +80,8 @@ defi:
+ # Rollback: set false, or delete this key and the blocks guarded by it.
+ research_entry: false
+ 
+-# Build settings
+-plugins:
+-  - jekyll-feed
++# Build settings. /feed.xml (formerly the jekyll-feed plugin) is written by
++# scripts/build-site.mjs.
+ 
+ # Active collections. The bulk of DeFi Scoring content is plain pages under
+ # `dashboard/` and `audits/`. The `audits` collection is the only custom
+@@ -97,7 +98,9 @@ defaults:
+   - scope: { path: "dashboard" }
+     values: { noindex: true }
+ 
+-# Files / folders Jekyll should ignore during build.
++# Files / folders the build never reads or publishes (scripts/build-site.mjs
++# adds its own PUBLIC_EXCLUDE list and the scripts/publish-manifest.json
++# allowlist on top).
+ exclude:
+   - README.md
+   - SECURITY.md
+@@ -136,8 +139,8 @@ exclude:
+   - .DS_Store
+   - .cache
+   - .jekyll-cache
+-  # The Cloudflare Pages build (scripts/build-site.mjs) and its sources. Only
+-  # needed while Jekyll's _site is kept as the parity baseline.
++  # Build outputs and the Pages router source (bundled into dist/_worker.js,
++  # never copied as a file).
+   - dist
+   - "test-dist-*"
+   - functions-src
+diff --git a/cloudflare.toml b/cloudflare.toml
+deleted file mode 100644
+index 5620cd2c..00000000
+--- a/cloudflare.toml
++++ /dev/null
+@@ -1,60 +0,0 @@
+-# LEGACY — not used by production deploy. See docs/DEPLOYMENT.md.
+-# Cloudflare Workers (wrangler.jsonc) serves the site; this Pages-style
+-# config is kept for reference only and is NOT read by wrangler deploy.
+-
+-[build]
+-  command = "jekyll build"
+-  publish = "_site"
+-
+-[build.environment]
+-  RUBY_VERSION = "3.3.5"
+-  JEKYLL_ENV = "production"
+-
+-[[headers]]
+-  for = "/*"
+-  [headers.values]
+-    Strict-Transport-Security = "max-age=31536000; includeSubDomains; preload"
+-    X-Content-Type-Options = "nosniff"
+-    X-Frame-Options = "DENY"
+-    Referrer-Policy = "strict-origin-when-cross-origin"
+-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'"
+-
+-[[redirects]]
+-  from = "/*"
+-  to = "/index.html"
+-  status = 200
+-
+-[context.production]
+-  command = "jekyll build"
+-
+-[context.preview]
+-  command = "jekyll build --drafts --future"
+-
+-[context.branch-deploy]
+-  command = "jekyll build --drafts --future"
+-
+-# Caching and Performance Optimizations
+-[[headers]]
+-  for = "*.css"
+-  [headers.values]
+-    Cache-Control = "public, max-age=31536000, immutable"
+-
+-[[headers]]
+-  for = "*.js"
+-  [headers.values]
+-    Cache-Control = "public, max-age=31536000, immutable"
+-
+-[[headers]]
+-  for = "*.png"
+-  [headers.values]
+-    Cache-Control = "public, max-age=31536000, immutable"
+-
+-[[headers]]
+-  for = "*.jpg"
+-  [headers.values]
+-    Cache-Control = "public, max-age=31536000, immutable"
+-
+-[[headers]]
+-  for = "*.svg"
+-  [headers.values]
+-    Cache-Control = "public, max-age=31536000, immutable"
+diff --git a/docs/DEPLOYMENT.md b/docs/DEPLOYMENT.md
+index 12a9d378..94a2e132 100644
+--- a/docs/DEPLOYMENT.md
++++ b/docs/DEPLOYMENT.md
+@@ -1,6 +1,6 @@
+ # Production deployment — Cloudflare Worker (unified)
+ 
+-Production is served by the Cloudflare Worker defined in [`wrangler.jsonc`](../wrangler.jsonc): the API routes and, as its static assets, the Jekyll `_site`, from one origin. The one publisher that should change it is [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) on a push to `main`: it tests, builds once, runs `wrangler deploy` with the release stamp, and verifies `/health` and `/release.json` ([`docs/release-publisher.md`](release-publisher.md)).
++Production is served by the Cloudflare Worker defined in [`wrangler.jsonc`](../wrangler.jsonc): the API routes and, as its static assets, the Node build's `_site` (`scripts/build-site.mjs --target worker`), from one origin. The one publisher that should change it is [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) on a push to `main`: it tests, builds once, runs `wrangler deploy` with the release stamp, and verifies `/health` and `/release.json` ([`docs/release-publisher.md`](release-publisher.md)).
+ 
+ That is the intended state, not yet the only one. Every path that can publish, its role, current state with dated evidence, retirement gate and rollback owner is in **[`docs/publishers.json`](publishers.json)** (#583, checked by `test/publishers.mjs`, which is not yet in `test/run.mjs` or any workflow, so CI does not run it; its runner line is pending on #200). On 2026-12-14 four paths were active: `deploy.yml`, Cloudflare Workers Builds (a second, unstamped publisher of the same Worker, to be removed under #548), `pages.yml` (Cloudflare Pages project `defiscoring-web` on `pages.dev`, not the apex yet) and the legacy GitHub Pages build. The dated record is [`docs/release-evidence-record-2026-12-14.md`](release-evidence-record-2026-12-14.md).
+ 
+@@ -30,12 +30,12 @@ GitHub's built-in "pages build and deployment" still builds every push to `main`
+ 
+ If the owner keeps it as a fallback instead, it is retired at step R1 of [`docs/pages-migration.md`](pages-migration.md). The [`CNAME`](../CNAME) file has been removed from the repo so GitHub Pages cannot claim the domain on a later build.
+ 
+-## Legacy config files (not used in production)
++## Legacy config files
+ 
+-These files are **not** read by the Cloudflare Worker deploy path:
+-
+-- [`cloudflare.toml`](../cloudflare.toml) — Cloudflare Pages format; headers here do not ship.
+-- [`github.toml`](../github.toml) — GitHub Pages / Netlify-style config.
++`cloudflare.toml` and `github.toml` (Jekyll host configs for Cloudflare Pages
++and GitHub Pages / Netlify, never read by the Worker deploy) were removed with
++Jekyll, Ruby, `Gemfile` and `Gemfile.lock` (#79; owner decision: Jekyll is
++not kept). The static site is built by `scripts/build-site.mjs` only.
+ 
+ Security headers, CORS, and caching are injected by [`worker/index.js`](../worker/index.js) via `applySecurityHeaders` / `finalizeResponse`.
+ 
+@@ -46,10 +46,9 @@ See [`SECRETS.md`](../SECRETS.md). The Worker upload needs `CLOUDFLARE_API_TOKEN
+ ## Local development
+ 
+ ```bash
+-bundle install --path vendor/bundle
+ npm ci
+ npm run migrate:local
+-bundle exec jekyll build
++node scripts/build-site.mjs --target worker --out _site   # the Worker's assets (wrangler.jsonc build.command)
+ npx wrangler dev --local --port 8787
+ ```
+ 
+diff --git a/docs/action-updates.md b/docs/action-updates.md
+index 6289f2b3..60916aa8 100644
+--- a/docs/action-updates.md
++++ b/docs/action-updates.md
+@@ -52,7 +52,8 @@ commit. The test fails while a record has no matching pin.
+ 
+ ## One major update per PR
+ 
+-The units are `checkout`, `setup-node`, `setup-ruby`, `artifact` (upload- and
++The units are `checkout`, `setup-node`, `setup-ruby` (no workflow uses it
++since Jekyll was retired, #79), `artifact` (upload- and
+ download-artifact together, because one reads what the other writes) and
+ `dependency-review`. Any other action is a unit of its own. Minor and patch
+ updates are grouped by Dependabot. Majors are never grouped
+@@ -71,11 +72,11 @@ it prints the evidence the PR must show:
+ | `dependency-review` | | yes | | |
+ 
+ - **install**: on the update PR's own run, `npm ci` passes from a clean
+-  checkout in Tests (Install dependencies), and the site build's
+-  `bundle install` passes.
++  checkout in Tests (Install dependencies), and the site build
++  (`node scripts/build-site.mjs`) passes.
+ - **runtime**: the recorded `runs.using` is `node24`, and the update PR's job
+   logs have no "Node.js 20 is deprecated" warning.
+-- **cache**: one run of the update PR passes with the npm and Bundler caches
++- **cache**: one run of the update PR passes with the npm cache
+   missed, and the next run restores the cache. A first push of a new branch
+   has no cache, or you can change the cache key.
+ - **artifact**: the Pages build, parity and verify jobs download the exact
+@@ -104,8 +105,8 @@ Each pending major is its own PR, on current main:
+ | `artifact` | upload-artifact v4.6.2 (node20) | v7.0.2 (node24) | pages.yml (it pairs with download-artifact v8.0.2) | all inputs fit |
+ | `dependency-review` | v4.9.0 (node20) | v5.0.1 (node24) | security-quality.yml | all inputs fit |
+ 
+-`setup-node` (v7.2.0), `setup-ruby` (v1.349.0) and `download-artifact` (v8.0.2)
+-are on their latest major. The preview checks only the offline part. Each PR
++`setup-node` (v7.2.0) and `download-artifact` (v8.0.2) are on their latest
++major (`setup-ruby` left the workflows with Jekyll, #79). The preview checks only the offline part. Each PR
+ must still show the run evidence above. After all three PRs merge,
+ `PENDING_MAJORS` is empty and job logs should have no Node 20 deprecation
+ warning.
+diff --git a/docs/publishers.json b/docs/publishers.json
+index c47604c4..9b138a47 100644
+--- a/docs/publishers.json
++++ b/docs/publishers.json
+@@ -25,7 +25,7 @@
+       "workflow": ".github/workflows/deploy.yml",
+       "jobs": ["upload"],
+       "trigger": "push to main; workflow_dispatch from main (verify_only dispatch re-checks without uploading)",
+-      "publishes": "Worker `defiscoring` (API, crons) together with the Jekyll `_site` as its static assets, via `wrangler deploy --config wrangler.release.jsonc`",
++      "publishes": "Worker `defiscoring` (API, crons) together with `_site` (scripts/build-site.mjs --target worker) as its static assets, via `wrangler deploy --config wrangler.release.jsonc`",
+       "serves": ["defiscoring.com", "www.defiscoring.com"],
+       "identity": "Stamped: `/health` `release` = RELEASE_SHA (full commit), `/release.json` `sha` = the same commit; Cloudflare deployment message `deploy.yml <sha> run <id>/<attempt>`; release-record artifact and ledger entry per run",
+       "role": "primary",
+@@ -39,7 +39,7 @@
+           { "date": "2026-12-14", "source": "deploy run 49398245653", "statement": "df2de95d: wrangler reported version e965f02b at 21:40:41Z; verify PASS worker-release and site-release at 21:40:55Z" }
+         ]
+       },
+-      "retirement_gate": "Not retired. Only its static half (the Worker's `assets` binding and Jekyll `build.command`) is retired, at docs/pages-migration.md step R2, after the Cloudflare Pages cutover and a rehearsed failback",
++      "retirement_gate": "Not retired. Only its static half (the Worker's `assets` binding and its site `build.command`) is retired, at docs/pages-migration.md step R2b, after the Cloudflare Pages cutover and a rehearsed failback",
+       "rollback_owner": "repository owner (Cloudflare dashboard Deployments, or `wrangler rollback <version-id>`; docs/release-publisher.md §6)",
+       "owner_action": "Move CLOUDFLARE_API_TOKEN into the `production` environment, restrict it to main, protect main (#78); set D1_SCHEMA_READY_THROUGH after migrating (#126)",
+       "issues": [548, 78, 126, 132]
+@@ -155,7 +155,7 @@
+           { "date": "2026-12-14", "source": "attest run 49351321624 ledger", "statement": "rollback target on record: 2bef7707 / version 0ede4a2d; no rollback is recorded in the ledger" }
+         ]
+       },
+-      "retirement_gate": "Never retired; after docs/pages-migration.md step R2 it covers the API Worker only",
++      "retirement_gate": "Never retired; after docs/pages-migration.md step R2b it covers the API Worker only",
+       "rollback_owner": "repository owner",
+       "owner_action": "Rollback rehearsal on the staging pair (docs/pages-migration.md, not yet done)",
+       "issues": [553, 570]
+diff --git a/docs/release-evidence.md b/docs/release-evidence.md
+index 2a31ba0e..25280b61 100644
+--- a/docs/release-evidence.md
++++ b/docs/release-evidence.md
+@@ -245,7 +245,7 @@ All six are reported in `evidence.json` and the job summary. The last two rows n
+ 2. **No build while main moves.** `legacy_pages.retirement_evidence` is `met`: no `pages-build-deployment` run for 14 days, with at least one push to `main` in that window. Quiet without pushes is `quiet-without-pushes`, which is not evidence.
+ 3. **No GitHub Pages answer.** No hourly evidence for 7 days (168 runs) has `static_identity.served_by: github-pages`.
+ 4. **DNS (owner):** apex and `www` have no CNAME to `*.github.io`. The repository already has no `CNAME` file (docs/DEPLOYMENT.md).
+-5. **Repository:** removing `github.toml` (Pages/Netlify-style config) is an owner decision. It is inert for Cloudflare.
++5. **Repository:** `github.toml` (Pages/Netlify-style config) was removed with Jekyll (#79, owner decision: Jekyll is not kept).
+ 
+ ## Schema contract (Session 04, #468)
+ 
+diff --git a/docs/release-guards.md b/docs/release-guards.md
+index d48f1ccd..7af0a19d 100644
+--- a/docs/release-guards.md
++++ b/docs/release-guards.md
+@@ -180,8 +180,7 @@ evidence is:
+   environment. `test/workflow-guards.mjs` and `test/release-ledger.mjs` pin
+   that one step and refuse any other secret in attest.yml.
+ - Every third-party action is pinned to a 40-hex SHA with its version in a
+-  comment. The one exception on main, `ruby/setup-ruby@v1` in tests.yml, is
+-  pinned by the S03 patch.
++  comment. (`ruby/setup-ruby` left the workflows with Jekyll, #79.)
+ - No workflow grants a write permission, and none runs on
+   `pull_request_target`. attest.yml alone runs on `workflow_run`, as a
+   read-only observer of "Deploy to Cloudflare" on `main`: no event field in a
+diff --git a/docs/release-promote.md b/docs/release-promote.md
+index 20ac138c..0f853001 100644
+--- a/docs/release-promote.md
++++ b/docs/release-promote.md
+@@ -34,7 +34,7 @@ One build per push, one artifact (`dist`, digest `D`), two uploads of it:
+ 
+ | # | Job | Secret | What it does | Stops when |
+ |---|---|---|---|---|
+-| 1 | `build`, `parity` | none | build `dist/`, record `D` and the Actions artifact id | tests, build or parity fail |
++| 1 | `build` | none | build `dist/`, record `D` and the Actions artifact id | tests or build fail |
+ | 2 | `current` | none (job token) | main's head is still this revision (#582) | head moved: `superseded`, nothing uploaded; unreadable: fails closed |
+ | 3 | `rc` | `pages-production` | re-check the downloaded tree is `D` and stamped with the revision; `pages-promote.mjs branch` names `rc-<first 12 hex>`; upload to that **preview** branch; output the record and `D` | tree or marker differ, branch is not this revision's `rc-…`, token missing, Wrangler fails |
+ | 4 | `verify-rc` | none | `pages-deploy-meta.mjs` checks the record (preview, `rc-<sha12>` of this revision, this commit, an immutable `https://<8 hex>.defiscoring-web.pages.dev` URL); `verify-pages.mjs --api unbound` on that immutable URL; then `pages-promote.mjs verified` hands over revision, branch, digest, deployment id and evidence `<branch>/<deployment id>` | any check fails: nothing is handed over |
+@@ -65,7 +65,7 @@ End states (full table in `docs/release-guards.md` §1):
+ |---|---|---|
+ | `published-verified` | candidate verified, promoted, production verified | yes |
+ | `candidate-failed` (red) | `rc` failed, or `verify-rc` failed or was cancelled | **no** |
+-| `not-published` (red) | build/parity failed, head unreadable, or a pre-upload check in `production` failed (the promote check included) | no |
++| `not-published` (red) | build failed, head unreadable, or a pre-upload check in `production` failed (the promote check included) | no |
+ | `superseded` (green) | main moved before `rc`, or while `production` waited | no |
+ | `outcome-uncertain`, `published-unverified` (red) | as before | maybe / yes |
+ 
+@@ -215,16 +215,16 @@ choice. Consequences for this change and the S02 patch:
+   that they need every other job. Nobody adds them to branch protection.
+ - **The Pages checks must feed `CI verdict`.** On #698's head,
+   `.github/ci-verdict.json` lists `pages.yml` under `uncovered`, because Build
+-  site and Parity run in the same workflow as the credentialed jobs. The
++  site (and, before the Jekyll retirement, Parity) run in the same workflow as the credentialed jobs. The
+   promote lane does not change that: `rc`, `verify-rc`, `production` and
+   `verify-production` run on push to main only, after merge, so they are
+   never part of a PR or merge-queue verdict. What the verdict needs is the
+   credential-free part, and the S02R patch keeps it separable:
+-  `test/pages-workflow.mjs` asserts that `build` and `parity` hold no secret,
+-  name no environment and need nothing but each other.
++  `test/pages-workflow.mjs` asserts that `build` holds no secret, names no
++  environment and needs nothing (the `parity` job left with Jekyll, #79).
+ - **Requirement for S03 / #698** (the wiring is in `ci.yml` and
+   `.github/ci-verdict.json`, outside this branch):
+-  1. Move the `build` and `parity` jobs of `pages.yml` into a reusable
++  1. Move the `build` job of `pages.yml` into a reusable
+      workflow (for example `.github/workflows/pages-checks.yml`, `on:
+      workflow_call`, outputs `revision`, `head_sha`, `merged_onto`, `digest`,
+      `artifact_id`), and call it from `pages.yml` in their place, so the
+@@ -248,7 +248,7 @@ require the single status check **`CI verdict`**; do not require "Tests
+ result" or "Pages result". Restrict the `production` and `pages-production`
+ environments to `main`. Record the settings page state (names and dates
+ only) on #78. Until S03 lands the `pages` prerequisite above, a Pages build
+-or parity failure does not block a merge; the owner may require it only
++failure does not block a merge; the owner may require it only
+ through `CI verdict` once it is wired. Branch protection is not readable
+ from this session (`protected: false` on 2026-12-15 by the public API; the
+ environments API was refused).
+diff --git a/docs/release-publisher.md b/docs/release-publisher.md
+index abde008d..61f28670 100644
+--- a/docs/release-publisher.md
++++ b/docs/release-publisher.md
+@@ -6,7 +6,8 @@ audit of `.github/workflows/deploy.yml`, which built on #132 and #77.
+ Toolchain pins (Node, Wrangler) are in `docs/release-toolchain.md`.
+ 
+ This file is an owner runbook. `_config.yml` excludes it from the public site,
+-unlike the other `docs/*.md` files, which Jekyll copies into `_site`.
++as it excludes every `docs/*.md` file (scripts/build-site.mjs publishes
++nothing under docs/).
+ 
+ ## 1. Publishers today, and only one should be authoritative
+ 
+@@ -204,7 +205,7 @@ candidate that passed every gate:
+ 
+ 1. **Gate.** `test` runs `npm test`, the toolchain test and the release
+    fixtures. Then `build` runs the whole PR gate on the candidate itself: the
+-   credential-free `wrangler deploy --dry-run` (Jekyll via `build.command`,
++   credential-free `wrangler deploy --dry-run` (the Node site build via `build.command`,
+    Worker bundle, pinned config facts), its live negative fixtures, and the
+    Playwright browser checks against the built `_site`. Any failure stops the
+    run before the token is in scope.
+diff --git a/docs/release-toolchain.md b/docs/release-toolchain.md
+index c147d222..abfa64cd 100644
+--- a/docs/release-toolchain.md
++++ b/docs/release-toolchain.md
+@@ -84,7 +84,8 @@ This is the PR gate: it strips any Cloudflare credential from the environment,
+ runs `wrangler deploy --dry-run` with the lockfile CLI and prints the verdict.
+ `node test/dryrun.mjs --live` also runs the negative config fixtures.
+ 
+-The dry-run runs the Jekyll build from `wrangler.jsonc` (`build.command`), so
+-Ruby and `bundle install` are needed. On a healthy tree it prints the bindings
++The dry-run runs the site build from `wrangler.jsonc` (`build.command`: the
++Node build's worker target, then `check-publish`), so only `npm ci` is
++needed; there is no Ruby. On a healthy tree it prints the bindings
+ (`PROFILE_CACHE`, `DEFI_CACHE`, `HEALTH_DB`, `AI`, `ASSETS`) and ends with
+ `--dry-run: exiting now.` (exit 0).
+diff --git a/docs/research-journey.md b/docs/research-journey.md
+index ad31a5e0..be42b45c 100644
+--- a/docs/research-journey.md
++++ b/docs/research-journey.md
+@@ -136,18 +136,19 @@ so the default `_site/` and every other browser step are unchanged:
+ 
+ ```bash
+ printf 'research_entry: true\n' > "$RUNNER_TEMP/flag-on.yml"
+-bundle exec jekyll build --config _config.yml,"$RUNNER_TEMP/flag-on.yml" --destination "$RUNNER_TEMP/site-research-on"
++SITE_OUT="$RUNNER_TEMP/site-research-on" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/flag-on.yml" node scripts/build-site.mjs --target worker
+ SITE_DIR="$RUNNER_TEMP/site-research-on" node test/research-journey-a11y.cjs
+ ```
+ 
+ Each run prints one `run:` line (and appends it to the step summary): browser
+-and version, Playwright version, builder (`SITE_BUILDER`), flag state and a
++and version, Playwright version, builder (`SITE_BUILDER`, else read from the
++build's release.json: `node-worker` / `node-pages`), flag state and a
+ digest of the build it served. The two builds have different digests, so a
+ log shows which candidate each result belongs to.
+ 
+ **Activation rule.** The flag is turned on only from a commit whose CI
+ control (`--expect-off`) and rehearsal steps are green, on the lockfile's
+-Chromium with the Jekyll build, and only by the owner's recorded decision.
++Chromium with the Node build, and only by the owner's recorded decision.
+ `test/research-entry.mjs` fails if `research_entry` is true without those
+ steps in `tests.yml`, or if any one of them is removed once present. A
+ passing rehearsal does not turn the flag on.
+diff --git a/docs/workerd-runtime.md b/docs/workerd-runtime.md
+index 9662bf29..41b329af 100644
+--- a/docs/workerd-runtime.md
++++ b/docs/workerd-runtime.md
+@@ -30,7 +30,7 @@ node test/workerd-runtime.mjs --self-test         # the detectors and the report
+ node test/workerd-runtime.mjs --only R --fault R  # throws inside a group, to see the crash report (exit 1)
+ ```
+ ```bash
+-bundle exec jekyll build && node test/workerd-flow.cjs   # keyboard flow, desktop + 390 px, ~15 s
++npm run build && node test/workerd-flow.cjs   # keyboard flow, desktop + 390 px, ~15 s
+ node test/workerd-flow.cjs --now 2027-01-02T23:59:59Z    # seed and check the export for another "now" (UTC instant)
+ node test/workerd-flow-util.mjs                          # the flow's dates and the export cutoff, offline (in npm test)
+ ```
+diff --git a/github.toml b/github.toml
+deleted file mode 100644
+index 211b8254..00000000
+--- a/github.toml
++++ /dev/null
+@@ -1,79 +0,0 @@
+-# LEGACY — not used by production deploy. See docs/DEPLOYMENT.md.
+-# GitHub Pages / Netlify-style config. Production uses wrangler.jsonc.
+-
+-[build]
+-  command = "bundle exec jekyll build"
+-  publish = "_site"
+-
+-[environment]
+-  RUBY_VERSION = "3.1.2"
+-  JEKYLL_ENV = "production"
+-
+-# GitHub Pages specific configuration
+-[pages]
+-  # If your site is in a subdirectory
+-  source = "/"
+-  
+-# Build settings for different contexts
+-[context.production]
+-  command = "bundle exec jekyll build"
+-
+-[context.preview]
+-  command = "bundle exec jekyll build --drafts --future"
+-
+-# Security headers
+-[[headers]]
+-  for = "/*"
+-  [headers.values]
+-    X-Frame-Options = "DENY"
+-    X-XSS-Protection = "1; mode=block"
+-    X-Content-Type-Options = "nosniff"
+-    Strict-Transport-Security = "max-age=31536000; includeSubDomains; preload"
+-    Referrer-Policy = "strict-origin-when-cross-origin"
+-
+-# Redirects
+-[[redirects]]
+-  from = "/*"
+-  to = "/index.html"
+-  status = 200
+-
+-# Caching for static assets
+-[[headers]]
+-  for = "*.css"
+-  [headers.values]
+-    Cache-Control = "public, max-age=31536000, immutable"
+-
+-[[headers]]
+-  for = "*.js"
+-  [headers.values]
+-    Cache-Control = "public, max-age=31536000, immutable"
+-
+-[[headers]]
+-  for = "*.png"
+-  [headers.values]
+-    Cache-Control = "public, max-age=31536000, immutable"
+-
+-[[headers]]
+-  for = "*.jpg"
+-  [headers.values]
+-    Cache-Control = "public, max-age=31536000, immutable"
+-
+-[[headers]]
+-  for = "*.svg"
+-  [headers.values]
+-    Cache-Control = "public, max-age=31536000, immutable"
+-
+-# GitHub Pages specific build settings
+-[build.processing]
+-  skip_processing = false
+-  
+-[build.processing.css]
+-  bundle = true
+-  minify = true
+-
+-[build.processing.js]
+-  bundle = true
+-  minify = true
+-
+-[build.processing.html]
+-  pretty_urls = true
+diff --git a/scripts/action-compat.mjs b/scripts/action-compat.mjs
+index 4fef1332..5a4502a5 100644
+--- a/scripts/action-compat.mjs
++++ b/scripts/action-compat.mjs
+@@ -41,6 +41,8 @@ export const MANIFESTS = "test/fixtures/action-manifests.json";
+ export const UNITS = {
+   "actions/checkout": { unit: "checkout", probes: ["install", "runtime"] },
+   "actions/setup-node": { unit: "setup-node", probes: ["install", "runtime", "cache"] },
++  // ruby/setup-ruby: no workflow uses it since Jekyll was retired (#79); kept so a
++  // reintroduction still gets the install, runtime and cache evidence.
+   "ruby/setup-ruby": { unit: "setup-ruby", probes: ["install", "runtime", "cache"] },
+   "actions/upload-artifact": { unit: "artifact", probes: ["runtime", "artifact"] },
+   "actions/download-artifact": { unit: "artifact", probes: ["runtime", "artifact"] },
+@@ -52,9 +54,9 @@ export const probesOf = (unit) => [...new Set(Object.values(UNITS).filter((u) =>
+ // What each probe means for a major-update PR. The offline part runs in npm
+ // test; the run part is read from that PR's own workflow runs.
+ export const PROBES = {
+-  install: "Install: `npm ci` from a clean checkout passes in Tests (Install dependencies) and the site build's `bundle install` passes, on the update PR's own run.",
++  install: "Install: `npm ci` from a clean checkout passes in Tests (Install dependencies) and the site build (`node scripts/build-site.mjs`) passes, on the update PR's own run.",
+   runtime: "Runtime: the recorded runs.using is node24 (test/action-compat.mjs), and the update PR's job logs carry no \"Node.js 20 is deprecated\" warning.",
+-  cache: "Cache: one run of the update PR with the npm and Bundler caches missed (no cache on that branch yet, or the cache key changed) passes, and the next run restores the cache.",
++  cache: "Cache: one run of the update PR with the npm cache missed (no cache on that branch yet, or the cache key changed) passes, and the next run restores the cache.",
+   artifact: "Artifact round-trip: the Pages build, parity and verify jobs download the exact artifact the build job uploaded; offline: test/pages-pipeline.mjs (a changed byte stops pre-upload) and test/release-record.mjs (deploy.yml downloads by artifact-ids with digest-mismatch: error).",
+ };
+ 
+diff --git a/scripts/changelog.mjs b/scripts/changelog.mjs
+index a39f9337..eb4e60a8 100644
+--- a/scripts/changelog.mjs
++++ b/scripts/changelog.mjs
+@@ -12,8 +12,8 @@
+ //   line 1   ## Unreleased — <title> (#N[, more refs])   N = the file's number
+ //   line 2+  the body (bullets, paragraphs); no other `#` or `##` heading
+ // One note per number. The `_` prefix keeps the directory out of both static
+-// builds (scripts/build-site.mjs ignored(); Jekyll skips `_` names that are
+-// not collections); test/changelog.mjs asserts it.
++// build targets (scripts/build-site.mjs ignored() skips `_` names);
++// test/changelog.mjs asserts it.
+ //
+ //   node scripts/changelog.mjs --check [--base <ref>] [--expect <N>]... [--require-current] [--json]
+ //       validate the notes and CHANGELOG.md; exit 1 on a problem.
+diff --git a/scripts/parity.mjs b/scripts/parity.mjs
+index 001440b7..d49c507a 100644
+--- a/scripts/parity.mjs
++++ b/scripts/parity.mjs
+@@ -1,5 +1,7 @@
+ #!/usr/bin/env node
+ // Old-vs-new output parity: Jekyll's _site/ (the baseline) against dist/.
++// Jekyll was retired in #79 (no CI job runs this any more); the tool stays
++// for comparing any two builds, and test/site-build.mjs exercises it.
+ //
+ //   node scripts/parity.mjs [--old _site] [--new dist] [--json report.json]
+ //
+diff --git a/scripts/publish-manifest.json b/scripts/publish-manifest.json
+index bc3176ff..7b73dcc4 100644
+--- a/scripts/publish-manifest.json
++++ b/scripts/publish-manifest.json
+@@ -1,5 +1,5 @@
+ {
+-  "_comment": "The publish allowlist shared by both static builds (scripts/publish-manifest.mjs): the Pages build (scripts/build-site.mjs -> dist/, target pages) and the Worker's assets build (Jekyll -> _site/, scripts/release-assets.mjs check-publish, target worker). Every top-level entry a build publishes; adding one is a reviewed change. Files at any depth with a forbidden extension, or a dot-file/directory, fail the build. only_pages/only_worker: top-level entries one build publishes and the other must not (the reviewed differences; scripts/parity.mjs allows exactly these).",
++  "_comment": "The publish allowlist shared by both static builds (scripts/publish-manifest.mjs): the Pages build (scripts/build-site.mjs -> dist/, target pages) and the Worker's assets build (scripts/build-site.mjs --target worker -> _site/, scripts/release-assets.mjs check-publish). Every top-level entry a build publishes; adding one is a reviewed change. Files at any depth with a forbidden extension, or a dot-file/directory, fail the build. only_pages/only_worker: top-level entries one build publishes and the other must not (the reviewed differences: the worker target omits only_pages entries).",
+   "top_level": [
+     "404.html", "_worker.js", "account", "admin", "api", "assets", "audits", "badge", "dashboard",
+     "disclaimer", "feed.xml", "index.html", "methodology", "pricing", "privacy", "prototype", "release.json",
+diff --git a/scripts/publish-manifest.mjs b/scripts/publish-manifest.mjs
+index ab08785e..89dd303a 100644
+--- a/scripts/publish-manifest.mjs
++++ b/scripts/publish-manifest.mjs
+@@ -1,10 +1,11 @@
+ #!/usr/bin/env node
+ // The publish allowlist shared by both static builds (#555): the Pages build
+ // (scripts/build-site.mjs → dist/, target "pages") and the Worker's assets
+-// build (Jekyll → _site/, checked by `scripts/release-assets.mjs
+-// check-publish`, target "worker"). One manifest, scripts/publish-manifest.json;
+-// the reviewed differences between the two builds are its `only_pages` /
+-// `only_worker` lists, and scripts/parity.mjs allows exactly those.
++// build (scripts/build-site.mjs --target worker → _site/, checked by
++// `scripts/release-assets.mjs check-publish`). One manifest,
++// scripts/publish-manifest.json; the reviewed differences between the two
++// targets are its `only_pages` / `only_worker` lists. (Jekyll, which used to
++// build _site/, was retired in #79.)
+ //
+ //   node scripts/publish-manifest.mjs --dir dist --target pages [--out files.json]
+ //       refuses (exit 1) a tree with anything outside the manifest; otherwise
+diff --git a/scripts/release-assets.mjs b/scripts/release-assets.mjs
+index b7ee6a3d..1b42cc1f 100644
+--- a/scripts/release-assets.mjs
++++ b/scripts/release-assets.mjs
+@@ -4,7 +4,7 @@
+ // The site and the Worker bundle are built ONCE, in deploy.yml's credential-
+ // free `build` job, by the same dry-run gate pull requests run
+ // (scripts/check-dryrun.mjs). The `upload` job — the only one holding the
+-// Cloudflare token — must not run Jekyll, Bundler or any other build tool: in
++// Cloudflare token — must not run the site build or any other build tool: in
+ // wrangler.jsonc `build.command` runs inside `wrangler deploy` and inherits
+ // its environment, token included, and wrangler has no flag to skip it. So
+ // the upload job deploys with a derived config that has no `build` key, and
+diff --git a/test/changelog.mjs b/test/changelog.mjs
+index 825f5bbe..9efcced4 100644
+--- a/test/changelog.mjs
++++ b/test/changelog.mjs
+@@ -7,7 +7,8 @@
+  * CHANGELOG.md); the CLI on a temporary Git repository, including two
+  * branches that each add a note (merge clean, both assembled) and a third
+  * that reuses a file name (merge conflict on that file); and the publication
+- * guards: the notes directory is in neither dist/ nor Jekyll's _site/.
++ * guards: the notes directory is in neither dist/ nor _site/ (both from
++ * scripts/build-site.mjs since Jekyll was retired, #79).
+  * Offline. Standalone: node test/changelog.mjs
+  */
+ import fs from "node:fs";
+@@ -190,12 +191,12 @@ check("CLI --write refuses to assemble while a note is malformed (exit 1, file u
+ // ------------------------------------------------------------ publication
+ 
+ // dist/ (scripts/build-site.mjs): ignored() skips every path segment that
+-// starts with "_" unless it is a configured collection; _site/ (Jekyll)
+-// does the same. The allowlist both builds enforce must refuse the
++// starts with "_" unless it is a configured collection; _site/ is the same
++// build with --target worker. The allowlist both builds enforce must refuse the
+ // directory, the worker must not serve it, and neither config may opt it in.
+ const config = yaml.load(read(path.join(root, "_config.yml")));
+ const name = NOTES_DIR.replace(/^_/, "");
+-check(`${NOTES_DIR} starts with "_" (skipped by Jekyll and build-site ignored())`, NOTES_DIR.startsWith("_"));
++check(`${NOTES_DIR} starts with "_" (skipped by build-site ignored())`, NOTES_DIR.startsWith("_"));
+ check(`_config.yml declares no "${name}" collection and does not include ${NOTES_DIR}`,
+   !Object.keys(config.collections || {}).includes(name) && !(config.include || []).some((p) => String(p).replace(/\/$/, "") === NOTES_DIR));
+ const sample = [`${NOTES_DIR}/598-changelog-notes.md`, `${NOTES_DIR}/598-changelog-notes/index.html`, `${NOTES_DIR}/index.html`];
+@@ -206,7 +207,7 @@ const buildSrc = read(path.join(root, "scripts", "build-site.mjs"));
+ check("build-site ignored() still skips _-prefixed segments", /parts\.some\(\(p\) => \/\^\[_\.#\]\/\.test\(p\)/.test(buildSrc));
+ const siteBuildSrc = read(path.join(root, "test", "site-build.mjs"));
+ check(`test/site-build.mjs lists ${NOTES_DIR} as never published`, new RegExp(`NEVER = \\[[^\\]]*"${NOTES_DIR}"`).test(siteBuildSrc));
+-// A Jekyll _site/ or Node dist/ from an earlier build in this checkout must
++// A _site/ or dist/ from an earlier build in this checkout must
+ // not hold it either (CI's site job builds _site/ before its own checks).
+ for (const out of ["_site", "dist"]) {
+   const p = path.join(root, out);
+diff --git a/test/dryrun.mjs b/test/dryrun.mjs
+index dd2bfd9f..56c596d5 100644
+--- a/test/dryrun.mjs
++++ b/test/dryrun.mjs
+@@ -86,8 +86,50 @@ check("tests.yml: dry-run gate present", /node scripts\/check-dryrun\.mjs --run/
+ const iPre = tests.indexOf("scripts/toolchain-check.mjs"), iDry = tests.indexOf("scripts/check-dryrun.mjs --run"), iA11y = tests.indexOf("test/onboarding-a11y.cjs");
+ check("tests.yml: toolchain preflight → dry-run (builds _site) → browser test, in that order",
+   iPre > 0 && iDry > iPre && iA11y > iDry, { iPre, iDry, iA11y });
+-check("tests.yml: the static site is built once (no separate `jekyll build` step)",
+-  !/run:\s*bundle exec jekyll build/.test(tests));
++// Built once: the dry-run's build.command writes _site/, and nothing else
++// may build the default site. The guard reads every run: body, block form
++// (`run: |`) included — the single-line pattern this replaces missed the
++// rehearsal step's block. Jekyll is gone altogether (#79); the only other
++// build allowed is the #597 flag-on rehearsal copy: the Node build with a
++// config overlay, into its own directory.
++const runBodies = (yml) => {
++  const out = [], lines = yml.split("\n");
++  for (let i = 0; i < lines.length; i++) {
++    const m = lines[i].match(/^(\s*)(?:-\s+)?run:\s*(.*)$/);
++    if (!m) continue;
++    if (!/^[|>][-+]?\s*$/.test(m[2])) { out.push(m[2]); continue; }
++    const body = [];
++    for (let j = i + 1; j < lines.length && (lines[j].trim() === "" || lines[j].match(/^\s*/)[0].length > m[1].length); j++) body.push(lines[j].trim());
++    out.push(body.join("\n"));
++  }
++  return out;
++};
++export function siteBuildProblems(yml) {
++  const problems = [];
++  for (const body of runBodies(yml)) {
++    if (/\bjekyll\s+(build|serve)\b|\bbundle\s+exec\b/.test(body)) problems.push(`runs Jekyll/Bundler: ${body.split("\n").find((l) => /jekyll|bundle/.test(l))}`);
++    if (/\bnpm\s+run\s+build\b/.test(body)) problems.push("runs `npm run build` (a second default build)");
++    for (const line of body.split("\n").filter((l) => /scripts\/build-site\.mjs/.test(l))) {
++      const out = (line.match(/(?:SITE_OUT=|--out[ =])("?)([^"\s]+)\1/) || [])[2];
++      const overlay = /(?:SITE_CONFIG=|--config[ =])"?_config\.yml,/.test(line);
++      if (!out || /^(_site|dist)(\/|$)/.test(out) || !overlay) problems.push(`builds the site outside the dry-run: ${line}`);
++    }
++  }
++  return problems;
++}
++{
++  const block = (cmd) => `      - name: x\n        run: |\n          printf 'research_entry: true\\n' > f.yml\n          ${cmd}\n      - name: y\n        run: echo ok\n`;
++  check("guard: a Jekyll build in a `run: |` block is caught", siteBuildProblems(block('bundle exec jekyll build --config _config.yml,f.yml --destination "$RUNNER_TEMP/x"')).length === 1);
++  check("guard: a one-line Jekyll build is caught", siteBuildProblems("      - run: bundle exec jekyll build\n").length === 1);
++  check("guard: `npm run build` (a second default build) is caught", siteBuildProblems("      - run: npm run build\n").length === 1);
++  check("guard: a Node build into _site or without an overlay is caught",
++    siteBuildProblems(block("SITE_OUT=_site SITE_CONFIG=_config.yml,f.yml node scripts/build-site.mjs")).length === 1 &&
++      siteBuildProblems(block('SITE_OUT="$RUNNER_TEMP/x" node scripts/build-site.mjs')).length === 1);
++  check("guard: the flag-on rehearsal copy (overlay, own directory) is allowed",
++    siteBuildProblems(block('SITE_OUT="$RUNNER_TEMP/site-research-on" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/flag-on.yml" node scripts/build-site.mjs --target worker')).length === 0);
++}
++check("tests.yml: the static site is built once, by the dry-run (no Jekyll, no second default build)",
++  siteBuildProblems(tests).length === 0, siteBuildProblems(tests));
+ 
+ // ---- live: the lockfile CLI against negative config copies ----
+ if (process.argv.includes("--live")) {
+diff --git a/test/fixtures/action-manifests.json b/test/fixtures/action-manifests.json
+index cf5f4ad6..b11420b5 100644
+--- a/test/fixtures/action-manifests.json
++++ b/test/fixtures/action-manifests.json
+@@ -229,26 +229,6 @@
+     "artifact-url"
+    ],
+    "source": "https://raw.githubusercontent.com/actions/upload-artifact/ea165f8d65b6e75b540449e92b4886f43607fa02/action.yml"
+-  },
+-  "ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973": {
+-   "version": "v1.349.0",
+-   "using": "node24",
+-   "inputs": [
+-    "bundler",
+-    "bundler-cache",
+-    "cache-version",
+-    "ruby-version",
+-    "rubygems",
+-    "self-hosted",
+-    "token",
+-    "windows-toolchain",
+-    "working-directory"
+-   ],
+-   "required": [],
+-   "outputs": [
+-    "ruby-prefix"
+-   ],
+-   "source": "https://raw.githubusercontent.com/ruby/setup-ruby/d04e0ade5751d863a3a446549819cebffb0a6973/action.yml"
+   }
+  }
+ }
+diff --git a/test/pages-workflow.mjs b/test/pages-workflow.mjs
+index 69e9edb0..134354f6 100644
+--- a/test/pages-workflow.mjs
++++ b/test/pages-workflow.mjs
+@@ -24,8 +24,12 @@ const secretUsers = Object.keys(jobs).filter((j) => JSON.stringify(jobs[j]).incl
+ const CRED = ["preview", "rc", "production"];
+ 
+ // ---- shape
+-check("jobs: build, parity, intent, preview, verify-preview, rc, verify-rc, production, verify-production",
+-  ["build", "parity", "intent", "preview", "verify-preview", "rc", "verify-rc", "production", "verify-production"].every((j) => jobs[j]), Object.keys(jobs));
++check("jobs: build, intent, preview, verify-preview, rc, verify-rc, production, verify-production",
++  ["build", "intent", "preview", "verify-preview", "rc", "verify-rc", "production", "verify-production"].every((j) => jobs[j]), Object.keys(jobs));
++// Jekyll is retired (#79): no parity job, no Ruby, and nothing waits on one.
++check("no Jekyll parity job, no Ruby and no job needs `parity`",
++  !jobs.parity && !/setup-ruby|bundle exec|jekyll build/.test(text.replace(/^\s*#.*$/gm, "")) &&
++    Object.values(jobs).every((j) => ![].concat(j.needs || []).includes("parity")), Object.keys(jobs));
+ check("workflow token is read-only", wf.permissions?.contents === "read" && Object.keys(wf.permissions).length === 1, wf.permissions);
+ check("pull_request reruns on `labeled`, so adding pages-preview requests a preview",
+   wf.on.pull_request.types.includes("labeled") && !("pull_request_target" in wf.on), wf.on);
+@@ -77,10 +81,6 @@ for (const j of ["build", ...CRED])
+   check(`${j}: the toolchain preflight runs after install and before any upload or test`,
+     idx(j, "Toolchain preflight") > steps(j).findIndex((s) => /^npm ci/.test(s.run || "")) &&
+       idx(j, "Toolchain preflight") < Math.max(idx(j, "Worker + site"), steps(j).findIndex((s) => s.id === "upload")));
+-check("parity checks out the build revision and asserts the downloaded dist/ carries it",
+-  steps("parity")[0].with?.ref === "${{ needs.build.outputs.revision }}" &&
+-    idx("parity", "Same revision on both sides") > -1 && idx("parity", "Same revision on both sides") < steps("parity").findIndex((s) => /jekyll build/.test(s.run || "")));
+-check("parity keeps the Jekyll gate on the downloaded artifact", step("parity", "Compare every file") && steps("parity").some((s) => /download-artifact@/.test(s.uses || "")));
+ check("build exports revision, head_sha, digest and the Actions artifact id", ["revision", "head_sha", "digest", "artifact_id"].every((k) => jobs.build.outputs[k])
+   && jobs.build.outputs.artifact_id === "${{ steps.dist-artifact.outputs.artifact-id }}" && steps("build").some((x) => x.id === "dist-artifact" && /upload-artifact@/.test(x.uses || "")));
+ check("build stamps RELEASE_SHA from the checkout revision", step("build", "Build dist/").env.RELEASE_SHA === "${{ steps.rev.outputs.revision }}");
+@@ -97,8 +97,8 @@ for (const j of ["verify-preview", "verify-rc", "verify-production"]) {
+ // ---- verify-then-promote on main (#81)
+ {
+   const v = (o) => ({ "github.event_name": "push", "github.ref": "refs/heads/main", "needs.current.outputs.superseded": "", ...o });
+-  check("rc: runs for a push to main that is still main's head, after build, parity and the early current-main check",
+-    JSON.stringify(jobs.rc.needs) === JSON.stringify(["build", "parity", "current"]) && /github\.event_name == 'push'/.test(jobs.rc.if) &&
++  check("rc: runs for a push to main that is still main's head, after build and the early current-main check",
++    JSON.stringify(jobs.rc.needs) === JSON.stringify(["build", "current"]) && /github\.event_name == 'push'/.test(jobs.rc.if) &&
+       /github\.ref == 'refs\/heads\/main'/.test(jobs.rc.if) && /needs\.current\.outputs\.superseded == ''/.test(jobs.rc.if), [jobs.rc.needs, jobs.rc.if]);
+   check("production: needs the release candidate and runs only once verify-rc succeeded",
+     ["rc", "verify-rc"].every((j) => jobs.production.needs.includes(j)) && /needs\.verify-rc\.result == 'success'/.test(jobs.production.if), [jobs.production.needs, jobs.production.if]);
+@@ -141,11 +141,11 @@ for (const j of ["verify-preview", "verify-rc", "verify-production"]) {
+   check("production: a failed promote check is reported as pre-upload (nothing was sent)",
+     step("production", "Report failed phase").env.PROMOTE === "${{ steps.promote.outcome }}" && /"\$PROMOTE" != success/.test(step("production", "Report failed phase").run));
+   // CI verdict (#698, the required check on main per the #78 decision) can
+-// only take the credential-free Pages checks: build and parity must stay
+-// separable from the credentialed lanes (docs/release-promote.md §4).
+-check("build and parity hold no secret, name no environment and need nothing outside themselves (separable for CI verdict)",
+-  ["build", "parity"].every((j) => !JSON.stringify(jobs[j]).includes("secrets.") && !jobs[j].environment) &&
+-    !jobs.build.needs && JSON.stringify([].concat(jobs.parity.needs)) === JSON.stringify(["build"]), [jobs.build.needs, jobs.parity.needs]);
++// only take the credential-free Pages checks: build must stay separable
++// from the credentialed lanes (docs/release-promote.md §4). The Jekyll
++// parity job was retired with Jekyll (#79).
++check("build holds no secret, names no environment and needs nothing (separable for CI verdict)",
++  !JSON.stringify(jobs.build).includes("secrets.") && !jobs.build.environment && !jobs.build.needs, [jobs.build.needs]);
+ check("Pages result: needs the release candidate and its verification",
+     ["rc", "verify-rc"].every((j) => jobs.result.needs.includes(j)), jobs.result.needs);
+   check("production: the verify-production job (immutable URL, then alias) is unchanged by the promote lane",
+@@ -251,20 +251,6 @@ fs.writeFileSync(path.join(tmp, "site/sub/extra.js"), "x");
+ r = bash(recheck, { DIGEST: digest, REVISION: merge, ARTIFACT_ID: "1" });
+ check("artifact: one added file changes the digest and is refused", r.code !== 0 && /artifact digest/.test(r.log), r.log);
+ 
+-// Parity: the Jekyll side must be the build revision, and so must the downloaded dist/.
+-const same = step("parity", "Same revision on both sides").run;
+-fs.mkdirSync(path.join(repo, "dist"), { recursive: true });
+-fs.writeFileSync(path.join(repo, "dist/release.json"), JSON.stringify({ sha: merge }));
+-r = bash(same, { REVISION: merge }, repo);
+-check("parity: checkout and dist/ both at the build revision → proceeds", r.code === 0, r.log);
+-r = bash(same, { REVISION: head }, repo);
+-check("parity: a checkout that is not the build revision fails before Jekyll runs", r.code !== 0 && /is not the build revision/.test(r.log), r.log);
+-fs.writeFileSync(path.join(repo, "dist/release.json"), JSON.stringify({ sha: head }));
+-r = bash(same, { REVISION: merge }, repo);
+-check("parity: a dist/ stamped with another revision fails", r.code !== 0 && /downloaded dist\/ is stamped/.test(r.log), r.log);
+-r = bash(same, { REVISION: "" }, repo);
+-check("parity: an empty build revision fails", r.code !== 0, r.log);
+-fs.rmSync(path.join(repo, "dist"), { recursive: true });
+ 
+ // Release-candidate upload: only this revision's rc-<sha12> (#81), refused
+ // before Wrangler runs (no wrangler on PATH here: a refusal must not need one).
+diff --git a/test/release-record.mjs b/test/release-record.mjs
+index 145ba315..d3531f7a 100644
+--- a/test/release-record.mjs
++++ b/test/release-record.mjs
+@@ -651,7 +651,12 @@ check("deploy.yml: build needs test, upload needs build (the test gate stays blo
+   /needs: test\b/.test(build) && /needs: build\b/.test(job("candidate")) && /needs: \[build, candidate\]/.test(upload));
+ check("deploy.yml: build is credential-free and runs the PR dry-run gate on the deploy candidate",
+   !/secrets\./.test(build) && /CLOUDFLARE_API_TOKEN: ''/.test(build) && /scripts\/check-dryrun\.mjs --run/.test(build) &&
+-  /release-assets\.mjs manifest/.test(build) && /printf '\{"sha":"%s"\}\\n' "\$GITHUB_SHA" > release\.json/.test(build));
++  /release-assets\.mjs manifest --sha "\$GITHUB_SHA"/.test(build));
++// The stamp is the Node build's own release.json (worker target, from
++// GITHUB_SHA); release-assets manifest refuses any other commit (#79).
++check("deploy.yml: the build stamps release.json itself (no separate printf), and wrangler builds the worker target with check-publish",
++  !/printf[^\n]*release\.json/.test(build) &&
++    /"command": "node scripts\/build-site\.mjs --target worker --out _site && node scripts\/release-assets\.mjs check-publish --site _site"/.test(fs.readFileSync(path.join(root, "wrangler.jsonc"), "utf8")));
+ check("deploy.yml: the job holding the token runs no build tool (no Ruby, Bundler or Jekyll) and deploys the build-free config",
+   !/setup-ruby|bundle exec|jekyll build/.test(upload.replace(/^\s*#.*$/gm, "")) && /wrangler deploy --config wrangler\.release\.jsonc/.test(upload));
+ check("deploy.yml: upload verifies the candidate's _site and bundle against build before deploying",
+@@ -673,7 +678,7 @@ const checkouts = wf.split(/\n\s+- uses: /).filter((s) => s.startsWith("actions/
+ check("deploy.yml: every checkout drops the Git credential (persist-credentials: false)",
+   checkouts.length >= 5 && checkouts.every((c) => /persist-credentials: false/.test(c.split(/\n\s+- /)[0])), checkouts.length);
+ check("deploy.yml: workflow token stays contents: read", /^permissions:\n  contents: read\n/m.test(wf) && !/contents: write/.test(wf));
+-check("deploy.yml: Ruby stays pinned to 3.3.14", /ruby-version: '3\.3\.14'/.test(build));
++check("deploy.yml: no Ruby, Bundler or Jekyll anywhere (retired, #79)", !/setup-ruby|ruby-version|bundle exec|jekyll build/.test(wf.replace(/^\s*#.*$/gm, "")));
+ check("deploy.yml: the build job runs every PR gate on the candidate — dry-run, its negative fixtures and the browser checks",
+   /check-dryrun\.mjs --run/.test(build) && /test\/dryrun\.mjs --live/.test(build) && /scripts\/browser-install\.sh chromium/.test(build) && /test\/onboarding-a11y\.cjs/.test(build));
+ check("deploy.yml: the build job proves the checks left the candidate unchanged, after the browser checks",
+diff --git a/test/workflow-guards.mjs b/test/workflow-guards.mjs
+index 53eae7a9..14f2453b 100644
+--- a/test/workflow-guards.mjs
++++ b/test/workflow-guards.mjs
+@@ -162,8 +162,8 @@ check("attest.yml uses only the external heartbeat secret in its completion step
+     && !has(secretSteps[0].with, "secrets.") && !String(secretSteps[0].run || "").includes("secrets.")
+     && [...TEXT["attest.yml"].matchAll(/secrets\.([A-Z_]+)/g)].every((m) => m[1] === "ATTEST_HEARTBEAT_URL");
+ })());
+-check("tests.yml jekyll-build and deploy.yml build state an empty Cloudflare token (the dry-run works without one)",
+-  W["tests.yml"].jobs["jekyll-build"].env?.CLOUDFLARE_API_TOKEN === "" && W["deploy.yml"].jobs.build.env?.CLOUDFLARE_API_TOKEN === "");
++check("tests.yml site-build and deploy.yml build state an empty Cloudflare token (the dry-run works without one)",
++  W["tests.yml"].jobs["site-build"].env?.CLOUDFLARE_API_TOKEN === "" && W["deploy.yml"].jobs.build.env?.CLOUDFLARE_API_TOKEN === "");
+ 
+ // ---------------------------------------------------------------- 4. main-only production
+ const ctx = (values, failed = false) => ({ failed, lookup: (p) => { if (p in values) return values[p]; if (/^(inputs|vars)\./.test(p)) return null; throw new Error(`no value for ${p}`); } });
+diff --git a/threat_model.md b/threat_model.md
+index 136ebfd4..a960740f 100644
+--- a/threat_model.md
++++ b/threat_model.md
+@@ -6,7 +6,7 @@ DeFiScoring (`defiscoring.com`) is a two-tier system that produces an on-chain
+ credit score (300–850), portfolio risk heatmaps, AI risk profiles, and live
+ alerts for any Ethereum / EVM wallet.
+ 
+-- **Frontend**: a Jekyll static site served from Replit (dev) and Cloudflare
++- **Frontend**: a static site (built by scripts/build-site.mjs; formerly Jekyll) served from Replit (dev) and Cloudflare
+   Pages (prod). All UI is plain JS — no SPA framework. Sensitive state lives
+   in HTTP-only cookies; nothing security-critical is held in `localStorage`.
+ - **Backend**: a single Cloudflare Worker (`worker/index.js`) bound to D1
+diff --git a/wrangler.jsonc b/wrangler.jsonc
+index 62f828f0..79a14a84 100644
+--- a/wrangler.jsonc
++++ b/wrangler.jsonc
+@@ -33,9 +33,13 @@
+     "not_found_handling": "single-page-application",
+     "run_worker_first": true
+   },
+-  // Build the Jekyll site into ./_site (the assets.directory above).
++  // Build the static site into ./_site (the assets.directory above) with the
++  // Node build's worker target: the Pages build minus the Pages router
++  // (_worker.js), which must not sit in a Worker's assets (#79; Jekyll and
++  // Ruby are retired).
+   //
+-  // This used to be `bundle exec jekyll build 2>/dev/null || true`. Both
++  // The Jekyll command this replaces was once
++  // `bundle exec jekyll build 2>/dev/null || true`. Both
+   // halves discarded the outcome: stderr went to /dev/null and `|| true`
+   // swallowed a non-zero exit. A failed site build therefore looked like a
+   // success, `_site` was never written, and the deploy died several steps
+@@ -47,7 +51,7 @@
+   // scripts/publish-manifest.json (#555), for every publisher that builds
+   // from this config, Workers Builds included.
+   "build": {
+-    "command": "bundle exec jekyll build && node scripts/release-assets.mjs check-publish --site _site"
++    "command": "node scripts/build-site.mjs --target worker --out _site && node scripts/release-assets.mjs check-publish --site _site"
+   },
+   "ai": {
+     "binding": "AI"

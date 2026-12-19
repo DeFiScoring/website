@@ -104,7 +104,11 @@ export function ruleConfig(rule) {
   }
 
   if (!["below", "above"].includes(cfg.direction)) throw new TypeError("bad direction");
-  const trigger = p.trigger ?? p.threshold;
+  // The rule's own level wins over the kind default. Stored rules carry the
+  // legacy `threshold` (worker/handlers/alerts.js); a default `trigger` must
+  // not shadow it.
+  const own = rule.params || {};
+  const trigger = own.trigger ?? own.threshold ?? p.trigger;
   if (!Number.isFinite(trigger)) throw new TypeError("trigger must be a finite number");
   cfg.trigger = trigger;
 

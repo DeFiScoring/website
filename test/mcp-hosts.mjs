@@ -22,6 +22,8 @@ for (const p of Q.HOST_PROFILES.filter((x) => x.state === "mock_verified")) {
 }
 check("mobile setup is unverified with a desktop hand-off for both hosts", ["chatgpt", "claude"].every((h) => Q.qualification(h, "mobile").state === "unverified" && Q.qualification(h, "mobile").handoff === "desktop_or_web"), null);
 check("Claude desktop is recorded as a remote host behind a desktop interface, not local inference", /not local inference/.test(Q.qualification("claude", "desktop").model_location), null);
+check("protocol path and real-host verification are separate: no host is host_verified, every real host client version is 'not tested'",
+  Q.HOST_PROFILES.every((p) => p.host_verified === false) && Q.HOST_PROFILES.filter((p) => p.host !== "reference_client").every((p) => p.client_version === Q.NOT_TESTED), Q.HOST_PROFILES.map((p) => [p.host, p.platform, p.host_verified, p.client_version]));
 check("an unlisted host/platform is unverified", Q.qualification("chatgpt", "desktop").state === "unverified", null);
 
 console.log("setup cards");
@@ -29,6 +31,7 @@ const card = Q.setupCard({ host: "claude", platform: "web", tenant: { strict: fa
 check("card previews exact outgoing fields and the selected book", card.enable.preview.books.join() === "book_north" && card.enable.preview.outgoing_fields.get_portfolio_snapshot.includes("subtotal_usd"), card.enable.preview);
 check("card shows zero hosted inference, possible host fees and no API key in chat", card.hosted_inference_tokens === 0 && /host may charge/.test(card.host_fees) && card.api_key_in_chat === false, card);
 check("card claims no endorsement or universal plan access", card.disclaimers.some((d) => /Not an endorsement/.test(d)) && card.disclaimers.some((d) => /not every plan/.test(d)), card.disclaimers);
+check("the setup card shows host_verified false and the client version as not tested", card.host_verified === false && card.client_version === Q.NOT_TESTED, card);
 check("strict tenant: no enable path", Q.setupCard({ host: "claude", platform: "web", tenant: { strict: true }, books: ["book_north"], scopes: ["portfolio:read"], expires_at: env.clock + 1 }).enable === null, null);
 check("mobile: no enable path, hand-off instead", Q.setupCard({ host: "chatgpt", platform: "mobile", tenant: { strict: false }, books: [], scopes: ["portfolio:read"], expires_at: env.clock + 1 }).handoff === "desktop_or_web", null);
 check("strict tenant: grant itself refused even if a card were bypassed", env.grant({ host: HOSTS.claude, tenant: "ten_strict" }).code === "strict_tenant_blocks_external_host", null);
@@ -47,7 +50,7 @@ for (const [h, host] of Object.entries(HOSTS)) {
   check(`${h}: standardized stress question matches the web view`, JSON.stringify(cmp.data.b.scopes.map((s) => [s.scope, s.health_factor])) === JSON.stringify(web.shocked), cmp.data.b);
   check(`${h}: breached scope matches the web view`, JSON.stringify(snap.data.loans.scopes.filter((s) => s.state === "breached").map((s) => [s.scope, s.health_factor, s.deficit_usd])) === JSON.stringify(web.breached), null);
   check(`${h}: source disagreement matches the web view`, JSON.stringify(cl.data.claims.find((x) => x.disagreement).sources.map((s) => s.value)) === JSON.stringify(web.disagreement), null);
-  check(`${h}: deny — a book outside the grant`, (await c.call("get_portfolio_snapshot", { book: "book_stale" })).code === "denied_book", null);
+  check(`${h}: deny — a book outside the grant`, (await c.call("get_portfolio_snapshot", { book: "book_stale" })).code === "not_available", null);
   check(`${h}: deny — an ungranted tool is missing, not callable`, (await c.call("get_analysis_receipt", { run_id: "run_fixture_1" })).outcome === "capability_missing", null);
 }
 env.revoke(grants.claude.grant_id);

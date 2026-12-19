@@ -54,6 +54,7 @@
     "/api/v1/rankings/{cohort}/snapshots",
     "/api/v1/assets/{id}/capitalization",
     "/api/v1/assets/{id}/capitalization/history",
+    "/api/v1/assets/{id}/evidence",
     "/api/v1/coverage",
     "/api/v1/assets",
     "/api/v1/assets/{id}",
@@ -61,6 +62,12 @@
     "/api/v1/excluded",
     "/api/v1/entities/{id}",
     "/api/v1/registry/changes",
+    // Snapshot reads (#179): own body shape, not the v1 envelope, until S03
+    // rules; interpret() reports their 2xx bodies as "schema" today.
+    "/api/v1/snapshots/latest",
+    "/api/v1/snapshots/{id}",
+    "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}",
+    "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct",
   ];
 
   // Routes research screens were designed against (#217–#220) that no
@@ -75,6 +82,8 @@
     "/api/v1/ratings/{snapshot_id}": "rating permalinks (#220, S08)",
     "/api/v1/methodology/changes": "methodology change history (#220, S08)",
     "/api/v1/licences": "licence register (#195)",
+    "/api/v1/subjects/{type}/{id}/dependencies": "dependency view (issue 518; library worker/lib/dependency-view.js, route S03)",
+    "/api/v1/dependencies/shared": "shared dependencies (issue 518; library worker/lib/dependency-view.js, route S03)",
   };
 
   var KIND_BY_CODE = {
@@ -248,6 +257,8 @@
       rating: accessor("/api/v1/ratings/{snapshot_id}", ["snapshot_id"], null),
       methodologyChanges: accessor("/api/v1/methodology/changes", [], null),
       licences: accessor("/api/v1/licences", [], null),
+      dependencies: accessor("/api/v1/subjects/{type}/{id}/dependencies", ["type", "id"], isRec),
+      sharedDependencies: accessor("/api/v1/dependencies/shared", [], isRec),
     };
   }
 

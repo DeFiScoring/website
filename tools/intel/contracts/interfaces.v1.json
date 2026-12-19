@@ -1,0 +1,588 @@
+{
+  "$comment": "Interface and dependency contract for the internal intelligence programme (INT-001, #1069). One entry per INT issue: the interfaces it provides, the interfaces it consumes and the INT issues it depends on, copied from each issue's Dependencies line on 2026-12-19. consumes lists only interfaces provided by a direct dependency or by INT-001. Checked by test/intel-architecture.mjs. Status provisional until INT-001 is independently reviewed.",
+  "schema": "intel.interfaces.v1",
+  "status": "provisional",
+  "audited_commit": "0fb0165aaf98d613ad457df31551940f55f5dce2",
+  "stages": [
+    "foundation",
+    "ci-capture",
+    "collector",
+    "ingest",
+    "quarantine",
+    "storage",
+    "register",
+    "admission",
+    "release",
+    "sync",
+    "assurance"
+  ],
+  "items": [
+    {
+      "id": "INT-001",
+      "issue": 1069,
+      "title": "Define isolated AI intelligence architecture and threat model",
+      "stage": "foundation",
+      "depends_on": [],
+      "provides": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.interfaces.v1"
+      ],
+      "consumes": []
+    },
+    {
+      "id": "INT-002",
+      "issue": 1070,
+      "title": "Provision dedicated intelligence Workers, D1, R2 and Queues",
+      "stage": "foundation",
+      "depends_on": [
+        "INT-001"
+      ],
+      "provides": [
+        "intel.bindings.v1",
+        "intel.wrangler-config"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1"
+      ]
+    },
+    {
+      "id": "INT-003",
+      "issue": 1071,
+      "title": "Enforce environment isolation and binding allowlists",
+      "stage": "foundation",
+      "depends_on": [
+        "INT-001",
+        "INT-002"
+      ],
+      "provides": [
+        "intel.isolation-preflight.v1"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.bindings.v1",
+        "intel.wrangler-config"
+      ]
+    },
+    {
+      "id": "INT-004",
+      "issue": 1072,
+      "title": "Configure least-privilege service identities and secrets",
+      "stage": "foundation",
+      "depends_on": [
+        "INT-001"
+      ],
+      "provides": [
+        "intel.identities.v1"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1"
+      ]
+    },
+    {
+      "id": "INT-005",
+      "issue": 1073,
+      "title": "Implement infrastructure-as-code and isolated deployment workflows",
+      "stage": "foundation",
+      "depends_on": [
+        "INT-002",
+        "INT-003",
+        "INT-004"
+      ],
+      "provides": [
+        "intel.deploy-gate"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.bindings.v1",
+        "intel.wrangler-config",
+        "intel.isolation-preflight.v1",
+        "intel.identities.v1"
+      ]
+    },
+    {
+      "id": "INT-006",
+      "issue": 1074,
+      "title": "Establish cost limits, retention and emergency shutdown",
+      "stage": "foundation",
+      "depends_on": [
+        "INT-002",
+        "INT-004"
+      ],
+      "provides": [
+        "intel.limits.v1"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.bindings.v1",
+        "intel.wrangler-config",
+        "intel.identities.v1"
+      ]
+    },
+    {
+      "id": "INT-007",
+      "issue": 1075,
+      "title": "Define versioned CI intelligence artifact schemas",
+      "stage": "ci-capture",
+      "depends_on": [
+        "INT-001"
+      ],
+      "provides": [
+        "intel.ci-records.v1"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1"
+      ]
+    },
+    {
+      "id": "INT-008",
+      "issue": 1076,
+      "title": "Instrument test workflows with structured results",
+      "stage": "ci-capture",
+      "depends_on": [
+        "INT-007"
+      ],
+      "provides": [
+        "intel.ci-emitter"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.ci-records.v1"
+      ]
+    },
+    {
+      "id": "INT-009",
+      "issue": 1077,
+      "title": "Capture coverage, assertion identities and execution metadata",
+      "stage": "ci-capture",
+      "depends_on": [
+        "INT-007",
+        "INT-008"
+      ],
+      "provides": [
+        "intel.coverage-records"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.ci-records.v1",
+        "intel.ci-emitter"
+      ]
+    },
+    {
+      "id": "INT-010",
+      "issue": 1078,
+      "title": "Capture failed runs, retries, cancellations and fingerprints",
+      "stage": "ci-capture",
+      "depends_on": [
+        "INT-007"
+      ],
+      "provides": [
+        "intel.failure-records"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.ci-records.v1"
+      ]
+    },
+    {
+      "id": "INT-011",
+      "issue": 1079,
+      "title": "Implement trusted artifact collector with digest verification",
+      "stage": "collector",
+      "depends_on": [
+        "INT-004",
+        "INT-007"
+      ],
+      "provides": [
+        "intel.collector-upload.v1"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.identities.v1",
+        "intel.ci-records.v1"
+      ]
+    },
+    {
+      "id": "INT-012",
+      "issue": 1080,
+      "title": "Implement historical CI backfill with checkpoints",
+      "stage": "collector",
+      "depends_on": [
+        "INT-011"
+      ],
+      "provides": [
+        "intel.backfill-checkpoint"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.collector-upload.v1"
+      ]
+    },
+    {
+      "id": "INT-013",
+      "issue": 1081,
+      "title": "Build authenticated intelligence ingestion Worker",
+      "stage": "ingest",
+      "depends_on": [
+        "INT-002",
+        "INT-004",
+        "INT-007"
+      ],
+      "provides": [
+        "intel.ingest-api.v1"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.bindings.v1",
+        "intel.wrangler-config",
+        "intel.identities.v1",
+        "intel.ci-records.v1"
+      ]
+    },
+    {
+      "id": "INT-014",
+      "issue": 1082,
+      "title": "Implement strict schema validation and payload limits",
+      "stage": "ingest",
+      "depends_on": [
+        "INT-007",
+        "INT-013"
+      ],
+      "provides": [
+        "intel.payload-validator"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.ci-records.v1",
+        "intel.ingest-api.v1"
+      ]
+    },
+    {
+      "id": "INT-015",
+      "issue": 1083,
+      "title": "Implement secret detection, redaction and data classification",
+      "stage": "ingest",
+      "depends_on": [
+        "INT-007",
+        "INT-013"
+      ],
+      "provides": [
+        "intel.redaction.v1"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.ci-records.v1",
+        "intel.ingest-api.v1"
+      ]
+    },
+    {
+      "id": "INT-016",
+      "issue": 1084,
+      "title": "Build quarantine storage and artifact provenance tracking",
+      "stage": "quarantine",
+      "depends_on": [
+        "INT-013",
+        "INT-014"
+      ],
+      "provides": [
+        "intel.quarantine-object.v1"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.ingest-api.v1",
+        "intel.payload-validator"
+      ]
+    },
+    {
+      "id": "INT-017",
+      "issue": 1085,
+      "title": "Implement queue processing, retries and dead-letter handling",
+      "stage": "quarantine",
+      "depends_on": [
+        "INT-016"
+      ],
+      "provides": [
+        "intel.processing-message.v1"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.quarantine-object.v1"
+      ]
+    },
+    {
+      "id": "INT-018",
+      "issue": 1086,
+      "title": "Implement signature verification and replay protection",
+      "stage": "ingest",
+      "depends_on": [
+        "INT-004",
+        "INT-013"
+      ],
+      "provides": [
+        "intel.request-signature.v1"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.identities.v1",
+        "intel.ingest-api.v1"
+      ]
+    },
+    {
+      "id": "INT-019",
+      "issue": 1087,
+      "title": "Create D1 intelligence metadata schema and migrations",
+      "stage": "storage",
+      "depends_on": [
+        "INT-007",
+        "INT-016"
+      ],
+      "provides": [
+        "intel.d1-schema"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.ci-records.v1",
+        "intel.quarantine-object.v1"
+      ]
+    },
+    {
+      "id": "INT-020",
+      "issue": 1088,
+      "title": "Implement content-addressed R2 artifact storage",
+      "stage": "storage",
+      "depends_on": [
+        "INT-016",
+        "INT-019"
+      ],
+      "provides": [
+        "intel.cas-store"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.quarantine-object.v1",
+        "intel.d1-schema"
+      ]
+    },
+    {
+      "id": "INT-021",
+      "issue": 1089,
+      "title": "Build Master Register export and reconciliation pipeline",
+      "stage": "register",
+      "depends_on": [
+        "INT-019",
+        "INT-020"
+      ],
+      "provides": [
+        "intel.register-export"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.d1-schema",
+        "intel.cas-store"
+      ]
+    },
+    {
+      "id": "INT-022",
+      "issue": 1090,
+      "title": "Implement resource, evidence and knowledge identity crosswalks",
+      "stage": "register",
+      "depends_on": [
+        "INT-019",
+        "INT-021"
+      ],
+      "provides": [
+        "intel.crosswalk"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.d1-schema",
+        "intel.register-export"
+      ]
+    },
+    {
+      "id": "INT-023",
+      "issue": 1091,
+      "title": "Implement licensing and usage-rights enforcement",
+      "stage": "register",
+      "depends_on": [
+        "INT-019",
+        "INT-022"
+      ],
+      "provides": [
+        "intel.usage-rights"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.d1-schema",
+        "intel.crosswalk"
+      ]
+    },
+    {
+      "id": "INT-024",
+      "issue": 1092,
+      "title": "Implement backup, restoration and integrity verification",
+      "stage": "storage",
+      "depends_on": [
+        "INT-019",
+        "INT-020"
+      ],
+      "provides": [
+        "intel.backup-manifest"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.d1-schema",
+        "intel.cas-store"
+      ]
+    },
+    {
+      "id": "INT-025",
+      "issue": 1093,
+      "title": "Build independent knowledge admission state machine",
+      "stage": "admission",
+      "depends_on": [
+        "INT-019",
+        "INT-022",
+        "INT-023"
+      ],
+      "provides": [
+        "intel.admission-state.v1"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.d1-schema",
+        "intel.crosswalk",
+        "intel.usage-rights"
+      ]
+    },
+    {
+      "id": "INT-026",
+      "issue": 1094,
+      "title": "Implement reviewer authorization and separation of duties",
+      "stage": "admission",
+      "depends_on": [
+        "INT-004",
+        "INT-025"
+      ],
+      "provides": [
+        "intel.reviewer-authz"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.identities.v1",
+        "intel.admission-state.v1"
+      ]
+    },
+    {
+      "id": "INT-027",
+      "issue": 1095,
+      "title": "Build signed versioned intelligence release manifests",
+      "stage": "release",
+      "depends_on": [
+        "INT-020",
+        "INT-025",
+        "INT-026"
+      ],
+      "provides": [
+        "intel.release-manifest.v1"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.cas-store",
+        "intel.admission-state.v1",
+        "intel.reviewer-authz"
+      ]
+    },
+    {
+      "id": "INT-028",
+      "issue": 1096,
+      "title": "Implement authenticated local synchronization client",
+      "stage": "sync",
+      "depends_on": [
+        "INT-027"
+      ],
+      "provides": [
+        "intel.sync-client"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.release-manifest.v1"
+      ]
+    },
+    {
+      "id": "INT-029",
+      "issue": 1097,
+      "title": "Implement knowledge revocation and rollback propagation",
+      "stage": "sync",
+      "depends_on": [
+        "INT-025",
+        "INT-027",
+        "INT-028"
+      ],
+      "provides": [
+        "intel.revocation-notice.v1"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.admission-state.v1",
+        "intel.release-manifest.v1",
+        "intel.sync-client"
+      ]
+    },
+    {
+      "id": "INT-030",
+      "issue": 1098,
+      "title": "Test malicious artifacts, prompt injection and knowledge poisoning",
+      "stage": "assurance",
+      "depends_on": [
+        "INT-011",
+        "INT-015",
+        "INT-018",
+        "INT-025",
+        "INT-028",
+        "INT-029"
+      ],
+      "provides": [
+        "intel.adversarial-corpus"
+      ],
+      "consumes": [
+        "intel.architecture.v1",
+        "intel.threats.v1",
+        "intel.collector-upload.v1",
+        "intel.redaction.v1",
+        "intel.request-signature.v1",
+        "intel.admission-state.v1",
+        "intel.sync-client",
+        "intel.revocation-notice.v1"
+      ]
+    }
+  ]
+}

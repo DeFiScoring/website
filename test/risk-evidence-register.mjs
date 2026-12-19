@@ -42,6 +42,26 @@ const row = reg.rows.find((r) => r.study_id === "DS-39");
   check("externally permitted needs a permission reference", validateRow({ ...good.row, evidence_status: "externally_permitted" }).includes("permission_ref_required"));
 }
 {
+  // S18-F06, F07, F08 regression checks (independent verification record 2026-12-18).
+  const r = reg.rows.find((x) => x.study_id === "DS-39");
+  const FULL = { fixture_or_cohort: "cohort_test_1", version: "v1", population: "synthetic n=200", uncertainty: "±0.02", reviewer: "rev_test_1", result: "ok" };
+  const q = applyEvent(r, { kind: "evidence", status: "reproduced", evidence: { reviewer: "rev_test_1" }, permitted_claim: "Reduces missed liquidations by 40%" });
+  check("S18-F06 a quantitative claim without the word 'measured' still needs the full evidence set", !q.ok && q.errors.some((e) => e.startsWith("measured_claim_missing")), q);
+  const q2 = applyEvent(r, { kind: "evidence", status: "simulated", evidence: { reviewer: "rev_test_1" }, permitted_claim: "40% fewer misses; no measured claim" });
+  check("S18-F06 a number in the claim makes it measured even beside 'no measured'", !q2.ok, q2);
+  const good = applyEvent(r, { kind: "evidence", status: "reproduced", claim_kind: "measured", permitted_claim: "measured: 40% fewer misses", evidence: FULL, authors: ["dev_test_1"] }).row;
+  const ci = applyEvent(good, { kind: "evidence", status: "independently_checked", evidence: { reviewer: "Dev_Test_1 " }, authors: ["dev_test_1"] });
+  check("S18-F07 a reviewer who is an author up to case and spaces is conflicted", !ci.ok && ci.errors.includes("conflicted_reviewer"), ci);
+  const na = applyEvent(good, { kind: "evidence", status: "independently_checked", evidence: { reviewer: "rev_test_2" } });
+  check("S18-F07 an independent check without an author list is refused", !na.ok && na.errors.includes("authors_required_for_independent_check"), na);
+  const ro = applyEvent(good, { kind: "source_revision", revision: "src_rev_9" }).row;
+  check("S18-F08 reopening removes the claim and keeps it in the record", ro.evidence_status === "planned" && ro.permitted_claim === "none" && !("claim_kind" in ro) && ro.reopened?.claim === "measured: 40% fewer misses", ro);
+  const sp = applyEvent(good, { kind: "supersede", by: "DS-39b" }).row;
+  check("S18-F08 a superseded row permits no claim and keeps the withdrawn one", sp.permitted_claim === "none" && sp.withdrawn_claim === "measured: 40% fewer misses", sp);
+  const rv = applyEvent(sp, { kind: "evidence", status: "reproduced", claim_kind: "measured", permitted_claim: "measured: again", evidence: FULL, authors: ["dev_test_1"] });
+  check("S18-F08 a superseded row cannot be revived by new evidence", !rv.ok && rv.error === "row_superseded", rv);
+}
+{
   const g = gaps(reg.rows);
   check("gap list is grouped by evidence owner and release gate", Object.keys(g).some((k) => k.includes("|")) && Object.keys(g).some((k) => k.endsWith("pro_pilot")));
   const total = Object.values(g).reduce((a, x) => a + x.length, 0);

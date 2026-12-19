@@ -1,6 +1,6 @@
 # Data contract: deployment-level control and audit evidence for protocols
 
-Version: 1.0.0
+Version: 1.1.0
 Status: proposed (issue #506, parent #110). Not independently reviewed; security review is still due (owner role in #506).
 Library: `worker/lib/deployment-evidence.js` (`DEPLOYMENT_EVIDENCE_VERSION`)
 Proposed schema: `test/fixtures/deployment-evidence/proposed-deployment-evidence.sql` (no migration slot yet; requested on #200)
@@ -67,6 +67,7 @@ Machine-readable as `FIELD_SPECS`. The test checks that every field below appear
 | `recorded_at` | ISO-8601 date-time | UTC | `derived` | required; record rejected |
 | `source_class` | enum #194 evidence type | none | `derived` | required; record rejected |
 | `source_ref` | string | none | `derived` | required; record rejected |
+| `closes_prior` | boolean | none | `derived` | false (absent = false): the observation does not close earlier ones |
 
 #### SignerIndependence
 
@@ -129,6 +130,7 @@ Machine-readable as `FIELD_SPECS`. The test checks that every field below appear
 - Each source's latest visible observation is its current view.
 - `unknown`: no visible observation (`not_assessed`), or every source reports `unknown`. A source reporting `unknown` never turns another source's `none` into a value or the reverse.
 - `conflicting`: two sources' current views differ (`none` against a value, or two different values). Both sources are listed.
+- An observation with `closes_prior: true` (a #508 control event, section 5a) closes every visible observation of that fact observed before it, from any source. The earlier views are kept; as of a date before the event they still stand.
 - `stale`: the newest informative observation is older than `max_age_ms`. The last state is kept beside it. With `max_age_ms` unset (`null`, the only value until baseline measurement), freshness is `unknown` and the state is never `stale`.
 - `none` or `value` otherwise.
 
@@ -153,11 +155,29 @@ Every audit or scanner-derived item, and every control fact, is rendered through
 
 An undated or unsourced audit fact is never rendered: `serializeFact` throws.
 
+## 5a. Control events (#508)
+
+The #508 collector (`worker/lib/control-events.js`, contract `docs/data-contracts/control-events.md`) records published control changes as observed events. `controlFactChangesFromEvent(event, { protocol_id, recorded_at, deployment })` turns one stored event into the #506 changes it implies (`EVENT_FACT_MAP`):
+
+| Event family | Effect | Change |
+|---|---|---|
+| `implementation_change` | deployment | Closes the open ProtocolDeployment (`valid_to` = block time) and reopens it with the implementation from `Upgraded`, `implementation_commit` and `implementation_code_hash` `unknown`, `implementation_changed_at` = block time. `BeaconUpgraded` names a beacon, so the implementation is `unknown` and the record is `proxy-unresolved`. |
+| `admin_change` | facet `upgrade_authority` | Reopened with the new admin read from `AdminChanged` (holder type `unknown`) |
+| `ownership_transfer` | facet `admin_role` | Reopened with the new owner; a transfer to the zero address is `none` (renounced, verified absent), never `unknown` |
+| `role_change` | facet `admin_role` | Reopened as `unknown`: which role is the admin role is for a reviewer, and an event never sets a value it cannot read |
+| `pause`, `timelock_operation`, `oracle_configuration` | none | No #506 fact changes (a pause is a state; a scheduled call is not a delay change; oracle dependence is a #505 factor) |
+
+- Every reopened observation has `closes_prior: true`, `source_class: chain_state`, `source_ref: control-event:<event key>`, the block time as `observed_at` and the caller's `recorded_at`.
+- After an upgrade, an audit of the earlier commit reads `changed-since` (the implementation changed after the report date) and can never read `matches` until a reviewer records the new commit.
+- A superseded (reorged) event, an event not classed `observed_event`, an implementation change with no deployment record or for another contract change nothing.
+- The collector's numeric chain id (`1`) is written as CAIP-2 (`eip155:1`).
+- Storage and the job that applies the changes are not built: the D1 tables wait for their slot (section 8) and the collector's schedule is an S03 integration item.
+
 ## 6. Existing audit pages
 
 The six pages in `_audits/` carry auditor, date, free-text scope, severity counts, status and report URL. None states the audited commit as a field, a report hash, unresolved findings or a correspondence. `auditRecordFromPage` maps each to an AuditRecord with those fields `unknown` and correspondence `not-assessed`. The page `status` is kept as `status_as_stated_by_page` and is not promoted to a remediation state. A scope text that mentions a commit is not parsed into `audited_commit`: that is done by a reviewer who reads the report.
 
-The test validates every page and asserts none reaches `matches`. Adding the fields and the limitation copy to the pages, `_layouts/audit.html` and the audits dashboard is page work for the page owner (requested on #200); until then the pages render without the limitation statement, and that gap is recorded here rather than hidden.
+The test validates every page and asserts none reaches `matches`. Since 1.1.0 every rendered audit page (`_layouts/audit.html`) carries an evidence-limitation block: the as-of date (the report date as stated by the page), the source (the report link), the correspondence to the deployed code (`not-assessed` unless the page records a state), the scope as stated, what was not reviewed (`unknown` unless the page states it) and the fixed `LIMITATION_STATEMENT`. The "Audits for tracked protocols" table on `/dashboard/audits/` carries the same statement. `test/deployment-evidence.mjs` checks both. Adding the commit, report hash and unresolved-findings fields to the pages themselves needs a reviewer who reads each report; that is curation, not page work.
 
 ## 7. Security-sensitive findings
 
@@ -173,4 +193,5 @@ Scoring (#113 tracks, protocol track #505), evidence stance and overrides (#184)
 
 ## History
 
+- 1.1.0 (2026-12-15): `closes_prior` on ControlObservation (additive; absent = false); #508 control events close and reopen facts and deployment records (section 5a); audit pages render the limitation block (section 6). Proposed schema gains `closes_prior`.
 - 1.0.0 (2026-12-14): first version (#506). Records, field specification, states, limitation statement, audit count rule, #195 source rule, proposed schema.
