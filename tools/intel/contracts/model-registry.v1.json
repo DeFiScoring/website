@@ -1,0 +1,175 @@
+{
+  "$comment": "Model registry and licence qualification contract (INT-051, #1119). Entry shape, statuses, actions and roles, licence policy, model uses and their INT-023 rights mapping, rejection and selection codes. Checked against tools/intel/runtime/registry.mjs by test/intel-model-registry.mjs. Provisional until independently reviewed.",
+  "schema": "intel.model-registry.v1",
+  "issue": "#1119",
+  "status": "provisional",
+  "module": "tools/intel/runtime/registry.mjs",
+  "consumes": [
+    "intel.runtime.v1 (INT-049, #1117)",
+    "intel.hardware.v1 (INT-050, #1118)",
+    "intel-rights/1 (INT-023, #1091), injected"
+  ],
+  "downloads": "none: the module has no network, process or file-system code; verifyFiles reads files already present through an injected reader",
+  "entry": {
+    "model_id": "<namespace>/<name>, lowercase",
+    "version": "positive integer; a new revision is a new version",
+    "format": [
+      "gguf",
+      "safetensors",
+      "mlx"
+    ],
+    "source": {
+      "kind": [
+        "huggingface",
+        "vendor",
+        "internal"
+      ],
+      "repository": "owner/name",
+      "revision": "40 lowercase hex (exact commit; branches and tags refused)"
+    },
+    "files": "1..64 of { path (relative, no . or ..), sha256 (64 lowercase hex), size_bytes }",
+    "licence": {
+      "spdx": "SPDX id or LicenseRef-*",
+      "text_sha256": "SHA-256 of the licence text as accepted"
+    },
+    "permitted_uses": "MODEL_USES -> granted | denied | unresolved; missing means unresolved",
+    "runtime": {
+      "context_tokens": "integer",
+      "kv_bytes_per_token": "integer",
+      "backends": "subset of intel.hardware.v1 backends",
+      "features": "subset of intel.runtime.v1 features"
+    }
+  },
+  "statuses": [
+    "proposed",
+    "rights-qualified",
+    "qualified",
+    "suspended",
+    "revoked"
+  ],
+  "actions": [
+    "register",
+    "qualify-rights",
+    "qualify",
+    "suspend",
+    "reinstate",
+    "revoke"
+  ],
+  "action_roles": {
+    "register": [
+      "processor"
+    ],
+    "qualify-rights": [
+      "reviewer"
+    ],
+    "qualify": [
+      "reviewer"
+    ],
+    "suspend": [
+      "reviewer",
+      "release"
+    ],
+    "reinstate": [
+      "reviewer"
+    ],
+    "revoke": [
+      "reviewer",
+      "release"
+    ]
+  },
+  "transitions": {
+    "qualify-rights": "proposed -> rights-qualified; actor is not the proposer; licence on review_only or owner_decision #issue",
+    "qualify": "rights-qualified -> qualified; actor is not the proposer; evidence { kind: evaluation-run, digest, suite, measured_at, synthetic }",
+    "suspend": "any but revoked -> suspended",
+    "reinstate": "suspended -> the status before; actor is not the suspender",
+    "revoke": "any -> revoked (final); scope version or all-versions"
+  },
+  "authorization": "authorize(actor, action) injected; default deny; only a literal true allows",
+  "model_uses": [
+    "local-inference",
+    "evaluation",
+    "fine-tuning",
+    "output-in-repository",
+    "commercial",
+    "redistribution"
+  ],
+  "use_states": [
+    "granted",
+    "denied",
+    "unresolved"
+  ],
+  "rights_mapping": {
+    "local-inference": [
+      "storage"
+    ],
+    "evaluation": [
+      "storage"
+    ],
+    "fine-tuning": [
+      "storage",
+      "training"
+    ],
+    "output-in-repository": [
+      "storage"
+    ],
+    "commercial": [
+      "storage",
+      "commercial"
+    ],
+    "redistribution": [
+      "storage",
+      "redistribution"
+    ]
+  },
+  "licence_policy": {
+    "review_only": [
+      "Apache-2.0",
+      "MIT",
+      "BSD-2-Clause",
+      "BSD-3-Clause"
+    ],
+    "non_commercial_pattern": "-NC-|^LicenseRef-.*-nc$|NonCommercial",
+    "other": "owner decision (#issue) required in the qualify-rights event"
+  },
+  "modes": [
+    "operational",
+    "test"
+  ],
+  "selection": "default deny: qualified, not suspended or revoked, evidence not synthetic in operational mode, use granted, every mapped INT-023 right permitted (operational mode requires the rights evaluator), features and context enough, weights + kv_bytes_per_token x context fit an INT-050 budget on a supported backend",
+  "rejections": [
+    "invalid-event",
+    "invalid-entry",
+    "invalid-actor",
+    "not-authorized",
+    "unknown-action",
+    "duplicate-version",
+    "unknown-model",
+    "wrong-status",
+    "separation-of-duties",
+    "owner-decision-required",
+    "non-commercial-conflict",
+    "invalid-evidence",
+    "time-not-monotonic",
+    "already-revoked"
+  ],
+  "selection_reasons": [
+    "not-qualified",
+    "suspended",
+    "revoked",
+    "synthetic-evidence",
+    "use-not-granted",
+    "rights-denied",
+    "rights-unavailable",
+    "capability-missing",
+    "context-too-large",
+    "no-budget",
+    "over-budget",
+    "invalid-query"
+  ],
+  "verify_codes": [
+    "file-missing",
+    "file-unreadable",
+    "size-mismatch",
+    "digest-mismatch"
+  ]
+}

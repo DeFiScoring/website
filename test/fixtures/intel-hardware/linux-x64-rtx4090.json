@@ -1,0 +1,113 @@
+{
+  "$comment": "Synthetic hardware probe for test/intel-hardware.mjs (INT-050, #1118). Not a real machine; identifying fields, where present, are fabricated so the test can prove they are dropped.",
+  "note": "synthetic Linux workstation with one NVIDIA GPU (report from NVIDIA_QUERY)",
+  "probe": {
+    "platform": "linux",
+    "arch": "x64",
+    "os_release": "6.8.0",
+    "cpus": [
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      }
+    ],
+    "total_memory_bytes": 137438953472,
+    "available_memory_bytes": 128849018880,
+    "gpu_report": {
+      "kind": "nvidia-smi-csv",
+      "text": "NVIDIA GeForce RTX 4090, 24564, 23000\n"
+    }
+  }
+}
