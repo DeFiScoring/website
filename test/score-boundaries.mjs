@@ -213,6 +213,107 @@ try {
     try { await computeWalletScore(envAged(400), WALLET, w(), { model: "2099.01" }); } catch (e) { refused = e instanceof TypeError; }
     check("Candidate: an unknown model version is refused, never scored", refused);
   }
+  {
+    // Expired-input exclusion (#146, owner decision 2026-12-19): candidate
+    // 2026.12 only. A wallet with no concentration difference, so both
+    // versions agree when every input is in budget.
+    const CAND = "2026.12";
+    const { DATASETS } = await import("../worker/lib/freshness.js");
+    const iso = (t) => new Date(t).toISOString();
+    const G = DATASETS.governance_votes, P = DATASETS.price_observation, S = DATASETS.supply_observation;
+    const expired = (d) => iso(NOW - d.withhold_after_ms - 1);
+    votes = 5;
+    const w = () => ({ portfolio: portfolio(1000, [400, 300, 300], 3), defiByChain: [lending(2.5), liquidity(1, { lpValuedCount: 1, lpValueUsd: 500 })] });
+    const base11 = await computeWalletScore(envAged(400), WALLET, w());
+    const base12 = await computeWalletScore(envAged(400), WALLET, w(), { model: CAND });
+    const sig = (r) => JSON.stringify([r.scored, r.score, r.score_band, r.coverage, r.raw_h_s, r.adjustments, r.pillars]);
+    check("Exclusion: the served version has no input_freshness field and ignores dated inputs",
+      !("input_freshness" in base11) &&
+      sig(await computeWalletScore(envAged(400), WALLET, w(), { inputs: [{ input: "g", pillar: "governance", dataset: "governance_votes", as_of: expired(G) }] })) === sig(base11),
+      Object.keys(base11));
+    check("Exclusion: with every input in budget the candidate scores as the served version (same score, coverage, pillars)",
+      sig(base12) === sig(base11), { served: sig(base11), cand: sig(base12) });
+    check("Exclusion: the candidate reports the live governance read as dated, the other real pillars as undated, nothing excluded",
+      base12.input_freshness && base12.input_freshness.excluded.length === 0 && base12.input_freshness.stale.length === 0 &&
+      same(base12.input_freshness.undated, ["loan_reliability", "portfolio_health", "liquidity_provision", "account_age"]), base12.input_freshness);
+
+    const gx = await computeWalletScore(envAged(400), WALLET, w(), { model: CAND, inputs: [{ input: "governance_votes", pillar: "governance", dataset: "governance_votes", as_of: expired(G) }] });
+    const gExpect = Math.max(300, Math.min(850, Math.round(300 + ((base12.raw_h_s + 0.10 * (50 - base12.pillars.governance.value)) / 100) * 550)
+      + base12.adjustments.reduce((n, a) => n + a.delta, 0)));
+    check("Exclusion: an expired governance input makes the pillar a neutral 50, drops coverage by 0.10 and rescores",
+      gx.pillars.governance.real === false && gx.pillars.governance.value === 50 && gx.pillars.governance.excluded === "input_expired" &&
+      gx.coverage === Number((base12.coverage - 0.10).toFixed(4)) && gx.score === gExpect &&
+      gx.input_freshness.excluded.length === 1 && gx.input_freshness.excluded[0].reason === "input_expired",
+      { score: gx.score, gExpect, cov: gx.coverage, ex: gx.input_freshness });
+
+    const px = await computeWalletScore(envAged(400), WALLET, w(), { model: CAND, inputs: [{ input: "prices", pillar: "portfolio_health", dataset: "price_observation", as_of: expired(P) }] });
+    check("Exclusion: an expired portfolio input removes the pillar and every adjustment that reads it (multichain), coverage -0.25",
+      px.pillars.portfolio_health.real === false && !px.adjustments.some((a) => a.name === "multichain_user") &&
+      base12.adjustments.some((a) => a.name === "multichain_user") && px.coverage === Number((base12.coverage - 0.25).toFixed(4)),
+      { adj: px.adjustments, cov: px.coverage });
+    {
+      votes = 5;
+      const conc = () => ({ portfolio: portfolio(1000, split(1000, 900), 1), defiByChain: [lending(1.6)] });
+      const c0 = await computeWalletScore(envAged(400), WALLET, conc(), { model: CAND });
+      const c1 = await computeWalletScore(envAged(400), WALLET, conc(), { model: CAND, inputs: [{ input: "prices", pillar: "portfolio_health", dataset: "price_observation", as_of: expired(P) }] });
+      check("Exclusion: the concentration penalty does not fire on an excluded portfolio",
+        c0.adjustments.some((a) => a.name === "over_concentrated") && !c1.adjustments.some((a) => a.name === "over_concentrated"), { c0: c0.adjustments, c1: c1.adjustments });
+    }
+    const loans = await computeWalletScore(envAged(400), WALLET, w(), { model: CAND, inputs: [{ input: "positions", pillar: "loan_reliability", dataset: "supply_observation", as_of: expired(S) }] });
+    check("Exclusion: an excluded loan input removes the health-factor adjustments",
+      base12.adjustments.some((a) => a.name === "aave_safe_lender") && !loans.adjustments.some((a) => /aave_safe_lender|liquidation_risk/.test(a.name)), loans.adjustments);
+
+    // Every chain input expired, Snapshot down and the age served from the
+    // cache: nothing usable answered, so the honest-score gate must withhold.
+    // The same chain pillars in budget score (the gate reads the pillars after
+    // exclusion, not before).
+    const allChain = ["loan_reliability", "portfolio_health", "liquidity_provision"].map((pillar) => ({ input: pillar, pillar, dataset: "supply_observation", as_of: expired(S) }));
+    {
+      const savedFetch = globalThis.fetch;
+      globalThis.fetch = async () => new Response("down", { status: 503 });
+      const live = await computeWalletScore(envAged(400), WALLET, w(), { model: CAND });
+      const gate = await computeWalletScore(envAged(400), WALLET, w(), { model: CAND, inputs: allChain });
+      globalThis.fetch = savedFetch;
+      check("Exclusion: with every chain input expired and nothing else live, the gate withholds (data_unavailable) and lists the exclusions",
+        live.scored === true && gate.scored === false && gate.score === null && gate.reason === "data_unavailable" &&
+        gate.input_freshness.excluded.length === 3, { live: live.scored, scored: gate.scored, reason: gate.reason });
+    }
+
+    const st = await computeWalletScore(envAged(400), WALLET, w(), { model: CAND, inputs: [{ input: "prices", pillar: "portfolio_health", dataset: "price_observation", as_of: iso(NOW - P.stale_after_ms - 1) }] });
+    check("Exclusion: a stale input is kept (same score) and listed as stale",
+      st.score === base12.score && st.input_freshness.stale.length === 1 && st.input_freshness.excluded.length === 0, st.input_freshness);
+    const nd = await computeWalletScore(envAged(400), WALLET, w(), { model: CAND, inputs: [{ input: "prices", pillar: "portfolio_health", dataset: "price_observation" }] });
+    check("Exclusion: a passed input with no as_of is excluded as unknown-age, never assumed fresh",
+      nd.pillars.portfolio_health.real === false && nd.input_freshness.excluded[0]?.reason === "input_age_unknown", nd.input_freshness);
+    const fut = await computeWalletScore(envAged(400), WALLET, w(), { model: CAND, inputs: [{ input: "prices", pillar: "portfolio_health", dataset: "price_observation", as_of: iso(NOW + 24 * 3600e3) }] });
+    check("Exclusion: an input dated in the future is excluded as invalid-age", fut.input_freshness.excluded[0]?.reason === "input_age_invalid", fut.input_freshness);
+    const throwsT = async (inputs, re) => { try { await computeWalletScore(envAged(400), WALLET, w(), { model: CAND, inputs }); return false; } catch (e) { return re.test(String(e.message)); } };
+    check("Exclusion: an input for an unknown pillar is refused", await throwsT([{ input: "x", pillar: "nope", dataset: "price_observation", as_of: iso(NOW) }], /unknown pillar/));
+    check("Exclusion: an input naming an unregistered dataset is refused (budget-unset), never fresh", await throwsT([{ input: "x", pillar: "governance", dataset: "nope", as_of: iso(NOW) }], /budget-unset/));
+    check("Exclusion: a non-object input is refused", await throwsT([null], /must be an object/));
+    check("Exclusion: pillar keys are unchanged between versions for every pillar in budget",
+      Object.keys(base11.pillars).every((k) => same(Object.keys(base11.pillars[k]), Object.keys(base12.pillars[k]))));
+
+    {
+      // Tokens held but the portfolio input expired, no positions, zero votes
+      // and no explorer key: nothing left is a footprint, so the wallet is
+      // withheld rather than scored from placeholders.
+      votes = 0;
+      const tok = () => ({ portfolio: portfolio(1000, [1000], 1), defiByChain: [] });
+      const kept = await computeWalletScore({}, WALLET, tok(), { model: CAND });
+      const gone = await computeWalletScore({}, WALLET, tok(), { model: CAND, inputs: [{ input: "prices", pillar: "portfolio_health", dataset: "price_observation", as_of: expired(P) }] });
+      votes = 5;
+      check("Exclusion: an excluded portfolio is not a footprint (tokens alone do not make the wallet scoreable)",
+        kept.scored === true && gone.scored === false, { kept: kept.scored, gone: gone.scored, reason: gone.reason });
+    }
+    // A Snapshot outage: governance is neither dated nor undated (not real).
+    const savedFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response("down", { status: 503 });
+    const down = await computeWalletScore(envAged(400), WALLET, w(), { model: CAND });
+    globalThis.fetch = savedFetch;
+    check("Exclusion: a failed governance read is not dated and not listed as undated",
+      down.pillars.governance.real === false && !down.input_freshness.undated.includes("governance") && down.input_freshness.excluded.length === 0, down.input_freshness);
+  }
   for (const v of EVALUABLE_MODEL_VERSIONS.filter((v) => v !== SCORE_MODEL_VERSION)) {
     const t = TABLES.score_model?.[v];
     check(`Candidate ${v}: ${FIXTURE} has its score_model table`, !!t, { tables: Object.keys(TABLES.score_model || {}) });
