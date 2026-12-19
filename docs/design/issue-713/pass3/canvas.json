@@ -676,6 +676,25 @@
    "title": "Alternative \u00b7 Pass 4 \u00b7 phone \u00b7 manual entry, CSV mapping, import errors and undo",
    "page": "q4d",
    "is_interactive": true
+  },
+  "A23RoutePhone.dc.html": {
+   "x": 1990,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "23 phone \u00b7 legacy route landings",
+   "page": "p23",
+   "is_interactive": true
+  },
+  "A23RouteDesk.dc.html": {
+   "x": 2460,
+   "y": 0,
+   "w": 1440,
+   "h": 1800,
+   "title": "23 desktop \u00b7 legacy route landings",
+   "page": "p23",
+   "is_interactive": true,
+   "expand": "fill"
   }
  },
  "order": [
@@ -709,6 +728,8 @@
   "G22Embed.dc.html",
   "A23Phone.dc.html",
   "A23Desk.dc.html",
+  "A23RoutePhone.dc.html",
+  "A23RouteDesk.dc.html",
   "O24Phone.dc.html",
   "O24Desk.dc.html",
   "O24Incident.dc.html",

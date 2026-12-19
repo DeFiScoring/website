@@ -1,0 +1,610 @@
+{
+  "family": "ci-intel",
+  "status": "provisional",
+  "issue": 1075,
+  "depends_on": [
+    1069
+  ],
+  "limits": {
+    "lineBytes": 16384,
+    "records": 500000,
+    "depth": 6,
+    "string": 500,
+    "name": 1000
+  },
+  "encoding": "UTF-8 JSONL, one record per line, \\n line ends, final newline, no BOM",
+  "kinds": {
+    "provenance": {
+      "schema": [
+        "ci-intel/provenance/1"
+      ],
+      "id_prefix": "prv",
+      "id_fields": [
+        "repository",
+        "commit",
+        "run_id",
+        "run_attempt",
+        "job",
+        "producer.name"
+      ],
+      "parent": null,
+      "fields": {
+        "repository": {
+          "type": "string",
+          "max_length": 201,
+          "pattern": "^[A-Za-z0-9_.-]{1,100}\\/[A-Za-z0-9_.-]{1,100}$"
+        },
+        "commit": {
+          "type": "string",
+          "max_length": 40,
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "ref": {
+          "type": "string",
+          "max_length": 255,
+          "nullable": true
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "push",
+            "pull_request",
+            "pull_request_target",
+            "schedule",
+            "workflow_dispatch",
+            "workflow_run",
+            "merge_group",
+            "local"
+          ]
+        },
+        "source_trust": {
+          "type": "string",
+          "enum": [
+            "trusted-default-branch",
+            "untrusted-pull-request",
+            "untrusted-other",
+            "local"
+          ]
+        },
+        "run_id": {
+          "type": "string",
+          "max_length": 40,
+          "pattern": "^(?:\\d{1,20}|local-[0-9a-f]{8,32})$"
+        },
+        "run_attempt": {
+          "type": "integer",
+          "min": 1,
+          "max": 1000
+        },
+        "job": {
+          "type": "string",
+          "max_length": 200
+        },
+        "workflow": {
+          "type": "string",
+          "max_length": 200,
+          "nullable": true
+        },
+        "producer": {
+          "type": "object",
+          "fields": {
+            "name": {
+              "type": "string",
+              "max_length": 100,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:\\/-]{0,199}$"
+            },
+            "version": {
+              "type": "string",
+              "max_length": 64,
+              "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$"
+            }
+          }
+        },
+        "produced_at": {
+          "type": "string",
+          "format": "RFC 3339 UTC (Z)"
+        }
+      }
+    },
+    "run": {
+      "schema": [
+        "ci-intel/run/1"
+      ],
+      "id_prefix": "run",
+      "id_fields": [
+        "repository",
+        "run_id"
+      ],
+      "parent": null,
+      "fields": {
+        "repository": {
+          "type": "string",
+          "max_length": 201,
+          "pattern": "^[A-Za-z0-9_.-]{1,100}\\/[A-Za-z0-9_.-]{1,100}$"
+        },
+        "run_id": {
+          "type": "string",
+          "max_length": 40,
+          "pattern": "^(?:\\d{1,20}|local-[0-9a-f]{8,32})$"
+        },
+        "workflow": {
+          "type": "string",
+          "max_length": 200,
+          "nullable": true
+        },
+        "commit": {
+          "type": "string",
+          "max_length": 40,
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "push",
+            "pull_request",
+            "pull_request_target",
+            "schedule",
+            "workflow_dispatch",
+            "workflow_run",
+            "merge_group",
+            "local"
+          ]
+        }
+      }
+    },
+    "attempt": {
+      "schema": [
+        "ci-intel/attempt/1"
+      ],
+      "id_prefix": "att",
+      "id_fields": [
+        "run",
+        "attempt"
+      ],
+      "parent": "run",
+      "fields": {
+        "run": {
+          "type": "string",
+          "ref": "run"
+        },
+        "attempt": {
+          "type": "integer",
+          "min": 1,
+          "max": 1000
+        },
+        "started_at": {
+          "type": "string",
+          "format": "RFC 3339 UTC (Z)"
+        },
+        "finished_at": {
+          "type": "string",
+          "format": "RFC 3339 UTC (Z)",
+          "nullable": true
+        },
+        "conclusion": {
+          "type": "string",
+          "enum": [
+            "success",
+            "failure",
+            "cancelled",
+            "incomplete"
+          ]
+        }
+      }
+    },
+    "job": {
+      "schema": [
+        "ci-intel/job/1"
+      ],
+      "id_prefix": "job",
+      "id_fields": [
+        "attempt",
+        "name"
+      ],
+      "parent": "attempt",
+      "fields": {
+        "attempt": {
+          "type": "string",
+          "ref": "attempt"
+        },
+        "name": {
+          "type": "string",
+          "max_length": 200
+        },
+        "started_at": {
+          "type": "string",
+          "format": "RFC 3339 UTC (Z)"
+        },
+        "finished_at": {
+          "type": "string",
+          "format": "RFC 3339 UTC (Z)",
+          "nullable": true
+        },
+        "conclusion": {
+          "type": "string",
+          "enum": [
+            "success",
+            "failure",
+            "cancelled",
+            "incomplete"
+          ]
+        },
+        "exit_code": {
+          "type": "integer",
+          "min": 0,
+          "max": 255,
+          "nullable": true
+        }
+      }
+    },
+    "test": {
+      "schema": [
+        "ci-intel/test/1"
+      ],
+      "id_prefix": "tst",
+      "id_fields": [
+        "job",
+        "key"
+      ],
+      "parent": "job",
+      "fields": {
+        "job": {
+          "type": "string",
+          "ref": "job"
+        },
+        "key": {
+          "type": "string",
+          "max_length": 27,
+          "pattern": "^tk_[0-9a-f]{24}$"
+        },
+        "suite": {
+          "type": "string",
+          "max_length": 200,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:\\/-]{0,199}$"
+        },
+        "source_path": {
+          "type": "string",
+          "format": "repository-relative POSIX path, no '.', '..' or empty segments"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed",
+            "incomplete"
+          ]
+        },
+        "checks_passed": {
+          "type": "integer",
+          "min": 0,
+          "nullable": true
+        },
+        "checks_total": {
+          "type": "integer",
+          "min": 0,
+          "nullable": true
+        },
+        "duration_ms": {
+          "type": "number",
+          "min": 0
+        },
+        "exit_code": {
+          "type": "integer",
+          "min": 0,
+          "max": 255,
+          "nullable": true
+        },
+        "signal": {
+          "type": "string",
+          "max_length": 20,
+          "pattern": "^SIG[A-Z0-9]+$",
+          "nullable": true
+        },
+        "reason": {
+          "type": "string",
+          "max_length": 500,
+          "nullable": true
+        }
+      }
+    },
+    "assertion": {
+      "schema": [
+        "ci-intel/assertion/1"
+      ],
+      "id_prefix": "asr",
+      "id_fields": [
+        "test",
+        "key"
+      ],
+      "parent": "test",
+      "fields": {
+        "test": {
+          "type": "string",
+          "ref": "test"
+        },
+        "key": {
+          "type": "string",
+          "max_length": 27,
+          "pattern": "^ak_[0-9a-f]{24}$"
+        },
+        "name": {
+          "type": "string",
+          "max_length": 1000
+        },
+        "occurrence": {
+          "type": "integer",
+          "min": 1
+        },
+        "ordinal": {
+          "type": "integer",
+          "min": 1
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed"
+          ]
+        },
+        "source_path": {
+          "type": "string",
+          "format": "repository-relative POSIX path, no '.', '..' or empty segments"
+        },
+        "source_line": {
+          "type": "integer",
+          "min": 1,
+          "nullable": true
+        },
+        "source_line_status": {
+          "type": "string",
+          "enum": [
+            "found",
+            "ambiguous",
+            "not_found",
+            "not_resolved"
+          ]
+        }
+      }
+    },
+    "failure": {
+      "schema": [
+        "ci-intel/failure/1"
+      ],
+      "id_prefix": "fal",
+      "id_fields": [
+        "test",
+        "assertion",
+        "kind",
+        "ordinal"
+      ],
+      "parent": "test",
+      "fields": {
+        "test": {
+          "type": "string",
+          "ref": "test"
+        },
+        "assertion": {
+          "type": "string",
+          "ref": "assertion",
+          "nullable": true
+        },
+        "ordinal": {
+          "type": "integer",
+          "min": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "assertion",
+            "crash",
+            "timeout",
+            "incomplete",
+            "exit_code",
+            "signal"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "max_length": 500
+        },
+        "fingerprint": {
+          "type": "string",
+          "max_length": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "nullable": true
+        }
+      }
+    },
+    "coverage": {
+      "schema": [
+        "ci-intel/coverage/1"
+      ],
+      "id_prefix": "cov",
+      "id_fields": [
+        "job",
+        "scope",
+        "path"
+      ],
+      "parent": "job",
+      "fields": {
+        "job": {
+          "type": "string",
+          "ref": "job"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "file",
+            "run"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "format": "repository-relative POSIX path, no '.', '..' or empty segments",
+          "nullable": true
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "measured",
+            "not_loaded"
+          ]
+        },
+        "lines": {
+          "type": "object",
+          "fields": {
+            "covered": {
+              "type": "integer",
+              "min": 0
+            },
+            "total": {
+              "type": "integer",
+              "min": 0
+            }
+          },
+          "nullable": true
+        },
+        "branches": {
+          "type": "object",
+          "fields": {
+            "covered": {
+              "type": "integer",
+              "min": 0
+            },
+            "total": {
+              "type": "integer",
+              "min": 0
+            }
+          },
+          "nullable": true
+        },
+        "functions": {
+          "type": "object",
+          "fields": {
+            "covered": {
+              "type": "integer",
+              "min": 0
+            },
+            "total": {
+              "type": "integer",
+              "min": 0
+            }
+          },
+          "nullable": true
+        }
+      }
+    },
+    "execution": {
+      "schema": [
+        "ci-intel/execution/1"
+      ],
+      "id_prefix": "exe",
+      "id_fields": [
+        "job"
+      ],
+      "parent": "job",
+      "fields": {
+        "job": {
+          "type": "string",
+          "ref": "job"
+        },
+        "node_version": {
+          "type": "string",
+          "max_length": 64,
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$"
+        },
+        "v8_version": {
+          "type": "string",
+          "max_length": 64,
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$"
+        },
+        "platform": {
+          "type": "string",
+          "max_length": 32,
+          "pattern": "^[a-z0-9]+$"
+        },
+        "arch": {
+          "type": "string",
+          "max_length": 32,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "os_release": {
+          "type": "string",
+          "max_length": 100,
+          "nullable": true
+        },
+        "runner_os": {
+          "type": "string",
+          "max_length": 32,
+          "nullable": true
+        },
+        "runner_image": {
+          "type": "string",
+          "max_length": 100,
+          "nullable": true
+        },
+        "cpu_count": {
+          "type": "integer",
+          "min": 1,
+          "max": 4096
+        },
+        "tools": {
+          "type": "object",
+          "fields": {
+            "npm": {
+              "type": "string",
+              "max_length": 64,
+              "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$",
+              "nullable": true
+            },
+            "wrangler": {
+              "type": "string",
+              "max_length": 64,
+              "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$",
+              "nullable": true
+            },
+            "esbuild": {
+              "type": "string",
+              "max_length": 64,
+              "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$",
+              "nullable": true
+            },
+            "playwright": {
+              "type": "string",
+              "max_length": 64,
+              "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$",
+              "nullable": true
+            }
+          }
+        },
+        "lockfile_sha256": {
+          "type": "string",
+          "max_length": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "nullable": true
+        },
+        "coverage": {
+          "type": "string",
+          "enum": [
+            "enabled",
+            "disabled",
+            "failed"
+          ]
+        },
+        "coverage_method": {
+          "type": "string",
+          "enum": [
+            "v8-precise"
+          ],
+          "nullable": true
+        },
+        "coverage_scope": {
+          "type": "string",
+          "max_length": 300,
+          "pattern": "^(?:[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*\\/)+(?:,(?:[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*\\/)+)*$",
+          "nullable": true
+        }
+      }
+    }
+  }
+}
