@@ -50,12 +50,26 @@ export function provenanceFromEnv(env = process.env, { cwd = process.cwd(), now 
 const iso = (t) => new Date(t).toISOString();
 // Absolute paths (POSIX, home-relative, Windows, file: URLs) become <path>:
 // they say where a runner keeps files, not what failed.
+// Absolute paths become <path>: file: URLs, ~/..., Windows drive paths, and
+// POSIX paths under a filesystem root (home, tmp, runner work directories
+// and the like). A URL path such as /api/v1/users is not a filesystem path
+// and is kept.
+const FS_ROOTS = "home|Users|root|tmp|private|var|opt|mnt|srv|usr|etc|proc|dev|Volumes|runner|github|__w|workspace|workspaces|build|app";
 export const redactPaths = (s) => s
   .replace(/file:\/\/\S+/g, "<path>")
-  .replace(/(?:^|(?<=[\s(\["'=:]))(?:~|[A-Za-z]:)?(?:[\\/][\w.@+-]+){2,}[\\/]?/g, "<path>");
-// A message or reason: one line, no check detail, no absolute path, at most 500 characters.
-export const clip = (s) => { const t = redactPaths(checkName(String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " "), { failed: true })).trim(); return (t || "(no message)").slice(0, MSG); };
-// Assertion records stop well below the schema's record limit; the rest are counted.
+  .replace(/(?:^|(?<=[\s(\["'=:,]))(?:~[\\/]|[A-Za-z]:[\\/])\S+/g, "<path>")
+  .replace(new RegExp(`(?:^|(?<=[\\s(\\["'=:,]))\\/(?:${FS_ROOTS})\\/\\S*`, "g"), "<path>");
+// A message: one line, no absolute path, at most 500 characters. A reason
+// (the runner's first failing line) also has its check detail cut; a
+// check name, already a name, does not.
+export const clip = (s, { detail = true } = {}) => {
+  const one = String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ");
+  const t = redactPaths(detail ? checkName(one, { failed: true }) : one).trim();
+  return (t || "(no message)").slice(0, MSG);
+};
+// Assertion records, and the failure record of each failed one, stop well
+// below the schema's record limit. Once one check is dropped, every later
+// one is too, so no occurrence is skipped; the dropped are counted.
 export const ASSERTION_BUDGET = LIMITS.records - 50_000;
 
 /**
@@ -99,7 +113,9 @@ export function buildRecords({ results, provenance, startedAt, finishedAt, exitC
     const seen = new Map();
     let ordinal = 0, failOrdinal = 0;
     for (const a of r.assertions || []) {
-      if (budget-- <= 0) { out.dropped++; continue; }
+      const cost = a.outcome === "failed" ? 2 : 1;
+      if (budget < cost) { budget = 0; out.dropped++; continue; }
+      budget -= cost;
       const name = a.name || "(unnamed check)";
       const occurrence = (seen.get(name) || 0) + 1; seen.set(name, occurrence);
       const asr = record("assertion", {
@@ -107,7 +123,7 @@ export function buildRecords({ results, provenance, startedAt, finishedAt, exitC
         outcome: a.outcome, source_path, source_line: null, source_line_status: "not_resolved",
       });
       out.push(asr);
-      if (a.outcome === "failed") out.push(record("failure", { ...P, test: t.id, assertion: asr.id, ordinal: ++failOrdinal, kind: "assertion", message: clip(name), fingerprint: null }));
+      if (a.outcome === "failed") out.push(record("failure", { ...P, test: t.id, assertion: asr.id, ordinal: ++failOrdinal, kind: "assertion", message: clip(name, { detail: false }), fingerprint: null }));
     }
     // A suite that failed without a failing check of its own still gets one
     // failure record that says how it ended.

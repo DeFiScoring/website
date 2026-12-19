@@ -150,6 +150,7 @@ const styles = [
   ["PASS  usage settles once", "FAIL  usage settles once  {\"got\":1}"],                                  // pro-flows, pro-news, pro-usage
   ["PASS  default style", "FAIL  default style  →  {\"y\":2}"],                                          // the usual "  →  "
   ["PASS  undefined detail", "FAIL  undefined detail  undefined"],
+  ["PASS  residual class held", "FAIL  residual class held  — {\"n\":3}"],                              // class-evidence-residual "  — "
 ];
 for (const [p, f] of styles) {
   const a = createScanner({ collectAssertions: true }); a.feed(p + "\n"); const na = a.end().assertions[0].name;
@@ -157,7 +158,7 @@ for (const [p, f] of styles) {
   check(`a check keeps its name (and so its key) when it fails: ${JSON.stringify(f.slice(6, 40))}`, na === nb && !/[{→]|undefined$/.test(nb), { na, nb });
 }
 check("a PASS name is kept whole, arrows included", checkName("cli: ready → 0") === "cli: ready → 0" && checkName("keeps 2  spaces 3") === "keeps 2  spaces 3");
-for (const [f, want] of [["cli: ready → 0  →  {\"got\":1}", "cli: ready → 0"], ["[4] a → b → {\"x\":1}", "[4] a → b"], ["[3] a → b  → detail", "[3] a → b"], ["plain failure", "plain failure"]]) {
+for (const [f, want] of [["cli: ready → 0  →  {\"got\":1}", "cli: ready → 0"], ["[4] a → b → {\"x\":1}", "[4] a → b"], ["[3] a → b  → detail", "[3] a → b"], ["plain failure", "plain failure"], ["a → b", "a → b"], ["[7] a → b", "[7] a"]]) { // "[n] " suites always print a detail after the last arrow
   check(`a FAIL name with an arrow of its own keeps it: ${JSON.stringify(f.slice(0, 30))}`, checkName(f, { failed: true }) === want, checkName(f, { failed: true }));
 }
 const leakRecs = one({ name: "x", code: 1, status: "failed", passed: 0, total: 1, ms: 1, reason: "exit 0 but a FAIL line was printed: rejects  →  {\"token\":\"tok3nZZ\"}", assertions: [{ outcome: "failed", name: "rejects" }] });
@@ -165,8 +166,14 @@ check("a test reason never carries check detail", !toJsonl(leakRecs).includes("t
 const paths = clip("crashed: Error: ENOENT open '/home/runner/work/repo/x.json' at file:///tmp/a/b.mjs:3; C:\\Users\\me\\a.js; ~/.npm/_logs/x.log; (/opt/node/lib/x.js)");
 check("absolute paths in messages become <path>: POSIX, file: URL, Windows, home", !/home\/runner|\/tmp\/a|Users|\.npm|\/opt\/node/.test(paths) && (paths.match(/<path>/g) || []).length === 5, paths);
 check("relative paths and ratios are kept", redactPaths("test/alpha.mjs failed 1/2") === "test/alpha.mjs failed 1/2");
+check("URL paths are not filesystem paths and are kept", redactPaths("GET /api/v1/users returned 500") === "GET /api/v1/users returned 500" && redactPaths("see /docs/intel/x.md") === "see /docs/intel/x.md");
+check("a failed check's message is its whole name, arrows included", clip("cli: ready → 0", { detail: false }) === "cli: ready → 0" && clip("x  →  {\"a\":1}") === "x");
 const big = buildRecords({ results: [{ name: "x", code: 1, status: "failed", passed: 0, total: 10, ms: 1, assertions: Array.from({ length: 10 }, (_, i) => ({ outcome: i % 2 ? "failed" : "passed", name: `c${i}` })) }], provenance: prov, startedAt: 0, finishedAt: 1, exitCode: 1, assertionBudget: 4 });
-check("assertions past the record budget are dropped and counted; the artifact still validates", big.filter((r) => r.schema === "ci-intel/assertion/1").length === 4 && big.dropped === 6 && validateArtifact(toJsonl(big)).ok, big.dropped);
+// Budget 4: c0 passed (1), c1 failed (assertion + failure: 2), c2 passed (1);
+// c3 would need 2, so it and every later check are dropped.
+const kept = big.filter((r) => r.schema === "ci-intel/assertion/1" || (r.schema === "ci-intel/failure/1" && r.assertion));
+check("the record budget counts failure records too, stops at the first check that does not fit, and the artifact still validates",
+  big.filter((r) => r.schema === "ci-intel/assertion/1").map((r) => r.name).join() === "c0,c1,c2" && kept.length === 4 && big.dropped === 7 && validateArtifact(toJsonl(big)).ok, { names: big.filter((r) => r.schema === "ci-intel/assertion/1").map((r) => r.name), dropped: big.dropped });
 check("the default budget leaves room under the schema's record limit", ASSERTION_BUDGET <= LIMITS.records - 10000);
 
 // ---- workflow: the artifact is uploaded without changing the gate

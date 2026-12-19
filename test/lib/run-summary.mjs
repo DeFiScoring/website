@@ -62,24 +62,29 @@ const strip = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
 // (INT-008, #1076); without it the scanner keeps counts only, as before.
 export const ASSERTION_CAP = 20000;
 // The name of a check, the same whether it passed or failed (INT-008). A
-// PASS line is the name. A FAIL line is the name plus the detail a suite
-// appends, written in one of several ways; the detail is cut, trying the
-// most specific separator first, so the name is never cut inside itself
-// (2,000+ check names contain "→"):
-//   "  →  x"            the usual form              -> first occurrence
-//   "  → x"             security-authz-identity     -> first occurrence
-//   " → x"              security-authz-sharing,     -> last occurrence
-//                       security-authz-control-plane
-//   "  {json}" etc.     pro-flows, pro-news, pro-usage -> first occurrence
+// PASS line is the name, kept whole: 2,000+ check names contain "→". A FAIL
+// line is the name plus whatever detail the suite appends; the detail is cut
+// at the first separator found, in this order:
+//   "  →  x"   the usual form
+//   "  → x"    security-authz-identity
+//   "  — x"    class-evidence-residual
+//   " → x"     security-authz-sharing and -control-plane, whose names start
+//              with "[n] "; cut at the last arrow, and only for such names,
+//              so "a → b" with no detail keeps its arrow
+//   "  {json}" pro-flows, pro-news, pro-usage (two spaces, then a value)
+// Other forms (a detail on the next lines, "name: message") are not cut; a
+// failed check written that way gets a key of its own.
 export function checkName(text, { failed = false } = {}) {
   const t = String(text);
   if (!failed) return t.trim();
   let i = t.indexOf("  →  ");
   if (i < 0) i = t.indexOf("  → ");
-  if (i < 0) i = t.lastIndexOf(" → ");
+  if (i < 0) i = t.indexOf("  — ");
+  if (i < 0 && /^\[[^\]\s]+\] /.test(t)) i = t.lastIndexOf(" → ");
   if (i < 0) { const m = / {2,}(?:[{["]|-?\d|true\b|false\b|null\b|undefined\b)/.exec(t); i = m ? m.index : -1; }
-  return (i >= 0 ? t.slice(0, i) : t).trim();
+  return (i > 0 ? t.slice(0, i) : t).trim();
 }
+
 export function createScanner({ collectAssertions = false } = {}) {
   const carry = { out: "", err: "" };
   const s = { pass: 0, fail: 0, firstFail: null, lastFail: null, lastPass: null, final: null, finals: 0, refused: 0, tail: "", lines: 0, knownFailures: null };
