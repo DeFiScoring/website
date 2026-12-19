@@ -68,7 +68,7 @@ the variable name.
 | `google_api_key`       | restricted | `AIza` + 35 |
 | `npm_token`            | restricted | `npm_` + 36 |
 | `jwt`                  | restricted | three base64url segments starting `eyJ` |
-| `url_credentials`      | restricted | `scheme://user:password@` (scheme kept) |
+| `url_credentials`      | restricted | `user:password@` after a URL scheme (scheme kept) |
 | `authorization_header` | restricted | `Authorization: Bearer/Basic/Token …`, `Bearer …` |
 | `secret_assignment`    | restricted | `NAME=value` where NAME mentions secret/token/password/api key/access key/private key/credential |
 | `secret_field`         | restricted | Any string or number in a field named like a secret (`api_key`, `clientSecret`, `password`, `session`, `cookie`, …). Counters such as `token_count` are kept. |

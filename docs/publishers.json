@@ -1,6 +1,6 @@
 {
   "_doc": "Inventory of every path that can publish or change what defiscoring.com (or a project it is being migrated to) serves (#583, #548, #133, #126). One row per path. test/publishers.mjs validates the schema and fails when a workflow step, npm script or repository script that publishes is not listed here. Dates are UTC. No secret values, account identifiers or personal hostnames: credentials are named only. The narrative and owner action cards are in docs/release-evidence-record-2026-12-14.md.",
-  "as_of": "2026-12-14",
+  "as_of": "2026-12-19",
   "issues": [583, 548, 133, 126, 107],
   "roles": {
     "primary": "the one path that should change production; exactly one row",
@@ -9,7 +9,8 @@
     "legacy": "an older publishing path still running; retired against a recorded gate",
     "fallback": "used only by the owner to restore a recorded earlier state",
     "config": "changes the live Worker's configuration without new code; owner-run",
-    "disabled": "neutralised in the repository; kept as a row so the test can prove it stays off"
+    "disabled": "neutralised in the repository; kept as a row so the test can prove it stays off",
+    "isolated": "publishes a separate internal system that serves no production hostname, with its own environment and credential; never changes production"
   },
   "windows": {
     "settle_check_minutes": [0, 5, 30],
@@ -181,6 +182,33 @@
       "rollback_owner": "repository owner",
       "owner_action": "After any secret change, run deploy.yml verify_only and paste the result with the release on #126",
       "issues": [126]
+    },
+    {
+      "id": "intel-infrastructure",
+      "kind": "workflow",
+      "workflow": ".github/workflows/intel-infrastructure.yml",
+      "jobs": ["deploy"],
+      "trigger": "workflow_dispatch from main only, with a typed confirmation phrase bound to the config digest; the `intel-production` environment's reviewers approve each run",
+      "publishes": "Worker `intel-ingest-endpoint` of the internal engineering-intelligence system, via `wrangler deploy --config tools/intel/infra/wrangler.intel.jsonc` (no routes, workers_dev false, kill switch shipped stopped)",
+      "serves": [],
+      "identity": "Cloudflare deployment message `intel-infrastructure.yml <sha> run <id>/<attempt>`; the confirmation phrase records the sha256 of the deployed config",
+      "role": "isolated",
+      "role_decision": "isolated by design in docs/intel/infrastructure.md (#1073); undecided whether it runs on a separate Cloudflare account, owner decision on #1073",
+      "state": {
+        "status": "disabled",
+        "as_of": "2026-12-19",
+        "evidence": [
+          {
+            "date": "2026-12-19",
+            "source": "scripts/intel-deploy-gate.mjs and scripts/intel-infra-check.mjs",
+            "statement": "Never run. The config holds a placeholder D1 id, so the gate refuses every deploy (placeholders-present) before Cloudflare is called; no intel resource is provisioned"
+          }
+        ]
+      },
+      "retirement_gate": "Not a production publisher; nothing to retire. Becomes `available` only after the owner provisions the intel resources and records their ids by pull request (#1073)",
+      "rollback_owner": "repository owner (`wrangler rollback <version-id> --config tools/intel/infra/wrangler.intel.jsonc`, or set INTEL_INGEST_STATE to stopped; docs/intel/limits-and-shutdown.md)",
+      "owner_action": "Create the `intel-production` environment (required reviewers, main only), the INTEL_CLOUDFLARE_DEPLOY_TOKEN secret and INTEL_CLOUDFLARE_ACCOUNT_ID variable, and provision the intel resources (#1073)",
+      "issues": [1073, 1072]
     }
   ]
 }

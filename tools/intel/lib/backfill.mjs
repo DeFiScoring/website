@@ -1,0 +1,372 @@
+// INT-012 (#1080): historical CI backfill with checkpoints.
+//
+// Walks one workflow's runs in fixed `created` windows, oldest first. For
+// each run it reads every attempt and its jobs, lists the run's artifacts and
+// collects the expected ones through INT-011's collectArtifact. Everything
+// goes into a content-keyed store, so a replay adds nothing twice. The cursor
+// is written after every run (onCheckpoint), so an interrupted backfill
+// resumes at the run it was on. Rate limits are waited out up to max_wait_s,
+// then the backfill pauses with resume_after. Every piece of evidence it could
+// not get is written down as a ci.evidence-gap record, never skipped silently.
+//
+// Contract: tools/intel/contracts/backfill-checkpoint.v1.json. Docs:
+// docs/intel/backfill.md. Nothing here runs on its own: fetchImpl, the clock,
+// sleep, the store and onCheckpoint are all injected.
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { classifyHttp, isoTimeMs } from "./http.mjs";
+import { collectArtifact, canonicalJson, CONTRACT as COLLECTOR } from "./collector.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const CONTRACT = JSON.parse(fs.readFileSync(path.join(here, "../contracts/backfill-checkpoint.v1.json"), "utf8"));
+export const SCHEMA_VERSION = `${CONTRACT.schema}/${CONTRACT.version}`;
+const HOUR = 3600e3;
+const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+const clone = (v) => JSON.parse(JSON.stringify(v));
+
+class Stop extends Error {
+  constructor(kind, detail, extra = {}) { super(`${kind}: ${detail}`); this.kind = kind; this.detail = detail; Object.assign(this, extra); }
+}
+
+// ── checkpoint ──────────────────────────────────────────────────────────────
+const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const WF_RE = /^\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml$/;
+const zeroStats = () => Object.fromEntries(CONTRACT.checkpoint.stats_fields.map((f) => [f, 0]));
+
+/** A new checkpoint, or problems. `to` must be settle_hours before now. */
+export function newCheckpoint({ repo, workflow_path, expected_artifacts, from, to, now, limits = CONTRACT.limits }) {
+  const problems = [];
+  if (!REPO_RE.test(repo ?? "")) problems.push("repo is not owner/name");
+  if (!WF_RE.test(workflow_path ?? "")) problems.push("workflow_path is not .github/workflows/<file>.yml");
+  if (!Array.isArray(expected_artifacts) || !expected_artifacts.length || !expected_artifacts.every((n) => typeof n === "string" && n)) problems.push("expected_artifacts must name at least one artifact");
+  const f = isoTimeMs(from), t = isoTimeMs(to), n = isoTimeMs(now);
+  if (f == null || t == null || n == null) problems.push("from, to and now must be ISO times");
+  else {
+    if (f >= t) problems.push("from must be before to");
+    if (t > n - limits.settle_hours * HOUR) problems.push(`to must be at least ${limits.settle_hours} h before now, so every run in range has finished`);
+  }
+  if (problems.length) return { problems };
+  return {
+    problems,
+    checkpoint: {
+      schema_version: SCHEMA_VERSION,
+      repo, workflow_path,
+      expected_artifacts: [...expected_artifacts].sort(),
+      range: { from: iso(f), to: iso(t) },
+      window_hours: limits.window_hours,
+      min_window_hours: limits.min_window_hours,
+      cursor: { window_start: iso(f), window_hours: limits.window_hours, page: 1, index: 0 },
+      state: "running", resume_after: null, last_error: null,
+      stats: zeroStats(),
+      updated_at: iso(n),
+    },
+  };
+}
+
+/** Problems with a checkpoint, and with resuming it for `expect` (repo, workflow, artifacts, range). */
+export function checkpointProblems(cp, expect = {}) {
+  if (!cp || typeof cp !== "object" || Array.isArray(cp)) return ["checkpoint is not an object"];
+  const out = [];
+  if (cp.schema_version !== SCHEMA_VERSION) out.push(`checkpoint version ${JSON.stringify(cp.schema_version)} is not ${SCHEMA_VERSION}`);
+  for (const f of CONTRACT.checkpoint.fields) if (!(f in cp)) out.push(`missing ${f}`);
+  for (const f of Object.keys(cp)) if (!CONTRACT.checkpoint.fields.includes(f)) out.push(`unknown field ${f}`);
+  if (out.length) return out;
+  if (expect.repo && cp.repo !== expect.repo) out.push(`checkpoint is for ${cp.repo}, not ${expect.repo}`);
+  if (expect.workflow_path && cp.workflow_path !== expect.workflow_path) out.push(`checkpoint is for ${cp.workflow_path}, not ${expect.workflow_path}`);
+  if (expect.expected_artifacts && [...expect.expected_artifacts].sort().join("\n") !== [...cp.expected_artifacts].sort().join("\n")) out.push("checkpoint expects other artifacts");
+  if (expect.range && (iso(isoTimeMs(expect.range.from)) !== cp.range.from || iso(isoTimeMs(expect.range.to)) !== cp.range.to)) out.push("checkpoint covers another range");
+  if (!REPO_RE.test(cp.repo)) out.push("repo is not owner/name");
+  if (!WF_RE.test(cp.workflow_path)) out.push("workflow_path is not a workflow file");
+  if (!CONTRACT.checkpoint.states.includes(cp.state)) out.push(`state ${JSON.stringify(cp.state)}`);
+  const f = isoTimeMs(cp.range?.from), t = isoTimeMs(cp.range?.to);
+  if (f == null || t == null || f >= t) out.push("range is not a time range");
+  const c = cp.cursor;
+  if (!c || typeof c !== "object") out.push("cursor missing");
+  else {
+    for (const k of CONTRACT.checkpoint.cursor_fields) if (!(k in c)) out.push(`cursor.${k} missing`);
+    const ws = isoTimeMs(c.window_start);
+    if (ws == null || (f != null && ws < f) || (t != null && ws > t)) out.push("cursor.window_start is outside the range");
+    if (f != null && ws != null && ((ws - f) % 60000) !== 0) out.push("cursor.window_start is not on a minute boundary from range.from");
+    if (!Number.isInteger(c.page) || c.page < 1) out.push("cursor.page must be an integer ≥ 1");
+    if (!Number.isInteger(c.index) || c.index < 0) out.push("cursor.index must be an integer ≥ 0");
+    if (!(c.window_hours >= cp.min_window_hours && c.window_hours <= cp.window_hours)) out.push("cursor.window_hours is outside the configured sizes");
+  }
+  if (cp.resume_after != null && isoTimeMs(cp.resume_after) == null) out.push("resume_after is not a time");
+  if (!cp.stats || CONTRACT.checkpoint.stats_fields.some((k) => !Number.isInteger(cp.stats[k]) || cp.stats[k] < 0)) out.push("stats are not counts");
+  return out;
+}
+
+// ── store ───────────────────────────────────────────────────────────────────
+function stripVolatile(record) {
+  const r = clone(record);
+  for (const p of CONTRACT.volatile_fields) {
+    const parts = p.split(".");
+    let o = r;
+    for (const k of parts.slice(0, -1)) o = o?.[k];
+    if (o && typeof o === "object") delete o[parts.at(-1)];
+  }
+  return r;
+}
+export function contentHash(record) {
+  return crypto.createHash("sha256").update(canonicalJson(stripVolatile(record))).digest("hex");
+}
+
+/**
+ * In-memory content-keyed store with the interface the backfill needs:
+ * put(record) → "added" | "duplicate" | "conflict", has(id), records(),
+ * conflicts, toJSON(). A conflict keeps the first record and is recorded.
+ * INT-013/014 provide the real store; this one is for tests and dry runs.
+ */
+export function createMemoryStore(snapshot = null) {
+  const map = new Map((snapshot?.records ?? []).map((r) => [r.id, { hash: contentHash(r), record: clone(r) }]));
+  const conflicts = [...(snapshot?.conflicts ?? [])];
+  return {
+    put(record) {
+      if (!record?.id) throw new Error("record without id");
+      const hash = contentHash(record);
+      const have = map.get(record.id);
+      if (!have) { map.set(record.id, { hash, record: clone(record) }); return "added"; }
+      if (have.hash === hash) return "duplicate";
+      conflicts.push({ id: record.id, kept: have.hash, offered: hash });
+      return "conflict";
+    },
+    has: (id) => map.has(id),
+    records: () => [...map.values()].map((v) => v.record).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+    hashes: () => Object.fromEntries([...map.entries()].map(([k, v]) => [k, v.hash]).sort()),
+    conflicts,
+    toJSON() { return { records: this.records(), conflicts: clone(conflicts) }; },
+  };
+}
+
+// ── GitHub reads ────────────────────────────────────────────────────────────
+function headersOf(res) {
+  const h = {};
+  res?.headers?.forEach?.((v, k) => { h[k.toLowerCase()] = v; });
+  return h;
+}
+
+function rateLimitWaitMs(headers, nowMs, limits) {
+  const ra = Number(headers["retry-after"]);
+  if (headers["retry-after"] != null && Number.isFinite(ra)) return Math.max(0, ra * 1000);
+  const reset = Number(headers["x-ratelimit-reset"]);
+  if (headers["x-ratelimit-reset"] != null && Number.isFinite(reset)) return Math.max(0, reset * 1000 - nowMs);
+  return limits.default_rate_limit_wait_s * 1000;
+}
+
+async function ghGet(ctx, pathAndQuery) {
+  const { limits } = ctx;
+  let rl = 0, tr = 0;
+  for (;;) {
+    if (ctx.requestsThisCall >= ctx.maxRequests) throw new Stop("budget", `request budget of ${ctx.maxRequests} used`);
+    ctx.requestsThisCall++;
+    ctx.cp.stats.requests++;
+    let res = null;
+    try {
+      res = await ctx.fetchImpl(`${ctx.apiBase}${pathAndQuery}`, {
+        method: "GET", redirect: "error",
+        headers: { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", ...(ctx.token ? { authorization: `Bearer ${ctx.token}` } : {}) },
+      });
+    } catch { res = null; }
+    if (res && res.status >= 200 && res.status < 300) {
+      try { return { ok: true, json: await res.json() }; } catch { return { ok: false, kind: "fetch-failed", status: res.status }; }
+    }
+    const headers = headersOf(res);
+    const kind = classifyHttp(res ? { status: res.status, headers } : { error: true });
+    if (kind === "rate-limited") {
+      const wait = rateLimitWaitMs(headers, ctx.clock(), limits);
+      if (wait <= limits.max_wait_s * 1000 && rl < limits.max_rate_limit_retries) {
+        rl++; ctx.cp.stats.rate_limit_waits++;
+        await ctx.sleep(wait);
+        continue;
+      }
+      throw new Stop("rate-limit", `rate limited on ${pathAndQuery.split("?")[0]}`, { resume_after: iso(ctx.clock() + wait) });
+    }
+    if (kind === "fetch-failed" && tr < limits.transient_retries) {
+      await ctx.sleep((limits.transient_backoff_s[tr] ?? 1) * 1000);
+      tr++;
+      continue;
+    }
+    return { ok: false, kind, status: res?.status ?? null };
+  }
+}
+
+// ── records ─────────────────────────────────────────────────────────────────
+function put(ctx, record) {
+  const r = ctx.store.put(record);
+  ctx.cp.stats[r === "added" ? "added" : r === "duplicate" ? "duplicates" : "conflicts"]++;
+  return r;
+}
+
+function gap(ctx, scope, reason, cause = null, detail = "") {
+  const r = put(ctx, {
+    kind: "ci.evidence-gap", schema_version: SCHEMA_VERSION,
+    id: `gap:${ctx.cp.repo}:${scope}:${reason}`,
+    repo: ctx.cp.repo, scope, reason, cause, detail, observed_at: iso(ctx.clock()),
+  });
+  if (r === "added") ctx.cp.stats.gaps++;
+}
+
+const provenance = (ctx) => ({ source: "github-actions-api", repo: ctx.cp.repo, fetched_at: iso(ctx.clock()) });
+const pickJob = (j) => ({ id: j.id, name: j.name ?? null, status: j.status ?? null, conclusion: j.conclusion ?? null, started_at: j.started_at ?? null, completed_at: j.completed_at ?? null });
+const ARTIFACT_GAPS = new Set(["expired", "not-found", "permission-denied", "fetch-failed"]);
+
+async function processRun(ctx, run) {
+  const { cp } = ctx;
+  const repo = cp.repo;
+  ctx.cp.stats.runs++;
+  if (run.path !== cp.workflow_path) { gap(ctx, `run:${run.id}`, "run-wrong-workflow", null, String(run.path)); return; }
+  put(ctx, {
+    kind: "ci.backfill-run", schema_version: SCHEMA_VERSION,
+    id: `run:${repo}:${run.id}:${run.run_attempt ?? 1}`,
+    repo, run_id: run.id, run_attempt: run.run_attempt ?? 1, workflow_path: run.path,
+    event: run.event ?? null, status: run.status ?? null, conclusion: run.conclusion ?? null,
+    head_sha: run.head_sha ?? null, head_branch: run.head_branch ?? null, head_repo: run.head_repository?.full_name ?? null,
+    created_at: run.created_at ?? null, run_started_at: run.run_started_at ?? null,
+    provenance: provenance(ctx),
+  });
+  if (run.status !== "completed") { gap(ctx, `run:${run.id}`, "run-not-completed", null, `status ${run.status}`); return; }
+
+  for (let n = 1; n <= (run.run_attempt ?? 1); n++) {
+    if (ctx.store.has(`attempt:${repo}:${run.id}:${n}`)) { ctx.cp.stats.duplicates++; continue; }
+    const a = await ghGet(ctx, `/repos/${repo}/actions/runs/${run.id}/attempts/${n}`);
+    if (!a.ok) { gap(ctx, `run:${run.id}:attempt:${n}`, "attempt-unreadable", a.kind, `HTTP ${a.status}`); continue; }
+    const jobs = [];
+    let complete = true;
+    for (let p = 1; ; p++) {
+      if (p > ctx.limits.max_jobs_pages) { gap(ctx, `run:${run.id}:attempt:${n}`, "jobs-truncated", null, `${jobs.length} jobs read`); complete = false; break; }
+      const j = await ghGet(ctx, `/repos/${repo}/actions/runs/${run.id}/attempts/${n}/jobs?per_page=${ctx.limits.per_page}&page=${p}`);
+      if (!j.ok) { gap(ctx, `run:${run.id}:attempt:${n}`, "jobs-unreadable", j.kind, `HTTP ${j.status}`); complete = false; break; }
+      const page = j.json.jobs ?? [];
+      jobs.push(...page);
+      if (page.length < ctx.limits.per_page || jobs.length >= (j.json.total_count ?? 0)) break;
+    }
+    ctx.cp.stats.attempts++;
+    put(ctx, {
+      kind: "ci.backfill-attempt", schema_version: SCHEMA_VERSION,
+      id: `attempt:${repo}:${run.id}:${n}`,
+      repo, run_id: run.id, attempt: n,
+      status: a.json.status ?? null, conclusion: a.json.conclusion ?? null, run_started_at: a.json.run_started_at ?? null,
+      jobs: [...new Map(jobs.map((x) => [x.id, pickJob(x)])).values()].sort((x, y) => x.id - y.id),
+      jobs_complete: complete,
+      provenance: provenance(ctx),
+    });
+  }
+
+  const artifacts = [];
+  for (let p = 1; ; p++) {
+    if (p > ctx.limits.max_artifact_pages) { gap(ctx, `run:${run.id}`, "artifacts-truncated", null, `${artifacts.length} artifacts read`); break; }
+    const l = await ghGet(ctx, `/repos/${repo}/actions/runs/${run.id}/artifacts?per_page=${ctx.limits.per_page}&page=${p}`);
+    if (!l.ok) { gap(ctx, `run:${run.id}`, "artifacts-unreadable", l.kind, `HTTP ${l.status}`); return; }
+    const page = l.json.artifacts ?? [];
+    artifacts.push(...page);
+    if (page.length < ctx.limits.per_page || artifacts.length >= (l.json.total_count ?? 0)) break;
+  }
+
+  for (const name of cp.expected_artifacts) {
+    const matches = artifacts.filter((x) => x.name === name).sort((x, y) => x.id - y.id);
+    if (!matches.length) { gap(ctx, `run:${run.id}:artifact:${name}`, "absent"); continue; }
+    for (const art of matches) {
+      const id = `artifact:${repo}:${art.id}`;
+      if (ctx.store.has(id)) { ctx.cp.stats.duplicates++; continue; }
+      if (ctx.requestsThisCall + 2 > ctx.maxRequests) throw new Stop("budget", `request budget of ${ctx.maxRequests} used`);
+      const counting = async (u, init) => { ctx.requestsThisCall++; ctx.cp.stats.requests++; return ctx.fetchImpl(u, init); };
+      const r = await ctx.collect({
+        repo, run, artifact: art,
+        expect: { name, attempt: run.run_attempt ?? 1, head_sha: run.head_sha },
+        fetchImpl: counting, apiBase: ctx.apiBase, token: ctx.token, now: iso(ctx.clock()),
+        limits: { ...COLLECTOR.limits, max_age_days: ctx.limits.max_artifact_age_days },
+      });
+      if (r.state === "accepted") {
+        ctx.cp.stats.receipts++;
+        put(ctx, {
+          kind: "ci.artifact-receipt", schema_version: SCHEMA_VERSION, id,
+          repo, run_id: run.id, attempt: run.run_attempt ?? 1, artifact_id: art.id, name,
+          trust: r.envelope.trust, envelope: r.envelope,
+        });
+      } else if (r.reason === "rate-limited") {
+        throw new Stop("rate-limit", "rate limited on an artifact download", { resume_after: iso(ctx.clock() + ctx.limits.default_rate_limit_wait_s * 1000) });
+      } else {
+        gap(ctx, `artifact:${art.id}`, ARTIFACT_GAPS.has(r.reason) ? r.reason : `rejected:${r.reason}`, r.reason, r.detail ?? "");
+      }
+    }
+  }
+}
+
+async function persist(ctx) {
+  ctx.cp.updated_at = iso(ctx.clock());
+  await ctx.onCheckpoint(clone(ctx.cp));
+}
+
+/** Process the cursor's window from its page and index to the end; advance the cursor. */
+async function processWindow(ctx) {
+  const { cp, limits } = ctx;
+  const c = cp.cursor;
+  const startMs = isoTimeMs(c.window_start), endMs = Math.min(startMs + c.window_hours * HOUR, isoTimeMs(cp.range.to));
+  const created = `${iso(startMs)}..${iso(endMs - 1000)}`;
+  const wf = path.posix.basename(cp.workflow_path);
+  for (let page = c.page; ; page++) {
+    const r = await ghGet(ctx, `/repos/${cp.repo}/actions/workflows/${encodeURIComponent(wf)}/runs?created=${encodeURIComponent(created)}&per_page=${limits.per_page}&page=${page}`);
+    if (!r.ok) throw new Stop("list-failed", `${r.kind} (HTTP ${r.status}) listing runs created ${created}, page ${page}`);
+    const total = Number(r.json.total_count ?? 0);
+    const runs = r.json.workflow_runs ?? [];
+    if (page === 1 && c.index === 0 && total > limits.list_cap) {
+      if (c.window_hours / 2 >= cp.min_window_hours) {
+        c.window_hours /= 2;
+        cp.stats.window_splits++;
+        await persist(ctx);
+        return;
+      }
+      gap(ctx, `window:${iso(startMs)}..${iso(endMs)}`, "window-truncated", null, `${total} runs listed, ${limits.list_cap} readable`);
+    }
+    for (let i = c.index; i < runs.length; i++) {
+      await processRun(ctx, runs[i]);
+      c.index = i + 1;
+      await persist(ctx);
+    }
+    if (runs.length < limits.per_page || page * limits.per_page >= Math.min(total, limits.list_cap)) break;
+    c.page = page + 1;
+    c.index = 0;
+    await persist(ctx);
+  }
+  cp.cursor = { window_start: iso(endMs), window_hours: cp.window_hours, page: 1, index: 0 };
+  await persist(ctx);
+}
+
+/**
+ * Run (or resume) a backfill.
+ * input = { checkpoint, store, fetchImpl, token?, apiBase?, clock (ms), sleep(ms),
+ *           maxRequests?, onCheckpoint?(cp), limits?, collect?, expect? }
+ * Returns { state, checkpoint, problems?, detail? }. state is done, running
+ * (budget used: call again), paused (resume_after), failed (listing failed:
+ * call again) or refused (bad checkpoint; nothing was requested).
+ */
+export async function runBackfill(input) {
+  const {
+    checkpoint, store, fetchImpl, token = null, apiBase = "https://api.github.com",
+    clock = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+    maxRequests = Infinity, onCheckpoint = async () => {}, limits = CONTRACT.limits,
+    collect = collectArtifact, expect = {},
+  } = input;
+  const problems = checkpointProblems(checkpoint, expect);
+  if (problems.length) return { state: "refused", problems, checkpoint };
+  const cp = clone(checkpoint);
+  if (cp.state === "done") return { state: "done", checkpoint: cp, detail: "already done" };
+  if (cp.resume_after && clock() < isoTimeMs(cp.resume_after)) return { state: "paused", checkpoint: cp, detail: `resume_after ${cp.resume_after} not reached` };
+  cp.state = "running"; cp.resume_after = null; cp.last_error = null;
+  const ctx = { cp, store, fetchImpl, token, apiBase, clock, sleep, maxRequests, onCheckpoint, limits, collect, requestsThisCall: 0 };
+  let detail = null;
+  try {
+    while (isoTimeMs(cp.cursor.window_start) < isoTimeMs(cp.range.to)) await processWindow(ctx);
+    cp.state = "done";
+  } catch (e) {
+    if (!(e instanceof Stop)) throw e;
+    detail = e.detail;
+    if (e.kind === "rate-limit") { cp.state = "paused"; cp.resume_after = e.resume_after; }
+    else if (e.kind === "list-failed") { cp.state = "failed"; cp.last_error = e.detail; }
+    else cp.state = "running";
+  }
+  await persist(ctx);
+  return { state: cp.state, checkpoint: clone(cp), ...(detail ? { detail } : {}) };
+}
