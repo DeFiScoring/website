@@ -28,7 +28,7 @@ export const REASON_CATEGORIES = Object.freeze([
   'evidence-insufficient', 'evidence-contradicted', 'out-of-scope', 'already-correct', 'duplicate-request',
   'applied-as-requested', 'applied-differently', 'reporter-withdrew', 'needs-primary-source',
 ]);
-export const POLICY_URL = '/docs/methodology/corrections/';
+export const POLICY_URL = '/methodology/corrections/';
 
 // Which steward transitions are allowed from each current state.
 const TRANSITIONS = Object.freeze({

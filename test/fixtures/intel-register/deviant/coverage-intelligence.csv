@@ -1,0 +1,4 @@
+ID,Title,Status,Issue,Area,Coverage,Updated
+CI-001,Synthetic coverage intelligence item 1,open,#1001,synthetic area 1,synthetic coverage 1,2026-12-11
+CI-002,Synthetic coverage intelligence item 2,verified,#1002,synthetic area 2,synthetic coverage 2,2026-12-12
+CI-003,Synthetic coverage intelligence item 3,closed,#1003,synthetic area 3,synthetic coverage 3,2026-12-13
