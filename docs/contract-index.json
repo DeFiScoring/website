@@ -1879,6 +1879,12 @@
    "owner_issue": 1069,
    "status": "draft",
    "doc": "docs/intel/architecture.md"
+  },
+  {
+   "id": "intel-resources",
+   "owner_issue": 1070,
+   "status": "draft",
+   "doc": "docs/intel/resources.md"
   }
  ],
  "shared_files": [
@@ -4481,6 +4487,14 @@
    "status": "requested",
    "note": "DFS-20261219-INT-S01: requested on #200; anchor after preview-isolation",
    "pr": 1141
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-resources",
+   "test": "test/intel-resources.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S01: requested on #200; anchor after intel-architecture",
+   "pr": 1144
   }
  ]
 }
