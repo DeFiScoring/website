@@ -66,6 +66,17 @@ export function compareRecords(before, after) {
     out.assertions.unchanged += a.assertions.size - gone.length;
     out.assertions.removed += gone.length; out.assertions.added += fresh.length;
     const used = new Set();
+    // Past the pair budget, only same-position candidates are looked up,
+    // by ordinal, without visiting every pair.
+    if (pairs + gone.length * fresh.length > MAX_PAIRS) {
+      out.limited = true;
+      const byOrdinal = new Map(fresh.map((f) => [f.ordinal, f]));
+      for (const g of gone) {
+        const f = byOrdinal.get(g.ordinal);
+        if (f && !used.has(f.key)) { used.add(f.key); out.assertions.rename_candidates.push({ suite: a.test.suite, from_key: g.key, to_key: f.key, from_name: g.name, to_name: f.name, similarity: null, basis: "same_ordinal" }); }
+      }
+      continue;
+    }
     for (const g of gone) {
       let best = null;
       for (const f of fresh) {

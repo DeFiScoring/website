@@ -83,6 +83,25 @@ check("a file total and the run total raised together: sums agree, the recount d
   reconcile(consistentLie).length === 0 && reconcile(consistentLie, mergedAB).includes("file_counts_differ_from_recount"), reconcile(consistentLie, mergedAB));
 const dropped = structuredClone(sAB); dropped.files = dropped.files.filter((f) => f.path !== SAMPLE); dropped.run = { lines: null, branches: null, functions: null, files_measured: 0, files_not_loaded: 1 };
 check("a merged file missing from the summary is named", reconcile(dropped, mergedAB).includes("merged_file_not_reported"), reconcile(dropped, mergedAB));
+// A byte order mark is not part of V8's offsets.
+{
+  const broot = fs.mkdtempSync(path.join(tmp, "bom-"));
+  fs.mkdirSync(path.join(broot, "lib"));
+  const body = "export function f() {\n  return 1;\n}\n";
+  fs.writeFileSync(path.join(broot, "lib/b.mjs"), "\ufeff" + body);
+  const fake = { result: [{ url: `file://${path.join(broot, "lib/b.mjs")}`, functions: [
+    { functionName: "", ranges: [{ startOffset: 0, endOffset: body.length, count: 1 }] },
+    { functionName: "f", ranges: [{ startOffset: 7, endOffset: body.length - 1, count: 1 }] },
+  ] }] };
+  const m = mergeV8([fake], { root: broot, scope: ["lib/"] }).get("lib/b.mjs");
+  check("a file with a byte order mark: the script range is still the script, one function counted", m.functions.size === 1 && [...m.functions.values()][0] === 1, [...m.functions]);
+  // A file name a record cannot hold fails coverage, not the artifact.
+  fs.writeFileSync(path.join(broot, "lib/a b.mjs"), "export const x = 1;\n");
+  const dir = fs.mkdtempSync(path.join(tmp, "v8-odd-"));
+  fs.writeFileSync(path.join(dir, "coverage-1.json"), JSON.stringify(fake));
+  const r = coverageFrom(dir, { root: broot, scope: ["lib/"] });
+  check("a file in scope whose name a record cannot hold: coverage failed (coverage_path_unsupported), no records", r.status === "failed" && r.coverage === null && r.problems.includes("coverage_path_unsupported"), r);
+}
 // The script's own range (review finding 10): only a range from 0 to the end
 // of the source is the script; an anonymous function at offset 0 is counted.
 {
@@ -106,6 +125,13 @@ for (const [label, src, want] of [
   ["a nested template inside ${ } keeps the outer template open", "const t = `a ${b ? `x` : 'y'} c\n\n// not a comment\n`;\nz();\n", [1, 3, 4, 5]],
   ["// inside a string is not a comment", "const u = 'http://x';\n\nw();\n", [1, 3]],
   ["a block comment over lines counts no line", "/* one\n two */\nv();\n", [3]],
+  // From the second review: each of these used to lose a newline, shifting
+  // every later line of the file.
+  ["a++ / 2 is division", "let a = i++ / 2;\n\nlet b = 1;\n", [1, 3]],
+  ["a property named in: a.in / b is division", "const r = a.in / b;\n\nz;\n", [1, 3]],
+  ["a misread regex after ) stops at its line", "if (x) /=/.test(y);\n\nz;\n", [1, 3]],
+  ["a CRLF line continuation inside a string", "const s = \"a\\\r\nb\";\r\n\r\nz;\r\n", [1, 2, 4]],
+  ["an unterminated string stops at its line", "const s = 'abc\n\nz;\n", [1, 3]],
 ]) {
   const { code } = countableLines(src);
   const got = code.map((c, i) => (c ? i + 1 : 0)).filter(Boolean);
@@ -118,6 +144,8 @@ check("node_modules and non-JS files are out of scope", !inScope("worker/node_mo
 // Scope entries (review finding 6).
 check("scope entries become directory prefixes: 'worker' does not match worker-legacy/",
   JSON.stringify(normaliseScope(["worker", "./lib/", "worker/"])) === JSON.stringify({ scope: ["worker/", "lib/"], rejected: [] }) && !inScope("worker-legacy/a.js", normaliseScope(["worker"]).scope));
+check("a scope longer than the record can hold (300 characters) is rejected as a whole",
+  (() => { const r = normaliseScope(Array.from({ length: 40 }, (_, i) => `worker/some-dir-name-${i}/`)); return r.scope.length === 0 && r.rejected.length === 40; })());
 for (const bad of ["/etc", "../x", "worker/../x", ".github", "a//b", "C:/x", "a\\b", ""]) {
   check(`scope entry ${JSON.stringify(bad)} is rejected, never resolved`, normaliseScope([bad]).scope.length === 0 && normaliseScope([bad]).rejected.length === 1);
 }
@@ -224,7 +252,8 @@ check("similarity: a small edit is similar (>= 0.6), an unrelated name is not", 
   const n = Math.ceil(Math.sqrt(2 * MAX_PAIRS)) + 2; // matched names are not rescored, so about n²/2 pairs
   const many = (p) => Array.from({ length: n }, (_, i) => `${p}${String(i).padStart(6, "0")}`);
   const t0 = Date.now(), big = compareRecords(mk(many("a")), mk(many("b")));
-  check(`more than MAX_PAIRS (${MAX_PAIRS}) name pairs: scoring stops, the result says limited`, big.limited === true && Date.now() - t0 < 20000, { limited: big.limited, ms: Date.now() - t0 });
+  check(`more than MAX_PAIRS (${MAX_PAIRS}) name pairs: no pair is visited, same-position candidates still reported, limited`,
+  big.limited === true && big.assertions.rename_candidates.length === n && big.assertions.rename_candidates.every((c) => c.basis === "same_ordinal") && Date.now() - t0 < 5000, { limited: big.limited, ms: Date.now() - t0, c: big.assertions.rename_candidates.length });
   check("names whose lengths rule out 0.6 are not scored and not similar", compareRecords(mk(["ab"]), mk(["ab and a great deal more text"])).assertions.rename_candidates.every((r) => r.basis !== "similar_name"));
 }
 {

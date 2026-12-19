@@ -54,8 +54,13 @@ export function normaliseScope(list) {
     if (!s.endsWith("/")) s += "/";
     if (!scope.includes(s)) scope.push(s);
   }
+  // The record holds the scope joined with "," in at most 300 characters.
+  if (scope.join(",").length > SCOPE_CHARS) return { scope: [], rejected: [...rejected, ...scope] };
   return { scope, rejected };
 }
+export const SCOPE_CHARS = 300;
+// The characters a path may have in a record (the schema's path format).
+export const RECORD_PATH = /^[A-Za-z0-9_.\/@+-]+$/;
 export const inScope = (rel, scope) => !!rel && EXT.test(rel) && !rel.split("/").includes("node_modules") && scope.some((s) => rel.startsWith(s));
 
 /** Files in scope on disk (the denominator for not_loaded). */
@@ -102,7 +107,12 @@ export function countableLines(src) {
     if (last < 0) return true;
     const c = src[last];
     if (c === ")" || c === "]" || c === "}" || c === '"' || c === "'" || c === "`") return false;
-    if (isWord(c)) { let k = last; while (k > 0 && isWord(src[k - 1])) k--; return REGEX_AFTER_WORD.has(src.slice(k, last + 1)); }
+    if ((c === "+" || c === "-") && src[last - 1] === c) return false; // a++ / 2
+    if (isWord(c)) {
+      let k = last; while (k > 0 && isWord(src[k - 1])) k--;
+      if (src[k - 1] === "." && src[k - 2] !== ".") return false; // a.in / b: a property, not a keyword
+      return REGEX_AFTER_WORD.has(src.slice(k, last + 1));
+    }
     return true; // an operator, "(", "[", "{", ",", ";", ":" or "?"
   };
   // Template nesting: each entry is the brace depth at which a `${` opened.
@@ -114,7 +124,7 @@ export function countableLines(src) {
     while (j < src.length) {
       const c = src[j];
       if (c === "\n") { line++; j++; continue; }
-      if (c === "\\") { mark(j); if (src[j + 1] === "\n") line++; j += 2; continue; }
+      if (c === "\\") { mark(j); if (src[j + 1] === "\n") { line++; j += 2; continue; } if (src[j + 1] === "\r" && src[j + 2] === "\n") { line++; j += 3; continue; } j += 2; continue; }
       if (c === "`") { mark(j); last = j; return j + 1; }
       if (c === "$" && src[j + 1] === "{") { mark(j); templ.push(depth); depth++; last = j + 1; return j + 2; }
       if (c !== " " && c !== "\t" && c !== "\r") mark(j);
@@ -131,9 +141,19 @@ export function countableLines(src) {
     if (c === "#" && n === "!" && i === 0) { while (i < src.length && src[i] !== "\n") i++; continue; }
     mark(i);
     if (c === '"' || c === "'") {
+      // A string ends at its quote. An unescaped newline also ends it (an
+      // error in JavaScript); the newline is left for the main loop to count.
       let j = i + 1;
-      while (j < src.length && src[j] !== c && src[j] !== "\n") { if (src[j] === "\\") { if (src[j + 1] === "\n") { line++; j += 2; mark(j); continue; } j++; } j++; }
-      last = j; i = j + 1; continue;
+      while (j < src.length && src[j] !== c && src[j] !== "\n") {
+        if (src[j] === "\\") {
+          if (src[j + 1] === "\n") { line++; j += 2; mark(j); continue; }
+          if (src[j + 1] === "\r" && src[j + 2] === "\n") { line++; j += 3; mark(j); continue; }
+          j += 2; continue;
+        }
+        j++;
+      }
+      last = j;
+      i = src[j] === c ? j + 1 : j; continue;
     }
     if (c === "`") { i = templateText(i + 1); continue; }
     if (c === "/" && regexAllowed()) {
@@ -146,8 +166,9 @@ export function countableLines(src) {
         else if (d === "/") break;
         j++;
       }
-      j++;
-      while (j < src.length && /[a-z]/i.test(src[j])) j++;
+      if (src[j] === "/") { j++; while (j < src.length && /[a-z]/i.test(src[j])) j++; }
+      // An unterminated "regular expression" (a misread division) stops at
+      // the end of its line; the newline is left for the main loop.
       last = j - 1; i = j; continue;
     }
     if (c === "{") depth++;
@@ -187,6 +208,9 @@ export function mergeV8(covFiles, { root, scope = DEFAULT_SCOPE, read = (p) => f
       if (!f) {
         let src;
         try { src = read(path.join(root, rel)); } catch { continue; }
+        // Node drops a byte order mark before compiling, so V8's offsets
+        // count from the character after it.
+        if (src.charCodeAt(0) === 0xfeff) src = src.slice(1);
         f = { layout: countableLines(src), length: src.length, processes: [] };
         perFile.set(rel, f);
       }

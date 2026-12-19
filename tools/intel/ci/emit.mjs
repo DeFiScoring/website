@@ -19,7 +19,7 @@ import { record, testKey, assertionKey, validateArtifact, LIMITS } from "./schem
 import { checkName } from "../../../test/lib/run-summary.mjs";
 import { resolveLines } from "./assertion-source.mjs";
 import { collectExecution } from "./execution.mjs";
-import { readCoverageDir, mergeV8, summarise, reconcile, normaliseScope, DEFAULT_SCOPE } from "./coverage.mjs";
+import { readCoverageDir, mergeV8, summarise, reconcile, normaliseScope, RECORD_PATH, DEFAULT_SCOPE } from "./coverage.mjs";
 
 export const PRODUCER = Object.freeze({ name: "defi-test-runner", version: "1.0.0" });
 const MSG = 500;
@@ -167,6 +167,9 @@ export function coverageFrom(dir, { root, scope = DEFAULT_SCOPE }) {
     const merged = mergeV8(files, { root, scope });
     const summary = summarise(merged, { root, scope });
     const problems = reconcile(summary, merged);
+    // A file whose name a record cannot hold fails coverage as a whole
+    // rather than being left out of the totals.
+    if (summary.files.some((f) => f.path.length > 300 || !RECORD_PATH.test(f.path))) problems.push("coverage_path_unsupported");
     return problems.length ? { coverage: null, status: "failed", problems } : { coverage: summary, status: "enabled", problems: [] };
   } catch {
     return { coverage: null, status: "failed", problems: ["coverage_build_failed"] };
