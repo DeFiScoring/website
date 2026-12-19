@@ -522,10 +522,11 @@ for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.h
 
 /* ---------- #510: no claim that the platform runs code analysis ----------
  * Deployment-level code analysis (static analysis, fuzzing, symbolic
- * execution, formal verification) is an open owner decision (#510). Under
- * every option on the table today, and while it is undecided, no published
- * page may say the platform itself performs it. Third parties' own services
- * (the audit-firm directory) are descriptive and allowed. */
+ * execution, formal verification): the owner decided option 2, evidence-only
+ * use, on 2026-12-19 (docs/decisions/deployment-code-analysis.md). The
+ * platform runs no analyser, so no published page may say it performs one.
+ * Third parties' own services (the audit-firm directory) and findings cited
+ * as evidence are descriptive and allowed. */
 {
   const methods = "(?:static analysis|static analy[sz]er|fuzz(?:ing|er|es|ed)?|symbolic execution|formal(?:ly)? verif(?:y|ies|ied|ication))";
   const selfClaim = new RegExp(
@@ -546,6 +547,9 @@ for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.h
     !selfClaim.test("it does not perform static analysis of contract logic."));
   check("#510: the methodology states that the protocol score does not perform static analysis",
     /does not perform static analysis of contract logic/.test(methodology));
+  check("#510: the decision record names option 2 (evidence-only) with a date",
+    /^\*\*Status:\*\* decided \d{4}-\d{2}-\d{2}/m.test(read("docs/decisions/deployment-code-analysis.md")) &&
+    /\*\*Decision:\*\* option 2, evidence-only use/.test(read("docs/decisions/deployment-code-analysis.md")));
 }
 
 /* ---------- decision cards (#539, #542, #543, #544, #545) ----------
