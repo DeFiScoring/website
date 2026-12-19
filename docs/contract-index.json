@@ -527,7 +527,8 @@
    "status": "main",
    "owner_issue": 201,
    "note": "claimed for #201 by session 06 on #200 (issuecomment-7873950225) after the S03 integrator lane closed; PROBE_RESULTS_SCHEMA in worker/lib/source-probe-results-d1.js unchanged; additive, apart from product tables",
-   "sha256": "614536e9ad32a722535acbd60f7848c163e37a3eab446fbb62b146a8f7688cef"
+   "sha256": "614536e9ad32a722535acbd60f7848c163e37a3eab446fbb62b146a8f7688cef",
+   "pr": 1209
   }
  ],
  "tables": [
