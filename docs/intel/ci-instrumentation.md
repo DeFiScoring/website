@@ -24,8 +24,12 @@
 | provenance | `GITHUB_REPOSITORY`, `GITHUB_SHA`, `GITHUB_REF`, `GITHUB_EVENT_NAME`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `GITHUB_JOB`, `GITHUB_WORKFLOW`; producer `defi-test-runner` 1.0.0 |
 | run, attempt, job | The same variables. The conclusion and exit code are the runner's: `success` and 0, or `failure` and 1. |
 | test | One per SUITES entry: `test/<id>.mjs`, the runner's status (`passed`, `failed` or `incomplete`), counts, duration, exit code, signal and reason |
-| assertion | One per `PASS`/`FAIL` line, in order. The name is the text after `PASS`/`FAIL`, without the `→` detail. A repeated name gets occurrence 2, 3, and so on. `source_line_status: not_resolved` until INT-009. |
+| assertion | One per `PASS`/`FAIL` line, in order. A `PASS` name is the whole text after `PASS`; more than 2,000 real check names contain `→`, so nothing is cut from it. A `FAIL` line has the suite's detail cut, so the same check has the same name whether it passed or failed (see below). A repeated name gets occurrence 2, 3, and so on. `source_line_status: not_resolved` until INT-009. |
 | failure | One per failing check (`assertion`). If a suite did not pass but printed no failing check, it gets one failure saying how it ended: `timeout`, `signal`, `incomplete`, `crash` or `exit_code`. |
+
+Suites write the detail after a failing check in several ways. `checkName` in `test/lib/run-summary.mjs` cuts it at the most specific separator it finds, in this order: `  →  ` (the usual form), `  → `, the last ` → `, and two or more spaces followed by a JSON value (`{`, `[`, `"`, a number, `true`, `false`, `null`, `undefined`). A check whose own name contains ` → ` and whose detail uses a single-spaced arrow keeps its name up to the last arrow, so a detail that itself contains ` → ` would shorten the name. No current suite does this. The same cut is applied to failure reasons and messages, which also have absolute paths replaced by `<path>`.
+
+An artifact holds at most 450,000 assertion records (the record limit less 50,000 for the other records). Beyond that, assertions are dropped and the `ci-intel:` line on stderr says how many.
 
 Trust class:
 - `trusted-default-branch` only for a `push` to `refs/heads/main` (`CI_INTEL_DEFAULT_REF` overrides the ref).

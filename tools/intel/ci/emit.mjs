@@ -15,7 +15,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { record, testKey, assertionKey, validateArtifact } from "./schema.mjs";
+import { record, testKey, assertionKey, validateArtifact, LIMITS } from "./schema.mjs";
+import { checkName } from "../../../test/lib/run-summary.mjs";
 
 export const PRODUCER = Object.freeze({ name: "defi-test-runner", version: "1.0.0" });
 const MSG = 500;
@@ -47,15 +48,25 @@ export function provenanceFromEnv(env = process.env, { cwd = process.cwd(), now 
 }
 
 const iso = (t) => new Date(t).toISOString();
-const clip = (s) => { const t = String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim(); return (t || "(no message)").slice(0, MSG); };
+// Absolute paths (POSIX, home-relative, Windows, file: URLs) become <path>:
+// they say where a runner keeps files, not what failed.
+export const redactPaths = (s) => s
+  .replace(/file:\/\/\S+/g, "<path>")
+  .replace(/(?:^|(?<=[\s(\["'=:]))(?:~|[A-Za-z]:)?(?:[\\/][\w.@+-]+){2,}[\\/]?/g, "<path>");
+// A message or reason: one line, no check detail, no absolute path, at most 500 characters.
+export const clip = (s) => { const t = redactPaths(checkName(String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " "), { failed: true })).trim(); return (t || "(no message)").slice(0, MSG); };
+// Assertion records stop well below the schema's record limit; the rest are counted.
+export const ASSERTION_BUDGET = LIMITS.records - 50_000;
 
 /**
  * Builds the records for one runner invocation.
  * results: test/run.mjs rows ({ name, code, signal, status, reason, passed,
  *   total, ms, startedAt, timedOut, firstFailure, assertions, assertionsDropped })
  */
-export function buildRecords({ results, provenance, startedAt, finishedAt, exitCode, testDir = "test" }) {
+export function buildRecords({ results, provenance, startedAt, finishedAt, exitCode, testDir = "test", assertionBudget = ASSERTION_BUDGET }) {
   const out = [];
+  let budget = assertionBudget;
+  out.dropped = 0;
   const prv = record("provenance", provenance);
   const P = { provenance: prv.id };
   out.push(prv);
@@ -88,6 +99,7 @@ export function buildRecords({ results, provenance, startedAt, finishedAt, exitC
     const seen = new Map();
     let ordinal = 0, failOrdinal = 0;
     for (const a of r.assertions || []) {
+      if (budget-- <= 0) { out.dropped++; continue; }
       const name = a.name || "(unnamed check)";
       const occurrence = (seen.get(name) || 0) + 1; seen.set(name, occurrence);
       const asr = record("assertion", {
@@ -133,11 +145,12 @@ export function emitFromRunner({ file, results, startedAt, finishedAt = Date.now
   let res;
   try {
     const provenance = provenanceFromEnv(env, { cwd, now: finishedAt });
-    res = writeArtifact(file, buildRecords({ results, provenance, startedAt, finishedAt, exitCode }));
+    const recs = buildRecords({ results, provenance, startedAt, finishedAt, exitCode });
+    res = { ...writeArtifact(file, recs), dropped: recs.dropped };
   } catch (e) {
     res = { written: false, records: 0, errors: [{ code: "build_failed", field: null }] };
   }
-  const dropped = Array.isArray(results) ? results.reduce((n, r) => n + (r?.assertionsDropped || 0), 0) : 0;
+  const dropped = (Array.isArray(results) ? results.reduce((n, r) => n + (r?.assertionsDropped || 0), 0) : 0) + (res?.dropped || 0);
   log(res.written
     ? `ci-intel: wrote ${res.records} records to ${file}${dropped ? ` (${dropped} check line(s) over the per-suite cap not recorded)` : ""}`
     : `ci-intel: artifact not written (${res.errors.map((e) => e.code + (e.field ? `:${e.field}` : "")).join(", ")}); the test result is unaffected`);

@@ -16,8 +16,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { validateArtifact, testKey } from "../tools/intel/ci/schema.mjs";
-import { buildRecords, provenanceFromEnv, writeArtifact, emitFromRunner, toJsonl, PRODUCER } from "../tools/intel/ci/emit.mjs";
-import { createScanner, ASSERTION_CAP } from "./lib/run-summary.mjs";
+import { buildRecords, provenanceFromEnv, writeArtifact, emitFromRunner, toJsonl, PRODUCER, clip, redactPaths, ASSERTION_BUDGET } from "../tools/intel/ci/emit.mjs";
+import { createScanner, ASSERTION_CAP, checkName } from "./lib/run-summary.mjs";
+import { LIMITS } from "../tools/intel/ci/schema.mjs";
 import { suiteResult } from "./lib/suite-result.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -76,7 +77,7 @@ const T = Object.fromEntries(kind("test").map((t) => [t.suite, t]));
 check("one test record per suite, in SUITES order", kind("test").map((t) => t.suite).join() === SUITES.map(([n]) => n).join(), kind("test").map((t) => t.suite));
 check("s-pass: passed 3/3 with three assertions, the repeated name as occurrences 1 and 2", T["s-pass"]?.status === "passed" && T["s-pass"].checks_passed === 3 && T["s-pass"].checks_total === 3 && (() => {
   const as = kind("assertion").filter((a) => a.test === T["s-pass"].id);
-  return as.length === 3 && as[0].name === "adds two numbers" && as[0].occurrence === 1 && as[1].occurrence === 2 && as[0].key !== as[1].key && as[2].name === "café → ok" && as.every((a, i) => a.ordinal === i + 1 && a.outcome === "passed");
+  return as.length === 3 && as[0].name === "adds two numbers" && as[0].occurrence === 1 && as[1].occurrence === 2 && as[0].key !== as[1].key && as[2].name === "café crème ok" && as.every((a, i) => a.ordinal === i + 1 && a.outcome === "passed");
 })(), T["s-pass"]);
 const failsOf = (s) => kind("failure").filter((f) => f.test === T[s]?.id);
 check("s-fail: failed 1/2, the failing check is an assertion failure without its detail", T["s-fail"]?.status === "failed" && T["s-fail"].checks_passed === 1 && T["s-fail"].exit_code === 1 && failsOf("s-fail").length === 1 && failsOf("s-fail")[0].kind === "assertion" && failsOf("s-fail")[0].message === "rejects an invalid input" && !text.includes('{\\"got\\":1}'), failsOf("s-fail"));
@@ -141,6 +142,32 @@ const sc1 = createScanner({ collectAssertions: true }); sc1.feed("PASS  a\nFAIL 
 check("with collectAssertions it keeps names and outcomes in order, without FAIL detail", JSON.stringify(e1.assertions) === JSON.stringify([{ outcome: "passed", name: "a" }, { outcome: "failed", name: "b" }]) && e1.passed === e0.passed && e1.total === e0.total);
 const sc2 = createScanner({ collectAssertions: true }); sc2.feed(Array.from({ length: ASSERTION_CAP + 5 }, (_, i) => `PASS  c${i}`).join("\n") + "\n"); const e2 = sc2.end();
 check("names are capped per suite; the overflow is counted, not silently lost", e2.assertions.length === ASSERTION_CAP && e2.assertionsDropped === 5 && e2.lines.pass === ASSERTION_CAP + 5);
+
+// ---- review findings: one identity per check, no detail, no absolute paths, bounded size
+const styles = [
+  ["PASS  [3] owner can read", "FAIL  [3] owner can read  → {\"status\":403,\"token\":\"abc\"}"],   // security-authz-identity
+  ["PASS  [4] shared read", "FAIL  [4] shared read → {\"x\":1}"],                                         // security-authz-sharing, -control-plane
+  ["PASS  usage settles once", "FAIL  usage settles once  {\"got\":1}"],                                  // pro-flows, pro-news, pro-usage
+  ["PASS  default style", "FAIL  default style  →  {\"y\":2}"],                                          // the usual "  →  "
+  ["PASS  undefined detail", "FAIL  undefined detail  undefined"],
+];
+for (const [p, f] of styles) {
+  const a = createScanner({ collectAssertions: true }); a.feed(p + "\n"); const na = a.end().assertions[0].name;
+  const b = createScanner({ collectAssertions: true }); b.feed(f + "\n"); const nb = b.end().assertions[0].name;
+  check(`a check keeps its name (and so its key) when it fails: ${JSON.stringify(f.slice(6, 40))}`, na === nb && !/[{→]|undefined$/.test(nb), { na, nb });
+}
+check("a PASS name is kept whole, arrows included", checkName("cli: ready → 0") === "cli: ready → 0" && checkName("keeps 2  spaces 3") === "keeps 2  spaces 3");
+for (const [f, want] of [["cli: ready → 0  →  {\"got\":1}", "cli: ready → 0"], ["[4] a → b → {\"x\":1}", "[4] a → b"], ["[3] a → b  → detail", "[3] a → b"], ["plain failure", "plain failure"]]) {
+  check(`a FAIL name with an arrow of its own keeps it: ${JSON.stringify(f.slice(0, 30))}`, checkName(f, { failed: true }) === want, checkName(f, { failed: true }));
+}
+const leakRecs = one({ name: "x", code: 1, status: "failed", passed: 0, total: 1, ms: 1, reason: "exit 0 but a FAIL line was printed: rejects  →  {\"token\":\"tok3nZZ\"}", assertions: [{ outcome: "failed", name: "rejects" }] });
+check("a test reason never carries check detail", !toJsonl(leakRecs).includes("tok3nZZ"), leakRecs.find((r) => r.schema === "ci-intel/test/1").reason);
+const paths = clip("crashed: Error: ENOENT open '/home/runner/work/repo/x.json' at file:///tmp/a/b.mjs:3; C:\\Users\\me\\a.js; ~/.npm/_logs/x.log; (/opt/node/lib/x.js)");
+check("absolute paths in messages become <path>: POSIX, file: URL, Windows, home", !/home\/runner|\/tmp\/a|Users|\.npm|\/opt\/node/.test(paths) && (paths.match(/<path>/g) || []).length === 5, paths);
+check("relative paths and ratios are kept", redactPaths("test/alpha.mjs failed 1/2") === "test/alpha.mjs failed 1/2");
+const big = buildRecords({ results: [{ name: "x", code: 1, status: "failed", passed: 0, total: 10, ms: 1, assertions: Array.from({ length: 10 }, (_, i) => ({ outcome: i % 2 ? "failed" : "passed", name: `c${i}` })) }], provenance: prov, startedAt: 0, finishedAt: 1, exitCode: 1, assertionBudget: 4 });
+check("assertions past the record budget are dropped and counted; the artifact still validates", big.filter((r) => r.schema === "ci-intel/assertion/1").length === 4 && big.dropped === 6 && validateArtifact(toJsonl(big)).ok, big.dropped);
+check("the default budget leaves room under the schema's record limit", ASSERTION_BUDGET <= LIMITS.records - 10000);
 
 // ---- workflow: the artifact is uploaded without changing the gate
 const wf = fs.readFileSync(path.join(root, ".github/workflows/tests.yml"), "utf8");

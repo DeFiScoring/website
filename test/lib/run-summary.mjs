@@ -61,6 +61,25 @@ const strip = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
 // in order (at most ASSERTION_CAP per suite) for the CI intelligence records
 // (INT-008, #1076); without it the scanner keeps counts only, as before.
 export const ASSERTION_CAP = 20000;
+// The name of a check, the same whether it passed or failed (INT-008). A
+// PASS line is the name. A FAIL line is the name plus the detail a suite
+// appends, written in one of several ways; the detail is cut, trying the
+// most specific separator first, so the name is never cut inside itself
+// (2,000+ check names contain "→"):
+//   "  →  x"            the usual form              -> first occurrence
+//   "  → x"             security-authz-identity     -> first occurrence
+//   " → x"              security-authz-sharing,     -> last occurrence
+//                       security-authz-control-plane
+//   "  {json}" etc.     pro-flows, pro-news, pro-usage -> first occurrence
+export function checkName(text, { failed = false } = {}) {
+  const t = String(text);
+  if (!failed) return t.trim();
+  let i = t.indexOf("  →  ");
+  if (i < 0) i = t.indexOf("  → ");
+  if (i < 0) i = t.lastIndexOf(" → ");
+  if (i < 0) { const m = / {2,}(?:[{["]|-?\d|true\b|false\b|null\b|undefined\b)/.exec(t); i = m ? m.index : -1; }
+  return (i >= 0 ? t.slice(0, i) : t).trim();
+}
 export function createScanner({ collectAssertions = false } = {}) {
   const carry = { out: "", err: "" };
   const s = { pass: 0, fail: 0, firstFail: null, lastFail: null, lastPass: null, final: null, finals: 0, refused: 0, tail: "", lines: 0, knownFailures: null };
@@ -74,9 +93,9 @@ export function createScanner({ collectAssertions = false } = {}) {
   const line = (raw) => {
     const l = strip(raw).replace(/\r$/, "");
     s.lines++;
-    if (PASS_LINE.test(l)) { s.pass++; s.lastPass = l.replace(/^PASS\s+/, "").slice(0, 200); keep("passed", l.replace(/^PASS\s+/, "")); return; }
+    if (PASS_LINE.test(l)) { s.pass++; s.lastPass = l.replace(/^PASS\s+/, "").slice(0, 200); keep("passed", checkName(l.replace(/^PASS\s+/, ""))); return; }
     let m = FAIL_LINE.exec(l);
-    if (m) { s.fail++; const t = failText(m[1]); if (s.firstFail === null) s.firstFail = t; s.lastFail = t; keep("failed", m[1].split("  →  ")[0]); return; }
+    if (m) { s.fail++; const t = failText(m[1]); if (s.firstFail === null) s.firstFail = t; s.lastFail = t; keep("failed", checkName(m[1], { failed: true })); return; }
     if (l.startsWith(SUITE_RESULT_PREFIX)) {
       let j = null;
       try { j = JSON.parse(l.slice(SUITE_RESULT_PREFIX.length)); } catch { /* malformed: treated as no result */ }
