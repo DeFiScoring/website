@@ -147,6 +147,23 @@ check("fuzz: 3,000 mutated batches never throw", crashes === 0, crashes);
 check("fuzz: every rejection uses a documented code", unknownCodes.size === 0, [...unknownCodes]);
 check("fuzz: some mutations still pass (the fuzz is not trivially all-reject)", accepted > 0, accepted);
 
+// 5a. Provenance header fields (INT-016 patterns).
+{
+  const base = fs.readFileSync(path.join(FIX, "valid-header-only.jsonl"), "utf8").trim();
+  const withH = (o) => bytes(JSON.stringify({ ...JSON.parse(base), ...o }) + "\n");
+  const ok = validateBatch(withH({ source_run_id: 7, source_run_attempt: 2, source_workflow: "CI (node)", source_artifact: "test-results_v1.jsonl" }), { registry });
+  check("provenance: workflow, artifact, run id and attempt accepted", ok.ok && ok.header.source_workflow === "CI (node)", ok);
+  for (const [name, o, code, p] of [
+    ["workflow with trailing space", { source_workflow: "CI " }, "pattern_mismatch", "source_workflow"],
+    ["workflow with a control character", { source_workflow: "CI\u0007" }, "pattern_mismatch", "source_workflow"],
+    ["artifact with a slash", { source_artifact: "a/b" }, "pattern_mismatch", "source_artifact"],
+    ["run attempt over 1000", { source_run_attempt: 1001 }, "out_of_range", "source_run_attempt"],
+  ]) {
+    const r = validateBatch(withH(o), { registry });
+    check(`provenance: ${name} → ${code}`, !r.ok && r.error.code === code && r.error.path === p, r);
+  }
+}
+
 // 5b. Contract drift: the versioned contract and the module agree.
 {
   const c = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/payload-validation.v1.json"), "utf8"));

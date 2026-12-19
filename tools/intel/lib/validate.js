@@ -264,7 +264,13 @@ export const BATCH_HEADER_V1 = Object.freeze({
     source_repository: { type: "string", pattern: /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/ },
     source_commit: { type: "string", format: "sha1" },
     source_run_id: { type: "integer", min: 1, optional: true },
-    source_run_attempt: { type: "integer", min: 1, optional: true },
+    source_run_attempt: { type: "integer", min: 1, max: 1000, optional: true },
+    // Provenance for quarantine (INT-016, tools/intel/lib/quarantine.js
+    // PATTERNS): the workflow and the artifact the batch was collected from.
+    // Optional here; the ingestion Worker (INT-013) requires them together
+    // with the run id and attempt.
+    source_workflow: { type: "string", maxBytes: 200, pattern: /^[A-Za-z0-9_.\/()-](?:[A-Za-z0-9 _.\/()-]{0,198}[A-Za-z0-9_.\/()-])?$/, optional: true },
+    source_artifact: { type: "string", maxBytes: 128, pattern: /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/, optional: true },
   },
 });
 

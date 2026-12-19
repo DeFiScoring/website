@@ -19,7 +19,10 @@ Every uploaded batch is validated **before** any other step (classification, sto
 | `record_count` | integer ≥ 0, equal to the number of records that follow |
 | `source_repository` | `owner/name` |
 | `source_commit` | 40-hex commit id |
-| `source_run_id`, `source_run_attempt` | optional positive integers |
+| `source_run_id`, `source_run_attempt` | optional positive integers (attempt at most 1000) |
+| `source_workflow`, `source_artifact` | optional; the workflow name and artifact name, using INT-016's provenance patterns |
+
+The ingestion Worker (INT-013) needs the run id, attempt, workflow and artifact to record quarantine provenance (INT-016), so it refuses a header without them. The validator keeps them optional so that other producers, such as local fixtures, do not have to invent them.
 
 - **Every later line is a record.** It is routed on `record_type` and `schema_version` to a registered schema. `record_id` is unique within the batch.
 

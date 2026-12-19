@@ -55,7 +55,9 @@
       "source_repository": "required",
       "source_commit": "required",
       "source_run_id": "optional",
-      "source_run_attempt": "optional"
+      "source_run_attempt": "optional",
+      "source_workflow": "optional",
+      "source_artifact": "optional"
     }
   },
   "record_envelope": [
