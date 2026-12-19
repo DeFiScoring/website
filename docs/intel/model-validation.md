@@ -6,12 +6,12 @@ This module records what a financial methodology version is, checks its evaluati
 
 | File | Role |
 | --- | --- |
-| `tools/intel/finance/methodology.js` | Content-addressed `MethodologyVersion` and `DatasetVersion` records, validation, diff, lineage and a create-only store |
+| `tools/intel/finance/methodology.js` | Content-addressed `MethodologyVersion` and `DatasetVersion` records, the declared `validation_inputs`, validation, diff, lineage and a create-only store |
 | `tools/intel/finance/leakage.js` | Overlap between evaluation data and training, calibration or retrieval data, and evaluation answer keys found in corpora |
 | `tools/intel/finance/drift.js` | Population and score drift (PSI and KS) between a reference window and a current window |
-| `tools/intel/finance/validation-report.js` | `buildValidationReport`, `qualificationGate`, `promote` (a recommendation record only), the claim lint and the mirrored vocabularies |
-| `tools/intel/contracts/model-validation.v1.json` | Schemas for the records, the report, the gate result, the recommendation and every enum |
-| `test/intel-model-validation.mjs` | Unit, determinism, leakage, drift, gate, adversarial, mirror and end-to-end checks |
+| `tools/intel/finance/validation-report.js` | `buildValidationReport`, `qualificationGate`, `promote` (a recommendation record only), the wording lint and the mirrored vocabularies |
+| `tools/intel/contracts/model-validation.v1.json` | Schemas for the records, the report, the gate result, the recommendation, every enum, the field allowlists and the lint vocabulary |
+| `test/intel-model-validation.mjs` | Unit, determinism, leakage, drift, gate, adversarial, mirror, review-regression and end-to-end checks |
 | `test/fixtures/intel-model-validation/` | Two **synthetic** candidates and their pinned hashes |
 
 Run: `node --import ./test/lib/net-guard.mjs test/intel-model-validation.mjs` (offline; node built-ins plus the repository's existing `@noble/hashes` for the `worker/lib` cross-checks).
@@ -29,18 +29,29 @@ Three dependencies are not merged. Their outputs are accepted as injected, alrea
 
 No `tools/intel/lib/signature.js` exists on this base. The release signature is therefore defined here as an Ed25519 signature, verified with `node:crypto`, over the UTF-8 bytes `intel.validation-report-release/1\n<report_hash>`. The trusted keys and the revocation list are inputs. When #1086 lands, its key distribution and revocation feed should replace these inputs, and the record shape should be reconciled with it.
 
-The gate policy is also an input. `PROVISIONAL_GATE_POLICY` requires the three finance kinds, reviewer independence `separate_person` or stronger, and a drift scan. It is a fixture default and not a decision. Who validates is still #527's decision (`worker/lib/model-validation.js` fails closed on that). With no policy, the gate refuses with `gate_policy_unset`.
+## Trust model
+
+The gate trusts nothing stored in the report except its inputs, and trusts the caller for policy, keys and revocations:
+
+- **Report.** The report carries its raw inputs (`inputs`: methodology, evidence, leakage scan, drift scan, admission, claims). The gate snapshots the report once (no getter or Proxy trap is read twice). It checks `report_hash` over the snapshot, rebuilds the report from `inputs`, and refuses with `report_invalid` unless the rebuilt `report_hash` equals the stored one. It then evaluates only the rebuilt snapshot, so stored derived fields (`problems`, `lint`, summaries) are never trusted. A producer who rewrites a derived field and re-hashes gets `report_invalid`.
+- **Scans.** The leakage and drift scans are bound to the methodology's declared `validation_inputs`: a narrower, empty or substituted scan gives `leakage_scan_unbound` or `drift_scan_unbound`.
+- **Policy.** The policy is an input supplied by the caller, snapshotted once. The gate result and the recommendation carry `policy_hash`: SHA-256 of the canonical JSON of the policy without `policy_id`. `PINNED_POLICY_HASHES` pins known ids to their hash, so a policy reusing a pinned id with other content gives `policy_id_mismatch`. A caller can still supply a weaker policy under a new id; that gate result then carries a different `policy_hash`. **Whoever consumes a gate result must check `policy_hash` against a policy they trust.**
+- **Keys and revocations.** Supplied by the caller and snapshotted once. Each trusted key has a `role`, and the signature's `signer_role` must equal it.
+
+`PROVISIONAL_GATE_POLICY` (`intel-finance-provisional-2`) requires the three finance kinds, reviewer independence `separate_person` or stronger, a drift scan, a record-level leakage scan, and declared answer keys and corpora. It is a fixture default and not a decision. Who validates is still #527's decision (`worker/lib/model-validation.js` fails closed on that). With no policy, the gate refuses with `gate_policy_unset`.
 
 ## Interfaces
 
 ### Methodology versions (`methodology.js`)
 
 - `createMethodologyVersion(input)` returns a deep-frozen record. Its `id` is `"sha256:" + SHA-256(canonicalJson(record without id))`. Datasets are sorted by name, so input order and key order do not change the id. Malformed input throws `MethodologyError("methodology_invalid")`.
-- Fields: `schema`, `methodology_id` (slug), `semver`, `parent` (an id or null), `document_hash`, `parameters_hash`, `datasets[]`, `calibration`, `limitations[]` (required and non-empty), `created_at`, `author_role` (a role name, never a person).
+- Fields (an allowlist, `FIELDS`; any other field is `unknown_field`): `schema`, `methodology_id` (slug), `semver`, `parent` (an id or null), `document_hash`, `parameters_hash`, `datasets[]`, `calibration`, `limitations[]` (required and non-empty), `created_at`, `author_role` (a role name, never a person), `validation_inputs`.
 - `DatasetVersion`: `name`, `content_hash`, `role` ∈ `train`, `calibration`, `validation`, `holdout`, `retrieval`; `as_of {start, end}`; `provenance {source, collected_by_role, collected_at}`; `rights {status ∈ cleared|pending|restricted|refused, ref}`. At least one `validation` or `holdout` dataset is required.
+- `validation_inputs` declares what the scans must cover: `embargo_seconds` (the minimum embargo), `answer_keys` (`leakage.answerKeysHash(...)` or `"none"`), `corpora` (`leakage.corporaHash(...)` or `"none"`), `drift_indicators` (`score`, `feature:<key>`) and `drift_min_samples`.
 - `calibration`: `status` is `executed` (requires `measured`, `executed_at` and a declared calibration dataset), `proposed` (may not carry results) or `not_applicable` (requires a reason).
+- Timestamps are checked with `isIsoTime`: the ISO pattern plus a round trip through `Date`. `24:00:01`, month 13 and 30 February are refused, not rolled over.
 - `methodologyProblems(record)`, `verifyMethodology(record)`. The second recomputes the id; a record mutated after hashing gives `content_hash_mismatch`.
-- `diffMethodology(a, b)` returns the semver bump, whether the parameters changed, field changes, datasets added/removed/changed, and limitations added/removed. For a direct child it also flags `semver_not_increased` and `parameters_changed_in_patch`.
+- `diffMethodology(a, b)` returns the semver bump, whether the parameters changed, field changes (including `validation_inputs`), datasets added/removed/changed, and limitations added/removed. For a direct child it also flags `semver_not_increased` and `parameters_changed_in_patch`.
 - `lineage(store, id)` returns the parent chain. It flags `parent_missing`, `lineage_cycle`, `lineage_semver` and `lineage_family`.
 - `memoryMethodologyStore()` is create-only. Re-putting identical content is a no-op. The same `methodology_id@semver` with different content is `immutable_conflict`. The same id with different content is `content_hash_mismatch`. A parent must already be stored. `put` never throws.
 - `canonicalJson` mirrors `worker/lib/model-registry.js` `canonicalJson` by name and behaviour. `parameters_hash` is therefore `"sha256:" + paramsHash(parameters)`. The test checks both against the registry.
@@ -54,58 +65,79 @@ The gate policy is also an input. `PROVISIONAL_GATE_POLICY` requires the three f
 | `dataset_duplicate` | critical | The evaluation and source datasets share a `content_hash` |
 | `record_hash_overlap` | critical | The same record content hash appears in both |
 | `record_key_overlap` | high | The same record key appears in both with different content |
-| `window_overlap` | critical | The `as_of` windows intersect |
+| `window_overlap` | critical | The `as_of` windows intersect; touching end points count |
 | `window_after_eval` | critical | The source window starts after the evaluation window ends |
 | `window_embargo` | high | `source.end + embargo > eval.start`; the walk-forward rule in `scripts/validation/walk-forward.mjs` |
 | `record_look_ahead` | high | A source record has `observed_at + embargo > eval.start` |
-| `answer_key_in_corpus` | critical | An evaluation answer key, after normalisation, equals a corpus document or passage by SHA-256, or is contained in a document (answers of at least `min_answer_chars`, default 24) |
-| `input_invalid` | critical | The input could not be checked. This is never a silent pass |
+| `answer_key_in_corpus` | critical | An evaluation answer key is found in a corpus (see matching) |
+| `input_invalid` | critical | The input could not be checked, including any timestamp that fails `isIsoTime` |
 
-Normalisation applies Unicode NFKC and lower case, and turns every run of non-letter, non-digit characters into one space. Passages are split on blank lines and sentence ends. Findings are sorted by severity, code, evaluation and source. The scan carries a `leakage_hash`, and `verifyLeakage` recomputes it. **Any finding blocks the gate.**
+Normalisation (`normaliseText`): remove format characters (`\p{Cf}`: zero-width spaces and joiners, soft hyphens, bidi marks), apply NFKC and lower case, fold `CONFUSABLES` (Cyrillic and Greek letters that look like Latin ones, and dotless i), then turn every run of non-letter, non-digit characters into one space.
+
+Matching: an answer of at least `min_answer_chars` (default 24) normalised characters matches when it is a substring of the whole normalised document, so it is found across passage breaks. A shorter answer matches when it occurs at word boundaries inside one passage (passages are split on blank lines and sentence ends). Short answers can match unrelated text; such a false positive blocks the gate.
+
+The scan records what it checked in `inputs`: each dataset's name, role, content hash, window, record count and record hash; the answer-key count and `answer_keys_hash`; the corpus count and `corpora_hash`; and `min_answer_chars`. Findings are sorted by severity, code, evaluation and source. The scan carries a `leakage_hash`, and `verifyLeakage` recomputes it. **Any finding blocks the gate.**
 
 ### Drift (`drift.js`)
 
-- `psi(reference, current, { bins = 10, edges, epsilon = 1e-4 })`. Interior cut points are reference quantiles, `cut_k = sorted_ref[ceil(k·n/B) − 1]` for k = 1..B−1, with duplicates removed; explicit ascending `edges` may replace them. A value goes in bin j, where j is the number of cut points strictly below it. Zero shares are replaced by `epsilon`. PSI = Σ (c − r) · ln(c / r).
+- `psi(reference, current, { bins = 10, edges, epsilon = 1e-4 })`. Interior cut points are reference quantiles, `cut_k = sorted_ref[ceil(k·n/B) − 1]` for k = 1..B−1, with duplicates removed; explicit ascending `edges` may replace them. A value goes in bin j, where j is the number of cut points strictly below it. Zero shares are replaced by `epsilon`. PSI = Σ (c − r) · ln(c / r). Each bin reports `upper`, `ref_count`, `cur_count` and `term`.
 - `ks(reference, current)` is the exact two-sample statistic `max |i·m − j·n| / (n·m)`, the same construction as `worker/lib/model-monitoring.js`. The numerator and denominator are kept.
-- `driftScan({ reference, current, thresholds, bins, epsilon, min_samples })` computes indicators `score` and `feature:<key>`. Each has a PSI and a KS status from `model-monitoring` `INDICATOR_STATUS`: within limits, breached, limit not set, insufficient history.
-- Thresholds are inputs. The defaults are `PENDING`, the same object as `model-monitoring`, so an unset limit is reported as limit not set and never as a pass. A limit needs `max` and a `source`.
+- `driftScan({ reference, current, thresholds, bins, epsilon, min_samples })` computes indicators `score` and `feature:<key>`. Each has a PSI and a KS status from `model-monitoring` `INDICATOR_STATUS`: within limits, breached (value strictly greater than `max`), limit not set, insufficient history (fewer than `min_samples` on a side). Windows are optional `{start, end}` round-trip timestamps.
+- Thresholds are inputs. A limit is exactly `PENDING` (the same object as `model-monitoring`, compared by content) or exactly `{ max, source }`; anything else, such as a limit that also carries `pending` or `value` markers, makes the scan invalid (`threshold_invalid`). `per_indicator` limits replace the global limit for one statistic of one indicator and are validated the same way. `thresholds: null` gives `valid: false`; the function does not throw on malformed input.
 - Values are rounded to 9 decimal places. The tests check hand-computed answers within a tolerance of 1e-9. The scan carries a `drift_hash`, and `verifyDrift` recomputes it.
 
 ### Report, gate and recommendation (`validation-report.js`)
 
-- `buildValidationReport({ methodology, evidence, leakage, drift, admission, claims, now, synthetic })`. `now` is required and is the only time source. The report is deterministic: the same inputs give byte-identical `canonicalJson` and the same `report_hash`, which covers everything except `report_hash` and `release_signature`. Content problems are recorded and never thrown.
-- Evidence items: `kind`, `ref`, `status` (`executed` or `proposed`), `statement`. An executed item needs `artifact_hash`, `measured {total, passed, failed}`, `executed_at` and `executor_role`. A proposed item may not carry results, an execution time or a review. A `review` holds `reviewer_role`, `independence`, `outcome` and `at`.
+- `buildValidationReport({ methodology, evidence, leakage, drift, admission, claims, now, synthetic })`. `now` is required, must pass `isIsoTime`, and is the only time source. The report stores its inputs (snapshotted; evidence and claims sorted, with a canonical-JSON tiebreak) and the findings derived from them. The same inputs give byte-identical `canonicalJson` and the same `report_hash`, which covers everything except `report_hash` and `release_signature`. Content problems are recorded and never thrown.
+- Evidence items (allowlist: `kind`, `ref`, `status`, `statement`, `artifact_hash`, `measured`, `executed_at`, `executor_role`, `review`). An executed item needs `artifact_hash`, `measured {total, passed, failed, skipped?, metrics?}` with `passed + failed + skipped = total` and `total > 0`, `executed_at` and `executor_role`. A proposed item may not carry results, an execution time, an artifact hash or a review. A `review` holds `reviewer_role`, `independence`, `outcome`, `at` (not before `executed_at`), and optional `ref` and `notes`. Duplicate `ref`s are `ref_duplicated`.
+- Admission (allowlist: `decision`, `reviewer_role`, `independence`, `at`, `ref`, `covers`, `notes`); `at` and `ref` are required.
 - `claims[]` are `{ text, evidence_refs }`. Every claim must cite executed evidence that has measured results.
-- `lintClaims(texts)` refuses `REFUSED_WORDS` (from `model-monitoring`), `VALIDATION_REFUSED_PHRASES` (from `model-validation`), `BANNED_PHRASES` (from `walk-forward`), and the intel words "qualified", "qualifies", "predictive", "predictively" and "guaranteed". It reads limitations, evidence statements, review notes, claims and admission notes.
-- `attachReleaseSignature(report, signature)`, `releaseSigningPayload(report)`, `verifyReport(report)`.
-- `qualificationGate(report, { policy, trusted_keys, revocations })` returns `{ qualified, blockers }`. It fails closed.
-- `promote(model, report, gateOptions)` returns a recommendation record: `open_change_control` with the next forward edge from `ALLOWED_EDGES`, or `refused` with blockers. It has **no side effects**: it writes, calls and transitions nothing.
+- Wording lint (`lintText`, `lintClaims`, `lintAll`): every string in the report inputs is linted, including object keys. Refused: `REFUSED_WORDS` (from `model-monitoring`), `VALIDATION_REFUSED_PHRASES` (from `model-validation`), `BANNED_PHRASES` (from `walk-forward`), `INTEL_REFUSED_WORDS` (qualified, qualifies, qualify, predictive, predictively, guaranteed, certifiable, production, production-ready, validated, approved, ready), `INTEL_REFUSED_PHRASES` and a small `NON_ENGLISH_REFUSED_WORDS` set. Text is folded first: `\p{Cf}` removed, NFKC, lower case, confusables folded, `i/l/1/|/!` and `0/o` read alike, and spaced-out single letters joined (`Q U A L I F I E D`). In `methodology.limitations` only, a hit preceded by a negation cue (`NEGATION_CUES`) in the same clause is allowed ("not qualified", "no compliance review", "does not predict", "nothing here is guaranteed"); the same text anywhere else is refused.
+- `attachReleaseSignature(report, signature)`, `releaseSigningPayload(report)`, `verifyReport(report)`, `decodeSignature(s)`, `keyFingerprint(publicKey)`, `policyHash(policy)`.
+- `qualificationGate(report, { policy, trusted_keys, revocations })` returns `{ qualified, blockers, report_hash, policy_id, policy_hash }`. It snapshots every argument once and does not throw.
+- `promote(model, report, gateOptions)` returns a recommendation record: `open_change_control` with the next forward edge from `ALLOWED_EDGES` (`draft>shadow`, `shadow>canary` or `canary>active`), or `refused` with blockers. It names the `policy_hash` the gate ran under. It has **no side effects**: it writes, calls and transitions nothing; the edge is a suggestion for change control (#185) to act on or not.
 
-### Gate blockers
+### Gate rules and blockers
 
-A blocker is `code[:detail]`.
+A blocker is `code[:detail]`. The gate requires, under the given policy:
+
+- the report intact and self-consistent; the methodology valid, with limitations, cleared rights and executed (or not applicable) calibration;
+- a leakage scan with no findings, bound to `validation_inputs`;
+- when the policy requires drift, a drift scan bound to `validation_inputs` in which every indicator has a measured limit, enough history and no breach;
+- for each required evidence kind, at least one executed item with **every check passed** (`failed = 0` and `skipped = 0`, so `passed = total`), reviewed at or above the policy independence by a role that is neither the author nor the executor; any executed item that failed or was incomplete also blocks;
+- claims backed by executed, measured evidence, and no refused wording anywhere in the inputs;
+- independent knowledge admission covering every source dataset;
+- a release signature that verifies under a trusted key whose role equals `signer_role`, is not revoked, and whose signer is not the author, an executor, a reviewer or the admission reviewer.
 
 | Code | Meaning |
 | --- | --- |
-| `gate_policy_unset`, `gate_policy_invalid` | No policy, or a malformed policy |
-| `report_invalid`, `report_hash_mismatch` | The input is not a report, or the report changed after hashing. Nothing else is evaluated |
+| `gate_policy_unset`, `gate_policy_invalid` | No policy, or a malformed policy (unknown field, getter, wrong type) |
+| `policy_id_mismatch` | A pinned `policy_id` with content that does not hash to its pin |
+| `report_invalid`, `report_hash_mismatch` | The input is not a well-formed report, its derived fields do not match a rebuild from its inputs, or it changed after hashing. Nothing else is evaluated |
 | `methodology_invalid` | The methodology is malformed or does not match its id |
 | `limitations_missing` | No methodology limitations |
 | `rights_not_cleared` | A dataset's rights status is not `cleared` |
 | `calibration_not_executed` | Calibration is only proposed |
 | `leakage_not_assessed`, `leakage_record_tampered`, `leakage_detected` | Leakage was not scanned, the scan record changed, or the scan has a finding |
-| `drift_not_assessed`, `drift_record_tampered`, `drift_invalid`, `drift_breached` | Drift was not scanned (when the policy requires it), the scan changed, the scan is invalid, or a measured limit is breached |
-| `evidence_invalid` | A malformed evidence item |
+| `leakage_scan_unbound` | The scan does not cover the declared datasets (name, role, content hash, window), records, embargo, answer keys or corpora; `"none"` is accepted only where the policy allows it |
+| `drift_not_assessed`, `drift_record_tampered`, `drift_invalid` | Drift was not scanned (when required), the scan changed, or the scan is invalid |
+| `drift_scan_unbound` | The scan misses a declared indicator or uses a lower `min_samples` than declared |
+| `drift_breached`, `drift_limit_not_set`, `drift_insufficient_history` | A measured limit is breached; or, when drift is required, a limit is still pending or a side has too few samples |
+| `evidence_invalid` | A malformed evidence item (including unknown fields and duplicate refs) |
 | `evidence_missing` | A required kind is absent |
 | `evidence_not_executed` | A required kind is only proposed |
 | `evidence_failed` | Executed evidence measured failures, or its review failed |
-| `evidence_unreviewed` | A required kind has no independent review |
+| `evidence_incomplete` | Executed evidence skipped checks |
+| `evidence_unreviewed` | A required kind has no review |
 | `independence_insufficient` | The review's independence is below the policy level (`INDEPENDENCE_LEVELS` order; a stronger level satisfies a weaker one) |
 | `reviewer_not_independent` | The reviewer role is the author or the executor |
+| `claim_invalid` | A claim with unknown fields, no text or malformed refs |
 | `claim_refused` | The lint found refused wording |
 | `claim_without_measured_evidence` | A claim cites nothing executed and measured |
-| `admission_missing`, `admission_not_admitted`, `admission_reviewer_is_author`, `admission_independence_insufficient`, `admission_incomplete` | Independent knowledge admission: an `admitted` decision by a role other than the author, at the policy independence level, covering every `train`, `calibration` and `retrieval` dataset |
-| `signature_missing`, `signature_invalid`, `signature_key_untrusted`, `signature_key_revoked`, `signature_revoked`, `report_revoked`, `signer_is_author` | The release signature is absent, malformed or does not verify, its key is not trusted, its key, signature or report is revoked, or the signer is the author |
+| `admission_missing`, `admission_invalid`, `admission_not_admitted`, `admission_reviewer_is_author`, `admission_independence_insufficient`, `admission_incomplete` | Independent knowledge admission: a well-formed `admitted` decision by a role other than the author, at the policy independence level, covering every `train`, `calibration` and `retrieval` dataset |
+| `signature_missing`, `signature_invalid`, `signature_key_untrusted`, `signer_role_mismatch` | The release signature is absent, malformed, not canonical base64 of 64 bytes, or does not verify; its key is not trusted; or its role is not the key's role |
+| `signature_key_revoked`, `signature_revoked`, `report_revoked`, `revocations_invalid` | The key (by id or by SPKI fingerprint, whatever id it is listed under), the signature (compared on decoded bytes) or the report is revoked; or the revocation list is malformed (fails closed) |
+| `signer_is_author`, `signer_not_independent` | The signer is the author, or an executor, reviewer or admission reviewer |
 
 Promotion blockers, added by `promote`:
 
@@ -132,21 +164,24 @@ Promotion blockers, added by `promote`:
 
 ## Provenance
 
-- Every record carries a content hash: methodology `id`, dataset `content_hash`, evidence `artifact_hash`, `leakage_hash`, `drift_hash`, `report_hash` and `recommendation_hash`.
+- Every record carries a content hash: methodology `id`, dataset `content_hash`, evidence `artifact_hash`, `leakage_hash`, `drift_hash`, `report_hash`, `policy_hash` and `recommendation_hash`.
 - Inputs are snapshotted once into frozen plain data. Getters, class instances, prototype keys (`__proto__`, `constructor`, `prototype`), non-finite numbers, sparse arrays, nesting deeper than 16 and inputs over the node limit are refused. Later mutation of the caller's objects cannot change a recorded hash.
-- Roles are role names (`^[a-z][a-z0-9_]{0,47}$`), never people. Provenance text with an email address or link is refused.
+- Roles are role names (`^[a-z][a-z0-9_]{0,47}$`), never people. Provenance text with an email address or link is refused. Roles are self-declared labels: nothing here authenticates who held a role.
 - The modules read no clock, environment, filesystem or network, and use no randomness. `now` is passed in.
 
 ## Failure modes
 
 | Failure | Behaviour |
 | --- | --- |
-| Malformed or hostile input | Recorded as problems, or `input_invalid` / `valid: false`. Each blocks the gate; none is a silent pass |
-| A report, scan or methodology edited after hashing | `report_hash_mismatch`, `leakage_record_tampered`, `drift_record_tampered` or `content_hash_mismatch` |
-| Evidence reported as executed without results | `evidence_invalid` (`executed_without_measurement`) |
+| Malformed or hostile input | Recorded as problems, `input_invalid` or `valid: false`; each blocks the gate. The gate and the scans do not throw on malformed input; `createMethodologyVersion` and `buildValidationReport` throw on unrepresentable input |
+| Impossible timestamp | Refused by `isIsoTime` wherever a timestamp is read |
+| A report, scan or methodology edited after hashing | `report_hash_mismatch`, `report_invalid`, `leakage_record_tampered`, `drift_record_tampered` or `content_hash_mismatch` |
+| A narrower or substituted scan | `leakage_scan_unbound` or `drift_scan_unbound` |
+| Evidence reported as executed without complete results | `evidence_invalid` (`executed_without_measurement`, `measured_counts_inconsistent`), `evidence_failed` or `evidence_incomplete` |
 | A proposed experiment presented with results | `evidence_invalid` (`proposed_with_results`) |
-| Unset thresholds | Limit not set: recorded and never a pass. A breach needs a measured limit with a source |
-| Missing policy, trust root or revocation feed | `gate_policy_unset` or `signature_key_untrusted`: fails closed |
+| Unset thresholds | Recorded as limit not set; blocks when drift is required |
+| Missing policy, trust root or revocation feed | `gate_policy_unset`, `signature_key_untrusted` or `revocations_invalid` |
+| A caller supplies a weak policy under a new id | Not detected by the gate; visible as a different `policy_hash` (see trust model) |
 | A dependency (#1111, #1114, #1115, #1086) changes its record shape | Interfaces here are provisional. The contract version bumps and the mirrors are updated |
 
 ## Independent tests
@@ -154,9 +189,10 @@ Promotion blockers, added by `promote`:
 `test/intel-model-validation.mjs` contains:
 
 - mirror checks that import `worker/lib/model-registry.js`, `model-validation.js`, `model-monitoring.js` and `scripts/validation/walk-forward.mjs` and compare every mirrored constant, plus `canonicalJson` and `paramsHash` byte for byte;
-- hand-computed drift answers: PSI 0.274653072 for `[1,2,3,4]` against `[1,1,1,4]` with 2 bins; PSI 18.418838676 with epsilon-smoothed empty bins; KS 8/16; quantile edges 30, 50 and 80;
-- leakage cases: exact duplicate dataset and record, same key with different content, window overlap, time inside the embargo, the embargo boundary itself, a record observed inside the embargo, a source after the evaluation window, an answer key in a retrieval corpus (passage hash and substring), and a clean case;
-- one test per gate blocker, each changing exactly one thing from a passing variant and expecting exactly that blocker;
+- hand-computed drift answers: PSI 0.274653072 for `[1,2,3,4]` against `[1,1,1,4]` with 2 bins; PSI 18.418838676 with epsilon-smoothed empty bins; KS 8/16; quantile edges 30, 50 and 80; a value equal to its limit is within limits; `n = min_samples` is enough;
+- leakage cases: exact duplicate dataset and record, same key with different content, window overlap including touching windows, time inside the embargo, the embargo boundary itself, a record observed inside the embargo, a source after the evaluation window, answer keys in corpora (substring, short answers at word boundaries, zero-width characters, soft hyphens, Cyrillic and Greek homoglyphs, fullwidth digits, split passages), impossible timestamps, and a clean case;
+- one test per gate blocker, each changing one thing from a passing variant and expecting exactly that blocker;
+- a regression test for each finding of the independent review of the first commit: unbound scans, pending and thin drift, executed-with-nothing-passed evidence, impossible timestamps, getter and reused-id policies, a Proxy report, forged derived fields and odd shapes, re-encoded signatures and revocations, key fingerprints, answer-key evasion, threshold merging, lint evasion and negation, signer roles, and hash-order ties;
 - adversarial input: a record mutated after hashing, caller mutation after creation, `__proto__`, `constructor` and `prototype` keys, NaN and Infinity, getters, class instances, 100,000-deep nesting, 300,000-element arrays and over-size sample arrays;
 - reproducibility: report hashes for both fixtures are pinned in `test/fixtures/intel-model-validation/expected.json`;
 - isolation: `importViolations` over `tools/intel/finance`, imports limited to `node:crypto` and sibling modules, and no clock, randomness, filesystem or network.
@@ -166,8 +202,10 @@ The end-to-end fixture is **synthetic**. Candidate B is refused on twelve blocke
 ## Limitations
 
 - Nothing here runs an experiment. Evidence is accepted as supplied, and its truth depends on the producer (#1111, #1114, #1115) and on the independent reviewer.
-- The leakage scan sees only the record keys, content hashes and texts it is given. Near-duplicates that normalisation does not fold, such as paraphrases, numeric rounding or reordered fields, are not detected.
+- The leakage scan sees only the record keys, content hashes and texts it is given. It cannot check that the records it was given are all the records of a dataset (`content_hash` is not recomputed from records); the gate only requires at least one record per dataset. Paraphrase, translation, numbers written differently (82.5, 82,5, eighty-two point five), confusables outside the documented set, answers split by inserted words and reordered fields are not detected.
+- Drift samples are not bound to dataset content hashes; the gate binds only the indicator names and `min_samples`.
+- The lint is a word and phrase list. It covers English and a few words in German, French, Spanish and Italian; other languages, paraphrase ("can be relied on for lending") and euphemism are not detected. Negation is recognised only as a cue word earlier in the same clause, and only in methodology limitations.
 - PSI depends on the binning and on epsilon; both are recorded in the scan. KS is computed on raw values, and ties are handled by the exact construction.
-- The signature trust root, key distribution and revocation feed are inputs until #1086.
-- The gate policy is a provisional fixture default. The decision on who validates belongs to #527.
+- The signature trust root, key distribution and revocation feed are inputs until #1086. Roles are not authenticated.
+- The gate policy is caller-supplied (see trust model). The provisional policy is a fixture default; the decision on who validates belongs to #527.
 - The test is registered as deferred in `test/manifest.json`. `test/run.mjs` is unchanged.

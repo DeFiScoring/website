@@ -9,6 +9,22 @@
  * (#185: worker/lib/model-change.js reviewChange → shadow → canary → promote)
  * plus the independent validation record of worker/lib/model-validation.js.
  *
+ * Trust model of the gate:
+ *   - The report carries its raw inputs (methodology, evidence, leakage and
+ *     drift scans, admission, claims). The gate snapshots the report once,
+ *     REBUILDS it from those inputs and requires the rebuilt report_hash to
+ *     equal the stored one; it then evaluates only the rebuilt snapshot. A
+ *     stored derived field (problems, lint, summaries) is never trusted, and a
+ *     Proxy or getter cannot show the gate different data on a second read.
+ *   - The leakage and drift scans are bound to the methodology's declared
+ *     validation_inputs (datasets by name, role, content hash and window;
+ *     answer-key and corpus hashes; embargo; drift indicators; min_samples).
+ *   - The policy, trusted keys and revocations are caller-supplied. They are
+ *     snapshotted once. The gate result carries policy_hash (SHA-256 of the
+ *     policy without policy_id); a policy_id listed in PINNED_POLICY_HASHES
+ *     with other content is policy_id_mismatch. A consumer of a gate result
+ *     must check policy_hash against a policy it trusts.
+ *
  * Vocabularies MIRROR the production modules by name (this tree may not
  * import them; tools/intel/isolation.mjs). test/intel-model-validation.mjs
  * fails when a mirror drifts:
@@ -29,18 +45,19 @@
  *
  * Pure functions; node:crypto only.
  */
-import { createPublicKey, verify as edVerify } from "node:crypto";
+import { createHash, createPublicKey, verify as edVerify } from "node:crypto";
 import {
-  digest, plainSnapshot, trySnapshot, verifyMethodology, versionLabel,
-  HASH, ROLE, ISO, SOURCE_ROLES, MODEL_VALIDATION_CONTRACT_VERSION,
+  canonicalJson, digest, plainSnapshot, trySnapshot, verifyMethodology, versionLabel, isIsoTime, unknownFields,
+  HASH, ROLE, SLUG, SOURCE_ROLES, NONE, MODEL_VALIDATION_CONTRACT_VERSION,
 } from "./methodology.js";
-import { verifyLeakage } from "./leakage.js";
-import { verifyDrift } from "./drift.js";
+import { verifyLeakage, foldText, LEAKAGE_SCHEMA, DEFAULT_MIN_ANSWER_CHARS } from "./leakage.js";
+import { verifyDrift, DRIFT_SCHEMA } from "./drift.js";
 
-export const REPORT_SCHEMA = "intel.validation-report/1";
-export const GATE_SCHEMA = "intel.qualification-gate/1";
-export const RECOMMENDATION_SCHEMA = "intel.promotion-recommendation/1";
+export const REPORT_SCHEMA = "intel.validation-report/2";
+export const GATE_SCHEMA = "intel.qualification-gate/2";
+export const RECOMMENDATION_SCHEMA = "intel.promotion-recommendation/2";
 export const SIGNING_CONTEXT = "intel.validation-report-release/1";
+const MAX_REPORT_NODES = 5000000;
 
 /* ---------- mirrored vocabularies ---------- */
 export const LIFECYCLE = Object.freeze(["draft", "shadow", "canary", "active", "retired", "rolled_back"]);
@@ -65,8 +82,20 @@ export const BANNED_PATTERNS = Object.freeze([
   /\bwill (predict|prevent|avoid|protect)\b/i, /\bpredicts?\b/i, /\bforecasts? (that|the)\b/i, /\bguarantee/i,
   /\baccura(te|cy) of \d/i, /\bproven to\b/i, /\bensures?\b/i, /\brisk-free\b/i,
 ]);
-/* Intel-specific: no qualification or predictive wording in any report text. */
-export const INTEL_REFUSED_WORDS = Object.freeze(["qualified", "qualifies", "predictive", "predictively", "guaranteed"]);
+/* Intel-specific: no qualification, readiness or predictive wording in any report text. */
+export const INTEL_REFUSED_WORDS = Object.freeze([
+  "qualified", "qualifies", "qualify", "predictive", "predictively", "guaranteed", "certifiable",
+  "production", "production-ready", "validated", "approved", "ready",
+]);
+export const INTEL_REFUSED_PHRASES = Object.freeze(["qualification passed", "regulatory requirement"]);
+/* A small, non-exhaustive non-English set. Other languages are a documented limitation. */
+export const NON_ENGLISH_REFUSED_WORDS = Object.freeze([
+  "qualifiziert", "zertifiziert", "validiert", "garantiert", "qualifié", "certifié", "validé", "garanti",
+  "cualificado", "certificado", "garantizado", "qualificato", "certificato", "garantito",
+]);
+/* Negation cues; a refused term preceded by one of these in the same clause is
+ * allowed in methodology limitations ONLY ("not qualified", "does not predict"). */
+export const NEGATION_CUES = Object.freeze(["not", "no", "nothing", "never", "nor", "without", "neither", "cannot", "none", "n't"]);
 
 /* ---------- intel vocabularies ---------- */
 export const FINANCE_EVIDENCE_KINDS = Object.freeze(["invariant_suite", "stress_benchmark", "reference_comparison"]);
@@ -81,27 +110,48 @@ export const PROVISIONAL_UNTIL = Object.freeze({
 export const ADMISSION_DECISIONS = Object.freeze(["admitted", "pending", "refused"]);
 export const SIGNATURE_ALGORITHMS = Object.freeze(["ed25519"]);
 
+export const RECORD_FIELDS = Object.freeze({
+  evidence: Object.freeze(["kind", "ref", "status", "statement", "artifact_hash", "measured", "executed_at", "executor_role", "review"]),
+  measured: Object.freeze(["total", "passed", "failed", "skipped", "metrics"]),
+  review: Object.freeze(["reviewer_role", "independence", "outcome", "at", "ref", "notes"]),
+  admission: Object.freeze(["decision", "reviewer_role", "independence", "at", "ref", "covers", "notes"]),
+  claim: Object.freeze(["text", "evidence_refs"]),
+  signature: Object.freeze(["algorithm", "key_id", "signer_role", "signed_at", "signature"]),
+  trusted_key: Object.freeze(["public_key", "role"]),
+  revocations: Object.freeze(["key_ids", "key_fingerprints", "signatures", "report_hashes"]),
+  policy: Object.freeze(["policy_id", "status", "issue", "required_kinds", "required_independence", "require_drift", "require_record_scan", "allow_no_answer_keys", "allow_no_corpora"]),
+  report_params: Object.freeze(["methodology", "evidence", "leakage", "drift", "admission", "claims", "now", "synthetic"]),
+});
+
 /* A gate policy is an input. This one is the provisional default for #1116
  * fixtures; the decision of who validates stays with #527. */
 export const PROVISIONAL_GATE_POLICY = Object.freeze({
-  policy_id: "intel-finance-provisional-1",
+  policy_id: "intel-finance-provisional-2",
   status: "provisional",
   issue: "#1116",
   required_kinds: Object.freeze([...FINANCE_EVIDENCE_KINDS]),
   required_independence: "separate_person",
   require_drift: true,
+  require_record_scan: true,
+  allow_no_answer_keys: false,
+  allow_no_corpora: false,
+});
+/* policy_id → policy_hash. A policy reusing one of these ids with other content is refused. */
+export const PINNED_POLICY_HASHES = Object.freeze({
+  "intel-finance-provisional-2": "sha256:e45dffd99a6e9fcbf96eb39ea44015a9b8099440634be49d5225241f5e010b68",
 });
 
 export const BLOCKERS = Object.freeze([
-  "gate_policy_unset", "gate_policy_invalid", "report_invalid", "report_hash_mismatch",
+  "gate_policy_unset", "gate_policy_invalid", "policy_id_mismatch", "report_invalid", "report_hash_mismatch",
   "methodology_invalid", "limitations_missing", "rights_not_cleared", "calibration_not_executed",
-  "leakage_not_assessed", "leakage_record_tampered", "leakage_detected",
-  "drift_not_assessed", "drift_record_tampered", "drift_invalid", "drift_breached",
-  "evidence_invalid", "evidence_missing", "evidence_not_executed", "evidence_failed", "evidence_unreviewed",
+  "leakage_not_assessed", "leakage_record_tampered", "leakage_scan_unbound", "leakage_detected",
+  "drift_not_assessed", "drift_record_tampered", "drift_invalid", "drift_scan_unbound", "drift_breached", "drift_limit_not_set", "drift_insufficient_history",
+  "evidence_invalid", "evidence_missing", "evidence_not_executed", "evidence_failed", "evidence_incomplete", "evidence_unreviewed",
   "independence_insufficient", "reviewer_not_independent",
-  "claim_refused", "claim_without_measured_evidence",
-  "admission_missing", "admission_not_admitted", "admission_reviewer_is_author", "admission_independence_insufficient", "admission_incomplete",
-  "signature_missing", "signature_invalid", "signature_key_untrusted", "signature_key_revoked", "signature_revoked", "report_revoked", "signer_is_author",
+  "claim_invalid", "claim_refused", "claim_without_measured_evidence",
+  "admission_missing", "admission_invalid", "admission_not_admitted", "admission_reviewer_is_author", "admission_independence_insufficient", "admission_incomplete",
+  "signature_missing", "signature_invalid", "signature_key_untrusted", "signer_role_mismatch", "signature_key_revoked", "signature_revoked", "report_revoked",
+  "revocations_invalid", "signer_is_author", "signer_not_independent",
 ]);
 
 export const REPORT_LIMITATIONS = Object.freeze([
@@ -113,33 +163,98 @@ export const REPORT_LIMITATIONS = Object.freeze([
 
 const rank = (l) => INDEPENDENCE_LEVELS.indexOf(l);
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-const esc = (w) => w.replace(/[\\^$.*+?()[\]{}|-]/g, "\\$&");
-const wordHit = (lower, w) => new RegExp(`(^|[^a-z])${esc(w)}([^a-z]|$)`).test(lower);
+const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
 
 /* ---------- lint ---------- */
 
-/** Refused wording in texts. Returns [{ text, rule }] sorted. */
-export function lintClaims(texts) {
-  const hits = [];
-  for (const t of texts) {
-    if (typeof t !== "string") continue;
-    const lower = t.toLowerCase();
-    for (const w of REFUSED_WORDS) if (wordHit(lower, w)) hits.push({ text: t, rule: `refused_word:${w}` });
-    for (const w of INTEL_REFUSED_WORDS) if (wordHit(lower, w)) hits.push({ text: t, rule: `refused_word:${w}` });
-    for (const p of VALIDATION_REFUSED_PHRASES) if (lower.includes(p)) hits.push({ text: t, rule: `refused_phrase:${p}` });
-    for (const re of BANNED_PATTERNS) if (re.test(t)) hits.push({ text: t, rule: `banned_pattern:${re.source}` });
+/* i, l, 1, | and ! read alike; 0 reads like o. Applied to both sides before word matching. */
+const skeleton = (s) => s.replace(/[il1|!]/g, "l").replace(/0/g, "o");
+/* Runs of 4+ single letters separated by 1-3 non-alphanumeric characters ("Q U A L I F I E D") are joined. */
+function collapseSpaced(s) {
+  const parts = s.split(/([^\p{L}\p{N}]+)/u);
+  const out = [];
+  let run = [];
+  const flush = () => { if (run.length >= 4) out.push(run.join("")); else if (run.length) out.push(run.join(" ")); run = []; };
+  for (let i = 0; i < parts.length; i += 2) {
+    const w = parts[i], sep = parts[i + 1] ?? "";
+    if ([...w].length === 1 && /\p{L}/u.test(w)) { run.push(w); if (sep.length > 3 || sep.includes("\n") || i + 2 >= parts.length) flush(); }
+    else { flush(); if (w) out.push(w); }
   }
-  const seen = new Set();
-  return hits.filter((h) => { const k = h.text + "\0" + h.rule; if (seen.has(k)) return false; seen.add(k); return true; })
-    .sort((a, b) => cmp(a.rule, b.rule) || cmp(a.text, b.text));
+  flush();
+  return out.join(" ");
+}
+const NEG_RE = /(^|[^\p{L}])(not|no|nothing|never|nor|without|neither|cannot|none)([^\p{L}]|$)|n['’]t([^\p{L}]|$)/u;
+function negated(text, index) {
+  const before = text.slice(0, index);
+  const clause = before.slice(Math.max(before.lastIndexOf(";"), before.lastIndexOf("."), before.lastIndexOf(":"), before.lastIndexOf("!"), before.lastIndexOf("?"), before.lastIndexOf(","), -1) + 1);
+  return NEG_RE.test(clause);
 }
 
-/* ---------- evidence ---------- */
+const WORD_RES = [...REFUSED_WORDS, ...INTEL_REFUSED_WORDS, ...NON_ENGLISH_REFUSED_WORDS]
+  .map((w) => [w, new RegExp(`(^|[^\\p{L}\\p{N}])${skeleton(w).replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}(?=[^\\p{L}\\p{N}]|$)`, "u")]);
+
+/**
+ * Refused wording in one text. The text is folded first: format characters
+ * (\p{Cf}) removed, NFKC, lower case, Cyrillic/Greek confusables folded
+ * (leakage.js CONFUSABLES), and i/l/1 and 0/o read alike; spaced-out letters
+ * are joined. negation_allowed (limitations only): a hit preceded by a
+ * negation cue in the same clause is not reported.
+ * Returns [{ text, rule }].
+ */
+export function lintText(t, { negation_allowed = false } = {}) {
+  if (typeof t !== "string") return [];
+  const folded = foldText(t);
+  const variants = [...new Set([folded, collapseSpaced(folded)])];
+  const hits = [];
+  const add = (rule, v, index) => { if (!(negation_allowed && negated(v, index))) hits.push({ text: t, rule }); };
+  for (const v of variants) {
+    const sk = skeleton(v);
+    for (const [w, re] of WORD_RES) {
+      const m = re.exec(sk);
+      if (m) add(`refused_word:${w}`, v, m.index + m[1].length);
+    }
+    for (const p of [...VALIDATION_REFUSED_PHRASES, ...INTEL_REFUSED_PHRASES]) {
+      const i = v.indexOf(p);
+      if (i >= 0) add(`refused_phrase:${p}`, v, i);
+    }
+    for (const re of BANNED_PATTERNS) {
+      const m = re.exec(v);
+      if (m) add(`banned_pattern:${re.source}`, v, m.index);
+    }
+  }
+  return hits;
+}
+
+const dedupeHits = (hits) => {
+  const seen = new Set();
+  return hits.filter((h) => { const k = (h.path ?? "") + "\0" + h.text + "\0" + h.rule; if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => cmp(a.rule, b.rule) || cmp(a.path ?? "", b.path ?? "") || cmp(a.text, b.text));
+};
+
+/** Refused wording in a list of texts (no negation allowance). Returns [{ text, rule }] sorted. */
+export function lintClaims(texts) {
+  return dedupeHits((Array.isArray(texts) ? texts : []).flatMap((t) => lintText(t)));
+}
+
+const LIMITATION_PATH = /^methodology\.limitations\[\d+\]$/;
+/** Lint every string in a value, with its path. Negation is allowed only in methodology limitations. */
+export function lintAll(value) {
+  const hits = [];
+  const walk = (v, at) => {
+    if (typeof v === "string") { if (!HASH.test(v)) for (const h of lintText(v, { negation_allowed: LIMITATION_PATH.test(at) })) hits.push({ path: at, ...h }); return; }
+    if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${at}[${i}]`));
+    else if (v && typeof v === "object") for (const k of Object.keys(v).sort()) { for (const h of lintText(k)) hits.push({ path: `${at}{key}`, ...h }); walk(v[k], at ? `${at}.${k}` : k); }
+  };
+  walk(value, "");
+  return dedupeHits(hits);
+}
+
+/* ---------- evidence, admission, claims ---------- */
 
 /** Problems with one evidence record (empty = well-formed). */
 export function evidenceProblems(e) {
-  if (!e || typeof e !== "object" || Array.isArray(e)) return ["evidence_missing"];
-  const p = [];
+  if (!isObj(e)) return ["evidence_missing"];
+  const p = [...unknownFields(e, RECORD_FIELDS.evidence, "evidence")];
   if (!EVIDENCE_KINDS.includes(e.kind)) p.push("kind_unknown");
   if (typeof e.ref !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/#-]{0,127}$/.test(e.ref)) p.push("ref_invalid");
   if (!EVIDENCE_STATUS.includes(e.status)) p.push("status_unknown");
@@ -147,92 +262,128 @@ export function evidenceProblems(e) {
   if (e.status === "executed") {
     if (!HASH.test(e.artifact_hash ?? "")) p.push("executed_without_artifact_hash");
     const m = e.measured;
-    if (!m || typeof m !== "object") p.push("executed_without_measurement");
+    if (!isObj(m)) p.push("executed_without_measurement");
     else {
-      for (const f of ["total", "passed", "failed"]) if (!Number.isSafeInteger(m[f]) || m[f] < 0) p.push(`measured_${f}_invalid`);
-      if (Number.isSafeInteger(m.total) && m.passed + m.failed > m.total) p.push("measured_counts_inconsistent");
+      p.push(...unknownFields(m, RECORD_FIELDS.measured, "measured"));
+      const skipped = m.skipped ?? 0;
+      for (const [f, v] of [["total", m.total], ["passed", m.passed], ["failed", m.failed], ["skipped", skipped]]) if (!Number.isSafeInteger(v) || v < 0) p.push(`measured_${f}_invalid`);
+      if ([m.total, m.passed, m.failed, skipped].every(Number.isSafeInteger) && m.passed + m.failed + skipped !== m.total) p.push("measured_counts_inconsistent");
       if (m.total === 0) p.push("measured_nothing");
+      if (m.metrics != null && (!isObj(m.metrics) || Object.values(m.metrics).some((x) => typeof x !== "number"))) p.push("measured_metrics_invalid");
     }
-    if (!ISO.test(e.executed_at ?? "")) p.push("executed_at_invalid");
+    if (!isIsoTime(e.executed_at)) p.push("executed_at_invalid");
     if (!ROLE.test(e.executor_role ?? "")) p.push("executor_role_invalid");
   } else if (e.status === "proposed") {
     if (e.measured != null) p.push("proposed_with_results");
     if (e.executed_at != null) p.push("proposed_with_executed_at");
+    if (e.artifact_hash != null) p.push("proposed_with_artifact_hash");
   }
   if (e.review != null) {
     const r = e.review;
-    if (!ROLE.test(r.reviewer_role ?? "")) p.push("reviewer_role_invalid");
-    if (!INDEPENDENCE_LEVELS.includes(r.independence)) p.push("review_independence_unknown");
-    if (!REVIEW_OUTCOMES.includes(r.outcome)) p.push("review_outcome_unknown");
-    if (!ISO.test(r.at ?? "")) p.push("review_at_invalid");
+    if (!isObj(r)) p.push("review_invalid");
+    else {
+      p.push(...unknownFields(r, RECORD_FIELDS.review, "review"));
+      if (!ROLE.test(r.reviewer_role ?? "")) p.push("reviewer_role_invalid");
+      if (!INDEPENDENCE_LEVELS.includes(r.independence)) p.push("review_independence_unknown");
+      if (!REVIEW_OUTCOMES.includes(r.outcome)) p.push("review_outcome_unknown");
+      if (!isIsoTime(r.at)) p.push("review_at_invalid");
+      else if (isIsoTime(e.executed_at) && Date.parse(r.at) < Date.parse(e.executed_at)) p.push("review_before_execution");
+      if (r.notes != null && typeof r.notes !== "string") p.push("review_notes_invalid");
+    }
     if (e.status === "proposed") p.push("proposed_with_review");
   }
+  return [...new Set(p)];
+}
+
+/** Problems with a knowledge-admission record (empty = well-formed). */
+export function admissionProblems(a) {
+  if (!isObj(a)) return ["admission_missing"];
+  const p = [...unknownFields(a, RECORD_FIELDS.admission, "admission")];
+  if (!ADMISSION_DECISIONS.includes(a.decision)) p.push("decision_unknown");
+  if (!ROLE.test(a.reviewer_role ?? "")) p.push("reviewer_role_invalid");
+  if (!INDEPENDENCE_LEVELS.includes(a.independence)) p.push("independence_unknown");
+  if (!isIsoTime(a.at)) p.push("at_invalid");
+  if (typeof a.ref !== "string" || !a.ref.trim()) p.push("ref_missing");
+  if (!Array.isArray(a.covers) || a.covers.some((h) => !HASH.test(h ?? ""))) p.push("covers_invalid");
+  if (a.notes != null && typeof a.notes !== "string") p.push("notes_invalid");
+  return p;
+}
+
+function claimShapeProblems(c) {
+  if (!isObj(c)) return ["claim_not_object"];
+  const p = [...unknownFields(c, RECORD_FIELDS.claim, "claim")];
+  if (typeof c.text !== "string" || !c.text.trim()) p.push("claim_text_missing");
+  if (!Array.isArray(c.evidence_refs) || c.evidence_refs.some((r) => typeof r !== "string")) p.push("claim_refs_invalid");
   return p;
 }
 
 /* ---------- report ---------- */
 
-const sortEvidence = (xs) => [...xs].sort((a, b) => cmp(String(a.kind), String(b.kind)) || cmp(String(a.ref), String(b.ref)));
+const byCanon = (keyFn) => (a, b) => cmp(keyFn(a), keyFn(b)) || cmp(canonicalJson(a), canonicalJson(b));
 
 /**
  * buildValidationReport({ methodology, evidence, leakage, drift, admission, claims, now, synthetic })
  * Deterministic: the same inputs give byte-identical canonicalJson(report)
- * and the same report_hash. `now` must be an ISO timestamp (no clock read).
+ * and the same report_hash. `now` must be a round-trip ISO timestamp (no
+ * clock read). The report stores its inputs (sorted, snapshotted) and the
+ * findings derived from them; the gate re-derives everything from the inputs.
  * Never throws on content problems: they are recorded and the gate refuses.
- * Throws only on input that cannot be represented (non-JSON data).
+ * Throws TypeError on unrepresentable input or unknown parameters.
  */
-export function buildValidationReport({ methodology, evidence = [], leakage = null, drift = null, admission = null, claims = [], now, synthetic = false } = {}) {
-  if (!ISO.test(now ?? "")) throw new TypeError("now must be an ISO-8601 UTC timestamp");
-  const m = plainSnapshot(methodology ?? null);
-  const ev = plainSnapshot(evidence);
-  const lk = plainSnapshot(leakage);
-  const dr = plainSnapshot(drift, { maxNodes: 5000000 });
-  const ad = plainSnapshot(admission);
-  const cl = plainSnapshot(claims);
-  const methodology_problems = m ? verifyMethodology(m) : ["methodology_missing"];
-  const asItem = (e) => (e && typeof e === "object" && !Array.isArray(e) ? e : { kind: null, ref: null });
-  const evidenceOut = sortEvidence((Array.isArray(ev) ? ev : []).map(asItem)).map((e) => ({
-    ...e,
-    ...(PROVISIONAL_UNTIL[e?.kind] ? { provisional_until: PROVISIONAL_UNTIL[e.kind] } : {}),
-    problems: evidenceProblems(e),
-  }));
-  const executedRefs = new Set(evidenceOut.filter((e) => e.status === "executed" && !e.problems.length).map((e) => e.ref));
-  const claimsOut = (Array.isArray(cl) ? cl : []).map((c) => {
-    const refs = Array.isArray(c?.evidence_refs) ? [...c.evidence_refs].sort() : [];
-    const problems = [];
+export function buildValidationReport(params = {}) {
+  const ps = trySnapshot(params ?? {}, { maxNodes: MAX_REPORT_NODES });
+  if (!ps.ok || !isObj(ps.value)) throw new TypeError(`report parameters invalid: ${ps.problem ?? "not an object"}`);
+  const extra = Object.keys(ps.value).filter((k) => !RECORD_FIELDS.report_params.includes(k));
+  if (extra.length) throw new TypeError(`unknown report parameters: ${extra.join(", ")}`);
+  const { methodology = null, evidence = [], leakage = null, drift = null, admission = null, claims = [], now, synthetic = false } = ps.value;
+  if (!isIsoTime(now)) throw new TypeError("now must be a valid ISO-8601 UTC timestamp");
+  const evIn = (Array.isArray(evidence) ? [...evidence] : []).sort(byCanon((e) => `${isObj(e) ? String(e.kind) : ""}\0${isObj(e) ? String(e.ref) : ""}`));
+  const clIn = (Array.isArray(claims) ? [...claims] : []).map((c) => (isObj(c) && Array.isArray(c.evidence_refs) ? { ...c, evidence_refs: [...c.evidence_refs].sort(byCanon(String)) } : c))
+    .sort(byCanon((c) => (isObj(c) ? String(c.text) : "")));
+  const inputs = { methodology, evidence: evIn, leakage, drift, admission, claims: clIn };
+  if (!Array.isArray(evidence)) inputs.evidence_not_array = true;
+  if (!Array.isArray(claims)) inputs.claims_not_array = true;
+  const m = isObj(methodology) ? methodology : null;
+
+  const refCount = new Map();
+  for (const e of evIn) if (isObj(e) && typeof e.ref === "string") refCount.set(e.ref, (refCount.get(e.ref) || 0) + 1);
+  const evidenceOut = evIn.map((e) => {
+    const problems = evidenceProblems(e);
+    if (isObj(e) && refCount.get(e.ref) > 1) problems.push("ref_duplicated");
+    return {
+      kind: isObj(e) && typeof e.kind === "string" ? e.kind : null, ref: isObj(e) && typeof e.ref === "string" ? e.ref : null, status: isObj(e) && typeof e.status === "string" ? e.status : null,
+      ...(isObj(e) && PROVISIONAL_UNTIL[e.kind] ? { provisional_until: PROVISIONAL_UNTIL[e.kind] } : {}),
+      problems,
+    };
+  });
+  const executedRefs = new Set(evIn.filter((e, i) => e.status === "executed" && !evidenceOut[i].problems.length).map((e) => e.ref));
+  const claimsOut = clIn.map((c) => {
+    const problems = claimShapeProblems(c);
+    const refs = isObj(c) && Array.isArray(c.evidence_refs) ? c.evidence_refs : [];
     if (!refs.length || !refs.every((r) => executedRefs.has(r))) problems.push("claim_without_measured_evidence");
-    return { text: String(c?.text ?? ""), evidence_refs: refs, problems };
-  }).sort((a, b) => cmp(a.text, b.text));
-  const texts = [
-    ...(Array.isArray(m?.limitations) ? m.limitations : []),
-    ...evidenceOut.map((e) => e.statement),
-    ...evidenceOut.map((e) => e.review?.notes),
-    ...claimsOut.map((c) => c.text),
-    ad?.notes,
-  ];
+    return { text: isObj(c) && typeof c.text === "string" ? c.text : null, problems };
+  });
   const body = {
     schema: REPORT_SCHEMA,
     contract_version: MODEL_VALIDATION_CONTRACT_VERSION,
     generated_at: now,
     synthetic: synthetic === true,
+    inputs,
     methodology: m ? {
-      id: m.id ?? null, label: m.methodology_id && m.semver ? versionLabel(m) : null, semver: m.semver ?? null, parent: m.parent ?? null,
-      parameters_hash: m.parameters_hash ?? null, document_hash: m.document_hash ?? null, author_role: m.author_role ?? null,
-      datasets: (Array.isArray(m.datasets) ? m.datasets : []).map((d) => ({ name: d?.name ?? null, role: d?.role ?? null, content_hash: d?.content_hash ?? null, as_of: d?.as_of ?? null, rights: d?.rights?.status ?? null })),
+      id: m.id ?? null, label: typeof m.methodology_id === "string" && typeof m.semver === "string" ? versionLabel(m) : null,
+      parameters_hash: m.parameters_hash ?? null, author_role: m.author_role ?? null,
+      datasets: (Array.isArray(m.datasets) ? m.datasets : []).map((d) => ({ name: d?.name ?? null, role: d?.role ?? null, content_hash: d?.content_hash ?? null, rights: d?.rights?.status ?? null })),
       calibration_status: m.calibration?.status ?? null,
-      limitations: Array.isArray(m.limitations) ? m.limitations : [],
     } : null,
-    methodology_problems,
+    methodology_problems: m ? verifyMethodology(m) : ["methodology_missing"],
     evidence: evidenceOut,
-    leakage: lk,
-    drift: dr,
-    admission: ad,
+    admission_problems: admission == null ? [] : admissionProblems(admission),
     claims: claimsOut,
-    lint: lintClaims(texts),
+    lint: lintAll(inputs),
     limitations: [...REPORT_LIMITATIONS, ...(synthetic === true ? ["Synthetic fixture: no real model, dataset or measurement is described."] : [])],
     provisional_until: PROVISIONAL_UNTIL,
   };
-  const frozen = plainSnapshot(body, { maxNodes: 5000000 });
+  const frozen = plainSnapshot(body, { maxNodes: MAX_REPORT_NODES });
   return Object.freeze({ ...frozen, report_hash: digest(frozen) });
 }
 
@@ -244,11 +395,24 @@ export function reportBody(report) {
   return b;
 }
 
-/** Recompute the hash. [] = intact; ["report_hash_mismatch"] or ["report_invalid"]. */
+/* Snapshot, hash check and rebuild. { ok, snap, rebuilt } or { ok: false, problem }. */
+function readReport(report) {
+  const s = trySnapshot(report, { maxNodes: MAX_REPORT_NODES });
+  if (!s.ok || !isObj(s.value) || s.value.schema !== REPORT_SCHEMA || !HASH.test(s.value.report_hash ?? "") || !isObj(s.value.inputs)) return { ok: false, problem: "report_invalid" };
+  const snap = s.value;
+  if (digest(reportBody(snap)) !== snap.report_hash) return { ok: false, problem: "report_hash_mismatch" };
+  const inKeys = Object.keys(snap.inputs).sort();
+  if (canonicalJson(inKeys) !== canonicalJson(["admission", "claims", "drift", "evidence", "leakage", "methodology"]) || typeof snap.synthetic !== "boolean") return { ok: false, problem: "report_invalid" };
+  let rebuilt;
+  try { rebuilt = buildValidationReport({ ...snap.inputs, now: snap.generated_at, synthetic: snap.synthetic }); } catch { return { ok: false, problem: "report_invalid" }; }
+  if (rebuilt.report_hash !== snap.report_hash) return { ok: false, problem: "report_invalid" };
+  return { ok: true, snap, rebuilt };
+}
+
+/** Recompute and rebuild. [] = intact and self-consistent; ["report_hash_mismatch"] or ["report_invalid"]. */
 export function verifyReport(report) {
-  const s = trySnapshot(report, { maxNodes: 5000000 });
-  if (!s.ok || !s.value || s.value.schema !== REPORT_SCHEMA || !HASH.test(s.value.report_hash ?? "")) return ["report_invalid"];
-  return digest(reportBody(s.value)) === s.value.report_hash ? [] : ["report_hash_mismatch"];
+  const r = readReport(report);
+  return r.ok ? [] : [r.problem];
 }
 
 /** Canonical bytes a release role signs: context line + report_hash. */
@@ -259,124 +423,233 @@ export function attachReleaseSignature(report, signature) {
   return Object.freeze({ ...report, release_signature: plainSnapshot(signature) });
 }
 
+/* ---------- signatures ---------- */
+
+/** Strict signature decoding: canonical padded base64 of exactly 64 bytes, else null. */
+export function decodeSignature(s) {
+  if (typeof s !== "string" || !/^[A-Za-z0-9+/]{86}==$/.test(s)) return null;
+  const b = Buffer.from(s, "base64");
+  return b.length === 64 && b.toString("base64") === s ? b : null;
+}
+
 const SPKI_ED25519_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 function publicKeyOf(k) {
   if (typeof k !== "string") return null;
   try {
-    if (k.includes("BEGIN PUBLIC KEY")) return createPublicKey(k);
-    const raw = Buffer.from(k, "base64");
-    if (raw.length !== 32) return null;
-    return createPublicKey({ key: Buffer.concat([SPKI_ED25519_PREFIX, raw]), format: "der", type: "spki" });
+    const key = k.includes("BEGIN PUBLIC KEY") ? createPublicKey(k) : (() => {
+      if (!/^[A-Za-z0-9+/]{43}=$/.test(k)) return null;
+      const raw = Buffer.from(k, "base64");
+      return raw.length === 32 ? createPublicKey({ key: Buffer.concat([SPKI_ED25519_PREFIX, raw]), format: "der", type: "spki" }) : null;
+    })();
+    return key && key.asymmetricKeyType === "ed25519" ? key : null;
   } catch { return null; }
 }
+/** "sha256:<hex>" of the key's SPKI DER: one fingerprint whatever the encoding or key id. */
+export function keyFingerprint(publicKey) {
+  const key = publicKeyOf(publicKey);
+  return key ? "sha256:" + createHash("sha256").update(key.export({ format: "der", type: "spki" })).digest("hex") : null;
+}
 
-function signatureBlockers(report, { trusted_keys = {}, revocations = {} } = {}) {
-  const sig = report.release_signature;
-  if (!sig) return ["signature_missing"];
-  const out = [];
-  const rv = { key_ids: revocations.key_ids || [], signatures: revocations.signatures || [], report_hashes: revocations.report_hashes || [] };
-  if (!SIGNATURE_ALGORITHMS.includes(sig.algorithm) || typeof sig.key_id !== "string" || typeof sig.signature !== "string" || !ROLE.test(sig.signer_role ?? "") || !ISO.test(sig.signed_at ?? "")) return ["signature_invalid"];
-  if (rv.report_hashes.includes(report.report_hash)) out.push("report_revoked");
-  if (rv.key_ids.includes(sig.key_id)) out.push("signature_key_revoked");
-  if (rv.signatures.includes(sig.signature)) out.push("signature_revoked");
-  if (sig.signer_role === report.methodology?.author_role) out.push("signer_is_author");
-  const entry = Object.prototype.hasOwnProperty.call(trusted_keys, sig.key_id) ? trusted_keys[sig.key_id] : null;
-  const key = publicKeyOf(entry?.public_key);
-  if (!key) out.push("signature_key_untrusted");
+function revocationProblems(rv) {
+  if (!isObj(rv)) return ["revocations_invalid"];
+  if (unknownFields(rv, RECORD_FIELDS.revocations, "revocations").length) return ["revocations_invalid"];
+  for (const k of RECORD_FIELDS.revocations) if (rv[k] != null && (!Array.isArray(rv[k]) || rv[k].some((x) => typeof x !== "string"))) return ["revocations_invalid"];
+  if ((rv.signatures || []).some((x) => !decodeSignature(x))) return ["revocations_invalid"];
+  if ([...(rv.key_fingerprints || []), ...(rv.report_hashes || [])].some((x) => !HASH.test(x))) return ["revocations_invalid"];
+  return [];
+}
+
+function signatureBlockers(r, sig, trusted, rv, independentOf) {
+  if (sig == null) return ["signature_missing"];
+  if (!isObj(sig) || unknownFields(sig, RECORD_FIELDS.signature, "signature").length || !SIGNATURE_ALGORITHMS.includes(sig.algorithm) || typeof sig.key_id !== "string" || !ROLE.test(sig.signer_role ?? "") || !isIsoTime(sig.signed_at)) return ["signature_invalid"];
+  const bytes = decodeSignature(sig.signature);
+  if (!bytes) return ["signature_invalid"];
+  const out = [...revocationProblems(rv)];
+  const revoked = out.length ? { key_ids: [], key_fingerprints: [], signatures: [], report_hashes: [] } : rv;
+  if (!isObj(trusted)) return [...out, "signature_key_untrusted"];
+  const own = (k) => Object.prototype.hasOwnProperty.call(trusted, k) ? trusted[k] : null;
+  const entry = own(sig.key_id);
+  const key = isObj(entry) ? publicKeyOf(entry.public_key) : null;
+  const revokedFps = new Set([...(revoked.key_fingerprints || []), ...(revoked.key_ids || []).map((id) => (isObj(own(id)) ? keyFingerprint(own(id).public_key) : null)).filter(Boolean)]);
+  if ((revoked.report_hashes || []).includes(r.report_hash)) out.push("report_revoked");
+  if ((revoked.signatures || []).some((x) => decodeSignature(x).equals(bytes))) out.push("signature_revoked");
+  if ((revoked.key_ids || []).includes(sig.key_id) || (key && revokedFps.has(keyFingerprint(entry.public_key)))) out.push("signature_key_revoked");
+  if (sig.signer_role === r.inputs.methodology?.author_role) out.push("signer_is_author");
+  else if (independentOf.has(sig.signer_role)) out.push("signer_not_independent");
+  if (!key || unknownFields(entry, RECORD_FIELDS.trusted_key, "trusted_key").length || !ROLE.test(entry.role ?? "")) out.push("signature_key_untrusted");
   else {
+    if (entry.role !== sig.signer_role) out.push("signer_role_mismatch");
     let ok = false;
-    try { ok = edVerify(null, releaseSigningPayload(report), key, Buffer.from(sig.signature, "base64")); } catch { ok = false; }
+    try { ok = edVerify(null, releaseSigningPayload(r), key, bytes); } catch { ok = false; }
     if (!ok) out.push("signature_invalid");
   }
   return out;
 }
 
+/* ---------- policy ---------- */
+
+/** SHA-256 of a policy's content without policy_id. */
+export function policyHash(policy) {
+  const p = { ...plainSnapshot(policy) };
+  delete p.policy_id;
+  return digest(p);
+}
+
 export function gatePolicyProblems(policy) {
   if (policy == null) return ["gate_policy_unset"];
-  const p = [];
+  if (!isObj(policy)) return ["policy_not_object"];
+  const p = [...unknownFields(policy, RECORD_FIELDS.policy, "policy")];
+  if (!SLUG.test(policy.policy_id ?? "")) p.push("policy_id_invalid");
   if (!Array.isArray(policy.required_kinds) || !policy.required_kinds.length) p.push("required_kinds_missing");
   else for (const k of policy.required_kinds) if (!EVIDENCE_KINDS.includes(k)) p.push(`required_kind_unknown:${k}`);
   if (!INDEPENDENCE_LEVELS.includes(policy.required_independence)) p.push("required_independence_unknown");
-  if (typeof policy.require_drift !== "boolean") p.push("require_drift_unset");
+  for (const f of ["require_drift", "require_record_scan", "allow_no_answer_keys", "allow_no_corpora"]) if (typeof policy[f] !== "boolean") p.push(`${f}_unset`);
   return p;
 }
 
+/* ---------- gate ---------- */
+
 function itemBlockers(e, kind, policy, authorRole) {
-  const b = [];
   if (e.status !== "executed") return [`evidence_not_executed:${kind}`];
-  if (!e.review) return [`evidence_unreviewed:${kind}`];
+  const b = [];
+  if (e.measured.failed > 0 || e.review?.outcome === "failed") b.push(`evidence_failed:${kind}`);
+  if ((e.measured.skipped ?? 0) > 0) b.push(`evidence_incomplete:${kind}`);
+  if (!e.review) return [...b, `evidence_unreviewed:${kind}`];
   if (rank(e.review.independence) < rank(policy.required_independence)) b.push(`independence_insufficient:${kind}`);
   if (e.review.reviewer_role === authorRole || e.review.reviewer_role === e.executor_role) b.push(`reviewer_not_independent:${kind}`);
+  return b;
+}
+
+function leakageBlockers(lk, m, vi, policy) {
+  if (!lk) return ["leakage_not_assessed"];
+  if (!verifyLeakage(lk)) return ["leakage_record_tampered"];
+  const b = (lk.findings || []).map((f) => `leakage_detected:${f.code}`);
+  if (lk.schema !== LEAKAGE_SCHEMA || !isObj(lk.inputs)) return [...b, "leakage_scan_unbound:no_inputs"];
+  if (!vi) return [...b, "leakage_scan_unbound:undeclared"];
+  const scanned = new Map((lk.inputs.datasets || []).map((d) => [d.name, d]));
+  for (const d of m.datasets || []) {
+    const s = scanned.get(d.name);
+    if (!s || s.role !== d.role || s.content_hash !== d.content_hash || canonicalJson(s.as_of) !== canonicalJson({ start: d.as_of?.start, end: d.as_of?.end })) b.push(`leakage_scan_unbound:dataset:${d.name}`);
+    else if (policy.require_record_scan && !(s.records > 0)) b.push(`leakage_scan_unbound:records:${d.name}`);
+  }
+  if (!(lk.embargo_seconds >= vi.embargo_seconds)) b.push("leakage_scan_unbound:embargo");
+  if (!(lk.inputs.min_answer_chars <= DEFAULT_MIN_ANSWER_CHARS)) b.push("leakage_scan_unbound:min_answer_chars");
+  for (const [f, allow] of [["answer_keys", policy.allow_no_answer_keys], ["corpora", policy.allow_no_corpora]]) {
+    if (vi[f] === NONE) { if (!allow) b.push(`leakage_scan_unbound:${f}_none_not_allowed`); else if (lk.inputs[f] !== 0) b.push(`leakage_scan_unbound:${f}`); }
+    else if (lk.inputs[`${f}_hash`] !== vi[f] || !(lk.inputs[f] > 0)) b.push(`leakage_scan_unbound:${f}`);
+  }
+  return b;
+}
+
+function driftBlockers(dr, vi, policy) {
+  if (!dr) return policy.require_drift ? ["drift_not_assessed"] : [];
+  if (!verifyDrift(dr)) return ["drift_record_tampered"];
+  if (dr.valid !== true) return ["drift_invalid"];
+  const b = [];
+  if (dr.schema !== DRIFT_SCHEMA) b.push("drift_scan_unbound:schema");
+  if (!vi) b.push("drift_scan_unbound:undeclared");
+  else {
+    if (policy.require_drift && !vi.drift_indicators.length) b.push("drift_scan_unbound:no_indicators_declared");
+    for (const i of vi.drift_indicators) if (!dr.indicators.some((x) => x.indicator === i)) b.push(`drift_scan_unbound:indicator:${i}`);
+    if (!(dr.method?.min_samples >= vi.drift_min_samples)) b.push("drift_scan_unbound:min_samples");
+  }
+  for (const ind of dr.indicators) for (const st of ["psi", "ks"]) {
+    const s = ind[st]?.status;
+    if (s === "breached") b.push(`drift_breached:${ind.indicator}:${st}`);
+    else if (policy.require_drift && s === "limit_not_set") b.push(`drift_limit_not_set:${ind.indicator}:${st}`);
+    else if (policy.require_drift && s === "insufficient_history") b.push(`drift_insufficient_history:${ind.indicator}:${st}`);
+  }
   return b;
 }
 
 /**
  * qualificationGate(report, { policy, trusted_keys, revocations })
  *   policy: PROVISIONAL_GATE_POLICY or an owner's decision (required; unset → refused)
- *   trusted_keys: { <key_id>: { public_key: base64 raw Ed25519 key | SPKI PEM } }
- *   revocations: { key_ids: [], signatures: [], report_hashes: [] }
- * Returns { schema, qualified, blockers (sorted, unique), report_hash, policy_id }.
- * Fails closed: anything missing or unrecognised is a blocker.
+ *   trusted_keys: { <key_id>: { public_key: base64 raw Ed25519 key | SPKI PEM, role } }
+ *   revocations: { key_ids, key_fingerprints, signatures, report_hashes } (arrays; strict encodings)
+ * Every argument is snapshotted once. Returns { schema, qualified, blockers
+ * (sorted, unique), report_hash, policy_id, policy_hash }. Never throws;
+ * fails closed: anything missing or unrecognised is a blocker.
  */
-export function qualificationGate(report, { policy, trusted_keys = {}, revocations = {} } = {}) {
+export function qualificationGate(report, opts = {}) {
+  const o = isObj(opts) ? opts : {};
   const b = [];
+  let pol = null, policy_hash = null;
+  const ps = o.policy == null ? null : trySnapshot(o.policy);
+  if (ps == null) b.push("gate_policy_unset");
+  else if (!ps.ok || gatePolicyProblems(ps.value).length) b.push("gate_policy_invalid");
+  else {
+    pol = ps.value;
+    policy_hash = policyHash(pol);
+    const pin = Object.prototype.hasOwnProperty.call(PINNED_POLICY_HASHES, pol.policy_id) ? PINNED_POLICY_HASHES[pol.policy_id] : null;
+    if (pin && pin !== policy_hash) b.push("policy_id_mismatch");
+  }
+  const rr = readReport(report);
   const result = (bl) => {
     const blockers = [...new Set(bl)].sort();
-    return Object.freeze({ schema: GATE_SCHEMA, qualified: blockers.length === 0, blockers: Object.freeze(blockers), report_hash: report?.report_hash ?? null, policy_id: policy?.policy_id ?? null });
+    return Object.freeze({ schema: GATE_SCHEMA, qualified: blockers.length === 0, blockers: Object.freeze(blockers), report_hash: rr.ok ? rr.snap.report_hash : null, policy_id: pol?.policy_id ?? null, policy_hash });
   };
-  const pp = gatePolicyProblems(policy);
-  if (pp.includes("gate_policy_unset")) b.push("gate_policy_unset");
-  else if (pp.length) b.push("gate_policy_invalid");
-  const v = verifyReport(report);
-  if (v.length) return result([...b, ...v]);
-  if (pp.length) return result(b);
-  const r = report;
-  const m = r.methodology;
+  if (!rr.ok) return result([...b, rr.problem]);
+  if (!pol) return result(b);
+  const r = rr.rebuilt;
+  const inp = r.inputs;
+  const m = isObj(inp.methodology) ? inp.methodology : null;
+  const mValid = m && r.methodology_problems.length === 0;
   if (!m || r.methodology_problems.length) b.push(...(r.methodology_problems.length ? r.methodology_problems : ["methodology_missing"]).map((x) => `methodology_invalid:${x}`));
-  if (!m?.limitations?.length) b.push("limitations_missing");
-  for (const d of m?.datasets || []) if (d.rights !== "cleared") b.push(`rights_not_cleared:${d.name}`);
-  if (m && !["executed", "not_applicable"].includes(m.calibration_status)) b.push("calibration_not_executed");
+  if (!Array.isArray(m?.limitations) || !m.limitations.length) b.push("limitations_missing");
+  const datasets = mValid ? m.datasets : [];
+  for (const d of datasets) if (d.rights?.status !== "cleared") b.push(`rights_not_cleared:${d.name}`);
+  if (mValid && !["executed", "not_applicable"].includes(m.calibration?.status)) b.push("calibration_not_executed");
+  const vi = mValid ? m.validation_inputs : null;
 
-  // Leakage: required, intact and clean.
-  if (!r.leakage) b.push("leakage_not_assessed");
-  else if (!verifyLeakage(r.leakage)) b.push("leakage_record_tampered");
-  else if (!r.leakage.clean) b.push(...r.leakage.findings.map((f) => `leakage_detected:${f.code}`));
+  b.push(...leakageBlockers(inp.leakage, mValid ? m : { datasets: [] }, vi, pol));
+  b.push(...driftBlockers(inp.drift, vi, pol));
+  if (!vi && !inp.drift) b.push("drift_scan_unbound:undeclared");
 
-  // Drift.
-  if (!r.drift) { if (policy.require_drift) b.push("drift_not_assessed"); }
-  else if (!verifyDrift(r.drift)) b.push("drift_record_tampered");
-  else if (r.drift.valid !== true) b.push("drift_invalid");
-  else b.push(...(r.drift.breached || []).map((x) => `drift_breached:${x}`));
-
-  // Evidence.
-  for (const e of r.evidence) {
-    if (e.problems.length) b.push(`evidence_invalid:${e.ref ?? "?"}`);
-    else if (e.status === "executed" && (e.measured.failed > 0 || e.review?.outcome === "failed")) b.push(`evidence_failed:${e.kind}`);
+  // Evidence: derived problems come from the rebuild, never from stored fields.
+  const ev = inp.evidence.map((e, i) => ({ e, problems: r.evidence[i].problems }));
+  for (const { e, problems } of ev) {
+    if (problems.length) b.push(`evidence_invalid:${isObj(e) && typeof e.ref === "string" ? e.ref : "?"}`);
+    else if (e.status === "executed") {
+      if (e.measured.failed > 0 || e.review?.outcome === "failed") b.push(`evidence_failed:${e.kind}`);
+      if ((e.measured.skipped ?? 0) > 0) b.push(`evidence_incomplete:${e.kind}`);
+    }
   }
-  for (const kind of policy.required_kinds) {
-    const items = r.evidence.filter((e) => e.kind === kind && !e.problems.length);
+  for (const kind of pol.required_kinds) {
+    const items = ev.filter((x) => !x.problems.length && x.e.kind === kind).map((x) => x.e);
     if (!items.length) { b.push(`evidence_missing:${kind}`); continue; }
-    const per = items.map((e) => itemBlockers(e, kind, policy, m?.author_role));
+    const per = items.map((e) => itemBlockers(e, kind, pol, m?.author_role));
     if (per.some((x) => !x.length)) continue;
     b.push(...per.sort((x, y) => x.length - y.length || cmp(x.join(), y.join()))[0]);
   }
 
   // Claims and wording.
-  for (const c of r.claims) if (c.problems.length) b.push("claim_without_measured_evidence");
+  for (const c of r.claims) {
+    if (c.problems.includes("claim_without_measured_evidence")) b.push("claim_without_measured_evidence");
+    if (c.problems.some((x) => x !== "claim_without_measured_evidence")) b.push("claim_invalid");
+  }
+  if (inp.evidence_not_array || inp.claims_not_array) b.push("report_invalid");
   for (const h of r.lint) b.push(`claim_refused:${h.rule}`);
 
   // Independent knowledge admission of every dataset that fits, tunes or answers.
-  const a = r.admission;
+  const a = inp.admission;
   if (!a) b.push("admission_missing");
+  else if (r.admission_problems.length) b.push("admission_invalid");
   else {
     if (a.decision !== "admitted") b.push("admission_not_admitted");
-    if (!ROLE.test(a.reviewer_role ?? "") || a.reviewer_role === m?.author_role) b.push("admission_reviewer_is_author");
-    if (rank(a.independence) < rank(policy.required_independence)) b.push("admission_independence_insufficient");
-    const covers = new Set(Array.isArray(a.covers) ? a.covers : []);
-    for (const d of m?.datasets || []) if (SOURCE_ROLES.includes(d.role) && !covers.has(d.content_hash)) b.push(`admission_incomplete:${d.name}`);
+    if (a.reviewer_role === m?.author_role) b.push("admission_reviewer_is_author");
+    if (rank(a.independence) < rank(pol.required_independence)) b.push("admission_independence_insufficient");
+    const covers = new Set(a.covers);
+    for (const d of datasets) if (SOURCE_ROLES.includes(d.role) && !covers.has(d.content_hash)) b.push(`admission_incomplete:${d.name}`);
   }
 
-  b.push(...signatureBlockers(r, { trusted_keys, revocations }));
+  // Release signature, read from the verified snapshot only.
+  const independentOf = new Set();
+  for (const { e, problems } of ev) if (!problems.length) { if (e.executor_role) independentOf.add(e.executor_role); if (e.review?.reviewer_role) independentOf.add(e.review.reviewer_role); }
+  if (isObj(a) && typeof a.reviewer_role === "string") independentOf.add(a.reviewer_role);
+  const ts = trySnapshot(o.trusted_keys ?? {});
+  const rv = o.revocations == null ? { ok: true, value: {} } : trySnapshot(o.revocations);
+  b.push(...signatureBlockers(r, rr.snap.release_signature, ts.ok ? ts.value : null, rv.ok ? rv.value : null, independentOf));
   return result(b);
 }
 
@@ -390,33 +663,39 @@ const FORWARD = Object.freeze({ draft: "shadow", shadow: "canary", canary: "acti
  * effects: it writes nothing, calls nothing and changes no lifecycle state.
  *   model: { version_id, state ∈ LIFECYCLE, parameters_hash, synthetic? }
  * recommendation is "open_change_control" only when the gate passes and the
- * model matches the report; otherwise "refused" with blockers.
+ * model matches the report; otherwise "refused" with blockers. The record
+ * names the policy_hash the gate ran under.
  */
 export function promote(model, report, gateOptions = {}) {
-  const gate = qualificationGate(report, gateOptions);
+  const rs = trySnapshot(report, { maxNodes: MAX_REPORT_NODES });
+  const snap = rs.ok && isObj(rs.value) ? rs.value : null;
+  const gate = qualificationGate(snap, gateOptions);
   const b = [...gate.blockers];
   const s = trySnapshot(model);
-  const mdl = s.ok && s.value && typeof s.value === "object" ? s.value : {};
-  if (!s.ok) b.push("model_invalid");
+  const mdl = s.ok && isObj(s.value) ? s.value : {};
+  if (!s.ok || !isObj(s.value)) b.push("model_invalid");
   if (!LIFECYCLE.includes(mdl.state)) b.push("model_state_unknown");
   const to = FORWARD[mdl.state] ?? null;
   const edge = to ? `${mdl.state}>${to}` : null;
   if (LIFECYCLE.includes(mdl.state) && (!edge || !ALLOWED_EDGES.includes(edge))) b.push("state_not_promotable");
-  if (mdl.parameters_hash !== report?.methodology?.parameters_hash) b.push("model_report_mismatch");
-  if (report?.synthetic === true && mdl.synthetic !== true) b.push("synthetic_report_for_real_model");
+  const params = snap?.inputs?.methodology?.parameters_hash;
+  if (!HASH.test(mdl.parameters_hash ?? "") || mdl.parameters_hash !== params) b.push("model_report_mismatch");
+  if (snap?.synthetic === true && mdl.synthetic !== true) b.push("synthetic_report_for_real_model");
   const blockers = [...new Set(b)].sort();
   const body = {
     schema: RECOMMENDATION_SCHEMA,
     recommendation: blockers.length ? "refused" : "open_change_control",
     model: { version_id: typeof mdl.version_id === "string" ? mdl.version_id : null, state: LIFECYCLE.includes(mdl.state) ? mdl.state : null, synthetic: mdl.synthetic === true },
     proposed_edge: blockers.length ? null : edge,
-    report_hash: report?.report_hash ?? null,
-    methodology_id: report?.methodology?.id ?? null,
+    report_hash: gate.report_hash,
+    methodology_id: gate.report_hash ? snap.inputs.methodology?.id ?? null : null,
     gate_passed: gate.qualified,
+    policy_id: gate.policy_id,
+    policy_hash: gate.policy_hash,
     blockers,
     change_control: "#185",
     side_effects: "none",
-    at: typeof report?.generated_at === "string" ? report.generated_at : null,
+    at: gate.report_hash ? snap.generated_at : null,
   };
   return Object.freeze({ ...body, recommendation_hash: digest(body) });
 }

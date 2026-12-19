@@ -104,7 +104,17 @@
           "Measured on synthetic data only; says nothing about live behaviour."
         ],
         "created_at": "2026-11-15T00:00:00Z",
-        "author_role": "model_author"
+        "author_role": "model_author",
+        "validation_inputs": {
+          "embargo_seconds": 2592000,
+          "answer_keys": "sha256:139eaaa156c72f758f6a5ca108dfdedc5fb78af9ca797c6cab9924363e20cfb2",
+          "corpora": "sha256:3266a68c88e7343bfab16e6fd59cc1d40a39da0c8e2b385a5950c58657cf19fb",
+          "drift_indicators": [
+            "feature:utilisation",
+            "score"
+          ],
+          "drift_min_samples": 5
+        }
       },
       "records": {
         "syn-train": [
@@ -207,7 +217,10 @@
       ],
       "drift": {
         "reference": {
-          "window": "2026-07-01/2026-07-31",
+          "window": {
+            "start": "2026-07-01T00:00:00Z",
+            "end": "2026-07-31T00:00:00Z"
+          },
           "score": [
             10,
             20,
@@ -234,7 +247,10 @@
           }
         },
         "current": {
-          "window": "2026-09-01/2026-09-30",
+          "window": {
+            "start": "2026-09-01T00:00:00Z",
+            "end": "2026-09-30T00:00:00Z"
+          },
           "score": [
             12,
             22,
@@ -261,6 +277,7 @@
           }
         },
         "bins": 4,
+        "min_samples": 5,
         "thresholds": {
           "psi": {
             "max": 0.25,
@@ -469,7 +486,17 @@
           "Synthetic fixture. This version is qualified for lending decisions."
         ],
         "created_at": "2026-11-15T00:00:00Z",
-        "author_role": "model_author"
+        "author_role": "model_author",
+        "validation_inputs": {
+          "embargo_seconds": 2592000,
+          "answer_keys": "sha256:139eaaa156c72f758f6a5ca108dfdedc5fb78af9ca797c6cab9924363e20cfb2",
+          "corpora": "sha256:286c2e10342c34dd1ad86536257a045d0b247d1eeac4b0493360bdad23bf20c3",
+          "drift_indicators": [
+            "feature:utilisation",
+            "score"
+          ],
+          "drift_min_samples": 5
+        }
       },
       "records": {
         "syn-train": [

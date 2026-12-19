@@ -5,11 +5,11 @@
   "status": "proposed",
   "schemas": {
     "methodology": "intel.methodology-version/1",
-    "leakage": "intel.leakage-scan/1",
-    "drift": "intel.drift-scan/1",
-    "report": "intel.validation-report/1",
-    "gate": "intel.qualification-gate/1",
-    "recommendation": "intel.promotion-recommendation/1",
+    "leakage": "intel.leakage-scan/2",
+    "drift": "intel.drift-scan/2",
+    "report": "intel.validation-report/2",
+    "gate": "intel.qualification-gate/2",
+    "recommendation": "intel.promotion-recommendation/2",
     "signing_context": "intel.validation-report-release/1"
   },
   "enums": {
@@ -123,6 +123,7 @@
     "gate_blockers": [
       "gate_policy_unset",
       "gate_policy_invalid",
+      "policy_id_mismatch",
       "report_invalid",
       "report_hash_mismatch",
       "methodology_invalid",
@@ -131,21 +132,28 @@
       "calibration_not_executed",
       "leakage_not_assessed",
       "leakage_record_tampered",
+      "leakage_scan_unbound",
       "leakage_detected",
       "drift_not_assessed",
       "drift_record_tampered",
       "drift_invalid",
+      "drift_scan_unbound",
       "drift_breached",
+      "drift_limit_not_set",
+      "drift_insufficient_history",
       "evidence_invalid",
       "evidence_missing",
       "evidence_not_executed",
       "evidence_failed",
+      "evidence_incomplete",
       "evidence_unreviewed",
       "independence_insufficient",
       "reviewer_not_independent",
+      "claim_invalid",
       "claim_refused",
       "claim_without_measured_evidence",
       "admission_missing",
+      "admission_invalid",
       "admission_not_admitted",
       "admission_reviewer_is_author",
       "admission_independence_insufficient",
@@ -153,10 +161,13 @@
       "signature_missing",
       "signature_invalid",
       "signature_key_untrusted",
+      "signer_role_mismatch",
       "signature_key_revoked",
       "signature_revoked",
       "report_revoked",
-      "signer_is_author"
+      "revocations_invalid",
+      "signer_is_author",
+      "signer_not_independent"
     ],
     "promotion_blockers": [
       "model_invalid",
@@ -200,7 +211,7 @@
     "leakage_default_min_answer_chars": 24
   },
   "provisional_gate_policy": {
-    "policy_id": "intel-finance-provisional-1",
+    "policy_id": "intel-finance-provisional-2",
     "status": "provisional",
     "issue": "#1116",
     "required_kinds": [
@@ -209,7 +220,255 @@
       "reference_comparison"
     ],
     "required_independence": "separate_person",
-    "require_drift": true
+    "require_drift": true,
+    "require_record_scan": true,
+    "allow_no_answer_keys": false,
+    "allow_no_corpora": false
+  },
+  "pinned_policy_hashes": {
+    "intel-finance-provisional-2": "sha256:e45dffd99a6e9fcbf96eb39ea44015a9b8099440634be49d5225241f5e010b68"
+  },
+  "policy_trust_model": "The policy, trusted keys and revocations are caller-supplied and snapshotted once. policy_hash = sha256 of canonical JSON of the policy without policy_id. A policy_id in pinned_policy_hashes with other content gives policy_id_mismatch. Consumers must check policy_hash against a policy they trust.",
+  "record_fields": {
+    "methodology": [
+      "schema",
+      "id",
+      "methodology_id",
+      "semver",
+      "parent",
+      "document_hash",
+      "parameters_hash",
+      "datasets",
+      "calibration",
+      "limitations",
+      "created_at",
+      "author_role",
+      "validation_inputs"
+    ],
+    "dataset": [
+      "name",
+      "content_hash",
+      "role",
+      "as_of",
+      "provenance",
+      "rights"
+    ],
+    "as_of": [
+      "start",
+      "end"
+    ],
+    "provenance": [
+      "source",
+      "collected_by_role",
+      "collected_at"
+    ],
+    "rights": [
+      "status",
+      "ref"
+    ],
+    "calibration": [
+      "status",
+      "method",
+      "dataset_hash",
+      "measured",
+      "executed_at",
+      "reason"
+    ],
+    "validation_inputs": [
+      "embargo_seconds",
+      "answer_keys",
+      "corpora",
+      "drift_indicators",
+      "drift_min_samples"
+    ],
+    "evidence": [
+      "kind",
+      "ref",
+      "status",
+      "statement",
+      "artifact_hash",
+      "measured",
+      "executed_at",
+      "executor_role",
+      "review"
+    ],
+    "measured": [
+      "total",
+      "passed",
+      "failed",
+      "skipped",
+      "metrics"
+    ],
+    "review": [
+      "reviewer_role",
+      "independence",
+      "outcome",
+      "at",
+      "ref",
+      "notes"
+    ],
+    "admission": [
+      "decision",
+      "reviewer_role",
+      "independence",
+      "at",
+      "ref",
+      "covers",
+      "notes"
+    ],
+    "claim": [
+      "text",
+      "evidence_refs"
+    ],
+    "signature": [
+      "algorithm",
+      "key_id",
+      "signer_role",
+      "signed_at",
+      "signature"
+    ],
+    "trusted_key": [
+      "public_key",
+      "role"
+    ],
+    "revocations": [
+      "key_ids",
+      "key_fingerprints",
+      "signatures",
+      "report_hashes"
+    ],
+    "policy": [
+      "policy_id",
+      "status",
+      "issue",
+      "required_kinds",
+      "required_independence",
+      "require_drift",
+      "require_record_scan",
+      "allow_no_answer_keys",
+      "allow_no_corpora"
+    ],
+    "report_params": [
+      "methodology",
+      "evidence",
+      "leakage",
+      "drift",
+      "admission",
+      "claims",
+      "now",
+      "synthetic"
+    ]
+  },
+  "lint": {
+    "refused_words": [
+      "certified",
+      "certification",
+      "certify",
+      "compliant",
+      "compliance",
+      "accredited",
+      "accreditation",
+      "regulator-approved",
+      "approved by regulator",
+      "approved by a regulator",
+      "audited and approved",
+      "guaranteed",
+      "guarantee"
+    ],
+    "intel_refused_words": [
+      "qualified",
+      "qualifies",
+      "qualify",
+      "predictive",
+      "predictively",
+      "guaranteed",
+      "certifiable",
+      "production",
+      "production-ready",
+      "validated",
+      "approved",
+      "ready"
+    ],
+    "non_english_refused_words": [
+      "qualifiziert",
+      "zertifiziert",
+      "validiert",
+      "garantiert",
+      "qualifié",
+      "certifié",
+      "validé",
+      "garanti",
+      "cualificado",
+      "certificado",
+      "garantizado",
+      "qualificato",
+      "certificato",
+      "garantito"
+    ],
+    "refused_phrases": [
+      "approved for lending",
+      "approved for underwriting",
+      "suitable for underwriting",
+      "suitable for lending",
+      "credit decision",
+      "investment advice",
+      "regulatory approval",
+      "validated by regulator",
+      "qualification passed",
+      "regulatory requirement"
+    ],
+    "banned_patterns": [
+      "\\bwill (predict|prevent|avoid|protect)\\b",
+      "\\bpredicts?\\b",
+      "\\bforecasts? (that|the)\\b",
+      "\\bguarantee",
+      "\\baccura(te|cy) of \\d",
+      "\\bproven to\\b",
+      "\\bensures?\\b",
+      "\\brisk-free\\b"
+    ],
+    "negation_cues": [
+      "not",
+      "no",
+      "nothing",
+      "never",
+      "nor",
+      "without",
+      "neither",
+      "cannot",
+      "none",
+      "n't"
+    ],
+    "negation_allowed_in": "methodology.limitations[*] only",
+    "folding": "remove \\p{Cf}, NFKC, lower case, confusables (leakage.js CONFUSABLES), i/l/1/|/! and 0/o read alike, spaced-out single letters joined"
+  },
+  "confusables": {
+    "а": "a",
+    "е": "e",
+    "ё": "e",
+    "о": "o",
+    "р": "p",
+    "с": "c",
+    "у": "y",
+    "х": "x",
+    "ѕ": "s",
+    "і": "i",
+    "ї": "i",
+    "ј": "j",
+    "ԁ": "d",
+    "ԛ": "q",
+    "ԝ": "w",
+    "һ": "h",
+    "ӏ": "l",
+    "α": "a",
+    "ι": "i",
+    "κ": "k",
+    "ν": "v",
+    "ο": "o",
+    "ρ": "p",
+    "υ": "u",
+    "χ": "x",
+    "ı": "i"
   },
   "records": {
     "dataset_version": {
@@ -314,8 +573,10 @@
         "calibration",
         "limitations",
         "created_at",
-        "author_role"
+        "author_role",
+        "validation_inputs"
       ],
+      "additionalProperties": false,
       "properties": {
         "schema": {
           "const": "intel.methodology-version/1"
@@ -412,6 +673,60 @@
         "author_role": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{0,47}$"
+        },
+        "validation_inputs": {
+          "type": "object",
+          "required": [
+            "embargo_seconds",
+            "answer_keys",
+            "corpora",
+            "drift_indicators",
+            "drift_min_samples"
+          ],
+          "additionalProperties": false,
+          "description": "What the leakage and drift scans must cover; the gate binds the scans to it.",
+          "properties": {
+            "embargo_seconds": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "answer_keys": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                {
+                  "const": "none"
+                }
+              ],
+              "description": "leakage.answerKeysHash(answer_keys)"
+            },
+            "corpora": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                {
+                  "const": "none"
+                }
+              ],
+              "description": "leakage.corporaHash(corpora)"
+            },
+            "drift_indicators": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(score|feature:[A-Za-z0-9_.-]{1,64})$"
+              },
+              "uniqueItems": true
+            },
+            "drift_min_samples": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
         }
       }
     },
@@ -462,7 +777,32 @@
             "passed",
             "failed"
           ],
-          "description": "required when executed; forbidden when proposed"
+          "additionalProperties": false,
+          "properties": {
+            "total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "passed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "skipped": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "metrics": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number"
+              }
+            }
+          },
+          "description": "required when executed (passed + failed + skipped must equal total, total > 0); forbidden when proposed. The gate requires failed = 0 and skipped = 0."
         },
         "executed_at": {
           "type": "string",
@@ -521,8 +861,10 @@
         "reviewer_role",
         "independence",
         "at",
+        "ref",
         "covers"
       ],
+      "additionalProperties": false,
       "properties": {
         "decision": {
           "enum": [
@@ -572,6 +914,7 @@
         "signature"
       ],
       "description": "Ed25519 over UTF-8 '<signing_context>\\n<report_hash>'. Not covered by report_hash. Provisional until DeFiScoring/website#1086.",
+      "additionalProperties": false,
       "properties": {
         "algorithm": {
           "enum": [
@@ -591,12 +934,36 @@
         },
         "signature": {
           "type": "string",
-          "description": "base64"
+          "pattern": "^[A-Za-z0-9+/]{86}==$",
+          "description": "canonical base64 of exactly 64 bytes"
         }
       }
     },
+    "trusted_keys": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "public_key",
+          "role"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "public_key": {
+            "type": "string",
+            "description": "canonical base64 of the raw 32-byte Ed25519 key, or SPKI PEM"
+          },
+          "role": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,47}$"
+          }
+        }
+      },
+      "description": "signer_role must equal the entry's role"
+    },
     "revocations": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "key_ids": {
           "type": "array",
@@ -604,11 +971,21 @@
             "type": "string"
           }
         },
+        "key_fingerprints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "description": "sha256 of the SPKI DER (keyFingerprint)"
+        },
         "signatures": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "pattern": "^[A-Za-z0-9+/]{86}==$"
+          },
+          "description": "canonical base64; compared on decoded bytes; any other encoding makes the list invalid"
         },
         "report_hashes": {
           "type": "array",
@@ -626,6 +1003,7 @@
         "clean",
         "findings",
         "checked",
+        "inputs",
         "embargo_seconds",
         "leakage_hash"
       ],
@@ -642,6 +1020,21 @@
               "detail"
             ]
           }
+        },
+        "inputs": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "datasets",
+            "answer_keys",
+            "answer_keys_hash",
+            "corpora",
+            "corpora_hash",
+            "min_answer_chars"
+          ],
+          "description": "what the scan checked; bound by the gate to methodology.validation_inputs"
         },
         "leakage_hash": {
           "type": "string",
@@ -677,6 +1070,16 @@
             "type": "string"
           }
         },
+        "method": {
+          "type": "object",
+          "required": [
+            "bins",
+            "epsilon",
+            "min_samples",
+            "binning",
+            "round_dp"
+          ]
+        },
         "drift_hash": {
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$"
@@ -690,19 +1093,31 @@
         "contract_version",
         "generated_at",
         "synthetic",
+        "inputs",
         "methodology",
         "methodology_problems",
         "evidence",
-        "leakage",
-        "drift",
-        "admission",
+        "admission_problems",
         "claims",
         "lint",
         "limitations",
         "provisional_until",
         "report_hash"
       ],
+      "description": "inputs holds the snapshotted, sorted inputs; every other field is derived from them. The gate rebuilds the report from inputs and refuses (report_invalid) unless the rebuilt report_hash equals the stored one.",
       "properties": {
+        "inputs": {
+          "type": "object",
+          "required": [
+            "methodology",
+            "evidence",
+            "leakage",
+            "drift",
+            "admission",
+            "claims"
+          ],
+          "additionalProperties": false
+        },
         "report_hash": {
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$",
@@ -720,7 +1135,8 @@
         "qualified",
         "blockers",
         "report_hash",
-        "policy_id"
+        "policy_id",
+        "policy_hash"
       ],
       "properties": {
         "qualified": {
@@ -745,6 +1161,8 @@
         "report_hash",
         "methodology_id",
         "gate_passed",
+        "policy_id",
+        "policy_hash",
         "blockers",
         "change_control",
         "side_effects",

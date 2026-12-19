@@ -37,7 +37,7 @@ const H = (s) => M.digest(`t:${s}`);
 /* ---------- key material (generated per run; never stored) ---------- */
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const rawPub = publicKey.export({ format: "der", type: "spki" }).subarray(12).toString("base64");
-const TRUSTED = { "release-key-1": { public_key: rawPub } };
+const TRUSTED = { "release-key-1": { public_key: rawPub, role: "release_signer" } };
 const other = generateKeyPairSync("ed25519");
 function signReport(report, { key = privateKey, key_id = "release-key-1", signer_role = "release_signer" } = {}) {
   const sig = edSign(null, V.releaseSigningPayload(report), key).toString("base64");
@@ -221,7 +221,7 @@ const DAY = 86400;
   const akSub = L.detectLeakage({ datasets: [], embargo_seconds: 0, answer_keys: [{ id: "ak1", text: answer }], corpora: [{ id: "doc2", role: "train", text: `prefix words ${answer} suffix words` }] });
   check("leakage: answer key contained inside a training document is found (substring)", akSub.findings.length === 1 && akSub.findings[0].code === "answer_key_in_corpus");
   const akShort = L.detectLeakage({ datasets: [], embargo_seconds: 0, answer_keys: [{ id: "ak2", text: "yes" }], corpora: [{ id: "doc3", role: "retrieval", text: "yes we can" }] });
-  check("leakage: short answers below min_answer_chars only match by exact passage hash", akShort.clean);
+  check("leakage: short answers match at word boundaries inside a passage (conservative: false positives block)", !akShort.clean && L.detectLeakage({ datasets: [], embargo_seconds: 0, answer_keys: [{ id: "ak2", text: "yes" }], corpora: [{ id: "doc3", role: "retrieval", text: "eyes and yesterday" }] }).clean);
   check("normaliseText: NFKC, case, punctuation and whitespace folded", L.normaliseText("  Ｈｅａｌｔｈ—Factor,\tONE ") === "health factor one");
   check("leakage: embargo_seconds is required (no default claimed)", L.detectLeakage({ datasets: [] }).findings[0].detail === "embargo_seconds_invalid");
   check("leakage: invalid dataset or corpus is input_invalid, never a silent pass", L.detectLeakage({ datasets: [{ name: "x", role: "test" }], embargo_seconds: 0 }).findings[0].code === "input_invalid" && L.detectLeakage({ embargo_seconds: 0, corpora: [{ role: "holdout", text: "x" }] }).findings[0].code === "input_invalid");
@@ -335,11 +335,16 @@ const evWith = (kind, patch) => C.evidence.map((e) => (e.kind === kind ? { ...e,
   check("baseline variant passes", only(variant(), []));
   check("gate: policy unset → gate_policy_unset", only(variant({ gate: { policy: undefined } }), ["gate_policy_unset"]));
   check("gate: policy invalid → gate_policy_invalid", only(variant({ gate: { policy: { ...V.PROVISIONAL_GATE_POLICY, required_independence: "friend" } } }), ["gate_policy_invalid"]));
-  check("gate: leakage present → leakage_detected", only(variant({ leakage: L.detectLeakage({ datasets: [TRAIN, { ...HOLD, content_hash: TRAIN.content_hash, records: [] }], embargo_seconds: 0 }) }), ["leakage_detected:dataset_duplicate"]));
+  check("gate: leakage present → leakage_detected", (() => {
+    const m = M.createMethodologyVersion(C.methodology);
+    const recs = { ...C.records, "syn-train": [...C.records["syn-train"], C.records["syn-holdout"][0]] };
+    const lk = L.detectLeakage({ datasets: m.datasets.map((d) => ({ ...d, records: recs[d.name] })), embargo_seconds: C.embargo_seconds, answer_keys: C.answer_keys, corpora: C.corpora });
+    return only(variant({ leakage: lk }), ["leakage_detected:record_hash_overlap", "leakage_detected:record_look_ahead"]);
+  })());
   check("gate: leakage not assessed → leakage_not_assessed", only(variant({ leakage: null }), ["leakage_not_assessed"]));
   check("gate: tampered leakage scan → leakage_record_tampered", (() => { const lk = L.detectLeakage({ datasets: [TRAIN, { ...HOLD, content_hash: TRAIN.content_hash }], embargo_seconds: 0 }); return only(variant({ leakage: { ...lk, clean: true, findings: [] } }), ["leakage_record_tampered"]); })());
   check("gate: drift not assessed → drift_not_assessed", only(variant({ drift: null }), ["drift_not_assessed"]));
-  check("gate: drift breached → drift_breached", only(variant({ drift: D.driftScan({ ...C.drift, thresholds: { psi: { max: 0, source: "synthetic zero limit" }, ks: D.PENDING } }) }), ["drift_breached:feature:utilisation:psi", "drift_breached:score:psi"]));
+  check("gate: drift breached → drift_breached", only(variant({ drift: D.driftScan({ ...C.drift, thresholds: { psi: { max: 0, source: "synthetic zero limit" }, ks: { max: 1, source: "synthetic loose limit" } } }) }), ["drift_breached:feature:utilisation:psi", "drift_breached:score:psi"]));
   check("gate: tampered drift scan → drift_record_tampered", only(variant({ drift: { ...D.driftScan(C.drift), breached: ["x"] } }), ["drift_record_tampered"]));
   check("gate: required evidence kind missing → evidence_missing", only(variant({ evidence: C.evidence.filter((e) => e.kind !== "stress_benchmark") }), ["evidence_missing:stress_benchmark"]));
   check("gate: evidence only proposed → evidence_not_executed", only(variant({ evidence: evWith("invariant_suite", { status: "proposed", measured: undefined, executed_at: undefined, review: undefined, artifact_hash: undefined, executor_role: undefined }), claims: [] }), ["evidence_not_executed:invariant_suite"]));
@@ -352,17 +357,17 @@ const evWith = (kind, patch) => C.evidence.map((e) => (e.kind === kind ? { ...e,
   check("gate: review outcome failed → evidence_failed", only(variant({ evidence: evWith("invariant_suite", { review: { ...C.evidence[0].review, outcome: "failed" } }) }), ["evidence_failed:invariant_suite"]));
   check("gate: malformed evidence → evidence_invalid (and the kind counts as missing)", only(variant({ evidence: evWith("invariant_suite", { artifact_hash: "nope" }), claims: [] }), ["evidence_invalid:inv-syn-1", "evidence_missing:invariant_suite"]));
   check("gate: refused wording in a limitation → claim_refused", only(variant({ methodology: { ...C.methodology, limitations: ["Synthetic; returns are guaranteed."] } }), ["claim_refused:banned_pattern:\\bguarantee", "claim_refused:refused_word:guaranteed"]));
-  check("gate: claim citing only proposed or unknown evidence → claim_without_measured_evidence", only(variant({ claims: [{ text: "Stress results are within bounds.", evidence_refs: ["nope"] }] }), ["claim_without_measured_evidence"]) && only(variant({ claims: [{ text: "No refs." }] }), ["claim_without_measured_evidence"]));
+  check("gate: claim citing only proposed or unknown evidence → claim_without_measured_evidence", only(variant({ claims: [{ text: "Stress results are within bounds.", evidence_refs: ["nope"] }] }), ["claim_without_measured_evidence"]) && only(variant({ claims: [{ text: "No refs." }] }), ["claim_invalid", "claim_without_measured_evidence"]));
   check("gate: limitations missing (methodology invalid) → methodology_invalid + limitations_missing", (() => {
     const m = M.createMethodologyVersion(C.methodology);
     const broken = { ...m, limitations: [] };
     const r = signReport(V.buildValidationReport({ methodology: broken, evidence: C.evidence, leakage: A.leakage, drift: A.drift, admission: C.admission, claims: C.claims, now: NOW, synthetic: true }));
-    return only(V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED }), ["limitations_missing", "methodology_invalid:limitations_missing"]);
+    return only(V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED }), ["drift_scan_unbound:undeclared", "leakage_scan_unbound:undeclared", "limitations_missing", "methodology_invalid:limitations_missing"]);
   })());
   check("gate: methodology mutated after hashing → methodology_invalid:content_hash_mismatch", (() => {
     const m = { ...M.createMethodologyVersion(C.methodology), author_role: "someone_else" };
     const r = signReport(V.buildValidationReport({ methodology: m, evidence: C.evidence, leakage: A.leakage, drift: A.drift, admission: C.admission, claims: C.claims, now: NOW, synthetic: true }));
-    return only(V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED }), ["methodology_invalid:content_hash_mismatch"]);
+    return only(V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED }), ["drift_scan_unbound:undeclared", "leakage_scan_unbound:undeclared", "methodology_invalid:content_hash_mismatch"]);
   })());
   check("gate: rights not cleared → rights_not_cleared", only(variant({ methodology: { ...C.methodology, datasets: C.methodology.datasets.map((d) => (d.name === "syn-retrieval" ? { ...d, rights: { status: "pending" } } : d)) } }), ["rights_not_cleared:syn-retrieval"]));
   check("gate: calibration only proposed → calibration_not_executed", only(variant({ methodology: { ...C.methodology, calibration: { status: "proposed", method: "isotonic", dataset_hash: C.methodology.calibration.dataset_hash } } }), ["calibration_not_executed"]));
@@ -377,7 +382,7 @@ const evWith = (kind, patch) => C.evidence.map((e) => (e.kind === kind ? { ...e,
   check("gate: revoked key → signature_key_revoked", only(variant({ gate: { revocations: { key_ids: ["release-key-1"] } } }), ["signature_key_revoked"]));
   check("gate: revoked report hash → report_revoked", only(variant({ gate: { revocations: { report_hashes: [A.report.report_hash] } } }), ["report_revoked"]));
   check("gate: revoked signature → signature_revoked", only(variant({ gate: { revocations: { signatures: [A.signed.release_signature.signature] } } }), ["signature_revoked"]));
-  check("gate: signer is the author → signer_is_author", only(variant({ signOpts: { signer_role: "model_author" } }), ["signer_is_author"]));
+  check("gate: signer is the author → signer_is_author", only(variant({ signOpts: { signer_role: "model_author" }, gate: { trusted_keys: { "release-key-1": { public_key: rawPub, role: "model_author" } } } }), ["signer_is_author"]));
   check("gate: signature over a different report hash → signature_invalid", (() => {
     const r = { ...A.report, release_signature: A.signed.release_signature, generated_at: "2026-12-20T00:00:00Z" };
     const rebuilt = V.buildValidationReport({ methodology: A.methodology, evidence: C.evidence, leakage: A.leakage, drift: A.drift, admission: C.admission, claims: C.claims, now: "2026-12-20T00:00:00Z", synthetic: true });
@@ -401,6 +406,169 @@ const evWith = (kind, patch) => C.evidence.map((e) => (e.kind === kind ? { ...e,
   check("promote: deterministic recommendation_hash; no clock read", V.promote(A.model, A.signed, opts).recommendation_hash === A.rec.recommendation_hash && A.rec.at === NOW);
   check("promote: model input untouched; frozen output", (() => { const m = clone(A.model); const before = JSON.stringify(m); V.promote(m, A.signed, opts); return JSON.stringify(m) === before && Object.isFrozen(A.rec); })());
   check("promote: garbage model is refused, not thrown", V.promote({ get x() { return 1; } }, A.signed, opts).blockers.includes("model_invalid"));
+}
+
+
+/* ================= review findings #1116 (regressions; each reproduces an attack) ================= */
+const mA = M.createMethodologyVersion(C.methodology);
+const scanA = (o = {}) => L.detectLeakage({ datasets: mA.datasets.map((d) => ({ ...d, records: (o.records ?? C.records)[d.name] || [] })), embargo_seconds: o.embargo ?? C.embargo_seconds, answer_keys: o.answer_keys ?? C.answer_keys, corpora: o.corpora ?? C.corpora, ...(o.min_answer_chars ? { min_answer_chars: o.min_answer_chars } : {}) });
+const reportWith = (o = {}) => signReport(V.buildValidationReport({ methodology: o.methodology ?? mA, evidence: o.evidence ?? C.evidence, leakage: o.leakage !== undefined ? o.leakage : scanA(), drift: o.drift !== undefined ? o.drift : D.driftScan(C.drift), admission: o.admission !== undefined ? o.admission : C.admission, claims: o.claims ?? C.claims, now: NOW, synthetic: true }), o.signOpts);
+const gateOf = (r, extra = {}) => V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {}, ...extra });
+const has = (g, ...codes) => { const ok = !g.qualified && codes.every((c) => g.blockers.includes(c)); if (!ok) console.log("      got", JSON.stringify(g.blockers)); return ok; };
+{
+  // F1: scans bound to the methodology.
+  check("F1 baseline (bound scans) passes", only(gateOf(reportWith()), []));
+  const emptyScan = L.detectLeakage({ embargo_seconds: 0 });
+  check("F1 substitute empty leakage scan → leakage_scan_unbound (datasets, answer keys, corpora, embargo)", has(gateOf(reportWith({ leakage: emptyScan })), "leakage_scan_unbound:dataset:syn-holdout", "leakage_scan_unbound:dataset:syn-train", "leakage_scan_unbound:answer_keys", "leakage_scan_unbound:corpora", "leakage_scan_unbound:embargo"));
+  check("F1 scan without the answer keys → leakage_scan_unbound:answer_keys", only(gateOf(reportWith({ leakage: scanA({ answer_keys: [] }) })), ["leakage_scan_unbound:answer_keys"]));
+  check("F1 scan without the leaky corpus (corpora differ from declared) → leakage_scan_unbound:corpora", only(gateOf(reportWith({ leakage: scanA({ corpora: [] }) })), ["leakage_scan_unbound:corpora"]));
+  check("F1 scan over a different non-empty corpus set (leaky corpus swapped out) → leakage_scan_unbound:corpora", only(gateOf(reportWith({ leakage: scanA({ corpora: [{ id: "harmless", role: "retrieval", text: "Unrelated synthetic note." }] }) })), ["leakage_scan_unbound:corpora"]));
+  check("F1 scan over different non-empty answer keys → leakage_scan_unbound:answer_keys", only(gateOf(reportWith({ leakage: scanA({ answer_keys: [{ id: "other", text: "A different synthetic answer that appears nowhere." }] }) })), ["leakage_scan_unbound:answer_keys"]));
+  check("F1 scan with a shorter embargo → leakage_scan_unbound:embargo", only(gateOf(reportWith({ leakage: scanA({ embargo: 0 }) })), ["leakage_scan_unbound:embargo"]));
+  check("F1 scan with records stripped → leakage_scan_unbound:records", has(gateOf(reportWith({ leakage: scanA({ records: {} }) })), "leakage_scan_unbound:records:syn-holdout", "leakage_scan_unbound:records:syn-train"));
+  check("F1 scan with a raised min_answer_chars → leakage_scan_unbound:min_answer_chars", only(gateOf(reportWith({ leakage: scanA({ min_answer_chars: 1000 }) })), ["leakage_scan_unbound:min_answer_chars"]));
+  const otherHold = L.detectLeakage({ datasets: mA.datasets.map((d) => ({ ...d, content_hash: d.role === "holdout" ? H("other-holdout") : d.content_hash, records: C.records[d.name] })), embargo_seconds: C.embargo_seconds, answer_keys: C.answer_keys, corpora: C.corpora });
+  check("F1 scan of a different holdout (content hash) → leakage_scan_unbound:dataset", only(gateOf(reportWith({ leakage: otherHold })), ["leakage_scan_unbound:dataset:syn-holdout"]));
+  const noneM = M.createMethodologyVersion({ ...C.methodology, validation_inputs: { ...C.methodology.validation_inputs, answer_keys: "none" } });
+  const noneScan = L.detectLeakage({ datasets: noneM.datasets.map((d) => ({ ...d, records: C.records[d.name] })), embargo_seconds: C.embargo_seconds, answer_keys: [], corpora: C.corpora });
+  check("F1 declared answer_keys 'none' refused unless the policy allows it", only(gateOf(reportWith({ methodology: noneM, leakage: noneScan })), ["leakage_scan_unbound:answer_keys_none_not_allowed"]));
+  const allowNone = { ...V.PROVISIONAL_GATE_POLICY, policy_id: "test-allow-no-answer-keys", allow_no_answer_keys: true };
+  check("F1 declared 'none' passes under a policy that allows it (policy_hash differs from the pinned one)", (() => { const g = gateOf(reportWith({ methodology: noneM, leakage: noneScan }), { policy: allowNone }); return only(g, []) && g.policy_hash !== V.PINNED_POLICY_HASHES["intel-finance-provisional-2"]; })());
+  const emptyDrift = D.driftScan({ reference: {}, current: {} });
+  check("F1 substitute empty drift scan → drift_scan_unbound for each declared indicator", has(gateOf(reportWith({ drift: emptyDrift })), "drift_scan_unbound:indicator:score", "drift_scan_unbound:indicator:feature:utilisation", "drift_scan_unbound:min_samples"));
+  check("F1 drift scan with a lower min_samples → drift_scan_unbound:min_samples", only(gateOf(reportWith({ drift: D.driftScan({ ...C.drift, min_samples: 1 }) })), ["drift_scan_unbound:min_samples"]));
+  check("F1 methodology without validation_inputs is invalid", M.methodologyProblems({ ...C.methodology, schema: M.METHODOLOGY_SCHEMA, validation_inputs: undefined }).includes("validation_inputs_missing"));
+  check("F1 leakage scan records what it checked (dataset hashes, answer-key and corpus hashes)", eq(scanA().inputs.datasets.map((d) => d.content_hash).sort(), mA.datasets.map((d) => d.content_hash).sort()) && scanA().inputs.answer_keys_hash === C.methodology.validation_inputs.answer_keys && scanA().inputs.corpora_hash === C.methodology.validation_inputs.corpora);
+
+  // F2: pending and thin drift block.
+  check("F2 all limits PENDING → drift_limit_not_set", has(gateOf(reportWith({ drift: D.driftScan({ ...C.drift, thresholds: D.DEFAULT_THRESHOLDS }) })), "drift_limit_not_set:score:psi", "drift_limit_not_set:feature:utilisation:ks"));
+  check("F2 too few samples → drift_insufficient_history", has(gateOf(reportWith({ drift: D.driftScan({ ...C.drift, min_samples: 50 }) })), "drift_insufficient_history:score:psi"));
+  const fake = D.driftScan({ ...C.drift, thresholds: { psi: { max: 0, source: "s", value: null, pending: "x" }, ks: { max: 0, source: "s", value: null, pending: "x" } } });
+  check("F2 a limit carrying pending/value markers is not read as unset (refused: threshold_invalid)", fake.valid === false && fake.problem === "threshold_invalid" && only(gateOf(reportWith({ drift: fake })), ["drift_invalid"]));
+  check("F2 isPending is exact", D.isPending(D.PENDING) && D.isPending(JSON.parse(JSON.stringify(D.PENDING))) && !D.isPending({ ...D.PENDING, max: 0 }) && !D.isPending({ value: null, pending: "x", source: null }));
+
+  // F3: executed evidence must account for every check and pass all of them.
+  check("F3 total 40, passed 0, failed 0 → evidence_invalid (counts must add up)", has(gateOf(reportWith({ evidence: C.evidence.map((e) => ({ ...e, measured: { total: 40, passed: 0, failed: 0 } })) })), "evidence_invalid:inv-syn-1") && V.evidenceProblems({ ...C.evidence[0], measured: { total: 40, passed: 0, failed: 0 } }).includes("measured_counts_inconsistent"));
+  check("F3 all skipped → evidence_incomplete (the gate requires passed === total)", has(gateOf(reportWith({ evidence: evWith("invariant_suite", { measured: { total: 1, passed: 0, failed: 0, skipped: 1 } }) })), "evidence_incomplete:invariant_suite"));
+  check("F3 passed + failed + skipped === total is accepted as well-formed", eq(V.evidenceProblems({ ...C.evidence[0], measured: { total: 40, passed: 38, failed: 1, skipped: 1 } }), []));
+
+  // F4: impossible timestamps.
+  check("F4 isIsoTime refuses 24:00:01, month 13, 30 February; accepts valid ones", !M.isIsoTime("2026-06-15T24:00:01Z") && !M.isIsoTime("2026-13-45T99:99:99Z") && !M.isIsoTime("2026-02-30T00:00:00Z") && !M.isIsoTime("2026-06-15T24:00:00Z") && M.isIsoTime("2026-06-15T23:59:59Z") && M.isIsoTime("2026-06-15T23:59:59.5Z") && M.isIsoTime("2028-02-29T00:00:00Z") && !M.isIsoTime("2027-02-29T00:00:00Z"));
+  const HOLD2 = ds("hold", "holdout", "2026-06-01T00:00:00Z", "2026-06-30T00:00:00Z");
+  for (const bad of ["2026-06-15T24:00:01Z", "2026-13-45T99:99:99Z", "2026-02-30T00:00:00Z"]) {
+    check(`F4 leakage: window end ${bad} → input_invalid, never clean`, L.detectLeakage({ datasets: [HOLD2, ds("t", "train", "2026-05-01T00:00:00Z", bad)], embargo_seconds: 86400 }).findings[0].code === "input_invalid");
+  }
+  check("F4 leakage: record observed_at 24:30 → input_invalid", L.detectLeakage({ datasets: [HOLD2, ds("t", "train", "2026-01-01T00:00:00Z", "2026-05-01T00:00:00Z", [{ key: "k", content_hash: H("r"), observed_at: "2026-06-10T24:30:00Z" }])], embargo_seconds: 86400 }).findings[0].code === "input_invalid");
+  check("F4 methodology: train window ending T24:00:01Z is invalid (no silent pass)", (() => { const mm = clone(C.methodology); mm.datasets.find((d) => d.name === "syn-train").as_of.end = "2026-09-01T24:00:01Z"; return throwsCode(() => M.createMethodologyVersion(mm), "methodology_invalid") && M.datasetProblems(mm.datasets.find((d) => d.name === "syn-train")).includes("dataset_as_of_invalid"); })());
+  check("F4 evidence: executed_at 30 February → executed_at_invalid", V.evidenceProblems({ ...C.evidence[0], executed_at: "2026-02-30T00:00:00Z" }).includes("executed_at_invalid"));
+  check("F4 drift: impossible window time → valid:false window_invalid", D.driftScan({ reference: { window: { start: "2026-01-01T00:00:00Z", end: "2026-01-31T24:00:01Z" }, score: [1] }, current: { score: [1] } }).problem === "window_invalid");
+  check("F4 report: now must round-trip", (() => { try { V.buildValidationReport({ methodology: mA, now: "2026-02-30T00:00:00Z" }); return false; } catch (e) { return e instanceof TypeError; } })());
+
+  // F5: policy snapshotted, hashed and pinned.
+  const r1 = reportWith({ evidence: C.evidence.filter((e) => e.kind === "invariant_suite"), claims: C.claims, drift: null });
+  const weak = { ...V.PROVISIONAL_GATE_POLICY, required_kinds: ["invariant_suite"], required_independence: "second_role", require_drift: false };
+  check("F5 weakened policy reusing the pinned provisional policy_id → policy_id_mismatch", has(gateOf(r1, { policy: weak }), "policy_id_mismatch"));
+  let n = 0;
+  const getterPolicy = { ...V.PROVISIONAL_GATE_POLICY, get required_kinds() { return ++n <= 3 ? [...V.FINANCE_EVIDENCE_KINDS] : ["invariant_suite"]; } };
+  check("F5 policy with getters → gate_policy_invalid (never read live)", has(gateOf(r1, { policy: getterPolicy }), "gate_policy_invalid") && n === 0);
+  check("F5 promote with a getter policy is refused", V.promote({ ...A.model }, A.signed, { policy: getterPolicy, trusted_keys: TRUSTED }).recommendation === "refused");
+  check("F5 gate result and recommendation carry policy_hash; the pinned hash equals the provisional policy's hash", A.gate.policy_hash === V.policyHash(V.PROVISIONAL_GATE_POLICY) && A.gate.policy_hash === V.PINNED_POLICY_HASHES[V.PROVISIONAL_GATE_POLICY.policy_id] && A.rec.policy_hash === A.gate.policy_hash);
+  check("F5 unknown policy field → gate_policy_invalid", has(gateOf(A.signed, { policy: { ...V.PROVISIONAL_GATE_POLICY, skip_leakage: true } }), "gate_policy_invalid"));
+
+  // F6: Proxy time-of-check/time-of-use.
+  const leakyScan = scanA({ corpora: [...C.corpora, { id: "leak", role: "train", text: C.answer_keys[0].text }] });
+  const realLeaky = reportWith({ leakage: leakyScan });
+  const px = new Proxy({ ...realLeaky }, { get: (t, k, rcv) => (k === "inputs" ? { ...t.inputs, leakage: L.detectLeakage({ embargo_seconds: 0 }) } : Reflect.get(t, k, rcv)) });
+  check("F6 Proxy whose get() differs from its descriptors: the gate evaluates the verified snapshot", has(gateOf(px), "leakage_detected:answer_key_in_corpus"));
+
+  // F7: derived fields are recomputed; odd shapes fail closed.
+  const honest = V.buildValidationReport({ methodology: mA, evidence: C.evidence.map((e) => ({ ...e, measured: undefined, artifact_hash: undefined, statement: "Qualified for lending; guaranteed." })), leakage: scanA(), drift: D.driftScan(C.drift), admission: C.admission, claims: C.claims, now: NOW, synthetic: true });
+  const forge = (mut) => { const body = clone(V.reportBody(honest)); mut(body); return Object.freeze({ ...body, report_hash: M.digest(body) }); };
+  check("F7 forged report (problems/lint cleared, re-hashed) → report_invalid", only(gateOf(signReport(forge((b) => { b.evidence.forEach((e) => (e.problems = [])); b.lint = []; b.claims.forEach((c) => (c.problems = [])); }))), ["report_invalid"]));
+  check("F7 forged inputs.measured = {} with cleared problems → report_invalid", only(gateOf(signReport(forge((b) => { b.inputs.evidence.forEach((e) => (e.measured = {})); b.evidence.forEach((e) => (e.problems = [])); }))), ["report_invalid"]));
+  for (const [name, mut] of [["evidence:null", (b) => (b.evidence = null)], ["methodology_problems missing", (b) => delete b.methodology_problems], ["claims:{}", (b) => (b.claims = {})], ["inputs.evidence:null", (b) => (b.inputs.evidence = null)], ["inputs:[]", (b) => (b.inputs = [])], ["extra top-level key", (b) => (b.extra = 1)]]) {
+    const b = clone(V.reportBody(A.report)); mut(b);
+    let g; try { g = gateOf(signReport(Object.freeze({ ...b, report_hash: M.digest(b) }))); } catch (e) { g = { threw: e.message }; }
+    check(`F7 hash-valid report with ${name} → report_invalid, no throw`, eq(g.blockers, ["report_invalid"]), g);
+  }
+  check("F7 non-report inputs never throw", [null, 42, "x", [], { schema: V.REPORT_SCHEMA }].every((x) => { try { return eq(V.qualificationGate(x, { policy: V.PROVISIONAL_GATE_POLICY }).blockers, ["report_invalid"]); } catch { return false; } }));
+
+  // F8: signature encodings and key fingerprints.
+  const sig = A.signed.release_signature.signature;
+  const variants = { "no padding": sig.replace(/=+$/, ""), "base64url, unpadded": sig.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), "embedded newline": sig.slice(0, 40) + "\n" + sig.slice(40), "trailing junk": sig + "!!" };
+  for (const [name, v] of Object.entries(variants)) {
+    check(`F8 signature re-encoded (${name}) → signature_invalid`, has(gateOf(V.attachReleaseSignature(A.signed, { ...A.signed.release_signature, signature: v }), { revocations: { signatures: [sig] } }), "signature_invalid"));
+    check(`F8 revocation entry re-encoded (${name}) → revocations_invalid (fails closed)`, has(gateOf(A.signed, { revocations: { signatures: [v] } }), "revocations_invalid"));
+  }
+  check("F8 signature bytes changed (canonical encoding) → signature_invalid", only(gateOf(V.attachReleaseSignature(A.signed, { ...A.signed.release_signature, signature: (sig[0] === "A" ? "B" : "A") + sig.slice(1) })), ["signature_invalid"]));
+  check("F8 decodeSignature is strict", V.decodeSignature(sig)?.length === 64 && V.decodeSignature(sig.replace(/=+$/, "")) === null && V.decodeSignature("-" + sig.slice(1)) === null && V.decodeSignature("A".repeat(85) + "B==") === null && V.decodeSignature(sig + "\n") === null);
+  const pem = `-----BEGIN PUBLIC KEY-----\n${Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(rawPub, "base64")]).toString("base64")}\n-----END PUBLIC KEY-----\n`;
+  const twoIds = { "release-key-1": { public_key: rawPub, role: "release_signer" }, "release-key-1-pem": { public_key: pem, role: "release_signer" } };
+  const viaPem = V.attachReleaseSignature(A.signed, { ...A.signed.release_signature, key_id: "release-key-1-pem" });
+  check("F8 same key under a second id passes while not revoked", only(gateOf(viaPem, { trusted_keys: twoIds }), []));
+  check("F8 key revoked by id also revokes the same key under another id (fingerprint)", only(gateOf(viaPem, { trusted_keys: twoIds, revocations: { key_ids: ["release-key-1"] } }), ["signature_key_revoked"]));
+  check("F8 key revoked by SPKI fingerprint", V.keyFingerprint(rawPub) === V.keyFingerprint(pem) && only(gateOf(A.signed, { revocations: { key_fingerprints: [V.keyFingerprint(rawPub)] } }), ["signature_key_revoked"]));
+
+  // F9: answer-key evasion.
+  const ANS = "The liquidation threshold for the synthetic vault is 82.5 percent";
+  const found = (text, ans = ANS, role = "retrieval") => !L.detectLeakage({ embargo_seconds: 0, answer_keys: [{ id: "a", text: ans }], corpora: [{ id: "c", role, text }] }).clean;
+  check("F9 zero-width space inside a word is found", found("the liquid\u200Bation threshold for the synthetic vault is 82.5 percent"));
+  check("F9 soft hyphen inside a word is found", found("the liquid\u00ADation threshold for the synthetic vault is 82.5 percent"));
+  check("F9 Cyrillic and Greek homoglyphs are found", found("the liquid\u0430tion thresh\u03BFld for the synthetic vault is 82.5 percent") && found("THE LIQUIDATION THRESH\u041ELD FOR THE SYNTHETIC VAULT IS 82.5 PERCENT"));
+  check("F9 fullwidth digits and split passages are found", found("the liquidation threshold for the synthetic vault is ８２.５ percent") && found("the liquidation threshold for the synthetic\n\nvault is 82.5 percent"));
+  check("F9 short answer inside a sentence is found at word boundaries", found("The threshold is 82.5 percent in the vault.", "82.5 percent", "train") && !found("The threshold is 182.5 percentage points.", "82.5 percent", "train"));
+  check("F9 normaliseText strips Cf and folds confusables", L.normaliseText("quali\u200Bfi\u0435d \u0391") === "qualified a");
+
+  // F10: drift thresholds.
+  const dref = [1, 2, 3, 4, 5, 6, 7, 8], dcur = [5, 6, 7, 8, 9, 10, 11, 12];
+  const G = { psi: { max: 0.1, source: "s" }, ks: { max: 0.1, source: "s" } };
+  const ds1 = (t) => D.driftScan({ reference: { score: dref }, current: { score: dcur }, bins: 4, thresholds: t });
+  check("F10 per-indicator psi only keeps the global ks limit", eq(ds1({ ...G, per_indicator: { score: { psi: { max: 100, source: "loose" } } } }).breached, ["score:ks"]));
+  check("F10 per-indicator {} keeps both global limits", eq(ds1({ ...G, per_indicator: { score: {} } }).breached, ["score:psi", "score:ks"]));
+  check("F10 invalid per-indicator limits → threshold_invalid", ds1({ ...G, per_indicator: { score: { psi: { max: -1 }, ks: { max: "0" } } } }).problem === "threshold_invalid");
+  check("F10 per-indicator for an unknown indicator → threshold_invalid", ds1({ ...G, per_indicator: { "feature:nope": {} } }).problem === "threshold_invalid");
+  check("F10 thresholds:null and features:'abc' return valid:false, never throw", ds1(null).valid === false && D.driftScan({ reference: { features: "abc" }, current: {} }).valid === false && D.driftScan(null).valid === false);
+
+  // F11: lint.
+  const refused = ["Validated for production use.", "Ready for production lending.", "Production-ready model.", "Qualification passed; model approved.", "The model qualifies.", "Q U A L I F I E D", "q-u-a-l-i-f-i-e-d", "quali\u200Bfied for use", "quaIified (capital i)", "qual\u0456fied (Cyrillic i)", "Modell ist qualifiziert und zertifiziert.", "Modèle qualifié et certifié.", "Fully validated and approved.", "Meets all regulatory requirements.", "Certifiable", "Approved for credit scoring decisions.", "c e r t i f i e d"];
+  check("F11 overclaims refused (incl. spaced, zero-width, confusable, capital-I, a few non-English)", refused.every((t) => V.lintText(t).length > 0), refused.filter((t) => !V.lintText(t).length));
+  const negs = ["No compliance review has been performed.", "This model is not certified by any party.", "Nothing here is guaranteed.", "The model does not predict defaults.", "This candidate is not qualified.", "Not suitable for lending; no credit decision may rest on it.", "No investment advice is given.", "Results are not proven to generalise."];
+  check("F11 negated statements pass in limitations only", negs.every((t) => V.lintText(t, { negation_allowed: true }).length === 0 && V.lintText(t).length > 0), negs.filter((t) => V.lintText(t, { negation_allowed: true }).length));
+  check("F11 negation does not cross a clause: 'not a model; qualified' refused even in limitations", V.lintText("Not a toy; qualified for use.", { negation_allowed: true }).length > 0);
+  check("F11 a negated limitation passes the gate; the same text in an evidence statement is refused", only(variant({ methodology: { ...C.methodology, limitations: [...C.methodology.limitations, "This candidate is not qualified for any use."] } }), []) && has(variant({ evidence: evWith("invariant_suite", { statement: "This candidate is not qualified for any use." }) }), "claim_refused:refused_word:qualified"));
+  check("F11 unknown fields in evidence, measured and admission are refused (no unlinted free text)", has(variant({ evidence: C.evidence.map((e) => ({ ...e, summary: "Qualified." })) }), "evidence_invalid:inv-syn-1") && has(variant({ evidence: evWith("invariant_suite", { measured: { ...C.evidence[0].measured, notes: "Qualified." } }) }), "evidence_invalid:inv-syn-1") && only(variant({ admission: { ...C.admission, summary: "Certified compliant." } }), ["admission_invalid", "claim_refused:refused_word:certified", "claim_refused:refused_word:compliant"]));
+  check("F11 every string in the inputs is linted (drift threshold source, corpus id)", has(gateOf(reportWith({ drift: D.driftScan({ ...C.drift, thresholds: { psi: { max: 0.25, source: "certified limit" }, ks: C.drift.thresholds.ks } }) })), "claim_refused:refused_word:certified"));
+  check("F11 unknown methodology fields are refused", M.methodologyProblems({ ...C.methodology, schema: M.METHODOLOGY_SCHEMA, marketing: "x" }).includes("methodology_unknown_field:marketing"));
+
+  // F12: signer role bound to the key; signer independent of executors and reviewers.
+  check("F12 signer_role differing from the trusted key's role → signer_role_mismatch", only(variant({ signOpts: { signer_role: "someone_else" } }), ["signer_role_mismatch"]));
+  for (const role of ["validation_runner", "model_validator", "knowledge_admission"]) {
+    check(`F12 signer is an executor/reviewer/admission role (${role}) → signer_not_independent`, only(variant({ signOpts: { signer_role: role }, gate: { trusted_keys: { "release-key-1": { public_key: rawPub, role } } } }), ["signer_not_independent"]));
+  }
+  check("F14 admission without at/ref → admission_invalid", only(variant({ admission: { decision: "admitted", reviewer_role: "knowledge_admission", independence: "review_group", covers: C.admission.covers } }), ["admission_invalid"]));
+
+  // F13: hash order and duplicate refs.
+  const e2 = [...clone(C.evidence), { ...clone(C.evidence[0]), statement: "Second record, same kind and ref." }];
+  check("F13 duplicate evidence refs → evidence_invalid (ref_duplicated); order-free hash", has(variant({ evidence: e2 }), "evidence_invalid:inv-syn-1") && reportWith({ evidence: e2 }).report_hash === reportWith({ evidence: [e2[3], ...e2.slice(0, 3)] }).report_hash);
+  const cl2 = [{ text: "Same text.", evidence_refs: ["inv-syn-1"] }, { text: "Same text.", evidence_refs: ["stress-syn-1"] }];
+  check("F13 claims with equal text in either order give the same hash", reportWith({ claims: cl2 }).report_hash === reportWith({ claims: [...cl2].reverse() }).report_hash);
+
+  // Checks probed by the adapted mutation run.
+  const extraKind = (patch) => [...C.evidence, { ...clone(C.evidence[0]), kind: "fixture_set", ref: "fx-1", statement: "Synthetic fixture set run.", ...patch }];
+  check("gate: a non-required kind that measured failures still blocks (evidence_failed:fixture_set)", only(variant({ evidence: extraKind({ measured: { total: 2, passed: 1, failed: 1 } }) }), ["evidence_failed:fixture_set"]));
+  check("gate: a non-required kind that skipped checks still blocks (evidence_incomplete:fixture_set)", only(variant({ evidence: extraKind({ measured: { total: 2, passed: 1, failed: 0, skipped: 1 } }) }), ["evidence_incomplete:fixture_set"]));
+  check("admission: missing `at` alone → admission_invalid", only(variant({ admission: { ...C.admission, at: undefined } }), ["admission_invalid"]));
+  check("admission: missing `ref` alone → admission_invalid", only(variant({ admission: { ...C.admission, ref: undefined } }), ["admission_invalid"]));
+  check("evidence: review dated before execution → evidence_invalid (review_before_execution)", V.evidenceProblems({ ...C.evidence[0], review: { ...C.evidence[0].review, at: "2026-11-19T00:00:00Z" } }).includes("review_before_execution"));
+  check("drift: limits and windows with unknown fields are refused", D.driftScan({ ...C.drift, thresholds: { ...C.drift.thresholds, extra: 1 } }).problem === "threshold_invalid" && D.driftScan({ ...C.drift, reference: { ...C.drift.reference, label: "x" } }).problem === "window_unknown_field");
+
+  // F15: surviving mutants.
+  check("F15 invalid drift scan → exactly drift_invalid", only(gateOf(reportWith({ drift: D.driftScan({ ...C.drift, thresholds: null }) })), ["drift_invalid"]));
+  check("gate: with no good item of a kind, the blockers reported are those of the item with the fewest", only(variant({ evidence: [...evWith("invariant_suite", { review: { ...C.evidence[0].review, independence: "second_role", reviewer_role: "model_author" } }), { ...clone(C.evidence[0]), ref: "inv-2", review: undefined }] }), ["evidence_unreviewed:invariant_suite"]));
+  check("F15 a required kind is satisfied by ANY good item (one proposed, one executed)", only(variant({ evidence: [...C.evidence, { kind: "invariant_suite", ref: "inv-plan", status: "proposed", statement: "Planned re-run." }] }), []));
+  check("F15 touching windows (source.end == eval.start) are window_overlap", eq(L.detectLeakage({ datasets: [ds("tr", "train", "2026-01-01T00:00:00Z", "2026-06-01T00:00:00Z"), HOLD2], embargo_seconds: 0 }).findings.map((f) => f.code), ["window_overlap"]));
+  check("F15 drift value equal to the limit is within limits (breach is strictly greater)", (() => { const r = D.driftScan({ reference: { score: [1, 2, 3, 4] }, current: { score: [1, 1, 1, 4] }, bins: 2, thresholds: { psi: { max: 1, source: "s" }, ks: { max: 0.5, source: "s" } } }); return r.indicators[0].ks.value === 0.5 && r.indicators[0].ks.status === "within_limits"; })());
+  check("F15 n equal to min_samples is enough (insufficient is strictly fewer)", D.driftScan({ reference: { score: [1, 2, 3] }, current: { score: [1, 2, 3] }, min_samples: 3, thresholds: { psi: { max: 1, source: "s" }, ks: { max: 1, source: "s" } } }).indicators[0].psi.status === "within_limits");
 }
 
 /* ================= contract, isolation, docs ================= */
@@ -429,6 +597,8 @@ const evWith = (kind, patch) => C.evidence.map((e) => (e.kind === kind ? { ...e,
   check("docs name every leakage code and dataset role", [...Object.keys(L.LEAKAGE_CODES), ...M.DATASET_ROLES].every((c) => doc.includes("`" + c + "`")), Object.keys(L.LEAKAGE_CODES).filter((c) => !doc.includes("`" + c + "`")));
   check("docs mark the interfaces provisional until #1111, #1114, #1115 and #1086", ["#1111", "#1114", "#1115", "#1086"].every((n) => doc.includes(n)) && /provisional/i.test(doc));
   check("docs map to the registry and change control (#185) and say nothing is promoted", doc.includes("#185") && doc.includes("model-registry") && doc.includes("model-validation") && /no side effects/i.test(doc));
+  check("docs describe the gate trust model (caller-supplied, hash-pinned policy; rebuild from inputs)", /## Trust model/.test(doc) && doc.includes("policy_hash") && doc.includes("PINNED_POLICY_HASHES") && /rebuilds the report/.test(doc));
+  check("drift docs and code agree on bin fields (ref_count, cur_count)", doc.includes("`ref_count`") && !/ref_share|cur_share/.test(fs.readFileSync(path.join(root, "tools/intel/finance/drift.js"), "utf8")) && eq(Object.keys(D.psi([1, 2], [1, 2]).bins[0]).sort(), ["cur_count", "ref_count", "term", "upper"]));
   check("fixture is labelled synthetic and claims no real model is qualified", /SYNTHETIC/.test(fixture.$comment) && /nothing here is qualified/i.test(fixture.$comment) && Object.values(fixture.candidates).every((c) => /^SYNTHETIC/.test(c.label) && c.model.synthetic === true));
 }
 

@@ -21,6 +21,11 @@
  * object cannot change a recorded hash; a record mutated after hashing fails
  * verifyMethodology with content_hash_mismatch.
  *
+ * Timestamps are checked by round trip (isIsoTime): an impossible time such
+ * as 24:00:01, month 13 or 30 February is refused, never rolled over.
+ * Every record has a field allowlist (FIELDS); an unknown field is a problem,
+ * so no free text reaches a report without being linted.
+ *
  * Pure functions plus memoryMethodologyStore(). Uses node:crypto only.
  * Contract: tools/intel/contracts/model-validation.v1.json.
  */
@@ -53,10 +58,41 @@ export const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]
 export const ROLE = /^[a-z][a-z0-9_]{0,47}$/;
 export const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+/* Fields each record may carry. Anything else is unknown_field (fail closed; no unlinted free text). */
+export const FIELDS = Object.freeze({
+  methodology: Object.freeze(["schema", "id", "methodology_id", "semver", "parent", "document_hash", "parameters_hash", "datasets", "calibration", "limitations", "created_at", "author_role", "validation_inputs"]),
+  dataset: Object.freeze(["name", "content_hash", "role", "as_of", "provenance", "rights"]),
+  as_of: Object.freeze(["start", "end"]),
+  provenance: Object.freeze(["source", "collected_by_role", "collected_at"]),
+  rights: Object.freeze(["status", "ref"]),
+  calibration: Object.freeze(["status", "method", "dataset_hash", "measured", "executed_at", "reason"]),
+  validation_inputs: Object.freeze(["embargo_seconds", "answer_keys", "corpora", "drift_indicators", "drift_min_samples"]),
+});
+export const NONE = "none";
+const INDICATOR = /^(score|feature:[A-Za-z0-9_.-]{1,64})$/;
 const CONTACT = [/[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b/, /\bhttps?:\/\//i];
 
 export class MethodologyError extends Error {
   constructor(code, detail) { super(detail ? `${code}: ${detail}` : code); this.code = code; }
+}
+
+/**
+ * A strict UTC timestamp: matches ISO and survives a round trip through Date
+ * (so 24:00:01, month 13 and Feb 30 are refused, never silently rolled over).
+ */
+export function isIsoTime(s) {
+  if (typeof s !== "string" || !ISO.test(s)) return false;
+  const t = Date.parse(s);
+  if (!Number.isFinite(t)) return false;
+  const dot = s.indexOf(".");
+  const norm = dot < 0 ? s.slice(0, -1) + ".000Z" : s.slice(0, dot + 1) + s.slice(dot + 1, -1).padEnd(3, "0") + "Z";
+  return new Date(t).toISOString() === norm;
+}
+
+/* Keys of a plain object outside an allowlist, as "<at>_unknown_field:<key>". */
+export function unknownFields(o, allowed, at) {
+  if (!o || typeof o !== "object" || Array.isArray(o)) return [];
+  return Object.keys(o).filter((k) => !allowed.includes(k)).sort().map((k) => `${at}_unknown_field:${k}`);
 }
 
 /* ---------- canonical JSON and hashing (mirror of model-registry) ---------- */
@@ -166,18 +202,19 @@ const textProblems = (s, field) => {
 export function datasetProblems(d, at = "dataset") {
   if (!d || typeof d !== "object" || Array.isArray(d)) return [`${at}_missing`];
   const p = [];
+  p.push(...unknownFields(d, FIELDS.dataset, at), ...unknownFields(d.as_of, FIELDS.as_of, `${at}_as_of`), ...unknownFields(d.provenance, FIELDS.provenance, `${at}_provenance`), ...unknownFields(d.rights, FIELDS.rights, `${at}_rights`));
   if (!SLUG.test(d.name ?? "")) p.push(`${at}_name_invalid`);
   if (!HASH.test(d.content_hash ?? "")) p.push(`${at}_content_hash_invalid`);
   if (!DATASET_ROLES.includes(d.role)) p.push(`${at}_role_unknown`);
   const w = d.as_of;
-  if (!w || !ISO.test(w.start ?? "") || !ISO.test(w.end ?? "")) p.push(`${at}_as_of_invalid`);
+  if (!w || !isIsoTime(w.start) || !isIsoTime(w.end)) p.push(`${at}_as_of_invalid`);
   else if (Date.parse(w.start) > Date.parse(w.end)) p.push(`${at}_as_of_reversed`);
   const pv = d.provenance;
   if (!pv || typeof pv !== "object") p.push(`${at}_provenance_missing`);
   else {
     p.push(...textProblems(pv.source, `${at}_provenance_source`));
     if (!ROLE.test(pv.collected_by_role ?? "")) p.push(`${at}_provenance_role_invalid`);
-    if (!ISO.test(pv.collected_at ?? "")) p.push(`${at}_provenance_collected_at_invalid`);
+    if (!isIsoTime(pv.collected_at ?? "")) p.push(`${at}_provenance_collected_at_invalid`);
   }
   const r = d.rights;
   if (!r || !RIGHTS_STATUS.includes(r.status)) p.push(`${at}_rights_status_unknown`);
@@ -189,16 +226,36 @@ export function datasetProblems(d, at = "dataset") {
 export function calibrationProblems(c, datasets = []) {
   if (!c || typeof c !== "object") return ["calibration_missing"];
   const p = [];
-  if (!CALIBRATION_STATUS.includes(c.status)) return ["calibration_status_unknown"];
+  p.push(...unknownFields(c, FIELDS.calibration, "calibration"));
+  if (!CALIBRATION_STATUS.includes(c.status)) return [...p, "calibration_status_unknown"];
   if (c.status === "not_applicable") { if (!c.reason) p.push("calibration_reason_missing"); return p; }
   if (!c.method) p.push("calibration_method_missing");
   const cal = datasets.filter((d) => d?.role === "calibration").map((d) => d.content_hash);
   if (!cal.includes(c.dataset_hash)) p.push("calibration_dataset_not_declared");
   if (c.status === "executed") {
     if (!c.measured || typeof c.measured !== "object") p.push("calibration_executed_without_measurement");
-    if (!ISO.test(c.executed_at ?? "")) p.push("calibration_executed_at_invalid");
+    if (!isIsoTime(c.executed_at)) p.push("calibration_executed_at_invalid");
   }
   if (c.status === "proposed" && c.measured != null) p.push("calibration_proposed_with_results");
+  return p;
+}
+
+/**
+ * What the validation scans must cover, declared with the methodology so a
+ * report cannot substitute a narrower scan (validation-report.js binds them):
+ *   embargo_seconds   minimum embargo the leakage scan must use;
+ *   answer_keys       leakage.answerKeysHash(answer keys) or "none";
+ *   corpora           leakage.corporaHash(corpora) or "none";
+ *   drift_indicators  indicators the drift scan must contain ("score", "feature:<key>");
+ *   drift_min_samples minimum min_samples the drift scan must use.
+ */
+export function validationInputsProblems(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return ["validation_inputs_missing"];
+  const p = [...unknownFields(v, FIELDS.validation_inputs, "validation_inputs")];
+  if (!Number.isSafeInteger(v.embargo_seconds) || v.embargo_seconds < 0) p.push("validation_inputs_embargo_invalid");
+  for (const f of ["answer_keys", "corpora"]) if (v[f] !== NONE && !HASH.test(v[f] ?? "")) p.push(`validation_inputs_${f}_invalid`);
+  if (!Array.isArray(v.drift_indicators) || v.drift_indicators.some((i) => !INDICATOR.test(i ?? "")) || new Set(v.drift_indicators).size !== v.drift_indicators.length) p.push("validation_inputs_drift_indicators_invalid");
+  if (!Number.isSafeInteger(v.drift_min_samples) || v.drift_min_samples < 1) p.push("validation_inputs_drift_min_samples_invalid");
   return p;
 }
 
@@ -208,7 +265,7 @@ export function methodologyProblems(rec) {
   if (!s.ok) return [s.problem];
   const m = s.value;
   if (!m || typeof m !== "object" || Array.isArray(m)) return ["methodology_missing"];
-  const p = [];
+  const p = [...unknownFields(m, FIELDS.methodology, "methodology")];
   if (m.schema !== METHODOLOGY_SCHEMA) p.push("schema_unknown");
   if (!SLUG.test(m.methodology_id ?? "")) p.push("methodology_id_invalid");
   if (!SEMVER.test(m.semver ?? "")) p.push("semver_invalid");
@@ -216,7 +273,7 @@ export function methodologyProblems(rec) {
   if (!HASH.test(m.document_hash ?? "")) p.push("document_hash_invalid");
   if (!HASH.test(m.parameters_hash ?? "")) p.push("parameters_hash_invalid");
   if (!ROLE.test(m.author_role ?? "")) p.push("author_role_invalid");
-  if (!ISO.test(m.created_at ?? "")) p.push("created_at_invalid");
+  if (!isIsoTime(m.created_at ?? "")) p.push("created_at_invalid");
   const ds = Array.isArray(m.datasets) ? m.datasets : null;
   if (!ds || !ds.length) p.push("datasets_missing");
   else {
@@ -233,6 +290,7 @@ export function methodologyProblems(rec) {
     if (lim.length > LIMITS.MAX_LIMITATIONS) p.push("limitations_too_many");
     lim.forEach((l, i) => p.push(...textProblems(l, `limitations[${i}]`)));
   }
+  p.push(...validationInputsProblems(m.validation_inputs));
   if (m.id != null && !HASH.test(m.id)) p.push("id_invalid");
   return [...new Set(p)];
 }
@@ -278,6 +336,7 @@ export function diffMethodology(a, b) {
     if (a[f] !== b[f]) changes.push({ field: f, from: a[f] ?? null, to: b[f] ?? null });
   }
   if (canonicalJson(a.calibration) !== canonicalJson(b.calibration)) changes.push({ field: "calibration", from: digest(a.calibration), to: digest(b.calibration) });
+  if (canonicalJson(a.validation_inputs ?? null) !== canonicalJson(b.validation_inputs ?? null)) changes.push({ field: "validation_inputs", from: digest(a.validation_inputs ?? null), to: digest(b.validation_inputs ?? null) });
   const A = byName(a.datasets), B = byName(b.datasets);
   const datasets = { added: [], removed: [], changed: [] };
   for (const [n, d] of B) if (!A.has(n)) datasets.added.push(n);

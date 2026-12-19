@@ -26,9 +26,9 @@
  * defaults are PENDING, exactly as model-monitoring does. Nothing here
  * claims what a "safe" PSI or KS is.
  */
-import { digest, plainSnapshot, trySnapshot } from "./methodology.js";
+import { canonicalJson, digest, plainSnapshot, trySnapshot, isIsoTime } from "./methodology.js";
 
-export const DRIFT_SCHEMA = "intel.drift-scan/1";
+export const DRIFT_SCHEMA = "intel.drift-scan/2";
 export const ROUND_DP = 9;
 export const TOLERANCE = 1e-9;
 export const DEFAULT_BINS = 10;
@@ -74,7 +74,7 @@ function binOf(x, edges) {
   return lo;
 }
 
-/** PSI with its bins. { value, bins: [{ upper, ref_share, cur_share, term }], edges, epsilon } */
+/** PSI with its bins. { value, bins: [{ upper, ref_count, cur_count, term }], edges, epsilon } */
 export function psi(reference, current, { bins = DEFAULT_BINS, edges = null, epsilon = DEFAULT_EPSILON } = {}) {
   const r = samples(reference, "reference"), c = samples(current, "current");
   if (!r.length || !c.length) return { value: null, bins: [], edges: [], epsilon };
@@ -115,11 +115,14 @@ export function ks(reference, current) {
   return { value: round(best / den), numerator: best, denominator: den };
 }
 
-/* Problems with one limit. A limit is PENDING or { max: number, source: string }. */
+/* Exactly PENDING (same keys and values); anything else is read as a limit. */
+export const isPending = (l) => l != null && typeof l === "object" && canonicalJson(l) === canonicalJson(PENDING);
+
+/* Problems with one limit. A limit is exactly PENDING, or exactly { max: number >= 0, source: non-empty string }. */
 export function limitProblems(l) {
-  if (l == null) return [];
-  if (l.value === null && l.pending === PENDING.pending) return [];
-  const p = [];
+  if (l == null || typeof l !== "object" || Array.isArray(l)) return ["limit_missing"];
+  if (isPending(l)) return [];
+  const p = Object.keys(l).filter((k) => k !== "max" && k !== "source").sort().map((k) => `limit_unknown_field:${k}`);
   if (typeof l.max !== "number" || !Number.isFinite(l.max) || l.max < 0) p.push("limit_max_invalid");
   if (typeof l.source !== "string" || !l.source.trim()) p.push("limit_without_source");
   return p;
@@ -127,13 +130,19 @@ export function limitProblems(l) {
 
 function status(value, limit, n_ref, n_cur, min_samples) {
   if (value === null || n_ref < min_samples || n_cur < min_samples) return "insufficient_history";
-  if (!limit || (limit.value === null && limit.pending) || limitProblems(limit).length) return "limit_not_set";
+  if (isPending(limit)) return "limit_not_set";
   return value > limit.max ? "breached" : "within_limits";
 }
 
 /**
  * driftScan({ reference: { window, score: [], features: { k: [] } }, current: { … }, thresholds, bins, epsilon, min_samples })
- * thresholds: { psi: PENDING | { max, source }, ks: …, per_indicator?: { "<indicator>": { psi, ks } } }
+ * thresholds: { psi: PENDING | { max, source }, ks: …, per_indicator?: { "<indicator>": { psi?, ks? } } }
+ *   A per-indicator limit replaces the global limit for that statistic only;
+ *   every limit, global or per indicator, must be exactly PENDING or
+ *   { max, source } (threshold_invalid otherwise). per_indicator may only
+ *   name indicators present in the scan.
+ * reference/current: { window?: { start, end } (round-trip ISO), score?: [],
+ *   features?: { <key>: [] } }; nothing else.
  * Indicators: score, feature:<key> (keys sorted). Each has psi, ks and a
  * status per statistic. Returns a frozen result with drift_hash; never throws
  * (invalid input → { valid: false, problem }).
@@ -142,17 +151,34 @@ export function driftScan(input) {
   const s = trySnapshot(input, { maxNodes: MAX_SAMPLES * 4 + 1000 });
   const base = { schema: DRIFT_SCHEMA };
   if (!s.ok) return seal({ ...base, valid: false, problem: s.problem, indicators: [] });
+  if (!s.value || typeof s.value !== "object" || Array.isArray(s.value)) return seal({ ...base, valid: false, problem: "not_an_object", indicators: [] });
   const { reference, current, thresholds = DEFAULT_THRESHOLDS, bins = DEFAULT_BINS, epsilon = DEFAULT_EPSILON, min_samples = 1 } = s.value;
   try {
-    if (!reference || !current) throw new DriftError("windows_missing");
+    for (const side of [reference, current]) {
+      if (!side || typeof side !== "object" || Array.isArray(side)) throw new DriftError("windows_missing");
+      if (Object.keys(side).some((k) => !["window", "score", "features"].includes(k))) throw new DriftError("window_unknown_field");
+      if (side.window != null && (!isIsoTime(side.window.start) || !isIsoTime(side.window.end) || Date.parse(side.window.start) > Date.parse(side.window.end) || Object.keys(side.window).length !== 2)) throw new DriftError("window_invalid");
+      if (side.score != null && !Array.isArray(side.score)) throw new DriftError("samples_not_array", "score");
+      if (side.features != null && (typeof side.features !== "object" || Array.isArray(side.features))) throw new DriftError("features_not_object");
+      for (const v of Object.values(side.features || {})) if (!Array.isArray(v)) throw new DriftError("samples_not_array", "feature");
+    }
     if (!Number.isSafeInteger(min_samples) || min_samples < 1) throw new DriftError("min_samples_invalid");
+    if (!thresholds || typeof thresholds !== "object" || Array.isArray(thresholds)) throw new DriftError("threshold_invalid", "thresholds");
+    if (Object.keys(thresholds).some((k) => !["psi", "ks", "per_indicator"].includes(k))) throw new DriftError("threshold_invalid", "unknown_field");
     for (const t of [thresholds.psi, thresholds.ks]) if (limitProblems(t).length) throw new DriftError("threshold_invalid", limitProblems(t).join(","));
+    const per = thresholds.per_indicator ?? {};
+    if (typeof per !== "object" || Array.isArray(per)) throw new DriftError("threshold_invalid", "per_indicator");
+    for (const [name, lim] of Object.entries(per)) {
+      if (!lim || typeof lim !== "object" || Array.isArray(lim) || Object.keys(lim).some((k) => k !== "psi" && k !== "ks")) throw new DriftError("threshold_invalid", name);
+      for (const st of ["psi", "ks"]) if (lim[st] !== undefined && limitProblems(lim[st]).length) throw new DriftError("threshold_invalid", `${name}:${st}`);
+    }
     const pairs = [];
     if (reference.score || current.score) pairs.push(["score", reference.score || [], current.score || []]);
     const keys = [...new Set([...Object.keys(reference.features || {}), ...Object.keys(current.features || {})])].sort();
     for (const k of keys) pairs.push([`feature:${k}`, reference.features?.[k] || [], current.features?.[k] || []]);
+    for (const name of Object.keys(per)) if (!pairs.some(([n]) => n === name)) throw new DriftError("threshold_invalid", `unknown_indicator:${name}`);
     const indicators = pairs.map(([name, r, c]) => {
-      const lim = thresholds.per_indicator?.[name] || thresholds;
+      const lim = { psi: per[name]?.psi ?? thresholds.psi, ks: per[name]?.ks ?? thresholds.ks };
       const p = psi(r, c, { bins, epsilon });
       const k = ks(r, c);
       return {
