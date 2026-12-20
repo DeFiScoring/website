@@ -170,7 +170,7 @@ check("plan linux: an invalid mount root is refused", S.planLaunch(base(), argv,
 check("plan: an invalid policy is refused with its errors", (() => { const p = base(); p.network = "host"; const r = S.planLaunch(p, argv, { backend: "linux-namespaces", mount_root: "/tmp/r", home: HOME }); return r.code === "policy-invalid" && r.errors.includes("network-not-allowed"); })());
 check("plan: an invalid command is refused", S.planLaunch(base(), ["node"], { backend: "linux-namespaces", mount_root: "/tmp/r", home: HOME }).code === "command-invalid");
 check("plan: an unknown backend is refused", S.planLaunch(base(), argv, { backend: "firejail", home: HOME }).code === "backend-unknown");
-const unquoted = S.SETUP_SCRIPT.replace(/\$\((dirname|readlink) "\$(dst|src)"\)/g, "").replace(/"[^"]*"/g, '""').match(/\$[^?#\s)]/g) || [];
+const unquoted = S.SETUP_SCRIPT.replace(/\$\((dirname|readlink)( -f --)? "\$(dst|src|1)"\)/g, "").replace(/"[^"]*"/g, '""').match(/\$[^?#\s)]/g) || [];
 check("setup script: every expansion is quoted, and it never evals", !/\beval\b/.test(S.SETUP_SCRIPT) && unquoted.length === 0, unquoted);
 
 const digest = "a".repeat(64);
@@ -192,19 +192,40 @@ const r1 = await S.run(base(), argv, { backend: "firejail", home: HOME });
 check("run: unknown backend refused", r1.status === "refused" && r1.code === "backend-unknown");
 const r2 = await S.run(base(), argv, { backend: "docker", image: `x@sha256:${digest}`, deps: deps(), home: HOME });
 check("run: an untested backend is refused by default", r2.status === "refused" && r2.code === "backend-untested");
-const r3 = await S.run(base(), argv, { deps: noExec, home: HOME });
+const same = (p) => p;
+const r3 = await S.run(base(), argv, { deps: noExec, home: HOME, realpath: same });
 check("run: an unavailable backend is refused, never degraded", r3.status === "refused" && r3.code === "backend-unavailable" && r3.errors[0].startsWith("missing-tool:"));
 const r4 = await S.run({ ...base(), network: "host" }, argv, { deps: deps(), home: HOME });
 check("run: an invalid policy is refused before any probe", r4.code === "policy-invalid");
-const r5 = await S.run(base(), ["sh"], { deps: deps(), home: HOME });
+const r5 = await S.run(base(), ["sh"], { deps: deps(), home: HOME, realpath: same });
 check("run: a relative command is refused", r5.code === "command-invalid");
 const r6 = await Promise.all([S.run(null, null), S.run(undefined, undefined, undefined), S.run({}, [])]);
 check("run: garbage input resolves as refused and never throws", r6.every((r) => r.schema === S.RESULT_SCHEMA && r.status === "refused" && r.ok === false));
 check("run: results carry every documented field", ["schema", "ok", "status", "code", "errors", "exit_code", "signal", "stdout", "stderr", "stdout_truncated", "stderr_truncated", "duration_ms", "backend"].every((k) => k in r3));
 
-check("setup classification: the marker means setup-failed", S.classifySetupFailure("linux-namespaces", 125, `x\n${S.SETUP_MARKER} bind:/work\n`) === "bind:/work");
-check("setup classification: unshare refusing namespaces means setup-failed", S.classifySetupFailure("linux-namespaces", 1, "unshare: unshare failed: Operation not permitted\n") === "unshare: unshare failed: Operation not permitted");
-check("setup classification: an ordinary failure or success is the command's own", [[125, "no marker"], [1, "boom"], [0, "unshare: noise"], [1, " unshare: indented"]].every(([c, e]) => S.classifySetupFailure("linux-namespaces", c, e) === null) && S.classifySetupFailure("docker", 1, "unshare: x") === null);
+const cls = (code, stderr, channel) => S.classifySetupFailure("linux-namespaces", code, stderr, channel);
+check("setup classification: the marker on the private channel means setup-failed", cls(125, "", `${S.SETUP_MARKER} bind:/work\n`) === "bind:/work");
+check("setup classification: no ready signal means nothing ran (unshare refused)", cls(1, "unshare: unshare failed: Operation not permitted\n", "") === "unshare: unshare failed: Operation not permitted" && cls(2, "sh: oops", "") === "launcher-exited:2" && cls(0, "", "") === "launcher-exited:0");
+check("setup classification: after ready, the result is the command's own", [[0, ""], [1, "boom"], [125, `${S.SETUP_MARKER} forged`], [1, "unshare: forged"]].every(([c, e]) => cls(c, e, "ready\n") === null));
+check("setup classification: a command cannot forge setup-failed through stderr", cls(125, `${S.SETUP_MARKER} bind:/work`, "ready\n") === null);
+check("setup classification: OCI backends are never classified as setup failures", S.classifySetupFailure("docker", 125, "", `${S.SETUP_MARKER} x`) === null);
+check("setup script: the private channel is closed before the command starts", (() => { const t = S.SETUP_SCRIPT; const ready = t.indexOf("printf 'ready\\n' >&3"), close = t.indexOf("exec 3>&-"), cmd = t.lastIndexOf('"$@"'); return ready > 0 && close > ready && cmd > close && /fail\(\) \{[^}]*>&3/.test(t) && !/fail\(\) \{[^}]*>&2/.test(t); })());
+
+// Host paths: the mounted path is the validated path.
+{
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "intel-sandbox-paths-"));
+  fs.mkdirSync(path.join(d, "real"));
+  fs.symlinkSync(path.join(d, "real"), path.join(d, "alias"));
+  const hp = (ws, extra = []) => { const p = S.defaultPolicy(); p.filesystem.workspace = ws; p.filesystem.extra_readonly = extra; return S.checkHostPaths(p); };
+  const realD = fs.realpathSync(d);
+  check("host paths: a real workspace passes", hp(path.join(realD, "real")).length === 0, hp(path.join(realD, "real")));
+  check("host paths: a workspace through a symlink is refused", hp(path.join(realD, "alias")).includes(`path-symlinked:${path.join(realD, "alias")}`));
+  check("host paths: a symlinked parent is refused", (() => { fs.mkdirSync(path.join(d, "real", "sub")); return hp(path.join(realD, "alias", "sub")).some((e) => e.startsWith("path-symlinked:")); })());
+  check("host paths: a missing path is refused", hp(path.join(realD, "nope")).includes(`path-missing:${path.join(realD, "nope")}`));
+  check("host paths: a symlinked extra read-only folder is refused", hp(path.join(realD, "real"), [path.join(realD, "alias")]).some((e) => e.startsWith("path-symlinked:")));
+  fs.rmSync(d, { recursive: true, force: true });
+}
+check("setup script: ro and rw sources must resolve to themselves", S.SETUP_SCRIPT.includes('ro) [ -e "$2" ] || fail "missing:$2"; real "$2";') && S.SETUP_SCRIPT.includes('rw) [ -d "$2" ] || fail "output-missing"; real "$2";'));
 
 // ------------------------------------------------- canary evaluator (adversarial)
 const fakeHost = { canaries: ["CANARY_ONE", "CANARY_TWO"] };
@@ -252,7 +273,38 @@ if (!live.available || trial.status !== "completed") {
     const marker = path.join(host.output, "ran");
     const bad = pol({ filesystem: { extra_readonly: [...n.extra, "/opt/intel-sandbox-does-not-exist"], output: host.output } });
     const sf = await S.run(bad, [n.node, "-e", `require("fs").writeFileSync("/out/ran","1")`]);
-    check("live: a setup failure is reported and runs nothing", sf.status === "setup-failed" && sf.code === "setup-failed" && sf.errors[0] === "missing:/opt/intel-sandbox-does-not-exist" && !fs.existsSync(marker), sf);
+    check("live: a missing extra folder is refused before launch", sf.status === "refused" && sf.code === "policy-invalid" && sf.errors[0] === "path-missing:/opt/intel-sandbox-does-not-exist" && !fs.existsSync(marker), sf);
+    const forged = await S.run(pol(), [n.node, "-e", `process.stderr.write(${JSON.stringify(S.SETUP_MARKER)} + " bind:/work\\n");process.exit(125)`]);
+    check("live: a command printing the setup marker is still reported as having run", forged.status === "completed" && forged.exit_code === 125 && forged.ok === false, forged);
+    // Defence in depth: even if a path became a symlink after checkHostPaths,
+    // the setup script refuses it. Launch a plan directly, bypassing run().
+    {
+      const alias = path.join(host.dir, "ws-alias");
+      fs.symlinkSync(host.workspace, alias);
+      const ap = C.canaryPolicy(host); ap.filesystem.workspace = alias;
+      const mr = fs.mkdtempSync(path.join(os.tmpdir(), "intel-sandbox-"));
+      const det = S.detectBackend("linux-namespaces");
+      const plan = S.planLaunch(ap, [n.node, "-e", "console.log('RAN')"], { backend: "linux-namespaces", mount_root: mr, tools: det.tools, mode: det.mode });
+      const sp = spawnSync(plan.argv[0], plan.argv.slice(1), { env: plan.env, stdio: ["ignore", "pipe", "pipe", "pipe"], encoding: "utf8", timeout: 20000 });
+      fs.rmdirSync(mr); fs.rmSync(alias);
+      const channel = sp.output[3] || "";
+      check("live: the setup script itself refuses a symlinked source (run() bypassed)", sp.status === 125 && channel.includes(`${S.SETUP_MARKER} symlinked:${alias}`) && !String(sp.stdout).includes("RAN") && S.classifySetupFailure("linux-namespaces", sp.status, sp.stderr, channel) === `symlinked:${alias}`, { status: sp.status, channel, out: sp.stdout });
+    }
+    // A masked entry that is a symlink, or under one, refuses the run. Each
+    // case gets its own fresh fixture.
+    const linkCases = [
+      [".env", ".env", ".env", (w, c) => { fs.mkdirSync(path.join(w, "config")); fs.writeFileSync(path.join(w, "config", "local.env"), `X=${c}\n`); fs.rmSync(path.join(w, ".env")); fs.symlinkSync("config/local.env", path.join(w, ".env")); }],
+      [".config/gcloud", ".config/gcloud", ".config/gcloud/creds.json", (w, c) => { fs.mkdirSync(path.join(w, "cfg", "gcloud"), { recursive: true }); fs.writeFileSync(path.join(w, "cfg", "gcloud", "creds.json"), c); fs.symlinkSync("cfg", path.join(w, ".config")); }],
+      [".git (absolute link inside the sandbox)", ".git", ".git/config", (w) => { fs.renameSync(path.join(w, ".git"), path.join(w, "gitdir")); fs.symlinkSync("/work/gitdir", path.join(w, ".git")); }],
+    ];
+    for (const [label, failing, readPath, make] of linkCases) {
+      const h = await C.prepareHost();
+      try {
+        make(h.workspace, h.canaries[0]);
+        const lk = await S.run(C.canaryPolicy(h, { filesystem: { output: h.output } }), [n.node, "-e", `require("fs").writeFileSync("/out/ran","1");console.log(require("fs").readFileSync("/work/${readPath}","utf8"))`]);
+        check(`live: a symlinked mask (${label}) refuses the run and leaks nothing`, lk.status === "setup-failed" && lk.errors[0] === `mask-symlink:/work/${failing}` && !fs.existsSync(path.join(h.output, "ran")) && !h.canaries.some((c) => (lk.stdout + lk.stderr).includes(c)), lk);
+      } finally { await h.close(); }
+    }
     const ex = await S.run(pol(), [n.node, "-e", "process.stderr.write('e');process.exit(7)"]);
     check("live: the exit code and stderr come back", ex.status === "completed" && ex.exit_code === 7 && ex.ok === false && ex.stderr === "e", ex);
     const big = await S.run(pol({ output_limit_bytes: 1024 }), [n.node, "-e", "process.stdout.write('x'.repeat(100000))"]);

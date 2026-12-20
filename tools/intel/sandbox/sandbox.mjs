@@ -296,7 +296,10 @@ export function nodeDeps() {
 // root, then hands over to the exec chain. Every value reaches it as a
 // positional argument; nothing is interpolated into the script text.
 export const SETUP_SCRIPT = `set -eu
-fail() { echo "${SETUP_MARKER} $1" >&2; exit ${SETUP_EXIT}; }
+# Setup reports only on file descriptor 3, which is closed before the
+# command starts, so the command cannot forge a setup result.
+fail() { echo "${SETUP_MARKER} $1" >&3 2>/dev/null || true; exit ${SETUP_EXIT}; }
+real() { [ "$(readlink -f -- "$1")" = "$1" ] || fail "symlinked:$1"; }
 R="$1"; shift
 [ -d "$R" ] || fail root-missing
 mount -t tmpfs -o size=4m,mode=0755,nosuid,nodev tmpfs "$R" || fail root-tmpfs
@@ -309,12 +312,18 @@ ro() {
 }
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    ro) [ -e "$2" ] || [ -L "$2" ] || fail "missing:$2"; ro "$2" "$3"; shift 3 ;;
+    ro) [ -e "$2" ] || fail "missing:$2"; real "$2"; ro "$2" "$3"; shift 3 ;;
     ro-opt) if [ -e "$2" ] || [ -L "$2" ]; then ro "$2" "$3"; fi; shift 3 ;;
-    rw) [ -d "$2" ] && [ ! -L "$2" ] || fail "output-missing"; mkdir -p "$R$3" && mount --bind "$2" "$R$3" && mount -o remount,bind,nosuid,nodev,noexec "$R$3" || fail "output"; shift 3 ;;
-    mask) t="$R$2"
-      if [ -L "$t" ]; then :
-      elif [ -d "$t" ]; then mount -t tmpfs -o ro,size=4k,mode=0555,nosuid,nodev,noexec tmpfs "$t" || fail "mask:$2"
+    rw) [ -d "$2" ] || fail "output-missing"; real "$2"; mkdir -p "$R$3" && mount --bind "$2" "$R$3" && mount -o remount,bind,nosuid,nodev,noexec "$R$3" || fail "output"; shift 3 ;;
+    mask) t="$R"; rest="\${2#/}"
+      # Refuse a symlink anywhere along a masked path: a link could point
+      # past the mask to the very file it hides.
+      while [ -n "$rest" ]; do
+        part="\${rest%%/*}"; t="$t/$part"
+        if [ "$part" = "$rest" ]; then rest=""; else rest="\${rest#*/}"; fi
+        if [ -L "$t" ]; then fail "mask-symlink:$2"; fi
+      done
+      if [ -d "$t" ]; then mount -t tmpfs -o ro,size=4k,mode=0555,nosuid,nodev,noexec tmpfs "$t" || fail "mask:$2"
       elif [ -e "$t" ]; then mount --bind /dev/null "$t" || fail "mask:$2"; fi
       shift 2 ;;
     tmp) mkdir -p "$R/tmp" && mount -t tmpfs -o "size=$2,mode=1777,nosuid,nodev" tmpfs "$R/tmp" || fail tmp; shift 2 ;;
@@ -330,6 +339,8 @@ cd "$R" || fail cd
 # The shell stays as PID 1 of the namespace, so the command gets ordinary
 # signal handling; when it ends, the namespace and every process left in it
 # are killed. A command killed by signal N exits 128+N.
+printf 'ready\\n' >&3
+exec 3>&-
 set +e
 "$@"
 exit $?
@@ -431,6 +442,8 @@ export async function run(policy, argv, opts = {}) {
     if (!TESTED_BACKENDS.includes(backend) && opts.allow_untested !== true) return result({ code: "backend-untested", backend });
     const pre = validatePolicy(policy, opts.home !== undefined ? { home: opts.home } : undefined);
     if (!pre.ok) return result({ code: "policy-invalid", errors: pre.errors, backend });
+    const hostErrors = checkHostPaths(policy, opts.realpath || fs.realpathSync);
+    if (hostErrors.length) return result({ code: "policy-invalid", errors: hostErrors, backend });
     if (validateCommand(argv)) return result({ code: "command-invalid", backend });
     const det = detectBackend(backend, opts.deps || nodeDeps());
     if (!det.available) return result({ code: "backend-unavailable", errors: [det.reason], backend });
@@ -448,14 +461,34 @@ export async function run(policy, argv, opts = {}) {
   }
 }
 
-// classifySetupFailure(backend, exitCode, stderr) → reason or null. A
-// failure while building the sandbox (the setup marker, or unshare itself
-// refusing because namespaces are not permitted) means nothing ran.
-export function classifySetupFailure(backend, code, stderr) {
-  const text = String(stderr || "");
-  if (code === SETUP_EXIT && text.includes(SETUP_MARKER)) return text.slice(text.indexOf(SETUP_MARKER) + SETUP_MARKER.length).trim().split("\n")[0].slice(0, 200);
-  if (code !== 0 && backend === "linux-namespaces" && text.startsWith("unshare: ")) return text.split("\n")[0].slice(0, 200);
-  return null;
+// classifySetupFailure(backend, exitCode, stderr, channel) → reason or null.
+// For linux-namespaces, `channel` is what the setup script wrote on file
+// descriptor 3, which the command never holds. Only "ready" there means the
+// command started; anything else (a setup failure, or unshare refusing
+// before the script ran) means nothing ran. The command's own stderr is used
+// only to describe a launcher failure, never to decide that setup failed.
+export function classifySetupFailure(backend, code, stderr, channel) {
+  if (backend !== "linux-namespaces") return null;
+  const ch = String(channel || "");
+  const at = ch.indexOf(SETUP_MARKER);
+  if (at >= 0) return ch.slice(at + SETUP_MARKER.length).trim().split("\n")[0].slice(0, 200) || "unknown";
+  if (/^ready$/m.test(ch)) return null;
+  const first = String(stderr || "").split("\n")[0];
+  return (first.startsWith("unshare: ") ? first : `launcher-exited:${code}`).slice(0, 200);
+}
+
+// checkHostPaths(policy, realpath) → errors[]. The workspace, the output
+// folder and every extra read-only folder must exist and contain no symlink
+// anywhere in their path, so a validated path is the path that is mounted.
+export function checkHostPaths(policy, realpath = fs.realpathSync) {
+  const f = policy.filesystem, errors = [];
+  const paths = [...f.extra_readonly, ...(f.workspace ? [f.workspace] : []), ...(f.output ? [f.output] : [])];
+  for (const p of paths) {
+    let r;
+    try { r = realpath(p); } catch { errors.push(`path-missing:${p}`); continue; }
+    if (r !== p) errors.push(`path-symlinked:${p}`);
+  }
+  return errors;
 }
 
 function execute(plan, policy, signal, started) {
@@ -472,7 +505,7 @@ function execute(plan, policy, signal, started) {
     };
     let child;
     try {
-      child = spawn(plan.argv[0], plan.argv.slice(1), { env: plan.env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+      child = spawn(plan.argv[0], plan.argv.slice(1), { env: plan.env, stdio: ["ignore", "pipe", "pipe", "pipe"], detached: true });
     } catch (e) { return finish({ status: "spawn-failed", code: "spawn-failed", errors: [String(e && e.code || "error")] }); }
     const kill = () => { try { process.kill(-child.pid, "SIGKILL"); } catch { /* gone */ } try { child.kill("SIGKILL"); } catch { /* gone */ } };
     timer = setTimeout(() => { timedOut = true; kill(); }, policy.time.deadline_ms);
@@ -487,11 +520,14 @@ function execute(plan, policy, signal, started) {
         out[k].push(piece); out.n[k] += piece.length;
       });
     }
+    const channel = [];
+    let channelBytes = 0;
+    if (child.stdio[3]) child.stdio[3].on("data", (b) => { if (channelBytes < 4096) { channel.push(b); channelBytes += b.length; } });
     child.on("error", (e) => { kill(); finish({ status: "spawn-failed", code: "spawn-failed", errors: [String(e && e.code || "error")] }); });
     child.on("close", (code, sig) => {
       if (timedOut) return finish({ status: "timed-out", code: "timed-out", exit_code: code, signal: sig });
       if (aborted) return finish({ status: "aborted", code: "aborted", exit_code: code, signal: sig });
-      const setup = classifySetupFailure(plan.backend, code, Buffer.concat(out.stderr).toString("utf8"));
+      const setup = classifySetupFailure(plan.backend, code, Buffer.concat(out.stderr).toString("utf8"), Buffer.concat(channel).toString("utf8"));
       if (setup) return finish({ status: "setup-failed", code: "setup-failed", errors: [setup], exit_code: code });
       finish({ status: "completed", ok: code === 0, exit_code: code, signal: sig });
     });

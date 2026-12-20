@@ -38,6 +38,7 @@ A sandbox runs **one untrusted local command** with default-deny restrictions. E
   - `/root`, `/home`, `/etc`, `/run`, `/var/run`, `/proc`, `/sys`, `/dev`, `/boot`, `/tmp`, `/var/tmp`;
   - Docker, containerd, containers or kubelet state;
   - `/mnt`, `/media`, `/srv`.
+- **No symlinks in mounted paths.** Before launch, `run()` resolves the workspace, the output folder and every extra read-only folder with `realpath`. A path that is missing, or that passes through a symlink anywhere along it, is refused (`path-missing`, `path-symlinked`). This way the path that was validated is the path that gets mounted. The setup script checks again just before mounting (`readlink -f`), to narrow the window in which a path could be swapped.
 - **The workspace and output folder** may be inside `/home`, `/root`, `/srv`, `/mnt`, `/tmp` or `/var/tmp`. They may not be a home folder itself, contain the caller's home, pass through a hidden folder, or overlap each other.
 - **Variables** are refused if any of these is true:
   - the name looks like a credential: the redaction module's key test or `CREDENTIAL_NAME`;
@@ -56,7 +57,10 @@ A sandbox runs **one untrusted local command** with default-deny restrictions. E
 - It refuses a user without user namespaces: either `kernel.unprivileged_userns_clone=0` or Ubuntu's `kernel.apparmor_restrict_unprivileged_userns=1`.
 - It never contacts a container daemon unless the caller passes its own `exec` probe.
 
-**Setup is separate from the command.** A setup script, constant text, builds the new root. Every path and size reaches it as a separate argument, so a workspace path holding quotes, `$(...)` or `;` stays one argument and is never run as code. Any setup failure exits with a marker, and `run()` reports `setup-failed`: nothing ran. If `unshare` itself is refused (namespaces not permitted), that is also `setup-failed`.
+**Setup is separate from the command.**
+- A setup script, constant text, builds the new root. Every path and size reaches it as a separate argument, so a workspace path holding quotes, `$(...)` or `;` stays one argument and is never run as code.
+- **Masks refuse symlinks.** If a masked entry, or any folder along its path inside the workspace, is a symlink, the run is refused (`mask-symlink:<entry>`). A link could otherwise point past the mask to the file it hides, for example `.env -> config/local.env`.
+- **The setup result can't be forged.** The setup script reports only on file descriptor 3. It writes `ready` there and closes it just before starting the command, so the command never holds it. `run()` treats only `ready` on that channel as "the command started". A failure marker there, or no `ready` at all (for example `unshare` refused by AppArmor or sysctl), is `setup-failed`, and nothing ran. Whatever the command prints to stderr, including the marker, cannot turn its own exit into a setup failure.
 
 ## Using it
 

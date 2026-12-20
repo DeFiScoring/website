@@ -6,9 +6,9 @@
   - **Process:** user 65534, no capabilities, `no_new_privs`, its own namespaces, and process, file, memory and CPU limits.
   - **Time:** a wall-clock deadline that kills the whole namespace, and `TZ=UTC`.
   - **Environment:** built from nothing, so the host environment is never passed.
-- It fails closed. An invalid policy, an unknown, unavailable or untested backend, an unpinned image, or a setup failure refuses the run.
+- It fails closed. An invalid policy, a mounted path that is missing or goes through a symlink, a symlinked mask entry, an unknown, unavailable or untested backend, an unpinned image, or a setup failure refuses the run. Setup reports on a private file descriptor that the command never holds, so the command cannot forge a setup failure.
 - The `linux-namespaces` backend uses util-linux `unshare`, `chroot`, `setpriv` and `prlimit`, as root or through user namespaces. The Docker and Podman backends build arguments only (pinned image, `--pull never`, `--network none`). They are refused unless explicitly allowed, because they are untested.
 - `tools/intel/sandbox/canaries.mjs` checks escape, network, secret and resource canaries against a synthetic host fixture. Missing probes, leaked canary values, broken positive controls and runs that did not complete all fail.
 - `tools/intel/sandbox/cli.mjs check|canaries` checks an engineer's machine.
 - Contract `tools/intel/contracts/sandbox.v1.json` and doc `docs/intel/sandbox.md`.
-- Tests are in `test/intel-sandbox.mjs` (253 checks, offline). They passed as root and as an unprivileged user.
+- Tests are in `test/intel-sandbox.mjs` (267 checks, offline). They passed as root and as an unprivileged user.
