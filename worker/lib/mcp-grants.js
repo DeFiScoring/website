@@ -85,7 +85,7 @@ export function preview({ host, books, scopes, expires_at, purpose = 'ratings_lo
     books: books.length ? [...books] : [],
     mode: books.length ? 'selected_books' : 'public_only',
     tools,
-    outgoing_fields: Object.fromEntries(tools.map((t) => [t, OUTGOING_FIELDS[t]])),
+    outgoing_fields: Object.fromEntries(tools.map((t) => [t, [...OUTGOING_FIELDS[t]]])),
     never_shared: [...NEVER_SHARED],
     purpose, revision,
     recipient: host.id,
@@ -95,29 +95,34 @@ export function preview({ host, books, scopes, expires_at, purpose = 'ratings_lo
 }
 
 export function proposeGrant(gs, { tenant, user, host, books = [], scopes, expires_at, now, random, ownedBooks, purpose = 'ratings_lookup', revision = 'latest' }) {
-  if (!tenant || !user || !host?.id) return fail('invalid_grant');
+  if (!tenant || !user || !host?.id || !Array.isArray(books)) return fail('invalid_grant');
   if (tenant.strict && host.external !== false) return fail('strict_tenant_blocks_external_host');
-  if (!Array.isArray(scopes) || !scopes.length || !scopes.every((s) => s in ALL_SCOPES)) return fail('invalid_scope');
+  if (!Array.isArray(scopes) || !scopes.length || !scopes.every((s) => Object.hasOwn(ALL_SCOPES, s))) return fail('invalid_scope');
   if (!PURPOSES.includes(purpose)) return fail('invalid_purpose');
   // Portfolio scopes need the portfolio purpose and at least one named book.
-  if (scopes.some((s) => s in PORTFOLIO_SCOPES) && (purpose !== 'portfolio_review' || !books.length)) return fail('purpose_requires_book');
+  if (scopes.some((s) => Object.hasOwn(PORTFOLIO_SCOPES, s)) && (purpose !== 'portfolio_review' || !books.length)) return fail('purpose_requires_book');
   if (typeof revision !== 'string' || !revision) return fail('invalid_revision');
   for (const b of books) if (!ownedBooks.includes(b)) return fail('book_not_permitted', { book: b });
   if (!Number.isFinite(expires_at) || expires_at <= now || expires_at - now > MAX_GRANT_MS) return fail('invalid_expiry');
   const proposal_id = 'gpr_' + random(8);
-  gs.proposals.set(proposal_id, { proposal_id, tenant: tenant.id, user, host, books: [...books], scopes: [...scopes], expires_at, created_at: now, purpose, revision });
-  return { ok: true, proposal_id, preview: preview({ host, books, scopes, expires_at, purpose, revision }) };
+  const hostBinding = { id: host.id, name: host.name, external: host.external !== false };
+  gs.proposals.set(proposal_id, { proposal_id, tenant: tenant.id, user, host: hostBinding, books: [...books], scopes: [...scopes], expires_at, created_at: now, purpose, revision });
+  return { ok: true, proposal_id, preview: preview({ host: hostBinding, books, scopes, expires_at, purpose, revision }) };
 }
 
-export function cancelProposal(gs, proposal_id) { return { ok: true, cancelled: gs.proposals.delete(proposal_id) }; }
+export function cancelProposal(gs, proposal_id, { user } = {}) {
+  const proposal = gs.proposals.get(proposal_id);
+  if (!proposal || proposal.user !== user) return { ok: true, cancelled: false };
+  return { ok: true, cancelled: gs.proposals.delete(proposal_id) };
+}
 
 /** Confirm consent. Returns the token for the OAuth layer to hand to the host. */
 export function confirmGrant(gs, proposal_id, { user, now, random }) {
   const p = gs.proposals.get(proposal_id);
   if (!p) return fail('no_proposal');
-  gs.proposals.delete(proposal_id);
   if (p.user !== user) return fail('not_proposal_owner');
-  if (now - p.created_at > PROPOSAL_TTL_MS) return fail('proposal_expired');
+  gs.proposals.delete(proposal_id);
+  if (now >= Math.min(p.created_at + PROPOSAL_TTL_MS, p.expires_at)) return fail('proposal_expired');
   const grant_id = 'grt_' + random(8);
   const token = 'mcp_' + random(24);
   const g = { grant_id, tenant: p.tenant, user: p.user, host: p.host, books: p.books, scopes: p.scopes, expires_at: p.expires_at, created_at: now, revoked_at: null,
