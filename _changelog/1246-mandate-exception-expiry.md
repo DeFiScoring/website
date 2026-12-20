@@ -1,4 +1,4 @@
-## Unreleased — Mandate decisions retain verifiable exception history (#827)
+## Unreleased — Mandate decisions retain verifiable exception history (#1246, #827)
 
 - Approved exceptions with an unverifiable expiry leave the breach actionable.
   The decision records the reason. Comparison exports keep the exception
