@@ -42,7 +42,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJsonc } from "./check-dryrun.mjs";
-import { readiness, sha256, columnsSha256 } from "./schema-readiness.mjs";
+import { readiness, sha256, columnsSha256, objectsSha256 } from "./schema-readiness.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MIGRATION = /^(\d{4})_[^/]+\.sql$/;
@@ -194,12 +194,13 @@ export function summaryMarkdown(r) {
 // edited or wrong-database evidence looks the same as good evidence: an
 // edited 0012 or a 0020 renamed in its slot both still pass. A manifest
 // fixes that. It is written by `scripts/schema-readiness.mjs --emit-manifest`
-// from the same read-only dump (DUMP_SQL, two SELECTs) and reviewed before
+// from the same read-only dump (DUMP_SQL, three SELECTs) and reviewed before
 // use:
 //
 //   { schema: 1, database_id, taken_at, migrations: [d1_migrations names, in order],
 //     files: { name: sha256 of the bytes applied }, columns: [DUMP_SQL.columns rows],
-//     columns_sha256, readiness }
+//     columns_sha256, objects: [DUMP_SQL.objects rows: indexes and triggers],
+//     objects_sha256, readiness }
 //
 // The gate trusts none of its claims that it can recompute. It recomputes
 // readiness from `migrations` and `columns` against the CANDIDATE tree, and
@@ -207,20 +208,40 @@ export function summaryMarkdown(r) {
 //
 //   missing         no manifest
 //   malformed       not JSON, wrong schema, a field missing, a recorded name
-//                   with no sha256, or columns that do not hash to columns_sha256
+//                   with no sha256, columns that do not hash to columns_sha256,
+//                   or objects (indexes, triggers) missing or not hashing to
+//                   objects_sha256
 //   unconfigured    no maximum age set (the owner's decision, #550): refuse
 //   wrong-database  database_id is not the HEALTH_DB id in wrangler.jsonc
 //   stale           taken_at is older than the maximum age, or in the future
 //   evidence-changed  (upload re-check) the manifest's sha256 is not the one
 //                   the candidate job evaluated
+//   other-candidate the release artifact manifest (release-manifest.json,
+//                   --artifact-manifest) names another commit than the one
+//                   this evaluation is for (--candidate-commit), or no commit
 //   renamed         a recorded name the candidate does not have, including
 //                   a rename that keeps its slot number
 //   changed         a candidate file whose bytes differ from the recorded sha256
 //   drift           #391's readiness, recomputed here, is `drift`
 //   pending         a candidate migration the manifest does not record
 //   ready           none of the above: exit 0
+//
+// Every result names the expected schema revision: the candidate's newest
+// migration file, its file count and a sha256 over the candidate's migration
+// names and bytes (`expected_revision`), and the candidate commit it was
+// evaluated for, so the release record can show which schema the release
+// needs and that the evidence was judged for the same commit as the artifact.
 export const EVIDENCE_STATES = ["missing", "malformed", "unconfigured", "wrong-database", "stale", "evidence-changed",
-  "renamed", "changed", "drift", "pending", "ready"];
+  "other-candidate", "renamed", "changed", "drift", "pending", "ready"];
+
+// The schema revision a candidate tree expects: its newest migration file,
+// how many there are, and a sha256 over (name, bytes) of each in name order.
+export function expectedRevision(candidateRoot = root, files = null) {
+  const dir = path.join(candidateRoot, "migrations");
+  const cand = files ?? migrationFiles(dir);
+  const h = cand.map((f) => [f, sha256(fs.readFileSync(path.join(dir, f)))]);
+  return { latest: cand[cand.length - 1] ?? null, files: cand.length, migrations_sha256: sha256(JSON.stringify(h)) };
+}
 const FUTURE_SKEW_MS = 10 * 60 * 1000;
 
 export { sha256, columnsSha256 };
@@ -234,8 +255,13 @@ export function healthDbId(configPath = path.join(root, "wrangler.jsonc")) {
 // manifestText is the manifest's bytes as committed (its sha256 is the
 // evidence identity written into the release record).
 export async function evaluateEvidence({ manifestText = null, candidateRoot = root, files = null, databaseId,
-                                         now = new Date(), maxAgeHours = null, expectSha256 = null }) {
-  const out = (state, reason, extra = {}) => ({ state, ok: state === "ready", reason, evidence: extra.evidence ?? null,
+                                         now = new Date(), maxAgeHours = null, expectSha256 = null,
+                                         candidateCommit = null, artifactManifestText = null }) {
+  let expected_revision = null;
+  try { expected_revision = expectedRevision(candidateRoot, files); } catch { /* reported by the checks below */ }
+  const out = (state, reason, extra = {}) => ({ state, ok: state === "ready", reason,
+    evidence: extra.evidence ? { ...extra.evidence, candidate_commit: candidateCommit || null, expected_revision } : null,
+    candidate_commit: candidateCommit || null, expected_revision,
     pending: extra.pending ?? [], problems: extra.problems ?? [] });
   if (manifestText == null || String(manifestText).trim() === "") {
     return out("missing", "no D1 evidence manifest: produce one from a read-only dump with `node scripts/schema-readiness.mjs --dump <file> --emit-manifest <out> --database-id <id>` (docs/release-publisher.md §7)");
@@ -256,6 +282,8 @@ export async function evaluateEvidence({ manifestText = null, candidateRoot = ro
   if (extraHash.length) return bad(`files has a sha256 for ${extraHash.join(", ")}, which migrations does not record`);
   if (!Array.isArray(m.columns)) return bad("columns (the DUMP_SQL.columns rows) is missing");
   if (columnsSha256(m.columns) !== m.columns_sha256) return bad(`columns do not hash to columns_sha256 (${String(m.columns_sha256).slice(0, 12)}…): edited after it was taken`);
+  if (!Array.isArray(m.objects)) return bad("objects (the DUMP_SQL.objects rows: indexes and triggers) is missing; take the dump again with all three DUMP_SQL queries");
+  if (objectsSha256(m.objects) !== m.objects_sha256) return bad(`objects do not hash to objects_sha256 (${String(m.objects_sha256).slice(0, 12)}…): edited after it was taken`);
   const taken = Date.parse(m.taken_at);
   if (!Number.isFinite(taken)) return bad(`taken_at ${JSON.stringify(m.taken_at)} is not a time`);
 
@@ -267,6 +295,12 @@ export async function evaluateEvidence({ manifestText = null, candidateRoot = ro
   if (ageMs < -FUTURE_SKEW_MS) return out("stale", `taken_at ${m.taken_at} is in the future (now ${now.toISOString()}): refused`, { evidence });
   if (ageMs > Number(maxAgeHours) * 3600e3) return out("stale", `the evidence was taken at ${m.taken_at}, ${evidence.age_hours} h ago, older than the maximum age of ${maxAgeHours} h: take a new read-only dump`, { evidence });
   if (expectSha256 && expectSha256 !== evidenceSha) return out("evidence-changed", `the evidence manifest changed after the candidate job evaluated it (${expectSha256.slice(0, 12)}… → ${evidenceSha.slice(0, 12)}…)`, { evidence });
+  if (artifactManifestText != null) {
+    let art = null;
+    try { art = JSON.parse(artifactManifestText); } catch { /* below */ }
+    if (!candidateCommit) return out("other-candidate", "a release artifact manifest was given without --candidate-commit: the commit this evaluation is for is unknown", { evidence });
+    if (art?.sha !== candidateCommit) return out("other-candidate", `the release artifact is for ${art?.sha ?? "(no commit)"}, but this schema evaluation is for ${candidateCommit}: the artifact and the schema evidence must name the same candidate commit`, { evidence });
+  }
 
   const dir = path.join(candidateRoot, "migrations");
   const cand = files ?? migrationFiles(dir);
@@ -278,7 +312,7 @@ export async function evaluateEvidence({ manifestText = null, candidateRoot = ro
   const changed = m.migrations.filter((n) => sha256(fs.readFileSync(path.join(dir, n))) !== m.files[n]);
   if (changed.length) return out("changed", `${changed.join(", ")} ${changed.length > 1 ? "differ" : "differs"} from the bytes the evidence records as applied: an applied migration was edited`, { evidence, problems: changed });
   let r;
-  try { r = await readiness(candidateRoot, { migrations: m.migrations, columns: m.columns }); } catch (e) {
+  try { r = await readiness(candidateRoot, { migrations: m.migrations, columns: m.columns, objects: m.objects }); } catch (e) {
     return out("drift", `#391 readiness could not be computed for this candidate: ${e.message}`, { evidence, problems: [e.message] });
   }
   if (r.state === "drift") return out("drift", `#391 readiness, recomputed from the evidence, is drift: ${r.drift.map((d) => `${d.kind}: ${d.detail}`).join("; ")}`, { evidence, problems: r.drift.map((d) => `${d.kind}: ${d.detail}`) });
@@ -291,6 +325,7 @@ export function evidenceMarkdown(r) {
   const head = r.ok ? "✅ D1 evidence ready" : `⛔ D1 evidence refused (${r.state}) — publication will not start`;
   return [`### ${head}`, "", r.reason,
     ...(r.evidence?.sha256 ? ["", `Evidence \`sha256:${r.evidence.sha256}\`, taken ${r.evidence.taken_at ?? "—"}${r.evidence.age_hours != null ? ` (${r.evidence.age_hours} h old)` : ""}.`] : []),
+    ...(r.expected_revision ? ["", `Expected schema revision: \`${r.expected_revision.latest ?? "—"}\` (${r.expected_revision.files} files, \`sha256:${r.expected_revision.migrations_sha256.slice(0, 16)}…\`)${r.candidate_commit ? ` for candidate \`${r.candidate_commit.slice(0, 12)}\`` : ""}.`] : []),
     ...(r.pending.length ? ["", ...r.pending.map((f) => `- \`${f}\``)] : []),
     ...(r.problems.length && !r.pending.length ? ["", ...r.problems.map((p) => `- ${p}`)] : []), ""].join("\n");
 }
@@ -312,6 +347,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       databaseId: arg("--database-id") ?? healthDbId(path.join(candidateRoot, "wrangler.jsonc")),
       maxAgeHours: arg("--max-age-hours") ?? process.env.D1_EVIDENCE_MAX_AGE_HOURS ?? null,
       expectSha256: arg("--expect-sha256") ?? null,
+      candidateCommit: arg("--candidate-commit") ?? null,
+      artifactManifestText: arg("--artifact-manifest") ? (fs.existsSync(arg("--artifact-manifest")) ? fs.readFileSync(arg("--artifact-manifest"), "utf8") : "") : null,
       now: arg("--now") ? new Date(arg("--now")) : new Date(),
     });
     const md = evidenceMarkdown(r);
