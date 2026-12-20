@@ -1971,6 +1971,24 @@
    "doc": "docs/intel/failures.md"
   },
   {
+   "id": "intel-runtime",
+   "owner_issue": 1117,
+   "status": "draft",
+   "doc": "docs/intel/runtime.md"
+  },
+  {
+   "id": "intel-hardware",
+   "owner_issue": 1118,
+   "status": "draft",
+   "doc": "docs/intel/hardware.md"
+  },
+  {
+   "id": "intel-model-registry",
+   "owner_issue": 1119,
+   "status": "draft",
+   "doc": "docs/intel/model-registry.md"
+  },
+  {
    "id": "intel-collector-upload",
    "owner_issue": 1079,
    "status": "draft",
@@ -4639,6 +4657,30 @@
    "status": "requested",
    "note": "S05 (INT-015): requested on #200; anchor: after intel-validate (standalone, offline, no migration, no binding)",
    "pr": 1155
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-runtime",
+   "test": "test/intel-runtime.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
+   "pr": 1173
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-hardware",
+   "test": "test/intel-hardware.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
+   "pr": 1176
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-model-registry",
+   "test": "test/intel-model-registry.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
+   "pr": 1181
   },
   {
    "file": "test/run.mjs",
