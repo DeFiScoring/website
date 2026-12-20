@@ -64,13 +64,30 @@ export function seed(studyMap, { simulated = SIMULATED } = {}) {
   });
 }
 
+const MEASURED_STATUSES = ['reproduced', 'independently_checked', 'externally_permitted'];
+const NO_CLAIM = new Set(['none', 'fixture behaviour only; no measured claim']);
+/**
+ * Whether a row's claim is a measured claim (S18-F06). The word "measured" is
+ * not required: a claim that states a number or a percentage is quantitative
+ * whatever else it says, and any claim on a measured status is a measured claim.
+ */
+export function isMeasuredClaim(r) {
+  if (r.claim_kind === 'measured') return true;
+  const c = String(r.permitted_claim ?? '').trim();
+  if (!c || NO_CLAIM.has(c)) return false;
+  if (/[0-9%]/.test(c)) return true;
+  if (/measured/i.test(c) && !/\bno measured\b/i.test(c)) return true;
+  return MEASURED_STATUSES.includes(r.evidence_status);
+}
+const norm = (s) => String(s ?? '').trim().toLowerCase();
+
 /** Validate one row. Measured claims need the full evidence set. */
 export function validateRow(r) {
   const errs = [];
   for (const f of FIELDS) if (!(f in r)) errs.push(`missing_${f}`);
   if (!STATUSES.includes(r.evidence_status)) errs.push('unknown_status');
   if (r.mapping === 'deferred_no_mapping' && !r.unresolved_decision) errs.push('deferral_without_reason');
-  if (r.claim_kind === 'measured' || /measured/.test(r.permitted_claim ?? '') && !/no measured/.test(r.permitted_claim)) {
+  if (isMeasuredClaim(r)) {
     const missing = MEASURED_REQUIRED.filter((k) => r.evidence?.[k] == null);
     if (missing.length) errs.push(`measured_claim_missing:${missing.join(',')}`);
   }
@@ -86,14 +103,28 @@ export function validateRow(r) {
  */
 export function applyEvent(row, ev) {
   if (ev.kind === 'issue_closed' || ev.kind === 'document_dated') return { ok: false, error: 'not_evidence', row };
-  if (ev.kind === 'supersede') return { ok: true, row: { ...row, evidence_status: 'withdrawn', superseded_by: ev.by } };
+  // A superseded row permits no claim; the claim it carried is kept for the record (S18-F08).
+  if (ev.kind === 'supersede') {
+    const { claim_kind, ...rest } = row;
+    return { ok: true, row: { ...rest, evidence_status: 'withdrawn', superseded_by: ev.by, permitted_claim: 'none', withdrawn_claim: row.permitted_claim } };
+  }
   if (ev.kind === 'source_revision') {
     if (row.source_revision === ev.revision) return { ok: true, row };
-    return { ok: true, row: { ...row, source_revision: ev.revision, evidence_status: row.evidence_status === 'withdrawn' ? 'withdrawn' : 'planned', reopened: { from: row.evidence_status, revision: ev.revision } } };
+    // Reopening removes the measured status and the claim; both are kept in `reopened` (S18-F08).
+    const { claim_kind, ...rest } = row;
+    return { ok: true, row: { ...rest, source_revision: ev.revision, evidence_status: row.evidence_status === 'withdrawn' ? 'withdrawn' : 'planned',
+      permitted_claim: 'none', reopened: { from: row.evidence_status, revision: ev.revision, claim: row.permitted_claim } } };
   }
   if (ev.kind === 'evidence') {
+    // A superseded row stays superseded: new evidence belongs on its replacement (S18-F08).
+    if (row.superseded_by) return { ok: false, error: 'row_superseded', superseded_by: row.superseded_by, row };
+    // Independence cannot be established without knowing who the authors are (S18-F07).
+    if (ev.status === 'independently_checked' && !(Array.isArray(ev.authors) && ev.authors.some((a) => norm(a)))) {
+      return { ok: false, error: 'invalid_evidence', errors: ['authors_required_for_independent_check'], row };
+    }
     const next = { ...row, evidence_status: ev.status, evidence: { ...row.evidence, ...ev.evidence }, permitted_claim: ev.permitted_claim ?? row.permitted_claim, claim_kind: ev.claim_kind };
-    if (ev.evidence?.reviewer && ev.authors?.includes(ev.evidence.reviewer)) next.evidence.conflicted = true;
+    // Names are compared trimmed and without case, so "Session-X " is the author session-x (S18-F07).
+    if (ev.evidence?.reviewer && (ev.authors ?? []).some((a) => norm(a) === norm(ev.evidence.reviewer))) next.evidence.conflicted = true;
     const errs = validateRow(next);
     return errs.length ? { ok: false, error: 'invalid_evidence', errors: errs, row } : { ok: true, row: next };
   }

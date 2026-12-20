@@ -97,6 +97,14 @@ const cutoffs = { payroll: { utc: input.bills[0].due_at, local: "2026-12-01 17:0
   const blocked = rollForward({ boundary_version: "b1", opening: "1000", reporting_ccy: "USD", versions: {}, lines: [{ kind: "income", amount: "1", ccy: "EUR" }] });
   check("missing FX/versions block the comparison before any section is built", blocked.comparison.state === "blocked");
 }
+{
+  // #778 shared cell rule (assets/js/pro/export.js csvCell) for section rows too.
+  const csv = rowsCsv({ rows: [{ label: '=HYPERLINK("http://x")', amount: "-82" }, { label: "@SUM(A1)", amount: "918" }, { label: "+1", amount: "0" }, { label: "a\rb", amount: "1" }] });
+  const lines = csv.split("\n");
+  check("section CSV is formula-safe: =, @ and + text cells are prefixed with '", lines[1].startsWith(`"'=HYPERLINK`) && lines[2].startsWith("'@SUM") && lines[3].startsWith("'+1"), csv);
+  check("section CSV keeps negative decimals numeric (-82 is not prefixed)", lines[1].endsWith(",-82"), csv);
+  check("section CSV quotes a bare carriage return", csv.includes('"a\rb"'), csv);
+}
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

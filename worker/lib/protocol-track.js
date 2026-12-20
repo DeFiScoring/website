@@ -20,6 +20,12 @@
 //  - Audit count, TVL, token capitalization and the legacy protocol composite
 //    (#180) are never read.
 //  - Sources with no #195 grant leave a factor `insufficient`.
+//  - Evidence naming another protocol is never borrowed: the factor is
+//    `insufficient` (`evidence_for_other_subject`).
+//  - The #186 artifacts other than the card (exclusions, source hierarchy,
+//    confidence rules) are generated here (`gateArtifacts`) and stored as
+//    docs/models/tracks/protocol.artifacts.json; the fixtures tally comes
+//    from test/protocol-track.mjs. Reviewer sign-off is not claimed.
 //  - This track is not registered in worker/lib/class-gate.js CLASS_TRACKS:
 //    that is a follow-up for the class-gate owner (see ENTRY_GATE).
 // ----------------------------------------------------------------------------
@@ -143,6 +149,66 @@ export const ENTRY_GATE = Object.freeze([
   { id: 'owner_approval', text: 'Owner approval before canary or active', owner: 'owner' },
 ]);
 
+// ── #186 gate artifacts (drafts; reviewer sign-off not claimed) ─────────────
+
+/**
+ * Exclusions artifact items. `id` is what a dossier names in
+ * `excluded.reason_code` (or what the evaluator gives in `details`);
+ * `reason_code` is the #178 code the evaluator withholds with.
+ */
+export const EXCLUSIONS = Object.freeze([
+  { id: 'subject_not_protocol', reason_code: 'subject_model_mismatch',
+    description: "A token (ast_), deployment (dep_), position or unparseable id given as the protocol subject; a protocol is identified only by its registry prt_ id." },
+  { id: 'bridge_or_oracle_subject', reason_code: 'subject_model_mismatch',
+    description: 'Bridges and oracles given as subjects; they are out of scope for this track (#505) and are not rated as protocols here.' },
+  { id: 'category_not_in_track', reason_code: 'class_model_not_ready',
+    description: 'Protocols whose category is not lending, DEX or liquid staking; they stay class_model_not_ready until a track covers them.' },
+  { id: 'fork_without_evidence', reason_code: 'subject_excluded',
+    description: "A fork or clone whose own deployments and controls are not evidenced; another protocol's evidence is never borrowed." },
+  { id: 'protocol_identity_unverified', reason_code: 'subject_excluded',
+    description: 'Protocol identity not verified in the registry (#149, #150), including name lookalikes of catalog protocols.' },
+  { id: 'protocol_tombstoned', reason_code: 'subject_tombstoned',
+    description: 'Protocol merged, migrated or retired in the registry; its history is kept but it is not evaluated.' },
+]);
+export const EXCLUSION_IDS = Object.freeze(EXCLUSIONS.map((e) => e.id));
+const NON_PROTOCOL_CATEGORIES = Object.freeze(['bridge', 'oracle']);
+
+/** #194 evidence type → #186 source class (worker/lib/class-gate.js SOURCE_CLASSES). */
+export const SOURCE_CLASS_OF = Object.freeze({
+  chain_state: 'node_rpc', chain_index: 'indexer', market_feed: 'market_feed', issuer_disclosure: 'issuer_filing', curated_research: 'curated_research',
+});
+const TIE_BREAK = Object.freeze({
+  node_rpc: 'a chain read with a block reference outranks an indexer',
+  indexer: 'an indexer outranks documentation',
+  market_feed: 'pool state outranks a quoted price',
+  issuer_filing: "the protocol's own dated documentation outranks a research summary",
+  curated_research: 'a reviewed research record is the lowest rank and never stands in for chain state',
+});
+
+/** Source hierarchy artifact: one feature per factor, ranked by evidence type. */
+export function sourceHierarchy() {
+  return { features: FACTORS.map((f) => {
+    const sources = [...new Set(f.evidence_types.map((t) => SOURCE_CLASS_OF[t]))];
+    return { feature: f.key, sources, corroboration_min: 1,
+      tie_break: TIE_BREAK[sources[0]] + '; a source with no #195 grant is never used',
+      max_age_days: null, on_disagreement: f.required ? 'withhold' : 'flag_and_use_higher_rank' };
+  }) };
+}
+
+/** Confidence rules artifact. The minimum is a draft; no confidence is computed while thresholds are unset. */
+export const CONFIDENCE_RULES = Object.freeze({
+  labels: ['Low confidence', 'Medium confidence', 'High confidence'],
+  factors: ['source_count', 'source_agreement', 'input_age', 'coverage', 'counterevidence'],
+  derivation: 'Start at High. One step lower each for a required factor resting on a single source, for an optional factor insufficient, and for a deployment of the protocol without control evidence. Any required factor conflicting or stale withholds instead of lowering confidence.',
+  min_for_overall: 'Medium confidence',
+});
+
+/** The three stored gate artifacts besides the card and the fixtures tally. */
+export function gateArtifacts() {
+  return { class_label: 'protocol', track: FAMILY, version: PROTOCOL_TRACK_VERSION,
+    exclusions: { items: EXCLUSIONS.map((e) => ({ ...e })) }, source_hierarchy: sourceHierarchy(), confidence_rules: { ...CONFIDENCE_RULES, labels: [...CONFIDENCE_RULES.labels], factors: [...CONFIDENCE_RULES.factors] } };
+}
+
 // ── subject identifiers ─────────────────────────────────────────────────────
 
 /**
@@ -165,13 +231,19 @@ export function subjectKindOf(ref) {
 
 const STATE_OF = Object.freeze({ value: 'assessed', none: 'observed-none', unknown: 'insufficient', stale: 'stale', conflicting: 'conflicting' });
 
+/** Observations that name a different protocol: another protocol's evidence is never borrowed. */
+function foreign(observations, subject_id) {
+  return (observations || []).filter((o) => o?.protocol_id != null && o.protocol_id !== subject_id).map((o) => o.source_ref ?? null);
+}
+
 function unadmitted(observations) {
   return (observations || []).filter((o) => !sourceAdmission(o?.source_ref).admitted).map((o) => o.source_ref);
 }
 
 /** Generic factor: a list of dated, sourced observations (as in #506). */
-function observedFactor(key, input, as_of, staleness) {
+function observedFactor(key, input, as_of, staleness, subject_id) {
   if (!input || !Array.isArray(input.observations) || !input.observations.length) return { state: 'insufficient', reason: 'evidence_missing' };
+  if (foreign(input.observations, subject_id).length) return { state: 'insufficient', reason: 'evidence_for_other_subject' };
   const bad = unadmitted(input.observations);
   if (bad.length) return { state: 'insufficient', reason: 'source_not_admitted_195', sources: bad };
   const s = controlState(input.observations, { as_of, max_age_ms: staleness });
@@ -180,9 +252,10 @@ function observedFactor(key, input, as_of, staleness) {
 
 const REQUIRED_CONTROL_FACETS = Object.freeze(['upgrade_authority', 'admin_role', 'timelock_delay', 'pause_power']);
 
-function controlFactor(input, as_of, staleness) {
+function controlFactor(input, as_of, staleness, subject_id) {
   const obs = input?.observations;
   if (!Array.isArray(obs) || !obs.length) return { state: 'insufficient', reason: 'control_evidence_missing' };
+  if (foreign(obs, subject_id).length) return { state: 'insufficient', reason: 'evidence_for_other_subject' };
   const bad = unadmitted(obs);
   if (bad.length) return { state: 'insufficient', reason: 'source_not_admitted_195', sources: bad };
   const facets = Object.fromEntries(REQUIRED_CONTROL_FACETS.map((f) => [f, controlState(obs.filter((o) => o.facet === f), { as_of, max_age_ms: staleness }).state]));
@@ -206,13 +279,20 @@ function lossEventsFactor(input, subject_id, as_of) {
  */
 export function evaluateProtocol(dossier, { as_of, thresholds = DRAFT_THRESHOLDS, gate_passed = DRAFT_ACTIVATION.gate_passed } = {}) {
   if (typeof as_of !== 'string' || !Number.isFinite(Date.parse(as_of))) throw new TypeError('evaluateProtocol needs an as_of date');
-  const subject_id = dossier?.subject_id;
+  const raw = dossier?.subject_id;
+  const kind = subjectKindOf(raw);
+  // Compare evidence against the canonical (lower-case) form of the id.
+  const subject_id = kind === 'protocol' ? parseId(raw).id : raw;
   const base = { family: FAMILY, version: PROTOCOL_TRACK_VERSION, quantity: QUANTITY.key, as_of, subject_id: typeof subject_id === 'string' ? subject_id : null };
-  const kind = subjectKindOf(subject_id);
-  if (kind !== 'protocol') return { ...base, state: 'withheld', reasons: ['subject_model_mismatch'], details: [`subject_is_${kind}`], factors: {} };
+  if (kind !== 'protocol') return { ...base, state: 'withheld', reasons: ['subject_model_mismatch'], details: ['subject_not_protocol', `subject_is_${kind}`], factors: {} };
   const category = dossier.category;
+  if (NON_PROTOCOL_CATEGORIES.includes(category)) return { ...base, category, state: 'withheld', reasons: ['subject_model_mismatch'], details: ['bridge_or_oracle_subject'], factors: {} };
   if (!CATEGORY_NAMES.includes(category)) return { ...base, category: category ?? null, state: 'category-not-supported', reasons: ['class_model_not_ready'], details: ['category_not_in_track'], factors: {} };
-  if (dossier.excluded) return { ...base, category, state: 'excluded', reasons: ['subject_excluded'], details: [String(dossier.excluded.reason_code || 'unstated')], factors: {} };
+  if (dossier.excluded) {
+    const code = String(dossier.excluded.reason_code || 'unstated');
+    const item = EXCLUSIONS.find((e) => e.id === code && e.reason_code !== 'class_model_not_ready' && e.reason_code !== 'subject_model_mismatch');
+    return { ...base, category, state: 'excluded', reasons: [item ? item.reason_code : 'subject_excluded'], details: item ? [code] : [code, 'exclusion_not_in_artifact'], factors: {} };
+  }
 
   const inputs = dossier.factors || {};
   const factors = {};
@@ -220,9 +300,9 @@ export function evaluateProtocol(dossier, { as_of, thresholds = DRAFT_THRESHOLDS
     if (!f.applies_to.includes(category)) { factors[f.key] = { state: 'not-applicable', reason: `not_applicable_to_${category}` }; continue; }
     const staleness = thresholds?.[f.key]?.staleness_limit_ms ?? null;
     const input = inputs[f.key];
-    if (f.key === 'control_evidence') factors[f.key] = controlFactor(input, as_of, staleness);
+    if (f.key === 'control_evidence') factors[f.key] = controlFactor(input, as_of, staleness, subject_id);
     else if (f.key === 'loss_events') factors[f.key] = lossEventsFactor(input, subject_id, as_of);
-    else factors[f.key] = observedFactor(f.key, input, as_of, staleness);
+    else factors[f.key] = observedFactor(f.key, input, as_of, staleness, subject_id);
   }
 
   const required = FACTORS.filter((f) => f.required && f.applies_to.includes(category));
@@ -292,6 +372,12 @@ function factorSummary(factors) {
 export function renderCatalog(statuses) {
   const rows = statuses.map((s) => `| \`${s.slug}\` | ${s.catalog_category} | ${s.subject_id ? `\`${s.subject_id}\`` : 'registry prt_ (resolved at seed)'} | \`${s.state}\` | ${s.reasons.map((r) => `\`${r}\``).join(', ')} | ${(s.details || []).join(', ')} | ${factorSummary(s.factors)} |`);
   return ['| Catalog slug | Catalog category | Subject id | State | Reasons (#178) | Details | Factor states |', '|---|---|---|---|---|---|---|', ...rows].join('\n');
+}
+
+/** Fixtures artifact table (#186 shape: positive and each negative kind with count, passed, failed). */
+export function renderFixtures(artifact) {
+  const rows = [['positive', artifact.positive], ...Object.entries(artifact.negative)].map(([k, v]) => `| ${k} | ${v.count} | ${v.passed} | ${v.failed} |`);
+  return ['| Fixture kind | Count | Passed | Failed |', '|---|---|---|---|', ...rows].join('\n');
 }
 
 export function renderEntryGate() {

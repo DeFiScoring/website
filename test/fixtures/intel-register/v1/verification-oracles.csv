@@ -1,0 +1,4 @@
+ID,Title,Status,Issue,Oracle,Updated
+VO-001,Synthetic verification oracles item 1,open,#1001,synthetic oracle 1,2026-12-11
+VO-002,Synthetic verification oracles item 2,verified,#1002,synthetic oracle 2,2026-12-12
+VO-003,Synthetic verification oracles item 3,closed,#1003,synthetic oracle 3,2026-12-13

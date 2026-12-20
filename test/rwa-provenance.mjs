@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { builtSite } from "./lib/built-site.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -183,6 +184,38 @@ check("custody PoR badge is labelled as issuer-attested, not platform-verified",
     }
   }
   check(`"live" only beside a DeFiLlama/wallet read or a "not a live" disclaimer (${files.length} RWA files)`, bad.length === 0, bad);
+}
+
+// --- the same wiring on the generated HTML (#79) ---------------------------
+// What is served, not the template: a layout that drops the banner mount or
+// the script tag, or a page whose permalink moves, passes the source checks
+// above. RWA pages are discovered from the build the same way: any built
+// dashboard page that loads a curated-dossier module.
+{
+  const site = await builtSite();
+  try {
+    const builtRwa = site.html().filter((f) => f.startsWith("dashboard/") &&
+      CURATED_MODULE_JS.some((m) => site.read(f).includes(`/assets/js/${m}`)));
+    check("generated: every RWA source page is served as an RWA page", builtRwa.length === rwaPages.length, { built: builtRwa, source: rwaPages });
+    const noBanner = [], noScript = [], badKey = [], claimsVerify = [], noSubtitle = [];
+    for (const f of builtRwa) {
+      const h = site.read(f);
+      const m = h.match(/data-rwa-provenance="([a-z0-9-]+)"/);
+      if (!m) noBanner.push(f); else if (!manifest?.modules?.[m[1]]) badKey.push(`${f}: ${m[1]}`);
+      if (!/<script[^>]+src="[^"]*\/assets\/js\/rwa-provenance\.js/.test(h)) noScript.push(f);
+      // The topbar renders dashboard_subtitle as the <p> after the page's <h1>.
+      const subtitle = (h.match(/<\/h1>\s*<p>([\s\S]*?)<\/p>/) || [])[1];
+      if (subtitle === undefined) noSubtitle.push(f);
+      else if (/\bverifies\b|\bwe verify\b|\bverified by us\b/i.test(subtitle)) claimsVerify.push(f);
+    }
+    check("generated: every RWA page mounts a provenance banner", noBanner.length === 0, noBanner);
+    check("generated: every RWA page loads rwa-provenance.js with a script tag", noScript.length === 0, noScript);
+    check("generated: every banner key exists in the manifest", badKey.length === 0, badKey);
+    check("generated: every RWA page renders its subtitle (so the next check reads something)", noSubtitle.length === 0, noSubtitle);
+    check("generated: no RWA page subtitle claims first-hand verification", claimsVerify.length === 0, claimsVerify);
+    check("generated: the provenance manifest is published byte for byte",
+      site.exists("assets/data/rwa-provenance.json") && site.read("assets/data/rwa-provenance.json") === raw, null);
+  } finally { site.cleanup(); }
 }
 
 const failed = results.filter((r) => !r.ok).length;

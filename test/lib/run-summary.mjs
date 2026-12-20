@@ -57,15 +57,50 @@ const strip = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
 
 // Reads suite output one complete line at a time. Feed it chunks per stream
 // (stdout and stderr keep separate partial lines), then call end().
-export function createScanner() {
+// With `collectAssertions`, the names and outcomes of PASS/FAIL lines are kept
+// in order (at most ASSERTION_CAP per suite) for the CI intelligence records
+// (INT-008, #1076); without it the scanner keeps counts only, as before.
+export const ASSERTION_CAP = 20000;
+// The name of a check, the same whether it passed or failed (INT-008). A
+// PASS line is the name, kept whole: 2,000+ check names contain "→". A FAIL
+// line is the name plus whatever detail the suite appends; the detail is cut
+// at the first separator found, in this order:
+//   "  →  x"   the usual form
+//   "  → x"    security-authz-identity
+//   "  — x"    class-evidence-residual
+//   " → x"     security-authz-sharing and -control-plane, whose names start
+//              with "[n] "; cut at the last arrow, and only for such names,
+//              so "a → b" with no detail keeps its arrow
+//   "  {json}" pro-flows, pro-news, pro-usage (two spaces, then a value)
+// Other forms (a detail on the next lines, "name: message") are not cut; a
+// failed check written that way gets a key of its own.
+export function checkName(text, { failed = false } = {}) {
+  const t = String(text);
+  if (!failed) return t.trim();
+  let i = t.indexOf("  →  ");
+  if (i < 0) i = t.indexOf("  → ");
+  if (i < 0) i = t.indexOf("  — ");
+  if (i < 0 && /^\[[^\]\s]+\] /.test(t)) i = t.lastIndexOf(" → ");
+  if (i < 0) { const m = / {2,}(?:[{["]|-?\d|true\b|false\b|null\b|undefined\b)/.exec(t); i = m ? m.index : -1; }
+  return (i > 0 ? t.slice(0, i) : t).trim();
+}
+
+export function createScanner({ collectAssertions = false } = {}) {
   const carry = { out: "", err: "" };
   const s = { pass: 0, fail: 0, firstFail: null, lastFail: null, lastPass: null, final: null, finals: 0, refused: 0, tail: "", lines: 0, knownFailures: null };
+  const assertions = collectAssertions ? [] : null;
+  let assertionsDropped = 0;
+  const keep = (outcome, name) => {
+    if (!assertions) return;
+    if (assertions.length < ASSERTION_CAP) assertions.push({ outcome, name: name.trim().slice(0, 1000) });
+    else assertionsDropped++;
+  };
   const line = (raw) => {
     const l = strip(raw).replace(/\r$/, "");
     s.lines++;
-    if (PASS_LINE.test(l)) { s.pass++; s.lastPass = l.replace(/^PASS\s+/, "").slice(0, 200); return; }
+    if (PASS_LINE.test(l)) { s.pass++; s.lastPass = l.replace(/^PASS\s+/, "").slice(0, 200); keep("passed", checkName(l.replace(/^PASS\s+/, ""))); return; }
     let m = FAIL_LINE.exec(l);
-    if (m) { s.fail++; const t = failText(m[1]); if (s.firstFail === null) s.firstFail = t; s.lastFail = t; return; }
+    if (m) { s.fail++; const t = failText(m[1]); if (s.firstFail === null) s.firstFail = t; s.lastFail = t; keep("failed", checkName(m[1], { failed: true })); return; }
     if (l.startsWith(SUITE_RESULT_PREFIX)) {
       let j = null;
       try { j = JSON.parse(l.slice(SUITE_RESULT_PREFIX.length)); } catch { /* malformed: treated as no result */ }
@@ -114,6 +149,7 @@ export function createScanner() {
       final: f,
       finals: s.finals,
       outputLines: s.lines,
+      ...(assertions ? { assertions, assertionsDropped } : {}),
     };
   };
   return { feed, end };
@@ -158,7 +194,7 @@ export function classify(r, { expectedSuite = r.expectedSuite ?? null } = {}) {
 // `blockingStdio: false` starts a node suite without the preload (tests only).
 // `suite` names the suite the result line must report; it defaults to the file name.
 // `timeoutMs` stops a suite that runs longer and reports it failed as timed out.
-export function runSuite(cmd, args, { echo = true, blockingStdio = true, suite, timeoutMs, killGraceMs = KILL_GRACE_MS, ...opts } = {}) {
+export function runSuite(cmd, args, { echo = true, blockingStdio = true, suite, timeoutMs, killGraceMs = KILL_GRACE_MS, collectAssertions = false, ...opts } = {}) {
   // A SUITES entry whose file is missing gets an actionable message instead
   // of a module-resolution stack trace.
   const cwd = opts.cwd || process.cwd();
@@ -175,7 +211,7 @@ export function runSuite(cmd, args, { echo = true, blockingStdio = true, suite, 
   const argv = node && blockingStdio ? ["--import", BLOCKING_STDIO, ...args] : args;
   const env = { ...(opts.env || process.env), ...(expectedSuite ? { DEFI_SUITE_ID: expectedSuite } : {}) };
   return new Promise((resolve) => {
-    const sc = createScanner();
+    const sc = createScanner({ collectAssertions });
     const started = Date.now();
     const p = spawn(cmd, argv, { ...opts, env, stdio: ["inherit", "pipe", "pipe"] });
     let timedOut = false, done = false;
@@ -201,7 +237,7 @@ export function runSuite(cmd, args, { echo = true, blockingStdio = true, suite, 
       if (done) return;
       done = true;
       for (const t of timers) clearTimeout(t);
-      const r = { code: code ?? 1, signal, expectedSuite, ms: Date.now() - started, ...sc.end() };
+      const r = { code: code ?? 1, signal, expectedSuite, ms: Date.now() - started, ...(collectAssertions ? { startedAt: started } : {}), ...sc.end() };
       if (timedOut) {
         r.timedOut = true;
         if (r.code === 0 && !signal) r.code = 1;

@@ -28,15 +28,76 @@ view and click through them. `canvas.json` is each canvas's layout index.
 
 ## Pass 3 boards
 
-48 boards: the hub (`Main`) and, for each prompt, a phone screen at 390 plus one to three desktop
-pages. Prompts 20 and 25 have a second phone board (`I20Settings`, `M25Review`, added 17 Dec 2026). Prompt 12 (`Q12*`) is the audit and engineering handoff: a pricing page at 320, the report
+61 boards (48, the seven K4 gap boards and the six K4 alternatives below): the hub (`Main`) and, for each prompt, a phone screen at 390 plus one to three desktop
+pages. Prompts 20 and 25 have a second phone board (`I20Settings`, `M25Review`, added 17 Dec 2026). Prompt 26 has a responsive methodology board (`T26Methods`, added 18 Dec 2026) that is a phone screen below 900 px and a list-and-detail page at 1440. Prompt 12 (`Q12*`) is the audit and engineering handoff: a pricing page at 320, the report
 export at 390, an oracle failure at 430, a ranked defect list with before and after frames, and the
 handoff (components, tokens, breakpoints, states, copy rules, report ↔ API ↔ MCP field mapping,
 acceptance tests).
 
-`Coverage3` maps all 203 checklist entries across the three canvases: 132 are designed on phone and
-desktop, 36 on one of the two, 34 in part, and 1 is a gap (U068, template gallery). A link walk shows
-every phone screen can be reached from its own pass's hub and back.
+`Coverage3` maps all 203 checklist entries across the canvases: 199 are designed on phone and
+desktop, none on one viewport only, 4 in part, and none is a gap. The register counts 0 entries with
+no phone frame and 0 entries with no desktop frame. The 4 in part cannot be closed by a frame: U078
+waits for owner decisions on plan entitlements, and U093, U094 and U095 need keyboard, device and
+screen reader runs by people. A link walk shows every phone screen can be reached from its own pass's
+hub and back. Frame cells marked `P4 · Board` and `P5 · Board` cite boards in `pass4/` and `pass5/`;
+the register resolves them against those folders.
+
+### Closing the remaining frames (19 Dec 2026)
+
+An audit of the 57 open entries against every board on main found 48 already covered by `pass4/` or
+`pass5/` boards (or by pass 3 boards the register did not cite), so the register now cites them
+instead of redrawing them. The rest were drawn, each by a designer and an adversarial reviewer:
+
+| Board | Size | Entries | What it adds |
+| --- | --- | --- | --- |
+| `A23RoutePhone` | 390 (reflows to 320) | U007, U008 | Landing on `/dashboard/risk-profiler/` and `/dashboard/risk-chatbot/`: moved banner, redirect with a no-script link, Retired panel for the email step, 5 to 7 questions and PDF report, assistant unavailable |
+| `A23RouteDesk` | 1440 | U007, U008 | The same landing states at desktop width |
+| `M25Phone` (edited) | 390 | U032 | Health tab with application checks, last check time, empty and stale states |
+| `M25Admin` (edited) | 1440 | U032 | Health tab no longer shows source freshness, following the O24 rule |
+| `I20Settings`, `I20Desk` (edited) | 390, 1440 | U022 | Plan status, renewal and the API key list inline, with empty and revoked states; masked key aligned to `dsk_sbx_••••3f2a` |
+| `T26Phone` (edited) | 390 | U037 | Network support list: Ethereum / Aave V3 Core supported in research mode, 24 unsupported networks |
+
+Open owner placeholders in these boards: `[RETIREMENT DATE]`, `[ASSISTANT ROUTE]`, `[OWNER DECISION: retention]`,
+`[OWNER DECISION: redirect status]`, `[GRACE PERIOD]`. All boards are untested with people or devices.
+
+### Gap boards in pass 3 (K4, 19 Dec 2026)
+
+Seven boards close 13 entries that no board on main covered. They were checked entry by entry
+against `pass3/`, `pass4/` and `pass5/` first, and six other boards from the same work were dropped
+because `pass5/` (P03–P08) or `pass4/` already covers them. Each board went through a designer and an
+adversarial reviewer. All are untested with people or devices.
+
+| Board | Size | Entries | What it adds |
+|---|---|---|---|
+| `K4AStressDesk` | 1440 | U049 | Before and after columns side by side for P-01, with unavailable, invalid and stale states |
+| `K4AWatchDesk` | 1440 | U052 | Delivery preferences editor: channel per severity, UTC quiet hours, urgent bypass, start = end error, save failure, Discard |
+| `K4AWatchPhone` | 390 | U052 | The same editor on phone (`?scenario=Delivery`) |
+| `K4CPlansDevPhone` | 390 | U023, U083, U168 | Plan change, read-only key scopes with a desktop hand-off, and the embed at 390 and 280 px |
+| `K4CSetupDesk` | 1440 | U063, U088, U089 | Mandate editing (narrowing applies at once, widening waits for consent) and Claude / other MCP client setup |
+| `K4DOpsPhone` | 390 | U177, U183 | Read-only source policy and recovery rehearsals for operators, with desktop hand-offs |
+| `K4DResearchDesk` | 1440 | U012, U101, U126 | Saved comparisons with notes and sync, issuer review with two-person sign-off, and the RWA assistant with refusals |
+
+The watch boards also draw watchlist and escalation states that `pass5/P03` and `P05` cover; treat
+`pass5/` as the reference for those.
+
+**Alternatives (K4, added 19 Dec 2026).** Six more boards from the same work are included for
+comparison. Each one redraws screens that a board on main already covers, so none of them changes
+the coverage counts, and `Coverage3` does not list them. The boards named in the right-hand column
+remain the reference.
+
+| Board | Size | Redraws | Reference board on main |
+|---|---|---|---|
+| `K4BReportPhone` | 390 | Report builder: template, sections, as-of, preview, export (U068, U070, U072, U075, U076) | `pass5/P08` |
+| `K4BTemplates` | 1440 | Template gallery and privacy redaction (U068, U070, U075) | `pass5/P08`, `pass4/` |
+| `K4BPrint` | 1440 | A4 and Letter print layout, failed render and retry (U072, U076) | `pass5/P08` |
+| `K4CSettingsPhone` | 390 | Settings, wallets, team and consent receipts (U022, U025, U148, U149, U151–U153) | `pass3/I20Settings` |
+| `K4CReviewPhone` | 390 | Review queue, assignment, export library, partner history (U065, U138–U141, U143, U162, U163, U166) | `pass4/V19Review`, `pass4/A07Phone`, `pass4/G22Life` |
+| `K4DPortfolioPhone` | 390 | Portfolio import and limits on phone (U131–U133) | `pass4/F18Csv` |
+
+The hub lists the four phone alternatives under "Alternatives (K4)"; the canvas has them on the
+`q4b`–`q4d` pages, titled "Alternative". Main's hub (`Main`) links the three phone boards under "Gap
+boards (K4)". Values the owner has not set stay placeholders (`[NOT SET]`, `[ESCALATION WINDOW]`,
+`[RECOVERY TIME TARGET]`, `[CONSENT WINDOW]`).
 
 Every board went through a designer and an adversarial reviewer, then a visual check in its
 default state.
@@ -51,7 +112,7 @@ desktop boards, and lists every board with the checks it serves and the states i
   been used.
 - No screen at all: U068 template gallery.
 - No phone frame: 21 checks (Coverage3 lists 22 blockers: these plus U068). No desktop frame: 32
-  checks. Designed in part: 34.
+  checks. Designed in part: 33.
 - Screens with no check: `pass2/Tablet` (overview at 768 px). The other unlinked boards are hubs
   and coverage tables.
 
@@ -78,7 +139,7 @@ Known limits:
 
 | # | Decision | Where it shows | Issue |
 |---|---|---|---|
-| D1 | Should a client viewer see other books at all? `AdvisorDesk?role=viewer` lists Book Harbor C-021 and Book Ridge C-034 ("Consent expired"); #723 says denials reveal no other book metadata. | `pass2/AdvisorDesk` | #723 |
+| D1 | Resolved 18 Dec 2026: a client viewer sees only the book they were granted. Other books are not listed, named or counted. `pass2/AdvisorDesk?role=viewer` now matches `pass4/A07*`. | `pass2/AdvisorDesk`, `pass4/A07*` | #723 |
 | D2 | Which exports each plan includes. The boards say CSV, JSON and print exports stay on every plan; live `/pricing/` lists PDF report export for Plus and Enterprise only. | `pass2/PlansDesk`, `Q12Pricing320` | #725, #223 |
 | D3 | Advisor plan price `[TEST PRICE]`, Enterprise `[NOT SET]`, and whether the Advisor plan exists at all ("proposal under test, not approved"). | `pass2/PlansDesk`, `B21Desk`, `Q12Pricing320` | #725, #736, #542 |
 | D4 | Availability targets `[SLA HOURS]`, retention `[RETENTION RULE]`, and the other placeholders (`[TERM]`, `[RESET DATE]`), plus many `[NOT SET]` values across pass 3. | `T26*`, `B21*`, `A23*`, `V19*`, `O24Desk`, `pass2/PlansDesk` | #741, #735, #736 |

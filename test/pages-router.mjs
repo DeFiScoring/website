@@ -26,6 +26,9 @@ import worker from "../worker/index.js";
 import { build } from "../scripts/build-site.mjs";
 import { MATRIX } from "../scripts/pages-smoke-matrix.mjs";
 import { hmac } from "@noble/hashes/hmac.js";
+import { secp256k1 } from "@noble/curves/secp256k1";
+import { keccak_256 } from "@noble/hashes/sha3.js";
+import { eip191Digest } from "../worker/lib/auth.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 
 const ORIGIN = "https://defiscoring.com";
@@ -298,6 +301,64 @@ async function answer(res, method) {
     check(`Stripe webhook via ${label}: a correctly signed body is accepted (200)`, sigResults[label].good[0] === 200 && sigResults[label].good[1] === true, sigResults[label]);
     check(`Stripe webhook via ${label}: the same signature over a body one byte different is 400 invalid_signature`,
       sigResults[label].bad[0] === 400 && sigResults[label].bad[1] === "invalid_signature", sigResults[label]);
+  }
+
+  // ---- SIWE host binding through the router (#80). The Worker verifies the
+  // signed message's domain; after Pages forwards a request, the Worker must
+  // see the same URL, Host and Origin the browser sent, so the domain is
+  // judged against the host the visitor actually signed on. Synthetic key
+  // (all 0x2a bytes); production's ALLOWED_ORIGINS, read from wrangler.jsonc.
+  {
+    const ALLOWED = (fs.readFileSync("wrangler.jsonc", "utf8").match(/"ALLOWED_ORIGINS":\s*"([^"]*)"/) || [])[1];
+    const key = new Uint8Array(32).fill(0x2a);
+    const addr = "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(key, false).slice(1))).toString("hex").slice(-40);
+    const sign = (msg) => { const sig = secp256k1.sign(eip191Digest(msg), key); return "0x" + Buffer.from(sig.toCompactRawBytes()).toString("hex") + (27 + sig.recovery).toString(16); };
+    const isoNow = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    const message = ({ domain, uri, address, nonce }) => [`${domain} wants you to sign in with your Ethereum account:`, address, "",
+      "Sign in to DeFi Scoring.", "", `URI: ${uri}`, "Version: 1", "Chain ID: 1", `Nonce: ${nonce}`, `Issued At: ${isoNow()}`].join("\n");
+    const siweEnv = { ...apiEnv, HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "pages-router-siwe", ALLOWED_ORIGINS: ALLOWED };
+    const seenByWorker = [];
+    const siwePagesEnv = { ASSETS: pagesAssets, API: { fetch: (req) => {
+      seenByWorker.push({ url: req.url, host: new URL(req.url).host, origin: req.headers.get("origin") });
+      return worker.fetch(req, siweEnv, ctx);
+    } } };
+    // One sign-in, entirely through the router, as a page on `host` makes it.
+    const signIn = async (host, domain = new URL(host).host) => {
+      const n = await router.fetch(new Request(`${host}/api/auth/nonce?address=${addr}`, { headers: { origin: host } }), siwePagesEnv, ctx);
+      const nj = await n.json().catch(() => ({}));
+      if (!nj.nonce) return { status: n.status, error: nj.error || "no_nonce" };
+      const msg = message({ domain, uri: `${host}/`, address: nj.address_checksum, nonce: nj.nonce });
+      const v = await router.fetch(new Request(`${host}/api/auth/verify`, { method: "POST",
+        headers: { origin: host, "content-type": "application/json" }, body: JSON.stringify({ message: msg, signature: sign(msg) }) }), siwePagesEnv, ctx);
+      const vj = await v.json().catch(() => ({}));
+      return { status: v.status, success: vj.success === true, error: vj.error, cookie: v.headers.getSetCookie().join("; ") };
+    };
+    const allowedList = String(ALLOWED || "").split(",").map((s) => s.trim()).filter(Boolean);
+    const parsed = (origin) => { try { return new URL(origin); } catch { return null; } };
+    check("SIWE: production's ALLOWED_ORIGINS lists the apex and no pages.dev host",
+      allowedList.some((origin) => { const u = parsed(origin); return u && u.protocol === "https:" && u.hostname === "defiscoring.com"; }) &&
+      allowedList.every((origin) => { const host = parsed(origin)?.hostname || ""; return host !== "pages.dev" && !host.endsWith(".pages.dev"); }),
+      ALLOWED);
+    seenByWorker.length = 0;
+    const apex = await signIn(ORIGIN);
+    check("SIWE via pages on the apex: a message for defiscoring.com verifies and the session cookie reaches the browser",
+      apex.status === 200 && apex.success && /dfs_session=|ds_session=/.test(apex.cookie), apex);
+    check("SIWE via pages: the Worker sees the browser's URL, Host and Origin unchanged",
+      seenByWorker.length === 2 && seenByWorker.every((x) => x.host === "defiscoring.com" && x.origin === ORIGIN && x.url.startsWith(ORIGIN + "/api/auth/")), seenByWorker);
+    const PAGES_DEV = "https://defiscoring-web.pages.dev";
+    const own = await signIn(PAGES_DEV);
+    check("SIWE via pages on a pages.dev host: a message for that host is refused (domain_mismatch), no cookie",
+      own.status === 401 && own.error === "domain_mismatch" && !own.cookie, own);
+    const replay = await signIn(PAGES_DEV, "defiscoring.com");
+    check("SIWE via pages on a pages.dev host: a message for the apex, signed on pages.dev, is refused (host mismatch), no cookie",
+      replay.status === 401 && replay.error === "domain_mismatch" && !replay.cookie, replay);
+    const phish = await signIn(ORIGIN, "phish.example");
+    check("SIWE via pages on the apex: a message for another domain is refused (domain_mismatch)",
+      phish.status === 401 && phish.error === "domain_mismatch" && !phish.cookie, phish);
+    const www = await router.fetch(new Request("https://www.defiscoring.com/api/auth/verify", { method: "POST",
+      headers: { origin: "https://www.defiscoring.com", "content-type": "application/json" }, body: "{}" }), siwePagesEnv, ctx);
+    check("SIWE via pages on www: verify is a 301 to the apex and never reaches the Worker",
+      www.status === 301 && www.headers.get("location") === ORIGIN + "/api/auth/verify" && !seenByWorker.some((x) => x.host.startsWith("www.")), [www.status, www.headers.get("location")]);
   }
 
   // ---- what a Pages deployment can run (#80): requests only. No scheduled

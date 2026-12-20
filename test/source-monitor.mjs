@@ -1,7 +1,8 @@
 /* Read-only feed monitor (#201): probes over #332 replay datasets, per-source
  * state, data status, licence, retries, incident dedupe, probe budget, and
  * the guarantees that the monitor imports no product writer and stores no
- * credential or URL. Offline: every fetch is a createReplay() fetch.
+ * credential or URL; then the source_probe_results store over the real
+ * migrations. Offline: every fetch is a createReplay() fetch.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -9,12 +10,13 @@ import { fileURLToPath } from "node:url";
 import { loadDataset, createReplay } from "./lib/replay.mjs";
 import {
   SOURCE_STATE, PROBE_ERROR, DATA_STATUS, probeOnce, aggregate, incidentUpdates, probeRequestsPerDay,
-  conformance, divergenceBp,
+  conformance, divergenceBp, readOnlyProblem, READ_ONLY_RPC_METHODS,
 } from "../worker/lib/source-monitor.js";
 import { safeLocator } from "../worker/lib/evidence.js";
 import { freshness as realFreshness, DATASETS } from "../worker/lib/freshness.js";
 import { createHash } from "node:crypto";
 import { D1, KV } from "./d1.mjs";
+import { probeResultsChecks } from "./lib/probe-results-checks.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -35,6 +37,8 @@ const CFG = { now: NOW, monitorLastRunAt: NOW, intervalMs: 15 * MIN, failAfter: 
 // A key-shaped value built at run time; it must never reach a result row.
 const KEY = ["MON", "ITOR", "KEY", String(123456)].join("-");
 const replays = [];
+// Every runTicks() result list, for the source_probe_results round trip (#201).
+const RUNS = [];
 
 // Deterministic clock: each fetch takes `latency` ms of simulated time.
 function timed(fetchFn, clock, latency) {
@@ -64,6 +68,7 @@ async function runTicks(dataset, probes, ticks, { latency = 120, intervalMs = 15
     clock.t = now - (ticks - 1 - k) * intervalMs;
     for (const p of probes) out.push(await probeOnce(timed(rp.fetch, clock, latency), p, { clock: () => clock.t, retries }));
   }
+  RUNS.push(out);
   return { out, rp };
 }
 const one = (src, rows, cfg = CFG) => aggregate([{ configured: true, licence_class: "synthetic", ...src }], rows, cfg)[0];
@@ -327,6 +332,31 @@ const doc = fs.readFileSync(path.join(root, "docs/data-contracts/source-monitor.
   check("[isolation] the monitor never touched the D1 or KV binding it was handed", touched.length === 0, touched);
 }
 
+/* ---------- read-only by construction: write methods are refused before any request ---------- */
+{
+  let sent = 0;
+  const counting = async () => { sent++; return new Response("{}", { status: 200 }); };
+  const base = { source_id: "synthetic", probe_id: "p", shape: {} };
+  const refusals = [
+    [{ url: "https://feed.invalid/x", method: "PUT" }, "method_not_allowed"],
+    [{ url: "https://feed.invalid/x", method: "DELETE" }, "method_not_allowed"],
+    [{ url: "https://feed.invalid/x", method: "POST", body: { a: 1 } }, "post_not_json_rpc"],
+    [{ url: "https://rpc.invalid/", method: "POST", body: { jsonrpc: "2.0", id: 1, method: "eth_sendRawTransaction", params: ["0x00"] } }, "rpc_method_not_read_only"],
+    [{ url: "https://rpc.invalid/", method: "POST", body: [{ jsonrpc: "2.0", id: 1, method: "eth_chainId" }, { jsonrpc: "2.0", id: 2, method: "personal_sign" }] }, "rpc_method_not_read_only"],
+    [{ url: "https://feed.invalid/x", method: "GET", body: "x" }, "body_on_read"],
+  ];
+  for (const [request, reason] of refusals) {
+    const r = await probeOnce(counting, { ...base, request }, { clock: () => T });
+    check(`[read-only] ${request.method} ${request.body?.method ?? (Array.isArray(request.body) ? "batch" : "")} is refused (${reason}) with no request sent`, r.error === PROBE_ERROR.NOT_READ_ONLY && r.refused === reason && r.attempts === 0, r);
+  }
+  check("[read-only] no refused probe sent a request", sent === 0, sent);
+  check("[read-only] GET, HEAD and read-only JSON-RPC (single and batch) are allowed",
+    readOnlyProblem({ url: "u" }) === null && readOnlyProblem({ url: "u", method: "head" }) === null
+    && readOnlyProblem({ method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBlockByNumber", params: ["latest", false] }) }) === null
+    && readOnlyProblem({ method: "POST", body: READ_ONLY_RPC_METHODS.map((m, i) => ({ jsonrpc: "2.0", id: i, method: m })) }) === null, null);
+  check("[read-only] no write-like method is in the read-only RPC list", READ_ONLY_RPC_METHODS.every((m) => !/send|sign|submit|personal_|admin_|debug_|miner_|unlock/i.test(m)), READ_ONLY_RPC_METHODS);
+}
+
 /* ---------- replay hygiene: no unmatched or exhausted request anywhere ---------- */
 check("every replay in this suite matched every request", replays.every((r) => r.problems().length === 0), replays.flatMap((r) => r.problems()));
 for (const r of replays) r.close();
@@ -335,6 +365,9 @@ for (const r of replays) r.close();
 for (const s of Object.values(SOURCE_STATE)) check(`doc defines state ${s}`, doc.includes("`" + s + "`"), s);
 for (const e of Object.values(PROBE_ERROR)) check(`doc defines probe error ${e}`, doc.includes("`" + e + "`"), e);
 for (const d of Object.values(DATA_STATUS)) check(`doc defines data status ${d}`, doc.includes("`" + d + "`"), d);
+
+/* ---------- persistence: source_probe_results (migration 0062), test/lib/probe-results-checks.mjs ---------- */
+await probeResultsChecks(check, { runs: RUNS, cfg: CFG, safeLocator, key: KEY });
 
 const nfail = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} passed`);

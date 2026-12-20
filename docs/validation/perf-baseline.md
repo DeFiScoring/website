@@ -112,7 +112,7 @@ SITE_DIR=dist CHARTJS_FILE=/path/to/chart.umd.js node test/perf-baseline.cjs --r
 
 ## Not done (remaining #537 acceptance)
 
-- [ ] Runs on the CI and mobile profiles. This baseline is one unthrottled cloud machine.
+- [~] Runs on the CI and mobile profiles. A throttled mobile profile (Lighthouse's mobile preset) was added on 2026-12-18; see [perf-budgets.md](perf-budgets.md#throttled-mobile-profile-390px-slow4g-cpu4x). It runs in CI, report-only. No CI-runner record yet.
 - [x] A CI step: the structural checks run in the CI browser job (#917).
 - [x] Budgets per route and their tolerance, plus a heavy-script regression check against them: approved and enforced in CI on 2026-12-18 ([perf-budgets.md](perf-budgets.md)).
 - [ ] Third-party bytes. They need a run with those hosts reachable, which this harness forbids by design.

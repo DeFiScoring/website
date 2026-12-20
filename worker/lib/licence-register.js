@@ -16,7 +16,10 @@
 // becomes `active` only when the register records an owner decision for it
 // (`decision_ref`), which registerProblems() enforces.
 //
-// Not wired into live handlers yet: every current upstream is `under_review`
+// Wired into the evidence endpoint (worker/handlers/v1/evidence.js, owner
+// decision 2026-12-16, #222/#195) through sourceRegisterFor() on the `api`
+// channel; every value there is withheld until grants are recorded.
+// Not yet wired into the other live handlers: every current upstream is `under_review`
 // (no recorded grant), so enforcing it today would withhold all market data.
 // Wiring is the owner decision in #195 (select sources, or "defer; publish
 // only fields permitted today"). The v1 directory already accepts
@@ -133,4 +136,30 @@ export function independence(reg, a, b) {
   const ua = new Set([la.source, ...(la.upstreams || [])]);
   const shared = [...new Set([lb.source, ...(lb.upstreams || [])])].filter((u) => ua.has(u)).sort();
   return shared.length ? { independent: false, reason: 'shared_upstream', shared } : { independent: true, shared: [] };
+}
+
+/**
+ * The register as a per-source map for one channel at `now`, in the shape the
+ * browser export and the evidence endpoint read (#222):
+ *   { register_version, sources: { <source>: { redistribution: 'allowed'|'forbidden', licence } } }
+ * A source is `allowed` only when every licence row naming it is permitted on
+ * the channel by fieldDecision(); anything else is `forbidden` with the
+ * licence id and reason. An invalid register yields null, so the caller
+ * clears nothing (fail closed). A source absent from the register is absent
+ * from the map, which also clears nothing.
+ */
+export function sourceRegisterFor(reg, channel, now) {
+  if (!CHANNELS.includes(channel) || registerProblems(reg).length) return null;
+  const sources = {};
+  for (const l of reg.licences) {
+    const d = fieldDecision(reg, l.licence_id, channel, now);
+    const ok = d.decision !== 'withheld';
+    const licence = ok ? (d.attribution ? `${l.licence_id} (${d.attribution})` : l.licence_id) : `${l.licence_id} (${d.reason})`;
+    const prev = sources[l.source];
+    if (prev && prev.redistribution === 'forbidden') continue;
+    sources[l.source] = ok && (!prev || prev.redistribution === 'allowed')
+      ? { redistribution: 'allowed', licence: prev ? `${prev.licence}; ${licence}` : licence }
+      : { redistribution: 'forbidden', licence };
+  }
+  return { register_version: `${reg.schema}@${reg.reviewed_at ?? 'undated'}:${channel}`, channel, sources };
 }

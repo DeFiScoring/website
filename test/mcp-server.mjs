@@ -77,7 +77,7 @@ console.log("refusals carry no private payload");
 const mk = (o) => { const p = G.proposeGrant(gs, { tenant: tenants.get("ten_fixture_a"), user: "usr_a", host: claude, books: [], scopes: ["rating:read"], expires_at: clock + DAY, now: clock, random, ownedBooks: ["book_north"], ...o }); return G.confirmGrant(gs, p.proposal_id, { user: "usr_a", now: clock, random }).token_for_oauth_layer; };
 const pubTok = mk({});
 const priv = await call(pubTok, "get_rating", { kind: "wallet", subject: S.wallet });
-check("public-only grant: book rating → isError denied_book, no value", priv.body.result.isError && priv.body.result.structuredContent.error.code === "denied_book" && !JSON.stringify(priv.body).includes('"55"'), priv.body);
+check("public-only grant: book rating → isError, masked as not_available for an external host, no value", priv.body.result.isError && priv.body.result.structuredContent.error.code === "not_available" && !JSON.stringify(priv.body).includes('"55"'), priv.body);
 check("public-only grant still reads public ratings", (await call(pubTok, "get_rating", { kind: "asset", subject: S.asset })).body.result.structuredContent.rating.value === "68.25", null);
 const scopeless = await call(pubTok, "stress_position", { position: S.position, shock_pct: "-15" });
 check("missing tool scope → 403 insufficient_scope challenge, no payload", scopeless.status === 403 && /insufficient_scope/.test(scopeless.headers.get("www-authenticate")) && !JSON.stringify(scopeless.body).includes("1.0625"), scopeless);
@@ -90,7 +90,12 @@ check("expired grant → 401, no payload", exp.status === 401 && exp.body.error 
 clock -= 2 * H;
 check("a made-up token → 401", (await call("mcp_" + "0".repeat(48), "get_rating", { kind: "asset", subject: S.asset })).status === 401, null);
 const otherTenant = await call(mk({ books: [] }), "get_rating", { kind: "wallet", subject: S.otherTenantWallet });
-check("tenant mismatch → not_found, no payload", otherTenant.body.result.isError && otherTenant.body.result.structuredContent.error.code === "not_found", otherTenant.body);
+check("tenant mismatch → masked not_available, no payload", otherTenant.body.result.isError && otherTenant.body.result.structuredContent.error.code === "not_available", otherTenant.body);
+const ghostR = await call(mk({ books: [] }), "get_rating", { kind: "wallet", subject: "subj_" + "0".repeat(16) });
+check("another tenant's subject and a nonexistent one answer byte-identically (no existence oracle)", JSON.stringify(ghostR.body.result) === JSON.stringify(otherTenant.body.result), { foreign: otherTenant.body.result, missing: ghostR.body.result });
+check("the activity log keeps the real refusal code for the operator", gs.log.some((e) => e.tool === "get_rating" && e.outcome === "not_found"), gs.log.slice(-3));
+check("a Workers AI, ledger, payment or billing dependency is refused at construction",
+  ["AI", "ai", "inference", "ledger", "payments", "billing"].every((k) => { try { createMcpServer({ resource: "https://mcp.invalid/mcp", authorizationServers: [], [k]: {} }); return false; } catch (e) { return /refuses/.test(e.message); } }), null);
 tenants.set("ten_fixture_a", { id: "ten_fixture_a", strict: true });
 const strictNow = await call(pubTok, "get_rating", { kind: "asset", subject: S.asset });
 check("a tenant that turns strict blocks an existing external grant at once", strictNow.status === 403 && strictNow.body.error === "strict_tenant_blocks_external_host", strictNow);
@@ -127,6 +132,14 @@ const compat = readFileSync(new URL("../docs/api/v2/mcp.md", import.meta.url), "
 check("ChatGPT, Claude and a generic client are listed", /ChatGPT/.test(compat) && /Claude/.test(compat) && /[Gg]eneric/.test(compat), null);
 check("every compatibility row is marked unverified (nothing was run against a real host)", (compat.match(/^\| (ChatGPT|Claude|Generic)[^\n]*$/gm) || []).every((r) => /unverified/.test(r)) && (compat.match(/^\| (ChatGPT|Claude|Generic)/gm) || []).length >= 3, null);
 check("the doc never asks for an API key in chat", !/paste (your|the) (api )?key/i.test(compat), null);
+
+console.log("versioned MCP contract");
+const { mcpSchema, SCHEMA_PATH } = await import("../scripts/mcp-schema.mjs");
+const committed = JSON.parse(readFileSync(new URL("../" + SCHEMA_PATH, import.meta.url), "utf8"));
+check("docs/api/v2/mcp-tools.schema.json matches the code (regenerate with node scripts/mcp-schema.mjs --write)", JSON.stringify(committed) === JSON.stringify(mcpSchema()), null);
+check("every tool in the contract has a scope, a closed input schema, listed outgoing fields and a read-only annotation",
+  committed.tools.length === 10 && committed.tools.every((t) => t.scope && t.inputSchema.additionalProperties === false && t.outgoing_fields?.length && t.annotations.readOnlyHint === true), committed.tools.map((t) => t.name));
+check("the contract records the masked refusals and that paid inference is refused", committed.masked_refusals.answer === "not_available" && committed.masked_refusals.codes.includes("not_found") && /refuses/.test(committed.paid_inference), null);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

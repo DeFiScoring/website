@@ -4,9 +4,9 @@ Module: `worker/lib/lookthrough.js` (pure). Tests: `test/lookthrough.mjs`.
 Contract version `1.0.0`. Money and quantities are exact decimal strings
 (`worker/lib/decimal.js`).
 
-**Status: fixture-only helpers.** The `portfolios*` and
-`portfolio_lookthrough_runs` tables, handlers, routes, CSV/JSON import parsing,
-refresh jobs and UI are not part of this slice. Relationship, issuer, bridge
+**Status: fixture-only helpers.** The portfolio tables are migration 0041.
+The `portfolio_lookthrough_runs` and `portfolio_exposures` tables are a
+proposal only (see "Stored runs"). Routes are not wired. Relationship, issuer, bridge
 and loop rules belong to #110 and #113. The graph here is a fixture of the
 shape those issues will supply.
 
@@ -85,3 +85,92 @@ Results carry canonical ids, position ids and source ids only. `raw_ref`,
 `holder_ref` and `label` are used for status and dedupe and are never copied
 into a result. A test asserts that the fixture address, holder references and
 label never appear in any output.
+
+## Gross and net (decision for this contract)
+
+A look-through leg's `value` is **net**. For a lending position that is
+collateral minus debt: the position is one leg, with its `lending` fields
+(`collateral_value`, `debt_value`, `liquidation_threshold`, and optionally
+`reuse_of`, `reused_value`) passed through. Look-through totals and every
+concentration share are therefore net and additive.
+
+Gross exposure, debt, leverage and collateral-reuse chains are **derived**
+figures. `grossNetExposure()` in `worker/lib/portfolio-measures.js` computes
+them and reconciles net to the look-through valued total exactly. A leg whose
+value is not collateral minus debt withholds the figure. No gross field is
+added to legs, so `lookthrough_id` and contract `1.0.0` are unchanged.
+Owner confirmation is pending (requested in the S10 handoff for #230). Showing gross
+concentration as a separate view would be a new contract version.
+
+## Read API (`worker/lib/lookthrough-read.js`, not routed)
+
+Both reads are `/api/v1` envelopes (`read-envelope.js`): `{ data, meta,
+status, links }`. `meta.coverage` holds `valued`, `opaque`, `opaque_share`,
+`unpriced`, `unknown`, `unavailable` and `duplicates`.
+
+`GET /api/v1/portfolios/{id}/lookthrough?as_of=&depth=` (depth 1–8, default 4)
+returns `data { portfolio_id, lookthrough_id, depth, nodes[], edges[], legs[],
+guards, duplicates, totals, inputs {registry_version, price_snapshot_id},
+flags[] }`.
+
+- Node types are `position`, `asset`, `issuer`, `bridge`, `custodian` and
+  `opaque`. Position nodes are labelled with their id only.
+- Edge relations are `holds`, the graph relations, `via_bridge`, `issued_by`,
+  `custodied_by`, `opaque_remainder` and `unresolved`. Each edge has `from`,
+  `to`, `relation`, `share`, `as_of`, `source` and `status`.
+
+`GET /api/v1/portfolios/{id}/concentration?by=&as_of=` (by defaults to
+`underlying`) returns `rows[] {key, label, value, share_of_valued, positions,
+paths, metric_id}`, `denominator {valued, opaque, unpriced, unknown,
+unavailable, duplicates, opaque_share}`, and `index {name, value, formula,
+formula_url, excluded_share, metric_id} | null`.
+
+- **Metric ids (#227):** `portfolio.concentration.<by>.share.<key>` per row
+  (key may be `opaque`, `unknown` or `not_bridged`), and
+  `portfolio.concentration.<by>.hhi` for the index.
+- **Bridge unknown:** a leg with a `bridged_from` step that has no bridge id
+  is keyed `unknown` ("Bridge unknown") in the bridge view, never
+  `not_bridged`.
+
+**Status and flags.** `status` is one of the following:
+
+- `empty`: no legs. No rows and no index, ever.
+- `unavailable`: nothing was read, or `result: null` (not computed).
+- `partial`: any of `opaque_present`, `depth_limit_hit`, `cycle_detected`,
+  `relationships_unavailable`, `unpriced_present`, `unknown_present` or
+  `unavailable_present`.
+- `stale`: `stale_relationships` only. A relationship counts as stale when its
+  status is `stale`, or when its `as_of` is more than 90 days before the
+  read's as-of.
+- `populated`: none of the above.
+
+`flags[]` also carries `all_direct`, `issuer_unknown`, `bridge_unknown`,
+`custodian_unknown` and `historical`. A past `as_of` that was asked for
+explicitly sets `historical`. A future one is clamped to now.
+
+Errors: `400 invalid_parameter` (field `depth` or `by`), `400 invalid_as_of`,
+and `404 not_found` for a portfolio that is missing or belongs to someone else.
+
+## Stored runs (proposed tables)
+
+`test/fixtures/portfolio-d1/proposed-portfolios.sql` is a proposal, not a
+migration; it applies after 0041. It defines `portfolio_lookthrough_runs` (one
+row per portfolio, `lookthrough_id` and `as_of`) and `portfolio_exposures` (one
+row per leg). `D1PortfolioStore` methods:
+
+- `saveLookthroughRun(user, portfolio, {rows, graph, price_snapshot_id, as_of,
+  max_depth})` computes and stores the run. The run id is derived, so saving
+  again writes nothing.
+- `loadLookthroughRun` returns the stored legs in `lookThrough()` shape.
+- `latestLookthroughRun(…, {as_of})` returns the latest run at or before
+  `as_of`, for historical reads.
+- `recomputeLookthroughRun(…, {graph})` recomputes from the stored inputs and
+  reports `identical`.
+
+Rules:
+
+- Stored inputs keep only the fields `lookThrough()` reads. Holder references
+  are hashed. Raw references and labels are not stored.
+- Deleting a portfolio or its user removes its runs and exposures.
+
+Tests: `test/lookthrough-read.mjs`.

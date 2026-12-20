@@ -177,8 +177,8 @@ for (const f of fs.readdirSync(wfDir).filter((f) => /\.ya?ml$/.test(f)).sort()) 
 }
 const unlisted = found.filter((h) => !listed.has(`${h.workflow}#${h.job}`));
 check("workflows: every job that deploys or uploads (ignoring --dry-run) has an inventory row", unlisted.length === 0, unlisted);
-check("workflows: the detector sees deploy.yml upload and pages.yml preview/production",
-  ["deploy.yml#upload", "pages.yml#preview", "pages.yml#production"].every((k) => found.some((h) => `${path.basename(h.workflow)}#${h.job}` === k)),
+check("workflows: the detector sees deploy.yml upload and pages.yml preview/rc/production",
+  ["deploy.yml#upload", "pages.yml#preview", "pages.yml#rc", "pages.yml#production"].every((k) => found.some((h) => `${path.basename(h.workflow)}#${h.job}` === k)),
   found.map((h) => `${h.workflow}#${h.job}`));
 check("workflows: tests.yml's `wrangler deploy --dry-run` is not counted as a publication",
   !found.some((h) => h.workflow.endsWith("tests.yml")));
@@ -257,7 +257,11 @@ for (const d of [...DOCS, "docs/publishers.json"]) {
   const recPath = "docs/release-evidence-record-2026-12-14.md";
   const rec = fs.existsSync(path.join(root, recPath)) ? read(recPath) : "";
   const names = new Set();
-  for (const f of fs.readdirSync(wfDir).filter((f) => /\.ya?ml$/.test(f))) {
+  // intel-infrastructure.yml belongs to the isolated intel system (#1073):
+  // its names are inventoried in tools/intel/infra/deploy.v1.json
+  // (test/intel-infra.mjs), not in this dated production record. Only that
+  // one file is skipped, so a new intel-*.yml is still inventoried here.
+  for (const f of fs.readdirSync(wfDir).filter((f) => /\.ya?ml$/.test(f) && f !== "intel-infrastructure.yml")) {
     for (const m of read(`.github/workflows/${f}`).matchAll(/\b(?:secrets|vars)\.([A-Z][A-Z0-9_]*)/g)) if (m[1] !== "GITHUB_TOKEN") names.add(m[1]);
   }
   for (const m of read("wrangler.jsonc").matchAll(/"binding"\s*:\s*"([A-Z][A-Z0-9_]*)"/g)) names.add(m[1]);

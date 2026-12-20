@@ -21,7 +21,21 @@ Each override must have:
 - an approval reference;
 - `starts_at`, an `expires_at` after the start, and a `review_by` date within that term.
 
-The database enforces these fields. The library also enforces the governance maximum duration, which is an argument set under #117. With no maximum set, nothing can be stored.
+The database enforces these fields. The library also enforces the governance maximum duration, an argument set under #117. The owner set it to **90 days** on 2026-12-16; it is exported as `OVERRIDE_MAX_SECONDS`, and callers pass it explicitly. A caller that passes no maximum stores nothing.
+
+**Dates must parse (#184 A1).** `createOverride` refuses a `starts_at`, `expires_at` or `review_by` that is not an ISO 8601 date or instant (`starts_at_required`, `expiry_required`, `review_by_required`), and an expiry not after the start (`expiry_not_after_start`). The reason must be non-blank text (`reason_text_required`).
+
+The 0034 date CHECKs compare `julianday()` values. `julianday('never')` and `julianday('')` are NULL, and a CHECK whose expression is NULL passes, so a row written by hand with such a date is stored. The library fails closed on such a row: `overrideState` returns `expired`, `activeOverrides` never applies it, `listOverrides` adds `state_reason: 'override_dates_invalid'`, and `overrideHistory` records `override_dates_invalid` instead of a start. An unreadable evaluation instant is treated the same way.
+
+The database fix is a trigger, requested as an S03 migration slot on #200. It is not a migration yet. The proposed SQL is in `test/fixtures/overrides/proposed-override-dates-trigger.sql`, and `test/overrides.mjs` runs it against the real migrations:
+
+```sql
+CREATE TRIGGER IF NOT EXISTS risk_overrides_dates_parse BEFORE INSERT ON risk_overrides
+WHEN julianday(NEW.starts_at) IS NULL OR julianday(NEW.expires_at) IS NULL OR julianday(NEW.review_by) IS NULL
+BEGIN
+  SELECT RAISE(ABORT, 'risk_overrides: override_dates_invalid (starts_at, expires_at and review_by must be dates)');
+END;
+```
 
 **Evidence must resolve.** Before anything is written, every evidence reference goes through an evidence resolver. The default, `storedEvidence`, reads the evidence store manifest (`evidence_objects`, read only): a reference must exist and be in state `stored`. Otherwise the write is refused with `evidence_unresolved`, naming `evidence_not_found:<ref>` or `evidence_expired:<ref>`. Free-text references no longer pass. The resolver is an argument, so reviewed evidence items can be accepted once they exist; the check itself cannot be switched off (`evidence_check_required`).
 
@@ -37,7 +51,7 @@ The audit store is swappable. A store is `{ name, statements(db, entry) }`; it r
 ## Markers
 Every item an override touches carries `overrides: [{ override_id, kind, reason_code, expires_at, dimension_key?, min_severity? }]` in the snapshot and item API. Reconstruction (#179) reapplies the recorded caps, so overridden items still reconstruct exactly.
 
-`overrideHistory` lists `override_started`, `override_revoked` and `override_expired` entries per subject.
+`overrideHistory` lists `override_started`, `override_revoked` and `override_expired` entries per subject, and `override_dates_invalid` for a row whose dates cannot be read.
 
 ## Critical conditions (#525)
 An override may also name a critical condition (`condition_code`, with its confirming evidence type and a cited evidence reference). The marker then carries `condition_code`, `conditions_version` and `review_by`; markers of overrides without a condition are unchanged. A condition changes no severity, band or legacy value. Vocabulary, states and storage: [critical-conditions.md](critical-conditions.md).
@@ -53,4 +67,4 @@ An override may also name a critical condition (`condition_code`, with its confi
 - Wiring the export fields into the export builders (see above).
 - The audit `at` time is still supplied by the caller.
 
-History: 2026-12-14, evidence resolution, the swappable audit store with audited revocation, export fields and the review-queue adapter (#184); critical conditions (#525).
+History: 2026-12-16, unparseable dates fail closed and the proposed date trigger (#184 A1). 2026-12-14, evidence resolution, the swappable audit store with audited revocation, export fields and the review-queue adapter (#184); critical conditions (#525).

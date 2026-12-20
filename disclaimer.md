@@ -25,7 +25,9 @@ DeFi Scoring does not recommend that any cryptocurrency, DeFi protocol, or finan
 
 ## 2. Nature of the Scores
 
-All scores (Risk Scores, Health Scores, Safety Ratings) are generated via proprietary algorithms and AI-driven analysis. These scores are **subjective opinions** based on available on-chain data, smart-contract audits, and historical performance.
+All scores (Risk Scores, Health Scores, Safety Ratings) are calculated by fixed, rule-based algorithms. No AI model sets or changes a score. These scores are **subjective opinions** based on available on-chain data, smart-contract audits, and historical performance.
+
+Some features, such as the Risk Profiler, also show text written by an AI model. That text is generated commentary: it can be wrong, it is not advice, and it does not change any score.
 
 - A “High Score” is **not** a guarantee of safety.
 - A “Low Score” is **not** a definitive prediction of failure.

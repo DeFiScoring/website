@@ -2,7 +2,7 @@
 
 Version: `1` (`MODEL_MONITORING_VERSION` in `worker/lib/model-monitoring.js`).
 
-Tests: `test/model-monitoring.mjs`. Proposed storage: `test/fixtures/model-monitoring/proposed-model-monitoring.sql`. That file is not a migration. Its slot is requested from S03 on #200.
+Tests: `test/model-monitoring.mjs`. Storage: `migrations/0045_model_monitoring.sql` (slot allocated by S03 on #200; moved from the former proposal file with only its first header line rewritten).
 
 A tier and a review are internal governance records. They say how much depends on a model and when it is next looked at. They are not a statement by any outside body, and no output may present them as one (see "Refused words").
 
@@ -33,7 +33,7 @@ A version created after the recorded governance cutover (`model_governance_cutov
 - **Legacy versions** (created before the cutover) are exempt. They get a tier and a review-by date through a reviewed, recorded back-fill script. Their values stay pending until the owner sets them.
 - **Where it is enforced:**
   - `reviewGateFor(db, gateFor(db), { cutover_at })` adds the check to `model-registry.js` `transition()` on the edge out of canary.
-  - `model-change.js` `promote()` does not call a gate. It needs one call to `activationMissing`, which is requested from its owner.
+  - `model-change.js` `promote()` calls `activationMissing` once a cutover row exists in `model_governance_cutover`. With no cutover recorded the rule is not yet in force and promotion behaves as before; the owner turns it on by recording the cutover.
 - **Card template:** the template and `class-gate.js` `CARD_HEADINGS` are owned elsewhere. The new heading is requested there. Until then, this module checks the section itself.
 
 ## Monitoring indicators
@@ -96,7 +96,7 @@ No output of this module, and no prose in this document outside the list below, 
 - **Owner:** tier names and the rubric, agreed in review; review intervals, notice period and indicator limits, set after baseline measurement; who validates (#527).
 - **S14:** the `model_monitoring_breach` item type.
 - **S03:** migration slot, SUITES line.
-- **Model-change owner:** the `activationMissing` call in `promote()`.
+- **Owner:** record the governance cutover (one row in `model_governance_cutover`) to put the activation rule in force.
 - **Class-gate and S09 owners:** the card heading in `_template.md` and `CARD_HEADINGS`, and the card text.
 
 ## Changelog

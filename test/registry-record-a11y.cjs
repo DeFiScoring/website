@@ -11,7 +11,7 @@
 // case. Keyboard reaches the provenance disclosure; no horizontal overflow.
 //
 // Not part of `npm test` (needs _site/ and a browser). Locally:
-// bundle exec jekyll build && node test/registry-record-a11y.cjs
+// npm run build && node test/registry-record-a11y.cjs
 "use strict";
 
 const fs = require("node:fs");
