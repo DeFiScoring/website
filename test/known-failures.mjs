@@ -107,9 +107,9 @@ check("mutation: provider-scenarios fails when an allowed case fails differently
 // A changed observation (the answer is now marked) changes the
 // signature: an allowance never absorbs a different failure. The job-matrix
 // allowances were retired with #143 (#683), so this runs on provider-scenarios.
-const sig = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "token-price-defillama-time-dropped").signature.marked = true; });
+const sig = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "natives-merged-map-names-tier").signature.marked = true; });
 check("mutation: provider-scenarios fails when an allowed case fails differently, naming both signatures",
-  sig.code === 1 && /"id":"token-price-defillama-time-dropped","allowance":"signature-changed"/.test(sig.out) && /registered \{"kind":"value","marked":true,"dated":false,"sourced":false\}/.test(sig.out), sig.out.slice(-1500));
+  sig.code === 1 && /"id":"natives-merged-map-names-tier","allowance":"signature-changed"/.test(sig.out) && /registered \{"kind":"value","marked":true,"dated":false,"sourced":false\}/.test(sig.out), sig.out.slice(-1500));
 // The provider-matrix error-body allowances were retired when #119 fixed them,
 // so the mutation re-registers one of those cases with its old signature: the
 // fixed read no longer matches it, and the suite must say so.
@@ -118,18 +118,20 @@ const cls = runWith("provider-matrix", (es) => { es.push({ suite: "provider-matr
   added: "2026-12-09", expires: "2027-03-14", note: "re-registered by the mutation test" }); });
 check("mutation: provider-matrix fails when a registered defect returns a different result class",
   cls.code === 1 && /FAIL  known defect still present \(#119, provider-error-body-read-as-data\) — getNativeBalance:error-envelope/.test(cls.out) && /"allowance":"signature-changed"/.test(cls.out), cls.out.slice(-1500));
-const exp = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "token-price-defillama-time-dropped").expires = "2026-12-01"; });
+const exp = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "natives-merged-map-names-tier").expires = "2026-12-01"; });
 check("expiry: provider-scenarios fails on an expired entry, naming it",
-  exp.code === 1 && /provider-scenarios:token-price-defillama-time-dropped allowance expired on 2026-12-01 \(#119\)/.test(exp.out), exp.out.slice(-1500));
-const gone = runWith("provider-scenarios", (es) => { es.splice(es.indexOf(find(es, "provider-scenarios", "token-price-defillama-time-dropped")), 1); });
+  exp.code === 1 && /provider-scenarios:natives-merged-map-names-tier allowance expired on 2026-12-01 \(#119\)/.test(exp.out), exp.out.slice(-1500));
+const gone = runWith("provider-scenarios", (es) => { es.splice(es.indexOf(find(es, "provider-scenarios", "natives-merged-map-names-tier")), 1); });
 check("retirement: removing an entry whose case still fails turns it into an ordinary failure (not-registered)",
-  gone.code === 1 && /"id":"token-price-defillama-time-dropped","allowance":"not-registered"/.test(gone.out), gone.out.slice(-1500));
+  gone.code === 1 && /"id":"natives-merged-map-names-tier","allowance":"not-registered"/.test(gone.out), gone.out.slice(-1500));
 check("register: job-matrix holds no allowances since #143 was fixed (#683)", !reg.entries.some((e) => e.suite === "job-matrix"));
 check("register: provider-matrix holds no allowances since the #119 error-body reads were fixed", !reg.entries.some((e) => e.suite === "provider-matrix"));
 check("register: the four pagination entries are retired (a truncated list is unavailable, #119 ruling 2026-12-18)",
   !reg.entries.some((e) => ["erc20-alchemy-pagekey", "nft-alchemy-pagekey", "nft-moralis-cursor", "nft-reservoir-continuation"].includes(e.case)));
 check("register: batch-slot-dropped is retired (a short batch answer now throws, #119)", !reg.entries.some((e) => e.case === "batch-slot-dropped"));
-const ghostS = runWith("provider-scenarios", (es) => { es.push({ ...find(es, "provider-scenarios", "token-price-defillama-time-dropped"), case: "no-such-case" }); });
+check("register: three explicitly stale price cases are retired (#119)",
+  !reg.entries.some((e) => ["native-price-coingecko-time-dropped", "token-price-defillama-time-dropped", "native-prices-defillama-time-dropped"].includes(e.case)));
+const ghostS = runWith("provider-scenarios", (es) => { es.push({ ...find(es, "provider-scenarios", "natives-merged-map-names-tier"), case: "no-such-case" }); });
 check("mismatch: provider-scenarios fails on an entry naming a case it does not have",
   ghostS.code === 1 && /FAIL  every provider-scenarios entry in test\/known-failures.json names a case that exists[^\n]*no-such-case/.test(ghostS.out), ghostS.out.slice(-1500));
 const ghostM = runWith("provider-matrix", (es) => { es.push({ suite: "provider-matrix", case: "noSuchRead:error-envelope", issue: "#119", signature: { result: "error-as-data", tiers: "all" }, cause: "provider-error-body-read-as-data", reviewer: "Risk owner", added: "2026-12-09", expires: "2027-03-14", note: "mutation" }); });
