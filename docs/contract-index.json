@@ -2002,6 +2002,12 @@
    "doc": "docs/intel/model-registry.md"
   },
   {
+   "id": "intel-sandbox",
+   "owner_issue": 1129,
+   "status": "draft",
+   "doc": "docs/intel/sandbox.md"
+  },
+  {
    "id": "intel-collector-upload",
    "owner_issue": 1079,
    "status": "draft",
