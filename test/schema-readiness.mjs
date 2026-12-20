@@ -368,6 +368,8 @@ try {
       "worker/lib/control-events-d1.js": "CONTROL_EVENTS_SCHEMA: exported for tests; the store is not constructed by the Worker until its migration slot lands (#200)",
       // Durable Object storage, not the D1 database. wrangler.jsonc does not bind it, so a deploy does not run it (#858).
       "worker/do/payer-ledger-do.js": "ctx.storage.sql creates the object's own ledger table; it never writes d1_migrations",
+      "worker/lib/cohorts-d1.js": "COHORTS_SCHEMA: exported for tests and kept in step with migrations/0061_cohorts.sql; the Worker does not execute it",
+      "worker/lib/source-probe-results-d1.js": "PROBE_RESULTS_SCHEMA: exported for tests and kept in step with migrations/0062_source_probe_results.sql; the Worker does not execute it",
     };
     const DDL = /\b(CREATE\s+(UNIQUE\s+)?(TABLE|INDEX|TRIGGER|VIEW)|DROP\s+(TABLE|INDEX|TRIGGER|VIEW)|ALTER\s+TABLE)\b|\b(INSERT|UPDATE|DELETE|REPLACE)\b[^;`'"]*\bd1_migrations\b/i;
     const bad = [];
@@ -379,16 +381,29 @@ try {
         if (DDL.test(code) && !LISTED[rel]) bad.push(rel);
       } } };
     walk("worker");
-    // The listed constant is never passed to exec/prepare/batch inside worker/.
+    // A listed constant is never passed to exec/prepare/batch inside worker/.
+    // Comments are stripped first: a migration note that names the constant is not a runtime use.
+    const strip = (code) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    const listedConstants = [
+      ["worker/lib/control-events-d1.js", "CONTROL_EVENTS_SCHEMA"],
+      ["worker/lib/cohorts-d1.js", "COHORTS_SCHEMA"],
+      ["worker/lib/source-probe-results-d1.js", "PROBE_RESULTS_SCHEMA"],
+    ];
     const users = [];
+    const executed = [];
     const walk2 = (d) => { for (const e of fs.readdirSync(path.join(root, d), { withFileTypes: true })) {
       const rel = path.join(d, e.name);
-      if (e.isDirectory()) walk2(rel); else if (/\.(js|mjs)$/.test(e.name) && /CONTROL_EVENTS_SCHEMA/.test(fs.readFileSync(path.join(root, rel), "utf8")) && rel !== "worker/lib/control-events-d1.js") users.push(rel);
+      if (e.isDirectory()) walk2(rel);
+      else if (/\.(js|mjs)$/.test(e.name)) {
+        const code = strip(fs.readFileSync(path.join(root, rel), "utf8"));
+        for (const [owner, name] of listedConstants) {
+          if (rel !== owner && new RegExp(`\\b${name}\\b`).test(code)) users.push(`${rel}:${name}`);
+          if (new RegExp(`(exec|prepare|batch)\\s*\\(\\s*${name}`).test(code)) executed.push(`${rel}:${name}`);
+        }
+      }
     } };
     walk2("worker");
-    const own = fs.readFileSync(path.join(root, "worker/lib/control-events-d1.js"), "utf8");
-    const executed = /(exec|prepare|batch)\s*\(\s*CONTROL_EVENTS_SCHEMA/.test(own);
-    return [bad.length === 0 && users.length === 0 && !executed, { bad, users, executed }];
+    return [bad.length === 0 && users.length === 0 && executed.length === 0, { bad, users, executed }];
   });
   await attempt("dump: the queries are read-only (SELECT only, no PRAGMA statement)", async () =>
     [Object.values(DUMP_SQL).every((q) => /^SELECT /.test(q) && !/\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE)\b/i.test(q))]);
