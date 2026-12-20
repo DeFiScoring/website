@@ -4655,6 +4655,14 @@
    "status": "requested",
    "note": "Intel infrastructure checks, deploy gate and offline dry-run (#1073)",
    "pr": 1153
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-limits",
+   "test": "test/intel-limits.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S02: requested on #200; anchor: after intel-identities (standalone, no migration, no binding)",
+   "pr": 1145
   }
  ]
 }

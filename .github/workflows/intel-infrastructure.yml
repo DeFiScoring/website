@@ -86,6 +86,7 @@ jobs:
         run: |
           node test/intel-identities.mjs
           node test/intel-infra.mjs
+          node test/intel-limits.mjs
 
       - name: Deploy dry-run (no credential)
         run: npx --no-install wrangler deploy --dry-run --config "$INTEL_DEPLOY_CONFIG" --outdir "$RUNNER_TEMP/intel-dry-run"
