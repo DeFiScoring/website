@@ -104,17 +104,19 @@ for (let i = 0; i < RANDOM_PER_FN; i++) {
 
 // Stablecoin reserve age and collateral ratio (#189).
 const asOf = iso(T0);
-add("reserve_evidence", "fresh", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: iso(T0 - 10 * D) }, { date: iso(T0 - 40 * D) }] });
-add("reserve_evidence", "boundary-exactly-abstain-age", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: iso(T0 - 90 * D) }] });
-add("reserve_evidence", "future-dated-ignored", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: iso(T0 + D) }, { date: iso(T0 - 100 * D) }] });
+add("reserve_evidence", "fresh", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: iso(T0 - 10 * D), source: "test-attestation-a" }, { date: iso(T0 - 40 * D), source: "test-attestation-b" }] });
+add("reserve_evidence", "boundary-exactly-abstain-age", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: iso(T0 - 90 * D), source: "test-attestation-a" }] });
+add("reserve_evidence", "future-dated-ignored", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: iso(T0 + D), source: "test-attestation-a" }, { date: iso(T0 - 100 * D), source: "test-attestation-b" }] });
 add("reserve_evidence", "neg-unset", { as_of: asOf, confidence_age_days: null, abstain_age_days: 90, attestations: [] });
-add("reserve_evidence", "neg-none-dated", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: null }] });
+add("reserve_evidence", "neg-none-dated", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: null, source: "test-attestation-a" }] });
+add("reserve_evidence", "neg-unsourced", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: iso(T0 - D) }] });
+add("reserve_evidence", "unsourced-fresh-does-not-hide-stale-sourced", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: iso(T0 - D) }, { date: iso(T0 - 100 * D), source: "test-attestation-a" }] });
 const win = { start: iso(T0 - 30 * D), end: iso(T0) };
 add("collateral_feature", "breach", { window: win, threshold: 1.5, series: [{ t: iso(T0 - 20 * D), ratio: 1.8, source: "s" }, { t: iso(T0 - 10 * D), ratio: 1.4, source: "s" }, { t: iso(T0 - 5 * D), ratio: 1.3, source: "s" }] });
 add("collateral_feature", "boundary-at-threshold-is-not-breach", { window: win, threshold: 1.5, series: [{ t: iso(T0 - 1 * D), ratio: 1.5, source: "s" }] });
 add("collateral_feature", "neg-outside-window", { window: win, threshold: 1.5, series: [{ t: iso(T0 + D), ratio: 1.0, source: "s" }] });
 for (let i = 0; i < RANDOM_PER_FN; i++) {
-  const att = []; for (let k = 0; k < ri(0, 4); k++) att.push({ date: iso(T0 - ri(-10, 200) * D) });
+  const att = []; for (let k = 0; k < ri(0, 4); k++) att.push({ date: iso(T0 - ri(-10, 200) * D), ...(k % 3 !== 2 ? { source: `test-attestation-${k}` } : {}) });
   add("reserve_evidence", `random-${i}`, { as_of: asOf, confidence_age_days: ri(10, 60), abstain_age_days: ri(61, 180), attestations: att });
   const s = []; for (let k = 0; k < ri(0, 8); k++) s.push({ t: iso(T0 - ri(-5, 40) * D - ri(0, 23) * H), ratio: r2(1 + rnd() * 1.5), source: pick(["a", "b"]) });
   add("collateral_feature", `random-${i}`, { window: win, threshold: pick([1.1, 1.3, 1.5]), series: s });
@@ -186,6 +188,8 @@ add("operator_concentration", "neg-zero-stake", { operators: [{ stake: 0 }] });
 add("depeg_feature", "run", { threshold: 0.01, series: [{ t: iso(T0), discount: 0 }, { t: iso(T0 + D), discount: 0.02 }, { t: iso(T0 + 3 * D), discount: 0.03 }, { t: iso(T0 + 4 * D), discount: 0.005 }, { t: iso(T0 + 6 * D), discount: 0.02 }] });
 add("depeg_feature", "boundary-at-threshold-not-below", { threshold: 0.01, series: [{ t: iso(T0), discount: 0.01 }, { t: iso(T0 + D), discount: 0.01 }] });
 add("depeg_feature", "neg-one-point", { threshold: 0.01, series: [{ t: iso(T0), discount: 0.5 }] });
+add("depeg_feature", "redelivery-one-distinct-point", { threshold: 0.01, series: [{ t: iso(T0), discount: 0.5 }, { t: iso(T0), discount: 0.5 }] });
+add("depeg_feature", "redelivery-with-distinct-points", { threshold: 0.01, series: [{ t: iso(T0), discount: 0.03 }, { t: iso(T0), discount: 0.03 }, { t: iso(T0 + D), discount: 0.02 }] });
 for (let i = 0; i < RANDOM_PER_FN; i++) {
   add("loop_leverage", `random-${i}`, { ltv: r2(rnd() * 0.95), loops: ri(0, 12) });
   const ops = []; for (let k = 0; k < ri(1, 8); k++) ops.push({ stake: ri(0, 1000) });
@@ -198,8 +202,10 @@ for (let i = 0; i < RANDOM_PER_FN; i++) {
 const lv = [{ price: 2, quantity: 3, order_id: "o1" }, { price: 1.8, quantity: 5 }, { price: 1.5, quantity: 10 }, { price: 9, quantity: 1, token_id: "7" }, { price: 2, quantity: 3, order_id: "o1" }];
 add("bid_depth", "collection-bids-only", { levels: lv, quantities: [1, 5, 18, 19] });
 add("bid_depth", "neg-no-bids", { levels: [], quantities: [1, 2, 3] });
-add("nft_holder_concentration", "escrow-excluded", { balances: [{ count: 40, kind: "eoa" }, { count: 30 }, { count: 500, kind: "escrow" }, { count: 30, kind: "staking" }] });
-add("nft_holder_concentration", "neg-only-excluded", { balances: [{ count: 10, kind: "bridge" }] });
+add("nft_holder_concentration", "escrow-excluded", { balances: [{ holder: "test-holder-a", count: 40, kind: "eoa" }, { holder: "test-holder-b", count: 30 }, { holder: "test-escrow", count: 500, kind: "escrow" }, { holder: "test-staking", count: 30, kind: "staking" }] });
+add("nft_holder_concentration", "neg-only-excluded", { balances: [{ holder: "test-bridge", count: 10, kind: "bridge" }] });
+add("nft_holder_concentration", "equal-count-distinct-holders", { balances: [{ holder: "test-holder-a", count: 10 }, { holder: "test-holder-b", count: 10 }] });
+add("nft_holder_concentration", "identical-redelivery-collapses", { balances: [{ holder: "test-holder-a", count: 10 }, { count: 10, holder: "test-holder-a" }, { holder: "test-holder-b", count: 10 }, { holder: "test-escrow", count: 50, kind: "escrow" }, { kind: "escrow", count: 50, holder: "test-escrow" }] });
 const trades = [
   { t: iso(T0), token_id: "1", price: 10, buyer: "a", seller: "b", venue: "v1", fee: 0.2 },
   { t: iso(T0 + H), token_id: "1", price: 11, buyer: "b", seller: "a", venue: "v1", fee: 0.2 },
@@ -213,7 +219,7 @@ add("wash_filter", "boundary-zero-fee-at-min-price", { trades: [{ ...trades[3], 
 for (let i = 0; i < RANDOM_PER_FN; i++) {
   const l = []; for (let k = 0; k < ri(0, 8); k++) l.push({ price: r2(0.1 + rnd() * 5), quantity: ri(1, 6), ...(rnd() < 0.2 ? { token_id: String(ri(1, 9)) } : {}), ...(rnd() < 0.3 ? { order_id: `o${ri(1, 4)}` } : {}) });
   add("bid_depth", `random-${i}`, { levels: l, quantities: [1, ri(2, 10), ri(11, 30)] });
-  const b = []; for (let k = 0; k < ri(1, 10); k++) b.push({ count: ri(0, 50), ...(rnd() < 0.3 ? { kind: pick(["escrow", "staking", "bridge", "eoa"]) } : {}) });
+  const b = []; for (let k = 0; k < ri(1, 10); k++) b.push({ holder: `test-holder-${k}`, count: ri(0, 50), ...(rnd() < 0.3 ? { kind: pick(["escrow", "staking", "bridge", "eoa"]) } : {}) });
   add("nft_holder_concentration", `random-${i}`, { balances: b });
   const tr = []; const ppl = ["a", "b", "c", "d"];
   for (let k = 0; k < ri(1, 10); k++) { const buyer = pick(ppl); tr.push({ t: iso(T0 + ri(0, 20) * H), token_id: String(ri(1, 4)), price: ri(1, 120), buyer, seller: rnd() < 0.1 ? buyer : pick(ppl), venue: pick(["v1", "v2", "rewards"]), fee: pick([0, 0.1, 0.5]) }); }
@@ -404,11 +410,8 @@ const answers = new Map(JSON.parse(py.stdout).map((r) => [r.id, r]));
 const known = JSON.parse(readFileSync(path.join(ROOT, "test/fixtures/class-oracle/known-divergences.json"), "utf8")).divergences;
 // A register entry names a function and a condition, not a case id, so it
 // covers seeded random cases too and does not depend on the seed.
-const H_MS = 3600e3;
-const overlapsSameKind = (incs) => incs.some((x, i) => incs.some((y, j) => j > i && x.kind === y.kind && Date.parse(x.start) < Date.parse(y.end) && Date.parse(y.start) < Date.parse(x.end)));
 const Qn = (s) => Number(s);
 const WHEN = {
-  overlapping_reports_same_kind: (a) => overlapsSameKind(a.incidents),
   one_balance_id_two_amounts: (a) => a.balances.some((x) => a.balances.some((y) => x.id === y.id && Qn(x.amount) !== Qn(y.amount))),
   funding_exceeds_margin: (a) => Qn(a.short_qty ?? a.underlying_qty) * Qn(a.price) * Qn(a.funding_rate_per_day) * a.days > Qn(a.margin),
   favourable_funding: (a) => Qn(a.funding_rate_per_day) < 0,
