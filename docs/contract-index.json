@@ -4623,7 +4623,7 @@
    "file": "test/run.mjs",
    "entry": "account-risk-v1",
    "test": "test/account-risk-v1.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261218-S27: requested on #200 with the 0060 claim; anchor after account-export",
    "pr": 1009
   },

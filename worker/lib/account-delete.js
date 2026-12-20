@@ -24,6 +24,29 @@
 const inUserRules = "rule_id IN (SELECT id FROM alert_rules WHERE user_id = ?)";
 const inUserPortfolios = "portfolio_id IN (SELECT id FROM portfolios WHERE user_id = ?)";
 
+const ACCOUNT_RISK_DELETES = [
+  ["asset_watchlist_items", "DELETE FROM asset_watchlist_items WHERE list_id IN (SELECT id FROM asset_watchlists WHERE user_id = ?)"],
+  ["asset_watchlists", "DELETE FROM asset_watchlists WHERE user_id = ?"],
+  ["asset_watchlist_visits", "DELETE FROM asset_watchlist_visits WHERE user_id = ?"],
+  ["subject_alert_rules", "DELETE FROM subject_alert_rules WHERE user_id = ?"],
+  ["alert_preferences", "DELETE FROM alert_preferences WHERE user_id = ?"],
+];
+
+/** Delete migration 0060 data atomically before the route revokes the session. */
+export async function eraseAccountRiskData(db, userId) {
+  const tables = ACCOUNT_RISK_DELETES.map(([table]) => table);
+  const marks = tables.map(() => "?").join(", ");
+  const schema = await db.prepare(
+    `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${marks})`,
+  ).bind(...tables).first();
+  // The route must still work for an installation awaiting this migration.
+  if (schema?.n === 0) return {};
+  if (schema?.n !== tables.length) throw new Error("Incomplete account risk schema");
+
+  const results = await db.batch(ACCOUNT_RISK_DELETES.map(([, sql]) => db.prepare(sql).bind(userId)));
+  return Object.fromEntries(tables.map((table, i) => [table, results[i].meta.changes]));
+}
+
 // [label (table), statement]. Every statement binds the user id once.
 export const USER_SCOPED = [
   ["alert_deliveries", "DELETE FROM alert_deliveries WHERE user_id = ?"],
@@ -51,11 +74,7 @@ export const USER_SCOPED = [
   ["account_identities", "DELETE FROM account_identities WHERE user_id = ?"],
   ["sessions", "DELETE FROM sessions WHERE user_id = ?"],
   ["wallet_connections", "DELETE FROM wallet_connections WHERE user_id = ?"],
-  ["asset_watchlist_items", "DELETE FROM asset_watchlist_items WHERE list_id IN (SELECT id FROM asset_watchlists WHERE user_id = ?)"],
-  ["asset_watchlists", "DELETE FROM asset_watchlists WHERE user_id = ?"],
-  ["asset_watchlist_visits", "DELETE FROM asset_watchlist_visits WHERE user_id = ?"],
-  ["subject_alert_rules", "DELETE FROM subject_alert_rules WHERE user_id = ?"],
-  ["alert_preferences", "DELETE FROM alert_preferences WHERE user_id = ?"],
+  ...ACCOUNT_RISK_DELETES,
 ];
 
 // Tables that predate the user model and key on the address itself; erased
