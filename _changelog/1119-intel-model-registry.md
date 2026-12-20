@@ -1,0 +1,12 @@
+## Unreleased — Internal intelligence: model registry and licence qualification (#1119)
+
+- `tools/intel/runtime/registry.mjs` is an append-only model registry. Each entry pins:
+  - an exact source revision (40-hex commit);
+  - every file's SHA-256 and size;
+  - the licence's SPDX id and licence-text digest;
+  - per-use permissions.
+- Qualification runs `proposed → rights-qualified → qualified` under separated reviewer roles. Non-permissive licences need an owner decision, and qualification needs measured evidence (synthetic evidence counts in test mode only). Models can be suspended and revoked.
+- Selection is default deny. It needs a qualified status, the use granted, the INT-023 rights evaluator's agreement, the right features and context, and a fit within the INT-050 hardware budget.
+- `runtimeAuthorizer` is the INT-049 runtime gate: a suspension or revocation applies to the next request.
+- No downloads: the module has no network, process or file-system code. `verifyFiles` checks files already present through an injected reader.
+- Contract `tools/intel/contracts/model-registry.v1.json` and doc `docs/intel/model-registry.md`. Synthetic entries are in `test/fixtures/intel-models/`, and the tests are in `test/intel-model-registry.mjs` (121 checks, offline).

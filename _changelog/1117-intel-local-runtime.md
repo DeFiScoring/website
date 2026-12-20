@@ -1,0 +1,11 @@
+## Unreleased — Internal intelligence: local model runtime abstraction (#1117)
+
+- `tools/intel/runtime/runtime.mjs` defines a provider-neutral local inference interface. It covers capability negotiation, cancellation and deadlines through `AbortSignal`, output validation and structured error codes. `generate()` never throws and never returns provider error text.
+- Inference is local only:
+  - in-process or loopback providers;
+  - a remote provider needs an unexpired approval record naming it, and is used only when a request names it;
+  - nothing falls back to another provider.
+- Every model passes a default-deny gate (`authorizeModel`). The model registry (INT-051, #1119) supplies the real gate.
+- `tools/intel/runtime/contract-suite.mjs` holds ten provider contract checks. The mock runtimes pass all of them, and the deliberately broken mocks each fail the check aimed at them.
+- Contract `tools/intel/contracts/runtime.v1.json` and doc `docs/intel/runtime.md`. The tests are in `test/intel-runtime.mjs` (125 checks, offline).
+- No model or runtime is acquired, installed or run.

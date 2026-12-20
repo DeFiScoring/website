@@ -1,0 +1,65 @@
+{
+  "$comment": "Synthetic hardware probe for test/intel-hardware.mjs (INT-050, #1118). Not a real machine; identifying fields, where present, are fabricated so the test can prove they are dropped.",
+  "note": "synthetic NVIDIA report with an extra UUID column: rejected, CPU only",
+  "probe": {
+    "platform": "linux",
+    "arch": "x64",
+    "os_release": "6.8.0",
+    "cpus": [
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      },
+      {
+        "model": "Intel(R) Core(TM) i9-13900K"
+      }
+    ],
+    "total_memory_bytes": 68719476736,
+    "available_memory_bytes": 64424509440,
+    "gpu_report": {
+      "kind": "nvidia-smi-csv",
+      "text": "NVIDIA GeForce RTX 4090, 24564, 23000, GPU-5f8e9c2a-1b2c-4d5e-8f90-123456789abc\n"
+    }
+  }
+}

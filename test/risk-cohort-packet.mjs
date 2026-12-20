@@ -34,10 +34,10 @@ for (const [mode, run] of Object.entries(a.runs)) {
   check(`${mode}: no member is rated by another class's model`, run.cross_class_ratings === 0);
   check(`${mode}: every withheld item names a reason code; every rated item has an overall value`, run.items.every((i) => (i.state === "rated") === (i.overall != null) && (i.state === "rated" || i.reasons.length > 0)));
   check(`${mode}: every item reconstructs from its lineage chain (items withheld before evaluation: from the registry as of publication)`, run.items.every((i) => i.reconstruction.via_lineage_chain));
-  // #183: the export alone recomputes every evaluated item; an item withheld before evaluation has no
-  // decision inputs, so the export says it cannot be recomputed from the export instead of echoing the outcome.
-  check(`${mode}: every evaluated item reconstructs from its export alone; every item withheld before evaluation says not_reconstructable_from_export`,
-    run.items.every((i) => i.reconstruction.export_status === "not_reconstructable_from_export" ? i.reconstruction.via_export_alone === null && i.reasons[0] === "class_model_not_ready" : i.reconstruction.via_export_alone === true),
+  // #183: the export alone recomputes every evaluated item. An item withheld before evaluation
+  // carries its registry basis on the export, and the recompute re-derives the reason from that basis.
+  check(`${mode}: every item reconstructs from its export alone, including a withholding re-derived from the export basis`,
+    run.items.every((i) => i.reconstruction.via_export_alone === true),
     run.items.map((i) => [i.subject_id, i.reconstruction]));
   check(`${mode}: every item links its model card and model version`, run.items.every((i) => i.model_card && i.model_version));
   check(`${mode}: the snapshot inputs are archived (#245 format) from this first publication`, run.archive.format === "pit-archive/1" && run.archive.entries > 0 && run.archive.first_archive_date === run.as_of.slice(0, 10));
@@ -61,10 +61,11 @@ check("withheld outcome: the missing inputs named by the recompute match the pub
   wh.equal && wh.missing_inputs.length > 0 && JSON.stringify(wh.missing_inputs) === JSON.stringify(ex.withheld_missing_input.missing_inputs) &&
   ex.withheld_missing_input.export.published.dimensions.filter((d) => d.state !== "assessed").map((d) => `${d.key}:${d.state}`).join() === wh.missing_inputs.join(), wh.missing_inputs);
 // #183: the export recompute is not a tautology. Content fabricated into an export without decision inputs
-// is not accepted as reconstructed, and an altered published outcome no longer matches.
-const notEvaluated = a.runs.synthetic_fixture.items.find((i) => i.reconstruction.export_status === "not_reconstructable_from_export");
+// or a withholding basis is not accepted as reconstructed, and an altered published outcome no longer matches.
+const notEvaluated = a.runs.synthetic_fixture.items.find((i) => i.state === "withheld" && i.reasons[0] === "class_model_not_ready");
 const fabricated = recomputeFromExport({ decision_inputs: null, published: { state: "rated", reasons: ["made_up_code"], overall: { severity: 1 } } }, protocolTokenFeatureEvaluator);
-check("an export with no decision inputs never reconstructs, whatever it claims was published", notEvaluated && fabricated.equal === null && fabricated.status === "not_reconstructable_from_export" && fabricated.recomputed === null, fabricated);
+check("an export with no decision inputs and no withholding basis never reconstructs, whatever it claims was published",
+  notEvaluated && fabricated.equal === false && fabricated.reason === "withholding_basis_missing" && fabricated.recomputed === null, fabricated);
 const tampered = JSON.parse(JSON.stringify(ex.rated_protocol_token.export));
 tampered.published.overall.severity += 1;
 check("an export whose published value was altered does not reconstruct", recomputeFromExport(tampered, protocolTokenFeatureEvaluator).equal === false);

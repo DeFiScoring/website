@@ -372,10 +372,11 @@
   {
    "slot": "0043",
    "file": "0043_control_events.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 508,
-   "pr": 649,
-   "note": "allocated by session 03 on #200 for session 06's request 7715163430; DDL not written yet, the PR adds it under this name"
+   "note": "allocated by session 03 on #200 for session 06's request 7715163430; claimed for #508 by session 06 on #200 (issuecomment-7873950225) after the S03 integrator lane closed; CONTROL_EVENTS_SCHEMA in worker/lib/control-events-d1.js unchanged; additive",
+   "sha256": "ad54bf0361bacdca9c7c55db5a6fa41c60cfbc7ac02a906ae0c8a35b329a0dac",
+   "pr": 1206
   },
   {
    "slot": "0044",
@@ -512,6 +513,24 @@
    "note": "claimed by DFS-20261218-S27 on #200 (issuecomment-7826567223), first free after 0057 (S10), 0058 (S14) and 0059 (S07); #226 asset-watchlist tables promoted unchanged from #897's proposal, subject_alert_rules (#227) and alert_preferences (#228); additive, 0002/0007/0012/0040 unchanged",
    "sha256": "528218244cb7f5703c65a4fff6e263d0babaf45f3eab21d666c9719904f63c52",
    "pr": 1009
+  },
+  {
+   "slot": "0061",
+   "file": "0061_cohorts.sql",
+   "status": "main",
+   "owner_issue": 198,
+   "note": "released by S32; claimed for #198 by session 06 on #200 (issuecomment-7873950225) after the S03 integrator lane closed; COHORTS_SCHEMA in worker/lib/cohorts-d1.js unchanged; additive",
+   "sha256": "da3d4d645aaf8e9f90feff2fcef046139e585d1164209c40ecc70fec4efc77e8",
+   "pr": 1207
+  },
+  {
+   "slot": "0062",
+   "file": "0062_source_probe_results.sql",
+   "status": "main",
+   "owner_issue": 201,
+   "note": "claimed for #201 by session 06 on #200 (issuecomment-7873950225) after the S03 integrator lane closed; PROBE_RESULTS_SCHEMA in worker/lib/source-probe-results-d1.js unchanged; additive, apart from product tables",
+   "sha256": "614536e9ad32a722535acbd60f7848c163e37a3eab446fbb62b146a8f7688cef",
+   "pr": 1209
   }
  ],
  "tables": [
@@ -1178,6 +1197,36 @@
    "status": "implemented"
   },
   {
+   "name": "control_event_cursors",
+   "owner_issue": 508,
+   "migration": "0043",
+   "status": "implemented"
+  },
+  {
+   "name": "control_events",
+   "owner_issue": 508,
+   "migration": "0043",
+   "status": "implemented"
+  },
+  {
+   "name": "control_event_coverage",
+   "owner_issue": 508,
+   "migration": "0043",
+   "status": "implemented"
+  },
+  {
+   "name": "control_event_runs",
+   "owner_issue": 508,
+   "migration": "0043",
+   "status": "implemented"
+  },
+  {
+   "name": "control_event_consumers",
+   "owner_issue": 508,
+   "migration": "0043",
+   "status": "implemented"
+  },
+  {
    "name": "portfolio_membership_events",
    "owner_issue": 844,
    "migration": "0056",
@@ -1403,6 +1452,24 @@
    "migration": "0060",
    "status": "implemented",
    "pr": 1009
+  },
+  {
+   "name": "cohorts",
+   "owner_issue": 198,
+   "migration": "0061",
+   "status": "implemented"
+  },
+  {
+   "name": "current_cohort",
+   "owner_issue": 198,
+   "migration": "0061",
+   "status": "implemented"
+  },
+  {
+   "name": "source_probe_results",
+   "owner_issue": 201,
+   "migration": "0062",
+   "status": "implemented"
   }
  ],
  "routes": [
@@ -1569,32 +1636,32 @@
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/snapshots/{id}",
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}",
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct",
    "method": "GET",
    "owner_issue": 179,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleSnapshots (#179)"
   },
   {
    "route": "/api/v1/watchlists/assets",
@@ -1917,6 +1984,37 @@
    "doc": "docs/intel/failures.md"
   },
   {
+   "id": "intel-runtime",
+   "owner_issue": 1117,
+   "status": "draft",
+   "doc": "docs/intel/runtime.md"
+  },
+  {
+   "id": "intel-hardware",
+   "owner_issue": 1118,
+   "status": "draft",
+   "doc": "docs/intel/hardware.md"
+  },
+  {
+   "id": "intel-model-registry",
+   "owner_issue": 1119,
+   "status": "draft",
+   "doc": "docs/intel/model-registry.md"
+  },
+  {
+   "id": "intel-collector-upload",
+   "owner_issue": 1079,
+   "status": "draft",
+   "doc": "docs/intel/collector.md"
+  },
+  {
+   "id": "intel-backfill-checkpoint",
+   "owner_issue": 1080,
+   "status": "draft",
+   "doc": "docs/intel/backfill.md"
+  },
+  {
+   "file": "test/run.mjs",
    "file": "test/run.mjs",
    "id": "intel-finmath",
    "owner_issue": 1111,
@@ -4595,11 +4693,51 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "intel-runtime",
+   "test": "test/intel-runtime.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
+   "pr": 1173
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-hardware",
+   "test": "test/intel-hardware.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
+   "pr": 1176
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-model-registry",
+   "test": "test/intel-model-registry.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
+   "pr": 1181
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "intel-validate",
    "test": "test/intel-validate.mjs",
    "status": "requested",
    "note": "S05 (INT-014): requested on #200; anchor: any (standalone, offline, no migration, no binding)",
    "pr": 1154
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-infra",
+   "test": "test/intel-infra.mjs",
+   "status": "requested",
+   "note": "Intel infrastructure checks, deploy gate and offline dry-run (#1073)",
+   "pr": 1153
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-limits",
+   "test": "test/intel-limits.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S02: requested on #200; anchor: after intel-identities (standalone, no migration, no binding)",
+   "pr": 1145
   },
   {
    "file": "test/run.mjs",

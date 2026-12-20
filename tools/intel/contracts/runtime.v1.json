@@ -1,0 +1,89 @@
+{
+  "$comment": "Local model runtime contract (INT-049, #1117). Provider-neutral local inference: localities, features, request limits, structured error codes and the provider contract checks. Checked against tools/intel/runtime/runtime.mjs by test/intel-runtime.mjs. Provisional until independently reviewed.",
+  "schema": "intel.runtime.v1",
+  "interface": "intel.runtime.v1",
+  "issue": "#1117",
+  "status": "provisional",
+  "module": "tools/intel/runtime/runtime.mjs",
+  "localities": [
+    "in-process",
+    "loopback",
+    "remote"
+  ],
+  "locality_policy": {
+    "in-process": "allowed",
+    "loopback": "allowed when the endpoint host is 127.0.0.1, [::1] or localhost, or the endpoint is a unix: socket; userinfo is refused",
+    "remote": "refused unless an unexpired approval record (provider_id, approved_by, issue, scope explicit-only, expires_at) names the provider; used only when a request names it, never as a fallback"
+  },
+  "fallback": "none: a failed request is returned to the caller and no other provider is tried",
+  "model_gate": "authorizeModel(provider, model) must return true; the default denies every model (INT-051 supplies the registry gate)",
+  "features": [
+    "chat",
+    "completion",
+    "streaming",
+    "json-output",
+    "seed-determinism",
+    "stop-sequences",
+    "embeddings"
+  ],
+  "roles": [
+    "system",
+    "user",
+    "assistant"
+  ],
+  "finish_reasons": [
+    "stop",
+    "length"
+  ],
+  "response_formats": [
+    "text",
+    "json"
+  ],
+  "implied_requirements": {
+    "always": "chat",
+    "response_format json": "json-output",
+    "seed": "seed-determinism",
+    "stop": "stop-sequences"
+  },
+  "limits": {
+    "max_messages": 256,
+    "max_message_bytes": 1048576,
+    "max_prompt_bytes": 4194304,
+    "max_output_tokens": 32768,
+    "max_stop_sequences": 8,
+    "max_stop_bytes": 64,
+    "max_output_bytes_per_token": 16,
+    "default_deadline_ms": 120000,
+    "max_deadline_ms": 3600000,
+    "bytes_per_token_estimate": 3
+  },
+  "error_codes": {
+    "invalid-request": false,
+    "invalid-provider": false,
+    "provider-unknown": false,
+    "provider-ambiguous": false,
+    "remote-not-approved": false,
+    "model-not-approved": false,
+    "model-unsupported": false,
+    "capability-unsupported": false,
+    "context-exceeded": false,
+    "capabilities-invalid": false,
+    "cancelled": false,
+    "timeout": true,
+    "provider-unavailable": true,
+    "provider-error": true,
+    "malformed-output": false
+  },
+  "provider_contract_checks": [
+    "descriptor-local",
+    "capabilities-valid",
+    "generate-basic",
+    "unknown-model-refused",
+    "unapproved-model-refused",
+    "cancellation-prompt",
+    "deadline-enforced",
+    "seed-determinism",
+    "json-output",
+    "stop-sequences"
+  ]
+}

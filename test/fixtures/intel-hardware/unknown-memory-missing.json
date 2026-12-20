@@ -1,0 +1,36 @@
+{
+  "$comment": "Synthetic hardware probe for test/intel-hardware.mjs (INT-050, #1118). Not a real machine; identifying fields, where present, are fabricated so the test can prove they are dropped.",
+  "note": "synthetic Linux host whose free memory could not be read",
+  "probe": {
+    "platform": "linux",
+    "arch": "x64",
+    "os_release": "6.8.0",
+    "cpus": [
+      {
+        "model": "Intel Xeon"
+      },
+      {
+        "model": "Intel Xeon"
+      },
+      {
+        "model": "Intel Xeon"
+      },
+      {
+        "model": "Intel Xeon"
+      },
+      {
+        "model": "Intel Xeon"
+      },
+      {
+        "model": "Intel Xeon"
+      },
+      {
+        "model": "Intel Xeon"
+      },
+      {
+        "model": "Intel Xeon"
+      }
+    ],
+    "total_memory_bytes": 34359738368
+  }
+}
