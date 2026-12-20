@@ -4711,6 +4711,14 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "intel-sandbox",
+   "test": "test/intel-sandbox.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding; live section needs Linux namespaces, otherwise reported as not run)",
+   "pr": 1211
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "intel-validate",
    "test": "test/intel-validate.mjs",
    "status": "requested",
