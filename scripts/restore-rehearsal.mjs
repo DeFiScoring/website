@@ -23,7 +23,8 @@ import { appendRevocation, listRevocationsSince, reapplyAfterRestore, revocation
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // local-d1 runs the same checks on a dump that went through Wrangler's local
 // D1 (seed, export, import into a fresh database): scripts/restore-rehearsal-d1.mjs.
-export const TARGETS = Object.freeze(["local", "local-d1", "isolated", "production"]);
+// dump runs them on a `.sql` file from a D1 export (rehearseDump, same module).
+export const TARGETS = Object.freeze(["local", "local-d1", "dump", "isolated", "production"]);
 export const CHECKS = Object.freeze([
   "immutable_hash_mismatch", "append_only_not_enforced", "snapshot_evidence_missing", "audit_gap",
   "credential_rerevoked", "account_redeleted", "billing_not_reapplied",
@@ -326,6 +327,7 @@ export function rehearse({ fixture, manifest, exportManifest: exp, expect = {}, 
   if (refused) return refused;
   // The in-memory form never stands in for the Wrangler round trip.
   if (target === "local-d1") return { status: "refused", reason: "local_d1_needs_runner", target };
+  if (target === "dump") return { status: "refused", reason: "dump_needs_file", target };
   const t0 = clock();
   const db = load(fixture);
   const before = load(fixture); // the dump as restored, before the corrective ledger
@@ -447,8 +449,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const manifest = exp ? Object.fromEntries(fixture.immutable_tables.map((t) => [t, exp.tables?.[t]?.sha256])) : {};
   const target = opt("--target", "local");
   let out;
-  if (target === "local-d1") {
-    // Seed, export and import through Wrangler's local D1: its own entry
+  if (target === "local-d1" || target === "dump" || process.argv.includes("--dump")) {
+    // Seed, export and import through Wrangler's local D1, or check a D1 export file: its own entry
     // point (it imports this module), run as a child with the same arguments.
     const { spawnSync } = await import("node:child_process");
     const r = spawnSync(process.execPath, [path.join(root, "scripts/restore-rehearsal-d1.mjs"), ...process.argv.slice(2)], { stdio: "inherit" });

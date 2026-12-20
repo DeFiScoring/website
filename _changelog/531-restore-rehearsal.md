@@ -16,3 +16,4 @@
 - #196: preflight refuses an isolated environment that reuses the production R2 bucket.
 - #199: the replay Queue shim drives `applyBatch` through retry and dead-letter.
 - #146: every dataset passed to the freshness registry must have a row.
+- #531: `--dump <file.sql>` runs the same checks offline on a file written by `wrangler d1 export`, such as the isolated D1's export in the owner's steps. The file must hold the fixture's schema and match the export manifest table by table. It is never run as SQL: each line must be a fixture schema statement or an INSERT of literal values in D1's form, rows are inserted with bound parameters, and anything else is refused before anything is loaded. The test is `test/restore-rehearsal-dump.mjs`, on a committed D1 export of the fixture.
