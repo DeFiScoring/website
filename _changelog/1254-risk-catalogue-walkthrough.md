@@ -1,4 +1,4 @@
-## Unreleased — Risk walkthrough exercises the current alert catalogue (#224, #226, #227)
+## Unreleased — Risk walkthrough exercises the current alert catalogue (#1254, #224, #226, #227)
 
 - The offline journey validates the canonical watchlist coverage rule and runs
   the breach, clear, coverage loss and partial-data fixtures through the
