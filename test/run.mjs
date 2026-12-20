@@ -211,6 +211,8 @@ const SUITES = [
   // Sources, ingestion and observability.
   ["source-monitor", "read-only feed monitor over replay datasets: state, status, licence, retries, dedupe, no writer (#201)"],
   ["admin-sources-view", "read-only sources and coverage view from the real aggregate and the /api/v1/coverage mapping (#241)"],
+  ["universe-change", "universe configuration gate: permission, reason, step-up, recorded basis names the missing field (#241)"],
+  ["universe-change-route", "universe change route: audited one-batch write, version guard aborts change and audit row together, analyst and auditor cannot mutate (#241)"],
   ["ingest-retry", "ingestion retry, empty and resume: an exhausted provider is not a verified empty (#144, #145, #148)"],
   ["ingest-market-sink", "market sources on the ingestion scheduler match the market ingest row for row; replay, 429, gating (#162, #144)"],
   ["source-trace", "per-source trace through market ingestion: gated, healthy and degraded runs (S07-N39)"],
