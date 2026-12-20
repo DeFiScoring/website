@@ -233,6 +233,34 @@ check("every error code is reachable from a fixture or documented", F.ERROR_CODE
   check("eclLifetime >= ecl12m when later periods add positive loss", F.eclLifetime(life) > F.ecl12m({ pd12: 0.03, lgd: 0.4, ead: 250000, eir: 0.05 }));
 }
 
+/* ---------- ECL receipt (decimal) ---------- */
+// #ecl_receipt
+{
+  const arch = { pd12: "0.02", lgd: "0.45", ead: "100000", currency: "USD", rounding: "half_even", provenance: "architecture proposal, financial receipt example" };
+  const r = F.ecl12mReceipt(arch);
+  check("receipt: the architecture example PD 0.02, LGD 0.45, EAD 100000 USD gives exactly 900.00 USD", r.expected === "900.00" && r.units.expected === "USD" && r.rounded === false, r);
+  check("receipt: the binary64 ecl12m on the same inputs is not exactly 900 (why the receipt exists)", F.ecl12m({ pd12: 0.02, lgd: 0.45, ead: 100000 }) !== 900);
+  check("receipt: states algorithm, formula, formula version, normalised inputs, units, rounding and provenance", r.algorithm === "expected_credit_loss_12m" && r.formula_version === "intel-finmath/1#ecl12mReceipt/1" && r.inputs.ead === "100000" && r.inputs.eir === "0" && r.units.pd12 === "probability" && r.rounding.mode === "half_even" && r.rounding.scale === 2 && r.provenance === arch.provenance);
+  check("receipt: is frozen, inputs and units included", Object.isFrozen(r) && Object.isFrozen(r.inputs) && Object.isFrozen(r.units) && Object.isFrozen(r.rounding));
+  // 0.0125 * 1 * 1 = 0.0125 -> scale 3: tie between 0.012 and 0.013.
+  const tie = { ...arch, pd12: "0.0125", lgd: "1", ead: "1", scale: 3 };
+  check("receipt: a tie rounds half-even to 0.012, half-up to 0.013, and is marked rounded", F.ecl12mReceipt(tie).expected === "0.012" && F.ecl12mReceipt({ ...tie, rounding: "half_up" }).expected === "0.013" && F.ecl12mReceipt(tie).rounded === true);
+  check("receipt: discounting divides once by (1 + eir): 900 / 1.05 = 857.142857... -> 857.14, and the receipt records eir as given", (() => { const d = F.ecl12mReceipt({ ...arch, eir: "0.050" }); return d.expected === "857.14" && d.inputs.eir === "0.050" && d.rounded === true; })());
+  check("receipt: 1/3-style repeating results round once, not per step: 0.01 * 1 * 100 / 1.5 = 0.666... -> 0.67", F.ecl12mReceipt({ ...arch, pd12: "0.01", lgd: "1", ead: "100", eir: "0.5" }).expected === "0.67");
+  check("receipt: zero PD, LGD or EAD gives 0.00", ["pd12", "lgd", "ead"].every((k) => F.ecl12mReceipt({ ...arch, [k]: "0" }).expected === "0.00"));
+  check("receipt: scale 0 and scale 18 are honoured", F.ecl12mReceipt({ ...arch, scale: 0 }).expected === "900" && F.ecl12mReceipt({ ...arch, scale: 18 }).expected === "900.000000000000000000");
+  const refused = [
+    [{ ...arch, pd12: 0.02 }, "invalid_decimal"], [{ ...arch, ead: "1e" }, "invalid_decimal"],
+    [{ ...arch, pd12: "1.01" }, "out_of_range"], [{ ...arch, lgd: "-0.1" }, "out_of_range"], [{ ...arch, ead: "-1" }, "out_of_range"], [{ ...arch, eir: "-0.01" }, "out_of_range"],
+    [{ ...arch, currency: "usd" }, "invalid_unit"], [{ ...arch, currency: undefined }, "invalid_unit"],
+    [{ ...arch, scale: 19 }, "invalid_scale"], [{ ...arch, scale: 1.5 }, "invalid_scale"],
+    [{ ...arch, rounding: undefined }, "invalid_rounding"], [{ ...arch, rounding: "bankers" }, "invalid_rounding"],
+    [{ ...arch, provenance: undefined }, "missing_provenance"], [{ ...arch, provenance: "  " }, "missing_provenance"],
+  ];
+  const wrong = refused.filter(([a, c]) => codeOf(() => F.ecl12mReceipt(a)) !== c).map(([a, c]) => [c, codeOf(() => F.ecl12mReceipt(a))]);
+  check("receipt: refuses binary inputs, bad decimals, out-of-range values, bad units, bad scale, missing rounding mode and missing provenance (14 cases)", wrong.length === 0, wrong);
+}
+
 /* ---------- VaR / ES ---------- */
 // #var
 {

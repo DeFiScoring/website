@@ -22,7 +22,7 @@ node --import ./test/lib/net-guard.mjs test/intel-finmath.mjs
 | Standard normal | `normPdf`, `normCdf`, `normSf`, `normInv` | `norm_cdf`, `norm_inv` |
 | Quantiles | `quantile(xs, p, "type1" \| "type7")` | `quantile_type1`, `quantile_type7` |
 | PD | `pdHorizon`, `hazardFromPd`, `pdFromHazard`, `marginalPds`, `vasicekConditionalPd` | `pd_horizon`, `hazard_rate`, `marginal_pd`, `vasicek_conditional_pd` |
-| ECL | `ecl12m`, `eclLifetime` | `ecl_12m`, `ecl_lifetime` |
+| ECL | `ecl12m`, `eclLifetime`, `ecl12mReceipt` (decimal) | `ecl_12m`, `ecl_lifetime`, `ecl_12m_receipt` |
 | VaR / ES | `historicalVar`, `historicalEs`, `normalVar`, `normalEs` | `var_historical`, `es_historical`, `var_normal`, `es_normal` |
 
 ## Conventions (units, signs, rounding)
@@ -37,7 +37,7 @@ node --import ./test/lib/net-guard.mjs test/intel-finmath.mjs
   - `rescale` and `decDiv` round only in a mode the caller names. There is **no default mode**, and omitting it raises `invalid_rounding`.
   - The modes are `half_even`, `half_up` (half away from zero), `half_down`, `floor`, `ceil`, `toward_zero` and `away_from_zero`.
 - **`roundNumber(x, digits, mode)`** rounds the *exact binary value* of `x`. The double `2.675` is 2.67499999…, so `half_up` gives `2.67`. When the intended value is the printed decimal, use `decimalOfNumberText` or `parseDecimal` on the source text.
-- **Binary64 results** (ECL, VaR/ES, PD) should be rounded only at the presentation boundary, using `roundNumber`.
+- **Binary64 results** (ECL, VaR/ES, PD) should be rounded only at the presentation boundary, using `roundNumber`. Where a reported ECL figure must be exact, use `ecl12mReceipt` instead (next section).
 
 ## Methods and their definitions
 
@@ -49,6 +49,14 @@ node --import ./test/lib/net-guard.mjs test/intel-finmath.mjs
 - **ECL.**
   - `ecl12m = PD₁₂·LGD·EAD·(1+eir)^−timing`. Default `timing` is 1, meaning the default is assumed at the end of the year.
   - `eclLifetime = Σ_t m_t·LGD_t·EAD_t·(1+eir)^−(t·periodYears)`, with defaults at period ends and the marginal PDs unconditional. A marginal PD mass above 1 is refused with `probability_mass_exceeded`.
+  - `ecl12mReceipt({pd12, lgd, ead, eir?, currency, scale?, rounding, provenance})` is the architecture's *financial receipt* form of the 12-month ECL.
+    - Inputs are **decimal text**. A number is refused with `invalid_decimal`, because `0.02 * 0.45 * 100000` is `900.0000000000001` in binary64.
+    - It computes `PD₁₂·LGD·EAD/(1+eir)` as an exact rational and rounds **once**, at `scale` places (default 2), in the caller's named `rounding` mode. There is no default mode.
+    - Default is assumed at the end of the year (timing 1), so the discount factor stays rational.
+    - The frozen receipt carries the algorithm, formula, `formula_version` (`intel-finmath/1#ecl12mReceipt/1`), normalised inputs, units (the caller's upper-case `currency` code), the rounding mode and scale, `provenance`, `expected` as a decimal string, and `rounded` (whether rounding changed the value).
+    - It refuses a bad currency code (`invalid_unit`), a missing or blank provenance (`missing_provenance`), a scale outside [0, 18], and out-of-range values.
+    - The architecture example (PD 0.02, LGD 0.45, EAD 100000 USD, half-even) gives exactly `900.00` USD.
+    - The independent oracle is numref's exact rationals and its own rounding code, compared as strings with no tolerance: 700 seeded cases and 35 constructed ties, across all seven modes.
   - Staging (SICR) is **pending**: it is a methodology decision for INT-048 (#1116).
 - **Historical VaR** is the type-1 (inverse empirical CDF) quantile of losses: the k-th smallest loss, with k = ⌈nα⌉.
 - **Historical ES** follows Acerbi & Tasche (2002). It is the average of the empirical loss quantile function over (α, 1):

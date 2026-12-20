@@ -238,6 +238,30 @@ check("tolerances file: contract version matches numref", TOL.contract === N.CON
   check("ECL 12-month (1e-14) and lifetime (1e-13, up to 100 periods, monthly to annual) on 240 seeded cases", bad.length === 0, bad.slice(0, 3));
 }
 
+// #ecl_receipt
+{
+  // Independent oracle: exact rationals (numref) and numref's own rounding,
+  // compared as strings with finmath's decimal receipt. No tolerance.
+  const ref = ({ pd12, lgd, ead, eir = "0", scale, rounding }) => N.ratToFixedString(
+    N.rdiv(N.rmul(N.rmul(N.ratOfDecimalText(pd12), N.ratOfDecimalText(lgd)), N.ratOfDecimalText(ead)), N.radd(N.R1, N.ratOfDecimalText(eir))), scale, rounding);
+  const r = rng(67); const bad = [];
+  const dec = (digits, maxInt) => `${Math.floor(r() * (maxInt + 1))}.${String(Math.floor(r() * 10 ** digits)).padStart(digits, "0")}`;
+  const modes = ["half_even", "half_up", "half_down", "floor", "ceil", "toward_zero", "away_from_zero"];
+  for (let i = 0; i < 700; i++) {
+    const args = { pd12: `0.${String(Math.floor(r() * 1e6)).padStart(6, "0")}`, lgd: i % 50 === 0 ? "1" : `0.${String(Math.floor(r() * 1e4)).padStart(4, "0")}`, ead: dec(Math.floor(r() * 4), 10 ** (1 + Math.floor(r() * 8))), eir: i % 3 ? dec(4, 0) : "0", scale: Math.floor(r() * 7), rounding: modes[i % 7], currency: "USD", provenance: "seeded synthetic case" };
+    const got = F.ecl12mReceipt(args).expected, want = ref(args);
+    if (got !== want) bad.push({ args, got, want });
+  }
+  // Ties built on purpose: x.5 at the last place, both signs of parity.
+  for (const [pd12, scale] of [["0.0125", 3], ["0.0135", 3], ["0.25", 1], ["0.35", 1], ["0.000005", 5]]) for (const rounding of modes) {
+    const args = { pd12, lgd: "1", ead: "1", scale, rounding, currency: "USD", provenance: "tie" };
+    const got = F.ecl12mReceipt(args).expected, want = ref(args);
+    if (got !== want) bad.push({ args, got, want });
+  }
+  check("ECL receipt: exact string agreement with the numref rational oracle on 700 seeded cases and 35 constructed ties, all 7 rounding modes", bad.length === 0, bad.slice(0, 3));
+  check("ECL receipt: the architecture example agrees with the oracle at 900.00", ref({ pd12: "0.02", lgd: "0.45", ead: "100000", scale: 2, rounding: "half_even" }) === "900.00");
+}
+
 /* ============ 3. Pinned known answers ============ */
 // Doubles computed by the reference, pinned so that a change in EITHER module
 // shows up: numref must reproduce them bit for bit, finmath within tolerance.

@@ -48,7 +48,9 @@
     "invalid_scale",
     "invalid_method",
     "methodology_pending",
-    "unknown_method"
+    "unknown_method",
+    "invalid_unit",
+    "missing_provenance"
   ],
   "qualification": "qualified = implemented with boundary fixtures and an INT-044 independent-reference comparison in this repository. It is not knowledge admission (INT-025) and not model validation (INT-048).",
   "methods": {
@@ -282,6 +284,32 @@
       "evidence": [
         "test/intel-finmath.mjs#ecl",
         "test/intel-numref.mjs#ecl"
+      ]
+    },
+    "ecl_12m_receipt": {
+      "status": "qualified",
+      "kind": "ecl",
+      "units": "currency named by the caller",
+      "rounding": "exact rational, rounded once in the caller's named mode at the caller's scale",
+      "assumptions": [
+        "default at the end of the year (timing 1)",
+        "inputs are decimal text with their provenance"
+      ],
+      "failure_modes": [
+        "invalid_decimal",
+        "out_of_range",
+        "invalid_unit",
+        "invalid_scale",
+        "invalid_rounding",
+        "missing_provenance"
+      ],
+      "references": [
+        "IFRS 9 5.5.5 and 5.5.17",
+        "architecture proposal, financial receipt example (PD 0.02, LGD 0.45, EAD 100000 USD -> 900.00 USD)"
+      ],
+      "evidence": [
+        "test/intel-finmath.mjs#ecl_receipt",
+        "test/intel-numref.mjs#ecl_receipt"
       ]
     },
     "ecl_lifetime": {

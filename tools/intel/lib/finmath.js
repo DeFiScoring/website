@@ -45,6 +45,7 @@ export const ERROR_CODES = [
   "invalid_number", "non_finite", "out_of_range", "empty_input", "length_mismatch",
   "not_monotone", "probability_mass_exceeded", "division_by_zero", "invalid_decimal",
   "invalid_rounding", "invalid_scale", "invalid_method", "methodology_pending", "unknown_method",
+  "invalid_unit", "missing_provenance",
 ];
 
 const fail = (code, detail) => { throw new FinMathError(code, detail); };
@@ -438,6 +439,43 @@ export function eclLifetime({ marginalPd, lgd, ead, eir = 0, periodYears = 1 }) 
   return sum(m.map((mt, i) => mt * lgdAt(lgd, i) * e[i] * Math.pow(1 + eir, -(i + 1) * periodYears)));
 }
 
+// Decimal 12-month ECL receipt: the architecture's "financial receipt" form.
+// Inputs are decimal TEXT (never binary64), the formula is evaluated as an
+// exact rational and rounded once, in a mode the caller names, at `scale`
+// places. Default is assumed at the end of the year (timing 1), so the
+// discount factor 1/(1+eir) stays rational. Returns a frozen receipt.
+const CURRENCY_RE = /^[A-Z][A-Z0-9]{2,11}$/;
+function decText(x, name, { max } = {}) {
+  if (typeof x !== "string") fail("invalid_decimal", `${name} must be decimal text (pass the source string, not a number)`);
+  const d = parseDecimal(x);
+  if (d.units < 0n) fail("out_of_range", `${name}=${x} must be >= 0`);
+  if (max !== undefined && decCompare(d, parseDecimal(max)) > 0) fail("out_of_range", `${name}=${x} must be <= ${max}`);
+  return d;
+}
+export function ecl12mReceipt({ pd12, lgd, ead, eir = "0", currency, scale = 2, rounding, provenance }) {
+  const p = decText(pd12, "pd12", { max: "1" }), l = decText(lgd, "lgd", { max: "1" }), e = decText(ead, "ead"), r = decText(eir, "eir");
+  if (typeof currency !== "string" || !CURRENCY_RE.test(currency)) fail("invalid_unit", `currency must be an upper-case code such as USD, got ${JSON.stringify(currency)}`);
+  if (!Number.isInteger(scale) || scale < 0 || scale > 18) fail("invalid_scale", "scale must be an integer in [0, 18]");
+  modeOk(rounding);
+  if (typeof provenance !== "string" || provenance.trim() === "") fail("missing_provenance", "provenance must name where the inputs came from");
+  const numerator = decMul(decMul(p, l), e);
+  const denominator = decAdd(parseDecimal("1"), r);
+  const expected = decDiv(numerator, denominator, scale, rounding);
+  const exactAtScale = decDiv(numerator, denominator, scale, "floor");
+  const exactAtScaleCeil = decDiv(numerator, denominator, scale, "ceil");
+  return Object.freeze({
+    algorithm: "expected_credit_loss_12m",
+    formula: "PD12 * LGD * EAD / (1 + eir), default at the end of the year",
+    formula_version: `${CONTRACT_VERSION}#ecl12mReceipt/1`,
+    inputs: Object.freeze({ pd12: formatDecimal(p), lgd: formatDecimal(l), ead: formatDecimal(e), eir: formatDecimal(r) }),
+    units: Object.freeze({ pd12: "probability", lgd: "fraction of EAD", ead: currency, eir: "per year", expected: currency }),
+    rounding: Object.freeze({ mode: rounding, scale, applied: "once, to the exact rational result" }),
+    provenance,
+    expected: formatDecimal(expected),
+    rounded: exactAtScale.units !== exactAtScaleCeil.units,
+  });
+}
+
 /* --------------------------------------------------------------- VaR and ES */
 
 function alphaOk(alpha) { return num(alpha, "alpha", { min: 0, max: 1, minOpen: true, maxOpen: true }); }
@@ -508,6 +546,7 @@ export const METHODS = Object.freeze({
   marginal_pd: { status: "qualified", kind: "pd", units: "probability per period", rounding: "binary64 differences", assumptions: ["cumulative curve non-decreasing"], failure_modes: ["not_monotone", "out_of_range"], references: ["IFRS 9 B5.5.37 (lifetime vs 12-month default probabilities)"], evidence: ["test/intel-finmath.mjs#pd", "test/intel-numref.mjs#ecl"] },
   vasicek_conditional_pd: { status: "qualified", kind: "pd", units: "probability", rounding: "binary64", assumptions: ["single systematic factor, Gaussian copula, infinitely granular portfolio (ASRF)"], failure_modes: ["out_of_range (rho >= 1, q at 0 or 1)"], references: ["Vasicek 2002, The distribution of loan portfolio value, Risk", "BCBS 2005, An Explanatory Note on the Basel II IRB Risk Weight Functions"], evidence: ["test/intel-finmath.mjs#pd", "test/intel-numref.mjs#vasicek"] },
   ecl_12m: { status: "qualified", kind: "ecl", units: "currency of ead", rounding: "binary64; round at the presentation boundary with roundNumber", assumptions: ["default at `timing` years", "EAD and LGD fixed over the 12 months", "discount at the effective interest rate"], failure_modes: ["out_of_range"], references: ["IFRS 9 5.5.5 and 5.5.17"], evidence: ["test/intel-finmath.mjs#ecl", "test/intel-numref.mjs#ecl"] },
+  ecl_12m_receipt: { status: "qualified", kind: "ecl", units: "currency named by the caller", rounding: "exact rational, rounded once in the caller's named mode at the caller's scale", assumptions: ["default at the end of the year (timing 1)", "inputs are decimal text with their provenance"], failure_modes: ["invalid_decimal", "out_of_range", "invalid_unit", "invalid_scale", "invalid_rounding", "missing_provenance"], references: ["IFRS 9 5.5.5 and 5.5.17", "architecture proposal, financial receipt example (PD 0.02, LGD 0.45, EAD 100000 USD -> 900.00 USD)"], evidence: ["test/intel-finmath.mjs#ecl_receipt", "test/intel-numref.mjs#ecl_receipt"] },
   ecl_lifetime: { status: "qualified", kind: "ecl", units: "currency of ead", rounding: "binary64 with compensated summation", assumptions: ["defaults at period ends", "marginal PDs are unconditional", "discount at the effective interest rate"], failure_modes: ["length_mismatch", "probability_mass_exceeded", "out_of_range"], references: ["IFRS 9 5.5.3 and 5.5.17"], evidence: ["test/intel-finmath.mjs#ecl", "test/intel-numref.mjs#ecl"] },
   ecl_staging: { status: "pending", kind: "ecl", reason: "significant-increase-in-credit-risk criteria are a methodology decision for INT-048 (#1116), not a numerical primitive" },
   var_historical: { status: "qualified", kind: "var", units: "loss in P&L currency (positive = loss)", rounding: "exact order-statistic selection", assumptions: ["the sample is representative of the horizon's P&L"], failure_modes: ["empty_input", "out_of_range (alpha at 0 or 1)"], references: ["Hyndman & Fan 1996, definition 1", "Jorion, Value at Risk, 3rd ed."], evidence: ["test/intel-finmath.mjs#var", "test/intel-numref.mjs#var_es"] },

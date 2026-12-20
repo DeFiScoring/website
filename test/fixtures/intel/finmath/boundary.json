@@ -86,6 +86,9 @@
     {"fn": "parseDecimal", "args": ["0x10"], "error": "invalid_decimal"},
     {"fn": "parseDecimal", "args": ["1e99999"], "error": "invalid_decimal", "why": "exponent limited to 4 digits"},
     {"fn": "parseDecimal", "args": ["1e-1101"], "error": "invalid_scale"},
-    {"fn": "parseDecimal", "args": ["NaN"], "error": "invalid_decimal"}
+    {"fn": "parseDecimal", "args": ["NaN"], "error": "invalid_decimal"},
+    {"fn": "ecl12mReceipt", "args": [{"pd12": "0.02", "lgd": "0.45", "ead": "100000", "rounding": "half_even", "currency": "usd", "provenance": "boundary fixture"}], "error": "invalid_unit", "why": "currency codes are upper case"},
+    {"fn": "ecl12mReceipt", "args": [{"pd12": "0.02", "lgd": "0.45", "ead": "100000", "rounding": "half_even", "currency": "USD"}], "error": "missing_provenance"},
+    {"fn": "ecl12mReceipt", "args": [{"pd12": 0.02, "lgd": "0.45", "ead": "100000", "rounding": "half_even", "currency": "USD", "provenance": "boundary fixture"}], "error": "invalid_decimal", "why": "a binary64 input is refused; pass the source text"}
   ]
 }
