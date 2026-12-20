@@ -79,7 +79,10 @@ export function createMcpServer(deps) {
   const cursors = new Map();
   const metaUrl = new URL('/.well-known/oauth-protected-resource', deps.resource).toString();
   const challenge = (extra = '') => `Bearer resource_metadata="${metaUrl}"${extra}`;
-  const log = (e) => deps.grants.log.push({ at: new Date(deps.now()).toISOString(), ...e });
+  // Every entry says how many fields left the account (owner decision S06-2): the number of top-level
+  // structuredContent keys the host received, the level the consent preview is checked at. Anything
+  // that returns no account data, including every refusal, logs 0. Never values, ids or tokens.
+  const log = (e) => deps.grants.log.push({ at: new Date(deps.now()).toISOString(), fields: 0, ...e });
 
   function reportStatus(grant, report_id) {
     for (const r of deps.store.reports.values()) {
@@ -185,8 +188,10 @@ export function createMcpServer(deps) {
       if (!checkArgs(tool, args)) return rpcError(id, -32602, 'invalid arguments');
       const r = callTool(grant, tool.name, args);
       const ref = args.subject || args.position || args.id || args.report_id || args.book || args.run_id || 'list';
-      log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: tool.name, outcome: r.ok ? 'ok' : r.code, ref: opaqueRef('ref', ref) });
-      return rpcResult(id, toolResult(grant, tool.name, r));
+      const result = toolResult(grant, tool.name, r);
+      const fields = r.ok ? Object.keys(result.structuredContent || {}).length : 0;
+      log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: tool.name, outcome: r.ok ? 'ok' : r.code, fields, ref: opaqueRef('ref', ref) });
+      return rpcResult(id, result);
     }
     return rpcError(id, -32601, 'method not found');
   }
