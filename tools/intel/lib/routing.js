@@ -133,7 +133,7 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
     clearTimeout(job.timer);
     if (job.onAbort && job.signal) job.signal.removeEventListener('abort', job.onAbort);
     stats[result.outcome] = (stats[result.outcome] ?? 0) + 1;
-    job.resolve({ task_id: job.task.task_id, model_id: job.route?.model_id ?? null, queued_ms: (job.started ?? now()) - job.enqueued, run_ms: job.started != null ? now() - job.started : 0, ...result });
+    job.resolve({ task_id: job.task?.task_id ?? null, model_id: job.route?.model_id ?? null, queued_ms: (job.started ?? now()) - job.enqueued, run_ms: job.started != null ? now() - job.started : 0, ...result });
   };
 
   // A model may start if its per-model slots allow and its memory is resident or fits.
@@ -154,6 +154,11 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
     if (halted) return;
     for (let i = 0; i < queue.length && running.size < L.max_concurrent;) {
       const job = queue[i];
+      // Re-route at start: the registry may have changed while the job waited (a revoked
+      // licence or capability, a lowered ceiling). A job whose route no longer holds is refused.
+      const r = route(job.task, { registry, hardware, policy });
+      if (!r.ok || r.memory_mb > memoryBudget) { queue.splice(i, 1); job.route = null; finish(job, { outcome: 'refused', code: r.ok ? 'insufficient_memory' : r.code, detail: 'revalidated_at_start' }); continue; }
+      job.route = r;
       if (canStart(job)) { queue.splice(i, 1); start(job); } else i++;
     }
   };

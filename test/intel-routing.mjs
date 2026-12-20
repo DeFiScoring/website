@@ -214,5 +214,29 @@ check('valid task passes', validateTask(T()) === null);
   check('soak: idle afterwards', sn.running === 0 && sn.queued === 0);
 }
 
+// ── Review follow-ups (2026-12-20) ───────────────────────────────────────────
+{
+  // F4: a queued job is re-routed when it starts; a revocation while it waited is honoured.
+  const reg = structuredClone(REGISTRY);
+  const rt = createMockRuntime({ latency_ms: 30 });
+  const s = createScheduler({ registry: reg, hardware: HW, runtime: rt, limits: { max_concurrent: 1, max_queue: 5 } });
+  const a = s.submit(T({ task_id: 'rv-a', kind: 'classify-failure', risk: 'medium' }));
+  const b = s.submit(T({ task_id: 'rv-b' }));
+  const c = s.submit(T({ task_id: 'rv-c', kind: 'summarize-diff', risk: 'high' }));
+  reg.find((m) => m.model_id === 'syn-small').revoked = true; // rv-b would have run here
+  reg.find((m) => m.model_id === 'syn-large').licence_qualified = false; // rv-c's only eligible model
+  const [ra, rb, rc] = await Promise.all([a, b, c]); await s.idle();
+  check('revocation while queued: the job is re-routed to a still-eligible model', ra.outcome === 'completed' && rb.outcome === 'completed' && rb.model_id === 'syn-medium', JSON.stringify(rb));
+  check('no eligible model left at start: refused with revalidated_at_start, runtime never called', rc.outcome === 'refused' && ROUTE_REFUSALS.includes(rc.code) && rc.detail === 'revalidated_at_start' && rc.model_id === null && rt.calls.length === 2, JSON.stringify(rc));
+  check('the revoked model never ran after its revocation', !rt.calls.slice(1).some((x) => x.model_id === 'syn-small'));
+}
+{
+  // F5: a null or undefined task resolves to a structured refusal, never a rejection.
+  const s = createScheduler({ registry: REGISTRY, hardware: HW, runtime: createMockRuntime() });
+  let threw = false; let rs = [];
+  try { rs = await Promise.all([s.submit(null), s.submit(undefined), s.submit(42)]); } catch { threw = true; }
+  check('null/undefined/non-object task: resolves refused with task_id null, never rejects', !threw && rs.length === 3 && rs.every((r) => r.outcome === 'refused' && r.task_id === null), JSON.stringify(rs));
+}
+
 console.log(`\n${pass}/${pass + fail} passed`);
 if (fail) process.exit(1);

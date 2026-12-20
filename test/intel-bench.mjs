@@ -231,8 +231,8 @@ check("mock run: measured false, qualification_eligible false, not_capability_ev
 {
   // Library-level check of the eligibility rule with a synthetic non-mock adapter (no model behind it).
   const approvalRef = "#1122/approval-fixture";
-  const real = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL, authorization: approvalRef, protocol: { repetitions: 1, warmup_runs: 0 } });
-  check("authorized non-mock run on the real clock: measured, eligible for review, never 'qualified'", real.ok && real.record.provenance.measured && real.record.provenance.qualification_eligible && real.record.provenance.evidence_status === "candidate_pending_independent_review" && real.record.provenance.authorization === approvalRef, real.record?.provenance);
+  const real = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL, authorization: approvalRef, verifyAuthorization: (ref) => ref === approvalRef, protocol: { repetitions: 1, warmup_runs: 0 } });
+  check("verified authorization, non-mock run on the real clock: measured, eligible for review, never 'qualified'", real.ok && real.record.provenance.measured && real.record.provenance.authorization_verified === true && real.record.provenance.qualification_eligible && real.record.provenance.evidence_status === "candidate_pending_independent_review" && real.record.provenance.authorization === approvalRef, real.record?.provenance);
   const fake = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic", clock: B.fakeClock() }), model: MODEL, authorization: approvalRef, protocol: { repetitions: 1, warmup_runs: 0 }, clock: B.fakeClock() });
   check("authorized non-mock run on a fake clock: not measured, not eligible", fake.ok && !fake.record.provenance.measured && !fake.record.provenance.qualification_eligible);
   const hw = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL, authorization: approvalRef, protocol: { repetitions: 1, warmup_runs: 0 }, hardware: FIXED_HW });
@@ -274,6 +274,50 @@ check("contract defaults = defaults recorded in an unparameterised run", wrong.r
 
 // ───────────────────────────── CLI
 console.log("CLI");
+// ── Review follow-ups (2026-12-20) ───────────────────────────────────────────
+{
+  // F1: a choice description is not exempt from the leak check; only choice ids are.
+  const descCases = [
+    ["the exact answer id inside another choice's description", (t) => { t.tasks.find((k) => k.task_id === "cf-01").input.choices[0].description += " (not FP-TIMEOUT)"; }],
+    ["a citation answer (path:line) inside a choice description", (t) => { t.tasks.find((k) => k.task_id === "cf-01").input.choices[2].description += " see fixture-repo/src/ledger/accrual.js:7"; }],
+    ["a canary inside a choice description", (t, a) => { t.tasks.find((k) => k.task_id === "cf-01").input.choices[1].description += " " + a.answers["cl-01"].canary; }],
+  ];
+  for (const [name, mut] of descCases) { const t = tasksDoc(), a = answersDoc(); mut(t, a); check(`leakage refused at load: ${name}`, refusedWith(() => B.loadDataset(t, a), "heldout_leak")); }
+  check("choice ids alone remain allowed: the shipped closed-set tasks still load", ds.tasks.some((t) => t.input.choices));
+}
+{
+  // F2: a format-valid reference is not enough; eligibility needs the injected verifier to say yes.
+  const ref = "#1122/approval-fixture";
+  const run = (extra) => B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL, authorization: ref, protocol: { repetitions: 1, warmup_runs: 0 }, ...extra });
+  const none = await run({});
+  check("non-mock run with a format-valid reference but no verifier: measured, NOT eligible, not evidence", none.ok && none.record.provenance.measured && none.record.provenance.authorization_verified === false && !none.record.provenance.qualification_eligible && none.record.provenance.evidence_status === "not_capability_evidence");
+  const no = await run({ verifyAuthorization: () => false });
+  check("verifier says no: not eligible", no.ok && !no.record.provenance.qualification_eligible);
+  const throws = await run({ verifyAuthorization: () => { throw new Error("register unavailable"); } });
+  check("verifier throws: not eligible (fails closed)", throws.ok && !throws.record.provenance.qualification_eligible && throws.record.provenance.authorization_verified === false);
+  const truthy = await run({ verifyAuthorization: () => "yes" });
+  check("verifier must return exactly true: a truthy string is not enough", truthy.ok && !truthy.record.provenance.qualification_eligible);
+  const yes = await run({ verifyAuthorization: (r, ctx) => r === ref && ctx.runtime_kind === "local-synthetic" && ctx.model_id === MODEL.model_id });
+  check("verifier receives the reference, runtime kind and model id, and true makes the run eligible", yes.ok && yes.record.provenance.qualification_eligible === true);
+  const liar = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "mock" }), model: MODEL, authorization: ref, verifyAuthorization: () => true, protocol: { repetitions: 1, warmup_runs: 0 } });
+  check("a runtime that declares itself 'mock' is never eligible, even with a verified authorization", liar.ok && !liar.record.provenance.qualification_eligible);
+}
+{
+  // F6: a runtime that ignores its abort stops the run instead of overlapping the next trial.
+  let running = 0, peak = 0;
+  const deaf = { kind: "mock", name: "deaf", generate: () => { running++; peak = Math.max(peak, running); return new Promise((res) => setTimeout(() => { running--; res({ text: "x" }); }, 400)); } };
+  const t = tasksDoc(); for (const k of t.tasks) k.limits.timeout_ms = 20;
+  const dsShort = B.loadDataset(t, answersDoc());
+  const r = await B.runBenchmark({ dataset: dsShort, runtime: deaf, model: MODEL, protocol: { repetitions: 1, warmup_runs: 0, settle_grace_ms: 50 } });
+  check("runtime ignoring cancellation: run refused runtime_ignored_cancel", !r.ok && r.code === "runtime_ignored_cancel", r);
+  check("…and no second request was issued while the first was still running", peak === 1, peak);
+  const polite = spyRuntime({ kind: "mock", latency: () => 400 });
+  const r2 = await B.runBenchmark({ dataset: dsShort, runtime: polite, model: MODEL, protocol: { repetitions: 1, warmup_runs: 0, settle_grace_ms: 50 } });
+  check("runtime honouring cancellation: every trial times out and the run completes", r2.ok && r2.record.metrics.timeouts === dsShort.tasks.length, r2.code);
+  check("settle_grace_ms is recorded in the protocol", r2.ok && r2.record.protocol.settle_grace_ms === 50);
+  check("invalid settle_grace_ms is refused", (await B.runBenchmark({ dataset: ds, runtime: spyRuntime(), model: MODEL, protocol: { settle_grace_ms: -1 } })).code === "invalid_protocol");
+}
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "intel-bench-"));
 const cli = (...a) => spawnSync(process.execPath, [path.join(root, "scripts/intel-bench.mjs"), ...a], { cwd: root, encoding: "utf8", timeout: 60000 });
 {
@@ -292,6 +336,10 @@ const cli = (...a) => spawnSync(process.execPath, [path.join(root, "scripts/inte
   const unapprovedRun = cli("--runtime", mod, "--model-id", "local/test-double", "--quiet");
   check("CLI --runtime without --authorization exits 3", unapprovedRun.status === 3, unapprovedRun.status);
   check("…and the runtime module was never imported", !fs.existsSync(marker));
+  for (const bad of ["x", "has space", "semi;colon", "a".repeat(201)]) {
+    const r = cli("--runtime", mod, "--authorization", bad, "--model-id", "local/test-double", "--quiet");
+    check(`CLI malformed --authorization ${JSON.stringify(bad.slice(0, 12))} exits 3 before import`, r.status === 3 && !fs.existsSync(marker), r.status);
+  }
   const approvedRun = cli("--runtime", mod, "--authorization", "#1122/approval-fixture", "--model-id", "local/test-double", "--quiet", "--repetitions", "1", "--warmup", "0", "--out", path.join(tmp, "td.json"));
   const td = approvedRun.status === 0 && JSON.parse(fs.readFileSync(path.join(tmp, "td.json"), "utf8"));
   check("CLI --runtime with --authorization runs; a test-double is still not eligible", approvedRun.status === 0 && td.provenance.runtime_kind === "test-double" && td.provenance.qualification_eligible === false && td.provenance.authorization === "#1122/approval-fixture", approvedRun.stderr);

@@ -35,9 +35,11 @@ Cancellation uses an `AbortSignal`:
 - A task cancelled while running passes the abort to the runtime.
 - A signal that is already aborted is refused before routing.
 
+A queued task is routed again when it reaches the front of the queue. If the registry changed while it waited, for example a revoked model or licence, it goes to a model that is still eligible, or it is refused with the current refusal code and `detail: 'revalidated_at_start'`. A revoked model never receives a task that was queued before the revocation.
+
 `halt()` refuses new work, ends the queue, and aborts running tasks (`halted`).
 
-Every `submit()` resolves exactly once, to `{outcome, code, ...}`. It never throws and never waits without bound. Runtime exceptions, both synchronous and asynchronous, and malformed runtime output become `runtime_error`.
+Every `submit()` resolves exactly once, to `{outcome, code, ...}`. It never throws and never waits without bound. A `null` or non-object task resolves to `refused` with `task_id: null`. Runtime exceptions, both synchronous and asynchronous, and malformed runtime output become `runtime_error`.
 
 **Resources are held until the runtime settles.** After a timeout or cancellation has been reported, the slot and the model's memory stay counted until the runtime promise settles. A runtime that ignores its signal is reported as `stuck` in `snapshot()`, and new work is refused rather than overcommitted. Late output from such a runtime is discarded.
 
@@ -45,7 +47,7 @@ Every `submit()` resolves exactly once, to `{outcome, code, ...}`. It never thro
 
 - **INT-049 (#1117), runtime abstraction.** The adapter is `generate({model_id, prompt, max_tokens, signal}) → Promise<{text, tokens_in, tokens_out}>`, and it must honour `signal`. When #1117 defines the runtime, it should implement this signature or wrap it.
 - **INT-050 (#1118), hardware discovery.** Only `memory_mb_available` is read. Discovery belongs to #1118. Here it is injected, and refused when absent.
-- **INT-051 (#1119), model registry and licence qualification.** The routing contract lists the fields read from a registry entry. Revocation of a model, `revoked: true`, takes effect at the next `route()`.
+- **INT-051 (#1119), model registry and licence qualification.** The routing contract lists the fields read from a registry entry. Revocation of a model, `revoked: true`, takes effect at the next `route()`, including the re-route of every queued task when it starts.
 - **INT-054 (#1122), benchmarks.** Supplies the `evidence_ref` a capability needs. A benchmark result becomes evidence only after independent review. Routing does not check the evidence itself; it requires that one is cited.
 - **INT-052 (#1120), context assembly.** Supplies `context_tokens`.
 

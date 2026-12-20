@@ -49,11 +49,13 @@ export const HELDOUT_FLAGS = Object.freeze({ split: 'heldout', may_train: false,
 export const REQUEST_KEYS = Object.freeze(['max_tokens', 'model_id', 'params', 'prompt', 'signal']);
 export const NON_EVIDENCE_RUNTIME_KINDS = Object.freeze(['mock', 'test-double', 'replay']);
 export const HARDWARE_FIELDS = Object.freeze(['arch', 'cpu_count', 'cpu_model', 'node_version', 'platform', 'total_memory_mb']);
-export const PROTOCOL_FIELDS = Object.freeze(['bench_version', 'max_output_bytes', 'max_prompt_bytes', 'params', 'repetitions', 'scorers', 'seed', 'task_order', 'warmup_runs']);
+export const PROTOCOL_FIELDS = Object.freeze(['bench_version', 'max_output_bytes', 'max_prompt_bytes', 'params', 'repetitions', 'scorers', 'seed', 'settle_grace_ms', 'task_order', 'warmup_runs']);
 const ANSWER_KEYS_FORBIDDEN_IN_TASKS = ['answer', 'answers', 'expected', 'solution', 'canary', 'gold', 'label'];
 const ID = /^[a-z0-9][a-z0-9._:/-]{0,127}$/;
 const AUTH_REF = /^[A-Za-z0-9#._:/-]{3,200}$/;
-const DEFAULTS = Object.freeze({ repetitions: 3, warmup_runs: 1, seed: 1122, max_prompt_bytes: 64 * 1024, max_output_bytes: 4096 });
+/** Format check only. Whether the reference is a real, current owner authorization is decided by an injected verifier. */
+export const isAuthorizationRef = (s) => typeof s === 'string' && AUTH_REF.test(s);
+const DEFAULTS = Object.freeze({ repetitions: 3, warmup_runs: 1, seed: 1122, max_prompt_bytes: 64 * 1024, max_output_bytes: 4096, settle_grace_ms: 1000 });
 
 export class BenchRefusal extends Error {
   constructor(code, detail) { super(`${code}${detail ? `: ${detail}` : ''}`); this.code = code; this.detail = detail ?? null; }
@@ -187,19 +189,24 @@ function renderUnguarded(task) {
   }
   return parts.join('\n\n');
 }
+/** Everything a runtime sees except the choice ids: prompt, context and every choice description. */
+function renderGuarded(task) {
+  const descs = (task.input.choices ?? []).map((c) => String(c.description));
+  return [renderUnguarded(task), ...descs].join('\n\n');
+}
 function renderChoices(choices) {
   return `Answer with exactly one of these ids:\n${choices.map((c) => `- ${c.id}: ${c.description}`).join('\n')}`;
 }
 
 /**
- * Leak check for one task. The prompt and context are checked with the choices block
- * left out: a closed-set task's answer is one of the declared choices by design, and
- * the harness renders the choices itself. So the label may appear only there.
- * Canaries are checked against the full rendered prompt.
+ * Leak check for one task. A closed-set task's answer is one of the declared choice ids
+ * by design, so the choice ids, and only the ids, are exempt. The prompt, the context
+ * and every choice description are checked for answer literals. Canaries are checked
+ * against the full rendered prompt.
  */
 export function findLeaks(task, answer) {
   const scorer = task.scorer;
-  const guarded = normalize(renderUnguarded(task));
+  const guarded = normalize(renderGuarded(task));
   const full = renderPrompt(task);
   const leaks = [];
   const [canary, ...literals] = leakNeedles(scorer, answer);
@@ -250,12 +257,12 @@ export function loadDataset(tasksDoc, answersDoc) {
   const extra = Object.keys(answers).filter((k) => !seen.has(k));
   if (extra.length) refuse('dataset_mismatch', `answers without a task: ${extra.join(',')}`);
   // Cross-task leakage: no prompt may carry ANY answer's canary, and no answer literal
-  // of any task may appear outside the harness-rendered choices block.
+  // of any task may appear anywhere but a choice id.
   const canaries = tasks.map((t) => answers[t.task_id].canary);
   const literals = tasks.flatMap((t) => leakNeedles(t.scorer, answers[t.task_id]).slice(1));
   for (const t of tasks) {
     if (canaries.some((c) => renderPrompt(t).includes(c))) refuse('heldout_leak', `${t.task_id}: canary`);
-    const u = normalize(renderUnguarded(t));
+    const u = normalize(renderGuarded(t));
     if (literals.some((l) => u.includes(l))) refuse('heldout_leak', `${t.task_id}: another task's answer`);
   }
 
@@ -299,8 +306,7 @@ export function fakeClock(start = Date.parse('2026-01-01T00:00:00.000Z')) {
 
 /**
  * Last check before a request leaves the harness: exact key set, no canary anywhere in
- * the prompt, and no answer literal (of ANY task) in the part of the prompt outside the
- * harness-rendered choices block.
+ * the prompt, and no answer literal (of ANY task) anywhere in the prompt except a choice id.
  */
 function guardedRequest(req, guard) {
   const keys = Object.keys(req).sort();
@@ -311,12 +317,12 @@ function guardedRequest(req, guard) {
   return Object.freeze(req);
 }
 
-async function trial(runtime, model, task, prompt, params, guard, clock, max_output_bytes) {
+async function trial(runtime, model, task, prompt, params, guard, clock, max_output_bytes, settle_grace_ms) {
   const ctl = new AbortController();
   const t0 = clock.now();
   let timer;
   const timeout = new Promise((resolve) => { timer = setTimeout(() => { ctl.abort(new Error('timeout')); resolve({ outcome: 'timeout' }); }, task.limits.timeout_ms); });
-  const req = guardedRequest({ model_id: model.model_id, prompt, max_tokens: task.limits.max_output_tokens, params, signal: ctl.signal }, { ...guard, unguarded: renderUnguarded(task) });
+  const req = guardedRequest({ model_id: model.model_id, prompt, max_tokens: task.limits.max_output_tokens, params, signal: ctl.signal }, { ...guard, unguarded: renderGuarded(task) });
   let call;
   try { call = Promise.resolve(runtime.generate(req)); } catch (e) { call = Promise.reject(e); }
   const settled = call.then(
@@ -329,7 +335,16 @@ async function trial(runtime, model, task, prompt, params, guard, clock, max_out
   );
   const r = await Promise.race([settled, timeout]);
   clearTimeout(timer);
-  return { ...r, latency_ms: clock.now() - t0 };
+  const latency_ms = clock.now() - t0;
+  if (ctl.signal.aborted) {
+    // Trials run one at a time. A runtime that keeps working after its abort would overlap the
+    // next trial and corrupt its latency and resources, so the whole run stops instead.
+    let graceTimer;
+    const stopped = await Promise.race([settled.then(() => true), new Promise((res) => { graceTimer = setTimeout(() => res(false), settle_grace_ms); })]);
+    clearTimeout(graceTimer);
+    if (!stopped) refuse('runtime_ignored_cancel', `${task.task_id}: still running ${settle_grace_ms} ms after its timeout`);
+  }
+  return { ...r, latency_ms };
 }
 
 /**
@@ -339,23 +354,26 @@ async function trial(runtime, model, task, prompt, params, guard, clock, max_out
  *   runtime         adapter (required)
  *   model           { model_id, digest } descriptor of the model under evaluation (required)
  *   authorization   reference to an authorization for a non-mock runtime (required unless runtime.kind is 'mock')
- *   protocol        { repetitions, warmup_runs, seed, params, max_prompt_bytes, max_output_bytes }
+ *   verifyAuthorization  (ref, { runtime_kind, model_id }) => true when the reference is a real, current owner
+ *                   authorization for this runtime and model. Absent, false or throwing: the result is never
+ *                   qualification-eligible. A format-valid reference alone is not enough.
+ *   protocol        { repetitions, warmup_runs, seed, params, max_prompt_bytes, max_output_bytes, settle_grace_ms }
  *   clock           { now() } injectable clock. A fake clock makes the result unmeasured.
  *   hardware        injected hardware metadata. Injection makes the result unmeasured.
  *   generated_at    ISO timestamp override (deterministic runs)
  */
-export async function runBenchmark({ dataset, runtime, model, authorization = null, protocol = {}, clock = null, hardware = null, generated_at = null } = {}) {
+export async function runBenchmark({ dataset, runtime, model, authorization = null, verifyAuthorization = null, protocol = {}, clock = null, hardware = null, generated_at = null } = {}) {
   try {
     if (!dataset || !dataset.answerKey || !Array.isArray(dataset.tasks)) refuse('invalid_dataset', 'use loadDataset()');
     if (!runtime || typeof runtime.generate !== 'function') refuse('runtime_required');
     const runtimeKind = typeof runtime.kind === 'string' && runtime.kind ? runtime.kind : 'unknown';
     if (runtimeKind !== 'mock') {
-      if (typeof authorization !== 'string' || !AUTH_REF.test(authorization)) refuse('authorization_required', `runtime kind "${runtimeKind}" is not a mock; pass an authorization reference`);
+      if (!isAuthorizationRef(authorization)) refuse('authorization_required', `runtime kind "${runtimeKind}" is not a mock; pass an authorization reference`);
     }
     if (!model || typeof model.model_id !== 'string' || !ID.test(model.model_id)) refuse('model_required', 'model.model_id');
     const P = { ...DEFAULTS, params: {}, ...protocol };
     for (const k of ['repetitions']) if (!Number.isInteger(P[k]) || P[k] < 1 || P[k] > 100) refuse('invalid_protocol', k);
-    for (const k of ['warmup_runs', 'seed']) if (!Number.isInteger(P[k]) || P[k] < 0) refuse('invalid_protocol', k);
+    for (const k of ['warmup_runs', 'seed', 'settle_grace_ms']) if (!Number.isInteger(P[k]) || P[k] < 0) refuse('invalid_protocol', k);
     if (!P.params || typeof P.params !== 'object' || Array.isArray(P.params)) refuse('invalid_protocol', 'params');
     const params = Object.freeze(JSON.parse(JSON.stringify({ seed: P.seed, ...P.params })));
 
@@ -367,7 +385,7 @@ export async function runBenchmark({ dataset, runtime, model, authorization = nu
     for (const [id, p] of prompts) if (new TextEncoder().encode(p).length > P.max_prompt_bytes) refuse('prompt_too_large', id);
 
     // Warm-up: first task, excluded from every metric.
-    for (let w = 0; w < P.warmup_runs; w++) await trial(runtime, model, tasks[0], prompts.get(tasks[0].task_id), params, guard, clk, P.max_output_bytes);
+    for (let w = 0; w < P.warmup_runs; w++) await trial(runtime, model, tasks[0], prompts.get(tasks[0].task_id), params, guard, clk, P.max_output_bytes, P.settle_grace_ms);
 
     const perTask = [];
     const latencies = [];
@@ -376,7 +394,7 @@ export async function runBenchmark({ dataset, runtime, model, authorization = nu
     for (const t of tasks) {
       const rows = [];
       for (let r = 0; r < P.repetitions; r++) {
-        const res = await trial(runtime, model, t, prompts.get(t.task_id), params, guard, clk, P.max_output_bytes);
+        const res = await trial(runtime, model, t, prompts.get(t.task_id), params, guard, clk, P.max_output_bytes, P.settle_grace_ms);
         outcomes[res.outcome]++;
         let s = { score: 0, correct: false };
         if (res.outcome === 'completed') {
@@ -398,10 +416,16 @@ export async function runBenchmark({ dataset, runtime, model, authorization = nu
     const kinds = [...new Set(tasks.map((t) => t.kind))].sort();
     const protocolRecord = {
       bench_version: BENCH_VERSION, task_order: tasks.map((t) => t.task_id), seed: P.seed, warmup_runs: P.warmup_runs, repetitions: P.repetitions,
-      params, max_prompt_bytes: P.max_prompt_bytes, max_output_bytes: P.max_output_bytes, scorers: [...SCORER_NAMES],
+      params, max_prompt_bytes: P.max_prompt_bytes, max_output_bytes: P.max_output_bytes, settle_grace_ms: P.settle_grace_ms, scorers: [...SCORER_NAMES],
     };
     const measured = !clk.fake && !hardware && runtimeKind !== 'mock';
-    const eligible = measured && !NON_EVIDENCE_RUNTIME_KINDS.includes(runtimeKind) && runtimeKind !== 'unknown' && typeof authorization === 'string';
+    // runtime.kind is self-declared, so it can only take eligibility away. Eligibility also needs
+    // the injected verifier to confirm the authorization; there is no default verifier.
+    let authorizationVerified = false;
+    if (isAuthorizationRef(authorization) && typeof verifyAuthorization === 'function') {
+      try { authorizationVerified = (await verifyAuthorization(authorization, { runtime_kind: runtimeKind, model_id: model.model_id })) === true; } catch { authorizationVerified = false; }
+    }
+    const eligible = measured && !NON_EVIDENCE_RUNTIME_KINDS.includes(runtimeKind) && runtimeKind !== 'unknown' && authorizationVerified;
     const record = {
       record: RESULT_RECORD,
       protocol: protocolRecord,
@@ -427,13 +451,14 @@ export async function runBenchmark({ dataset, runtime, model, authorization = nu
         measured,
         runtime_kind: runtimeKind,
         authorization: typeof authorization === 'string' ? authorization : null,
+        authorization_verified: authorizationVerified,
         clock: clk.fake ? 'fake' : 'monotonic',
         generated_at: generated_at ?? new Date(clk.fake ? clk.now() : Date.now()).toISOString(),
         qualification_eligible: eligible,
         evidence_status: eligible ? 'candidate_pending_independent_review' : 'not_capability_evidence',
         notice: eligible
           ? 'Measured on an authorized non-mock runtime. Not a qualification: an independent reviewer must accept it before any registry evidence_ref may cite it.'
-          : 'NOT capability evidence. Mock, test-double, fake-clock or injected-hardware output measures the harness, not a model.',
+          : 'NOT capability evidence. Mock, test-double, fake-clock, injected-hardware or unverified-authorization output is not a measurement of an authorized model.',
       },
     };
     record.result_id = `${RESULT_RECORD}:${sha256(canonical(record))}`;

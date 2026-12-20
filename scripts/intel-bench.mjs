@@ -18,7 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
-import { loadDataset, runBenchmark, serializeRecord, fakeClock, normalize, BenchRefusal } from "../tools/intel/lib/bench.js";
+import { loadDataset, runBenchmark, serializeRecord, fakeClock, normalize, BenchRefusal, isAuthorizationRef } from "../tools/intel/lib/bench.js";
 import { createMockRuntime } from "../tools/intel/lib/routing.js";
 
 export const EXIT = Object.freeze({ ok: 0, usage: 2, authorization_required: 3, dataset_refused: 4, refused: 5 });
@@ -56,6 +56,10 @@ for (let i = 0; i < args.length; i++) {
 // non-mock adapter never gets to run its top-level code.
 if (opt.runtime && !opt.authorization) {
   console.error("intel-bench: refused: --runtime loads a non-mock runtime and needs --authorization <ref> (an approved authorization reference). Nothing was loaded or run.");
+  process.exit(EXIT.authorization_required);
+}
+if (opt.runtime && !isAuthorizationRef(opt.authorization)) {
+  console.error("intel-bench: refused: --authorization is not a valid authorization reference. Nothing was loaded or run.");
   process.exit(EXIT.authorization_required);
 }
 if (opt.authorization && !opt.runtime) usage("--authorization is only meaningful with --runtime");

@@ -71,15 +71,17 @@ the harness enforces an interim rule, written in the contract under `isolation`.
   data is refused until INT-062 can admit it. Both files also carry a `$comment`
   that tells any future indexer or trainer not to use them.
 - **Leak check at load.** The dataset is refused (`heldout_leak`) if any of
-  these appears in any task's prompt or context:
+  these appears in any task's prompt, context or choice descriptions:
   - any answer's canary;
-  - an answer literal from any task, outside the choices block that the harness
-    renders. Answer literals are: the normalised exact value, a citation's
-    `path:line`, the whole expected set, and a regex answer's `example`.
+  - an answer literal from any task. Answer literals are: the normalised exact
+    value, a citation's `path:line`, the whole expected set, and a regex
+    answer's `example`.
 
   Closed-set tasks such as `classify-failure` must list their answer among the
-  declared choices. The harness renders the choices itself, so the label may
-  appear only in that block. A label anywhere else in a log excerpt is a leak.
+  declared choices. Only the choice ids are exempt from the check, because the
+  answer is one of them by design. A choice's description is checked like the
+  prompt, so an answer written into a description is a leak, and so is a label
+  anywhere in a log excerpt.
 - **Self-consistent answer key.** The answer key must score its own canonical
   answer as correct, or the dataset is refused (`invalid_answer`). For example, a
   regex answer's `example` must match its own pattern. A regex answer must have
@@ -192,7 +194,8 @@ the INT-051 registry.
 | `measured` | `true` only if all three hold: the runtime is non-mock, the clock is the real monotonic one, and the hardware metadata was not injected |
 | `runtime_kind` | The adapter's self-declared `kind`. An adapter with no `kind` is `unknown` and is treated as non-mock |
 | `authorization` | The reference given for a non-mock run, otherwise null |
-| `qualification_eligible` | `measured` AND an authorization AND `runtime_kind` is not `mock`, `test-double`, `replay` or `unknown` |
+| `authorization_verified` | `true` only when the caller's injected `verifyAuthorization(ref, {runtime_kind, model_id})` returned exactly `true`. No verifier, `false`, a throw or any other value: `false` |
+| `qualification_eligible` | `measured` AND `authorization_verified` AND `runtime_kind` is not `mock`, `test-double`, `replay` or `unknown` |
 | `evidence_status` | `not_capability_evidence` or `candidate_pending_independent_review` |
 
 `qualification_eligible: true` means the record may be submitted for independent
@@ -200,11 +203,17 @@ review. It does not mean the model is qualified, and nothing in this harness
 makes it so.
 
 A runtime whose `kind` is not `mock` is refused with `authorization_required`
-unless an authorization reference is supplied. The harness checks only the
-reference's format. Whether it names a real, approved authorization is for the
-reviewer to verify. The CLI checks `--authorization` before it imports a
-`--runtime` module, so an unauthorized adapter's top-level code never runs. A
-test checks this with a module that would leave a marker.
+unless a well-formed authorization reference is supplied. The CLI checks that
+`--authorization` is present and well formed before it imports a `--runtime`
+module, so an unauthorized adapter's top-level code never runs. A test checks
+this with a module that would leave a marker.
+
+A well-formed reference lets a run proceed, but it does not make the result
+eligible. Eligibility also needs `authorization_verified`, which only an
+injected verifier can set. The intended verifier checks the reference against
+the owner's approval register and the model registry (INT-051). Neither exists
+yet, so there is no default verifier and the CLI has none. Until one is wired
+in, no record is ever `qualification_eligible`.
 
 ## How a future authorized run would work
 
@@ -239,16 +248,18 @@ None of these steps has been done.
 | Dataset missing held-out flags, not synthetic, mismatched or malformed | `loadDataset` throws `BenchRefusal`; the CLI exits 4 |
 | Answer, canary or another task's answer in a prompt or context | `heldout_leak` at load (exit 4), or at request time (run refused, runtime not called for that request) |
 | Non-mock runtime without authorization | `authorization_required`; exit 3; runtime not called or imported |
-| Runtime hangs | Trial `timeout` after `limits.timeout_ms`; the signal is aborted and the run continues |
+| Runtime hangs but honours its abort | Trial `timeout` after `limits.timeout_ms`; the run continues |
+| Runtime keeps running after its abort | Run refused with `runtime_ignored_cancel` once `settle_grace_ms` (default 1000) passes; the next trial never starts |
 | Runtime rejects or throws | Trial `runtime_error` |
 | Runtime returns no `text` | Trial `malformed_output` |
 | Output over `max_output_tokens` or `max_output_bytes` | Trial `output_limit_exceeded` |
 | Invalid protocol or prompt too large | Run refused (exit 5) |
 
-A runtime that ignores its abort signal keeps running in the background after a
-timeout. The harness moves on, so later latencies may be affected; the record
-shows the timeout. Trials are sequential, so the scheduler's concurrency and
-memory limits do not apply here.
+Trials are strictly one at a time. After a timeout the harness waits up to
+`settle_grace_ms` for the runtime to stop. If it does not, the run is refused
+rather than letting an abandoned request overlap the next trial and distort its
+latency and resources. Because trials are sequential, the scheduler's
+concurrency and memory limits do not apply here.
 
 ## Limitations
 
@@ -258,7 +269,9 @@ memory limits do not apply here.
 - The leak check is literal. It does not detect paraphrases or semantic
   leakage, and it cannot prove that a model never saw the data during training.
   Canaries only flag contamination after the fact.
-- The authorization reference is checked for format only.
+- The harness checks the authorization reference's format. Whether it names a
+  real, current approval is decided by an injected verifier, and none exists
+  yet (INT-051), so no record is eligible today.
 - `runtime.kind` is self-declared. A runtime that falsely claims `mock` only makes
   its results ineligible, so the error can only remove eligibility, never grant it.
 - Latency includes harness overhead and, for a real runtime, any model load on
