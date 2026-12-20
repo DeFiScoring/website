@@ -1,7 +1,6 @@
 # Intel infrastructure as code and isolated deployment (INT-005, #1073)
 
-Status: **proposed**. Nothing described here is provisioned, and no deploy has
-run. This covers the internal engineering-intelligence system only. It does not
+Status: **five resources provisioned; deployment blocked**. No deploy has run. See [the provisioning receipt](provisioning-2026-12-20.md) for the owner's superseding shared-account decision and verified inventory. This covers the internal engineering-intelligence system only. It does not
 change the production site (`wrangler.jsonc`, Worker `defiscoring`), its
 workflows, its environments or its secrets.
 
@@ -83,8 +82,7 @@ imports from `worker/`.
 - The Worker name equals the deploy contract's name. It is also the Worker
   that every `cloudflare-worker-secret` verifier in the identity contract names.
 
-Placeholder ids (`00000000-0000-0000-0000-000000000000`) are not an error
-here. They are listed as "not provisioned", and the deploy gate refuses them.
+Placeholder ids (`00000000-0000-0000-0000-000000000000`) are not an error here. They are listed as "not provisioned", and the deploy gate refuses them. The gated config now records the provisioned D1 id. The deploy contract's explicit `deployment_hold` is true: `deployment-held` refuses every deploy until reviewed reconciliation. The gate separately verifies the submitted account id is well-formed and differs from the production account, refusing a shared or unverified account (`account-isolation-unverified`) without logging either id. This is a temporary conservative guard; replacing it with verified resource-level isolation requires a reviewed change.
 
 ## The deploy path and why an unauthorized deploy is denied
 
@@ -129,7 +127,7 @@ reason in brackets:
 6. A config and migrations that pass the infrastructure check
    (`config-invalid`, `migrations-invalid`).
 7. No placeholder id left (`placeholders-present`). This is the condition
-   that refuses every deploy today.
+   that refused every deploy prior to provisioning. The explicit hold and independent account check now keep all shared-account deploys blocked.
 8. The `INTEL_CLOUDFLARE_DEPLOY_TOKEN` secret and the
    `INTEL_CLOUDFLARE_ACCOUNT_ID` variable both set in `intel-production`
    (`credential-missing`, `account-missing`). The gate reads only whether they
@@ -188,7 +186,9 @@ still applies:
   `intel-*.yml`. Those names are inventoried in `deploy.v1.json` and checked
   by `test/intel-infra.mjs`, so the dated production record stays as written.
 
-## Owner actions (not done by this change)
+## Owner actions (historical checklist; see current receipt for status)
+
+The account and five resources are now confirmed, but no credentials, migrations, or deploy have been performed. The account-wide token below was designed for a separate account and must not be used in the shared account. The two config/migration paths must first be unified under independent review.
 
 These require the owner. None is authorized by this pull request.
 

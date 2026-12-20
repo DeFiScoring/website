@@ -4,10 +4,11 @@
 // Worker, database, bucket, route or account; scripts/intel-infra-check.mjs
 // refuses the file if it does.
 //
-// Every id below is a placeholder. The deploy gate (scripts/intel-deploy-gate.mjs)
-// refuses to deploy while any placeholder remains, so this file cannot reach
-// Cloudflare until the owner provisions the resources and records their ids.
-// The account comes from the deploy environment, never from this file.
+// The isolated D1 database was provisioned 2026-12-20 (see #1073 and
+// docs/intel/provisioning-2026-12-20.md). Provisioning does not authorize a
+// deploy: the contract's deployment_hold remains true until isolation and
+// migration paths are reconciled and reviewed. The account comes from the
+// protected deploy environment, never from this file.
 {
   "name": "intel-ingest-endpoint",
   "main": "../worker/index.mjs",
@@ -23,7 +24,7 @@
     {
       "binding": "INTEL_DB",
       "database_name": "intel-metadata-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "5f8fa64e-5d86-4162-8680-f03bcae79160",
       "migrations_dir": "../migrations"
     }
   ],

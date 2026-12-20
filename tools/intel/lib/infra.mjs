@@ -24,6 +24,8 @@ export const DEPLOY_REASONS = Object.freeze([
   "placeholders-present",
   "credential-missing",
   "account-missing",
+  "deployment-held",
+  "account-isolation-unverified",
 ]);
 
 // ---------------------------------------------------------------- JSONC
@@ -369,6 +371,14 @@ export function checkMigrations(files, opts = {}) {
 }
 
 // ---------------------------------------------------------------- deploy gate
+/** Until the shared-account isolation policy is independently reviewed,
+ * a deploy targeting the site account (or an unrecognizable account) is refused.
+ * Never return or log either identifier. */
+export function separateAccountVerified(target, productionAccount) {
+  const valid = (s) => typeof s === "string" && /^[0-9a-f]{32}$/i.test(s);
+  return valid(target) && valid(productionAccount) && target.toLowerCase() !== productionAccount.toLowerCase();
+}
+
 /**
  * Decide whether a deploy may proceed. Refuses unless every condition holds;
  * returns every reason that applies, never a credential value.
@@ -381,7 +391,7 @@ export function checkMigrations(files, opts = {}) {
  *   configPath,                      INTEL_DEPLOY_CONFIG, the path wrangler is given
  *   configText,                      the exact bytes at that path
  *   configCheck, migrationsCheck,    results of checkConfig / checkMigrations
- *   credentialPresent, accountPresent  booleans only
+ *   credentialPresent, accountPresent, accountIsolationVerified  booleans only
  * }
  */
 export function deployDecision(input) {
@@ -402,6 +412,10 @@ export function deployDecision(input) {
   if (!input.configCheck || (input.configCheck.placeholders || []).length > 0) reasons.push("placeholders-present");
   if (input.credentialPresent !== true) reasons.push("credential-missing");
   if (input.accountPresent !== true) reasons.push("account-missing");
+  // No implicit authorization after provisioning. A missing or malformed hold
+  // is fail-closed; a shared-account deploy requires a separately reviewed gate.
+  if (c.deployment_hold !== false) reasons.push("deployment-held");
+  if (input.accountIsolationVerified !== true) reasons.push("account-isolation-unverified");
   return { allowed: reasons.length === 0, reasons: [...new Set(reasons)] };
 }
 
@@ -414,6 +428,7 @@ export function validateDeployContract(d, identities) {
   if ((identities.forbidden_resources?.environments || []).includes(d?.environment)) err("production-environment", d?.environment);
   if (d?.allowed_event !== "workflow_dispatch") err("allowed-event", d?.allowed_event);
   if (d?.allowed_ref !== "refs/heads/main") err("allowed-ref", d?.allowed_ref);
+  if (typeof d?.deployment_hold !== "boolean") err("deployment-hold", "explicit boolean required");
   const cred = d?.credential || {};
   const pattern = new RegExp(identities.credential_name_pattern);
   if (!pattern.test(cred.name || "")) err("credential-name", cred.name);
