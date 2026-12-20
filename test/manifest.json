@@ -98,7 +98,7 @@
   {"id": "cohort-expansion", "file": "test/cohort-expansion.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#408", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "cohort-replay-oracle", "file": "test/cohort-replay-oracle.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#420", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "cohort-transforms", "file": "test/cohort-transforms.mjs", "lane": "runner", "prerequisites": [], "owner": "#401", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
-  {"id": "cohorts", "file": "test/cohorts.mjs", "lane": "runner", "prerequisites": [], "owner": "#333", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "cohorts", "file": "test/cohorts.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#333", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "cohort-schedule", "file": "test/cohort-schedule.mjs", "lane": "deferred", "prerequisites": [], "owner": "#182", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120, "deferred": {"reason": "first-cohort collection schedule, fixture-only (24 checks, exit 0, offline); runner line requested from session 03", "issue": "#200"}},
   {"id": "comet-base-price", "file": "test/comet-base-price.mjs", "lane": "runner", "prerequisites": [], "owner": "#189", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120},
   {"id": "common-dimensions", "file": "test/common-dimensions.mjs", "lane": "runner", "prerequisites": [], "owner": "#395", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
