@@ -249,6 +249,73 @@ async function risk(browser, base, vp) {
   await ctx.close();
 }
 
+// #137: the S38 route sweep identified two script-injected canvases still
+// missing alternatives. Exercise the actual signed-out sample route (no
+// wallet or auth fixture), with and without the chart library.
+async function portfolio(browser, base, vp) {
+  const ids = ["portfolio-diversification-chart", "portfolio-correlation-chart"];
+  for (const mode of ["drawn", "blocked", "throw"]) {
+    const { ctx, page, errors } = await H.newPage(browser, base, vp);
+    try {
+      await ctx.addInitScript((mode) => {
+        localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped", step: 1 }));
+        if (mode === "blocked") return;
+        window.__portfolioCharts = {};
+        window.Chart = function (target, config) {
+          if (mode === "throw") throw new Error("stand-in: chart init failed");
+          const canvas = target.canvas || target;
+          window.__portfolioCharts[canvas.id] = { labels: config.data.labels, values: config.data.datasets[0].data };
+          this.destroy = function () {};
+        };
+        window.Chart.register = function () {};
+      }, mode);
+      await page.goto(base + "/dashboard/portfolio-rwa-exposure/");
+      for (const id of ids) {
+        await waitTable(page, id);
+        const t = await readTable(page, id);
+        ok(`${vp.name} portfolio ${mode} ${id}: named, described, native table with five sample rows`,
+          t.canvasRole === "img" && t.canvasLabel && t.canvasDescribedBy === id + "-summary" &&
+          t.rows.length === 5 && t.rows.every((r) => r[0].tag === "TH") &&
+          t.headers.every((h) => h.scope === "col") && /Sample data, not your wallet/.test(t.summary), t);
+        ok(`${vp.name} portfolio ${mode} ${id}: caption has units and does not invent a date`,
+          (id.includes("diversification") ? /USD/.test(t.caption) : /coefficient/.test(t.caption)) &&
+          /date unavailable/.test(t.caption), t.caption);
+        if (mode === "drawn") {
+          const plotted = await page.evaluate((id) => window.__portfolioCharts[id], id);
+          ok(`${vp.name} portfolio ${id}: exact plotted labels and values match the table`,
+            JSON.stringify(t.rows.map((r) => r[0].value)) === JSON.stringify(plotted.labels) &&
+            JSON.stringify(t.rows.map((r) => Number(r[1].value))) === JSON.stringify(plotted.values), { t, plotted });
+          const btn = page.locator(`[data-chart-table-for="${id}"] .defi-chart-data__toggle`);
+          ok(`${vp.name} portfolio ${id}: initially collapsed`, t.expanded === "false" && t.panelHidden);
+          // Focus via Tab, not a click (focus-visible should be active).
+          await btn.focus();
+          await page.keyboard.press("Shift+Tab");
+          await page.keyboard.press("Tab");
+          const focus = await btn.evaluate((el) => ({
+            active: document.activeElement === el,
+            outlined: getComputedStyle(el).outlineStyle !== "none" && parseFloat(getComputedStyle(el).outlineWidth) > 0,
+          }));
+          ok(`${vp.name} portfolio ${id}: keyboard focus visible`, focus.active && focus.outlined, focus);
+          await page.keyboard.press("Enter");
+          const expanded = await readTable(page, id);
+          ok(`${vp.name} portfolio ${id}: Enter opens and announces disclosure`, expanded.expanded === "true" && !expanded.panelHidden);
+          const bounds = await page.locator(`[data-chart-table-for="${id}"]`).evaluate((el) => {
+            const card = el.closest(".defi-card");
+            return { host: el.getBoundingClientRect().right, card: card.getBoundingClientRect().right };
+          });
+          ok(`${vp.name} portfolio ${id}: table region contained in card`, bounds.host <= bounds.card + 1, bounds);
+          await page.keyboard.press("Space");
+          ok(`${vp.name} portfolio ${id}: Space closes disclosure`, (await readTable(page, id)).panelHidden);
+        } else {
+          ok(`${vp.name} portfolio ${mode} ${id}: hidden canvas, expanded table`,
+            !t.canvasShown && t.expanded === "true" && !t.panelHidden, t);
+        }
+      }
+      ok(`${vp.name} portfolio ${mode}: no uncaught page errors`, errors.length === 0, errors);
+    } finally { await ctx.close(); }
+  }
+}
+
 // Every canvas on these pages has an accessible name (acceptance 3).
 async function allNamed(browser, base, vp) {
   for (const p of ["/dashboard/", "/dashboard/risk-profiler/"]) {
@@ -277,7 +344,10 @@ async function allNamed(browser, base, vp) {
       await timeGap(browser, base, vp);
       await risk(browser, base, vp);
       await allNamed(browser, base, vp);
+      await portfolio(browser, base, vp);
     }
+    // 1280px desktop at 200% browser zoom has a 640 CSS-pixel viewport.
+    await portfolio(browser, base, { name: "200% effective zoom", width: 640, height: 450 });
   } finally {
     await browser.close();
     server.close();
