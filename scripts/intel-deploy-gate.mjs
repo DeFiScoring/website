@@ -49,12 +49,15 @@ try {
     configText,
     configCheck: { ok: r.configErrors.length === 0, placeholders: r.placeholders },
     migrationsCheck: { ok: r.migrationErrors.length === 0 },
+    provisionedCheck: r.provisioned,
+    deployArgsOk: r.deployArgsOk,
     credentialPresent: typeof env.CLOUDFLARE_API_TOKEN === "string" && env.CLOUDFLARE_API_TOKEN.length > 0,
     accountPresent: typeof env.CLOUDFLARE_ACCOUNT_ID === "string" && env.CLOUDFLARE_ACCOUNT_ID.length > 0,
     accountIsolationVerified: separateAccountVerified(env.CLOUDFLARE_ACCOUNT_ID, productionAccount),
   });
   if (!r.ok) for (const e of r.errors) console.log(`infra check: ${e.rule}: ${e.detail}`);
   if (r.placeholders.length) console.log(`not provisioned: ${r.placeholders.join(", ")}`);
+  if (!r.provisioned.ok) for (const p of r.provisioned.problems) console.log(`provisioned allowlist: ${p.rule}: ${p.detail}`);
 } catch (e) {
   console.log(`intel deploy gate: cannot evaluate (${e.message}); refusing`);
   decision = { allowed: false, reasons: ["config-invalid"] };
