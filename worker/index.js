@@ -84,7 +84,7 @@ import {
 } from "./handlers/watched-wallets.js";
 import { handleScoreExplanation } from "./handlers/explain.js";
 import { authenticateApiKey, chargeApiRequest } from "./lib/api-keys.js";
-import { eraseAccountRiskData } from "./lib/account-delete.js";
+import { accountRiskDeleteFailure, eraseAccountRiskData } from "./lib/account-delete.js";
 import { collectAccountExport } from "./lib/account-export.js";
 import {
   handleApiKeysList, handleApiKeysCreate, handleApiKeysRevoke,
@@ -2253,19 +2253,9 @@ async function handleAccountDelete(request, env) {
   if (!env.HEALTH_DB) return json({ success: false, error: "HEALTH_DB binding unavailable" }, 503);
 
   const userId = auth.user.id;
-  let deleted;
-  try {
-    deleted = await eraseAccountRiskData(env.HEALTH_DB, userId);
-  } catch {
-    // Preserve the authenticated retry path when this batch rolls back.
-    return json({
-      success: false,
-      deleted: {},
-      wallets_erased: [],
-      notes: [],
-      errors: { account_risk: "delete_query_failed" },
-    }, 207);
-  }
+  const deleted = await eraseAccountRiskData(env.HEALTH_DB, userId).catch(() => null);
+  if (!deleted) return json(accountRiskDeleteFailure(), 207);
+
   const { results: walletRows } = await env.HEALTH_DB
     .prepare("SELECT wallet_address FROM wallet_connections WHERE user_id = ?")
     .bind(userId).all().catch(() => ({ results: [] }));

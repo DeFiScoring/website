@@ -47,6 +47,17 @@ export async function eraseAccountRiskData(db, userId) {
   return Object.fromEntries(tables.map((table, i) => [table, results[i].meta.changes]));
 }
 
+/** Leave the account and session in place so the caller can retry. */
+export function accountRiskDeleteFailure() {
+  return {
+    success: false,
+    deleted: {},
+    wallets_erased: [],
+    notes: [],
+    errors: { account_risk: "delete_query_failed" },
+  };
+}
+
 // [label (table), statement]. Every statement binds the user id once.
 export const USER_SCOPED = [
   ["alert_deliveries", "DELETE FROM alert_deliveries WHERE user_id = ?"],
