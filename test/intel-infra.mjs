@@ -252,7 +252,9 @@ check("createdObjects reads quoted and qualified names", JSON.stringify([...crea
 // directory, a synthetic config naming a synthetic database id. Applied to an
 // empty database, and on top of the prior schema (0001-0002, then 0003).
 const WRANGLER = path.join(root, "node_modules/.bin/wrangler");
-const wenv = { ...process.env, CLOUDFLARE_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "", WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true", CI: "1" };
+// No credential, no telemetry, and no Miniflare cf.json download: offline.
+const wenv = { ...process.env, CLOUDFLARE_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "", WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true", CLOUDFLARE_CF_FETCH_ENABLED: "false", CI: "1" };
+check("local emulation: no credential, telemetry off, Miniflare's cf.json fetch off", wenv.CLOUDFLARE_API_TOKEN === "" && wenv.WRANGLER_SEND_METRICS === "false" && wenv.CLOUDFLARE_CF_FETCH_ENABLED === "false");
 function localApply(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "intel-d1-local-"));
   fs.mkdirSync(path.join(dir, "migrations"));
