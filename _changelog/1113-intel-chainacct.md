@@ -1,0 +1,10 @@
+## Unreleased — Intel blockchain state and protocol accounting fixtures (#1113, INT-045)
+
+- New, internal only: `tools/intel/lib/chainacct.js`, BigInt accounting for token decimals and uint256 amounts. It covers:
+  - mint, burn and transfer ledgers;
+  - a lending-pool balance sheet with protocol-favouring rounding and share-inflation guards;
+  - latest, safe and finalized views with reorg refusal;
+  - lock, mint, burn and release bridge reconciliation, including dust and pending messages;
+  - look-through netting of wrapped, receipt and bridged claims.
+- New synthetic fixtures in `test/fixtures/intel/chain/` and `test/intel-chainacct.mjs`. Every invariant is checked by two independent methods, and the suite includes adversarial cases and a regression against `worker/lib/supply-netting.js`. No live chain, wallet or funds are involved.
+- The site and the production Worker are unchanged.
