@@ -65,7 +65,7 @@ const OFFLINE_NOTE = 'Copies you downloaded earlier are not changed or deleted. 
  */
 export function createJourney({ artifacts, grants, staff }) {
   const byVersion = new Map();
-  for (const a of artifacts) byVersion.set(a.version, { ...a, replaces: a.replaces ?? null, replaced_by: a.replaced_by ?? null, status: a.status ?? 'current' });
+  for (const a of artifacts) byVersion.set(a.version, { ...structuredClone(a), replaces: a.replaces ?? null, replaced_by: a.replaced_by ?? null, status: a.status ?? 'current' });
   return { artifacts: byVersion, grants: grants.map((g) => ({ ...g })), staff: { ...staff }, cases: new Map(), dedupe: new Map(), notices: new Map(), log: [] };
 }
 
@@ -116,6 +116,7 @@ export function submitChallenge(j, { viewer, version, target, link, reason, at }
 export function assign(j, case_id, { reviewers, conflicts = [], evidence_digest, at }) {
   const c = j.cases.get(case_id);
   if (!c) return { ok: false, reason: 'unknown_case' };
+  if (j.notices.has(case_id)) return { ok: false, reason: 'already_published' };
   c.panel = new ReviewPanel({ case_id, evidence_digest, artifact_digest: c.file.opened.artifact_digest, reviewers, conflicts });
   c.file.append('assigned', { reviewers: [...reviewers].sort(), recused: c.panel.recused }, at);
   c.recusals.push(...c.panel.recused);
@@ -127,6 +128,7 @@ export function assign(j, case_id, { reviewers, conflicts = [], evidence_digest,
 export function recuse(j, case_id, reviewer, at) {
   const c = j.cases.get(case_id);
   if (!c || !c.panel) return { ok: false, reason: 'not_assigned' };
+  if (j.notices.has(case_id)) return { ok: false, reason: 'already_published' };
   if (!c.panel.reviewers.includes(reviewer)) return { ok: false, reason: 'not_assigned' };
   const kept = c.panel.reviewers.filter((r) => r !== reviewer);
   // Any judgment already sealed by the recused reviewer is discarded, not revealed.
@@ -155,6 +157,7 @@ export function reviewerView(j, case_id, reviewer) {
 export function seal(j, case_id, reviewer, assessment, at) {
   const c = j.cases.get(case_id);
   if (!c || !c.panel) return { ok: false, reason: 'not_assigned' };
+  if (j.notices.has(case_id)) return { ok: false, reason: 'already_published' };
   const r = c.panel.submit(reviewer, assessment);
   if (r.ok) c.file.append('sealed', { reviewer, commitment: r.commitment }, at);
   return r;
@@ -164,6 +167,7 @@ export function seal(j, case_id, reviewer, assessment, at) {
 export function edit(j, case_id, digests, at) {
   const c = j.cases.get(case_id);
   if (!c || !c.panel) return { ok: false, reason: 'not_assigned' };
+  if (j.notices.has(case_id)) return { ok: false, reason: 'already_published' };
   c.panel.changeDigests(digests);
   c.file.append('edited', digests, at);
   if (['publication_pending'].includes(c.state)) c.state = 'in_review';
@@ -183,6 +187,7 @@ export function approverView(j, case_id, approver) {
 export function adjudicate(j, case_id, approver, ruling, at) {
   const c = j.cases.get(case_id);
   if (!c || approver !== j.staff.approver) return { ok: false, reason: 'not_authorised' };
+  if (j.notices.has(case_id)) return { ok: false, reason: 'already_published' };
   if (!c.panel || c.panel.sealed.size < 2) return { ok: false, reason: 'judgments_not_sealed' };
   const r = c.panel.adjudicate({ by: approver, ...ruling });
   if (r.ok) c.file.append('adjudicated', { by: approver, judgment: ruling.judgment }, at);
@@ -192,7 +197,7 @@ export function adjudicate(j, case_id, approver, ruling, at) {
 /** Fold the panel into the recipient-facing state without publishing. */
 export function settle(j, case_id) {
   const c = j.cases.get(case_id);
-  if (!c.panel) return c.state;
+  if (j.notices.has(case_id) || !c.panel) return c.state;
   const cmp = c.panel.compare();
   if (cmp.state === 'pending') c.state = c.panel.reviewers.length >= 2 ? 'in_review' : 'awaiting_assignment';
   else if (cmp.state === 'withheld') c.state = 'disputed';
@@ -214,6 +219,7 @@ export function publish(j, case_id, approver, { at, replacement, deliveries = []
   const c = j.cases.get(case_id);
   if (!c) return { ok: false, reason: 'unknown_case' };
   if (approver !== j.staff.approver) return { ok: false, reason: 'not_authorised' };
+  if (j.notices.has(case_id)) return { ok: false, reason: 'already_published' };
   const cmp = c.panel ? c.panel.compare() : { state: 'pending' };
   if (!['approved', 'adjudicated'].includes(cmp.state)) return { ok: false, reason: cmp.state === 'invalidated' ? 'stale_approval' : 'not_approved' };
   const cls = classify(cmp.judgment);
@@ -225,34 +231,49 @@ export function publish(j, case_id, approver, { at, replacement, deliveries = []
   });
   const suppressed = deliveries.length - live.length;
   let outcome = { replaced: [], unaffected: original.statements.map((s) => s.id).sort(), added: [], restricted: null };
+  let nextState = c.state, nextArtifact = null;
   if (cmp.judgment === 'new_observation') {
-    c.state = 'new_event';
+    nextState = 'new_event';
   } else if (cls.changes_value && cmp.decision !== 'uphold') {
     if (!replacement) return { ok: false, reason: 'replacement_required' };
+    if (typeof replacement.version !== 'string' || !replacement.version.trim() || !Array.isArray(replacement.statements)) return { ok: false, reason: 'invalid_replacement' };
+    if (j.artifacts.has(replacement.version)) return { ok: false, reason: 'replacement_version_exists' };
+    if (original.replaced_by || original.status !== 'current') return { ok: false, reason: 'version_already_superseded' };
+    const statements = structuredClone(replacement.statements);
+    if (statements.some((s) => !s || typeof s.id !== 'string' || !s.id || !Object.hasOwn(s, 'value')) ||
+        new Set(statements.map((s) => s.id)).size !== statements.length) return { ok: false, reason: 'invalid_replacement' };
     // Replaced: statements whose value differs in the replacement. Everything else still stands.
-    const after = new Map(replacement.statements.map((r) => [r.id, r.value]));
+    const after = new Map(statements.map((r) => [r.id, r.value]));
     const same = (s) => after.has(s.id) && canonicalJson(after.get(s.id)) === canonicalJson(s.value);
     const hit = original.statements.filter((s) => !same(s));
     outcome = {
       replaced: hit.map((s) => ({ id: s.id, effective_at: s.effective_at, before: s.value, after: after.has(s.id) ? after.get(s.id) : { status: 'withdrawn', value: null } })),
       unaffected: original.statements.filter(same).map((s) => s.id).sort(), added: [], restricted: null,
     };
-    j.artifacts.set(replacement.version, { ...original, version: replacement.version, statements: replacement.statements, available: replacement.available !== false,
-      replaces: original.version, replaced_by: null, status: 'current', published_at: at });
-    original.replaced_by = replacement.version;
-    original.status = cmp.judgment === 'withdrawal' ? 'withdrawn' : 'corrected';
-    c.replacement = replacement.version;
-    c.state = cmp.judgment === 'withdrawal' ? 'withdrawn' : 'corrected';
-    for (const g of j.grants) if (g.book_id === original.book_id && g.versions.includes(original.version) && !g.versions.includes(replacement.version)) g.versions.push(replacement.version);
+    nextArtifact = { ...structuredClone(original), version: replacement.version, statements, available: replacement.available !== false,
+      replaces: original.version, replaced_by: null, status: 'current', published_at: at };
+    nextState = cmp.judgment === 'withdrawal' ? 'withdrawn' : 'corrected';
   } else {
-    c.state = cmp.decision === 'uphold' ? 'upheld' : c.state;
+    nextState = cmp.decision === 'uphold' ? 'upheld' : c.state;
   }
-  const n = buildNotice({ caseFile: c.file, authority: approver, version: c.version, effective_at: at, outcome, deliveries: live });
+  // Prepare the notice before applying any version or case changes. If notice
+  // preparation fails, the reviewed case can retry with the original intact.
+  let n;
+  try { n = buildNotice({ caseFile: c.file, authority: approver, version: c.version, effective_at: at, outcome, deliveries: live }); }
+  catch (e) { if (e instanceof TypeError) return { ok: false, reason: 'invalid_notice_delivery' }; throw e; }
   if (!n.ok) return n;
+  if (nextArtifact) {
+    j.artifacts.set(nextArtifact.version, nextArtifact);
+    original.replaced_by = nextArtifact.version;
+    original.status = nextState;
+    c.replacement = nextArtifact.version;
+    for (const g of j.grants) if (g.book_id === original.book_id && g.versions.includes(original.version) && !g.versions.includes(nextArtifact.version)) g.versions.push(nextArtifact.version);
+  }
+  c.state = nextState;
   c.outcome = outcome;
   c.file.append('published', { state: c.state, replacement: c.replacement, digest: digest(n.notice) }, at);
-  j.notices.set(case_id, { ...n, suppressed });
-  return { ok: true, state: c.state, notice: n.notice, deliveries: n.deliveries, suppressed };
+  j.notices.set(case_id, structuredClone({ ...n, suppressed }));
+  return structuredClone({ ok: true, state: c.state, notice: n.notice, deliveries: n.deliveries, suppressed });
 }
 
 /* ---------- recipient side ---------- */
