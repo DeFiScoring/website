@@ -84,6 +84,10 @@ const regLane = reg([{ entry: "step", test: "test/step.mjs", status: "main" }]);
 check("fixture: a runner line recorded as main whose manifest lane is not runner fails", codes(regLane).join() === "registration-not-in-runner" && /lane workflow-step/.test(regLane[0].message), regLane);
 const regStale = reg([{ entry: "alpha", test: "test/alpha.mjs", status: "requested" }]);
 check("fixture: a runner line still recorded as requested that already runs fails (stale registration)", codes(regStale).join() === "registration-stale", regStale);
+const regWrongFile = reg([{ entry: "alpha", test: "test/other.mjs", status: "main" }]);
+check("fixture: a main registration naming a different script fails", codes(regWrongFile).join() === "registration-file-mismatch" && /test\/other\.mjs/.test(regWrongFile[0].message) && /test\/alpha\.mjs/.test(regWrongFile[0].message), regWrongFile);
+const regNoFile = reg([{ entry: "alpha", status: "main" }]);
+check("fixture: a main registration missing its script fails", codes(regNoFile).join() === "registration-file-mismatch", regNoFile);
 check("registrations: a requested line with no runner entry yet is not a problem", reg([{ entry: "gamma", test: "test/gamma.mjs", status: "requested" }]).length === 0);
 check("the contract index's runner registrations were read", Array.isArray(facts.registrations) && facts.registrations.length > 100, facts.registrations?.length);
 
@@ -113,6 +117,17 @@ check("fixture: a manifest entry naming a workflow step that is not there fails"
   codes(noStep).includes("workflow-stale"), noStep);
 const unknownWf = goodManifest(); unknownWf.entries[2].workflows.push(".github/workflows/nope.yml");
 check("fixture: a manifest entry naming a workflow file that does not exist fails", codes(run("unknown-wf", {}, unknownWf)).join() === "workflow-unknown");
+
+const malformedRunner = tree("malformed-runner", base());
+writeFileSync(path.join(malformedRunner, "test", "run.mjs"), "const SUITE_LIST = [];\n");
+const malformedProblems = checkManifest(goodManifest(), readFacts(malformedRunner));
+check("fixture: an unreadable SUITES declaration fails rather than skipping registration checks",
+  codes(malformedProblems).join() === "runner-unreadable" && malformedProblems[0].file === "test/run.mjs", malformedProblems);
+const missingRunner = tree("missing-runner", base());
+rmSync(path.join(missingRunner, "test", "run.mjs"));
+const missingRunnerProblems = checkManifest(goodManifest(), readFacts(missingRunner));
+check("fixture: a missing runner file fails and cannot be considered a readable SUITES declaration",
+  codes(missingRunnerProblems).includes("missing-file") && codes(missingRunnerProblems).includes("runner-unreadable"), missingRunnerProblems);
 
 const notRun = run("not-run", { run: [] });
 check("fixture: a runner entry that test/run.mjs does not run fails", codes(notRun).join() === "runner-missing", notRun);
@@ -149,7 +164,7 @@ check("fixture: a runner suite run again by name in a workflow that runs npm tes
 dupRun.entries[1].rerun = { reason: "writes a report artifact" };
 check("fixture: the same rerun with a stated reason is accepted", run("dup-run-ok", { workflows: { "w.yml": WF, "n.yml": NPM } }, dupRun).length === 0);
 
-const idx = (status, entry = "alpha") => ({ registrations: [{ file: "test/run.mjs", entry, status, pr: 1 }, { file: "worker/index.js", entry: "x", status: "main", pr: 2 }] });
+const idx = (status, entry = "alpha") => ({ registrations: [{ file: "test/run.mjs", entry, test: `test/${entry}.mjs`, status, pr: 1 }, { file: "worker/index.js", entry: "x", status: "main", pr: 2 }] });
 check("fixture: a contract-index runner line recorded as on main for a runner entry agrees", run("reg-ok", { index: idx("main") }).length === 0);
 const regStaleIndex = run("reg-stale", { index: idx("requested") });
 check("fixture: a contract-index runner line still \"requested\" for a suite already in the runner fails (one source)",
@@ -196,3 +211,4 @@ check("listFiles covers test/*.mjs|cjs and test/acceptance/, not test/lib or dat
 rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${passed}/${passed + failed} passed`);
 process.exitCode = failed ? 1 : 0;
+
