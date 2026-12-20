@@ -76,12 +76,14 @@
     "per_model_concurrency": 1,
     "memory_budget_mb": "hardware.memory_mb_available - memory_reserve_mb (default 1024)",
     "default_timeout_ms": 30000,
-    "max_prompt_bytes": 262144
+    "max_prompt_bytes": 262144,
+    "queue_timeout_ms": 60000
   },
   "invariants": [
     "No route without a licence-qualified, unrevoked model and evidenced capability.",
     "Running tasks never exceed max_concurrent or per_model_concurrency; queued tasks never exceed max_queue; resident model memory never exceeds the budget.",
     "Overload is refused immediately (overloaded/queue_full), never queued without bound.",
+    "A queued task that has not started within queue_timeout_ms resolves as overloaded/queue_timeout, so a stuck runtime holding every slot cannot strand the queue.",
     "A slot is released only when the runtime settles, so a runtime that ignores cancellation cannot cause overcommit (reported as stuck).",
     "Every submission resolves exactly once with a declared outcome."
   ]

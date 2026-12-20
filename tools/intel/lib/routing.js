@@ -107,7 +107,7 @@ export function route(task, { registry, hardware, policy = {} } = {}) {
 
 /* ───────────────────────── scheduler ───────────────────────── */
 
-const DEFAULT_LIMITS = Object.freeze({ max_concurrent: 2, max_queue: 8, per_model_concurrency: 1, memory_budget_mb: null, default_timeout_ms: 30_000, max_prompt_bytes: 256 * 1024 });
+const DEFAULT_LIMITS = Object.freeze({ max_concurrent: 2, max_queue: 8, per_model_concurrency: 1, memory_budget_mb: null, default_timeout_ms: 30_000, max_prompt_bytes: 256 * 1024, queue_timeout_ms: 60_000 });
 
 /**
  * A bounded scheduler. submit() always resolves to a result:
@@ -115,7 +115,7 @@ const DEFAULT_LIMITS = Object.freeze({ max_concurrent: 2, max_queue: 8, per_mode
  */
 export function createScheduler({ registry, hardware, runtime, limits = {}, policy = {}, now = () => Date.now() } = {}) {
   const L = { ...DEFAULT_LIMITS, ...limits };
-  for (const k of ['max_concurrent', 'per_model_concurrency', 'default_timeout_ms', 'max_prompt_bytes']) if (!isInt(L[k], 1)) throw new Error(`invalid limit ${k}`);
+  for (const k of ['max_concurrent', 'per_model_concurrency', 'default_timeout_ms', 'max_prompt_bytes', 'queue_timeout_ms']) if (!isInt(L[k], 1)) throw new Error(`invalid limit ${k}`);
   if (!isInt(L.max_queue)) throw new Error('invalid limit max_queue');
   const memoryBudget = isInt(L.memory_budget_mb, 1) ? L.memory_budget_mb : Math.max(0, (hardware?.memory_mb_available ?? 0) - (isInt(policy.memory_reserve_mb) ? policy.memory_reserve_mb : 1024));
   if (!runtime || typeof runtime.generate !== 'function') throw new Error('runtime adapter required');
@@ -131,6 +131,7 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
     if (job.done) return;
     job.done = true;
     clearTimeout(job.timer);
+    clearTimeout(job.queueTimer);
     if (job.onAbort && job.signal) job.signal.removeEventListener('abort', job.onAbort);
     stats[result.outcome] = (stats[result.outcome] ?? 0) + 1;
     job.resolve({ task_id: job.task?.task_id ?? null, model_id: job.route?.model_id ?? null, queued_ms: (job.started ?? now()) - job.enqueued, run_ms: job.started != null ? now() - job.started : 0, ...result });
@@ -164,6 +165,7 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
   };
 
   const start = (job) => {
+    clearTimeout(job.queueTimer);
     job.started = now();
     if (!resident.has(job.route.model_id)) resident.set(job.route.model_id, { memory_mb: job.route.memory_mb, active: 0 });
     resident.get(job.route.model_id).active++;
@@ -228,6 +230,13 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
       if (running.size < L.max_concurrent && queue.length === 0 && canStart(job)) return start(job);
       if (queue.length >= L.max_queue) return finish(job, { outcome: 'overloaded', code: 'queue_full' });
       queue.push(job);
+      // Bounded wait: a queued job that has not started within queue_timeout_ms resolves as
+      // overloaded/queue_timeout, so a stuck runtime holding every slot cannot strand the queue.
+      job.queueTimer = setTimeout(() => {
+        const qi = queue.indexOf(job);
+        if (qi >= 0) { queue.splice(qi, 1); finish(job, { outcome: 'overloaded', code: 'queue_timeout' }); }
+      }, L.queue_timeout_ms);
+      job.queueTimer.unref?.();
       stats.peak_queue = Math.max(stats.peak_queue, queue.length);
       pump();
     });

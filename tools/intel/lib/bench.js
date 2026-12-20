@@ -53,6 +53,8 @@ export const PROTOCOL_FIELDS = Object.freeze(['bench_version', 'max_output_bytes
 const ANSWER_KEYS_FORBIDDEN_IN_TASKS = ['answer', 'answers', 'expected', 'solution', 'canary', 'gold', 'label'];
 const ID = /^[a-z0-9][a-z0-9._:/-]{0,127}$/;
 const AUTH_REF = /^[A-Za-z0-9#._:/-]{3,200}$/;
+/** A choice id is an opaque, single-line label: no whitespace, no free text. */
+const CHOICE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 /** Format check only. Whether the reference is a real, current owner authorization is decided by an injected verifier. */
 export const isAuthorizationRef = (s) => typeof s === 'string' && AUTH_REF.test(s);
 const DEFAULTS = Object.freeze({ repetitions: 3, warmup_runs: 1, seed: 1122, max_prompt_bytes: 64 * 1024, max_output_bytes: 4096, settle_grace_ms: 1000 });
@@ -216,6 +218,28 @@ export function findLeaks(task, answer) {
 }
 
 /**
+ * Choice ids are the one place an answer may appear, so they are checked on their own.
+ * The approved candidate set is the closed-set answers: the answer of every task that
+ * declares choices, each of which is one of its own task's ids (checked at load).
+ * - An id may equal a closed-set answer exactly: closed-set tasks share a label vocabulary.
+ * - An id may not contain a closed-set answer inside a longer label.
+ * - An id may not contain any other answer literal (exact free text, citation, list, regex
+ *   example) from any task.
+ * Canaries in ids are caught by the full-prompt canary check.
+ */
+function checkChoiceIds(tasks, answers) {
+  const closed = new Set(tasks.filter((t) => t.input.choices).map((t) => normalize(answers[t.task_id].value)));
+  const open = tasks.flatMap((t) => leakNeedles(t.scorer, answers[t.task_id]).slice(1)).filter((l) => !closed.has(l));
+  for (const t of tasks) {
+    for (const c of t.input.choices ?? []) {
+      const id = normalize(c.id);
+      if (open.some((l) => id.includes(l))) refuse('heldout_leak', `${t.task_id}: choice id carries an answer literal`);
+      for (const l of closed) if (id !== l && id.includes(l)) refuse('heldout_leak', `${t.task_id}: choice id embeds a closed-set answer in a longer label`);
+    }
+  }
+}
+
+/**
  * Load a held-out dataset. Returns { meta, tasks, answerKey, dataset_sha256, answers_sha256 }.
  * `tasks` carries no answers. `answerKey` is a separate frozen Map used only by the scorer.
  * Throws BenchRefusal on any isolation or schema problem.
@@ -242,6 +266,12 @@ export function loadDataset(tasksDoc, answersDoc) {
     if (!t.input || typeof t.input.prompt !== 'string') refuse('invalid_task', `${t.task_id}: input.prompt`);
     for (const c of t.input.context ?? []) if (typeof c?.path !== 'string' || typeof c?.text !== 'string') refuse('invalid_task', `${t.task_id}: context`);
     if (t.input.choices && (!Array.isArray(t.input.choices) || t.input.choices.some((c) => typeof c?.id !== 'string' || typeof c?.description !== 'string'))) refuse('invalid_task', `${t.task_id}: choices`);
+    if (t.input.choices) {
+      const bad = t.input.choices.find((c) => !CHOICE_ID.test(c.id));
+      if (bad) refuse('invalid_task', `${t.task_id}: choice id ${JSON.stringify(bad.id.slice(0, 40))} is not an opaque single-line label`);
+      const ids = t.input.choices.map((c) => normalize(c.id));
+      if (new Set(ids).size !== ids.length) refuse('invalid_task', `${t.task_id}: duplicate choice ids`);
+    }
     const lim = t.limits ?? {};
     const shaped = { task_id: t.task_id, kind: t.kind, risk: t.risk, context_tokens: Math.ceil(new TextEncoder().encode(renderPrompt(t)).length / 4), max_output_tokens: lim.max_output_tokens, timeout_ms: lim.timeout_ms };
     const bad = validateTask(shaped);
@@ -265,6 +295,7 @@ export function loadDataset(tasksDoc, answersDoc) {
     const u = normalize(renderGuarded(t));
     if (literals.some((l) => u.includes(l))) refuse('heldout_leak', `${t.task_id}: another task's answer`);
   }
+  checkChoiceIds(tasks, answers);
 
   const answerKey = new Map(tasks.map((t) => [t.task_id, Object.freeze(structuredClone(answers[t.task_id]))]));
   return {
@@ -371,6 +402,14 @@ export async function runBenchmark({ dataset, runtime, model, authorization = nu
       if (!isAuthorizationRef(authorization)) refuse('authorization_required', `runtime kind "${runtimeKind}" is not a mock; pass an authorization reference`);
     }
     if (!model || typeof model.model_id !== 'string' || !ID.test(model.model_id)) refuse('model_required', 'model.model_id');
+    // The authorization is verified BEFORE any runtime call, warm-up included. A non-mock runtime
+    // runs only when the injected verifier returns exactly true; no verifier, false, a throw or a
+    // truthy non-boolean refuses the run (fail closed). There is no default verifier.
+    let authorizationVerified = false;
+    if (isAuthorizationRef(authorization) && typeof verifyAuthorization === 'function') {
+      try { authorizationVerified = (await verifyAuthorization(authorization, { runtime_kind: runtimeKind, model_id: model.model_id })) === true; } catch { authorizationVerified = false; }
+    }
+    if (runtimeKind !== 'mock' && !authorizationVerified) refuse('authorization_unverified', `runtime kind "${runtimeKind}" needs an authorization the injected verifier confirms; nothing was run`);
     const P = { ...DEFAULTS, params: {}, ...protocol };
     for (const k of ['repetitions']) if (!Number.isInteger(P[k]) || P[k] < 1 || P[k] > 100) refuse('invalid_protocol', k);
     for (const k of ['warmup_runs', 'seed', 'settle_grace_ms']) if (!Number.isInteger(P[k]) || P[k] < 0) refuse('invalid_protocol', k);
@@ -419,12 +458,8 @@ export async function runBenchmark({ dataset, runtime, model, authorization = nu
       params, max_prompt_bytes: P.max_prompt_bytes, max_output_bytes: P.max_output_bytes, settle_grace_ms: P.settle_grace_ms, scorers: [...SCORER_NAMES],
     };
     const measured = !clk.fake && !hardware && runtimeKind !== 'mock';
-    // runtime.kind is self-declared, so it can only take eligibility away. Eligibility also needs
-    // the injected verifier to confirm the authorization; there is no default verifier.
-    let authorizationVerified = false;
-    if (isAuthorizationRef(authorization) && typeof verifyAuthorization === 'function') {
-      try { authorizationVerified = (await verifyAuthorization(authorization, { runtime_kind: runtimeKind, model_id: model.model_id })) === true; } catch { authorizationVerified = false; }
-    }
+    // runtime.kind is self-declared, so it can only take eligibility away. A non-mock run got
+    // here only with a verified authorization (checked before the first call).
     const eligible = measured && !NON_EVIDENCE_RUNTIME_KINDS.includes(runtimeKind) && runtimeKind !== 'unknown' && authorizationVerified;
     const record = {
       record: RESULT_RECORD,

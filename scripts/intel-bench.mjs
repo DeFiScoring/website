@@ -64,6 +64,13 @@ if (opt.runtime && !isAuthorizationRef(opt.authorization)) {
 }
 if (opt.authorization && !opt.runtime) usage("--authorization is only meaningful with --runtime");
 if (opt.runtime && !opt.modelId) usage("--runtime needs --model-id");
+// The CLI has no trusted authorization verifier yet (the approval register is INT-049/051), so
+// it cannot confirm a reference. It fails closed: no non-mock runtime module is imported or run.
+// Library callers inject a verifier into runBenchmark({ verifyAuthorization }).
+if (opt.runtime) {
+  console.error("intel-bench: refused: authorization_unverified: no trusted authorization verifier is available to the CLI (INT-049/051), so a non-mock runtime cannot be confirmed. Nothing was loaded or run.");
+  process.exit(EXIT.authorization_required);
+}
 
 const readJson = (p) => { try { return JSON.parse(fs.readFileSync(path.resolve(root, p), "utf8")); } catch (e) { usage(`cannot read ${p}: ${e.message}`); } };
 let dataset;
@@ -96,7 +103,7 @@ const res = await runBenchmark({
 });
 if (!res.ok) {
   console.error(`intel-bench: refused: ${res.code}${res.detail ? `: ${res.detail}` : ""}`);
-  process.exit(res.code === "authorization_required" ? EXIT.authorization_required : DATASET_CODES.has(res.code) ? EXIT.dataset_refused : EXIT.refused);
+  process.exit(res.code === "authorization_required" || res.code === "authorization_unverified" ? EXIT.authorization_required : DATASET_CODES.has(res.code) ? EXIT.dataset_refused : EXIT.refused);
 }
 const text = serializeRecord(res.record);
 if (opt.out) fs.writeFileSync(path.resolve(process.cwd(), opt.out), text);

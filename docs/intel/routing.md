@@ -28,6 +28,7 @@ Among eligible models, the one with the smallest memory footprint wins, with tie
 | `memory_budget_mb` | available − reserve | Idle resident models are evicted, by id. A model bigger than the whole budget is `refused` / `insufficient_memory`. |
 | `timeout_ms` (task) / `default_timeout_ms` | 30 000 | `timeout`; the runtime's signal is aborted |
 | `max_prompt_bytes` | 256 KiB | `refused` / `prompt_too_large` |
+| `queue_timeout_ms` | 60 000 | A queued task that has not started by then resolves as `overloaded` / `queue_timeout`. A task that has started is not affected. |
 | output > `max_output_tokens` | — | `output_limit_exceeded`; the text is discarded |
 
 Cancellation uses an `AbortSignal`:
@@ -59,7 +60,7 @@ Every `submit()` resolves exactly once, to `{outcome, code, ...}`. It never thro
 | Registry entry malformed (null, no id) | skipped, as `malformed_entry` in `considered` |
 | Hardware unknown | `hardware_unknown` |
 | Burst beyond queue | `overloaded`, immediately |
-| Runtime hangs and ignores cancellation | `timeout` reported; slot held and shown as `stuck`; new work `overloaded` |
+| Runtime hangs and ignores cancellation | `timeout` reported; slot held and shown as `stuck`; new work `overloaded` (queue full) or, if queued, `overloaded` / `queue_timeout` after `queue_timeout_ms` |
 | Runtime throws or returns garbage | `runtime_error` (`malformed_runtime_output`) |
 | Duplicate in-flight `task_id` | `refused` / `duplicate_task_id` |
 

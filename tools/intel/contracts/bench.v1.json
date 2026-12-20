@@ -27,7 +27,7 @@
     "regex": "the trimmed output fully matches the expected pattern (anchored); score 0 or 1"
   },
   "trial_outcomes": ["completed", "timeout", "runtime_error", "output_limit_exceeded", "malformed_output"],
-  "refusal_codes": ["invalid_dataset", "heldout_metadata_missing", "heldout_flags_missing", "dataset_mismatch", "not_synthetic", "answers_in_task_file", "invalid_task", "invalid_answer", "unknown_scorer", "heldout_leak", "request_shape", "runtime_required", "authorization_required", "model_required", "invalid_protocol", "prompt_too_large", "runtime_ignored_cancel", "harness_error"],
+  "refusal_codes": ["invalid_dataset", "heldout_metadata_missing", "heldout_flags_missing", "dataset_mismatch", "not_synthetic", "answers_in_task_file", "invalid_task", "invalid_answer", "unknown_scorer", "heldout_leak", "request_shape", "runtime_required", "authorization_required", "authorization_unverified", "model_required", "invalid_protocol", "prompt_too_large", "runtime_ignored_cancel", "harness_error"],
   "measures": {
     "accuracy": "mean scorer score over all trials (non-completed trials score 0), overall and per kind; correct = trials with correct:true",
     "latency_ms": "p50, p95 (nearest rank) and max over completed trials, from the injected clock",
@@ -52,16 +52,16 @@
     "never": "the harness never sets qualified, never writes a model registry and never creates an evidence_ref"
   },
   "authorization": {
-    "rule": "a runtime whose kind is not 'mock' is refused (authorization_required) unless an authorization reference is supplied; the CLI refuses before importing the runtime module",
+    "rule": "a runtime whose kind is not 'mock' is refused (authorization_required) unless an authorization reference is supplied, and refused (authorization_unverified) unless the injected verifier confirms it BEFORE any runtime call, warm-up included; the CLI has no trusted verifier (INT-049/051) and refuses every non-mock runtime before importing its module",
     "format": "^[A-Za-z0-9#._:/-]{3,200}$",
-    "verification": "the format is checked by the library, and by the CLI before any runtime module is imported; authorization_verified is true only when the caller's injected verifyAuthorization(ref, {runtime_kind, model_id}) returns true. There is no default verifier (the CLI has none), so without one no result is qualification-eligible. A verified record is still only a candidate for independent review (INT-051)."
+    "verification": "the format is checked by the library, and by the CLI before any runtime module is imported; the caller's injected verifyAuthorization(ref, {runtime_kind, model_id}) is called once before the first runtime call and must return exactly true, or a non-mock run is refused with nothing executed (fail closed: no verifier, false, a throw or a truthy non-boolean all refuse). There is no default verifier. authorization_verified records the result. runtime_kind is self-declared, so a fake non-mock adapter with a verified authorization is recorded as measured: the record is only a candidate for independent review (INT-051), never qualification."
   },
   "isolation": {
     "heldout_flags": { "split": "heldout", "may_train": false, "may_index": false, "may_retrieve": false },
     "flags_required_on": ["tasks.metadata", "answers.metadata"],
     "synthetic_only": true,
     "forbidden_task_keys": ["answer", "answers", "expected", "solution", "canary", "gold", "label"],
-    "leak_rule": "no answer canary in any rendered prompt; no answer literal (exact value, citation path:line, the whole expected set, a regex example) of any task anywhere in any task's prompt, context or choice descriptions (only choice ids are exempt); checked at load (refuses the dataset) and again on every runtime request (refuses the run)",
+    "leak_rule": "no answer canary in any rendered prompt; no answer literal (exact value, citation path:line, the whole expected set, a regex example) of any task anywhere in any task's prompt, context or choice descriptions (only choice ids are exempt); choice ids must be opaque single-line labels matching ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$, unique within a task (case-insensitive), may equal a closed-set answer only exactly (a shared label vocabulary), and may not contain any other answer literal or embed a closed-set answer in a longer label; checked at load (refuses the dataset) and again on every runtime request (refuses the run)",
     "answer_key_rule": "every answer carries a canary of at least 16 characters; a regex answer carries an example; the canonical rendering of each answer must score correct under its own scorer; a closed-set (choices) task uses the exact scorer and its answer is one of the declared choices",
     "owner": "INT-062 (DeFiScoring/website#1130), not built yet: this contract's rule is the interim guard"
   },

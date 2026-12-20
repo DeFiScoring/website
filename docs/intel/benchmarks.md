@@ -82,6 +82,21 @@ the harness enforces an interim rule, written in the contract under `isolation`.
   answer is one of them by design. A choice's description is checked like the
   prompt, so an answer written into a description is a leak, and so is a label
   anywhere in a log excerpt.
+
+  Because ids are exempt, they are checked on their own rules
+  (`invalid_task` or `heldout_leak` at load):
+  - an id is an opaque single-line label matching
+    `^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`, so no whitespace, newlines, paths or
+    free text;
+  - ids are unique within a task, ignoring case;
+  - the approved candidate set is the closed-set answers. An id may equal one of
+    them exactly, because closed-set tasks share a label vocabulary, but may not
+    embed one inside a longer label;
+  - an id may not contain any other answer literal (a free-text exact answer, a
+    citation, a list or a regex example) from any task.
+
+  These are literal checks. They cannot show that a model has not seen
+  semantically equivalent data; that is INT-062.
 - **Self-consistent answer key.** The answer key must score its own canonical
   answer as correct, or the dataset is refused (`invalid_answer`). For example, a
   regex answer's `example` must match its own pattern. A regex answer must have
@@ -203,17 +218,23 @@ review. It does not mean the model is qualified, and nothing in this harness
 makes it so.
 
 A runtime whose `kind` is not `mock` is refused with `authorization_required`
-unless a well-formed authorization reference is supplied. The CLI checks that
-`--authorization` is present and well formed before it imports a `--runtime`
-module, so an unauthorized adapter's top-level code never runs. A test checks
-this with a module that would leave a marker.
+unless a well-formed authorization reference is supplied.
 
-A well-formed reference lets a run proceed, but it does not make the result
-eligible. Eligibility also needs `authorization_verified`, which only an
-injected verifier can set. The intended verifier checks the reference against
-the owner's approval register and the model registry (INT-051). Neither exists
-yet, so there is no default verifier and the CLI has none. Until one is wired
-in, no record is ever `qualification_eligible`.
+**The authorization is verified before anything runs.** `runBenchmark` calls the
+injected `verifyAuthorization(ref, {runtime_kind, model_id})` once, before the
+first runtime call, warm-up included. A non-mock run proceeds only if it returns
+exactly `true`. No verifier, `false`, a throw or a truthy non-boolean all refuse
+the run with `authorization_unverified`, and the runtime is never called.
+
+The intended verifier checks the reference against the owner's approval
+register and the model registry (INT-049/051). Neither exists yet, so there is
+no default verifier. The CLI therefore fails closed: it refuses every
+`--runtime` with `authorization_unverified` (exit 3) before importing the
+module, even with a well-formed reference. It checks that `--authorization` is
+present and well formed first, also before import. Tests check both with a
+module that would leave a marker if imported. Only library callers that inject
+a verifier can run a non-mock runtime, and the tests do so only with synthetic
+adapters.
 
 ## How a future authorized run would work
 
@@ -233,7 +254,10 @@ None of these steps has been done.
    node scripts/intel-bench.mjs --runtime <adapter.mjs> --authorization <approval ref> --model-id <id> --model-digest sha256:<digest> --out result.json
    ```
 
-   Use the real clock: no `--deterministic`.
+   Use the real clock: no `--deterministic`. Today this command is refused
+   with `authorization_unverified` until a trusted verifier is wired into the
+   CLI (INT-049/051).
+
 5. An independent reviewer checks the record: the digest, `protocol_sha256`,
    `dataset_sha256`, the authorization, the hardware and the per-kind metrics. The
    reviewer then decides whether the INT-051 registry entry gets
@@ -248,6 +272,8 @@ None of these steps has been done.
 | Dataset missing held-out flags, not synthetic, mismatched or malformed | `loadDataset` throws `BenchRefusal`; the CLI exits 4 |
 | Answer, canary or another task's answer in a prompt or context | `heldout_leak` at load (exit 4), or at request time (run refused, runtime not called for that request) |
 | Non-mock runtime without authorization | `authorization_required`; exit 3; runtime not called or imported |
+| Non-mock runtime whose authorization the verifier does not confirm, or no verifier | `authorization_unverified` before any call; CLI exit 3 before import |
+| Choice id that is not an opaque label, duplicated, or carries an answer literal | `invalid_task` or `heldout_leak` at load; exit 4 |
 | Runtime hangs but honours its abort | Trial `timeout` after `limits.timeout_ms`; the run continues |
 | Runtime keeps running after its abort | Run refused with `runtime_ignored_cancel` once `settle_grace_ms` (default 1000) passes; the next trial never starts |
 | Runtime rejects or throws | Trial `runtime_error` |
@@ -271,9 +297,13 @@ concurrency and memory limits do not apply here.
   Canaries only flag contamination after the fact.
 - The harness checks the authorization reference's format. Whether it names a
   real, current approval is decided by an injected verifier, and none exists
-  yet (INT-051), so no record is eligible today.
+  yet (INT-049/051). Until it does, the CLI runs no non-mock runtime and no
+  record is eligible.
 - `runtime.kind` is self-declared. A runtime that falsely claims `mock` only makes
-  its results ineligible, so the error can only remove eligibility, never grant it.
+  its results ineligible. A fake adapter that claims a non-mock kind, run by a
+  library caller with a verified authorization, is recorded as `measured`. That
+  record is synthetic, not model evidence: it is at most a candidate for
+  independent review, and the benchmark never marks a model qualified.
 - Latency includes harness overhead and, for a real runtime, any model load on
   the first warm-up call. Warm-up runs on the first task only.
 - Token counts come from the runtime adapter and are not verified.

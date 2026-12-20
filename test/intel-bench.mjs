@@ -231,13 +231,14 @@ check("mock run: measured false, qualification_eligible false, not_capability_ev
 {
   // Library-level check of the eligibility rule with a synthetic non-mock adapter (no model behind it).
   const approvalRef = "#1122/approval-fixture";
+  const ok = (ref) => ref === approvalRef;
   const real = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL, authorization: approvalRef, verifyAuthorization: (ref) => ref === approvalRef, protocol: { repetitions: 1, warmup_runs: 0 } });
   check("verified authorization, non-mock run on the real clock: measured, eligible for review, never 'qualified'", real.ok && real.record.provenance.measured && real.record.provenance.authorization_verified === true && real.record.provenance.qualification_eligible && real.record.provenance.evidence_status === "candidate_pending_independent_review" && real.record.provenance.authorization === approvalRef, real.record?.provenance);
-  const fake = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic", clock: B.fakeClock() }), model: MODEL, authorization: approvalRef, protocol: { repetitions: 1, warmup_runs: 0 }, clock: B.fakeClock() });
+  const fake = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic", clock: B.fakeClock() }), model: MODEL, authorization: approvalRef, verifyAuthorization: ok, protocol: { repetitions: 1, warmup_runs: 0 }, clock: B.fakeClock() });
   check("authorized non-mock run on a fake clock: not measured, not eligible", fake.ok && !fake.record.provenance.measured && !fake.record.provenance.qualification_eligible);
-  const hw = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL, authorization: approvalRef, protocol: { repetitions: 1, warmup_runs: 0 }, hardware: FIXED_HW });
+  const hw = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL, authorization: approvalRef, verifyAuthorization: ok, protocol: { repetitions: 1, warmup_runs: 0 }, hardware: FIXED_HW });
   check("authorized non-mock run with injected hardware: not measured, not eligible", hw.ok && !hw.record.provenance.measured && !hw.record.provenance.qualification_eligible);
-  const td = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "test-double" }), model: MODEL, authorization: approvalRef, protocol: { repetitions: 1, warmup_runs: 0 } });
+  const td = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "test-double" }), model: MODEL, authorization: approvalRef, verifyAuthorization: ok, protocol: { repetitions: 1, warmup_runs: 0 } });
   check("authorized test-double runtime: not eligible", td.ok && !td.record.provenance.qualification_eligible && td.record.provenance.evidence_status === "not_capability_evidence");
 }
 {
@@ -286,19 +287,48 @@ console.log("CLI");
   check("choice ids alone remain allowed: the shipped closed-set tasks still load", ds.tasks.some((t) => t.input.choices));
 }
 {
-  // F2: a format-valid reference is not enough; eligibility needs the injected verifier to say yes.
+  // 2026-12-20 follow-up: choice ids are opaque labels, and only closed-set answers may be ids.
+  const cf = (t) => t.tasks.find((k) => k.task_id === "cf-01").input.choices;
+  {
+    const t = tasksDoc(), a = answersDoc();
+    a.answers["lt-02"].value = "ORACLE-TWAP-WINDOW";
+    const ok = B.loadDataset(tasksDoc(), a); // the changed open answer loads on its own
+    cf(t).push({ id: "ORACLE-TWAP-WINDOW", description: "distractor" });
+    check("an unrelated open-ended held-out answer used as a distractor id is refused", ok.tasks.length > 0 && refusedWith(() => B.loadDataset(t, a), "heldout_leak"));
+  }
+  { const t = tasksDoc(); cf(t).push({ id: "test/oracle-twap.mjs", description: "distractor" });
+    check("a path-shaped id (another task's answer) is refused as a non-opaque id", refusedWith(() => B.loadDataset(t, answersDoc()), "invalid_task")); }
+  { const t = tasksDoc(); cf(t).push({ id: "FP-X\ntest/oracle-twap.mjs is the answer", description: "distractor" });
+    check("a multiline choice id carrying free text is refused", refusedWith(() => B.loadDataset(t, answersDoc()), "invalid_task")); }
+  { const t = tasksDoc(); cf(t).push({ id: "FP TIMEOUT", description: "distractor" });
+    check("a choice id with whitespace is refused", refusedWith(() => B.loadDataset(t, answersDoc()), "invalid_task")); }
+  { const t = tasksDoc(); cf(t).push({ id: "fp-assert", description: "duplicate after normalisation" });
+    check("duplicate choice ids (case-insensitive) are refused", refusedWith(() => B.loadDataset(t, answersDoc()), "invalid_task")); }
+  { const t = tasksDoc(); cf(t).push({ id: "FP-OOM-HINT", description: "distractor" });
+    check("a closed-set answer embedded in a longer distractor id is refused", refusedWith(() => B.loadDataset(t, answersDoc()), "heldout_leak")); }
+  check("shared closed-set vocabulary (another closed-set task's answer as an exact distractor id) still loads", ds.tasks.filter((t) => t.input.choices).length >= 2 && ds.tasks.find((t) => t.task_id === "cf-01").input.choices.some((c) => c.id === "FP-OOM"));
+}
+{
+  // F2 + 2026-12-20 follow-up: a format-valid reference is not enough, and the verifier runs
+  // BEFORE any runtime call. Anything but an exact `true` refuses the run and calls nothing.
   const ref = "#1122/approval-fixture";
-  const run = (extra) => B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL, authorization: ref, protocol: { repetitions: 1, warmup_runs: 0 }, ...extra });
-  const none = await run({});
-  check("non-mock run with a format-valid reference but no verifier: measured, NOT eligible, not evidence", none.ok && none.record.provenance.measured && none.record.provenance.authorization_verified === false && !none.record.provenance.qualification_eligible && none.record.provenance.evidence_status === "not_capability_evidence");
-  const no = await run({ verifyAuthorization: () => false });
-  check("verifier says no: not eligible", no.ok && !no.record.provenance.qualification_eligible);
-  const throws = await run({ verifyAuthorization: () => { throw new Error("register unavailable"); } });
-  check("verifier throws: not eligible (fails closed)", throws.ok && !throws.record.provenance.qualification_eligible && throws.record.provenance.authorization_verified === false);
-  const truthy = await run({ verifyAuthorization: () => "yes" });
-  check("verifier must return exactly true: a truthy string is not enough", truthy.ok && !truthy.record.provenance.qualification_eligible);
-  const yes = await run({ verifyAuthorization: (r, ctx) => r === ref && ctx.runtime_kind === "local-synthetic" && ctx.model_id === MODEL.model_id });
-  check("verifier receives the reference, runtime kind and model id, and true makes the run eligible", yes.ok && yes.record.provenance.qualification_eligible === true);
+  const attempt = async (extra) => { const spy = spyRuntime({ kind: "local-synthetic" }); const res = await B.runBenchmark({ dataset: ds, runtime: spy, model: MODEL, authorization: ref, protocol: { repetitions: 1, warmup_runs: 1 }, ...extra }); return { res, calls: spy.seen.length }; };
+  for (const [name, extra] of [
+    ["no verifier", {}],
+    ["verifier says no", { verifyAuthorization: () => false }],
+    ["verifier throws", { verifyAuthorization: () => { throw new Error("register unavailable"); } }],
+    ["verifier returns a truthy string", { verifyAuthorization: () => "yes" }],
+    ["async verifier resolves false", { verifyAuthorization: async () => false }],
+  ]) {
+    const { res, calls } = await attempt(extra);
+    check(`non-mock run, format-valid reference, ${name}: refused authorization_unverified with zero runtime calls (warm-up included)`, !res.ok && res.code === "authorization_unverified" && calls === 0, { code: res.code, calls });
+  }
+  let order = [];
+  const ordered = spyRuntime({ kind: "local-synthetic" });
+  const og = ordered.generate.bind(ordered); ordered.generate = (req) => { order.push("call"); return og(req); };
+  const yes = await B.runBenchmark({ dataset: ds, runtime: ordered, model: MODEL, authorization: ref, verifyAuthorization: async (r, ctx) => { order.push("verify"); return r === ref && ctx.runtime_kind === "local-synthetic" && ctx.model_id === MODEL.model_id; }, protocol: { repetitions: 1, warmup_runs: 1 } });
+  check("verifier receives the reference, runtime kind and model id; true lets the run proceed and makes it eligible", yes.ok && yes.record.provenance.qualification_eligible === true && yes.record.provenance.authorization_verified === true);
+  check("…and verification happened before the first runtime call", order[0] === "verify" && order.filter((x) => x === "verify").length === 1 && order.length > 1, order.slice(0, 3));
   const liar = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "mock" }), model: MODEL, authorization: ref, verifyAuthorization: () => true, protocol: { repetitions: 1, warmup_runs: 0 } });
   check("a runtime that declares itself 'mock' is never eligible, even with a verified authorization", liar.ok && !liar.record.provenance.qualification_eligible);
 }
@@ -341,8 +371,8 @@ const cli = (...a) => spawnSync(process.execPath, [path.join(root, "scripts/inte
     check(`CLI malformed --authorization ${JSON.stringify(bad.slice(0, 12))} exits 3 before import`, r.status === 3 && !fs.existsSync(marker), r.status);
   }
   const approvedRun = cli("--runtime", mod, "--authorization", "#1122/approval-fixture", "--model-id", "local/test-double", "--quiet", "--repetitions", "1", "--warmup", "0", "--out", path.join(tmp, "td.json"));
-  const td = approvedRun.status === 0 && JSON.parse(fs.readFileSync(path.join(tmp, "td.json"), "utf8"));
-  check("CLI --runtime with --authorization runs; a test-double is still not eligible", approvedRun.status === 0 && td.provenance.runtime_kind === "test-double" && td.provenance.qualification_eligible === false && td.provenance.authorization === "#1122/approval-fixture", approvedRun.stderr);
+  check("CLI --runtime with a well-formed --authorization still exits 3: the CLI has no trusted verifier (fails closed)", approvedRun.status === 3 && /authorization_unverified/.test(approvedRun.stderr), approvedRun.status);
+  check("…and the runtime module was never imported, and no result was written", !fs.existsSync(marker) && !fs.existsSync(path.join(tmp, "td.json")));
   check("CLI --runtime without --model-id exits 2", cli("--runtime", mod, "--authorization", "#1122/x").status === 2);
   check("CLI unknown flag exits 2", cli("--bogus").status === 2);
   check("CLI --authorization without --runtime exits 2", cli("--authorization", "#1122/x").status === 2);

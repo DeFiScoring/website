@@ -159,6 +159,27 @@ check('valid task passes', validateTask(T()) === null);
   check('stuck runtime: slot freed once it finally settles; late output discarded', s.snapshot().running === 0 && s.snapshot().stats.completed === 0);
 }
 {
+  // 2026-12-20 follow-up: a stuck runtime with max_queue > 0 must not strand queued work.
+  let finishStuck;
+  const stuckRt = { name: 'stuck', kind: 'mock', generate() { return new Promise((res) => { finishStuck = () => res({ text: 'late' }); }); } };
+  const s = createScheduler({ registry: REGISTRY, hardware: HW, runtime: stuckRt, limits: { max_concurrent: 1, max_queue: 2, queue_timeout_ms: 40 } });
+  const r1 = await s.submit(T({ task_id: 'qd-1', timeout_ms: 10 }));
+  check('queue deadline: stuck runtime holds the only slot after its timeout', r1.outcome === 'timeout' && s.snapshot().stuck === 1);
+  const t0 = Date.now();
+  const [q2, q3] = await Promise.race([Promise.all([s.submit(T({ task_id: 'qd-2' })), s.submit(T({ task_id: 'qd-3' }))]), sleep(2000).then(() => [null, null])]);
+  check('queue deadline: every queued job resolves as overloaded/queue_timeout instead of waiting forever', q2?.outcome === 'overloaded' && q2.code === 'queue_timeout' && q3?.code === 'queue_timeout', { q2, q3 });
+  check('queue deadline: resolved near the deadline, not at the test guard', Date.now() - t0 < 1000 && s.snapshot().queued === 0 && s.snapshot().running === 1);
+  finishStuck(); await Promise.race([s.idle(), sleep(500)]);
+  {
+    // A job that starts before its deadline keeps running past it.
+    const rt = { name: 'timed', kind: 'mock', generate: ({ prompt, signal }) => new Promise((res, rej) => { const h = setTimeout(() => res({ text: 'ok' }), prompt === 'long' ? 200 : 30); signal.addEventListener('abort', () => { clearTimeout(h); rej(new Error('aborted')); }); }) };
+    const s2 = createScheduler({ registry: REGISTRY, hardware: HW, runtime: rt, limits: { max_concurrent: 1, max_queue: 1, queue_timeout_ms: 100 } });
+    const [a1, a2] = await Promise.all([s2.submit(T({ task_id: 'qd-a', timeout_ms: 1000 }), { prompt: 'short' }), s2.submit(T({ task_id: 'qd-b', timeout_ms: 1000 }), { prompt: 'long' })]);
+    check('queue deadline: a queued job that started in time completes although it ran past queue_timeout_ms', a1.outcome === 'completed' && a2.outcome === 'completed' && a2.queued_ms < 100 && a2.run_ms >= 150, { a1: a1.outcome, a2: a2.outcome, q: a2.queued_ms, r: a2.run_ms });
+  }
+  check('queue deadline: an invalid queue_timeout_ms is refused', (() => { try { createScheduler({ registry: REGISTRY, hardware: HW, runtime: stuckRt, limits: { queue_timeout_ms: 0 } }); return false; } catch { return true; } })());
+}
+{
   const rt = createMockRuntime({ latency_ms: 5, fail: (req) => (req.model_id === 'syn-small' ? new Error('synthetic crash') : null) });
   const s = createScheduler({ registry: REGISTRY, hardware: HW, runtime: rt });
   const r = await s.submit(T({ task_id: 'rf-1' }));

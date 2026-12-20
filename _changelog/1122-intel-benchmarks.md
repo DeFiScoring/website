@@ -15,12 +15,13 @@ results are marked as not capability evidence.
 - Fixed protocol: task order, seed, warm-up excluded, repetitions and recorded
   parameters. The result is an `intel-bench-result/1` record with protocol and
   dataset hashes. With a fake clock it is byte-identical across runs.
-- A non-mock runtime is refused without a well-formed authorization reference,
-  checked by the CLI before the runtime module is imported. A result becomes a
-  candidate for independent review only when an injected verifier confirms the
-  authorization; none exists yet, so no result is eligible. The benchmark never
-  marks a model as qualified.
+- A non-mock runtime runs only after an injected verifier confirms its
+  authorization, before the first runtime call. Otherwise the run is refused
+  with nothing executed. No trusted verifier exists yet, so the CLI refuses
+  every non-mock runtime before importing it, and no result is eligible. The
+  benchmark never marks a model as qualified.
 - Choice descriptions are checked for answers like the rest of the prompt; only
-  choice ids are exempt. A runtime that keeps running after a timeout stops the
+  choice ids are exempt. Choice ids must be opaque single-line labels, unique
+  within a task, and may carry no answer except an exact closed-set label. A runtime that keeps running after a timeout stops the
   run, so trials never overlap.
 - Internal tooling only. No site, Worker, schema or deployment change.
