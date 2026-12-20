@@ -69,3 +69,8 @@ Separate #873 tasks: 10/12 non-engineers find vulnerable loan ≤45s; 5/6 adviso
 - [ ] Live billing/identity/provider checks recorded as outcomes only; security review for #541; separately approved legal scope and external review where required.
 
 Next owners: #541 S17 trust wording/attestation and footer; #741/#742 S38/S16 route/physical/AT gaps; #821 S18 independent verification (do not seize); #833 map reconciler for supplementary coverage; #717/#718 actual landing/navigation and human studies; #736/#738/#820 fixture supplement plus product integration; #834/#873 designated owner per release. No issues closed.
+
+## Verification of this change
+
+- Parent snapshot: 299 direct entries; every issue was read. This is not assertion of individual merged acceptance.
+- #873 canonical launch matrix: extended 13 → 15 rows, with the five distinct news-use permissions from source (internal display, model ingestion, derived summary, quote, redistribution). All 15 retain pending owner, null approved purpose, false released; no paid gate changed. Seven focused Node assertions passed against copied pinned files, including actual USES, uniqueness, cited files, pending decisions, disabled paid gate and unrun studies. Existing suite updated with two assertions; Node syntax check passed. Full `node test/launch-matrix.mjs` attempted but blocked locally by absent @noble/hashes dependency (no repo checkout); CI must run on the PR. No test/runtime result is claimed for unrun suites.
