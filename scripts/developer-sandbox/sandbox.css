@@ -19,7 +19,7 @@ h1 { margin: .25rem 0; font-size: clamp(1.85rem, 5vw, 3.6rem); letter-spacing: -
 h2 { font-size: 1.3rem; margin: 0 0 1rem; }
 h3 { font-size: 1rem; margin: 1.25rem 0 .25rem; }
 p { margin-block: .65rem; color: var(--muted); overflow-wrap: anywhere; }
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); gap: 1rem; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); align-items: start; gap: 1rem; }
 section { min-inline-size: 0; padding: clamp(.875rem, 2vw, 1.5rem); background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; }
 fieldset { padding: .5rem .75rem; margin: 0 0 .75rem; min-inline-size: 0; border: 1px solid var(--line); }
 label { display: block; min-block-size: 2.75rem; align-content: center; }

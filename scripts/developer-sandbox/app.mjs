@@ -28,6 +28,7 @@ function renderKey(message) {
   byId('revoke').hidden = !active || !state.member;
   byId('previous-row').hidden = !state.previous;
   byId('overlap').hidden = !state.previous;
+  scopes.hidden = !!active && !state.draft;
   scopes.disabled = state.draft;
   if (message) keyState.textContent = message;
   else if (state.key) keyState.textContent = `${state.key.prefix}… · ${active && state.member ? 'Active' : 'Inactive'} · ${state.key.scopes.join(', ')}`;
@@ -37,7 +38,8 @@ function renderKey(message) {
   meter.hidden = state.usage?.requests == null;
   if (!meter.hidden) {
     meter.value = Math.min(state.usage.requests, FIXTURE_LIMIT);
-    usage.textContent = `${state.usage.requests} request attempts · ${FIXTURE_LIMIT} allowed per fixture day`;
+    const count = state.usage.requests;
+    usage.textContent = `${count} request ${count === 1 ? 'attempt' : 'attempts'} · ${FIXTURE_LIMIT} allowed per fixture day`;
   } else usage.textContent = state.key ? 'No requests recorded for this key.' : 'Issue a key to track requests.';
 }
 
