@@ -112,7 +112,8 @@ const catalog = projectCatalog(admission);
 check("source operations catalog agrees with all 25 admission decisions and the two isolated test modes",
   catalog.production.length === 25 && catalog.tests.length === 2
     && catalog.production.every((row, i) => row.slug === admission.production[i].slug
-      && row.decision === admission.production[i].decision && row.effective === admission.production[i].effective_source)
+      && row.decision === admission.production[i].decision && row.effective === admission.production[i].effective_source
+      && row.publication === "not_published")
     && catalog.tests.map(r => r.slug).join(",") === admission.test_namespaces.map(r => r.slug).join(","));
 for (const kind of ["fork", "stale"]) {
   const rehearsal = await createRehearsal(kind);
@@ -139,6 +140,7 @@ for (const kind of ["fork", "stale"]) {
     result.ok && result.state.activeGeneration === 2 && result.state.stage === "closed"
       && result.state.originalChecksum.length === 64 && result.state.replacementChecksum.length === 64
       && result.state.originalChecksum !== result.state.replacementChecksum
+      && result.state.report.closable && result.state.report.audit_refs.operator && result.state.report.audit_refs.reviewer
       && result.state.audit.map(r => r.actor).join(",") === "operator,owner,owner,reviewer,reviewer"
       && result.state.audit.every(r => /^test-audit-\d+$/.test(r.reference)));
 }

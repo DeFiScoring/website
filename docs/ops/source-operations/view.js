@@ -19,13 +19,16 @@ const messages = {
 let rehearsal;
 
 function render(state) {
+  const report = state.report.affected_reports[0];
   const rows = [
     ["Stage", state.stage], ["Publication", state.publication], ["As of", state.asOf],
     ["Lag (blocks)", state.lag], ["Affected blocks", state.affected.join("–")],
     ["Oldest queued work (seconds)", state.queueAge], ["Dead-letter items", state.deadLetters],
     ["Acknowledgment", state.acknowledged ? "Recorded" : "Pending"],
-    ["Active report generation", state.activeGeneration], ["Affected report generation", 1],
-    ["Original checksum", state.originalChecksum], ["Replacement checksum", state.replacementChecksum ?? "Pending"],
+    ["Active report generation", state.activeGeneration], ["Affected report generation", report.generation],
+    ["Original checksum", report.original_sha256], ["Replacement checksum", report.replacement_sha256 ?? "Pending"],
+    ["Operator audit reference", state.report.audit_refs.operator ?? "Pending"],
+    ["Reviewer audit reference", state.report.audit_refs.reviewer ?? "Pending"],
   ];
   incident.replaceChildren(...rows.flatMap(([name, value]) => [text("dt", name), text("dd", value)]));
   audit.replaceChildren(...state.audit.map(item => text("li", [item.reference, item.action, item.actor].join(" · "))));
@@ -51,7 +54,7 @@ try {
     const tr = document.createElement("tr");
     const name = text("th", row.network);
     name.scope = "row";
-    tr.append(name, ...[row.decision, row.requested, row.effective].map(value => text("td", value)));
+    tr.append(name, ...[row.decision, row.requested, row.effective, row.publication].map(value => text("td", value.replaceAll("_", " "))));
     return tr;
   }));
   document.querySelector("#tests").replaceChildren(...catalog.tests.map(row =>

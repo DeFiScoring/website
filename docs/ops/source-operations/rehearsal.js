@@ -1,6 +1,7 @@
 import { decideSource, validateAdmission } from "../../../worker/lib/network-admission.js";
 import { authorizeRoles, NODE_PERMISSIONS } from "../../../worker/lib/permissions.js";
 import { activate, classifyFork, generationDigest, project, rebuild, runRange } from "../../../worker/lib/chain/fork-recovery.js";
+import { incidentClosure, sourceCatalog } from "../../../assets/js/pro/admin-console.js";
 
 export function projectCatalog(record) {
   if (validateAdmission(record).length || record.test_namespaces.length !== 2) {
@@ -8,10 +9,15 @@ export function projectCatalog(record) {
   }
   const production = record.production.map(({ slug, network, decision }) => {
     const source = decideSource(record, { mode: "strict", network: slug });
-    return { slug, network, decision, requested: source.requested_source, effective: source.effective_source };
+    return {
+      slug, network, decision, reason: source.reason,
+      kind: decision === "blocked" ? "blocked_candidate" : "cloudflare_managed_rpc",
+      requested: source.requested_source, effective: source.effective_source,
+    };
   });
   const tests = record.test_namespaces.map(({ slug, network, namespace }) => ({ slug, network, namespace }));
-  return { revision: record.revision, production, tests };
+  const publication = sourceCatalog({ networks: production }).map(row => row.publication);
+  return { revision: record.revision, production: production.map((row, i) => ({ ...row, publication: publication[i] })), tests };
 }
 
 const principals = Object.freeze({
@@ -63,7 +69,16 @@ export async function createRehearsal(kind, { mismatch = false, gap = false } = 
   };
   let candidate, reviewDigest, requestedBy, busy = false;
   const completed = new Set();
-  const view = () => structuredClone(state);
+  const view = () => structuredClone({
+    ...state,
+    report: incidentClosure({
+      id: "test-" + kind, kind, network: "fixture-chain", opened_at: state.asOf,
+      closed_at: state.stage === "closed" ? "2026-12-16T00:02:00Z" : null,
+      affected: [{ generation: original.generation, original: original.digest, replacement: state.replacementChecksum }],
+      operator_ref: state.audit.find(row => row.action === "replay")?.reference ?? null,
+      reviewer_ref: state.audit.find(row => row.action === "review")?.reference ?? null,
+    }),
+  });
   const refusal = reason => ({ ok: false, reason, state: view() });
 
   async function act({ action, role, surface = "desktop", elevation = "fresh" }) {
@@ -113,6 +128,7 @@ export async function createRehearsal(kind, { mismatch = false, gap = false } = 
         state.stage = "reviewed";
       }
       if (action === "resume") {
+        if (!view().report.closable) return refusal("review_receipt_missing");
         const verdict = activate({
           state: original, candidate, independentDigest: reviewDigest,
           receipts: ["test-shard"], requiredShards: ["test-shard"], authorityEpoch: 1, currentEpoch: 1,
