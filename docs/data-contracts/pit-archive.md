@@ -67,7 +67,7 @@ An ending is a *new version* of the interval, ingested when it became known. A s
 
 ## 5. Gaps and staleness
 
-- An outage is stored as an explicit gap entry: `status: "unavailable"`, `reason`, `value: null`. Absence of a record is not a gap.
+- Deliveries claiming `observed` or `observed_zero` require a non-null value at admission, before licence redaction. A genuine zero is accepted; a hash-only stored row may still omit its raw value when its value hash is retained. An outage is stored as an explicit gap entry: `status: "unavailable"`, `reason`, `value: null`. Absence of a record is not a gap.
 - `valueAt(series, D)` never carries a value forward silently:
   - **Latest entry is a gap:** returns the gap. The last usable value is offered only under `carried`, marked `stale`, with `age_ms`.
   - **Latest usable value older than the budget:** returns `status: "stale"`, `reason: "older_than_budget"`, with the age.

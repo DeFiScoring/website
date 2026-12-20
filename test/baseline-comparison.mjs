@@ -30,6 +30,7 @@ let calls = 0;
 const counted = fromRanking({ id: "c", version: "0", rank: () => { calls++; return { severity: new Map([[SUBJECTS[0], 1]]), abstained: new Map() }; } });
 counted.score(v50, SUBJECTS[0]); counted.score(v50, SUBJECTS[1]);
 check("fromRanking ranks the cohort once per decision date", calls === 1);
+check("fromRanking does not reuse ranks from another archive view at the same date", (() => { counted.score(createView(buildCohort("composite"), day(50)), SUBJECTS[0]); return calls === 2; })());
 check("fromRanking: a subject missing from both maps is an abstention, never last place", counted.score(v50, SUBJECTS[1]).abstained);
 
 // ── panels are identical across models ─────────────────────────────────────
@@ -66,6 +67,26 @@ check("interval low ≤ point estimate ≤ high", cComp.cells[0].comparisons.eve
 // ── minimum counts ─────────────────────────────────────────────────────────
 check("unset minimum counts give insufficient, not a comparison", cmp("composite", { min_events: null }).cells[0].status === "insufficient" && cmp("composite", { min_events: null }).cells[0].comparisons === null);
 check("too few subjects gives insufficient", cmp("composite", { min_subjects: 50 }).cells[0].status === "insufficient");
+
+// S28-F07/F08: unresolved horizons are not negatives; pair-specific minima use distinct events.
+const late = spec({ folds: [{ id: "late", train: { start: day(0), end: day(24) }, test: { start: day(80), end: day(90) } }] });
+const lateRows = scorePanel(size, late, reserveModel);
+check("right-censored decisions are null, not negative, and excluded from concordance",
+  lateRows.some((r) => r.event === null) && lateRows.filter((r) => Date.parse(r.t) + late.horizon_seconds * 1000 > Date.parse(late.data_range.end)).every((r) => r.event === null && r.event_ids.length === 0) &&
+  concordance([{ severity: 10, abstained: false, event: true }, { severity: 11, abstained: false, event: null }]) === null);
+const thinBaseline = { id: "test-thin", version: "0", score(view, subject) {
+  return BAD.slice(1).includes(subject) ? { severity: null, abstained: true } : { severity: 1, abstained: false };
+} };
+const thinPair = compareToBaselines(size, s, reserveModel, [thinBaseline], { min_events: 2, min_subjects: 6, resamples: 20 }).cells[0];
+check("many decisions cannot inflate a single paired event into passing minimums",
+  thinPair.status === "insufficient" && thinPair.comparisons === null && thinPair.counts.events === 5 && thinPair.counts.paired[thinBaseline.id].events === 1);
+check("a high distinct-event minimum fails despite repeated event-labelled decisions",
+  cmp("composite", { min_events: 6 }).cells[0].status === "insufficient");
+check("multiple outcomes on the same subject count separately using event identity", (() => {
+  const multi = spec({ outcome: { definition_version: "test-two-events", label(_entries, subject) { return subject === BAD[0] ? [{ start: day(63), type: "a" }, { start: day(63), type: "b" }] : []; } } });
+  const c = compareToBaselines(size, multi, reserveModel, [thinBaseline], { min_events: 2, min_subjects: 6, resamples: 20 }).cells[0];
+  return c.counts.events === 2 && c.counts.paired[thinBaseline.id].events === 2 && c.status === "complete";
+})());
 
 // ── claims gate ────────────────────────────────────────────────────────────
 check("outperformance may be claimed only where the comparison shows it",
