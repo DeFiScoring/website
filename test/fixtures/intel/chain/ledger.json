@@ -1,0 +1,53 @@
+{
+  "$comment": "INT-045 (#1113) synthetic token ledger. Amounts are base-unit integer strings.",
+  "contract": "intel-chainacct/1",
+  "tokens": {
+    "TKA": {"chain": "synthetic:a", "decimals": 18},
+    "TKB": {"chain": "synthetic:a", "decimals": 6},
+    "TKC": {"chain": "synthetic:b", "decimals": 0},
+    "TKD": {"chain": "synthetic:b", "decimals": 36}
+  },
+  "events": [
+    {"type": "mint", "token": "TKA", "to": "alice", "amount": "1000000000000000000000"},
+    {"type": "transfer", "token": "TKA", "from": "alice", "to": "bob", "amount": "250000000000000000000"},
+    {"type": "burn", "token": "TKA", "from": "bob", "amount": "50000000000000000000"},
+    {"type": "mint", "token": "TKB", "to": "carol", "amount": "1000000"},
+    {"type": "transfer", "token": "TKB", "from": "carol", "to": "dave", "amount": "1"},
+    {"type": "mint", "token": "TKC", "to": "dave", "amount": "7"},
+    {"type": "mint", "token": "TKD", "to": "erin", "amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935"},
+    {"type": "transfer", "token": "TKD", "from": "erin", "to": "frank", "amount": "1"}
+  ],
+  "expected": {
+    "why": "TKA: 1000 minted, 250 to bob, bob burns 50 -> supply 950 (alice 750, bob 200). TKB: carol 0.999999, dave 0.000001. TKD: uint256 max, 1 base unit moved.",
+    "supply": {"TKA": "950000000000000000000", "TKB": "1000000", "TKC": "7", "TKD": "115792089237316195423570985008687907853269984665640564039457584007913129639935"},
+    "balances": {
+      "TKA": {"alice": "750000000000000000000", "bob": "200000000000000000000"},
+      "TKB": {"carol": "999999", "dave": "1"},
+      "TKC": {"dave": "7"},
+      "TKD": {"erin": "115792089237316195423570985008687907853269984665640564039457584007913129639934", "frank": "1"}
+    },
+    "formatted": {"TKA.alice": "750.000000000000000000", "TKB.dave": "0.000001", "TKC.dave": "7", "TKD.frank": "0.000000000000000000000000000000000001"}
+  },
+  "adversarial_events": [
+    {"name": "mint past uint256", "append": {"type": "mint", "token": "TKD", "to": "erin", "amount": "1"}, "error": "invalid_amount"},
+    {"name": "overspend", "append": {"type": "transfer", "token": "TKA", "from": "bob", "to": "alice", "amount": "200000000000000000001"}, "error": "insufficient_balance"},
+    {"name": "burn more than held", "append": {"type": "burn", "token": "TKC", "from": "dave", "amount": "8"}, "error": "insufficient_balance"},
+    {"name": "JS number amount", "append": {"type": "mint", "token": "TKA", "to": "x", "amount": 1e21}, "error": "invalid_amount"},
+    {"name": "decimal-point amount", "append": {"type": "mint", "token": "TKA", "to": "x", "amount": "1.5"}, "error": "invalid_amount"},
+    {"name": "leading-zero amount", "append": {"type": "mint", "token": "TKA", "to": "x", "amount": "01"}, "error": "invalid_amount"},
+    {"name": "negative amount", "append": {"type": "mint", "token": "TKA", "to": "x", "amount": "-1"}, "error": "invalid_amount"},
+    {"name": "zero amount", "append": {"type": "transfer", "token": "TKA", "from": "alice", "to": "bob", "amount": "0"}, "error": "invalid_event"},
+    {"name": "self transfer", "append": {"type": "transfer", "token": "TKA", "from": "alice", "to": "alice", "amount": "1"}, "error": "invalid_event"},
+    {"name": "unknown token", "append": {"type": "mint", "token": "TKZ", "to": "x", "amount": "1"}, "error": "unknown_token"},
+    {"name": "unknown event type", "append": {"type": "approve", "token": "TKA", "to": "x", "amount": "1"}, "error": "invalid_event"}
+  ],
+  "tampered_snapshots": [
+    {"name": "one balance inflated by 1 base unit", "path": ["balances", "TKA", "bob"], "value": "200000000000000000001", "problem": "conservation_violation"},
+    {"name": "supply understated", "path": ["supply", "TKB"], "value": "999999", "problem": "conservation_violation"},
+    {"name": "balances for a token with no supply", "path": ["balances", "TKB2"], "value": {"x": "1"}, "problem": "unknown_token"}
+  ],
+  "bad_tokens": [
+    {"name": "37 decimals", "token": {"chain": "synthetic:a", "decimals": 37}, "error": "invalid_decimals"},
+    {"name": "fractional decimals", "token": {"chain": "synthetic:a", "decimals": 6.5}, "error": "invalid_decimals"}
+  ]
+}
