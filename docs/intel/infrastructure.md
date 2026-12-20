@@ -12,10 +12,10 @@ retention and the kill switch (`docs/intel/limits-and-shutdown.md`, #1074).
 
 | File | What it is |
 |---|---|
-| `tools/intel/infra/wrangler.intel.jsonc` | The intel Worker `intel-ingest-endpoint` and its bindings: D1 `intel-metadata-db`, R2 `intel-quarantine` and `intel-artifact-store`, queue `intel-work-queue` with dead-letter queue `intel-work-queue-dlq`, and `INTEL_INGEST_STATE` = `stopped`. No route, `workers_dev: false`, `preview_urls: false`, no account id. |
+| `tools/intel/infra/wrangler.jsonc` | The one intel config (INT-002, INT-004 names). The top level is `intel-production`: Worker `intel-ingest-endpoint`, D1 `intel-metadata-db` (`INTEL_DB`), R2 `intel-quarantine` (`INTEL_QUARANTINE`), `intel-artifact-store` (`INTEL_EVIDENCE`) and `intel-release-channel` (`INTEL_RELEASES`), queue `intel-work-queue` (`INTEL_PROCESSING`) with dead-letter queue `intel-work-queue-dlq`, and `INTEL_INGEST_STATE` = `stopped`. `env.intel-staging` holds the same bindings on the `-staging` resources. `routes: []`, no cron, `workers_dev: false`, `preview_urls: false`; the account id and D1 ids are `UNPROVISIONED-` placeholders. Both this check and INT-003's isolation check read it. |
 | `tools/intel/infra/deploy.v1.json` | The deploy contract: Worker, config, environment `intel-production`, allowed event and ref, the credential and variable names, and the owner actions. Names only. |
-| `tools/intel/migrations/` | D1 migrations for `intel-metadata-db`. |
-| `tools/intel/worker/index.mjs` | A placeholder Worker: every request gets 503 and queued messages are retried. The ingestion endpoint is later work. |
+| `tools/intel/infra/migrations/` | D1 migrations for `intel-metadata-db`: INT-019's schema (`tools/intel/contracts/d1-schema.v1.json`, table prefix `ei_`). |
+| `tools/intel/worker/index.js` | The config's `main` (INT-002): ingestion gets 503 and queued work is retried. The ingestion endpoint is later work. |
 | `tools/intel/lib/infra.mjs` | Config, migration and deploy-contract checks, and the deploy decision. Pure functions. |
 | `scripts/intel-infra-check.mjs` | Runs the checks on this tree. |
 | `scripts/intel-deploy-gate.mjs` | Allows or refuses a deploy. |
@@ -32,9 +32,19 @@ imports from `worker/`.
 `node scripts/intel-infra-check.mjs` exits 1 when any rule fails:
 
 - Only these top-level keys are allowed: name, main, compatibility settings,
-  `workers_dev`, `preview_urls`, vars, D1, R2, queues, observability and
-  limits. That rules out routes, `account_id`, assets, a build command,
-  service bindings and KV.
+  `account_id`, `workers_dev`, `preview_urls`, `routes`, `triggers`, vars,
+  D1, R2, queues, observability, limits and `env`. That rules out `route`,
+  assets, a build command, service bindings and KV.
+- `routes` is an empty array (`routes-not-empty`) and `triggers.crons` is
+  empty (`crons-not-empty`). `account_id` is the intel account's placeholder
+  until it is recorded; the production account id is refused like any other
+  production id.
+- Every `env` block is named after an intel environment other than
+  `intel-production`, which is the top level (`env-not-intel`). Today that is
+  `intel-staging`. An env block may not set `name`, `main`, `account_id`,
+  `compatibility_date` or `env`, and passes every other rule here; its
+  placeholders are listed apart (`intel-staging:d1:INTEL_DB`), because they
+  do not block a production deploy.
 - Every name maps to a resource class of the identity contract
   (`intel-<class>` or `intel-<class>-…`). Every binding starts with `INTEL_`.
 - No name or id from the production `wrangler.jsonc` appears anywhere:
@@ -51,15 +61,28 @@ imports from `worker/`.
   - They are named `NNNN_name.sql` and numbered from 0001 without a gap.
   - Every statement is one of `CREATE TABLE`, `CREATE [UNIQUE] INDEX … ON`,
     `ALTER TABLE … ADD/DROP`, `DROP TABLE/INDEX`, `INSERT/REPLACE INTO`,
-    `UPDATE` or `DELETE FROM` (`statement-not-allowed`).
-  - None of these words appears outside a string (`forbidden-statement`):
-    `ATTACH`, `DETACH`, `PRAGMA`, `VACUUM`, `TRIGGER`, `VIEW`, `RENAME`,
-    `SELECT`, `WITH`, `TEMP`, `TEMPORARY`, `VIRTUAL`, `BEGIN`, `COMMIT`,
-    `END`, `SAVEPOINT`, `RELEASE`, `REINDEX`, `ANALYZE`. That rules out
-    triggers, views, renames, copying from another table and transactions.
+    `UPDATE`, `DELETE FROM` or a guard trigger (`statement-not-allowed`).
+  - A guard trigger is the one trigger form allowed, because INT-019's schema
+    uses guards to keep its ledgers append-only. It is `CREATE TRIGGER
+    trg_<prefix>… BEFORE INSERT|UPDATE|DELETE ON <prefix table>`, an optional
+    `WHEN` over `OLD`/`NEW` columns and read-only subqueries of schema tables
+    (no join to another table, no `WITH`, no write, only `COALESCE`, `MAX`,
+    `MIN` and `COUNT`), and a body of exactly `BEGIN SELECT RAISE(ABORT,
+    '…'); END`. `AFTER`, `INSTEAD OF`, `RAISE(IGNORE)` or `RAISE(FAIL)`, a
+    second body statement, or a guard on any other table is refused
+    (`trigger-not-guard`). A guard can only stop a change, never make one.
+  - Outside a guard trigger, none of these words appears outside a string
+    (`forbidden-statement`): `ATTACH`, `DETACH`, `PRAGMA`, `VACUUM`,
+    `TRIGGER`, `VIEW`, `RENAME`, `SELECT`, `WITH`, `TEMP`, `TEMPORARY`,
+    `VIRTUAL`, `BEGIN`, `COMMIT`, `END`, `SAVEPOINT`, `RELEASE`, `REINDEX`,
+    `ANALYZE`. That rules out views, renames, copying from another table and
+    transactions.
   - No name is schema-qualified (`qualified-name`).
   - Every object created, indexed, altered, dropped, inserted into, updated,
-    deleted from or referenced is a plain `intel_[a-z0-9_]+` name;
+    deleted from or referenced is a plain `<prefix>[a-z0-9_]+` name (indexes
+    may add `idx_`, triggers `trg_`). The prefix is `table_prefix` from
+    `tools/intel/contracts/d1-schema.v1.json` (`ei_`); the check's default is
+    `intel_`;
   - no object shares a name with one created by the production `migrations/`.
     Production already has `intel_events` and `intel_daily_aggregates`, from
     the customer-facing market-intelligence feature. The two systems are
@@ -83,7 +106,7 @@ imports from `worker/`.
 - The Worker name equals the deploy contract's name. It is also the Worker
   that every `cloudflare-worker-secret` verifier in the identity contract names.
 
-Placeholder ids (`00000000-0000-0000-0000-000000000000`) are not an error
+Placeholder ids (`UNPROVISIONED-…`, or the all-zero UUID) are not an error
 here. They are listed as "not provisioned", and the deploy gate refuses them.
 
 ## The deploy path and why an unauthorized deploy is denied
@@ -135,6 +158,20 @@ reason in brackets:
    (`credential-missing`, `account-missing`). The gate reads only whether they
    are set. It prints reasons, never values.
 
+After the gate, and still before any Wrangler command, INT-003's isolation
+preflight runs on the exact arguments the deploy step gives wrangler:
+
+```bash
+node scripts/intel-isolation-check.mjs --preflight -- deploy --config "$INTEL_DEPLOY_CONFIG" --message "$INTEL_DEPLOY_MESSAGE"
+```
+
+It refuses any flag that could change what is deployed (`--env`, `--name`,
+`--route`, `--var`, `--keep-vars` and so on), a config other than this one,
+and the Wrangler environment overrides `WRANGLER_CI_OVERRIDE_NAME`,
+`CLOUDFLARE_ENV`, `WRANGLER_BUILD_CONDITIONS` and `WRANGLER_BUILD_PLATFORM`
+(`deploy-env`). A test keeps the preflight's arguments equal to the deploy
+step's. Details are in `docs/intel/isolation.md`.
+
 The gate runs before any Wrangler command, and no step before it sees a
 secret. The confirmation reaches the script through the step environment and
 is never written into shell text.
@@ -151,11 +188,12 @@ verifier secrets (`docs/intel/identities.md`).
 ## Validation (dry-run)
 
 The `validate` job runs on pull requests that touch the intel files, and
-before every deploy. It runs the infrastructure check, the secret scan, the
-intel tests, and a dry-run with an empty token:
+before every deploy. It runs the infrastructure check, INT-003's isolation
+check, the secret scan, the intel tests (including the isolation and resource
+tests), and a dry-run with an empty token:
 
 ```bash
-CLOUDFLARE_API_TOKEN="" WRANGLER_SEND_METRICS=false npx --no-install wrangler deploy --dry-run --config tools/intel/infra/wrangler.intel.jsonc --outdir "$(mktemp -d)"
+CLOUDFLARE_API_TOKEN="" WRANGLER_SEND_METRICS=false npx --no-install wrangler deploy --dry-run --config tools/intel/infra/wrangler.jsonc --outdir "$(mktemp -d)"
 ```
 
 The dry-run bundles the Worker and lists its bindings. It makes no Cloudflare
@@ -210,7 +248,7 @@ These require the owner. None is authorized by this pull request.
 5. **Migrate.** Apply the intel migrations:
 
    ```bash
-   npx wrangler d1 migrations apply intel-metadata-db --remote --config tools/intel/infra/wrangler.intel.jsonc
+   npx wrangler d1 migrations apply intel-metadata-db --remote --config tools/intel/infra/wrangler.jsonc
    ```
 
 6. **Authorize spend.** Spending needs its own authorization
@@ -219,7 +257,7 @@ These require the owner. None is authorized by this pull request.
 
 ## Rollback and shutdown
 
-- `wrangler rollback <version-id> --config tools/intel/infra/wrangler.intel.jsonc`
+- `wrangler rollback <version-id> --config tools/intel/infra/wrangler.jsonc`
   restores an earlier version.
 - Setting `INTEL_INGEST_STATE` to `stopped` halts ingestion. The procedure is
   in `docs/intel/limits-and-shutdown.md` (#1074).

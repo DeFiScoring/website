@@ -53,25 +53,27 @@ The exit codes are:
 
 The output names where the matching production value came from (for example `the production d1 HEALTH_DB id`), never the value itself.
 
-### For INT-005 (deploy gate)
+### In INT-005's deploy workflow
 
-The isolated deploy workflow should run, **before** any `wrangler` command that talks to Cloudflare, the exact command it is about to run:
+There is one intel config, `tools/intel/infra/wrangler.jsonc`. INT-005's infrastructure check (`scripts/intel-infra-check.mjs`) and this check both read it, and `.github/workflows/intel-infrastructure.yml` deploys it.
+
+The workflow's `validate` job runs this check and its tests. In the `deploy` job, after the deploy gate and before any `wrangler` command that talks to Cloudflare, it runs the preflight on the exact arguments the deploy step then gives wrangler:
 
 ```bash
-node scripts/intel-isolation-check.mjs --preflight --env intel-staging -- deploy --config tools/intel/infra/wrangler.jsonc --env intel-staging
+node scripts/intel-isolation-check.mjs --preflight -- deploy --config "$INTEL_DEPLOY_CONFIG" --message "$INTEL_DEPLOY_MESSAGE"
 ```
 
 ```bash
-node scripts/intel-isolation-check.mjs --preflight -- deploy --config tools/intel/infra/wrangler.jsonc
+npx --no-install wrangler deploy --config "$INTEL_DEPLOY_CONFIG" --message "$INTEL_DEPLOY_MESSAGE"
 ```
 
-The first is staging; the second is production, with no `--env` on either side.
+A non-zero exit stops the job. `test/intel-infra.mjs` keeps the two argument lists equal. A file-only preflight cannot see flags that override the file, which is why the command line itself is checked (independent review, finding 2). `--message <text>` is the one flag allowed besides `--config` and `--env`.
 
-It should then run that command verbatim, and stop on a non-zero exit. A file-only preflight cannot see flags that override the file, which is why the command line itself is checked (independent review, finding 2).
+In `-- deploy` mode the preflight also refuses the Wrangler environment overrides that change what is deployed without a flag: `WRANGLER_CI_OVERRIDE_NAME`, `CLOUDFLARE_ENV`, `WRANGLER_BUILD_CONDITIONS` and `WRANGLER_BUILD_PLATFORM` (`deploy-env`).
 
-The gate should also pin the Wrangler version. Wrangler 4.173 prefers the config's `account_id` over `CLOUDFLARE_ACCOUNT_ID`, but that behaviour belongs to the version. Its API token should be scoped to the intelligence account only.
+The workflow deploys production only (top level, no `--env`). A staging deploy would be `-- deploy --config tools/intel/infra/wrangler.jsonc --env intel-staging` with `--preflight --env intel-staging`; no workflow runs it yet.
 
-This PR does not add or change any workflow or required check.
+Wrangler is pinned by the lockfile and run with `npx --no-install`. Wrangler 4.173 prefers the config's `account_id` over `CLOUDFLARE_ACCOUNT_ID`, but that behaviour belongs to the version, so a Wrangler upgrade should re-check it. The API token should be scoped to the intelligence account only.
 
 ## Provisioning changes the allowlist, not the rules
 

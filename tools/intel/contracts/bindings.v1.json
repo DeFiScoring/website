@@ -4,7 +4,7 @@
   "status": "provisional",
   "placeholder_prefix": "UNPROVISIONED-",
   "worker": {
-    "name": "intel-engine",
+    "name": "intel-ingest-endpoint",
     "main": "../worker/index.js",
     "workers_dev": false,
     "preview_urls": false,
@@ -21,7 +21,7 @@
   "environment_resources": {
     "$comment": "intel-production is the top level of the Wrangler config and is deployed without --env. Every other environment is an env block whose bindings use these renamed resources and ids (Wrangler inherits neither bindings nor vars). Names follow INT-004: resource_prefix intel-.",
     "intel-staging": {
-      "vars": { "INTEL_ENVIRONMENT": "intel-staging" },
+      "vars": { "INTEL_ENVIRONMENT": "intel-staging", "INTEL_INGEST_STATE": "stopped" },
       "resources": {
         "intel-metadata-db": "intel-metadata-db-staging",
         "intel-quarantine": "intel-quarantine-staging",
@@ -35,6 +35,7 @@
   },
   "vars": {
     "INTEL_ENVIRONMENT": "intel-production",
+    "INTEL_INGEST_STATE": "stopped",
     "INTEL_INGEST_ENABLED": "0"
   },
   "bindings": [

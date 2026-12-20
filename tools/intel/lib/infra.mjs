@@ -87,8 +87,10 @@ export function confirmPhrase(workerName, text, commit) {
  * the file the gate checks is the file wrangler deploys.
  */
 export const INTEL_DEPLOY_PATHS = Object.freeze({
-  config: "tools/intel/infra/wrangler.intel.jsonc",
-  migrations_dir: "tools/intel/migrations",
+  // One intel config (INT-002's), checked by both INT-005 (this file) and
+  // INT-003 (tools/intel/isolation.mjs); INT-019's schema is its migrations.
+  config: "tools/intel/infra/wrangler.jsonc",
+  migrations_dir: "tools/intel/infra/migrations",
   workflow: ".github/workflows/intel-infrastructure.yml",
   deploy_job: "deploy",
 });
@@ -118,8 +120,18 @@ export function productionIdentifiers(prodConfig) {
 const ALLOWED_KEYS = new Set([
   "$schema", "name", "main", "compatibility_date", "compatibility_flags", "workers_dev", "preview_urls",
   "vars", "d1_databases", "r2_buckets", "queues", "observability", "limits",
+  // account_id pins the intel account (INT-003 checks it against the
+  // inventory); routes must be empty and crons absent; env holds the
+  // intel-staging block, checked here with the same rules.
+  "account_id", "routes", "triggers", "env",
 ]);
+// Keys an env block may not set: it inherits the top level's Worker, entry
+// point and account, and holds no nested environments.
+const ENV_FORBIDDEN_KEYS = new Set(["$schema", "name", "main", "account_id", "compatibility_date", "env"]);
 export const PLACEHOLDER_ID = "00000000-0000-0000-0000-000000000000";
+// INT-002's placeholder convention; real ids are UUIDs.
+export const PLACEHOLDER_PREFIX = "UNPROVISIONED-";
+const isPlaceholder = (id) => id === PLACEHOLDER_ID || id.startsWith(PLACEHOLDER_PREFIX);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function resourceClassOf(name, identities) {
@@ -148,7 +160,9 @@ export function checkConfig(cfg, ctx) {
   const errors = [];
   const placeholders = [];
   const resources = [];
-  const err = (rule, detail) => errors.push({ rule, detail });
+  const envPlaceholders = [];
+  const at = ctx.envName ? `env.${ctx.envName}: ` : "";
+  const err = (rule, detail) => errors.push({ rule, detail: `${at}${detail}` });
   const { identities, production } = ctx;
   if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return { ok: false, errors: [{ rule: "not-an-object", detail: typeof cfg }], placeholders, resources };
   const forbidden = new Set([
@@ -158,7 +172,10 @@ export function checkConfig(cfg, ctx) {
   ]);
   const prodIds = production?.ids || new Set();
 
-  for (const k of Object.keys(cfg)) if (!ALLOWED_KEYS.has(k)) err("key-not-allowed", k);
+  for (const k of Object.keys(cfg)) if (!ALLOWED_KEYS.has(k) || (ctx.envName && ENV_FORBIDDEN_KEYS.has(k))) err("key-not-allowed", k);
+  if ("routes" in cfg && !(Array.isArray(cfg.routes) && cfg.routes.length === 0)) err("routes-not-empty", JSON.stringify(cfg.routes));
+  if ("route" in cfg) err("key-not-allowed", "route");
+  if (cfg.triggers !== undefined && (typeof cfg.triggers !== "object" || Object.keys(cfg.triggers).some((k) => k !== "crons") || (cfg.triggers.crons || []).length)) err("crons-not-empty", JSON.stringify(cfg.triggers));
 
   const named = (kind, name) => {
     if (typeof name !== "string" || !name) return err("name-missing", kind);
@@ -171,13 +188,14 @@ export function checkConfig(cfg, ctx) {
     if (typeof b !== "string" || !/^INTEL_[A-Z0-9_]+$/.test(b)) err("binding-not-intel", `${kind} ${b}`);
   };
 
-  named("worker", cfg.name);
-  if (cfg.workers_dev !== false) err("workers-dev-not-false", cfg.workers_dev);
-  if (cfg.preview_urls !== false) err("preview-urls-not-false", cfg.preview_urls);
+  if (!ctx.envName) named("worker", cfg.name);
+  // An env block inherits nothing it does not set; whatever it sets is checked.
+  if (!ctx.envName || "workers_dev" in cfg) { if (cfg.workers_dev !== false) err("workers-dev-not-false", cfg.workers_dev); }
+  if (!ctx.envName || "preview_urls" in cfg) { if (cfg.preview_urls !== false) err("preview-urls-not-false", cfg.preview_urls); }
 
-  const base = normalise(String(ctx.configPath || "tools/intel/infra/wrangler.intel.jsonc").split("/").slice(0, -1).join("/"));
+  const base = normalise(String(ctx.configPath || INTEL_DEPLOY_PATHS.config).split("/").slice(0, -1).join("/"));
   const inside = (rel) => normalise(`${base}/${rel}`).startsWith("tools/intel/");
-  if (typeof cfg.main !== "string" || !inside(cfg.main)) err("main-outside-intel", cfg.main);
+  if (!ctx.envName && (typeof cfg.main !== "string" || !inside(cfg.main))) err("main-outside-intel", cfg.main);
 
   const vars = cfg.vars || {};
   if (typeof vars !== "object" || Array.isArray(vars)) err("vars-not-object", vars);
@@ -187,14 +205,16 @@ export function checkConfig(cfg, ctx) {
     else if (containsSecretMaterial(v) || containsSecretMaterial(`${k}=${v}`)) err("var-secret-shaped", k);
   }
   const ks = ctx.killSwitchVar || "INTEL_INGEST_STATE";
-  if (vars[ks] !== (ctx.killSwitchDefault || "stopped")) err("kill-switch-not-stopped", `${ks}=${vars[ks]}`);
+  // Wrangler does not inherit vars into an env block, so a block that sets
+  // any must ship the kill switch stopped too.
+  if ((!ctx.envName || "vars" in cfg) && vars[ks] !== (ctx.killSwitchDefault || "stopped")) err("kill-switch-not-stopped", `${ks}=${vars[ks]}`);
 
   for (const d of cfg.d1_databases || []) {
     binding("d1", d.binding);
     named("d1", d.database_name);
     const id = String(d.database_id || "");
-    if (!UUID.test(id)) err("d1-id-malformed", d.binding);
-    else if (id === PLACEHOLDER_ID) placeholders.push(`d1:${d.binding}`);
+    if (isPlaceholder(id)) placeholders.push(`d1:${d.binding}`);
+    else if (!UUID.test(id)) err("d1-id-malformed", d.binding);
     else if (prodIds.has(id.toLowerCase())) err("production-id", `d1 ${d.binding}`);
     if (d.preview_database_id !== undefined) err("preview-database-not-allowed", d.binding);
     if (typeof d.migrations_dir !== "string" || !inside(d.migrations_dir)) err("migrations-outside-intel", d.migrations_dir);
@@ -218,9 +238,23 @@ export function checkConfig(cfg, ctx) {
     if (v && typeof v === "object") return Object.values(v).forEach(walk);
     if (typeof v === "string" && prodIds.has(v.toLowerCase())) err("production-id", "value");
   };
-  walk(cfg);
+  walk(ctx.envName ? cfg : { ...cfg, env: undefined });
 
-  return { ok: errors.length === 0, errors, placeholders, resources };
+  // Env blocks: the same rules. Their placeholders are reported apart, so the
+  // top-level (intel-production) deploy is not blocked by staging's, nor the
+  // reverse.
+  if (!ctx.envName) {
+    const envs = cfg.env ?? {};
+    if (typeof envs !== "object" || Array.isArray(envs)) err("env-not-object", typeof envs);
+    else for (const [name, block] of Object.entries(envs)) {
+      if (!(identities.environments || []).includes(name) || name === "intel-production") err("env-not-intel", name);
+      const sub = checkConfig(block || {}, { ...ctx, envName: name });
+      errors.push(...sub.errors);
+      resources.push(...sub.resources);
+      envPlaceholders.push(...sub.placeholders.map((p) => `${name}:${p}`));
+    }
+  }
+  return { ok: errors.length === 0, errors, placeholders, envPlaceholders, resources };
 }
 
 // ---------------------------------------------------------------- migrations
@@ -294,7 +328,51 @@ export function createdObjects(files) {
 // databases, run code later (triggers), read other tables (SELECT, views),
 // move a name (RENAME) or open transactions D1 manages itself.
 const FORBIDDEN_WORDS = new Set(["ATTACH", "DETACH", "PRAGMA", "VACUUM", "TRIGGER", "VIEW", "RENAME", "SELECT", "WITH", "TEMP", "TEMPORARY", "VIRTUAL", "BEGIN", "COMMIT", "END", "SAVEPOINT", "RELEASE", "REINDEX", "ANALYZE", "LOAD_EXTENSION"]);
-const INTEL_NAME = /^intel_[a-z0-9_]+$/;
+const DEFAULT_TABLE_PREFIX = "intel_";
+
+// A guard trigger may only refuse a change: BEFORE INSERT, UPDATE or DELETE
+// on one schema table; an optional WHEN over OLD/NEW columns, literals and
+// read-only subqueries (SELECT ... FROM <schema table> ...; COALESCE, MAX,
+// MIN, COUNT only); and a body of exactly SELECT RAISE(ABORT, '<message>').
+// It cannot write anything or touch a table outside the schema (INT-019's
+// append-only, immutability, sequence and separation-of-duties guards).
+// Returns null when the statement is such a trigger, else a reason.
+const WHEN_SELECT_WORDS = new Set(["SELECT", "WITH"]);
+// Words that may precede "(" in a WHEN: the allowed functions and keywords.
+const WHEN_FUNCTIONS = /^(COALESCE|MAX|MIN|COUNT|IN|NOT|AND|OR|EXISTS|WHEN|IS|THEN|ELSE)$/i;
+function guardTriggerProblem(st, namePattern) {
+  let j = 2;
+  if (isWord(st[j], "IF") && isWord(st[j + 1], "NOT") && isWord(st[j + 2], "EXISTS")) j += 3;
+  const name = st[j];
+  if (!isName(name) || !/^trg_[a-z0-9_]+$/.test(name.value) || !namePattern.test(name.value.slice(4))) return `trigger name ${name?.value}`;
+  j++;
+  if (!isWord(st[j], "BEFORE") || !isWord(st[j + 1], "INSERT", "UPDATE", "DELETE") || !isWord(st[j + 2], "ON") || !isName(st[j + 3])) return "not BEFORE INSERT|UPDATE|DELETE ON <table>";
+  const table = st[j + 3].value;
+  if (!namePattern.test(table)) return `table ${table}`;
+  j += 4;
+  const body = ["BEGIN", "SELECT", "RAISE", "(", "ABORT", ",", null, ")", "END"];
+  const bodyAt = st.length - body.length;
+  if (bodyAt < j) return "body";
+  for (let k = 0; k < body.length; k++) {
+    const t = st[bodyAt + k];
+    if (body[k] === null ? t?.kind !== "string" : String(t?.value).toUpperCase() !== body[k]) return "body is not exactly SELECT RAISE(ABORT, '...')";
+  }
+  if (j < bodyAt) {
+    if (!isWord(st[j], "WHEN")) return "expected WHEN or BEGIN";
+    for (let k = j + 1; k < bodyAt; k++) {
+      const t = st[k];
+      const up = t.kind === "word" ? t.value.toUpperCase() : null;
+      if (up === "WITH") return "WHEN uses WITH";
+      if (up && FORBIDDEN_WORDS.has(up) && !WHEN_SELECT_WORDS.has(up)) return `WHEN uses ${up}`;
+      if (up && /^(INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER)$/.test(up)) return `WHEN uses ${up}`;
+      if (up === "FROM" || up === "JOIN") { if (!isName(st[k + 1]) || !namePattern.test(st[k + 1].value)) return `WHEN reads ${st[k + 1]?.value}`; }
+      if (t.kind === "word" && /^(OLD|NEW)$/i.test(t.value) && !(st[k + 1]?.value === "." && isName(st[k + 2]))) return "WHEN";
+      if (t.kind === "punct" && t.value === "." && !/^(OLD|NEW)$/i.test(st[k - 1]?.value || "")) return "qualified name in WHEN";
+      if (t.kind === "punct" && t.value === "(" && isName(st[k - 1]) && !WHEN_FUNCTIONS.test(st[k - 1].value)) return `function call ${st[k - 1].value} in WHEN`;
+    }
+  }
+  return null;
+}
 
 // The statement forms a migration may use, each naming its target object.
 // Returns [targetTokenIndexes] or null when the statement is not one of them.
@@ -334,10 +412,19 @@ function statementTargets(t) {
  * backup or a review.
  *
  * @param files [{ name, sql }]
- * @param opts { productionObjects: Set<string> } names from migrations/
+ * Abort-only guard triggers are allowed (guardTriggerProblem). Index and
+ * trigger names carry idx_ / trg_ before the table prefix.
+ *
+ * @param opts { productionObjects: Set<string>, tablePrefix: string } names
+ *   from migrations/, and the schema's table prefix (d1-schema.v1.json,
+ *   INT-019), default "intel_"
  */
 export function checkMigrations(files, opts = {}) {
   const prodObjects = opts.productionObjects || new Set();
+  const prefix = opts.tablePrefix || DEFAULT_TABLE_PREFIX;
+  if (!/^[a-z][a-z0-9]*_$/.test(prefix)) throw new Error(`table prefix ${prefix} must be lower-case letters/digits ending in _`);
+  const INTEL_NAME = new RegExp(`^(?:idx_|trg_)?${prefix}[a-z0-9_]+$`);
+  const TABLE_NAME = new RegExp(`^${prefix}[a-z0-9_]+$`);
   const errors = [];
   const err = (rule, detail) => errors.push({ rule, detail });
   const sorted = [...files].sort((a, b) => a.name.localeCompare(b.name));
@@ -350,10 +437,23 @@ export function checkMigrations(files, opts = {}) {
     try { tokens = tokenizeSql(f.sql); } catch (e) { return err("sql-unreadable", `${f.name}: ${e.message}`); }
     const statements = [[]];
     for (const t of tokens) if (t.kind === "punct" && t.value === ";") statements.push([]); else statements.at(-1).push(t);
-    const stmts = statements.filter((s) => s.length);
+    // A trigger body ends "...; END": rejoin it to its CREATE TRIGGER.
+    const raw = statements.filter((s) => s.length);
+    const stmts = [];
+    for (const s of raw) {
+      const prev = stmts.at(-1);
+      if (prev && isWord(prev[0], "CREATE") && isWord(prev[1], "TRIGGER") && s.length === 1 && isWord(s[0], "END")) prev.push(s[0]);
+      else stmts.push([...s]);
+    }
     if (!stmts.length) return err("migration-empty", f.name);
     for (const st of stmts) {
       const head = st.slice(0, 3).map((x) => x.value).join(" ");
+      if (isWord(st[0], "CREATE") && isWord(st[1], "TRIGGER")) {
+        const why = guardTriggerProblem(st, TABLE_NAME);
+        if (why) err("trigger-not-guard", `${f.name}: ${why}`);
+        else if (prodObjects.has(st[isWord(st[2], "IF") ? 5 : 2].value.toLowerCase())) err("production-object-name", `${f.name}: ${head}`);
+        continue;
+      }
       const bad = st.find((x) => x.kind === "word" && FORBIDDEN_WORDS.has(x.value.toUpperCase()));
       if (bad) { err("forbidden-statement", `${f.name}: ${bad.value.toUpperCase()}`); continue; }
       if (st.some((x) => x.kind === "punct" && x.value === ".")) { err("qualified-name", `${f.name}: ${head}`); continue; }

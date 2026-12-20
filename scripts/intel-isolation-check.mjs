@@ -18,7 +18,11 @@
 //   --no-imports         skip the import, module-graph and symlink checks (fixtures)
 //   -- deploy [flags]    also check the deploy command line a gate will run:
 //                        only --config <this config>, --env intel-staging,
-//                        --dry-run and --outdir are allowed (deployArgsProblems)
+//                        --dry-run, --outdir and --message are allowed
+//                        (deployArgsProblems); and no environment variable
+//                        that overrides the config may be set
+//                        (deployEnvProblems: WRANGLER_CI_OVERRIDE_NAME,
+//                        CLOUDFLARE_ENV, WRANGLER_BUILD_CONDITIONS/PLATFORM)
 //
 // Import isolation is checked on the resolved module graph: esbuild bundles
 // the intelligence Worker's main (and the production worker/index.js) the way
@@ -30,7 +34,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJsonc } from "../tools/intel/lib/config.mjs";
-import { validate, importViolations, deployArgsProblems, ISOLATION_VERSION } from "../tools/intel/isolation.mjs";
+import { validate, importViolations, deployArgsProblems, deployEnvProblems, ISOLATION_VERSION } from "../tools/intel/isolation.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const argv = process.argv.slice(2);
@@ -63,7 +67,7 @@ const configDir = path.relative(root, path.dirname(abs(opt.config))).split(path.
 
 const problems = validate(cfg, { inventory, production, mode: opt.preflight ? "preflight" : "config", env: opt.env, configDir });
 
-if (deployArgs) problems.push(...deployArgsProblems(deployArgs, { inventory, configPath: opt.config }));
+if (deployArgs) problems.push(...deployArgsProblems(deployArgs, { inventory, configPath: opt.config }), ...deployEnvProblems(process.env));
 
 if (opt.imports) {
   const g = await import("../tools/intel/lib/module-graph.mjs");

@@ -3,10 +3,10 @@
   "version": 1,
   "issue": 1073,
   "status": "proposed",
-  "_comment": "How the isolated intel infrastructure may be deployed. Names only: no credential value, account id or resource id belongs in this file. scripts/intel-deploy-gate.mjs refuses a deploy unless every condition here holds; the GitHub environment named below, with its required reviewers and main-only branch rule, is the authorization; the gate and its confirmation phrase only guard against a mistaken or altered dispatch. config, migrations_dir, workflow and deploy_job are pinned by INTEL_DEPLOY_PATHS in tools/intel/lib/infra.mjs. Nothing is provisioned by this repository: every resource id in the config is a placeholder until the owner creates the resources (docs/intel/infrastructure.md).",
+  "_comment": "How the isolated intel infrastructure may be deployed. Names only: no credential value, account id or resource id belongs in this file. scripts/intel-deploy-gate.mjs refuses a deploy unless every condition here holds; the GitHub environment named below, with its required reviewers and main-only branch rule, is the authorization; the gate and its confirmation phrase only guard against a mistaken or altered dispatch. config, migrations_dir, workflow and deploy_job are pinned by INTEL_DEPLOY_PATHS in tools/intel/lib/infra.mjs. The config is INT-002's tools/intel/infra/wrangler.jsonc, also checked by INT-003 (scripts/intel-isolation-check.mjs --preflight, which the deploy job runs on the exact deploy command); this workflow deploys its top level (intel-production) only. Nothing is provisioned by this repository: every resource id in the config is a placeholder until the owner creates the resources (docs/intel/infrastructure.md).",
   "worker": "intel-ingest-endpoint",
-  "config": "tools/intel/infra/wrangler.intel.jsonc",
-  "migrations_dir": "tools/intel/migrations",
+  "config": "tools/intel/infra/wrangler.jsonc",
+  "migrations_dir": "tools/intel/infra/migrations",
   "workflow": ".github/workflows/intel-infrastructure.yml",
   "deploy_job": "deploy",
   "environment": "intel-production",
@@ -21,13 +21,18 @@
     "rotation_days": 90
   },
   "variables": [
-    { "name": "INTEL_CLOUDFLARE_ACCOUNT_ID", "store": "github-environment-variable", "holder": "intel-production", "secret": false }
+    {
+      "name": "INTEL_CLOUDFLARE_ACCOUNT_ID",
+      "store": "github-environment-variable",
+      "holder": "intel-production",
+      "secret": false
+    }
   ],
   "owner_actions": [
-    "Decide whether the intel system runs on a separate Cloudflare account (recommended) or the production account; record it on #1073.",
+    "Decided 2026-12-19: the intel system runs on a separate Cloudflare account (docs/intel/architecture.md, Owner decision: account).",
     "Create the GitHub environment intel-production with required reviewers and a deployment branch rule of main only.",
     "Create the token named in credential with only the listed permissions, scoped to the intel account, and store it as that environment's secret.",
-    "Provision intel-metadata-db, intel-quarantine, intel-artifact-store, intel-work-queue and intel-work-queue-dlq, and replace the placeholder ids in the config by pull request.",
+    "Provision intel-metadata-db, intel-quarantine, intel-artifact-store, intel-release-channel, intel-work-queue and intel-work-queue-dlq, and record the account id and D1 id in tools/intel/contracts/bindings.v1.json and tools/intel/infra/wrangler.jsonc by pull request (docs/intel/resources.md).",
     "Authorise any spend separately (tools/intel/contracts/limits.v1.json, #1074): deploying is not a spending authorisation."
   ]
 }

@@ -301,10 +301,21 @@ export function importViolations(files) {
 // The command line a deploy gate (INT-005) is about to run. A file-only
 // preflight cannot see flags that override the file, so the command itself
 // is allowlisted: `deploy`, optionally --config/-c <file>, --env/-e <name>
-// (an allowlisted env block; the top-level environment takes no --env), --dry-run and --outdir <dir>. Anything else
+// (an allowlisted env block; the top-level environment takes no --env), --dry-run, --outdir <dir> and --message <text>. Anything else
 // (--name, --route(s), --domain(s), --triggers/--schedule(s), --var,
 // --keep-vars, --compatibility-*, …) is refused. Independent review, #1071
 // finding 2.
+// Environment variables that change what Wrangler deploys without appearing
+// on the command line or in the file (independent re-verification, #1071):
+// the Worker name, the environment, the build conditions and platform. A
+// deploy gate runs with none of them set.
+export const DEPLOY_ENV_OVERRIDES = Object.freeze([
+  "WRANGLER_CI_OVERRIDE_NAME", "CLOUDFLARE_ENV", "WRANGLER_BUILD_CONDITIONS", "WRANGLER_BUILD_PLATFORM",
+]);
+export function deployEnvProblems(env = {}) {
+  return DEPLOY_ENV_OVERRIDES.filter((k) => env[k] !== undefined && env[k] !== "").map((k) => ({ code: "deploy-env", path: k, detail: `${k} is set: it overrides the checked config; unset it for the deploy` }));
+}
+
 export function deployArgsProblems(args, { inventory, configPath = "tools/intel/infra/wrangler.jsonc" } = {}) {
   const out = [];
   const a = [...args];
@@ -317,6 +328,9 @@ export function deployArgsProblems(args, { inventory, configPath = "tools/intel/
     else if (flag === "--env" || flag === "-e") { const v = take(); if (!inventory?.environments?.slice(1).includes(v)) out.push({ code: "deploy-flag", path: flag, detail: v === inventory?.environments?.[0] ? `${v} is the top level; deploy it without --env` : `environment ${v} is not allowlisted` }); }
     else if (flag === "--dry-run") { if (inline != null) out.push({ code: "deploy-flag", path: flag, detail: "--dry-run takes no value" }); }
     else if (flag === "--outdir") take();
+    // Free-text version annotation (INT-005's workflow names its run); it
+    // changes nothing Wrangler deploys.
+    else if (flag === "--message") { const v = take(); if (typeof v !== "string") out.push({ code: "deploy-flag", path: flag, detail: "--message needs a value" }); }
     else {
       out.push({ code: "deploy-flag", path: flag, detail: `${flag} is not allowed: it can override the checked config` });
       if (inline == null && a[i + 1] != null && !a[i + 1].startsWith("-")) i++;

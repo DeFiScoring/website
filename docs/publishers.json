@@ -189,7 +189,7 @@
       "workflow": ".github/workflows/intel-infrastructure.yml",
       "jobs": ["deploy"],
       "trigger": "workflow_dispatch from main only, with a typed confirmation phrase bound to the config digest; the `intel-production` environment's reviewers approve each run",
-      "publishes": "Worker `intel-ingest-endpoint` of the internal engineering-intelligence system, via `wrangler deploy --config tools/intel/infra/wrangler.intel.jsonc` (no routes, workers_dev false, kill switch shipped stopped)",
+      "publishes": "Worker `intel-ingest-endpoint` of the internal engineering-intelligence system, via `wrangler deploy --config tools/intel/infra/wrangler.jsonc` (no routes, workers_dev false, kill switch shipped stopped)",
       "serves": [],
       "identity": "Cloudflare deployment message `intel-infrastructure.yml <sha> run <id>/<attempt>`; the confirmation phrase records the sha256 of the deployed config",
       "role": "isolated",
@@ -206,7 +206,7 @@
         ]
       },
       "retirement_gate": "Not a production publisher; nothing to retire. Becomes `available` only after the owner provisions the intel resources and records their ids by pull request (#1073)",
-      "rollback_owner": "repository owner (`wrangler rollback <version-id> --config tools/intel/infra/wrangler.intel.jsonc`, or set INTEL_INGEST_STATE to stopped; docs/intel/limits-and-shutdown.md)",
+      "rollback_owner": "repository owner (`wrangler rollback <version-id> --config tools/intel/infra/wrangler.jsonc`, or set INTEL_INGEST_STATE to stopped; docs/intel/limits-and-shutdown.md)",
       "owner_action": "Create the `intel-production` environment (required reviewers, main only), the INTEL_CLOUDFLARE_DEPLOY_TOKEN secret and INTEL_CLOUDFLARE_ACCOUNT_ID variable, and provision the intel resources (#1073)",
       "issues": [1073, 1072]
     }

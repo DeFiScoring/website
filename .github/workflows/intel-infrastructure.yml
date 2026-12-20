@@ -19,8 +19,12 @@ name: Intel infrastructure
 #   for the exact config bytes and commit (`node scripts/intel-infra-check.mjs
 #   --confirm-phrase --commit <main SHA>`), no placeholder id is left, the
 #   config path wrangler is given (INTEL_DEPLOY_CONFIG) is the one the deploy
-#   contract pins, and the intel credential and account are set. The phrase
-#   guards against a mistaken dispatch; it is not an approval. Until the owner
+#   contract pins, and the intel credential and account are set. Next, the
+#   INT-003 isolation preflight checks the exact deploy command
+#   (scripts/intel-isolation-check.mjs --preflight -- deploy ...): the
+#   account, bindings and resources are the inventory's, and no flag or
+#   variable overrides the file. The phrase guards against a mistaken
+#   dispatch; it is not an approval. Until the owner
 #   provisions the resources (docs/intel/infrastructure.md) every deploy is
 #   refused before Cloudflare is called. Remote D1 migrations are not applied
 #   here: as for production (test/toolchain.mjs), the owner applies them.
@@ -62,7 +66,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ""
       WRANGLER_SEND_METRICS: "false"
-      INTEL_DEPLOY_CONFIG: tools/intel/infra/wrangler.intel.jsonc
+      INTEL_DEPLOY_CONFIG: tools/intel/infra/wrangler.jsonc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,6 +83,9 @@ jobs:
       - name: Infrastructure check
         run: node scripts/intel-infra-check.mjs
 
+      - name: Isolation check (INT-003)
+        run: node scripts/intel-isolation-check.mjs
+
       - name: Secret scan
         run: node scripts/intel-secret-scan.mjs
 
@@ -87,6 +94,8 @@ jobs:
           node test/intel-identities.mjs
           node test/intel-infra.mjs
           node test/intel-limits.mjs
+          node test/intel-isolation.mjs
+          node test/intel-resources.mjs
 
       - name: Deploy dry-run (no credential)
         run: npx --no-install wrangler deploy --dry-run --config "$INTEL_DEPLOY_CONFIG" --outdir "$RUNNER_TEMP/intel-dry-run"
@@ -105,7 +114,11 @@ jobs:
       WRANGLER_SEND_METRICS: "false"
       # The one path both the gate and wrangler read; the gate refuses unless
       # it is the path the deploy contract pins.
-      INTEL_DEPLOY_CONFIG: tools/intel/infra/wrangler.intel.jsonc
+      INTEL_DEPLOY_CONFIG: tools/intel/infra/wrangler.jsonc
+      # The deploy command is built from these two variables only, in the
+      # isolation preflight and in the deploy step alike, so the command the
+      # preflight checks is the command wrangler runs (test/intel-infra.mjs).
+      INTEL_DEPLOY_MESSAGE: intel-infrastructure.yml ${{ github.sha }} run ${{ github.run_id }}/${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,8 +142,15 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.INTEL_CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/intel-deploy-gate.mjs
 
+      # INT-003 preflight on the exact deploy command: the config's account,
+      # bindings and resources are the inventory's, no placeholder is left, no
+      # flag overrides the file, and no override variable is set. No
+      # credential: it reads files only.
+      - name: Isolation preflight
+        run: node scripts/intel-isolation-check.mjs --preflight -- deploy --config "$INTEL_DEPLOY_CONFIG" --message "$INTEL_DEPLOY_MESSAGE"
+
       - name: Deploy intel Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.INTEL_CLOUDFLARE_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.INTEL_CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --no-install wrangler deploy --config "$INTEL_DEPLOY_CONFIG" --message "intel-infrastructure.yml ${GITHUB_SHA} run ${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}"
+        run: npx --no-install wrangler deploy --config "$INTEL_DEPLOY_CONFIG" --message "$INTEL_DEPLOY_MESSAGE"

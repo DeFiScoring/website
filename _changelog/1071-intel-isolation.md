@@ -19,3 +19,4 @@
   - each env block is checked against its own resource names and ids, so a staging block bound to a production resource, id or DLQ is refused;
   - `--env intel-production` and an `env.intel-production` block are refused;
   - the preflight refuses placeholders only in what the checked deploy uses, so staging can be provisioned first.
+- One intel config (owner decision): INT-005's `wrangler.intel.jsonc` and stub Worker are folded into `tools/intel/infra/wrangler.jsonc`, now Worker `intel-ingest-endpoint` with the kill switch `INTEL_INGEST_STATE=stopped`. `intel-infrastructure.yml` runs this check in `validate` and the `-- deploy` preflight on the deploy step's exact arguments; the preflight allows `--message` and refuses the Wrangler environment overrides (`deploy-env`).

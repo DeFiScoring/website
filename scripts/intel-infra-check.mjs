@@ -3,11 +3,13 @@
 //
 //   node scripts/intel-infra-check.mjs [--root DIR] [--json] [--confirm-phrase [--commit SHA]]
 //
-// Validates tools/intel/infra/wrangler.intel.jsonc and tools/intel/migrations/
+// Validates the intel config tools/intel/infra/wrangler.jsonc (INT-002) and its
+// migrations tools/intel/infra/migrations/ (INT-019's schema)
 // against the identity contract (#1072) and the production wrangler.jsonc:
 // intel-only names and bindings, no production name or id, no route or public
-// subdomain, the kill switch shipped stopped, contiguous intel_-only
-// migrations, and a deploy contract that names an intel environment and an
+// subdomain, the kill switch shipped stopped (env blocks included), contiguous
+// migrations whose objects carry the schema's table prefix (d1-schema.v1.json)
+// and whose only triggers are abort-only guards, and a deploy contract that names an intel environment and an
 // intel-only credential. Lists the placeholder ids still to be provisioned
 // (not an error here; the deploy gate refuses them).
 //
@@ -41,10 +43,13 @@ export function runCheck(rootDir, opts = {}) {
   const production = productionIdentifiers(parseJsonc(read("wrangler.jsonc")));
   const config = checkConfig(cfg, { identities, production, configPath: deploy.config });
   const dir = path.join(rootDir, deploy.migrations_dir);
-  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => !f.startsWith(".")).map((name) => ({ name, sql: read(path.join(deploy.migrations_dir, name)) })) : [];
+  // README.md documents the folder (wrangler applies only .sql); any other
+  // file is still checked as a migration, so it fails by name.
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => !f.startsWith(".") && f !== "README.md").map((name) => ({ name, sql: read(path.join(deploy.migrations_dir, name)) })) : [];
   const prodDir = path.join(rootDir, "migrations");
   const prodFiles = fs.existsSync(prodDir) ? fs.readdirSync(prodDir).filter((f) => f.endsWith(".sql")).map((name) => ({ name, sql: read(path.join("migrations", name)) })) : [];
-  const migrations = checkMigrations(files, { productionObjects: createdObjects(prodFiles) });
+  const schema = JSON.parse(read("tools/intel/contracts/d1-schema.v1.json"));
+  const migrations = checkMigrations(files, { productionObjects: createdObjects(prodFiles), tablePrefix: schema.table_prefix });
   const contract = validateDeployContract(deploy, identities);
   const extra = [];
   if (cfg.name !== deploy.worker) extra.push({ rule: "worker-name-differs-from-contract", detail: `${cfg.name} != ${deploy.worker}` });
@@ -63,7 +68,7 @@ export function runCheck(rootDir, opts = {}) {
   for (const d of cfg.d1_databases || []) if (path.posix.normalize(path.posix.join(path.posix.dirname(deploy.config), d.migrations_dir)) !== deploy.migrations_dir) extra.push({ rule: "migrations-dir-differs-from-contract", detail: d.migrations_dir });
   const configErrors = [...config.errors, ...contract.errors, ...extra];
   const errors = [...configErrors, ...migrations.errors];
-  return { ok: errors.length === 0, errors, configErrors, migrationErrors: migrations.errors, placeholders: config.placeholders, resources: config.resources, migrations: migrations.count, confirm: opts.commit ? confirmPhrase(deploy.worker, configText, opts.commit) : null };
+  return { ok: errors.length === 0, errors, configErrors, migrationErrors: migrations.errors, placeholders: config.placeholders, envPlaceholders: config.envPlaceholders, resources: config.resources, migrations: migrations.count, confirm: opts.commit ? confirmPhrase(deploy.worker, configText, opts.commit) : null };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -80,6 +85,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const e of r.errors) console.log(`FAIL  ${e.rule}: ${e.detail}`);
     console.log(`intel infra check: ${r.resources.length} resource(s), ${r.migrations} migration(s), ${r.errors.length} error(s)`);
     if (r.placeholders.length) console.log(`not provisioned (placeholder ids; the deploy gate refuses these): ${r.placeholders.join(", ")}`);
+    if (r.envPlaceholders?.length) console.log(`env blocks not provisioned (not deployed by this workflow): ${r.envPlaceholders.join(", ")}`);
   }
   process.exit(r.ok ? 0 : 1);
 }
