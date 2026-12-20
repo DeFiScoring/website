@@ -1,4 +1,4 @@
-## Unreleased — Account erasure covers risk workflow data (#226, #227, #228)
+## Unreleased — Account erasure covers risk workflow data (#1224, #226, #227, #228)
 
 - Account deletion explicitly removes asset watchlists, watchlist items and visits,
   subject alert rules, and alert preferences. If one of these writes fails, the
