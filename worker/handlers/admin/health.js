@@ -22,6 +22,7 @@ import { sanctionsStatus } from "../../lib/sanctions.js";
 import { allJobLag, parseDisabledJobs } from "../../lib/job-lag.js";
 import { freshnessReport } from "../../lib/freshness.js";
 import { ingestLagQueue } from "../ingest.js";
+import { queueMetrics, STATE } from "../../lib/review-queue.js";
 import { backfillSummary } from "../../lib/backfill.js";
 
 function json(data, status = 200) {
@@ -90,6 +91,32 @@ async function count(env, sql, ...binds) {
     const row = await env.HEALTH_DB.prepare(sql).bind(...binds).first();
     return row ? Number(Object.values(row)[0]) : 0;
   } catch { return null; }
+}
+
+// Aggregate in D1 so the health response never reads item details or history.
+async function researchQueueHealth(db, now) {
+  if (!db) return null;
+  try {
+    const { results } = await db.prepare(`
+      SELECT type, state, COUNT(*) AS n, MIN(created_at) AS oldest_at,
+             SUM(CASE WHEN due_at < ? THEN 1 ELSE 0 END) AS overdue
+      FROM review_queue_items
+      GROUP BY type, state`).bind(now).all();
+    const metrics = queueMetrics([], now);
+    for (const row of results) {
+      if (!Object.hasOwn(metrics, row.type)) return null;
+      const metric = metrics[row.type];
+      metric[row.state] = row.n;
+      if (row.state === STATE.OPEN || row.state === STATE.CLAIMED) {
+        const age = Math.max(0, now - row.oldest_at);
+        metric.oldest_active_age_ms = Math.max(metric.oldest_active_age_ms ?? 0, age);
+        metric.overdue += row.overdue;
+      }
+    }
+    return metrics;
+  } catch {
+    return null;
+  }
 }
 
 export async function handleAdminHealth(request, env) {
@@ -182,5 +209,6 @@ export async function handleAdminHealth(request, env) {
     job_queues,
     freshness: freshnessRows,
     backfills,
+    review_queue: await researchQueueHealth(env.HEALTH_DB, now),
   });
 }
