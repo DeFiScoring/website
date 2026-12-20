@@ -1,4 +1,4 @@
-## Unreleased — Universe change route with an audited write (#241)
+## Unreleased — Universe change route with an audited write (#1218, #241)
 
 Migration `0063_universe_source_uses.sql`, additive. The route is not wired
 into `worker/index.js` yet, and no flag changes.

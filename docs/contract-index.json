@@ -539,7 +539,7 @@
    "owner_issue": 241,
    "note": "claimed for #241 by DFS-20261218-S32 on #200 (issuecomment-7893577409), first free after 0062; universe_source_uses, written only in one batch with its audit row and a batch_guards compare-and-swap; additive, enables nothing",
    "sha256": "1ea1081c20d1d2f14117172416f11c618fcc842f5e58c653b4d954b2f458c7c6",
-   "pr": 0
+   "pr": 1218
   }
  ],
  "tables": [
@@ -1804,7 +1804,7 @@
    "owner_issue": 241,
    "status": "planned",
    "note": "universe.configure; worker/handlers/admin/universe-change.js. Not yet dispatched from worker/index.js: wiring is requested on #200. The licence register and activation context are injected; with neither stored (#195) every source.enable is refused",
-   "pr": 0
+   "pr": 1218
   },
   {
    "route": "/api/admin/universe/changes/preview",
@@ -1812,7 +1812,7 @@
    "owner_issue": 241,
    "status": "planned",
    "note": "universe.read; worker/handlers/admin/universe-change.js. Not yet dispatched from worker/index.js: wiring is requested on #200. The licence register and activation context are injected; with neither stored (#195) every source.enable is refused",
-   "pr": 0
+   "pr": 1218
   }
  ],
  "contracts": [
@@ -4588,7 +4588,7 @@
    "test": "test/universe-change.mjs",
    "status": "main",
    "note": "DFS-20261218-S32: added to test/run.mjs by the feature PR after S03's integrator lane closed (issuecomment-7855039476); anchor after admin-sources-view",
-   "pr": 0
+   "pr": 1218
   },
   {
    "file": "test/run.mjs",
@@ -4764,7 +4764,7 @@
    "test": "test/universe-change-route.mjs",
    "status": "main",
    "note": "DFS-20261218-S32: added by the feature PR after S03's integrator lane closed; anchor after universe-change",
-   "pr": 0
+   "pr": 1218
   }
  ]
 }
