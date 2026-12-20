@@ -151,12 +151,27 @@ reason in brackets:
    confirmation.
 6. A config and migrations that pass the infrastructure check
    (`config-invalid`, `migrations-invalid`).
-7. No placeholder id left (`placeholders-present`). This is the condition
-   that refuses every deploy today.
+7. No placeholder id left (`placeholders-present`).
 8. The `INTEL_CLOUDFLARE_DEPLOY_TOKEN` secret and the
    `INTEL_CLOUDFLARE_ACCOUNT_ID` variable both set in `intel-production`
    (`credential-missing`, `account-missing`). The gate reads only whether they
    are set. It prints reasons, never values.
+9. **The deployment hold is cleared** (`deployment-held`). The contract
+   carries `"deployment_hold": true`. Only a boolean `false` clears it. A
+   missing hold, a string or a number refuses the deploy, and so does the
+   contract validator. Provisioning resources never clears the hold. Only a
+   reviewed pull request can, after every owner action below is done. **The
+   hold is what refuses every deploy today**, together with the placeholder.
+10. **The target account is separate from production**
+    (`account-isolation-unverified`). The environment's
+    `CLOUDFLARE_ACCOUNT_ID` must be a well-formed 32-hex account id that
+    differs from the `account_id` in the production `./wrangler.jsonc`, in any
+    letter case. If the intel config sets a real `account_id` (not
+    `UNPROVISIONED-…`), it must be separate too and must equal the
+    environment's. Otherwise Wrangler and the gate could be looking at
+    different accounts. Neither id is ever printed. This check (from #1212)
+    keeps a shared-account deploy refused even if the hold is cleared by
+    mistake.
 
 After the gate, and still before any Wrangler command, INT-003's isolation
 preflight runs on the exact arguments the deploy step gives wrangler:
@@ -230,17 +245,26 @@ still applies:
 
 These require the owner. None is authorized by this pull request.
 
-1. **Decide the account.** Choose a separate Cloudflare account for the intel
-   system (recommended) or the production account. Record the decision on
-   #1073.
+1. **Decide the account.** The 2026-12-19 separate-account decision was
+   superseded on 2026-12-20 by a shared-account choice, and a separate intel
+   account has since been created. Record one final decision on #1073. The
+   gate refuses the production account whatever is recorded (rule 10), so a
+   shared-account deploy needs a reviewed change to this gate, not just a
+   decision.
+   **Where the account id lives:** this repository is public. Writing the id
+   into `bindings.v1.json` or the config publishes it. The environment
+   variable `INTEL_CLOUDFLARE_ACCOUNT_ID` is enough for the gate, and the
+   config's `UNPROVISIONED-` placeholder defers to it.
 2. **Create the environment.** Create the GitHub environment
    `intel-production` with required reviewers and a deployment branch rule of
    `main` only, before storing any secret in it. These two rules are the
    deploy authorization; without the branch rule, a workflow on any branch
    could use the environment's secret.
 3. **Create the token.** Create `INTEL_CLOUDFLARE_DEPLOY_TOKEN` with Workers
-   Scripts edit, D1 edit, Queues edit and Workers R2 Storage edit, on the
-   intel account only. Store it as that environment's secret, and set the
+   Scripts edit, D1 edit, Queues edit and Workers R2 Storage edit, **only on a
+   separate intel account that holds no production resource**. On a shared
+   account, Workers Scripts edit reaches the production Worker, so never
+   create the token there. Store it as that environment's secret, and set the
    variable `INTEL_CLOUDFLARE_ACCOUNT_ID`.
 4. **Provision.** Provision the D1 database, the two buckets and the two
    queues. Put the real D1 id in the config by pull request. The check then
@@ -254,6 +278,9 @@ These require the owner. None is authorized by this pull request.
 6. **Authorize spend.** Spending needs its own authorization
    (`tools/intel/contracts/limits.v1.json` has `spending.authorized: false`,
    #1074). A deploy is not a spending authorization.
+7. **Clear the hold.** Set `deployment_hold` to `false` in
+   `tools/intel/infra/deploy.v1.json`, only in a reviewed pull request after
+   every action above is done.
 
 ## Rollback and shutdown
 
