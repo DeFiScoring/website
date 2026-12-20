@@ -13,7 +13,7 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import {
   CONTRACT, SCHEMA_VERSION, collectorContextProblems, lintCollectorWorkflow, trustOf, nameProblem,
-  inspectZip, extractEntries, collectArtifact, downloadArtifact, signUpload, verifyUpload, envelopeProblems, canonicalJson,
+  inspectZip, extractEntries, collectArtifact, downloadArtifact, buildIngestBatch, signIngestRequest, envelopeProblems, canonicalJson,
 } from "../tools/intel/lib/collector.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -63,7 +63,6 @@ const sha = (b) => `sha256:${crypto.createHash("sha256").update(b).digest("hex")
 // ── fixtures ────────────────────────────────────────────────────────────────
 const REPO = "example-org/example-repo";
 const TOKEN = "fake-actions-token-0123456789abcdef";
-const KEY = "fake-collector-signing-key-0123456789abcdef";
 const NOW = "2026-12-19T12:00:00Z";
 const HEAD = "a".repeat(40);
 const run = (o = {}) => ({
@@ -127,19 +126,98 @@ async function collect({ zipBytes, runO = {}, artO = {}, net = {}, expect = { na
   check("token is never sent to the storage host; that hop refuses further redirects", !String(JSON.stringify(calls[1].init)).includes(TOKEN) && calls[1].init.redirect === "error" && calls[1].init.credentials === "omit");
   check("artifact code is never executed (evil.js is held as bytes)", globalThis.__intelCollectorExecuted === undefined && (r.entries ?? []).some((e) => e.name === "evil.js" && Buffer.isBuffer(e.data)));
   check("the token appears nowhere in the receipt", !String(JSON.stringify(r.envelope)).includes(TOKEN));
-  const signed = signUpload(r.envelope ?? {}, KEY, { timestamp: NOW, nonce: "n-0001" });
-  check("signed upload verifies with the key", verifyUpload(signed, KEY));
-  check("signed upload fails with another key", !verifyUpload(signed, "another-fake-key-0123456789abcdefgh"));
-  const tamperedBody = { ...signed, body: String(signed.body).replace('"trusted"', '"untrusted"') };
-  check("a changed body fails verification", !verifyUpload(tamperedBody, KEY));
-  check("a changed nonce fails verification", !verifyUpload({ ...signed, headers: { ...signed.headers, "x-intel-nonce": "n-0002" } }, KEY));
-  check("the signing key appears nowhere in the signed upload", !String(JSON.stringify(signed)).includes(KEY));
   check("canonical JSON sorts keys", canonicalJson({ b: 1, a: [2, { d: 1, c: 2 }] }) === '{"a":[2,{"c":2,"d":1}],"b":1}');
-  let threw = false;
-  try { signUpload(r.envelope, "short", { timestamp: NOW, nonce: "x" }); } catch { threw = true; }
-  check("a short signing key is refused", threw);
+  check("the old fixture records are not INT-007 records, so no batch is built from them", buildIngestBatch(r, { batch_id: "b-1", created_at: NOW }).reason === "invalid-records");
   const served = await collect({ net: { apiStatus: 200 } });
   check("a direct 200 from the API is read too (no redirect)", served.r?.state === "accepted" && served.calls.length === 1);
+}
+
+// ── the ingest request: INT-013 route, INT-014 batch, INT-018 signature, INT-007 records ──
+{
+  const { buildRecords } = await import("../tools/intel/ci/emit.mjs");
+  const { generateSigningKeyPair, verifyRequest, loadKeyring, memoryNonceStore } = await import("../tools/intel/lib/signature.js");
+  const { createRegistry, validateBatch } = await import("../tools/intel/lib/validate.js");
+  const { createIngestHandler } = await import("../tools/intel/lib/ingest.js");
+  const T0 = Date.parse("2026-12-19T10:00:00Z");
+  const records7 = (o = {}) => buildRecords({
+    results: [{ name: "test/a.mjs", code: 1, signal: null, status: "failed", passed: 1, total: 2, ms: 5, startedAt: T0, timedOut: false, firstFailure: "bad two  →  boom",
+      assertions: [{ name: "ok one", outcome: "passed" }, { name: "bad two", outcome: "failed", detail: "boom" }] }],
+    provenance: { repository: REPO, commit: HEAD, ref: "refs/heads/main", event: "push", source_trust: "trusted-default-branch", run_id: "7001", run_attempt: 2,
+      job: "worker", workflow: "CI", producer: { name: "defi-test-runner", version: "1.0.0" }, produced_at: "2026-12-19T10:10:00Z", ...o },
+    startedAt: T0, finishedAt: T0 + 300000, exitCode: 1,
+  });
+  const jsonl = (recs) => recs.map((x) => JSON.stringify(x)).join("\n") + "\n";
+  const entries7 = (text) => [
+    { name: "ci-intel.jsonl", data: text },
+    { name: "intel-provenance.json", data: JSON.stringify({ run_id: 7001, run_attempt: 2, head_sha: HEAD, head_branch: "main", event: "push", repo: REPO }) },
+  ];
+  const collect7 = (text, o = {}) => collect({ zipBytes: zip(entries7(text)), ...o }).then((x) => x.r);
+  const good = await collect7(jsonl(records7()));
+  const b = buildIngestBatch(good, { batch_id: "b-7001-2", created_at: NOW });
+  check("ingest: a trusted artifact of INT-007 records becomes a batch", b.ok === true && b.records === 8, b);
+  const lines = new TextDecoder().decode(b.body ?? new Uint8Array()).split("\n");
+  const h = JSON.parse(lines[0] || "{}");
+  check("ingest: the header comes from the API provenance, not the artifact",
+    h.record_type === "batch" && h.schema_version === 1 && h.source_repository === REPO && h.source_commit === HEAD && h.source_run_id === 7001 &&
+    h.source_run_attempt === 2 && h.source_workflow === ".github/workflows/ci.yml" && h.source_artifact === "intel-records" && h.record_count === 8, h);
+  check("ingest: records follow the header unchanged, one per line, final newline", lines.length === 10 && lines[9] === "" && lines.slice(1, 9).join("\n") + "\n" === jsonl(records7()));
+  const empty = createRegistry().freeze();
+  const headerOnly = new TextEncoder().encode(JSON.stringify({ ...h, record_count: 0 }) + "\n");
+  check("ingest: the header satisfies INT-014's batch header", validateBatch(headerOnly, { registry: empty }).ok === true, validateBatch(headerOnly, { registry: empty }));
+
+  // Refusals.
+  check("ingest: an untrusted receipt is never turned into a batch",
+    buildIngestBatch(await collect7(jsonl(records7()), { runO: { head_branch: "feature" } }), { batch_id: "b", created_at: NOW }).reason === "untrusted");
+  check("ingest: a refused collection is never turned into a batch", buildIngestBatch({ state: "refused" }, { batch_id: "b", created_at: NOW }).reason === "not-accepted");
+  const noJsonl = await collect({ zipBytes: zip([entries7("")[1]]) }).then((x) => x.r);
+  check("ingest: an artifact without a .jsonl entry gives no batch", buildIngestBatch(noJsonl, { batch_id: "b", created_at: NOW }).reason === "no-records");
+  const otherRun = await collect7(jsonl(records7({ run_id: "7002" })));
+  const om = buildIngestBatch(otherRun, { batch_id: "b", created_at: NOW });
+  check("ingest: records naming another run are refused (CI24-08)", om.reason === "records-mismatch" && /run_id/.test(om.detail), om);
+  const otherCommit = buildIngestBatch(await collect7(jsonl(records7({ commit: "b".repeat(40) }))), { batch_id: "b", created_at: NOW });
+  check("ingest: records naming another commit are refused (CI24-08)", otherCommit.reason === "records-mismatch" && /commit/.test(otherCommit.detail), otherCommit);
+  const otherAttempt = buildIngestBatch(await collect7(jsonl(records7({ run_attempt: 1 }))), { batch_id: "b", created_at: NOW });
+  check("ingest: records naming another attempt are refused (CI24-08)", otherAttempt.reason === "records-mismatch", otherAttempt);
+  const broken = jsonl(records7()).replace('"schema":"ci-intel/run/1"', '"schema":"ci-intel/run/9"');
+  check("ingest: a record INT-007 refuses makes the whole artifact refused", buildIngestBatch(await collect7(broken), { batch_id: "b", created_at: NOW }).reason === "invalid-records");
+  const dup = jsonl(records7()).replace('{"schema":"ci-intel/run/1",', '{"schema":"ci-intel/run/1","schema":"ci-intel/run/1",');
+  check("ingest: a duplicate key is refused, not resolved last-wins", buildIngestBatch(await collect7(dup), { batch_id: "b", created_at: NOW }).reason === "invalid-records");
+
+  // INT-018 signature, verified the way the ingest Worker verifies it.
+  const kp = await generateSigningKeyPair();
+  const other = await generateSigningKeyPair();
+  const keyring = loadKeyring({ "collector-1": { identity: "collector", public_key: kp.public_key, not_before: "2026-01-01T00:00:00Z", not_after: "2027-12-31T00:00:00Z", status: "active" } });
+  const ts = Math.floor(Date.parse(NOW) / 1000);
+  const req = await signIngestRequest({ body: b.body, privateKey: kp.privateKey, key_id: "collector-1", timestamp: ts, nonce: "nonce-0000000000000000000001" });
+  check("signature: POST /ingest, NDJSON, length and every INT-018 header",
+    req.method === "POST" && req.path === "/ingest" && req.headers["content-type"] === "application/x-ndjson" && req.headers["content-length"] === String(b.body.byteLength) &&
+    ["x-intel-signature", "x-intel-key-id", "x-intel-identity", "x-intel-audience", "x-intel-timestamp", "x-intel-nonce", "x-intel-content-sha256"].every((k) => req.headers[k]) &&
+    req.headers["x-intel-identity"] === "collector" && req.headers["x-intel-audience"] === "intel-ingest", req.headers);
+  const verify = (r2, o = {}) => verifyRequest({ method: r2.method, path: r2.path, query: "", headers: r2.headers, body: r2.body, audience: "intel-ingest", keyring, nonces: memoryNonceStore(), now: ts, ...o });
+  check("signature: verifies against the collector's public key", (await verify(req)).ok === true);
+  check("signature: a changed body fails", (await verify({ ...req, body: new TextEncoder().encode(new TextDecoder().decode(b.body).replace("7001", "7009")) })).ok === false);
+  const forged = await signIngestRequest({ body: b.body, privateKey: other.privateKey, key_id: "collector-1", timestamp: ts, nonce: "nonce-0000000000000000000002" });
+  check("signature: another key under the collector's key id fails", (await verify(forged)).ok === false);
+  check("signature: no private key material in the request", !/"d"|private/i.test(JSON.stringify(req.headers)));
+
+  // The real INT-013 handler, with a header-only batch: route, auth, header and provenance.
+  const stored = [];
+  const env = { INTEL_ENVIRONMENT: "intel", INTEL_INGEST_ENABLED: "1", INTEL_INGEST_STATE: "enabled", INTEL_QUARANTINE: { put() {}, get() {} } };
+  const handler = createIngestHandler({
+    registry: empty, keyring, nonces: memoryNonceStore(), now: () => Date.parse(NOW), sink: () => {},
+    quarantine: () => ({ put: async (o) => { stored.push(o); return { ok: true, created: true, digest: "sha256:" + "0".repeat(64), key: "q/1" }; } }),
+  });
+  const send = async (body, nonce) => {
+    const r2 = await signIngestRequest({ body, privateKey: kp.privateKey, key_id: "collector-1", timestamp: ts, nonce });
+    return handler.fetch(new Request("https://ingest.invalid" + r2.path, { method: r2.method, headers: r2.headers, body: r2.body }), env);
+  };
+  const res = await send(headerOnly, "nonce-0000000000000000000003");
+  check("INT-013 handler: accepts the collector's signed header-only batch (202)", res.status === 202, [res.status, await res.clone().text()]);
+  check("INT-013 handler: stores the API provenance from our header", stored[0]?.provenance?.run_id === 7001 && stored[0]?.provenance?.artifact === "intel-records" && stored[0]?.identity?.role === "collector", stored[0]?.provenance);
+  const full = await send(b.body, "nonce-0000000000000000000004");
+  const fullBody = await full.json();
+  check("INT-013 handler: INT-007 records are refused today (422): no INT-007 kind is registered with INT-014 yet",
+    full.status === 422 && fullBody.error?.code === "invalid_batch" && fullBody.error?.line === 2, fullBody);
 }
 
 // ── NT-T01-b: untrusted workflow refused before download ────────────────────
@@ -337,7 +415,7 @@ await archive([{ name: "x", data: "1" }], "a zip64 marker", "unsupported-zip", {
   check("envelope: a traversal entry name refused", bad((e) => { e.entries[0].name = "../x"; }).some((p) => /entry name/.test(p)));
   check("envelope: a bad digest refused", bad((e) => { e.artifact.digest = "sha256:xyz"; }).some((p) => /digest/.test(p)));
   check("envelope: a bad trust label refused", bad((e) => { e.trust = "maybe"; }).some((p) => /trust/.test(p)));
-  check("envelope: carries the contract version", env.schema_version === SCHEMA_VERSION && SCHEMA_VERSION === "intel.collector-upload/1.0.0");
+  check("envelope: carries the contract version", env.schema_version === SCHEMA_VERSION && SCHEMA_VERSION === "intel.collector-upload/1.1.0");
 }
 
 // ── boundaries ──────────────────────────────────────────────────────────────
