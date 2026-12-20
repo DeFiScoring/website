@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import * as yaml from "js-yaml";
 import {
   DEPLOY_CONTRACT_VERSION, DEPLOY_REASONS, PLACEHOLDER_ID, PLACEHOLDER_PREFIX, parseJsonc, configDigest, confirmPhrase, productionIdentifiers,
-  checkConfig, checkMigrations, createdObjects, deployDecision, validateDeployContract, INTEL_DEPLOY_PATHS, tokenizeSql,
+  checkConfig, checkMigrations, createdObjects, deployDecision, validateDeployContract, separateAccountVerified, deployAccountVerified, INTEL_DEPLOY_PATHS, tokenizeSql,
 } from "../tools/intel/lib/infra.mjs";
 import { runCheck } from "../scripts/intel-infra-check.mjs";
 
@@ -247,10 +247,14 @@ const PROVISIONED_TEXT = CONFIG_TEXT.replace(`"${CONFIG.d1_databases[0].database
 const provisioned = checkConfig(parseJsonc(PROVISIONED_TEXT), ctx);
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const OTHER_SHA = "fedcba9876543210fedcba9876543210fedcba98";
+// `good` is the only allowed case: the hold cleared by a (hypothetical)
+// reviewed change and the account verified separate. The shipped contract
+// keeps the hold, so nothing in this tree can reach the allowed branch.
 const good = () => ({
-  contract: DEPLOY, event: "workflow_dispatch", ref: "refs/heads/main", commit: SHA, confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, SHA),
-  configPath: DEPLOY.config, configText: PROVISIONED_TEXT, configCheck: provisioned, migrationsCheck: mig, credentialPresent: true, accountPresent: true,
+  contract: { ...DEPLOY, deployment_hold: false }, event: "workflow_dispatch", ref: "refs/heads/main", commit: SHA, confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, SHA),
+  configPath: DEPLOY.config, configText: PROVISIONED_TEXT, configCheck: provisioned, migrationsCheck: mig, credentialPresent: true, accountPresent: true, accountIsolationVerified: true,
 });
+check("contract: deployment_hold ships true (fail closed)", DEPLOY.deployment_hold === true);
 check("decision: a provisioned config, main, dispatch, exact confirmation, credential and account → allowed",
   provisioned.ok && provisioned.placeholders.length === 0 && deployDecision(good()).allowed === true, deployDecision(good()));
 check("decision: the confirmation is `deploy <worker> <sha256 of the config bytes> <commit>`",
@@ -273,7 +277,7 @@ const DENY = [
   ["an upper-case commit", { commit: SHA.toUpperCase(), confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, SHA.toUpperCase()) }, "commit-unknown"],
   ["a config path other than the pinned one", { configPath: "tools/intel/infra/other.jsonc" }, "config-path-mismatch"],
   ["no config path", { configPath: undefined }, "config-path-mismatch"],
-  ["a contract naming another config, even matching the path given", { contract: { ...DEPLOY, config: "tools/intel/infra/benign.jsonc" }, configPath: "tools/intel/infra/benign.jsonc" }, "config-path-mismatch"],
+  ["a contract naming another config, even matching the path given", { contract: { ...DEPLOY, deployment_hold: false, config: "tools/intel/infra/benign.jsonc" }, configPath: "tools/intel/infra/benign.jsonc" }, "config-path-mismatch"],
   ["a bare `yes`", { confirm: "yes" }, "confirm-mismatch"],
   ["a confirmation in different case", { confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, SHA).toUpperCase() }, "confirm-mismatch"],
   ["the shipped config (placeholder id)", { configText: CONFIG_TEXT, confirm: confirmPhrase(DEPLOY.worker, CONFIG_TEXT, SHA), configCheck: shipped }, "placeholders-present"],
@@ -282,6 +286,12 @@ const DENY = [
   ["no credential", { credentialPresent: false }, "credential-missing"],
   ["a truthy non-boolean credential flag", { credentialPresent: "yes" }, "credential-missing"],
   ["no account", { accountPresent: false }, "account-missing"],
+  ["the shipped deployment hold", { contract: DEPLOY }, "deployment-held"],
+  ["a missing deployment hold", { contract: { ...DEPLOY, deployment_hold: undefined } }, "deployment-held"],
+  ["a hold given as the string \"false\"", { contract: { ...DEPLOY, deployment_hold: "false" } }, "deployment-held"],
+  ["a hold given as 0", { contract: { ...DEPLOY, deployment_hold: 0 } }, "deployment-held"],
+  ["an unverified account boundary", { accountIsolationVerified: false }, "account-isolation-unverified"],
+  ["a truthy non-boolean account flag", { accountIsolationVerified: "yes" }, "account-isolation-unverified"],
 ];
 for (const [what, over, reason] of DENY) {
   const d = deployDecision({ ...good(), ...over });
@@ -294,6 +304,32 @@ check("decision: a fork-style run (pull_request on a branch, no credential) list
   JSON.stringify(deployDecision({ ...good(), event: "pull_request", ref: "refs/pull/9/merge", confirm: "", credentialPresent: false, accountPresent: false }).reasons)
   === JSON.stringify(["wrong-event", "wrong-ref", "confirm-missing", "credential-missing", "account-missing"]), deployDecision({ ...good(), event: "pull_request", ref: "refs/pull/9/merge", confirm: "", credentialPresent: false, accountPresent: false }).reasons);
 check("decision: every reason is a declared reason", DENY.every(([, , r]) => DEPLOY_REASONS.includes(r)));
+check("deploy contract: a missing or non-boolean deployment_hold is refused",
+  dcRefuses((d) => { delete d.deployment_hold; }, "deployment-hold") && dcRefuses((d) => { d.deployment_hold = "true"; }, "deployment-hold"));
+
+// Account isolation (ported from #1212; config account_id handling added for
+// the unified config). Synthetic ids only; the production id comes from the
+// repository's own wrangler.jsonc and is never printed.
+const PROD_ACCT = PROD_CFG.account_id;
+const OTHER_ACCT = (PROD_ACCT.toLowerCase().startsWith("a") ? "b" : "a").repeat(32);
+const THIRD_ACCT = (PROD_ACCT.toLowerCase().startsWith("c") ? "d" : "c").repeat(32);
+check("account: the production account, a case lookalike, absent and malformed ids fail closed",
+  !separateAccountVerified(PROD_ACCT, PROD_ACCT) && !separateAccountVerified(PROD_ACCT.toUpperCase(), PROD_ACCT)
+  && !separateAccountVerified(undefined, PROD_ACCT) && !separateAccountVerified("synthetic-account", PROD_ACCT)
+  && !separateAccountVerified(OTHER_ACCT, undefined) && !separateAccountVerified(OTHER_ACCT + "0", PROD_ACCT));
+check("account: a well-formed separate account passes the preliminary check", separateAccountVerified(OTHER_ACCT, PROD_ACCT));
+check("account: a placeholder or absent config account_id defers to the environment",
+  deployAccountVerified({ envAccount: OTHER_ACCT, configAccount: CONFIG.account_id, productionAccount: PROD_ACCT }) && CONFIG.account_id.startsWith("UNPROVISIONED-")
+  && deployAccountVerified({ envAccount: OTHER_ACCT, configAccount: undefined, productionAccount: PROD_ACCT }));
+check("account: a config account_id that differs from the environment's is refused",
+  !deployAccountVerified({ envAccount: OTHER_ACCT, configAccount: THIRD_ACCT, productionAccount: PROD_ACCT }));
+check("account: a config account_id equal to production is refused even if the environment is separate",
+  !deployAccountVerified({ envAccount: OTHER_ACCT, configAccount: PROD_ACCT, productionAccount: PROD_ACCT }));
+check("account: the production account in the environment is refused whatever the config says",
+  !deployAccountVerified({ envAccount: PROD_ACCT, configAccount: undefined, productionAccount: PROD_ACCT })
+  && !deployAccountVerified({ envAccount: PROD_ACCT, configAccount: "UNPROVISIONED-intel-account", productionAccount: PROD_ACCT }));
+check("account: matching separate ids in config and environment pass (case-insensitive)",
+  deployAccountVerified({ envAccount: OTHER_ACCT.toUpperCase(), configAccount: OTHER_ACCT, productionAccount: PROD_ACCT }));
 
 // ---------------------------------------------------------------- scripts
 const node = (args, env = {}) => spawnSync(process.execPath, args, { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
@@ -343,19 +379,22 @@ check("intel-infra-check: an unknown argument is a usage error (2)", node(["scri
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 const TOKEN = ["synthetic", "deploy", "token", randomUUID()].join("-");
-const gateEnv = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main", GITHUB_SHA: SHA, INTEL_DEPLOY_CONFIG: DEPLOY.config, INTEL_DEPLOY_CONFIRM: phrase, CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: "synthetic-account" };
+const gateEnv = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main", GITHUB_SHA: SHA, INTEL_DEPLOY_CONFIG: DEPLOY.config, INTEL_DEPLOY_CONFIRM: phrase, CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: OTHER_ACCT };
 const gate = node(["scripts/intel-deploy-gate.mjs"], gateEnv);
-check("intel-deploy-gate: the shipped tree is DENIED today even with every other condition met (placeholders-present)",
-  gate.status === 1 && /DENIED \(placeholders-present\)/.test(gate.stdout), gate.stdout);
+check("intel-deploy-gate: the shipped tree is DENIED today even with every other condition met (placeholders-present, deployment-held)",
+  gate.status === 1 && /DENIED \(placeholders-present, deployment-held\)/.test(gate.stdout), gate.stdout);
+const gateProd = node(["scripts/intel-deploy-gate.mjs"], { ...gateEnv, CLOUDFLARE_ACCOUNT_ID: PROD_ACCT });
+check("intel-deploy-gate: the production account is independently DENIED (account-isolation-unverified), without printing it",
+  gateProd.status === 1 && /account-isolation-unverified/.test(gateProd.stdout) && !(gateProd.stdout + gateProd.stderr).toLowerCase().includes(PROD_ACCT.toLowerCase()), gateProd.stdout);
 const gateOther = node(["scripts/intel-deploy-gate.mjs"], { ...gateEnv, INTEL_DEPLOY_CONFIG: "wrangler.jsonc" });
 check("intel-deploy-gate: a config path other than the contract's is DENIED (config-path-mismatch)",
   gateOther.status === 1 && /config-path-mismatch/.test(gateOther.stdout), gateOther.stdout);
 const gateSha = node(["scripts/intel-deploy-gate.mjs"], { ...gateEnv, GITHUB_SHA: OTHER_SHA });
 check("intel-deploy-gate: a phrase typed for another commit is DENIED (confirm-mismatch)", gateSha.status === 1 && /confirm-mismatch/.test(gateSha.stdout), gateSha.stdout);
-check("intel-deploy-gate: never prints the credential or account value", !(gate.stdout + gate.stderr).includes(TOKEN) && !(gate.stdout + gate.stderr).includes("synthetic-account"));
+check("intel-deploy-gate: never prints the credential or account value", !(gate.stdout + gate.stderr).includes(TOKEN) && !(gate.stdout + gate.stderr).includes(OTHER_ACCT));
 const gatePr = node(["scripts/intel-deploy-gate.mjs"], { ...gateEnv, GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "refs/pull/1/merge", CLOUDFLARE_API_TOKEN: "" });
 check("intel-deploy-gate: a pull request without a credential is DENIED with its reasons",
-  gatePr.status === 1 && /DENIED \(wrong-event, wrong-ref, placeholders-present, credential-missing\)/.test(gatePr.stdout), gatePr.stdout);
+  gatePr.status === 1 && /DENIED \(wrong-event, wrong-ref, placeholders-present, credential-missing, deployment-held\)/.test(gatePr.stdout), gatePr.stdout);
 const gateNone = node(["scripts/intel-deploy-gate.mjs"]);
 check("intel-deploy-gate: an empty environment is DENIED", gateNone.status === 1 && /DENIED/.test(gateNone.stdout), gateNone.stdout);
 

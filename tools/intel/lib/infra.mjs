@@ -24,6 +24,8 @@ export const DEPLOY_REASONS = Object.freeze([
   "placeholders-present",
   "credential-missing",
   "account-missing",
+  "deployment-held",
+  "account-isolation-unverified",
 ]);
 
 // ---------------------------------------------------------------- JSONC
@@ -469,6 +471,27 @@ export function checkMigrations(files, opts = {}) {
 }
 
 // ---------------------------------------------------------------- deploy gate
+const ACCOUNT_ID = /^[0-9a-f]{32}$/i;
+
+/** Until a separate intel account is approved and recorded, a deploy aimed at
+ * the production site's account, or at an account that cannot be recognised,
+ * is refused. Ported from #1212. Never return or log either identifier. */
+export function separateAccountVerified(target, productionAccount) {
+  const valid = (s) => typeof s === "string" && ACCOUNT_ID.test(s);
+  return valid(target) && valid(productionAccount) && target.toLowerCase() !== productionAccount.toLowerCase();
+}
+
+/** The account a deploy would reach: the deploy environment's account, and the
+ * config's own account_id when it is set to a real id. Both must be separate
+ * from production, and must agree, or the deploy is refused. A placeholder
+ * account_id in the config (UNPROVISIONED-…) defers to the environment. */
+export function deployAccountVerified({ envAccount, configAccount, productionAccount }) {
+  if (!separateAccountVerified(envAccount, productionAccount)) return false;
+  if (configAccount === undefined || configAccount === null) return true;
+  if (typeof configAccount === "string" && configAccount.startsWith(PLACEHOLDER_PREFIX)) return true;
+  return separateAccountVerified(configAccount, productionAccount) && configAccount.toLowerCase() === envAccount.toLowerCase();
+}
+
 /**
  * Decide whether a deploy may proceed. Refuses unless every condition holds;
  * returns every reason that applies, never a credential value.
@@ -481,7 +504,7 @@ export function checkMigrations(files, opts = {}) {
  *   configPath,                      INTEL_DEPLOY_CONFIG, the path wrangler is given
  *   configText,                      the exact bytes at that path
  *   configCheck, migrationsCheck,    results of checkConfig / checkMigrations
- *   credentialPresent, accountPresent  booleans only
+ *   credentialPresent, accountPresent, accountIsolationVerified  booleans only
  * }
  */
 export function deployDecision(input) {
@@ -502,6 +525,10 @@ export function deployDecision(input) {
   if (!input.configCheck || (input.configCheck.placeholders || []).length > 0) reasons.push("placeholders-present");
   if (input.credentialPresent !== true) reasons.push("credential-missing");
   if (input.accountPresent !== true) reasons.push("account-missing");
+  // No implicit authorization after provisioning (#1212): a missing or
+  // malformed hold is fail-closed, and only a reviewed change sets it false.
+  if (c.deployment_hold !== false) reasons.push("deployment-held");
+  if (input.accountIsolationVerified !== true) reasons.push("account-isolation-unverified");
   return { allowed: reasons.length === 0, reasons: [...new Set(reasons)] };
 }
 
@@ -514,6 +541,7 @@ export function validateDeployContract(d, identities) {
   if ((identities.forbidden_resources?.environments || []).includes(d?.environment)) err("production-environment", d?.environment);
   if (d?.allowed_event !== "workflow_dispatch") err("allowed-event", d?.allowed_event);
   if (d?.allowed_ref !== "refs/heads/main") err("allowed-ref", d?.allowed_ref);
+  if (typeof d?.deployment_hold !== "boolean") err("deployment-hold", "explicit boolean required");
   const cred = d?.credential || {};
   const pattern = new RegExp(identities.credential_name_pattern);
   if (!pattern.test(cred.name || "")) err("credential-name", cred.name);
