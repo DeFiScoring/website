@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Developer sandbox · DeFi Scoring</title>
+  <link rel="stylesheet" href="/sandbox.css">
+  <script defer src="/sandbox.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="brand">DeFi Scoring</span>
+      <h1>Developer sandbox</h1>
+      <p>Run the ratings API on synthetic data. Requests and temporary keys stay in this tab.</p>
+    </header>
+    <div class="layout">
+      <section aria-labelledby="key-heading">
+        <h2 id="key-heading">Sandbox key</h2>
+        <fieldset id="scopes">
+          <legend>Scopes for the next key</legend>
+          <label><input type="checkbox" value="ratings:read" checked> Read ratings</label>
+          <label><input type="checkbox" value="evidence:read" checked> Read evidence</label>
+          <label><input type="checkbox" value="stress:run" checked> Run fixture stress</label>
+        </fieldset>
+        <div class="actions">
+          <button id="create">Prepare key</button>
+          <button id="confirm" hidden>Confirm key</button>
+          <button id="cancel" hidden>Cancel</button>
+        </div>
+        <p id="key-state" role="status">No key issued.</p>
+        <div class="actions">
+          <button id="reveal" hidden>Show key once</button>
+          <button id="rotate" hidden>Rotate key</button>
+          <button id="revoke" hidden>Revoke selected key</button>
+        </div>
+        <output id="credential" hidden></output>
+        <label id="previous-row" hidden><input id="previous" type="checkbox"> Use previous key</label>
+        <button id="overlap" hidden>End fixture overlap</button>
+        <label><input id="membership" type="checkbox" checked> Fixture member has permission</label>
+        <h3>Fixture usage</h3>
+        <p id="usage">Issue a key to track requests.</p>
+        <meter id="quota" min="0" max="6" value="0" aria-label="Fixture requests used" hidden></meter>
+      </section>
+      <section aria-labelledby="request-heading">
+        <h2 id="request-heading">Request and response</h2>
+        <label for="example">Fixture scenario</label>
+        <select id="example">
+          <option value="rating">Approved asset rating</option>
+          <option value="unavailable">Unavailable protocol rating</option>
+          <option value="evidence">Evidence record EX-104</option>
+          <option value="stress">Collateral shock of −15%</option>
+          <option value="stale">Stale publication check</option>
+          <option value="denied">Book access denied</option>
+        </select>
+        <pre id="request" aria-label="Request"></pre>
+        <button id="run" class="primary">Run fixture request</button>
+        <p id="result-status" role="status">Run a request to see its response.</p>
+        <pre id="response" aria-label="JSON response" hidden></pre>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
