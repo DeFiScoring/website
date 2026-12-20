@@ -55,7 +55,12 @@ check("worker name, main, workers_dev, preview_urls match the inventory",
 check("no routes, no custom domain, no cron", Array.isArray(cfg.routes) && cfg.routes.length === 0 && !cfg.route && (cfg.triggers?.crons || []).length === 0);
 const placeholder = inv.placeholder_prefix;
 const ids = [cfg.account_id, ...[cfg, ...Object.values(cfg.env || {})].flatMap((c) => (c.d1_databases || []).map((d) => d.database_id))];
-check(`every account and resource id is an ${placeholder} placeholder (nothing provisioned)`, ids.every((i) => typeof i === "string" && i.startsWith(placeholder)), ids);
+// The owner provisioned the production D1 database on 2026-12-20 (#1073); its
+// id is the one pinned in INT-005's allowlist. The account and every staging
+// id stay placeholders.
+const PROVISIONED_D1 = JSON.parse(read("tools/intel/infra/deploy.v1.json")).provisioned_resources.d1[0];
+check(`the account and every staging id are ${placeholder} placeholders; the production D1 id is the owner-provisioned one`,
+  ids[0].startsWith(placeholder) && ids[1] === PROVISIONED_D1.id && cfg.d1_databases[0].database_name === PROVISIONED_D1.name && ids.slice(2).every((i) => typeof i === "string" && i.startsWith(placeholder)), ids);
 const prodTokens = [prod.name, prod.account_id, ...(prod.kv_namespaces || []).flatMap((k) => [k.id, k.binding]), ...(prod.d1_databases || []).flatMap((d) => [d.database_id, d.database_name, d.binding]), ...(prod.routes || []).map((r) => r.pattern.split("/")[0])].filter(Boolean);
 const intelText = read("tools/intel/infra/wrangler.jsonc") + read("tools/intel/contracts/bindings.v1.json");
 const prodHits = prodTokens.filter((t) => new RegExp(`(^|[^A-Za-z0-9_-])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_-]|$)`).test(intelText));
