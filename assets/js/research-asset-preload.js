@@ -6,7 +6,7 @@
  * for the asset record once they have all run. This file runs as soon as it
  * arrives and adds <link rel="preload" as="fetch"> hints for the fixture files
  * the page is about to ask for, so those downloads overlap the scripts. The
- * browser hands the preloaded responses to research-source.js's own fetch():
+ * browser hands the preloaded responses to research-source.js's own request:
  * no data passes through this file, and nothing else reads what it does.
  *
  * Fixture mode only, and only for a well-formed ?id= (the same pattern
