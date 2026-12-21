@@ -255,4 +255,3 @@ if (isMain) {
   }
   process.exitCode = problems.length ? 1 : 0;
 }
-

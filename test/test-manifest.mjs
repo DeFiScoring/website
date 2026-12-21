@@ -211,4 +211,3 @@ check("listFiles covers test/*.mjs|cjs and test/acceptance/, not test/lib or dat
 rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${passed}/${passed + failed} passed`);
 process.exitCode = failed ? 1 : 0;
-
