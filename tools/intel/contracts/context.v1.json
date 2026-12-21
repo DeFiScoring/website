@@ -34,7 +34,8 @@
     "invalid_generation",
     "invalid_budget",
     "budget_too_small",
-    "invalid_query"
+    "invalid_query",
+    "invalid_tokenizer"
   ],
   "injection_patterns": [
     "/\\b(ignore|disregard|forget|override)\\b[^\\n]{0,40}\\b(previous|prior|above|earlier|all|any|system)\\b[^\\n]{0,20}\\b(instructions?|rules?|prompts?|directions?)\\b/i",
@@ -55,6 +56,7 @@
       "revocations"
     ],
     "verified": "must be exactly true: set by the local sync client (INT-028) after signature and digest verification; this module does not verify signatures",
+    "validity": "record IDs must be nonempty and unique; if supplied, revoked is a boolean and revocations is a list of nonempty record IDs or digests",
     "owners": "INT-027 (#1095) signed releases, INT-028 (#1096) sync, INT-029 (#1097) revocations"
   },
   "record": {
@@ -73,11 +75,11 @@
     "provenance": {
       "required": [
         "commit (40 hex)",
-        "path (relative, no ..)",
+        "path (relative, forward-slash repository path, no empty or dot segments)",
         "line_start",
         "line_end"
       ],
-      "rule": "text is exactly lines line_start..line_end"
+      "rule": "the excerpt has exactly line_end - line_start + 1 lines after line-ending normalization"
     }
   },
   "hit": {
@@ -91,7 +93,8 @@
   "heldout": "Set of record ids or digests from INT-062 (#1130); records flagged eval_holdout are also excluded",
   "token_budget": {
     "covers": "the whole assembled text including frame and fences",
-    "default_tokenizer": "ceil(utf8 bytes / 3), conservative; inject the model tokenizer for accuracy",
+    "default_tokenizer": "ceil(utf8 bytes / 3) estimate; inject the model tokenizer for an exact model-token budget",
+    "tokenizer_result": "nonnegative safe integer; exceptions, invalid results and a final recount over budget refuse with invalid_tokenizer",
     "truncation": "whole lines only, citation range adjusted, labelled truncated",
     "min_item_tokens": 24
   },
