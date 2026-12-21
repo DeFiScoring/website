@@ -211,7 +211,7 @@ const ADM = [R1, R2, R3, G].map((r) => admit(r));
   check("guidance with non-array paths is refused, so it cannot crash path queries", validateGuidance(gp).some((x) => /guidance.paths/.test(x)));
   const gn = clone(G); gn.guidance.reason = { code: "regressed" }; gn.id = guidanceId(gn);
   check("guidance with a nested rejection field is refused", validateGuidance(gn).some((x) => /unknown field reason/.test(x)));
-  const gi = clone(G); gi.guidance.summary = "changed"; 
+  const gi = clone(G); gi.guidance.summary = "changed";
   check("guidance edited without recomputing its id is refused", validateGuidance(gi).some((x) => /id: does not match/.test(x)));
 
   // 8. identity comparison is normalised
