@@ -1,4 +1,4 @@
-## Unreleased — Immutable correction history in the challenge journey (#752)
+## Unreleased — Immutable correction history in the challenge journey (#1259, #752)
 
 Synthetic research journey only; no new route or live delivery.
 
