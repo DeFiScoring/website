@@ -1,0 +1,27 @@
+{
+  "$comment": "INT-044 (#1112): documented tolerances for comparing tools/intel/lib/finmath.js (binary64) with tools/intel/lib/numref.js (exact rationals / high precision, rounded to the nearest double). abs and rel are combined as |f - r| <= max(abs, rel * |r|) unless `rule` says otherwise. 'exact' means bit-for-bit equality. Each tolerance states why it is that size.",
+  "contract": "intel-numref/1",
+  "eps": 2.220446049250313e-16,
+  "functions": {
+    "sum": {"rule": "|f - r| <= 2 eps |r| + n eps^2 sum|x|", "why": "Neumaier's error bound (Higham, Accuracy and Stability of Numerical Algorithms, 4.3)"},
+    "mean": {"rel": 4e-16, "abs": 0, "rule": "plus the sum bound divided by n", "why": "one division after the compensated sum"},
+    "variance": {"rel": 1e-13, "why": "two-pass algorithm; error grows with n eps times the condition number, which is small on the seeded data; offset-1e9 data is checked separately"},
+    "quantile_type1": {"exact": true, "why": "selects an input value; no arithmetic"},
+    "quantile_type7": {"rule": "|f - r| <= (n + 2) eps * range", "why": "h = (n-1) p is rounded (error up to n eps), and that error is multiplied by the gap between the two neighbouring order statistics (at most the range); plus two roundings in the interpolation"},
+    "historicalVar": {"exact": true, "why": "an order statistic of the negated inputs"},
+    "historicalEs": {"rel": 1e-14, "why": "compensated sum of the tail plus one fractional weight and a division"},
+    "normCdf": {"rel": 1e-14, "subnormal_abs": 1e-323, "why": "contract claim for normal-range results; subnormal results are compared to two subnormal steps"},
+    "normInv": {"abs": 2e-14, "rel": 4e-15, "why": "Halley/Newton on normCdf: |dx| = |dN| / phi(x) and normCdf's 1e-14 relative error maps to <= 1e-14 / |x| absolute in the tails. Near p = 0.5 only the absolute bound is meaningful: x ~ 2.5e-7 at p = 0.4999999 and p - 0.5 itself carries 1e-17 absolute error"},
+    "normPdf": {"rel": 2e-15, "why": "one exp and one division"},
+    "pdHorizon": {"rel": 1e-14, "why": "expm1(t log1p(-p)): a few roundings amplified by t at most 100"},
+    "hazardFromPd": {"rel": 1e-15, "why": "log1p and a division"},
+    "pdFromHazard": {"rel": 1e-15, "why": "expm1 of a product"},
+    "vasicekConditionalPd": {"rel": 1e-12, "why": "normInv errors are amplified by 1/sqrt(1-rho) and the slope of normCdf in the tail (checked up to rho = 0.9)"},
+    "ecl12m": {"rel": 1e-14, "why": "three products and a pow"},
+    "eclLifetime": {"rel": 1e-13, "why": "up to 100 discounted terms, compensated sum, pow with a growing exponent"},
+    "normalVar": {"abs": 2e-14, "rel": 1e-14, "why": "inherits normInv"},
+    "normalEs": {"abs": 2e-14, "rel": 1e-14, "why": "inherits normInv and normPdf"},
+    "decimal_rounding": {"exact": true, "why": "both sides are exact integer arithmetic"},
+    "exactDecimalOfNumber": {"exact": true, "why": "both sides decode the same 64 bits exactly"}
+  }
+}

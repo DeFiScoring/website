@@ -2012,6 +2012,26 @@
    "owner_issue": 1080,
    "status": "draft",
    "doc": "docs/intel/backfill.md"
+  },
+  {
+   "file": "test/run.mjs",
+   "file": "test/run.mjs",
+   "id": "intel-finmath",
+   "owner_issue": 1111,
+   "status": "draft",
+   "doc": "docs/intel/finmath.md"
+  },
+  {
+   "id": "intel-numref",
+   "owner_issue": 1112,
+   "status": "draft",
+   "doc": "docs/intel/numref.md"
+  },
+  {
+   "id": "intel-chainacct",
+   "owner_issue": 1113,
+   "status": "draft",
+   "doc": "docs/intel/chain-accounting.md"
   }
  ],
  "shared_files": [
@@ -4726,6 +4746,30 @@
    "status": "requested",
    "note": "DFS-20261219-INT-S02: requested on #200; anchor: after intel-identities (standalone, no migration, no binding)",
    "pr": 1145
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-finmath",
+   "test": "test/intel-finmath.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S15: requested on #200; anchor after intel-architecture",
+   "pr": 1182
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-numref",
+   "test": "test/intel-numref.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S15: requested on #200; anchor after intel-finmath",
+   "pr": 1192
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-chainacct",
+   "test": "test/intel-chainacct.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S15: requested on #200; anchor after intel-numref",
+   "pr": 1196
   }
  ]
 }

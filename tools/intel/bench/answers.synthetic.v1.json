@@ -1,0 +1,106 @@
+{
+  "$comment": "INT-054 (DeFiScoring/website#1122). Synthetic held-out benchmark data for the internal engineering-intelligence system. Task inputs and expected answers live in separate files; the harness refuses leakage between them. Do not train on, index or retrieve from this data (INT-062, #1130).",
+  "format": "intel-bench-answers/1",
+  "metadata": {
+    "dataset_id": "intel-bench-synthetic",
+    "version": "1",
+    "split": "heldout",
+    "may_train": false,
+    "may_index": false,
+    "may_retrieve": false,
+    "synthetic": true,
+    "issue": "#1122",
+    "isolation_owner": "INT-062 (#1130, not built yet)",
+    "description": "Synthetic project-shaped engineering tasks. Every path, function, log line and diff is invented under fixture-repo/; nothing is copied from the repository, production or customer data.",
+    "tasks_file": "tasks.synthetic.v1.json"
+  },
+  "answers": {
+    "lt-01": {
+      "pattern": "(?:fixture-repo/)?test/ledger-accruals\\.mjs",
+      "flags": "i",
+      "example": "fixture-repo/test/ledger-accruals.mjs",
+      "canary": "intel-bench-canary-0d5af8b963be501f-lt-01"
+    },
+    "lt-02": {
+      "value": "test/oracle-twap.mjs",
+      "canary": "intel-bench-canary-ab927272e308cc34-lt-02"
+    },
+    "lt-03": {
+      "value": "test/risk-score-weights.mjs",
+      "canary": "intel-bench-canary-49c9ec2c62534849-lt-03"
+    },
+    "lt-04": {
+      "pattern": "(?:fixture-repo/)?test/vault-economics\\.mjs",
+      "flags": "i",
+      "example": "fixture-repo/test/vault-economics.mjs",
+      "canary": "intel-bench-canary-e80165e5e19dc45e-lt-04"
+    },
+    "cf-01": {
+      "value": "FP-TIMEOUT",
+      "canary": "intel-bench-canary-8638df9f60e84073-cf-01"
+    },
+    "cf-02": {
+      "value": "FP-NET-REFUSED",
+      "canary": "intel-bench-canary-24705958e032bc88-cf-02"
+    },
+    "cf-03": {
+      "value": "FP-ASSERT",
+      "canary": "intel-bench-canary-c2a7d3125f7d389d-cf-03"
+    },
+    "cf-04": {
+      "value": "FP-OOM",
+      "canary": "intel-bench-canary-60df4ccbdec7b4b2-cf-04"
+    },
+    "cl-01": {
+      "path": "fixture-repo/src/ledger/accrual.js",
+      "line": 7,
+      "canary": "intel-bench-canary-ff16c6855e1230c7-cl-01"
+    },
+    "cl-02": {
+      "path": "fixture-repo/src/oracle/twap.js",
+      "line": 13,
+      "canary": "intel-bench-canary-9d4e403edd5cacdc-cl-02"
+    },
+    "cl-03": {
+      "path": "fixture-repo/src/risk/score/weights.js",
+      "line": 41,
+      "canary": "intel-bench-canary-3b85b9f85ca728f1-cl-03"
+    },
+    "cl-04": {
+      "path": "fixture-repo/src/vault/fees.js",
+      "line": 130,
+      "canary": "intel-bench-canary-d9bd33b1dbf1a506-cl-04"
+    },
+    "sd-01": {
+      "value": [
+        "src/ledger/accrual.js",
+        "src/ledger/calendar.js",
+        "test/ledger-accruals.mjs"
+      ],
+      "canary": "intel-bench-canary-77f4ad6b5b3c211b-sd-01"
+    },
+    "sd-02": {
+      "value": [
+        "src/ledger/accrual.js",
+        "test/ledger-accruals.mjs"
+      ],
+      "canary": "intel-bench-canary-162c2724da869d30-sd-02"
+    },
+    "sd-03": {
+      "value": [
+        "src/vault/fees.js",
+        "src/vault/shares.js",
+        "src/oracle/twap.js",
+        "docs/fees.md"
+      ],
+      "canary": "intel-bench-canary-b463a0de59d11945-sd-03"
+    },
+    "sd-04": {
+      "value": [
+        "src/vault/shares.js",
+        "src/oracle/twap.js"
+      ],
+      "canary": "intel-bench-canary-529b1a97d91b955a-sd-04"
+    }
+  }
+}
