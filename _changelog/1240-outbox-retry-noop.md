@@ -1,4 +1,4 @@
-## Unreleased — Mixed-version retry ordering and malformed envelopes (#756)
+## Unreleased — Mixed-version retry ordering and malformed envelopes (#1240, #756)
 
 - A duplicate transport delivery is a no-op for the business sequence watermark.
 - Refuse malformed expiry, sequence and absent payload fields, and require the
