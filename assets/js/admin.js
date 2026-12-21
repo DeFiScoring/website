@@ -622,16 +622,32 @@
     const heading = '<h3 id="review-queue-title">Research review queue</h3>';
     if (!queue) return heading + '<p>Review queue metrics are unavailable.</p>';
     const states = ["open", "claimed", "resolved", "dismissed", "overdue"];
-    const rows = Object.entries(queue).map(([type, metrics]) =>
-      '<tr><th scope="row">' + escapeHtml(type.replace(/_/g, " ")) + '</th>' +
-      states.map((state) => "<td>" + optCount(metrics[state]) + "</td>").join("") +
-      "<td>" + fmtAge(metrics.oldest_active_age_ms) + "</td></tr>"
-    ).join("");
-    return heading + '<div class="ds-admin__table-wrap" role="region" tabindex="0" aria-labelledby="review-queue-title">' +
-      '<table class="ds-admin__table" id="review-queue-metrics" aria-labelledby="review-queue-title">' +
-      '<thead><tr><th scope="col">Type</th><th scope="col">Open</th><th scope="col">Claimed</th>' +
-      '<th scope="col">Resolved</th><th scope="col">Dismissed</th><th scope="col">Overdue</th>' +
-      '<th scope="col">Oldest active item</th></tr></thead><tbody>' + rows + "</tbody></table></div>";
+    const rows = Object.entries(queue).map(([type, metrics]) => ({
+      type: type.replace(/_/g, " "),
+      open: optCount(metrics.open),
+      claimed: optCount(metrics.claimed),
+      resolved: optCount(metrics.resolved),
+      dismissed: optCount(metrics.dismissed),
+      overdue: optCount(metrics.overdue),
+      age: fmtAge(metrics.oldest_active_age_ms),
+    }));
+    const table = window.DefiTable.html({
+      id: "review-queue-metrics",
+      className: "ds-admin__table",
+      caption: { title: "Research review queue" },
+      complete: true,
+      columns: [
+        { key: "type", label: "Type", rowHeader: true },
+        { key: "open", label: "Open" },
+        { key: "claimed", label: "Claimed" },
+        { key: "resolved", label: "Resolved" },
+        { key: "dismissed", label: "Dismissed" },
+        { key: "overdue", label: "Overdue" },
+        { key: "age", label: "Oldest active item" },
+      ],
+      rows,
+    });
+    return heading + '<div class="ds-admin__table-wrap" role="region" tabindex="0" aria-labelledby="review-queue-title">' + table + "</div>";
   }
 
   async function loadHealth() {

@@ -69,6 +69,7 @@ async function open(browser, health, viewport) {
     const json = (o) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(o) });
     if (u.pathname === "/admin/") return route.fulfill({ status: 200, contentType: "text/html", body: page0 });
     if (u.pathname === "/assets/css/admin.css") return route.fulfill({ status: 200, contentType: "text/css", body: asset("assets/css/admin.css") });
+    if (u.pathname === "/assets/js/data-table.js") return route.fulfill({ status: 200, contentType: "application/javascript", body: asset("assets/js/data-table.js") });
     if (u.pathname === "/assets/js/admin.js") return route.fulfill({ status: 200, contentType: "application/javascript", body: asset("assets/js/admin.js") });
     if (u.pathname === "/api/auth/me") return json({ success: true, user: { id: "u1", is_admin: true, primary_wallet: "0x" + "0".repeat(39) + "1" } });
     if (u.pathname === "/api/admin/health") return json(health);
