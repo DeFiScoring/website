@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /* Collect hardware probe facts on the operator's machine (INT-050, #1118).
  *
- * Reads only: os.platform(), os.arch(), os.release(), os.cpus() (model names
- * and count), os.totalmem(), os.freemem(), and on Linux the cgroup v2 file
- * /sys/fs/cgroup/memory.max. It runs no command and never asks for the host
- * name, user, network interfaces or any serial number. A GPU report is
- * accepted only as a file the operator produced with NVIDIA_QUERY.
+ * Reads OS platform, architecture, release, CPU names and count, and memory.
+ * On Linux it also reads Node's process memory counters. It runs no command
+ * and never asks for the host name, user, network interfaces or any serial
+ * number. A GPU report is accepted only as a file the operator produced
+ * with NVIDIA_QUERY.
  *
  * Usage:
  *   node tools/intel/runtime/hardware-node.mjs [--gpu-report <file>]
@@ -26,15 +26,13 @@ export function collectProbe({ gpuReportText } = {}) {
     os_release: os.release(),
     cpus: os.cpus().map((c) => ({ model: c.model })),
     total_memory_bytes: os.totalmem(),
-    /* On Linux libuv reports MemAvailable; on macOS free pages only, which
-     * underestimates what can be reclaimed. Both err on the low side. */
     available_memory_bytes: os.freemem(),
   };
   if (platform === "linux") {
-    try {
-      const raw = fs.readFileSync("/sys/fs/cgroup/memory.max", "utf8").trim();
-      if (/^[0-9]{1,20}$/.test(raw)) probe.cgroup_memory_limit_bytes = Number(raw);
-    } catch { /* no cgroup v2 limit visible */ }
+    const limit = process.constrainedMemory();
+    if (limit > 0) probe.cgroup_memory_limit_bytes = limit;
+    // Free host memory can exceed the remaining headroom in this cgroup.
+    probe.available_memory_bytes = Math.min(probe.available_memory_bytes, process.availableMemory());
   }
   if (typeof gpuReportText === "string") probe.gpu_report = { kind: "nvidia-smi-csv", text: gpuReportText };
   return probe;

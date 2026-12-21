@@ -3,7 +3,7 @@
  * Internal engineering-intelligence system only; never customer-facing.
  *
  * Pure functions over injected probe facts. Collecting the facts is done by
- * hardware-node.mjs (node:os and one cgroup file, no command execution); tests
+ * hardware-node.mjs (OS and process memory counters, no command execution); tests
  * use synthetic profiles. Nothing here runs a model or reads the network.
  *
  * What it guarantees:
@@ -68,6 +68,7 @@ export const UNKNOWN_CODES = Object.freeze([
  * run by the operator. This module never runs it. */
 export const MODEL_VENDORS = Object.freeze(["Apple", "Intel", "AMD", "NVIDIA", "Ampere", "Qualcomm", "Neoverse", "Cortex", "ARM", "Tesla", "Quadro"]);
 const VENDOR_RE = new RegExp(`^(${MODEL_VENDORS.join("|")})( |$)`);
+const NETWORK_ADDRESS_RE = /\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b|\b(?:[0-9a-f]{2}-){5}[0-9a-f]{2}\b/i;
 
 export const NVIDIA_QUERY = "nvidia-smi --query-gpu=name,memory.total,memory.free --format=csv,noheader,nounits";
 
@@ -83,9 +84,9 @@ const isBytes = (n) => Number.isSafeInteger(n) && n >= 0 && n <= POLICY.max_memo
  * serial-like tokens (long or mixed digit runs), at most 48 characters. */
 export function sanitizeModelName(raw) {
   if (typeof raw !== "string" || raw.length > 256) return null;
-  /* "CPU @ 2.30GHz" is the only @ allowed; any other @, or a path, withholds the name. */
+  /* Remove the clock suffix before screening for addresses and paths. */
   let s = raw.replace(/@\s*[0-9.]+\s*GHz.*$/i, " ");
-  if (/[@/\\]/.test(s)) return null;
+  if (/[@:/\\]/.test(s) || NETWORK_ADDRESS_RE.test(s)) return null;
   s = s.replace(/\((R|TM|C)\)/gi, " ").replace(/\b(CPU|Processor)\b/gi, " ");
   s = s.replace(/[^A-Za-z0-9 .+-]/g, " ");
   const tokens = s.split(/\s+/).filter(Boolean).filter((t) => {
@@ -125,6 +126,7 @@ export function parseNvidiaReport(text) {
     const f = line.split(",").map((x) => x.trim());
     if (f.length !== 3 || !/^[0-9]{1,9}$/.test(f[1]) || !/^[0-9]{1,9}$/.test(f[2])) return { error: "gpu-report-unparseable" };
     const total = Number(f[1]) * MiB, free = Number(f[2]) * MiB;
+    if (!isBytes(total) || total === 0 || free > total) return { error: "gpu-inconsistent" };
     gpus.push({ vendor: "nvidia", model: sanitizeModelName(f[0]), vram_total_bytes: total, vram_free_bytes: free });
   }
   return { gpus };
@@ -170,10 +172,7 @@ export function buildProfile(probe) {
     else {
       const r = parseNvidiaReport(text);
       if (r.error) unknowns.push(r.error);
-      else for (const g of r.gpus) {
-        if (g.vram_total_bytes === 0 || g.vram_free_bytes > g.vram_total_bytes) { unknowns.push("gpu-inconsistent"); continue; }
-        gpus.push(g);
-      }
+      else gpus.push(...r.gpus);
     }
   }
 
