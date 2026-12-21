@@ -7,6 +7,7 @@
  *   node test/intel-routing.mjs
  */
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import {
   ROUTING_VERSION, RISKS, ROUTE_REFUSALS, RUN_OUTCOMES, route, validateTask, capabilityFor, createScheduler, createMockRuntime,
 } from '../tools/intel/lib/routing.js';
@@ -119,6 +120,32 @@ check('valid task passes', validateTask(T()) === null);
   const big = await s.submit(T({ task_id: 'pm-6', kind: 'classify-failure', risk: 'high' }));
   check('a model larger than the whole budget is refused, not queued forever', big.outcome === 'refused' && big.code === 'insufficient_memory');
 }
+for (const cap of ['configured ceiling', 'updated hardware headroom']) {
+  const hardware = { memory_mb_available: cap === 'configured ceiling' ? 8500 : 24000 };
+  const rt = createMockRuntime();
+  const s = createScheduler({ registry: REGISTRY, hardware, runtime: rt, limits: { memory_budget_mb: 16000 } });
+  const small = s.submit(T({ task_id: 'mem-small' }));
+  hardware.memory_mb_available = 8500;
+  const medium = s.submit(T({ task_id: 'mem-medium', kind: 'classify-failure', risk: 'medium' }));
+  const snapshot = s.snapshot();
+  const results = await Promise.all([small, medium]);
+  check(`memory: ${cap} cannot take aggregate reservations above host headroom`,
+    snapshot.running === 1 && snapshot.queued === 1 && snapshot.memory_budget_mb === 7476
+    && s.snapshot().stats.peak_memory_mb <= 7476 && results.every((r) => r.outcome === 'completed'), snapshot);
+}
+{
+  const registry = [{ ...REGISTRY[0] }];
+  const s = createScheduler({ registry, hardware: HW, runtime: createMockRuntime(),
+    limits: { per_model_concurrency: 2, memory_budget_mb: 7000 } });
+  const first = s.submit(T({ task_id: 'before-model-update' }));
+  registry[0] = { ...registry[0], memory_mb: 6000, digest: REGISTRY[1].digest };
+  const second = s.submit(T({ task_id: 'after-model-update' }));
+  const during = s.snapshot();
+  const results = await Promise.all([first, second]);
+  check('memory: a changed model waits for its old reservation and reserves its new footprint',
+    during.running === 1 && during.queued === 1 && during.memory_in_use_mb === 2000
+    && s.snapshot().memory_in_use_mb === 6000 && results.every((r) => r.outcome === 'completed'), during);
+}
 
 // ── Cancellation, timeout, runtime failure, halt ─────────────────────────────
 {
@@ -131,11 +158,35 @@ check('valid task passes', validateTask(T()) === null);
   c2.abort(); c1.abort();
   const [a, b] = await Promise.all([running, queued]);
   check('cancel while running → cancelled', a.outcome === 'cancelled', JSON.stringify(a));
-  check('cancel in queue → cancelled_in_queue, runtime never called', b.outcome === 'cancelled' && b.code === 'cancelled_in_queue' && !rt.calls.some((c) => c.model_id && false));
+  check('cancel in queue → cancelled_in_queue, runtime never called', b.outcome === 'cancelled' && b.code === 'cancelled_in_queue' && rt.calls.length === 1);
   const pre = new AbortController(); pre.abort();
   check('already-aborted signal is refused before start', (await s.submit(T({ task_id: 'c-pre' }), { signal: pre.signal })).code === 'cancelled_before_start');
   await s.idle();
   check('slots released after cancellations', s.snapshot().running === 0);
+}
+for (const outcome of ['cancelled', 'halted']) {
+  let settle, runtimeSignal;
+  const runtime = { generate({ signal }) {
+    runtimeSignal = signal;
+    return new Promise((resolve) => { settle = resolve; });
+  } };
+  const s = createScheduler({ registry: REGISTRY, hardware: HW, runtime, limits: { max_concurrent: 1, max_queue: 0 } });
+  const controller = new AbortController();
+  const pending = s.submit(T(), { signal: controller.signal });
+  if (outcome === 'cancelled') controller.abort();
+  else s.halt();
+  const early = await Promise.race([pending, sleep(50).then(() => null)]);
+  const during = s.snapshot();
+  const next = await s.submit(T({ task_id: 'while-still-running' }));
+  settle({ text: 'late result', tokens_in: 1, tokens_out: 1 });
+  await pending;
+  await s.idle();
+  check(`${outcome}: result resolves promptly even if the runtime ignores its signal`,
+    early?.outcome === outcome && early.code === outcome && runtimeSignal.aborted, early);
+  check(`${outcome}: the slot and reservation are held until settlement and late text is discarded`,
+    during.running === 1 && during.stuck === 1 && during.memory_in_use_mb === 2000
+    && next.outcome === (outcome === 'cancelled' ? 'overloaded' : 'halted')
+    && s.snapshot().running === 0 && s.snapshot().stats.completed === 0, during);
 }
 {
   const rt = createMockRuntime({ latency_ms: 200 });
@@ -172,12 +223,28 @@ check('valid task passes', validateTask(T()) === null);
   finishStuck(); await Promise.race([s.idle(), sleep(500)]);
   {
     // A job that starts before its deadline keeps running past it.
-    const rt = { name: 'timed', kind: 'mock', generate: ({ prompt, signal }) => new Promise((res, rej) => { const h = setTimeout(() => res({ text: 'ok' }), prompt === 'long' ? 200 : 30); signal.addEventListener('abort', () => { clearTimeout(h); rej(new Error('aborted')); }); }) };
+    const rt = { name: 'timed', kind: 'mock', generate: ({ prompt, signal }) => new Promise((res, rej) => { const h = setTimeout(() => res({ text: 'ok', tokens_in: 1, tokens_out: 1 }), prompt === 'long' ? 200 : 30); signal.addEventListener('abort', () => { clearTimeout(h); rej(new Error('aborted')); }); }) };
     const s2 = createScheduler({ registry: REGISTRY, hardware: HW, runtime: rt, limits: { max_concurrent: 1, max_queue: 1, queue_timeout_ms: 100 } });
     const [a1, a2] = await Promise.all([s2.submit(T({ task_id: 'qd-a', timeout_ms: 1000 }), { prompt: 'short' }), s2.submit(T({ task_id: 'qd-b', timeout_ms: 1000 }), { prompt: 'long' })]);
     check('queue deadline: a queued job that started in time completes although it ran past queue_timeout_ms', a1.outcome === 'completed' && a2.outcome === 'completed' && a2.queued_ms < 100 && a2.run_ms >= 150, { a1: a1.outcome, a2: a2.outcome, q: a2.queued_ms, r: a2.run_ms });
   }
   check('queue deadline: an invalid queue_timeout_ms is refused', (() => { try { createScheduler({ registry: REGISTRY, hardware: HW, runtime: stuckRt, limits: { queue_timeout_ms: 0 } }); return false; } catch { return true; } })());
+}
+{
+  const moduleUrl = new URL('../tools/intel/lib/routing.js', import.meta.url).href;
+  const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+    import { createScheduler } from ${JSON.stringify(moduleUrl)};
+    const s = createScheduler({
+      registry: ${JSON.stringify(REGISTRY)}, hardware: ${JSON.stringify(HW)},
+      runtime: { generate: () => new Promise(() => {}) },
+      limits: { max_concurrent: 1, max_queue: 1, queue_timeout_ms: 30 },
+    });
+    await s.submit(${JSON.stringify(T({ timeout_ms: 10 }))});
+    const queued = await s.submit(${JSON.stringify(T({ task_id: 'queue-only' }))});
+    console.log(queued.code);
+  `], { encoding: 'utf8', timeout: 5000 });
+  check('queue deadline: resolves in a standalone process with no other event-loop handles',
+    child.status === 0 && child.stdout.trim() === 'queue_timeout', child.stderr);
 }
 {
   const rt = createMockRuntime({ latency_ms: 5, fail: (req) => (req.model_id === 'syn-small' ? new Error('synthetic crash') : null) });
@@ -190,6 +257,12 @@ check('valid task passes', validateTask(T()) === null);
   check('malformed runtime output rejected', (await garbage.submit(T({ task_id: 'rf-3' }))).code === 'malformed_runtime_output');
   const chatty = createScheduler({ registry: REGISTRY, hardware: HW, runtime: { generate: async () => ({ text: 'x', tokens_in: 1, tokens_out: 5000 }) } });
   check('output beyond max_output_tokens rejected', (await chatty.submit(T({ task_id: 'rf-4' }))).outcome === 'output_limit_exceeded');
+  for (const counts of [{ tokens_in: 1 }, { tokens_in: 1, tokens_out: -1 }, { tokens_in: 1, tokens_out: 0.5 }]) {
+    const missing = createScheduler({ registry: REGISTRY, hardware: HW, runtime: { generate: async () => ({ text: 'response', ...counts }) } });
+    const result = await missing.submit(T());
+    check(`runtime output with invalid token counts is refused (${JSON.stringify(counts)})`,
+      result.outcome === 'runtime_error' && result.code === 'malformed_runtime_output' && result.text === undefined);
+  }
   check('oversized prompt refused before routing', (await s.submit(T({ task_id: 'rf-5' }), { prompt: 'x'.repeat(300 * 1024) })).code === 'prompt_too_large');
   check('unsupported task refused by the scheduler, runtime not called', (await s.submit(T({ task_id: 'rf-6', kind: 'write-exploit' }))).code === 'unsupported_task');
   const dupS = createScheduler({ registry: REGISTRY, hardware: HW, runtime: createMockRuntime({ latency_ms: 20 }) });
