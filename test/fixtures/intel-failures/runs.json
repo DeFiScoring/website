@@ -1,0 +1,1079 @@
+{
+ "$comment": "INT-010 (#1078) synthetic GitHub Actions API responses. No real run, repository, token or person: ids are made up, the repository is example-org/example-repo, and every credential-looking string is fake.",
+ "scenarios": {
+  "retry": {
+   "run": {
+    "id": 9001,
+    "run_attempt": 2,
+    "head_sha": "1111111111111111111111111111111111111111",
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [
+    {
+     "id": 9001,
+     "run_attempt": 1,
+     "head_sha": "1111111111111111111111111111111111111111",
+     "head_branch": "main",
+     "event": "push",
+     "status": "completed",
+     "conclusion": "failure",
+     "path": ".github/workflows/tests.yml",
+     "name": "Tests",
+     "head_repository": {
+      "full_name": "example-org/example-repo"
+     },
+     "run_started_at": "2026-12-18T10:00:00Z",
+     "updated_at": "2026-12-18T10:12:00Z"
+    },
+    {
+     "id": 9001,
+     "run_attempt": 2,
+     "head_sha": "1111111111111111111111111111111111111111",
+     "head_branch": "main",
+     "event": "push",
+     "status": "completed",
+     "conclusion": "success",
+     "path": ".github/workflows/tests.yml",
+     "name": "Tests",
+     "head_repository": {
+      "full_name": "example-org/example-repo"
+     },
+     "run_started_at": "2026-12-18T10:30:00Z",
+     "updated_at": "2026-12-18T10:45:00Z"
+    }
+   ],
+   "jobsByAttempt": {
+    "1": [
+     {
+      "id": 501,
+      "name": "Worker integration suite",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "failure"
+       }
+      ]
+     },
+     {
+      "id": 502,
+      "name": "Build site",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "success"
+       }
+      ]
+     }
+    ],
+    "2": [
+     {
+      "id": 511,
+      "name": "Worker integration suite",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 2,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "success"
+       }
+      ]
+     },
+     {
+      "id": 512,
+      "name": "Build site",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 2,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "success"
+       }
+      ]
+     }
+    ]
+   },
+   "logsByJob": {
+    "501": "2026-12-18T10:11:02.1234567Z ##[group]Run npm test\n2026-12-18T10:11:02.1234567Z PASS  something fine\n2026-12-18T10:11:02.1234567Z ── summary  409/410 suites passed, 1 failed, 24867/24868 checks\n2026-12-18T10:11:02.1234567Z   FAILED  changelog  128/129\n2026-12-18T10:11:02.1234567Z           first failing check: _changelog/ on this checkout validates (took 412ms)\n2026-12-18T10:11:02.1234567Z ##[error]First failing check: _changelog/ on this checkout validates (took 412ms)\n2026-12-18T10:11:02.1234567Z ##[error]Process completed with exit code 1."
+   },
+   "artifacts": [
+    {
+     "id": 1,
+     "name": "run-summary",
+     "expired": false,
+     "size_in_bytes": 1200
+    }
+   ],
+   "expectedArtifacts": [
+    "run-summary"
+   ],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  },
+  "same_failure_other_run": {
+   "run": {
+    "id": 9002,
+    "run_attempt": 1,
+    "head_sha": "2222222222222222222222222222222222222222",
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "failure",
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [],
+   "jobsByAttempt": {
+    "1": [
+     {
+      "id": 601,
+      "name": "Worker integration suite",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "failure"
+       }
+      ]
+     }
+    ]
+   },
+   "logsByJob": {
+    "601": "2026-12-18T22:01:44.0000001Z ##[group]Run npm test\n2026-12-18T22:01:44.0000001Z PASS  something fine\n2026-12-18T22:01:44.0000001Z ── summary  409/410 suites passed, 1 failed, 24867/24868 checks\n2026-12-18T22:01:44.0000001Z   FAILED  changelog  128/129\n2026-12-18T22:01:44.0000001Z           first failing check: _changelog/ on this checkout validates (took 1.8s)\n2026-12-18T22:01:44.0000001Z ##[error]First failing check: _changelog/ on this checkout validates (took 1.8s)\n2026-12-18T22:01:44.0000001Z ##[error]Process completed with exit code 1."
+   },
+   "artifacts": [],
+   "expectedArtifacts": [],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  },
+  "other_suite_same_message": {
+   "run": {
+    "id": 9003,
+    "run_attempt": 1,
+    "head_sha": "1111111111111111111111111111111111111111",
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "failure",
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [],
+   "jobsByAttempt": {
+    "1": [
+     {
+      "id": 701,
+      "name": "Worker integration suite",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "failure"
+       }
+      ]
+     }
+    ]
+   },
+   "logsByJob": {
+    "701": "2026-12-18T22:01:44Z ##[group]Run npm test\n2026-12-18T22:01:44Z PASS  something fine\n2026-12-18T22:01:44Z ── summary  409/410 suites passed, 1 failed, 24867/24868 checks\n2026-12-18T22:01:44Z   FAILED  release-gates  128/129\n2026-12-18T22:01:44Z           first failing check: _changelog/ on this checkout validates (took 3ms)\n2026-12-18T22:01:44Z ##[error]First failing check: _changelog/ on this checkout validates (took 3ms)\n2026-12-18T22:01:44Z ##[error]Process completed with exit code 1."
+   },
+   "artifacts": [],
+   "expectedArtifacts": [],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  },
+  "same_suite_other_assertion": {
+   "run": {
+    "id": 9004,
+    "run_attempt": 1,
+    "head_sha": "1111111111111111111111111111111111111111",
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "failure",
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [],
+   "jobsByAttempt": {
+    "1": [
+     {
+      "id": 801,
+      "name": "Worker integration suite",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "failure"
+       }
+      ]
+     }
+    ]
+   },
+   "logsByJob": {
+    "801": "2026-12-18T22:01:44Z ##[group]Run npm test\n2026-12-18T22:01:44Z PASS  something fine\n2026-12-18T22:01:44Z ── summary  409/410 suites passed, 1 failed, 24867/24868 checks\n2026-12-18T22:01:44Z   FAILED  changelog  128/129\n2026-12-18T22:01:44Z           first failing check: #174 has 2 notes: expected 1, found 2\n2026-12-18T22:01:44Z ##[error]First failing check: #174 has 2 notes: expected 1, found 2\n2026-12-18T22:01:44Z ##[error]Process completed with exit code 1."
+   },
+   "artifacts": [],
+   "expectedArtifacts": [],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  },
+  "same_suite_other_number": {
+   "run": {
+    "id": 9005,
+    "run_attempt": 1,
+    "head_sha": "1111111111111111111111111111111111111111",
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "failure",
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [],
+   "jobsByAttempt": {
+    "1": [
+     {
+      "id": 802,
+      "name": "Worker integration suite",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "failure"
+       }
+      ]
+     }
+    ]
+   },
+   "logsByJob": {
+    "802": "2026-12-18T22:01:44Z ##[group]Run npm test\n2026-12-18T22:01:44Z PASS  something fine\n2026-12-18T22:01:44Z ── summary  409/410 suites passed, 1 failed, 24867/24868 checks\n2026-12-18T22:01:44Z   FAILED  changelog  128/129\n2026-12-18T22:01:44Z           first failing check: #174 has 3 notes: expected 1, found 3\n2026-12-18T22:01:44Z ##[error]First failing check: #174 has 3 notes: expected 1, found 3\n2026-12-18T22:01:44Z ##[error]Process completed with exit code 1."
+   },
+   "artifacts": [],
+   "expectedArtifacts": [],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  },
+  "cancelled": {
+   "run": {
+    "id": 9010,
+    "run_attempt": 1,
+    "head_sha": "1111111111111111111111111111111111111111",
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [],
+   "jobsByAttempt": {
+    "1": [
+     {
+      "id": 901,
+      "name": "Worker integration suite",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "success"
+       }
+      ]
+     },
+     {
+      "id": 902,
+      "name": "Deploy",
+      "status": "completed",
+      "conclusion": "skipped",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "skipped"
+       }
+      ]
+     }
+    ]
+   },
+   "logsByJob": {},
+   "artifacts": [],
+   "expectedArtifacts": [
+    "run-summary"
+   ],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  },
+  "skipped_jobs": {
+   "run": {
+    "id": 9011,
+    "run_attempt": 1,
+    "head_sha": "1111111111111111111111111111111111111111",
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [],
+   "jobsByAttempt": {
+    "1": [
+     {
+      "id": 911,
+      "name": "Build site",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "success"
+       }
+      ]
+     },
+     {
+      "id": 912,
+      "name": "Production upload (credentialed)",
+      "status": "completed",
+      "conclusion": "skipped",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "skipped"
+       }
+      ]
+     },
+     {
+      "id": 913,
+      "name": "Verify production",
+      "status": "completed",
+      "conclusion": "skipped",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "skipped"
+       }
+      ]
+     }
+    ]
+   },
+   "logsByJob": {},
+   "artifacts": [
+    {
+     "id": 2,
+     "name": "run-summary",
+     "expired": false
+    }
+   ],
+   "expectedArtifacts": [
+    "run-summary"
+   ],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  },
+  "missing_artifacts": {
+   "run": {
+    "id": 9012,
+    "run_attempt": 1,
+    "head_sha": "1111111111111111111111111111111111111111",
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [],
+   "jobsByAttempt": {
+    "1": [
+     {
+      "id": 921,
+      "name": "Build site",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "success"
+       }
+      ]
+     }
+    ]
+   },
+   "logsByJob": {},
+   "artifacts": [
+    {
+     "id": 3,
+     "name": "run-summary",
+     "expired": true
+    },
+    {
+     "id": 4,
+     "name": "other",
+     "expired": false
+    }
+   ],
+   "expectedArtifacts": [
+    "run-summary",
+    "release-record",
+    "other"
+   ],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  },
+  "listing_unread": {
+   "run": {
+    "id": 9013,
+    "run_attempt": 1,
+    "head_sha": "1111111111111111111111111111111111111111",
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [],
+   "jobsByAttempt": {
+    "1": [
+     {
+      "id": 931,
+      "name": "Build site",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "success"
+       }
+      ]
+     }
+    ]
+   },
+   "logsByJob": {},
+   "artifacts": null,
+   "expectedArtifacts": [
+    "run-summary"
+   ],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  },
+  "timed_out_no_log": {
+   "run": {
+    "id": 9014,
+    "run_attempt": 1,
+    "head_sha": "1111111111111111111111111111111111111111",
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "timed_out",
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [],
+   "jobsByAttempt": {
+    "1": [
+     {
+      "id": 941,
+      "name": "Worker integration suite",
+      "status": "completed",
+      "conclusion": "timed_out",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "timed_out"
+       }
+      ]
+     }
+    ]
+   },
+   "logsByJob": {},
+   "artifacts": [],
+   "expectedArtifacts": [],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  },
+  "startup_failure": {
+   "run": {
+    "id": 9015,
+    "run_attempt": 1,
+    "head_sha": "1111111111111111111111111111111111111111",
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "startup_failure",
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [],
+   "jobsByAttempt": {
+    "1": []
+   },
+   "logsByJob": {},
+   "artifacts": [],
+   "expectedArtifacts": [],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  },
+  "in_progress": {
+   "run": {
+    "id": 9016,
+    "run_attempt": 1,
+    "head_sha": "1111111111111111111111111111111111111111",
+    "head_branch": "main",
+    "event": "push",
+    "status": "in_progress",
+    "conclusion": null,
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [],
+   "jobsByAttempt": {
+    "1": [
+     {
+      "id": 961,
+      "name": "Worker integration suite",
+      "status": "in_progress",
+      "conclusion": null,
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "success"
+       }
+      ]
+     }
+    ]
+   },
+   "logsByJob": {},
+   "artifacts": [],
+   "expectedArtifacts": [],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  },
+  "unknown_conclusion": {
+   "run": {
+    "id": 9017,
+    "run_attempt": 1,
+    "head_sha": "1111111111111111111111111111111111111111",
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "exploded",
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [],
+   "jobsByAttempt": {
+    "1": [
+     {
+      "id": 971,
+      "name": "Build site",
+      "status": "completed",
+      "conclusion": "exploded",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "success"
+       }
+      ]
+     }
+    ]
+   },
+   "logsByJob": {},
+   "artifacts": [],
+   "expectedArtifacts": [],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  },
+  "secrets_in_log": {
+   "run": {
+    "id": 9018,
+    "run_attempt": 1,
+    "head_sha": "1111111111111111111111111111111111111111",
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "failure",
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [],
+   "jobsByAttempt": {
+    "1": [
+     {
+      "id": 981,
+      "name": "Deploy",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "failure"
+       }
+      ]
+     }
+    ]
+   },
+   "logsByJob": {
+    "981": "2026-12-18T10:00:00Z ##[error]Upload failed: Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789 token=ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123 to https://deployer:hunter2pass@example.test/x for owner@example.test api_key=sk-live-1234567890 AKIAABCDEFGHIJKLMNOP\n2026-12-18T10:00:01Z ##[error]Process completed with exit code 1."
+   },
+   "artifacts": [],
+   "expectedArtifacts": [],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  },
+  "generic_error_only": {
+   "run": {
+    "id": 9019,
+    "run_attempt": 1,
+    "head_sha": "1111111111111111111111111111111111111111",
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "failure",
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [],
+   "jobsByAttempt": {
+    "1": [
+     {
+      "id": 991,
+      "name": "Lint",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_attempt": 1,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "failure"
+       }
+      ]
+     }
+    ]
+   },
+   "logsByJob": {
+    "991": "2026-12-18T10:00:01Z ##[error]Process completed with exit code 2."
+   },
+   "artifacts": [],
+   "expectedArtifacts": [],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  },
+  "missing_attempt": {
+   "run": {
+    "id": 9020,
+    "run_attempt": 3,
+    "head_sha": "1111111111111111111111111111111111111111",
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "path": ".github/workflows/tests.yml",
+    "name": "Tests",
+    "head_repository": {
+     "full_name": "example-org/example-repo"
+    },
+    "run_started_at": "2026-12-18T10:00:00Z",
+    "updated_at": "2026-12-18T10:20:00Z"
+   },
+   "attempts": [
+    {
+     "id": 9020,
+     "run_attempt": 3,
+     "head_sha": "1111111111111111111111111111111111111111",
+     "head_branch": "main",
+     "event": "push",
+     "status": "completed",
+     "conclusion": "success",
+     "path": ".github/workflows/tests.yml",
+     "name": "Tests",
+     "head_repository": {
+      "full_name": "example-org/example-repo"
+     },
+     "run_started_at": "2026-12-18T10:00:00Z",
+     "updated_at": "2026-12-18T10:20:00Z"
+    }
+   ],
+   "jobsByAttempt": {
+    "3": [
+     {
+      "id": 995,
+      "name": "Build site",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 3,
+      "started_at": "2026-12-18T10:00:10Z",
+      "completed_at": "2026-12-18T10:10:00Z",
+      "steps": [
+       {
+        "name": "Set up job",
+        "number": 1,
+        "status": "completed",
+        "conclusion": "success"
+       },
+       {
+        "name": "Run npm test",
+        "number": 2,
+        "status": "completed",
+        "conclusion": "success"
+       }
+      ]
+     }
+    ]
+   },
+   "logsByJob": {},
+   "artifacts": [],
+   "expectedArtifacts": [],
+   "provenance": {
+    "source": "github-actions-api",
+    "repo": "example-org/example-repo",
+    "fetched_at": "2026-12-19T09:00:00Z"
+   }
+  }
+ }
+}

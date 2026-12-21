@@ -1,0 +1,545 @@
+{
+ "source": "production D1 defi_health (ceeb038c), one read-only SELECT (sqlite_master joined to pragma_index_list/pragma_index_info, _cf_* tables skipped) via the Cloudflare D1 API, 2026-12-16, rows_written 0, changed_db false; schema only, no row data",
+ "objects": [
+  {
+   "kind": "index",
+   "tbl": "account_identities",
+   "name": "sqlite_autoindex_account_identities_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "provider,subject"
+  },
+  {
+   "kind": "index",
+   "tbl": "account_identities",
+   "name": "sqlite_autoindex_account_identities_2",
+   "uniq": 1,
+   "origin": "u",
+   "partial": 0,
+   "cols": "user_id,provider"
+  },
+  {
+   "kind": "index",
+   "tbl": "admin_audit_log",
+   "name": "idx_admin_audit_actor",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "actor_id,created_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "admin_audit_log",
+   "name": "idx_admin_audit_created",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "created_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "admin_audit_log",
+   "name": "idx_admin_audit_target",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "target_type,target_id,created_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "admin_audit_log",
+   "name": "sqlite_autoindex_admin_audit_log_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "id"
+  },
+  {
+   "kind": "index",
+   "tbl": "admin_notes",
+   "name": "idx_admin_notes_user",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "user_id,created_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "admin_notes",
+   "name": "sqlite_autoindex_admin_notes_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "id"
+  },
+  {
+   "kind": "index",
+   "tbl": "alert_channels",
+   "name": "idx_alert_channels_user",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "user_id,kind"
+  },
+  {
+   "kind": "index",
+   "tbl": "alert_channels",
+   "name": "sqlite_autoindex_alert_channels_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "id"
+  },
+  {
+   "kind": "index",
+   "tbl": "alert_deliveries",
+   "name": "idx_alert_deliveries_rule",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "rule_id,fired_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "alert_deliveries",
+   "name": "idx_alert_deliveries_user",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "user_id,fired_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "alert_deliveries",
+   "name": "sqlite_autoindex_alert_deliveries_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "id"
+  },
+  {
+   "kind": "index",
+   "tbl": "alert_rules",
+   "name": "idx_alert_rules_active",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "is_active,wallet_address"
+  },
+  {
+   "kind": "index",
+   "tbl": "alert_rules",
+   "name": "idx_alert_rules_user",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "user_id,created_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "alert_rules",
+   "name": "sqlite_autoindex_alert_rules_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "id"
+  },
+  {
+   "kind": "index",
+   "tbl": "api_key_usage",
+   "name": "idx_api_key_usage_day",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "day"
+  },
+  {
+   "kind": "index",
+   "tbl": "api_key_usage",
+   "name": "sqlite_autoindex_api_key_usage_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "key_id,day"
+  },
+  {
+   "kind": "index",
+   "tbl": "api_keys",
+   "name": "idx_api_keys_hash",
+   "uniq": 1,
+   "origin": "c",
+   "partial": 0,
+   "cols": "key_hash"
+  },
+  {
+   "kind": "index",
+   "tbl": "api_keys",
+   "name": "idx_api_keys_user",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "user_id,revoked_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "api_keys",
+   "name": "sqlite_autoindex_api_keys_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "id"
+  },
+  {
+   "kind": "index",
+   "tbl": "auth_email_challenges",
+   "name": "idx_auth_email_challenges_expires",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "expires_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "auth_email_challenges",
+   "name": "sqlite_autoindex_auth_email_challenges_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "id"
+  },
+  {
+   "kind": "index",
+   "tbl": "auth_email_throttles",
+   "name": "idx_auth_email_throttles_expires",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "expires_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "auth_email_throttles",
+   "name": "sqlite_autoindex_auth_email_throttles_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "bucket"
+  },
+  {
+   "kind": "index",
+   "tbl": "auth_google_states",
+   "name": "idx_auth_google_states_expires",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "expires_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "auth_google_states",
+   "name": "sqlite_autoindex_auth_google_states_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "id"
+  },
+  {
+   "kind": "index",
+   "tbl": "chatbot_leads",
+   "name": "idx_chatbot_leads_seen",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "last_seen_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "chatbot_leads",
+   "name": "sqlite_autoindex_chatbot_leads_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "email"
+  },
+  {
+   "kind": "index",
+   "tbl": "community_votes",
+   "name": "idx_votes_protocol",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "protocol_slug,updated_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "community_votes",
+   "name": "sqlite_autoindex_community_votes_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "wallet,protocol_slug"
+  },
+  {
+   "kind": "index",
+   "tbl": "d1_migrations",
+   "name": "sqlite_autoindex_d1_migrations_1",
+   "uniq": 1,
+   "origin": "u",
+   "partial": 0,
+   "cols": "name"
+  },
+  {
+   "kind": "index",
+   "tbl": "health_scores",
+   "name": "idx_health_wallet_time",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "wallet,computed_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "intel_daily_aggregates",
+   "name": "sqlite_autoindex_intel_daily_aggregates_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "date,chain"
+  },
+  {
+   "kind": "index",
+   "tbl": "intel_events",
+   "name": "idx_intel_events_type_time",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "event_type,created_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "intel_events",
+   "name": "idx_intel_events_wallet_time",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "hashed_wallet,created_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "intel_events",
+   "name": "sqlite_autoindex_intel_events_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "id"
+  },
+  {
+   "kind": "index",
+   "tbl": "sessions",
+   "name": "idx_sessions_user",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "user_id,expires_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "sessions",
+   "name": "sqlite_autoindex_sessions_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "id"
+  },
+  {
+   "kind": "index",
+   "tbl": "siwe_nonces",
+   "name": "idx_siwe_nonces_expires",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "expires_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "siwe_nonces",
+   "name": "sqlite_autoindex_siwe_nonces_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "nonce"
+  },
+  {
+   "kind": "index",
+   "tbl": "stripe_events",
+   "name": "sqlite_autoindex_stripe_events_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "event_id"
+  },
+  {
+   "kind": "index",
+   "tbl": "subscriptions",
+   "name": "idx_subscriptions_stripe_customer",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "stripe_customer_id"
+  },
+  {
+   "kind": "index",
+   "tbl": "subscriptions",
+   "name": "idx_subscriptions_stripe_sub",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "stripe_subscription_id"
+  },
+  {
+   "kind": "index",
+   "tbl": "subscriptions",
+   "name": "sqlite_autoindex_subscriptions_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "user_id"
+  },
+  {
+   "kind": "index",
+   "tbl": "tier_quotas",
+   "name": "idx_tier_quotas_window",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "user_id,window_end"
+  },
+  {
+   "kind": "index",
+   "tbl": "tier_quotas",
+   "name": "sqlite_autoindex_tier_quotas_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "user_id,quota_key"
+  },
+  {
+   "kind": "index",
+   "tbl": "users",
+   "name": "idx_users_primary_wallet",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "primary_wallet"
+  },
+  {
+   "kind": "index",
+   "tbl": "users",
+   "name": "sqlite_autoindex_users_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "id"
+  },
+  {
+   "kind": "index",
+   "tbl": "users",
+   "name": "sqlite_autoindex_users_2",
+   "uniq": 1,
+   "origin": "u",
+   "partial": 0,
+   "cols": "primary_wallet"
+  },
+  {
+   "kind": "index",
+   "tbl": "wallet_connections",
+   "name": "idx_wallet_connections_address",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "wallet_address"
+  },
+  {
+   "kind": "index",
+   "tbl": "wallet_connections",
+   "name": "idx_wallet_connections_owner",
+   "uniq": 1,
+   "origin": "c",
+   "partial": 0,
+   "cols": "wallet_address"
+  },
+  {
+   "kind": "index",
+   "tbl": "wallet_connections",
+   "name": "sqlite_autoindex_wallet_connections_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "user_id,wallet_address"
+  },
+  {
+   "kind": "index",
+   "tbl": "watched_wallets",
+   "name": "idx_watched_wallets_user",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "user_id"
+  },
+  {
+   "kind": "index",
+   "tbl": "watched_wallets",
+   "name": "idx_watched_wallets_wallet",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "wallet"
+  },
+  {
+   "kind": "index",
+   "tbl": "watched_wallets",
+   "name": "sqlite_autoindex_watched_wallets_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "id"
+  },
+  {
+   "kind": "index",
+   "tbl": "watched_wallets",
+   "name": "sqlite_autoindex_watched_wallets_2",
+   "uniq": 1,
+   "origin": "u",
+   "partial": 0,
+   "cols": "user_id,wallet"
+  },
+  {
+   "kind": "index",
+   "tbl": "watchlists",
+   "name": "idx_watchlists_wallet",
+   "uniq": 0,
+   "origin": "c",
+   "partial": 0,
+   "cols": "wallet,added_at"
+  },
+  {
+   "kind": "index",
+   "tbl": "watchlists",
+   "name": "sqlite_autoindex_watchlists_1",
+   "uniq": 1,
+   "origin": "pk",
+   "partial": 0,
+   "cols": "wallet,item"
+  },
+  {
+   "kind": "trigger",
+   "tbl": "wallet_connections",
+   "name": "revoke_unlinked_wallet_sessions",
+   "uniq": null,
+   "origin": null,
+   "partial": null,
+   "cols": null
+  }
+ ]
+}

@@ -88,13 +88,27 @@ Alert-latency and precision targets are **to be set after baseline measurement**
 - A superseded event is never handed over.
 - Wiring this into the alert-scan state in `worker/handlers/cron.js` replaces `protocol_events: []` there. That is a one-line integration owned by the alert pipeline (S14). It is requested on #200 and not made in this change.
 
+## Storage and scheduling (#508)
+
+- **Migration.** `migrations/0043_control_events.sql` creates the tables of `CONTROL_EVENTS_SCHEMA` unchanged: `control_event_cursors`, `control_events`, `control_event_coverage`, `control_event_runs` and `control_event_consumers`. Slot 0043 was reserved for this store on #200. The migration is additive. `test/control-events-d1.mjs` checks that the file and the constant create the same objects.
+- **Job.** `worker/lib/control-events-job.js` (`runControlEventCollection`) is the scheduled entry point. It skips, and touches no table, unless every precondition holds, in this order:
+
+  | Skip reason | Condition |
+  |---|---|
+  | `disabled` | `CONTROL_EVENTS_ENABLED` is not exactly `"1"` |
+  | `no_catalogue` | no deployment list was supplied (`CONTROL_EVENTS_CATALOGUE` unset or blank) |
+  | `invalid_catalogue` | the list does not parse, or an entry lacks a unique `id`, a `protocol`, a positive integer `chain_id`, a 40-hex `address` or a `start_block` of 0 or more |
+  | `no_binding` | no D1 binding |
+  | `migration_not_applied` | one of the five tables is missing; the skip names them |
+
+  When it runs, it groups deployments by chain. A chain with no log-source adapter is recorded `not_monitored` with reason `no_log_source`, and the other chains are collected. The outcome is `ok`, `partial` (some chains failed) or `failed` (all failed). The job never throws.
+- **Scheduling.** The `*/30` tick hook and the `control-events` entry in `JOB_CATALOG` are a `worker/index.js` and `worker/lib/job-lag.js` patch, `docs/handoffs/2026-12-19/S06-508-control-events-schedule.patch`, for the entry-point owner to apply. Applied as written, it passes no adapter, so every catalogued deployment reads `not_monitored` (`no_log_source`) until a log source is registered.
+
 ## Not in this version
 
-- **Migration.** `worker/lib/control-events-d1.js` (`d1ControlEventStore`) implements the same store on D1. Its tables are in `CONTROL_EVENTS_SCHEMA`: `control_event_cursors`, `control_events`, `control_event_coverage`, `control_event_runs` and `control_event_consumers`. No migration file carries them yet; session 03 allocates the slot through #200, and the schema becomes that migration unchanged. Until then nothing in the worker constructs the D1 store.
-- **Scheduling.** A cron line, or a share of an existing tick, is a `worker/index.js` and `wrangler.jsonc` change for S03.
-- **Catalogue.** The list of deployments to watch, and which chains have a registered log source, still need to be chosen. The primary-source evidence on #508 found no single source for every catalogued protocol.
+- **Catalogue and log sources.** The list of deployments to watch, and which chains have a registered log source, still need to be chosen. The primary-source evidence on #508 found no single source for every catalogued protocol.
 - **Control facts.** Closing and reopening the matching control fact in the deployment-evidence contract is left to that contract's owner. The event's `evidence_ref` is the input it needs.
 
 ## Rollback
 
-Disable the collector. Coverage then reads `not_monitored`, and `protocol_events` stays empty as it was before.
+Unset `CONTROL_EVENTS_ENABLED` (or revert the schedule patch). The tables stay and keep their rows; nothing reads them for scoring. Coverage then reads `not_monitored`, and `protocol_events` stays empty as it was before.

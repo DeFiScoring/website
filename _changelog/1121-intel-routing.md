@@ -1,0 +1,7 @@
+## Unreleased — Internal intelligence: model routing and inference resource budgets (#1121)
+
+- `tools/intel/lib/routing.js` routes a task only to a licence-qualified, unrevoked model with a qualified capability backed by an evidence reference, within its risk ceiling, context window and the host's memory. Unsupported tasks, unknown hardware and an empty registry are refused with a declared code. High-risk routes are flagged for human review.
+- A bounded scheduler enforces global and per-model concurrency, a queue limit, a memory budget, timeouts, cancellation and a halt switch. A burst beyond the queue is refused at once. A runtime that ignores cancellation keeps its slot counted, so limits are never overcommitted. Every submission resolves exactly once.
+- No model is acquired or run. Tests use synthetic registry entries and a mock runtime. `docs/intel/routing.md` and `test/intel-routing.mjs` (79 checks) are added; the suite is listed as deferred.
+- A queued task is routed again when it starts, so a model revoked while the task waited never receives it. A `null` task resolves to a refusal instead of rejecting.
+- A queued task that has not started within `queue_timeout_ms` (default 60 s) resolves as `overloaded` / `queue_timeout`, so a runtime stuck in every slot cannot leave queued work waiting forever.

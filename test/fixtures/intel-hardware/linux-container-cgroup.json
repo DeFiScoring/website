@@ -1,0 +1,26 @@
+{
+  "$comment": "Synthetic hardware probe for test/intel-hardware.mjs (INT-050, #1118). Not a real machine; identifying fields, where present, are fabricated so the test can prove they are dropped.",
+  "note": "synthetic container: host reports 64 GiB, cgroup limits to 8 GiB",
+  "probe": {
+    "platform": "linux",
+    "arch": "x64",
+    "os_release": "6.1.0",
+    "cpus": [
+      {
+        "model": "Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz"
+      },
+      {
+        "model": "Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz"
+      },
+      {
+        "model": "Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz"
+      },
+      {
+        "model": "Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz"
+      }
+    ],
+    "total_memory_bytes": 68719476736,
+    "available_memory_bytes": 53687091200,
+    "cgroup_memory_limit_bytes": 8589934592
+  }
+}
