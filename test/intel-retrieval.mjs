@@ -96,7 +96,9 @@ check("tokens: stop words and single characters dropped", eq(tokens("return the 
   check("result: schema, commit and hits with path, lines, commit, blob, digest", res.schema === SCHEMA && res.commit === index.commit && res.hits.length === 8 && res.hits.every((h) => h.path && h.start_line >= 1 && h.end_line >= h.start_line && h.commit === index.commit && /^[0-9a-f]{40}$/.test(h.blob) && /^[0-9a-f]{64}$/.test(h.digest)));
   check("citation: every hit re-verifies against the snapshot of its commit", res.hits.every((h) => verifyCitation(h, snap).ok));
   const h = res.hits[0];
-  const tampered = memorySnapshot("syn-r1", { ...CORPUS, [h.path]: CORPUS[h.path].replace(/\n/, "\n// inserted\n") }, scope);
+  const tamperedText = CORPUS[h.path];
+  const tamperedAt = tamperedText.indexOf("\n");
+  const tampered = memorySnapshot("syn-r1", { ...CORPUS, [h.path]: tamperedText.slice(0, tamperedAt + 1) + "// inserted\n" + tamperedText.slice(tamperedAt + 1) }, scope);
   check("citation: a changed file fails verification (blob)", verifyCitation(h, tampered).reason === "blob_mismatch");
   check("citation: a wrong commit, a wrong range and a wrong digest fail", verifyCitation(h, memorySnapshot("syn-x", CORPUS, scope)).reason === "wrong_commit" && verifyCitation({ ...h, end_line: 9999 }, snap).reason === "line_range" && verifyCitation({ ...h, digest: "0".repeat(64) }, snap).reason === "digest_mismatch");
   const g = r.search("where is percentile defined", { commit: index.commit, k: 10, modes: ["graph"] });
