@@ -1,0 +1,32 @@
+{
+  "$comment": "INT-045 (#1113) synthetic lock/mint bridge: canonical token with 18 decimals on synthetic:a, bridged representation with 6 decimals on synthetic:b.",
+  "contract": "intel-chainacct/1",
+  "decimals": {"ds": 18, "dd": 6},
+  "messages": [
+    {"type": "lock", "id": "L1", "amount": "1000000500000000000"},
+    {"type": "mint", "id": "L1"},
+    {"type": "lock", "id": "L2", "amount": "2000000000000000000"},
+    {"type": "burn", "id": "B1", "amount": "400000"},
+    {"type": "release", "id": "B1"},
+    {"type": "burn", "id": "B2", "amount": "100000"}
+  ],
+  "expected": {
+    "why": "L1 locks 1.0000005; the destination can only mint 1.000000, so 0.0000005 stays in escrow as dust. L2 is locked, not yet minted. B1 burns 0.4 and is released; B2 burns 0.1, not yet released. escrow 2.6000005 = supply 0.5 + pending locks 2.0 + pending releases 0.1 + dust 0.0000005.",
+    "escrow": "2600000500000000000", "supply": "500000", "dust": "500000000000", "pendingLocks": "2000000000000000000", "pendingReleases": "100000000000000000"
+  },
+  "attacks": [
+    {"name": "replayed mint", "append": [{"type": "mint", "id": "L1"}], "error": "duplicate_message"},
+    {"name": "mint without a lock", "append": [{"type": "mint", "id": "L9"}], "error": "unbacked_mint"},
+    {"name": "replayed release", "append": [{"type": "release", "id": "B1"}], "error": "duplicate_message"},
+    {"name": "release without a burn", "append": [{"type": "release", "id": "B9"}], "error": "unknown_message"},
+    {"name": "reused lock id", "append": [{"type": "lock", "id": "L2", "amount": "1"}], "error": "duplicate_message"},
+    {"name": "lock below one destination unit", "append": [{"type": "lock", "id": "L3", "amount": "999999999999"}], "error": "invalid_amount"},
+    {"name": "burn more than minted", "append": [{"type": "burn", "id": "B3", "amount": "500001"}], "error": "insufficient_balance"}
+  ],
+  "snapshots": [
+    {"name": "matches the replay", "observed": {"escrow": "2600000500000000000", "destSupply": "500000", "pendingLocks": "2000000000000000000", "pendingReleases": "100000000000000000", "dust": "500000000000"}, "status": "reconciled"},
+    {"name": "escrow drained by 1 wei", "observed": {"escrow": "2600000499999999999", "destSupply": "500000", "pendingLocks": "2000000000000000000", "pendingReleases": "100000000000000000", "dust": "500000000000"}, "status": "unbacked"},
+    {"name": "dust ignored by an indexer, within a 1e12 tolerance", "observed": {"escrow": "2600000500000000000", "destSupply": "500000", "pendingLocks": "2000000000000000000", "pendingReleases": "100000000000000000", "tolerance": "1000000000000"}, "status": "within_tolerance"},
+    {"name": "extra minted on the destination (infinite-mint exploit)", "observed": {"escrow": "2600000500000000000", "destSupply": "1500000", "pendingLocks": "2000000000000000000", "pendingReleases": "100000000000000000", "dust": "500000000000"}, "status": "unbacked"}
+  ]
+}

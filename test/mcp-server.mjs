@@ -127,6 +127,14 @@ check("every structured key is listed in the consent preview", [["stress_positio
 const logText = JSON.stringify(gs.log);
 check("the activity log has tool, outcome and opaque refs only (no token, no subject id, no values)", gs.log.some((l) => l.tool === "stress_position" && l.outcome === "ok" && /^ref_/.test(l.ref)) && !logText.includes(tok) && !logText.includes(S.position) && !logText.includes("1.0625"), gs.log.slice(-3));
 
+console.log("activity log field count (S06-2)");
+const okCalls = [["stress_position", ask], ["get_rating", rr], ["get_evidence", inspect], ["get_report_status", rep]];
+const okLogs = gs.log.filter((l) => l.outcome === "ok" && l.tool);
+check("every successful tool call logs how many fields left, equal to the structured keys returned",
+  okCalls.every(([t, r]) => okLogs.some((l) => l.tool === t && l.fields === top(r.body.result.structuredContent).length && l.fields > 0)), okLogs.map((l) => [l.tool, l.fields]));
+check("every refusal and non-tool entry logs 0 fields", gs.log.filter((l) => l.outcome !== "ok" || !l.tool).every((l) => l.fields === 0) && gs.log.some((l) => l.outcome !== "ok"), gs.log.filter((l) => l.outcome !== "ok").map((l) => [l.tool, l.outcome, l.fields]));
+check("every entry carries an integer field count", gs.log.every((l) => Number.isInteger(l.fields) && l.fields >= 0), null);
+
 console.log("compatibility table");
 const compat = readFileSync(new URL("../docs/api/v2/mcp.md", import.meta.url), "utf8");
 check("ChatGPT, Claude and a generic client are listed", /ChatGPT/.test(compat) && /Claude/.test(compat) && /[Gg]eneric/.test(compat), null);

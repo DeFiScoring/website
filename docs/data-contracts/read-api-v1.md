@@ -172,8 +172,9 @@ The rows read still grow with the catalogue, because every catalogued subject is
 
 ## Router registration and exposure policy
 
-All 14 method/path rows in `V1_ROUTES` are enabled by default, preserving
-the routes already served by the Worker. The Worker binding
+All 18 method/path rows in `V1_ROUTES` are enabled by default, preserving
+the routes already served by the Worker. Four of them are the #179 snapshot
+reads, routed on the owner's decision of 2026-12-16 (see below). The Worker binding
 `V1_API_ENABLED=false` disables them together. A disabled request responds
 with the typed v1 `not_found` envelope and HTTP 404. This setting is read
 by the dispatcher for both direct Worker requests and requests forwarded by
@@ -185,10 +186,25 @@ v1 dispatcher. Unknown v1 paths receive the same typed 404 envelope with a
 route-specific message. The rest of the API namespace returns JSON 404s
 on unmatched paths. GET and HEAD `/api/` serve the documentation page.
 
-The 13 GET operations issue no writes. POST corrections remains limited to
+The 17 GET operations issue no writes. POST corrections remains limited to
 five submissions per minute per IP and returns 503 if the rate limiter or its
 KV store is unavailable. Successful, refused and unbound requests are
 covered by the dispatcher and front-door tests.
+
+## Risk snapshot reads (#179)
+
+Module `worker/handlers/snapshots.js`, `handleSnapshots(request, env, opts{evaluators, now, maxAgeSeconds})`, last in the dispatcher's order. It reads `env.HEALTH_DB`, like the other `/api/v1` reads (owner decision 2026-12-16; earlier drafts read `env.DB`). It returns `null` for any path outside `/api/v1/snapshots`.
+
+| Route | Returns |
+|---|---|
+| `GET /api/v1/snapshots/latest?cohort=…` | The cohort's current snapshot (`current`, `current_but_aged`) or 404 `no_snapshot_yet`; 400 `cohort_required` |
+| `GET /api/v1/snapshots/{id}` | The snapshot and its items as published, with the superseded marker; 404 `unknown_id` |
+| `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}` | One item; 404 `unknown_id`, `item_withheld`, `subject_not_in_cohort` |
+| `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct` | The recomputed chain with `equal`, the published hashes and `hash_equal`; 503 `evaluator_unavailable` |
+
+A malformed id is 400 `invalid_snapshot_id`; a stored snapshot that fails the read integrity checks is 500 `integrity_error`, `no-store`. The full contract is [`docs/models/snapshots.md`](../models/snapshots.md).
+
+**Body shape.** These routes keep the handler's own body (`{ snapshot, ... }`, `{ status }` or `{ error }`), not the envelope above. Whether they move to the envelope is session 03's ruling and is not made here. Until then `assets/js/api-client.js` lists the routes but does not interpret them as envelope payloads: their errors are plain HTTP errors with no typed code, and a 2xx body is a `schema` error (`test/api-client.mjs`).
 
 ## Follow-ups
 - **KV hot reads and a stale state.** `status: stale` needs a freshness budget for the directory, set after a baseline is measured.
@@ -196,14 +212,15 @@ covered by the dispatcher and front-door tests.
 
 ## Pinned example payloads (adapter contract for Session 06)
 
-`test/fixtures/v1-payloads/` holds one response per case. There are 24 cases covering all 14 routes in `V1_ROUTES`:
+`test/fixtures/v1-payloads/` holds one response per case. There are 29 cases covering all 18 routes in `V1_ROUTES`:
 - directory: list with a cursor, detail, tombstone, corrected ticker, excluded, licence-withheld fields, unknown id, storage unavailable (503);
 - registry: resolve, excluded, entity, registry changes;
 - corrections: global log, per-asset log with marker, intake receipt;
 - rankings: partial cohort with a withheld row, snapshots, capitalization history;
 - capitalization: ranked, withheld, licence-withheld price, storage unavailable (503);
 - coverage;
-- an unknown `/api/v1` route.
+- an unknown `/api/v1` route;
+- snapshot reads (#179): latest with none yet, unknown id, malformed id, unknown item, unknown reconstruct. No risk snapshot exists in this world; populated snapshot bodies are pinned by `test/snapshot.mjs`.
 
 Each file holds the request, the owning handler, the HTTP status, the content type, cache and ETag headers, the full body, and `shape`, the recursive key/type tree of the body. Arrays merge their elements' shapes.
 
@@ -211,7 +228,7 @@ Each file holds the request, the owning handler, the HTTP status, the content ty
 - the two builds give byte-identical payloads, because ids are seeded and hashes and cursors are pinned exactly;
 - every route has an example;
 - no payload carries the reporter's contact or note;
-- every body is the typed envelope, and every error has `data.error.code`;
+- every body is the typed envelope, and every error has `data.error.code`, except the snapshot reads, which are checked against their own shape (JSON with a string `status` or `error`, no `data`);
 - each payload still equals its pinned file, key shape included.
 
 A handler change that alters a public field fails here until the examples are regenerated with `node test/v1-payloads.mjs --update` and the diff is reviewed.
