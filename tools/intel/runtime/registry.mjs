@@ -78,6 +78,7 @@ export const SELECTION_REASONS = Object.freeze([
 
 const HEX40 = /^[0-9a-f]{40}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
+const MAX_VERSION = 1_000_000;
 const MODEL_ID = /^[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._-]{0,63}$/;
 const ACTOR_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const ISSUE = /^#[1-9][0-9]{0,6}$/;
@@ -116,7 +117,7 @@ export function validateEntry(e) {
   if (!plain(e)) return ["entry must be an object"];
   for (const k of Object.keys(e)) if (!allowed.has(k)) errors.push(`unknown field ${k}`);
   if (typeof e.model_id !== "string" || !MODEL_ID.test(e.model_id)) errors.push("model_id must be <namespace>/<name>, lowercase");
-  if (!isInt(e.version, 1, 1_000_000)) errors.push("version must be a positive integer");
+  if (!isInt(e.version, 1, MAX_VERSION)) errors.push("version must be a positive integer");
   if (e.display_name !== undefined && (typeof e.display_name !== "string" || e.display_name.length > 120)) errors.push("display_name too long");
   if (!FORMATS.includes(e.format)) errors.push(`format must be one of ${FORMATS.join(", ")}`);
   const s = e.source;
@@ -263,18 +264,20 @@ export function status(registry, model_id, version) {
 export const modelBytes = (entry, contextTokens) => entry.files.reduce((n, f) => n + f.size_bytes, 0) + entry.runtime.kv_bytes_per_token * contextTokens;
 
 /* Default-deny selection.
- * query   { use, model_id?, features?, context_tokens }
- * options { budget (INT-050), rights(modelId, rightsUse) -> { permitted } (INT-023), mode, at } */
+ * query   { use, model_id?, version?, features?, context_tokens }
+ * options { budget (INT-050), rights(modelId, rightsUse, at, revision) -> { permitted }, mode, at } */
 export function selectModel(registry, query, { budget, rights, mode = "operational", at } = {}) {
   if (!plain(query) || !MODEL_USES.includes(query.use) || !isInt(query.context_tokens, 1, 10_000_000)
-    || (query.model_id !== undefined && !MODEL_ID.test(query.model_id))
+    || (query.model_id !== undefined && (typeof query.model_id !== "string" || !MODEL_ID.test(query.model_id)))
+    || (query.version !== undefined && (query.model_id === undefined || !isInt(query.version, 1, MAX_VERSION)))
     || (query.features !== undefined && (!Array.isArray(query.features) || query.features.some((f) => !FEATURES.includes(f))))
     || !MODES.includes(mode)) {
     return { ok: false, reasons: ["invalid-query"], rejected: [] };
   }
   const features = query.features || [];
   const state = replay(registry.log);
-  const candidates = [...state.values()].filter((v) => query.model_id === undefined || v.entry.model_id === query.model_id)
+  const candidates = [...state.values()].filter(({ entry }) => (query.model_id === undefined || entry.model_id === query.model_id)
+    && (query.version === undefined || entry.version === query.version))
     .sort((a, b) => (a.entry.model_id < b.entry.model_id ? -1 : a.entry.model_id > b.entry.model_id ? 1 : b.entry.version - a.entry.version));
   const eligible = [], refused = [];
   for (const v of candidates) {
@@ -285,8 +288,9 @@ export function selectModel(registry, query, { budget, rights, mode = "operation
     if (v.status === "qualified" && v.evidence && v.evidence.synthetic && mode === "operational") reasons.push("synthetic-evidence");
     if (e.permitted_uses[query.use] !== "granted") reasons.push("use-not-granted");
     if (typeof rights === "function") {
+      const revision = Object.freeze({ version: e.version, source_revision: e.source.revision });
       const ok = RIGHTS_MAPPING[query.use].every((ru) => {
-        try { const r = rights(e.model_id, ru, at); return r && r.permitted === true; } catch { return false; }
+        try { const r = rights(e.model_id, ru, at, revision); return r && r.permitted === true; } catch { return false; }
       });
       if (!ok) reasons.push("rights-denied");
     } else if (mode === "operational") reasons.push("rights-unavailable");
@@ -305,12 +309,19 @@ export function selectModel(registry, query, { budget, rights, mode = "operation
   return { ok: true, model: eligible[0], eligible: eligible.length, rejected: refused };
 }
 
-/* The INT-049 runtime gate: (providerId, modelId) -> boolean. It reads the
- * registry live, so a suspension or revocation applies to the next request. */
-export function runtimeAuthorizer(registry, { use = "local-inference", context_tokens = 1, budget, rights, mode = "operational", at } = {}) {
-  return (_providerId, modelId) => {
+/* resolveBinding returns the exact registry version and source revision loaded
+ * by this provider. Recheck that entry against the live registry on each call. */
+export function runtimeAuthorizer(registry, { use = "local-inference", context_tokens = 1, budget, rights, mode = "operational", at, resolveBinding } = {}) {
+  return (providerId, modelId) => {
+    if (typeof resolveBinding !== "function" || typeof modelId !== "string") return false;
+    let binding;
+    try { binding = resolveBinding(providerId, modelId); } catch { return false; }
+    if (!plain(binding)) return false;
+    const { version, source_revision } = binding;
+    if (!isInt(version, 1, MAX_VERSION) || typeof source_revision !== "string" || !HEX40.test(source_revision)) return false;
     const at_ = typeof at === "function" ? at() : at;
-    return selectModel(registry, { use, model_id: modelId, context_tokens }, { budget, rights, mode, at: at_ }).ok === true;
+    const selected = selectModel(registry, { use, model_id: modelId, version, context_tokens }, { budget, rights, mode, at: at_ });
+    return selected.ok && selected.model.source_revision === source_revision;
   };
 }
 
