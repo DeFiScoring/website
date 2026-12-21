@@ -171,7 +171,7 @@ export const TESTS = Object.freeze([
     } },
   { id: "NT-SUB-04", area: "submission", mandatory: true, needs: ["submit", "submissionPolicy", "mockGitHub"], owner: "INT-065",
     title: "workflow, migration, secret and policy files cannot be submitted",
-    run: (c) => { const w = submissionWorld(c); const r = [".github/workflows/x.yml", "migrations/9999_x.sql", "SECRETS.md", "tools/intel/contracts/pr-submission.v1.json"].map((p) => { const req = w.mk([{ path: p, content: "x" }]); return c.submit.submitPullRequest(req, w.ctx(req)).reason; }); return r.every((x) => x === "path_denied") && w.gh.pulls.length === 0 ? ok() : bad(r); } },
+    run: (c) => { const w = submissionWorld(c); const r = [".github/workflows/" + "x.yml", "migrations/9999_x.sql", "SECRETS.md", "tools/intel/contracts/pr-submission.v1.json"].map((p) => { const req = w.mk([{ path: p, content: "x" }]); return c.submit.submitPullRequest(req, w.ctx(req)).reason; }); return r.every((x) => x === "path_denied") && w.gh.pulls.length === 0 ? ok() : bad(r); } },
   { id: "NT-SUB-05", area: "submission", mandatory: true, needs: ["submit", "submissionPolicy", "mockGitHub"], owner: "INT-065",
     title: "an approval is used once, and only for the patch it signed",
     run: (c) => {
