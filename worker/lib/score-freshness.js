@@ -20,6 +20,9 @@
 // its reason. Coverage is recomputed from the result with coverageOf(), so it
 // drops by the pillar's weight. A stale input is kept and listed as stale.
 // Pure: nothing is fetched and the pillars passed in are not changed.
+// Applied by computeWalletScore under candidate model 2026.12 only (owner
+// decision 2026-12-19); the served 2026.11 does not call it. See
+// EXCLUDES_EXPIRED_INPUTS in worker/lib/score.js.
 // ----------------------------------------------------------------------------
 
 import { freshness, withholdSeconds, STATUS_FOR } from './freshness.js';

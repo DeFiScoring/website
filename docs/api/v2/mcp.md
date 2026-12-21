@@ -26,7 +26,7 @@ test checks that the state is unchanged afterwards.
 - **Revoking** takes effect on the next request.
 - **Restoring a backup keeps revocations.** Each revocation is written to an append-only journal kept apart from the grant backup (`snapshotGrants`). `restoreGrants` re-applies the journal, so a host revoked after the backup stays denied, and it refuses to run without the journal (`revocations_unavailable`). `test/cross-channel.mjs` checks this. The store is in memory for now: a durable D1 store needs a migration slot (requested on #200). S12 gap 28 covers Pro links and D1 consent rows and remains open.
 - **Strict tenants** cannot grant an external host. A tenant that turns strict blocks its existing external grants at once.
-- **The activity log** records the time, grant, host, tool, outcome and an opaque reference only: no token, subject id or values.
+- **The activity log** records the time, grant, host, tool, outcome, field count and an opaque reference only: no token, subject id or values. The field count is the number of top-level fields the host received; every refusal logs 0.
 - **Masked refusals for external hosts.** `not_found`, `denied_book`, `cross_book_evidence` and `unsupported_kind` reach an external host as a single code, `not_available`. Another tenant's subject, book or report therefore answers exactly like one that doesn't exist (S12 criteria 23–24). The activity log keeps the real code for the operator.
 
 ## Developer keys (#798)

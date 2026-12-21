@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/api/v1/snapshots/latest?cohort=fungible"
+  },
+  "handler": "handleSnapshots",
+  "status": 404,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "public, max-age=60"
+  },
+  "body": {
+    "status": "no_snapshot_yet",
+    "cohort_id": "fungible"
+  },
+  "shape": {
+    "cohort_id": "string",
+    "status": "string"
+  }
+}

@@ -13,3 +13,10 @@ changes. Nothing is enrolled or activated.
 - Outbound connector (#207): an independent review is recorded, with Option B
   and C limits read from Cloudflare documentation. One finding is in private
   security triage, so the design is not accepted yet.
+- The suite also runs the production health (#209) and routing (#258)
+  modules: a failed health probe triggers the failover, and the router skips
+  the unhealthy endpoint.
+- Outcome 6 also revokes a credential through the production credential store
+  (#210): the revoked endpoint is refused before it is contacted, other chains
+  are unchanged, and a credential revoked mid-request has its result
+  discarded.

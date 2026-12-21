@@ -1,0 +1,9 @@
+## Unreleased — Internal intelligence: historical CI backfill with checkpoints (#1080)
+
+- `tools/intel/lib/backfill.mjs` walks one workflow's history in fixed `created` windows, oldest first, and splits windows that pass GitHub's 1000-result list cap. For each run it reads every attempt and its jobs, and collects the expected artifacts through the INT-011 collector.
+- A versioned checkpoint is saved after every run. An interrupted backfill resumes at the run it was on, and a checkpoint for another repository, workflow, range or version is refused.
+- Records go to a content-keyed store, so a replay adds nothing twice and a conflicting record is kept and reported.
+- Rate limits are waited out up to 60 s, then the backfill pauses with `resume_after`.
+- Missing evidence (expired, absent, unreadable or rejected artifacts, unreadable attempts or jobs, truncated windows) is recorded as `ci.evidence-gap`.
+- `tools/intel/contracts/backfill-checkpoint.v1.json` is the versioned contract (`intel.backfill-checkpoint/1.0.0`, provisional until INT-007). `docs/intel/backfill.md` documents it.
+- `test/intel-backfill.mjs` runs 83 offline checks. Internal only: no workflow, schedule, secret or production file changes.

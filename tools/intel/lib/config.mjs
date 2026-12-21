@@ -57,8 +57,9 @@ export function configBindings(cfg) {
 
 // Miniflare (v4) options for local emulation, derived from the config rather
 // than copied, so the smoke test exercises the same binding set. No
-// persistence; every outbound fetch is refused.
-export function miniflareOptions(cfg, { configPath = CONFIG_PATH } = {}) {
+// persistence; every outbound fetch is refused. Emulation always reports the
+// INT-004 local environment, never the deployed one it was derived from.
+export function miniflareOptions(cfg, { configPath = CONFIG_PATH, localEnvironment = "intel-local" } = {}) {
   const dir = path.dirname(configPath);
   const opts = {
     name: cfg.name,
@@ -73,6 +74,7 @@ export function miniflareOptions(cfg, { configPath = CONFIG_PATH } = {}) {
     queueConsumers: {},
     outboundService: () => new Response("outbound disabled in local emulation", { status: 503 }),
   };
+  if ("INTEL_ENVIRONMENT" in opts.bindings) opts.bindings.INTEL_ENVIRONMENT = localEnvironment;
   for (const d of cfg.d1_databases || []) opts.d1Databases[d.binding] = d.database_id;
   for (const b of cfg.r2_buckets || []) opts.r2Buckets[b.binding] = b.bucket_name;
   for (const p of cfg.queues?.producers || []) opts.queueProducers[p.binding] = { queueName: p.queue };

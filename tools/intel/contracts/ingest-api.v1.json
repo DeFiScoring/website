@@ -1,0 +1,110 @@
+{
+  "$comment": "INT-013 (#1081) ingestion API contract (intel.ingest-api.v1) of the internal engineering-intelligence Worker. tools/intel/lib/ingest.js implements it; test/intel-ingest.mjs fails on drift. It composes INT-018 signed requests (signed-request.v1.json), INT-014 payload validation (payload-validation.v1.json), INT-015 redaction (redaction.v1.json) and INT-016 quarantine (quarantine.v1.json). A change to the route, the order of checks, the status codes or the environment allowlist is a new contract version.",
+  "schema": "intel.ingest-api.v1",
+  "contract_version": "intel-ingest-api/1",
+  "issue": "#1081 (INT-013)",
+  "status": "proposed",
+  "provides": "intel.ingest-api.v1",
+  "consumes": [
+    "intel.architecture.v1",
+    "intel.threats.v1",
+    "intel.bindings.v1",
+    "intel.identities.v1",
+    "intel.ci-records.v1",
+    "intel.signed-request.v1",
+    "intel.payload-validator",
+    "intel.redaction.v1",
+    "intel.quarantine.v1"
+  ],
+  "route": {
+    "method": "POST",
+    "path": "/ingest",
+    "content_types": [
+      "application/x-ndjson",
+      "application/jsonl"
+    ],
+    "content_length": "required"
+  },
+  "audience": "intel-ingest",
+  "grant": "ingest.submit",
+  "submitters": [
+    "collector"
+  ],
+  "environment": {
+    "allowed": [
+      "INTEL_DB",
+      "INTEL_QUARANTINE",
+      "INTEL_EVIDENCE",
+      "INTEL_RELEASES",
+      "INTEL_PROCESSING",
+      "INTEL_ENVIRONMENT",
+      "INTEL_INGEST_ENABLED",
+      "INTEL_INGEST_STATE",
+      "INTEL_COLLECTOR_VERIFY_KEYS",
+      "INTEL_REVIEWER_TOKEN_HASHES",
+      "INTEL_SYNC_TOKEN_HASHES"
+    ],
+    "INTEL_ENVIRONMENT": "intel",
+    "INTEL_INGEST_ENABLED": "1",
+    "INTEL_INGEST_STATE": "enabled",
+    "verifier_keyring": "INTEL_COLLECTOR_VERIFY_KEYS (public keys, signature.js loadKeyring)"
+  },
+  "order": [
+    "environment",
+    "route",
+    "signature_headers_present",
+    "content_type",
+    "content_length",
+    "capped_read",
+    "verify_signature_and_nonce",
+    "grant",
+    "quota",
+    "validate",
+    "provenance_fields",
+    "classify",
+    "quarantine_put"
+  ],
+  "provenance_from_header": {
+    "repository": "source_repository",
+    "commit": "source_commit",
+    "run_id": "source_run_id",
+    "run_attempt": "source_run_attempt",
+    "workflow": "source_workflow",
+    "artifact": "source_artifact",
+    "collector": "verified key_id",
+    "declared_digest": "x-intel-content-sha256"
+  },
+  "errors": {
+    "misconfigured": 503,
+    "ingest_disabled": 503,
+    "not_found": 404,
+    "method_not_allowed": 405,
+    "unauthorized": 401,
+    "forbidden": 403,
+    "unsupported_media_type": 415,
+    "length_required": 411,
+    "bad_content_length": 400,
+    "batch_too_large": 413,
+    "too_many_requests": 429,
+    "invalid_batch": 422,
+    "missing_provenance": 422,
+    "customer_data": 422,
+    "store_unavailable": 503,
+    "rejected_by_store": 409
+  },
+  "success": {
+    "200": "identical bytes already stored (duplicate)",
+    "202": "stored (created)"
+  },
+  "response_fields": [
+    "request_id",
+    "batch_id",
+    "digest",
+    "object_key",
+    "duplicate",
+    "records",
+    "accepted",
+    "accepted_redacted",
+    "quarantined"
+  ]
+}

@@ -1,6 +1,7 @@
 /* Cohorts and last-complete-cohort preservation (#198), plus the as-of cache
- * envelope. Pure suite: fake KV with a real TTL clock and a fake D1 row map;
- * no worker boot, no network.
+ * envelope. Fake KV with a real TTL clock and a fake D1 row map for the pure
+ * rules; the D1 store runs on node:sqlite over the real migrations. No worker
+ * boot, no network.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -13,6 +14,7 @@ import {
 import {
   CACHE_OUTCOME, FAILURE_MARKER_MAX_TTL_S, envelopeGet, envelopePut, envelopeProblem, failureMarker,
 } from "../worker/lib/asof-cache.js";
+import { cohortsD1Checks } from "./lib/cohorts-d1-checks.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -394,6 +396,9 @@ const doc = fs.readFileSync(path.join(root, "docs/data-contracts/cohorts.md"), "
 for (const r of Object.values(REASON)) check(`doc defines reason ${r}`, doc.includes("`" + r + "`"), r);
 for (const v of Object.values(VIEW)) check(`doc defines view ${v}`, doc.includes("`" + v + "`"), v);
 for (const o of Object.values(CACHE_OUTCOME)) check(`doc defines cache outcome ${o}`, doc.includes("`" + o + "`"), o);
+
+// D1 storage (migration 0061, compare-and-swap, KV rebuild): test/lib/cohorts-d1-checks.mjs.
+await cohortsD1Checks(check);
 
 const nfail = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} passed`);

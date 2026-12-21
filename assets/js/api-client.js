@@ -62,6 +62,12 @@
     "/api/v1/excluded",
     "/api/v1/entities/{id}",
     "/api/v1/registry/changes",
+    // Snapshot reads (#179): own body shape, not the v1 envelope, until S03
+    // rules; interpret() reports their 2xx bodies as "schema" today.
+    "/api/v1/snapshots/latest",
+    "/api/v1/snapshots/{id}",
+    "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}",
+    "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct",
   ];
 
   // Routes research screens were designed against (#217–#220) that no
