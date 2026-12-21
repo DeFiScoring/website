@@ -1,4 +1,4 @@
-## Unreleased — Offline validation integrity (#245, #248, #249, #251)
+## Unreleased — Offline validation integrity (#1239, #245, #248, #249, #251)
 
 - Refuse missing observed archive deliveries before licence redaction; preserve genuine zeros and explicit gaps.
 - Skip unavailable inputs in outcome labels and censor pre-coverage events.
