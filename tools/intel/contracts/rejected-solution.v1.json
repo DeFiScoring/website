@@ -1,0 +1,37 @@
+{
+  "$comment": "Rejected-solution (negative knowledge) contract (INT-041, DeFiScoring/website#1109). Internal engineering-intelligence tooling only. tools/intel/memory/negative-knowledge.mjs implements it; test/intel-negative-knowledge.mjs fails when the two disagree. Status provisional: INT-025 (admission), INT-038 and INT-039 are not merged at the audited commit.",
+  "contract": "intel.rejected-solution",
+  "contract_version": "1",
+  "status": "provisional",
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "schema_name": "intel.rejected-solution/1",
+  "polarity": "rejected",
+  "id": "rs1:<sha256 hex of canonical JSON of {schema, polarity, problem, approach, context, reason, invalidation}>",
+  "content_digest": "sha256:<hex of canonical JSON of the record without id>; admissions bind to it",
+  "provides": ["intel.rejected-solution.v1", "intel.memory-query.v1"],
+  "consumes": [
+    { "interface": "intel.admission-state.v1", "from": "INT-025", "issue": 1093, "status": "provisional", "use": "a query serves a record only with an admission {id, digest, state: admitted, reviewer, submitter} whose reviewer is neither the submitter nor the recorder" },
+    { "interface": "intel.repair-patterns", "from": "INT-039", "issue": 1107, "status": "provisional", "use": "approved guidance (intel.guidance/1, polarity approved) is the other channel; only the fields needed to keep the channels apart are checked here" },
+    { "interface": "intel.root-cause-links", "from": "INT-038", "issue": 1106, "status": "provisional", "use": "problem.issues and the commits in evidence stand in for confirmed root-cause links" },
+    { "interface": "intel.regression-fixture.v1", "from": "INT-040", "issue": 1108, "status": "provisional", "use": "problem.regression_fixture and fixture_verdict_changed criteria reference rf1: fixture ids (PR #1177)" }
+  ],
+  "reason_codes": ["incorrect_result", "regressed", "unsafe", "violates_policy", "superseded", "not_reproducible"],
+  "evidence_kinds": ["test_run", "regression_fixture", "commit", "pull_request", "issue_comment", "review"],
+  "evidence_verification": ["re_run", "recorded"],
+  "invalidation_kinds": ["file_changed", "dependency_changed", "decision_reversed", "fixture_verdict_changed", "review_after"],
+  "states": ["active", "stale", "invalidated"],
+  "state_rules": [
+    "every context file and dependency is checked whether or not a criterion names it: changed, deleted or unknown -> stale",
+    "decision_reversed with a matching ref: invalidated (retired; never guidance)",
+    "file_changed, dependency_changed, fixture_verdict_changed: stale when the value differs or is unknown",
+    "review_after: stale once the time is reached (inclusive) or when the clock is absent or unparseable",
+    "no rule produces an approved or guidance state"
+  ],
+  "channels": {
+    "rejected": "schema intel.rejected-solution/1 AND polarity rejected",
+    "guidance": "schema intel.guidance/1 AND polarity approved (provisional shape)",
+    "otherwise": "refused: schema_polarity_mismatch"
+  },
+  "query": "{ issues?, fingerprint?, paths?, text? } -> { guidance: [], rejected: [], retired: [] }; admitted records only unless includeCandidates",
+  "render": "rejected entries start with 'REJECTED APPROACH'; record text is JSON-quoted data"
+}
