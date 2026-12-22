@@ -1,0 +1,30 @@
+{
+  "version": "intel-blockchain-accounting-specialist/1",
+  "input_version": "intel-blockchain-accounting-input/1",
+  "operations": ["reconstruct_ledger", "reconcile_bridge", "reconcile_exposure"],
+  "dependencies": {
+    "INT-045": "intel-chainacct/1",
+    "INT-046": "pending independent integration (#1201)",
+    "INT-052": "intel-context/1",
+    "INT-054": "offline benchmark fixture runner"
+  },
+  "request": ["operation", "evidence_id", "generation", "budget_tokens", "rights", "heldout"],
+  "released_input": ["schema", "operation", "inputs"],
+  "operation_inputs": {
+    "reconstruct_ledger": ["chain", "tokens", "observations", "observed_snapshot"],
+    "reconcile_bridge": ["source", "destination", "decimals", "snapshot"],
+    "reconcile_exposure": ["chain", "tokens", "holdings", "issuers"]
+  },
+  "finality": {
+    "input": ["chain_id", "blocks", "tags", "as_of", "previous_finalized"],
+    "output": ["chain_id", "block", "height", "previous_finalized"],
+    "tag": "finalized",
+    "chain_scope": "synthetic",
+    "previous_finalized_optional": true,
+    "ledger_starts_at_genesis": true
+  },
+  "limits": { "exposure_token_count": 256, "bridge_tolerance_raw": "0" },
+  "statuses": ["reconciled", "discrepancy", "rounding_difference", "refused"],
+  "provenance": ["generation_id", "manifest_sha256", "citation"],
+  "side_effects": "none"
+}

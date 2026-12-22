@@ -1,0 +1,39 @@
+{
+  "$comment": "Human-approved pull request submission policy (INT-065, #1133). Provisional. The submitter can create a branch under head_prefix and open a draft pull request against an allowed base, after a human approval signed over the exact patch. It holds no merge, force-push, branch-deletion or protected-branch capability. Checked by test/intel-pr-submit.mjs.",
+  "schema": "intel.pr-submission.v1",
+  "status": "provisional",
+  "issue": 1133,
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "allowed_repositories": ["DeFiScoring/website"],
+  "base_branches": ["main"],
+  "head_prefix": "intel/",
+  "head_pattern": "^intel/[a-z0-9][a-z0-9._-]{2,80}$",
+  "draft": true,
+  "limits": { "files": 50, "bytes": 524288, "title": 120, "body": 20000 },
+  "denied_paths": [
+    "^\\.github/",
+    "(^|/)CODEOWNERS$",
+    "^\\.claude/",
+    "^wrangler\\.jsonc?$",
+    "^tools/intel/infra/",
+    "^tools/intel/contracts/",
+    "^migrations/",
+    "^SECRETS\\.md$",
+    "(^|/)\\.env",
+    "(^|/)\\.npmrc$",
+    "^package(-lock)?\\.json$",
+    "^test/run\\.mjs$",
+    "^test/manifest\\.json$"
+  ],
+  "token": {
+    "required": { "contents": "write", "pull_requests": "write" },
+    "forbidden": ["administration", "workflows", "secrets", "actions", "environments", "deployments"]
+  },
+  "approval": { "algorithm": "ed25519", "max_age_minutes": 60, "single_use": true },
+  "client_operations": ["getRef", "createRef", "createCommit", "updateRef", "createPull"],
+  "never": ["merge", "force update", "delete a ref", "write to a base or protected branch", "change repository settings"],
+  "proposed_identity": {
+    "name": "pr-submitter",
+    "note": "Not in intel.identities.v1 (INT-004). Proposed for its owner: a GitHub App installation token on DeFiScoring/website with contents:write and pull_requests:write only; branch protection on main forbids its pushes. No credential is created by this PR."
+  }
+}

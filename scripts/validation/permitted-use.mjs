@@ -14,7 +14,7 @@
  */
 import { sha256 } from './walk-forward.mjs';
 
-export const PERMITTED_USE_VERSION = '0.1.0';
+export const PERMITTED_USE_VERSION = '0.1.1';
 export const INDICATOR_STATES = Object.freeze(['supported', 'inapplicable', 'unverified']);
 export const USE_STATES = Object.freeze(['unresolved', 'permitted', 'prohibited', 'expired', 'blocked']);
 
@@ -63,18 +63,45 @@ export function indicatorSummary(rows) {
  */
 export function gateKey(u) { return `${u.use}|${u.product}|${u.jurisdiction}|${u.method_version}`; }
 
+// Date-only values denote UTC midnight. Times must include an explicit zone;
+// reject impossible calendar days rather than allowing Date.parse to roll them over.
+function policyTime(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?$/.test(value)) return NaN;
+  const day = value.slice(0, 10);
+  const midnight = Date.parse(day);
+  if (!Number.isFinite(midnight) || new Date(midnight).toISOString().slice(0, 10) !== day) return NaN;
+  return Date.parse(value);
+}
+
+const normalise = (value) => typeof value === 'string' ? value.trim().toLowerCase() : '';
+const nonblank = (value) => typeof value === 'string' && value.trim().length > 0;
+const textList = (value) => Array.isArray(value) && value.every(nonblank);
+
 /** Decide a request against the matrix. */
-export function decide(matrix, req, { now }) {
-  if (req.kind === 'automated_credit_decision') return { decision: 'prohibited', reason: 'automated_credit_decisions_prohibited' };
-  if (req.kind === 'personal_advice') return { decision: 'unanswered', reason: 'personal_advice_not_given', response: 'We cannot give personal advice. The page shows control facts and their sources only.' };
+export function decide(matrix, req, options) {
+  const kind = normalise(req.kind);
+  if (kind === 'automated_credit_decision') return { decision: 'prohibited', reason: 'automated_credit_decisions_prohibited' };
+  if (kind === 'personal_advice') return { decision: 'unanswered', reason: 'personal_advice_not_given', response: 'We cannot give personal advice. The page shows control facts and their sources only.' };
   const u = matrix.find((x) => gateKey(x) === gateKey(req));
   if (!u) return { decision: 'blocked', reason: 'gate_reset_unreviewed', key: gateKey(req) };
   if (u.state === 'prohibited') return { decision: 'prohibited', reason: 'use_prohibited' };
   if (u.state !== 'permitted') return { decision: 'blocked', reason: `use_${u.state}` };
-  if (u.expires_at && Date.parse(u.expires_at) <= Date.parse(now)) return { decision: 'blocked', reason: 'assessment_expired', renewal_trigger: u.renewal_trigger };
-  if (req.distribution === 'external' && !(u.reviewer_role && u.decision_date && u.review_ref)) return { decision: 'blocked', reason: 'external_distribution_requires_qualified_dated_review' };
-  if (req.redistribution && !u.redistribution_permitted) return { decision: 'blocked', reason: 'redistribution_not_permitted' };
-  const claimHit = (req.claims ?? []).filter((c) => u.disallowed_claims.some((d) => c.toLowerCase().includes(d)));
+  const now = policyTime(options?.now);
+  if (!Number.isFinite(now)) return { decision: 'blocked', reason: 'assessment_time_invalid' };
+  const expiry = policyTime(u.expires_at);
+  if (!Number.isFinite(expiry)) return { decision: 'blocked', reason: 'assessment_expiry_invalid', renewal_trigger: u.renewal_trigger };
+  if (expiry <= now) return { decision: 'blocked', reason: 'assessment_expired', renewal_trigger: u.renewal_trigger };
+  if (normalise(req.distribution) === 'external') {
+    const reviewed = policyTime(u.decision_date);
+    if (!(nonblank(u.reviewer_role) && nonblank(u.review_ref) && Number.isFinite(reviewed) && reviewed <= now)) {
+      return { decision: 'blocked', reason: 'external_distribution_requires_qualified_dated_review' };
+    }
+  }
+  if (req.redistribution && u.redistribution_permitted !== true) return { decision: 'blocked', reason: 'redistribution_not_permitted' };
+  const claims = req.claims ?? [];
+  if (!textList(claims) || !textList(u.disallowed_claims)) return { decision: 'blocked', reason: 'claim_policy_invalid' };
+  const disallowed = u.disallowed_claims.map(normalise);
+  const claimHit = claims.filter((c) => disallowed.some((d) => normalise(c).includes(d)));
   if (claimHit.length) return { decision: 'blocked', reason: 'disallowed_claim', claims: claimHit };
   return { decision: 'permitted', audience: u.audience, disclaimers: ['information only', 'not investment, legal or credit advice'] };
 }

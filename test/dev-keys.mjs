@@ -23,7 +23,9 @@ const auth = (raw, t = now) => K.authenticate(ks, raw, { now: t, pepper: PEPPER,
 console.log("issue, cancel, display once");
 const d0 = K.draftKey(ks, req(), { now, random });
 check("a draft previews scopes, books and expiry", d0.ok && d0.preview.books.join() === "book_north", d0);
-K.cancelDraft(ks, d0.draft_id);
+check("only the creator can manage the pending draft", !K.cancelDraft(ks, d0.draft_id, { actor: "usr_other" }).cancelled
+  && K.confirmKey(ks, d0.draft_id, { now, random, pepper: PEPPER, actor: "usr_other" }).code === "not_draft_owner", null);
+K.cancelDraft(ks, d0.draft_id, { actor: "usr_dev" });
 check("cancelling creation leaves no key and no draft", ks.keys.size === 0 && ks.drafts.size === 0, null);
 check("confirming a cancelled draft fails", K.confirmKey(ks, d0.draft_id, { now, random, pepper: PEPPER, actor: "usr_dev" }).code === "no_draft", null);
 const d1 = K.draftKey(ks, req(), { now, random });
@@ -33,6 +35,9 @@ const stored = JSON.stringify([...ks.keys.values(), ks.audit, c1.key]);
 check("the store, audit log and metadata hold no raw key", !stored.includes(c1.raw) && K.findCredentials(stored).length === 0, null);
 check("metadata is redacted (no hash, no secret)", !("hash" in c1.key) && c1.key.prefix.length < 14, c1.key);
 check("an expired draft cannot be confirmed", (() => { const d = K.draftKey(ks, req(), { now, random }); return K.confirmKey(ks, d.draft_id, { now: now + K.DRAFT_TTL_MS + 1, random, pepper: PEPPER, actor: "usr_dev" }).code === "draft_expired"; })(), null);
+const shortDraft = K.draftKey(ks, req({ expires_at: now + 1000 }), { now, random });
+check("a draft cannot issue a credential at its requested expiry",
+  K.confirmKey(ks, shortDraft.draft_id, { now: now + 1000, random, pepper: PEPPER, actor: "usr_dev" }).code === "draft_expired", null);
 check("production key without approval is refused", K.draftKey(ks, req({ env: "production" }), { now, random }).code === "production_needs_approval", null);
 check("a book outside the tenant is refused", K.draftKey(ks, req({ books: ["book_east"] }), { now, random }).code === "book_not_in_tenant", null);
 check("an unknown scope is refused", K.draftKey(ks, req({ scopes: ["ratings:write"] }), { now, random }).code === "invalid_scope", null);

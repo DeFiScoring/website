@@ -31,3 +31,14 @@ PASS  gate keys include use, product, jurisdiction and method
 ## Blocked for owner
 - #544 (jurisdictions, customer types, legal review) and #545 (wallet score wording) are owner decisions. Every use stays `unresolved` until a qualified, dated review exists. Private opinions are never stored; only opaque references are.
 - Reconciliation against the R21 proposal's own twelve indicators needs the proposal text; the repo-derived candidates stand in.
+
+## Follow-up: Session 08, 2026-12-21 (S18-F09/F10)
+
+Base: `main` `dc7257293ea9cd570835c2ac6ff70656f5da62e8`. Offline synthetic fixtures; Node v24.24.0, with `DEFI_NET_GUARD=enforce`. Before the patch: the existing suite passed 19/19 while each of U02, U03, U05 and U06 in S18's independent probe returned `permitted`. After the patch:
+
+- `node --import ./test/lib/net-guard.mjs test/risk-permitted-use.mjs`: **40/40 passed** (21 new regression/boundary checks).
+- `node --import ./test/lib/net-guard.mjs validation/independent/s18/probes-assurance.mjs`: all eight determinate #823 probes hold; U04 remains owner-policy scope and now blocks an assessment without a known expiry.
+- Missing or invalid clock/expiry blocks; expired at equality. Impossible calendar dates and ambiguous local timestamps are rejected. Date-only values are UTC midnight.
+- Matching is case-insensitive for the restriction vocabulary (not the gate key). A missing, invalid or future review date does not structurally satisfy the external distribution gate. The reviewer role/reference are still opaque and do not establish qualification.
+
+This is a regression fix to an offline policy fixture, **not a legal conclusion, independent human review, product qualification or distribution approval**. Missing expiry is conservatively blocked; the owner still owns approval/renewal policy. All twelve R21 indicators remain unverified against the original proposal. No real protocol, jurisdiction or reviewer was admitted. Full repository suite not run in this partial checkout; CI remains required.

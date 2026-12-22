@@ -1,0 +1,148 @@
+{
+  "$comment": "INT-010 (#1078): failure records for the internal intelligence system. Provides intel.failure-records (tools/intel/contracts/interfaces.v1.json, #1141). Every record is one JSON object per line (JSONL). Fields are closed: an unknown field, a missing required field, an unknown kind or version, or a missing provenance block is refused by tools/intel/lib/failures.mjs validateRecord(). Aligned with INT-007 (#1075, intel.ci-records.v1) in 1.1.0: ci_run and ci_attempt carry the ids of the matching INT-007 run and attempt records (tools/intel/lib/ci-join.mjs). Jobs are not joined, see docs/intel/failures.md. root_cause is always null: nothing in this contract infers a cause.",
+  "schema": "intel.failure-records",
+  "version": "1.1.0",
+  "status": "provisional",
+  "issue": 1078,
+  "conclusions": {
+    "map": {
+      "success": "passed",
+      "failure": "failed",
+      "cancelled": "cancelled",
+      "skipped": "skipped",
+      "timed_out": "timed_out",
+      "action_required": "blocked",
+      "neutral": "neutral",
+      "stale": "stale",
+      "startup_failure": "infrastructure"
+    },
+    "not_completed": "incomplete",
+    "unrecognised": "unknown",
+    "failing": ["failed", "timed_out", "infrastructure"]
+  },
+  "outcomes": [
+    "passed_first_attempt",
+    "passed_after_retry",
+    "failed",
+    "timed_out",
+    "infrastructure",
+    "cancelled",
+    "skipped",
+    "blocked",
+    "neutral",
+    "stale",
+    "incomplete",
+    "unknown"
+  ],
+  "artifact_states": ["present", "absent", "expired", "unknown"],
+  "message_sources": ["suite-summary", "error-annotation", "none"],
+  "failure_kinds": ["test-suite", "error-annotation", "conclusion-only"],
+  "fingerprint": {
+    "version": "fp1",
+    "basis": ["workflow_path", "job_name", "step_name", "kind", "suite", "message"],
+    "excluded": ["run_id", "attempt", "head_sha", "job_id", "timestamps", "durations", "SHAs", "UUIDs", "temporary paths", "local ports"],
+    "message_max_chars": 500
+  },
+  "provenance": {
+    "source": "github-actions-api",
+    "required": ["source", "repo", "fetched_at"]
+  },
+  "ci_records": {
+    "contract": "intel.ci-records.v1",
+    "joins": {
+      "ci_run": "INT-007 run id: deriveId('run', {repository: repo, run_id: String(run_id)})",
+      "ci_attempt": "INT-007 attempt id: deriveId('attempt', {run: ci_run, attempt})"
+    },
+    "not_joined": "jobs: INT-007 names a job by its workflow key (GITHUB_JOB); the API gives only the display name",
+    "fingerprints": "fp1 (this contract) fingerprints a failing job and step from the API view; ffp/1 (INT-037, failure-fingerprint.v1.json) fingerprints a test or assertion failure from INT-007 records. They are different granularities and are not interchangeable."
+  },
+  "kinds": {
+    "ci.run-outcome": {
+      "id": "ci.run-outcome:{repo}:{run_id}",
+      "fields": {
+        "kind": "string",
+        "schema_version": "string",
+        "id": "string",
+        "ci_run": "string",
+        "repo": "string",
+        "run_id": "integer",
+        "workflow_path": "string|null",
+        "event": "string|null",
+        "head_sha": "string",
+        "head_branch": "string|null",
+        "head_repo": "string|null",
+        "attempts": "integer",
+        "retried": "boolean",
+        "outcome": "outcome",
+        "attempt_conclusions": "array",
+        "missing_artifacts": "array",
+        "provenance": "provenance"
+      }
+    },
+    "ci.attempt": {
+      "id": "ci.attempt:{repo}:{run_id}:{attempt}",
+      "fields": {
+        "kind": "string",
+        "schema_version": "string",
+        "id": "string",
+        "ci_attempt": "string",
+        "repo": "string",
+        "run_id": "integer",
+        "attempt": "integer",
+        "retry_of": "integer|null",
+        "status": "string|null",
+        "conclusion": "conclusion",
+        "raw_conclusion": "string|null",
+        "started_at": "string|null",
+        "ended_at": "string|null",
+        "jobs_total": "integer",
+        "jobs_by_conclusion": "object",
+        "provenance": "provenance"
+      }
+    },
+    "ci.job": {
+      "id": "ci.job:{repo}:{run_id}:{attempt}:{job_id}",
+      "fields": {
+        "kind": "string",
+        "schema_version": "string",
+        "id": "string",
+        "ci_attempt": "string",
+        "repo": "string",
+        "run_id": "integer",
+        "attempt": "integer",
+        "job_id": "integer",
+        "job_name": "string",
+        "conclusion": "conclusion",
+        "raw_conclusion": "string|null",
+        "failed_step": "string|null",
+        "provenance": "provenance"
+      }
+    },
+    "ci.failure": {
+      "id": "ci.failure:{repo}:{run_id}:{attempt}:{job_id}:{index}",
+      "fields": {
+        "kind": "string",
+        "schema_version": "string",
+        "id": "string",
+        "ci_attempt": "string",
+        "repo": "string",
+        "run_id": "integer",
+        "attempt": "integer",
+        "job_id": "integer",
+        "job_name": "string",
+        "step_name": "string|null",
+        "conclusion": "conclusion",
+        "failure_kind": "failure_kind",
+        "suite": "string|null",
+        "message": "string|null",
+        "message_source": "message_source",
+        "redactions": "integer",
+        "fingerprint": "string",
+        "fingerprint_version": "string",
+        "fingerprint_basis": "object",
+        "root_cause": "null",
+        "provenance": "provenance"
+      }
+    }
+  }
+}

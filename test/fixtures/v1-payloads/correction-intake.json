@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
-    "etag": "\"fee753f694f1b43be1c97dd1b376472c\""
+    "etag": "\"92c4e443b37e6a6214e684910aac4ce3\""
   },
   "body": {
     "data": {
@@ -16,7 +16,7 @@
       "request_id": "crq_01kmhfgwwtr1k38t24s844egas",
       "state": "received",
       "duplicate_of": null,
-      "policy_url": "/docs/methodology/corrections/"
+      "policy_url": "/methodology/corrections/"
     },
     "meta": {
       "as_of": "2026-11-04T00:00:00.000Z",
@@ -24,7 +24,7 @@
       "generated_at": "2026-11-04T00:00:00.000Z",
       "schema_version": "1.0.0-beta",
       "policy_version": null,
-      "methodology_url": "/docs/methodology/corrections/",
+      "methodology_url": "/methodology/corrections/",
       "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
       "coverage": null
     },

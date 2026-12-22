@@ -1,0 +1,25 @@
+{
+  "$comment": "Synthetic hardware probe for test/intel-hardware.mjs (INT-050, #1118). Not a real machine; identifying fields, where present, are fabricated so the test can prove they are dropped.",
+  "note": "synthetic unknown architecture",
+  "probe": {
+    "platform": "linux",
+    "arch": "riscv64",
+    "os_release": "6.6.0",
+    "cpus": [
+      {
+        "model": "unknown"
+      },
+      {
+        "model": "unknown"
+      },
+      {
+        "model": "unknown"
+      },
+      {
+        "model": "unknown"
+      }
+    ],
+    "total_memory_bytes": 17179869184,
+    "available_memory_bytes": 12884901888
+  }
+}

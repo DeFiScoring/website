@@ -1,4 +1,6 @@
 // Risk R12 (#771): synthetic margin, PT leverage, custodian settlement. Research-only fixtures.
+import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { transferCeiling, billShortfall, retentionBuffer, stressMatched, tracePtLoop, ADMISSION_REQUIREMENTS } from "../worker/lib/risk/synthetic-leverage.js";
 
 const results = [];
@@ -93,6 +95,62 @@ function check(name, cond, detail) {
     br.unresolved?.reason === "branch_not_traced" && br.unresolved.at_node === "pt_mkt" && br.unresolved.amount === "100" && br.complete === false, br);
   const lin = tracePtLoop({ edges: [{ from: "w", to: "p", kind: "buy", amount: "50" }], discount: "0", expired: false, conversion_evidence: true, start: "w" });
   check("a path that ends without repeating is complete", lin.complete === true && lin.unresolved === null && lin.net === "50", lin);
+}
+
+// S09 independent Python Fraction oracle; frozen so this runner needs no Python.
+{
+  const cases = JSON.parse(readFileSync(new URL("./fixtures/risk-pt-loop-oracle.json", import.meta.url), "utf8"));
+  for (const { id, input, expected } of cases) {
+    const actual = tracePtLoop(input);
+    check("PT oracle " + id, isDeepStrictEqual(actual, expected), { actual, expected });
+  }
+}
+// The safety bound must distinguish a complete 1,000-edge path and an
+// unfinished one. The undiscovered suffix is not a zero exposure.
+{
+  const input = { start: "n0", discount: "0.05", expired: false, conversion_evidence: false };
+  const chain = (n) => Array.from({ length: n }, (_, i) => ({ from: "n" + i, to: "n" + (i + 1), kind: "buy", amount: "1" }));
+  for (const n of [999, 1000]) {
+    const v = tracePtLoop({ ...input, edges: chain(n) });
+    check("exact traversal boundary: " + n + " edges finish", v.complete && v.unresolved === null && v.pt_units === String(n), v);
+  }
+  const v = tracePtLoop({ ...input, edges: chain(1001) });
+  check("edge 1001 remains unresolved; no assurance that omitted amount is zero",
+    !v.complete && isDeepStrictEqual(v.unresolved, { at_node: "n1000", reason: "step_limit", amount: null }) &&
+    v.pt_units === "1000" && v.net === "950", v);
+}
+// Seeded permutation/duplicate properties in integer money units, with
+// independent integer arithmetic (not the library's Q implementation).
+{
+  let seed = 20261221;
+  function next(n) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % n; }
+  function shuffle(a) {
+    const b = [...a];
+    for (let i = b.length - 1; i > 0; i--) { const j = next(i + 1); [b[i], b[j]] = [b[j], b[i]]; }
+    return b;
+  }
+  const failures = [];
+  for (let i = 0; i < 256; i++) {
+    const amounts = Array.from({ length: 1 + next(5) }, () => next(20000));
+    const balances = amounts.map((amount, j) => ({ id: "b" + j, amount: String(amount) }));
+    const duplicated = [...balances, ...balances.map(b => ({ ...b, amount: b.amount + ".00" }))];
+    const initial = next(30000), notional = next(30000) * 10;
+    const requirement = Math.max(initial, notional / 10);
+    const equity = amounts.reduce((a, b) => a + b, 0);
+    const expected = String(Math.max(0, equity - requirement));
+    const rules = { initial_margin: String(initial), notional: String(notional), retention_rate: "0.1",
+      venue: "fixture", margin_mode: "cross", rules_version: "fixture-v1" };
+    const actual = [balances, duplicated, shuffle(duplicated), [...duplicated].reverse()].map(b => transferCeiling({ ...rules, balances: b }));
+    if (!actual.every(v => v.state === "assessed" && v.equity === String(equity) &&
+        v.requirement === String(requirement) && v.transfer_ceiling === expected &&
+        v.counted_balances.length === amounts.length)) failures.push({ i, expected, actual });
+    const conflict = [...duplicated, { id: balances[0].id, amount: String(amounts[0] + 1) }];
+    const rejected = [conflict, shuffle(conflict), [...conflict].reverse()].map(b => transferCeiling({ ...rules, balances: b }));
+    if (!rejected.every(v => v.state === "conflicting_balance" && v.transfer_ceiling === null && v.equity === null))
+      failures.push({ i, rejected });
+  }
+  check("256 seeded balance sets: exact ceiling, duplicate and permutation invariance (1,024 assessed, 768 refused)",
+    failures.length === 0, failures.slice(0, 2));
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

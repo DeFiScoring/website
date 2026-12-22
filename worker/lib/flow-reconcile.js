@@ -16,7 +16,12 @@
 import { dec, str } from './loan-health.js';
 import { hashOf } from './pi-hash.js';
 
-const key = (m) => `${m.chain}:${m.tx_hash}:${m.event_index}`;
+const normalizedTx = (m) => /^0x[0-9a-f]+$/i.test(m.tx_hash) ? m.tx_hash.toLowerCase() : m.tx_hash;
+const key = (m) => `${m.chain}:${normalizedTx(m)}:${m.event_index}`;
+const keyable = (m) => typeof m?.chain === 'string' && Boolean(m.chain) &&
+  typeof m.tx_hash === 'string' && Boolean(m.tx_hash) && Number.isSafeInteger(m.event_index) && m.event_index >= 0;
+const transaction = (m) => JSON.stringify([m.chain, normalizedTx(m)]);
+const validRoute = (m) => typeof m.route_id === 'string' && m.route_id.trim().length > 0;
 
 const KINDS = new Set(['transfer', 'swap_leg', 'fee']);
 const DECIMAL = /^\d+(\.\d+)?$/;
@@ -32,11 +37,12 @@ export function movementProblems(m) {
   if (!m || typeof m !== 'object') return ['not a movement record'];
   if (typeof m.chain !== 'string' || !m.chain) p.push('missing chain');
   if (typeof m.tx_hash !== 'string' || !m.tx_hash) p.push('missing transaction hash');
-  if (!Number.isInteger(m.event_index) || m.event_index < 0) p.push('missing or invalid event index');
+  if (!Number.isSafeInteger(m.event_index) || m.event_index < 0) p.push('missing or invalid event index');
   if (!KINDS.has(m.kind)) p.push('unknown movement kind');
   if (typeof m.asset_id !== 'string' || !m.asset_id) p.push('missing asset');
-  if (typeof m.amount !== 'string' || !DECIMAL.test(m.amount)) p.push('amount is not a decimal string');
+  if (typeof m.amount !== 'string' || !DECIMAL.test(m.amount) || dec(m.amount) === null) p.push('amount is not a supported decimal string');
   if (m.from == null || m.to == null) p.push('missing origin or destination');
+  if (m.kind === 'swap_leg' && !validRoute(m)) p.push('missing route ID');
   return p;
 }
 
@@ -44,19 +50,48 @@ export function reconcile({ members, movements, branch }) {
   // Membership is matched case-insensitively: a checksummed address is the same wallet.
   const book = new Set([...members].map((a) => String(a).toLowerCase()));
   const inBook = (a) => book.has(String(a).toLowerCase());
-  const seen = new Set();
   const out = { internal: [], contributions: [], withdrawals: [], unresolved: [], legs: [], economic: [], costs: [], quarantine: [], duplicates: [] };
   const routes = new Map();
   let incomplete = 0;
+  const byReceipt = new Map();
+  const malformedIdentities = new Set();
+  const blockedRoutes = new Set();
+  const blockedTransactions = new Set();
+  const blockRoute = (m) => {
+    if (m?.kind !== 'swap_leg') return;
+    if (validRoute(m)) blockedRoutes.add(m.route_id);
+    else if (m.chain && m.tx_hash) blockedTransactions.add(transaction(m));
+  };
   for (const m of movements) {
     const problems = movementProblems(m);
-    if (problems.length) { out.quarantine.push({ ref: `incomplete_${++incomplete}`, reason: `incomplete movement record: ${problems.join(', ')}` }); continue; }
+    if (problems.length) {
+      out.quarantine.push({ ref: `incomplete_${++incomplete}`, reason: `incomplete movement record: ${problems.join(', ')}` });
+      blockRoute(m);
+      if (keyable(m)) malformedIdentities.add(key(m));
+      continue;
+    }
     const k = key(m);
-    if (seen.has(k)) { out.duplicates.push(k); continue; } // duplicated receipt: one event
-    seen.add(k);
-    if (m.traced === false) { out.quarantine.push({ ref: k, reason: 'trace coverage missing' }); continue; }
+    if (!byReceipt.has(k)) byReceipt.set(k, []);
+    byReceipt.get(k).push(m);
+  }
+  // Resolve receipt identity before any economic classification. Exact
+  // redeliveries count once; conflicting content has no preferred arrival.
+  for (const [k, receipts] of byReceipt) {
+    const digests = new Set(receipts.map((m) => hashOf({ ...m, tx_hash: normalizedTx(m) })));
+    if (digests.size !== 1 || malformedIdentities.has(k)) {
+      out.quarantine.push({ ref: k, reason: 'conflicting receipt content' });
+      for (const m of receipts) blockRoute(m);
+      continue;
+    }
+    for (let i = 1; i < receipts.length; i++) out.duplicates.push(k);
+    const m = receipts[0];
+    if (m.traced === false) {
+      out.quarantine.push({ ref: k, reason: 'trace coverage missing' });
+      blockRoute(m);
+      continue;
+    }
     if (m.kind === 'swap_leg') {
-      if (Array.isArray(m.route_candidates) && m.route_candidates.length > 1) { out.quarantine.push({ ref: k, reason: `ambiguous route: ${m.route_candidates.length} viable routes` }); continue; }
+      if (Array.isArray(m.route_candidates) && m.route_candidates.length > 1) { out.quarantine.push({ ref: k, reason: `ambiguous route: ${m.route_candidates.length} viable routes` }); blockRoute(m); continue; }
       out.legs.push({ ref: k, route_id: m.route_id, from: m.from, to: m.to, asset_id: m.asset_id, amount: m.amount });
       if (!routes.has(m.route_id)) routes.set(m.route_id, []);
       routes.get(m.route_id).push(m);
@@ -79,7 +114,7 @@ export function reconcile({ members, movements, branch }) {
       const recv = m.received_amount ?? m.amount;
       const sent = dec(m.amount), got = dec(recv);
       // More received than sent is not a fee: it is unexplained value, quarantined.
-      if (sent === null || got === null || got > sent) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); continue; }
+      if (sent === null || got === null || got < 0n || got > sent) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); continue; }
       const lost = sent - got;
       out.internal.push({ ref: k, asset_id: m.asset_id, amount: m.amount, received: recv });
       if (lost > 0n) out.costs.push({ ref: k, asset_id: m.asset_id, amount: str(lost, 2), kind: 'fee_on_transfer' });
@@ -91,6 +126,15 @@ export function reconcile({ members, movements, branch }) {
   }
   // Economic transaction per route: the member's own input and output only.
   for (const [route_id, legs] of [...routes.entries()].sort()) {
+    const evidence = legs.map(key).sort();
+    if (new Set(legs.map(transaction)).size !== 1) {
+      out.quarantine.push({ ref: route_id, reason: 'route spans multiple transactions', evidence });
+      continue;
+    }
+    if (blockedRoutes.has(route_id) || legs.some((l) => blockedTransactions.has(transaction(l)))) {
+      out.quarantine.push({ ref: route_id, reason: 'route evidence incomplete', evidence });
+      continue;
+    }
     const userIn = legs.filter((l) => inBook(l.from));
     const userOut = legs.filter((l) => inBook(l.to));
     if (userIn.length !== 1 || userOut.length !== 1) { out.quarantine.push({ ref: route_id, reason: `route has ${userIn.length} member inputs and ${userOut.length} member outputs`, evidence: legs.map(key) }); continue; }
@@ -117,8 +161,19 @@ export function reconcile({ members, movements, branch }) {
 export function netPnl({ start, close, contributions = [], withdrawals = [] }) {
   const s = dec(start), c = dec(close);
   if (s === null || c === null || s <= 0n) return { ok: false, reason: 'invalid capital base' };
-  const add = (xs) => xs.reduce((t, x) => { const v = dec(x); if (v === null) throw new Error('invalid flow'); return t + v; }, 0n);
-  return { ok: true, pnl: str(c - s - add(contributions) + add(withdrawals), 2) };
+  const add = (xs) => {
+    if (!Array.isArray(xs)) return null;
+    let total = 0n;
+    for (const x of xs) {
+      const v = dec(x);
+      if (v === null || v < 0n) return null;
+      total += v;
+    }
+    return total;
+  };
+  const contributed = add(contributions), withdrawn = add(withdrawals);
+  if (contributed === null || withdrawn === null) return { ok: false, reason: 'invalid flow' };
+  return { ok: true, pnl: str(c - s - contributed + withdrawn, 2) };
 }
 
 /** Replay a replacement branch: both manifests are kept, never merged. */

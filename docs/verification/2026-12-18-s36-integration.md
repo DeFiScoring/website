@@ -214,3 +214,19 @@ Mutation: removing the seal guard fails 1.5 and 1.5a; removing the recompute fai
 Unchanged and passing: `pro-acceptance` 117, `s18-pro-report-oracle` 79, `pro-reports` 133, `membership-store-d1`, `portfolio-usage-residual` 82, `agent-plan` 35, `model-compare` 32, `connector-boundary` 6, `proof-binding` 38.
 
 Snapshot hashes now include the version. Stored snapshot hashes, if any exist outside tests, would differ. No migration stores them today (#973 persists the event log, not snapshots).
+
+
+### Session 19 follow-up · #1023
+
+Check 5.2 now asserts that a caller flag cannot schedule the source specialist.
+The worker planner takes a separate reviewed context scoped to the sealed book
+and view. The plan records source decisions and pins the admitted model input
+and evidence revisions. The orchestrator derives the prompt from that context
+again before calling the model. Missing, removed, unlicensed and late evidence
+is withheld, and caller-supplied claim text is ignored. Model ingestion of
+licensed reporting stays closed under the current licence channel policy.
+
+The registered context must come from a server-controlled evidence store and
+authenticated audience and territory. This change exercises the planner and
+orchestrator with synthetic fixtures. The live feed and licensing workflow are
+outside this verification.

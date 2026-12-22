@@ -256,6 +256,25 @@ const baseLive = (seed) => {
     dr.ok && dco.route.serving !== dServing && !r4.ok && ["fenced_epoch", "session_closed"].includes(r4.reason) && dco.observations.size === 0, { dr: dr.ok, r4 });
 }
 {
+  const { chain, credentials, store, nodes, co } = baseLive("restart-serving");
+  const old = await co.connect("a1");
+  await co.connect("b1");
+  await co.startDrain("a1", { reason: "upgrade" });
+  const inFlight = co.dispatch(HOLDERS.C);
+  const before = co.route.epoch;
+  const { co: restarted } = makeLive({ chain, nodes, instances: topology.instances, credentials, store });
+  check("cold restart fences the previously serving session and refuses reads until reconnect",
+    restarted.route.epoch > before && restarted.dispatch(HOLDERS.C).reason === "no_eligible_instance"
+      && (await restarted.deliver(inFlight.id)).reason === "unknown_request");
+  const drained = await restarted.connect("a1");
+  check("cold restart preserves the drain and advances the session sequence",
+    drained.ok && drained.session !== old.session && restarted.route.serving === null);
+  await restarted.connect("b1");
+  check("verified standby reconnect restores reads at the exact checkpoint",
+    restarted.route.serving === "b1" && (await restarted.read(HOLDERS.C)).ok);
+}
+
+{
   // Persistence: a restarted controller over the same store keeps the epoch, drains and disabled routing.
   const { chain, credentials, store, nodes, co } = baseLive("restart");
   for (const id of ["a1", "a2", "b1"]) await co.connect(id);

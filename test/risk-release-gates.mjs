@@ -55,7 +55,7 @@ check('V1: the eight #712 lines are present with reviewer, revision, evidence, s
   seed.lines.length === 8 && seed.lines.every((l) => ['reviewer', 'revision', 'evidence', 'status', 'blocker', 'reassess_on'].every((k) => k in l)));
 check('V1: a line without a reviewer is a gap, not hidden', seedChk.gaps.filter((g) => g.code === 'no_accountable_reviewer').length === 8);
 {
-  const r = clone(seed); r.lines[0].blocker = null;
+  const r = clone(seed); r.lines[0].status = 'blocked'; r.lines[0].blocker = null;
   check('V1: a blocked line must name its blocker', codes(V1.checkRecord(r).problems).includes('blocked_without_blocker'));
   const r2 = clone(seed); r2.lines[3].status = 'measured'; r2.lines[3].revision = 'abc';
   check('V1: a synthetic line cannot be reported as measured', codes(V1.checkRecord(r2).problems).includes('synthetic_reported_as_measured'));

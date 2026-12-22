@@ -18,8 +18,9 @@
  */
 
 import { createView } from './as-of-view.mjs';
+import { checkTestWindows, scoreAbstained } from './walk-forward.mjs';
 
-export const COMPARISON_VERSION = '0.1.0';
+export const COMPARISON_VERSION = '0.1.1';
 const ms = (t) => Date.parse(t);
 const iso = (t) => new Date(t).toISOString();
 
@@ -29,12 +30,13 @@ const iso = (t) => new Date(t).toISOString();
  * is called once per decision date.
  */
 export function fromRanking({ id, version, kind, rank }) {
-  const cache = new Map();
+  // A timestamp can recur in another archive/run; never reuse that ranking.
+  const cache = new WeakMap();
   return {
     id, version, kind,
     score(view, s) {
-      if (!cache.has(view.decision_time)) cache.set(view.decision_time, rank(view));
-      const r = cache.get(view.decision_time);
+      if (!cache.has(view)) cache.set(view, rank(view));
+      const r = cache.get(view);
       if (r.severity.has(s)) return { severity: r.severity.get(s), abstained: false };
       return { severity: null, abstained: true, reason: r.abstained.get(s) || 'baseline_input_missing_or_stale' };
     },
@@ -46,13 +48,14 @@ export function fromRanking({ id, version, kind, rank }) {
 /**
  * Score a model on the decision panel of a walk-forward spec. Every read goes
  * through the guarded view. Returns rows { fold, class, regime, subject, t,
- * severity, abstained, event } where `event` = an outcome starts within the
- * horizon after t.
+ * severity, abstained, event, event_ids } where `event` = an outcome starts within the
+ * horizon after t, or null for a censored decision. IDs identify distinct outcomes.
  */
 export function scorePanel(entries, spec, model) {
+  checkTestWindows(spec.folds);
   const rows = [];
   const eventCache = new Map();
-  const dataEnd = ms(spec.data_range.end);
+  const dataStart = ms(spec.data_range.start), dataEnd = ms(spec.data_range.end);
   for (const f of spec.folds) {
     for (let D = ms(f.test.start); D <= ms(f.test.end); D += spec.step_seconds * 1000) {
       const view = createView(entries, iso(D));
@@ -61,8 +64,14 @@ export function scorePanel(entries, spec, model) {
       for (const s of members) {
         if (!eventCache.has(s)) eventCache.set(s, spec.outcome.label(entries, s));
         const r = model.score(view, s, null);
-        const event = eventCache.get(s).some((e) => ms(e.start) > D && ms(e.start) - D <= spec.horizon_seconds * 1000 && ms(e.start) <= dataEnd);
-        rows.push({ fold: f.id, class: spec.class_of(s), regime, subject: s, t: iso(D), severity: r.abstained ? null : r.severity, abstained: !!r.abstained, event });
+        // Require a complete outcome horizon for both positive and negative labels.
+        const censored = D < dataStart || D + spec.horizon_seconds * 1000 > dataEnd;
+        const event_ids = censored ? [] : [...new Set(eventCache.get(s)
+          .filter((e) => ms(e.start) > D && ms(e.start) - D <= spec.horizon_seconds * 1000)
+          .map((e) => JSON.stringify([s, e.type ?? null, ms(e.start)])))].sort();
+        const abstained = scoreAbstained(r);
+        rows.push({ fold: f.id, class: spec.class_of(s), regime, subject: s, t: iso(D), severity: abstained ? null : r.severity, abstained,
+          event: censored ? null : event_ids.length > 0, event_ids });
       }
     }
   }
@@ -71,8 +80,8 @@ export function scorePanel(entries, spec, model) {
 
 /** Concordance of severity with outcome over non-abstaining rows; null when a side is empty. */
 export function concordance(rows) {
-  const pos = rows.filter((r) => !r.abstained && r.event).map((r) => r.severity);
-  const neg = rows.filter((r) => !r.abstained && !r.event).map((r) => r.severity);
+  const pos = rows.filter((r) => !r.abstained && r.event === true && Number.isFinite(r.severity)).map((r) => r.severity);
+  const neg = rows.filter((r) => !r.abstained && r.event === false && Number.isFinite(r.severity)).map((r) => r.severity);
   if (!pos.length || !neg.length) return null;
   let c = 0;
   for (const p of pos) for (const n of neg) c += p > n ? 1 : p === n ? 0.5 : 0;
@@ -105,20 +114,35 @@ export function compareToBaselines(entries, spec, model, baselines, { resamples 
     const [cls, regime] = ck.split('|');
     const byModel = Object.fromEntries(Object.entries(panels).map(([id, rows]) => [id, rows.filter((r) => cellKey(r) === ck)]));
     const subjects = [...new Set(byModel[model.id].map((r) => r.subject))].sort();
-    const events = byModel[model.id].filter((r) => r.event).length;
-    const counts = { subjects: subjects.length, subject_decisions: byModel[model.id].length, events,
+    const distinctEvents = (rows) => new Set(rows.flatMap((r) => r.event_ids)).size;
+    const events = distinctEvents(byModel[model.id]);
+    const counts = { subjects: subjects.length, subject_decisions: byModel[model.id].length, events, censored_decisions: byModel[model.id].filter((r) => r.event === null).length,
       abstentions: Object.fromEntries(Object.entries(byModel).map(([id, rows]) => [id, rows.filter((r) => r.abstained).length])) };
     if (!Number.isInteger(min_events) || !Number.isInteger(min_subjects) || events < min_events || subjects.length < min_subjects) {
       out.push({ class: cls, regime, status: 'insufficient', counts, comparisons: null });
       continue;
     }
-    const comparisons = [];
-    for (const b of baselines) {
-      // Paired: only subject-decisions where neither the model nor this baseline abstained.
-      const key = (r) => `${r.subject}|${r.t}`;
-      const bScored = new Map(byModel[b.id].filter((r) => !r.abstained).map((r) => [key(r), r]));
-      const pairedM = byModel[model.id].filter((r) => !r.abstained && bScored.has(key(r)));
+    // Check each paired population independently. Keep the cell fail-closed
+    // if even one requested comparison is underpowered, with counts visible.
+    const pairs = baselines.map((b) => {
+      const key = (r) => JSON.stringify([r.fold, r.subject, r.t]);
+      const bScored = new Map(byModel[b.id].filter((r) => !r.abstained && r.event !== null).map((r) => [key(r), r]));
+      const pairedM = byModel[model.id].filter((r) => !r.abstained && r.event !== null && bScored.has(key(r)));
       const pairedB = pairedM.map((r) => bScored.get(key(r)));
+      const pairedSubjects = [...new Set(pairedM.map((r) => r.subject))].sort();
+      const pairedEvents = distinctEvents(pairedM);
+      const adequate = pairedEvents >= min_events && pairedSubjects.length >= min_subjects &&
+        pairedM.some((r) => r.event === true) && pairedM.some((r) => r.event === false);
+      return { b, pairedM, pairedB, pairedSubjects, pairedEvents, adequate };
+    });
+    counts.paired = Object.fromEntries(pairs.map(({ b, pairedM, pairedSubjects, pairedEvents, adequate }) =>
+      [b.id, { decisions: pairedM.length, subjects: pairedSubjects.length, events: pairedEvents, adequate }]));
+    if (!pairs.length || pairs.some((p) => !p.adequate)) {
+      out.push({ class: cls, regime, status: 'insufficient', counts, comparisons: null });
+      continue;
+    }
+    const comparisons = [];
+    for (const { b, pairedM, pairedB, pairedSubjects } of pairs) {
       const mC = concordance(pairedM);
       const bC = concordance(pairedB);
       const rnd = mulberry32(seed);
@@ -127,8 +151,8 @@ export function compareToBaselines(entries, spec, model, baselines, { resamples 
       const diffs = [];
       for (let k = 0; k < resamples; k++) {
         const pickM = [], pickB = [];
-        for (let i = 0; i < subjects.length; i++) {
-          const s = subjects[Math.floor(rnd() * subjects.length)];
+        for (let i = 0; i < pairedSubjects.length; i++) {
+          const s = pairedSubjects[Math.floor(rnd() * pairedSubjects.length)];
           pickM.push(...(mm.get(s) || [])); pickB.push(...(bb.get(s) || []));
         }
         const a = concordance(pickM), c = concordance(pickB);
@@ -151,7 +175,7 @@ export function compareToBaselines(entries, spec, model, baselines, { resamples 
     out.push({ class: cls, regime, status: 'complete', counts, comparisons });
   }
   return { format: 'baseline-comparison/1', comparison_version: COMPARISON_VERSION, model: { id: model.id, version: model.version },
-    rules: 'same universe, decision dates, outcomes and horizon; compared only where neither side abstained (abstentions counted per model); concordance; paired subject bootstrap', cells: out };
+    rules: 'same universe, decision dates, outcomes and horizon; complete outcome horizons only; compared only where neither side abstained; distinct-event and subject minimums per pair; concordance; paired subject bootstrap', cells: out };
 }
 
 /** May site copy say this model outperforms a baseline? Only where the comparison shows an advantage. */

@@ -1,10 +1,10 @@
 # Cohorts, last-complete-cohort preservation and the as-of cache (#198)
 
-Contract version: **1** · Modules: `worker/lib/cohorts.js`, `worker/lib/asof-cache.js` · Tests: `test/cohorts.mjs`
+Contract version: **1** · Modules: `worker/lib/cohorts.js`, `worker/lib/asof-cache.js`, `worker/lib/cohorts-d1.js` · Tests: `test/cohorts.mjs` (D1 part: `test/lib/cohorts-d1-checks.mjs`)
 
 A failed crawl must never replace good data with nothing. A crawl writes into a *staging* cohort, and only a *complete* cohort becomes what readers see, through one compare-and-swap of a per-dataset pointer. When a crawl fails, readers keep the last complete cohort with its original `as_of`, labelled stale once it is past its freshness budget.
 
-Both modules are pure. Storage is a later migration allocated through #200: `cohorts` rows plus a `current_cohort` pointer per dataset in D1, with a rebuildable KV copy. That storage must follow these rules. Freshness budgets belong to #146 (`worker/lib/freshness.js`), and `selectServed` takes that module's evaluation as an injected function.
+`cohorts.js` and `asof-cache.js` are pure. Storage is `worker/lib/cohorts-d1.js` over migration 0061: `cohorts` rows plus a `current_cohort` pointer per dataset in D1, with a rebuildable KV copy (see [Storage](#storage-d1-and-kv)). It follows these rules. Freshness budgets belong to #146 (`worker/lib/freshness.js`), and `selectServed` takes that module's evaluation as an injected function.
 
 ## Cohort states
 
@@ -68,6 +68,26 @@ Both modules are pure. Storage is a later migration allocated through #200: `coh
 
 `serializeCohort` gives the single canonical byte form (keys sorted at every depth), used for the D1 row, the KV copy and comparisons. `cohortHash` is the sha256 of those bytes. When KV is emptied, the promoted cohort is rebuilt from D1 with identical bytes.
 
+## Storage (D1 and KV)
+
+`migrations/0061_cohorts.sql` creates `COHORTS_SCHEMA` from `worker/lib/cohorts-d1.js` unchanged (slot claimed on #200). It is additive. `d1CohortStore(db, { now })` persists the pure rules:
+
+| Table | Holds |
+|---|---|
+| `cohorts` | One row per `(dataset, cohort_id)`: state, `as_of`, `started_at`, `completed_at`, reason, coverage, partial, `body` (the `serializeCohort` bytes) and `body_sha256`. |
+| `current_cohort` | The pointer of each dataset: `cohort_id`, `previous_cohort_id` and `version` (1 or more; no row means version 0, nothing promoted). |
+
+| Method | Rule |
+|---|---|
+| `saveCohort(cohort)` | Writes a staging, complete or abandoned cohort, replacing that cohort's earlier staging row. A promoted or superseded row is never rewritten (`immutable`). A promoted or superseded cohort cannot be written here at all (`promote_via_store`). |
+| `promoteCohort(dataset, cohort_id, { expectedVersion })` | Runs the pure `promote` on the stored rows, then writes one D1 batch (a transaction). The row becomes `promoted` only while the pointer is still at `expectedVersion` and the row is still `complete`. The pointer moves only if that row is now promoted. The previous cohort becomes `superseded` only if the pointer moved. A cohort that loses (`pointer_moved`, `older_than_current`) is stored as superseded. A row that stopped being complete in between gives `not_complete` and changes nothing. An unknown id is `not_found`. |
+| `readPointer(dataset)` | The pointer, or the empty pointer. |
+| `getCohort(dataset, cohort_id)` | The stored cohort, or `null`. If the bytes no longer match `body_sha256` or do not parse, it throws with reason `corrupt_row`. |
+| `rebuildCache(kv, dataset, { withdrawn })` | Writes the promoted row's `body` to KV under `cohort:<dataset>:current` byte for byte, so the copy equals `serializeCohort` of the promoted cohort and has the same `cohortHash`. With nothing promoted, or the current cohort withdrawn, it deletes the key. A KV error is reported (`kv_error`), never thrown. |
+| `readCurrent(kv, dataset, { withdrawn })` | `readCachedCohort` with the D1 pointer. D1 is read for the cohort only when the copy is missing, refused or unreadable, or KV errors. |
+
+A body over `MAX_BODY_BYTES` (1,900,000 bytes, under D1's 2 MB value limit) is refused before any write (`too_large`). Nothing in the worker constructs the store yet; endpoint wiring is #110/#111.
+
 ## As-of cache envelope (`asof-cache.js`)
 
 This is a variant of `worker/lib/cache.js`, which keeps its signature and current callers. Callers move to the variant with their owners; the NFT case is #106/#123.
@@ -94,7 +114,7 @@ A KV write error is reported (`kv_error`), never thrown, and the previously cach
 
 ## Not in this version
 
-- The `cohorts` / `current_cohort` migration, which waits for #200 to allocate a slot.
+- A dataset whose cohort is larger than `MAX_BODY_BYTES` needs items stored outside the row (R2 or per-item rows). No dataset is that large today.
 - Endpoint wiring of `as_of`, `cohort_id` and `status` into the M1 read endpoints (#110/#111), and the HTTP cache headers (#193).
 - Migrating existing `cacheGet` callers.
 - Numeric freshness budgets (#146 / #109).
