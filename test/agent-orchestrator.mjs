@@ -10,6 +10,7 @@ import { createBookRegistry, PRICE_BOOK } from "../worker/lib/usage-pricebook.js
 import { quoteAnalysisPlan } from "../worker/lib/agent-quote.js";
 import { acceptQuote, quoteDigest } from "../worker/lib/price-acceptance.js";
 import { hashOf } from "../worker/lib/pi-hash.js";
+import { analysisQuoteRef, consumeAnalysisQueue, runAgentWorkflow } from "../worker/lib/agent-workflow.js";
 
 let pass = 0, fail = 0;
 const big = (_, v) => (typeof v === "bigint" ? String(v) : v);
@@ -167,6 +168,9 @@ const toolcall = await O.runPlan(O.emptyRunStore(), base({ plan: single, current
 check("an unmanaged tool call in output is rejected", toolcall.tasks[0].reason === "forbidden_field_tool_calls", toolcall.tasks);
 const fat = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, binding: mock({ usage: { prompt_tokens: 7000, completion_tokens: 350 } }) }));
 check("a call over its token envelope is rejected and not charged", fat.tasks[0].reason === "token_envelope_exceeded" && fat.charge.charged_nano === 0n, fat);
+const oversized = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, inputs: { ...inputs, portfolio_measures: { details: "x".repeat(7000) } } }));
+check("a prompt beyond the input envelope never reaches the binding and its hold is released", oversized.calls === 0
+  && oversized.tasks[0].reason === "token_envelope_exceeded" && oversized.charge.released_nano === 22_950_000n, oversized);
 let epoch = 1;
 const be = mock({ behaviour: { portfolio: () => { epoch = 2; return { choices: [{ message: { content: JSON.stringify(good.portfolio) }, finish_reason: "stop" }], usage: { prompt_tokens: 2000, completion_tokens: 350 } }; } } });
 const supersededLedger = mkLedger();
@@ -266,6 +270,96 @@ check("validation failure serves the deterministic explanation, a nonbillable di
 check("private reasoning is dropped before storage", !("reasoning" in C.stripReasoning({ claims: [], reasoning: "secret chain" })), null);
 const blockedRun = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, binding: mock({ outputs: { ...good, portfolio: { claims: [bad["pools two loans"]], summary: "" } } }) }));
 check("in a run, a critical flag rejects that output, falls back and charges nothing", blockedRun.status === "fallback" && blockedRun.fallback.disposition.billable === false && blockedRun.charge.charged_nano === 0n, blockedRun.status);
+
+console.log("#863 queue and workflow replay");
+{
+  const priceBook = { ...PRICE_BOOK, models: { ...PRICE_BOOK.models, [M20]: { ...PRICE_BOOK.models[M20], qualified: true } } };
+  const registry = createBookRegistry([priceBook]);
+  const { plan } = A.compilePlan({ view, mode: "single", specialists: ["portfolio"], model: M20, consent_version: 3, scenario: pin.scenario }, null, { registry, now: NOW });
+  const { quote } = quoteAnalysisPlan(plan, { payer_id: "pay_1", current_view: cv, registry, now: NOW, tariff_multiplier: 5n, remaining_allowance_nano: 60_000_000n });
+  const { acceptance } = acceptQuote(quote, { member_id: "m1", tariff_revision: "t5", now: NOW, confirmed: true, shown_digest: quoteDigest(quote) });
+  const ref = analysisQuoteRef(acceptance);
+  const message = (body) => ({ body, dispositions: [], ack() { this.dispositions.push("ack"); }, retry() { this.dispositions.push("retry"); } });
+  const first = message({ quote_ref: ref }), duplicate = message({ quote_ref: ref }), invalid = message({ quote_ref: ref, plan });
+  const inserted = new Map();
+  const workflows = {
+    async create(event) {
+      if (inserted.has(event.id)) throw new Error("already exists");
+      inserted.set(event.id, event);
+    },
+    async get(id) { return { status: () => ({ status: inserted.has(id) ? "running" : "unknown" }) }; },
+  };
+  await consumeAnalysisQueue({ messages: [first, duplicate, invalid] }, workflows);
+  const event = { instanceId: `analysis-${ref}`, payload: { quote_ref: ref } };
+  check("queue redelivery resolves to one Workflow instance carrying the quote reference only", inserted.size === 1
+    && Object.keys(inserted.get(event.instanceId)?.params ?? {}).join() === "quote_ref"
+    && [first, duplicate, invalid].every((m) => m.dispositions.join() === "ack"), [...inserted.values()]);
+  check("two members accepting identical display terms have distinct workflow references", analysisQuoteRef({ ...acceptance, member_id: "m2" }) !== ref, null);
+  const refused = message({ quote_ref: "a".repeat(64) });
+  await consumeAnalysisQueue({ messages: [refused] }, { ...workflows, create() { throw new Error("unavailable"); } });
+  check("a failed create with no observable instance retries the queue reference", refused.dispositions.join() === "retry", refused);
+
+  const packet = { plan, scope: scope({ acceptance, max_nano: BigInt(quote.maximum.nano), plan_hash: plan.plan_hash }),
+    authorized_view: cv, priceBooks: [priceBook], payer_id: "pay_1", epoch: 1, deterministic: "Fixture HF 0.8", inputs, ledgerFacts: facts };
+  const saved = new Map();
+  let dropReply = true, suspended = true, ledger = mkLedger();
+  const provider = mock();
+  const lookups = [];
+  const step = {
+    async do(name, options, fn = options) {
+      if (saved.has(name)) return structuredClone(saved.get(name));
+      const value = await fn();
+      if (name === "infer portfolio" && dropReply) { dropReply = false; throw new Error("lost response"); }
+      saved.set(name, structuredClone(value));
+      return value;
+    },
+    async sleep() { if (suspended) { suspended = false; throw new Error("workflow interrupted"); } },
+  };
+  const env = {
+    ANALYSIS_AI: { run: (model, input) => provider.run(model, input, {}) },
+    ANALYSIS_CONTEXT: {
+      load: () => packet,
+      control: () => ({ allowed: true, epoch: 1, view: cv }),
+      receipt(_ref, request_id) {
+        lookups.push(request_id);
+        return { status: "completed", output: JSON.stringify(good.portfolio),
+          receipt: { model: M20, request_id, attempt: 1, status: "complete", rate_revision: PRICE_BOOK.revision,
+            api_variant: "binding:ai.run/messages", usage: { prompt_tokens: 2000, completion_tokens: 350, source: "provider" } } };
+      },
+    },
+    PAYER_LEDGER: { idFromName: (name) => name, get() { return { async fetch(request) {
+      const { op, args } = JSON.parse(await request.text(), (_, v) => v && typeof v === "object" && "$n" in v ? BigInt(v.$n) : v);
+      const operations = {
+        reserve: () => ledger.reserve(args), allocate: () => ledger.allocate(args.key, args.tasks),
+        dispatch: () => ledger.dispatch(args.key, args.now, args.workflow_id),
+        claim_attempt: () => ledger.claimAttempt(args.key, args.workflow_id, args.task),
+        mark_uncertain: () => ({ ok: true, state: ledger.markUncertain(args.key) }),
+        settle: () => ledger.settle(args.key, args.priced, args.now),
+      };
+      return new Response(JSON.stringify(operations[op](), (_, v) => typeof v === "bigint" ? { $n: String(v) } : v));
+    } }; } },
+  };
+  let pause;
+  try { await runAgentWorkflow(step, event, env, () => NOW); } catch (error) { pause = error.message; }
+  check("a lost model checkpoint leaves one claimed attempt and an uncertain hold", pause === "workflow interrupted" && provider.calls.length === 1
+    && ledger.jobs.get(ref).state === "uncertain" && ledger.committed() === 7_200_000n && ledger.statement().exact_nano === 0n, pause);
+  const interrupted = ledger.snapshot();
+  const checkpoints = new Map(saved);
+  ledger = PayerLedger.restore(interrupted);
+  const resumed = await runAgentWorkflow(step, event, env, () => NOW);
+  check("Workflow replay recovers the exact receipt and settles the original hold without repeating inference", resumed.status === "complete"
+    && provider.calls.length === 1 && lookups.length === 1 && resumed.records[0].receipt === lookups[0]
+    && resumed.records[0].model_revision === plan.tasks[0].model_revision && resumed.charge.charged_nano === 2_525_000n
+    && ledger.journal.filter((e) => e.kind === "capture").length === 1 && ledger.reconcile().ok, resumed);
+  ledger = PayerLedger.restore(interrupted);
+  saved.clear();
+  for (const [name, checkpoint] of checkpoints) saved.set(name, checkpoint);
+  const late = await runAgentWorkflow(step, event, env, () => NOW + 121_000);
+  check("resumption after the deadline still reconciles claimed work before releasing an undelivered hold", late.status === "halted"
+    && late.reason === "deadline" && provider.calls.length === 1 && lookups.length === 2 && late.charge.charged_nano === 0n
+    && ledger.journal.find((e) => e.kind === "usage").attempts[0].request_id === lookups[1]
+    && ledger.committed() === 0n && ledger.reconcile().ok, late);
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

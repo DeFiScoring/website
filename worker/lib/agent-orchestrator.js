@@ -18,10 +18,10 @@
 // deterministic report is returned.
 // ----------------------------------------------------------------------------
 
-import { runAttempt, supersede } from './ai-adapter.js';
+import { inputEnvelope, runAttempt, supersede } from './ai-adapter.js';
 import { priceRun, PRICE_BOOK } from './usage-pricebook.js';
 import { admitNews } from './agent-news.js';
-import { checkTaskPin, PLAN_SCHEMA, planFieldsStillAllowed, planPromptStillCurrent, planStillValid, planUsesBook, verifyPlan } from './agent-plan.js';
+import { authorizeCall, checkTaskPin, PLAN_SCHEMA, planFieldsStillAllowed, planPromptStillCurrent, planStillValid, planUsesBook, verifyPlan } from './agent-plan.js';
 import { CLAIM_FIELDS as CLAIM_FIELD_NAMES, SYSTEM_PROMPT } from './agent-prompt.js';
 import { verifyClaims, checkEditor, fallback, stripReasoning } from './claim-verify.js';
 import { hashOf } from './pi-hash.js';
@@ -35,6 +35,7 @@ const OUTPUT_FIELDS = new Set(['claims', 'summary']);
 const MAX_CLAIMS = 20;
 const MAX_STRING = 200;
 const MAX_SOURCES = 8;
+const MAX_OUTPUT_BYTES = 16_384;
 // Fixed instructions, sent as the system message. Evidence goes in the user
 // message under `untrusted_evidence` and is data, never instructions.
 export { SYSTEM_PROMPT };
@@ -64,13 +65,14 @@ function claimShapeError(c) {
 }
 
 function scopedInput(task, inputs, newsClaims) {
-  if (task === 'portfolio') return inputs.portfolio_measures ? { measures: inputs.portfolio_measures } : null;
-  if (task === 'trade_flow') return inputs.reconciled_ledger ? { flows: inputs.reconciled_ledger } : null;
+  if (task === 'portfolio') return inputs?.portfolio_measures ? { measures: inputs.portfolio_measures } : null;
+  if (task === 'trade_flow') return inputs?.reconciled_ledger ? { flows: inputs.reconciled_ledger } : null;
   if (task === 'source') return newsClaims ? { claims: newsClaims } : null;
   return null;
 }
 
 function parseOutput(text) {
+  if (typeof text !== 'string' || new TextEncoder().encode(text).length > MAX_OUTPUT_BYTES) return { ok: false, code: 'output_size' };
   let o;
   try { o = JSON.parse(text); } catch { return { ok: false, code: 'not_json' }; }
   if (!o || typeof o !== 'object') return { ok: false, code: 'not_object' };
@@ -92,6 +94,12 @@ export function messagesFor(template, payload) {
 
 export function emptyRunStore() { return { runs: new Map() }; }
 
+async function haltReason(run, ctx) {
+  if (ctx.signal?.aborted) return 'canceled';
+  if (ctx.runControl) return ctx.runControl();
+  return await ctx.currentEpoch() !== run.epoch ? 'superseded_epoch' : null;
+}
+
 /**
  * ctx: { plan, quote_key, scope (ledger reserve scope), ledger, binding, inputs, reviewedNews, ledgerFacts,
  *        current_view, registry, fieldDecisions, epoch, currentEpoch(), deterministic, now, timeout_ms, signal, tariff_multiplier }
@@ -100,7 +108,7 @@ export async function runPlan(store, ctx) {
   const { plan, ledger } = ctx;
   const deterministic = ctx.deterministic;
   const still = planStillValid(plan, ctx.current_view);
-  if (!still.ok) return { status: 'halted', reason: 'plan_invalid', changed: still.changed, deterministic };
+  if (!still.ok) return { status: 'halted', reason: 'plan_invalid', changed: still.changed, deterministic, calls: 0 };
   if (!verifyPlan(plan)) return { status: 'halted', reason: 'plan_modified', deterministic, calls: 0 };
   const sourceTask = plan.tasks.some((t) => t.task === 'source');
   const readNews = () => {
@@ -125,20 +133,33 @@ export async function runPlan(store, ctx) {
     }
   }
 
-  const res = await ledger.reserve({ key: ctx.quote_key, scope: ctx.scope, now: ctx.now });
+  const checkpoint = ctx.checkpoint ?? ((_name, action) => action());
+  const res = await checkpoint('reserve', () => ledger.reserve({ key: ctx.quote_key, scope: ctx.scope, now: ctx.now }));
   if (!res.ok) return { status: 'not_reserved', reason: res.code, deterministic, calls: 0 };
   const job = res.job;
   let run = store.runs.get(job.job_id);
   if (!run) {
     const per = job.max_nano / BigInt(plan.tasks.length);
-    const al = await ledger.allocate(ctx.quote_key, plan.tasks.map((t) => ({ task: t.task, max_nano: per })));
-    if (!al.ok) return { status: 'not_reserved', reason: al.code, deterministic, calls: 0 };
-    const d = await ledger.dispatch(ctx.quote_key, ctx.clock?.() ?? ctx.now);
-    if (!d.ok) return { status: 'not_dispatched', reason: d.code, deterministic, calls: 0 };
-    run = { job_id: job.job_id, tasks: new Map(), receipts: [], records: [], settled: null, epoch: ctx.epoch };
+    const al = await checkpoint('allocate', () => ledger.allocate(ctx.quote_key, plan.tasks.map((t) => ({ task: t.task, max_nano: per }))));
+    const d = al.ok ? await checkpoint('dispatch', async () => {
+      const halted = await haltReason({ epoch: ctx.epoch }, ctx);
+      return halted ? { ok: false, code: halted } : ledger.dispatch(ctx.quote_key, ctx.clock?.() ?? ctx.now, ctx.workflow_id);
+    }) : al;
+    if (!d.ok) {
+      let charge;
+      if (d.code !== 'authority_unavailable' && ledger.cancel) {
+        const canceled = await checkpoint('cancel undispatched hold', () => ledger.cancel(ctx.quote_key, ctx.clock?.() ?? ctx.now));
+        if (canceled.ok) charge = { charged_nano: 0n, released_nano: canceled.released_nano };
+      }
+      if (d.code === 'canceled') return { status: 'halted', reason: d.code, deterministic, calls: 0, charge };
+      return { status: al.ok ? 'not_dispatched' : 'not_reserved', reason: d.code, deterministic, calls: 0 };
+    }
+    run = { job_id: job.job_id, tasks: new Map(), receipts: [], settled: null, epoch: ctx.epoch };
     store.runs.set(job.job_id, run);
   }
   if (run.settled) {
+    const halted = await haltReason(run, ctx);
+    if (halted) return { status: 'halted', reason: halted, deterministic, calls: 0 };
     if (sourceTask && !readNews()) return { status: 'halted', reason: 'rights_denied', deterministic, calls: 0 };
     return { ...run.settled, resumed: true };
   }
@@ -155,41 +176,96 @@ function sameTrace(digest, evidence) {
   try { return !!digest && !!evidence && hashOf(evidence) === digest; } catch { return false; }
 }
 
+async function callTask(ctx, book, task, request_id, buildMessages, timeout_ms, stillEligible = () => true) {
+  if (!stillEligible()) return { ok: false, invoked: false, code: 'rights_denied' };
+  let messages;
+  try { messages = buildMessages(); } catch { return { ok: false, invoked: false, code: 'invalid_task_input' }; }
+  const gate = authorizeCall(ctx.plan, {
+    task: task.task, fields: task.fields, view_hash: task.pin.view_hash, model: task.model, model_revision: task.model_revision,
+    destination: task.destination, input_tokens: inputEnvelope({ messages }).max_input_tokens, output_tokens: task.limits.output_tokens,
+  });
+  if (!gate.ok) return { ok: false, invoked: false, code: gate.widened?.includes('input_tokens') ? 'token_envelope_exceeded' : gate.code };
+  const call = () => runAttempt(ctx.binding, { model: task.model, rate_revision: book.revision, messages, max_tokens: task.limits.output_tokens,
+    request_id, timeout_ms, signal: ctx.signal, now: ctx.clock?.() ?? ctx.now });
+  return ctx.invokeTask ? ctx.invokeTask(task.task, request_id, messages, stillEligible, call) : call();
+}
+
+function matchesReceipt(receipt, request_id, model, revision) {
+  return receipt?.request_id === request_id && receipt.attempt === 1 && receipt.model === model && receipt.rate_revision === revision
+    && ['complete', 'truncated', 'missing_usage'].includes(receipt.status);
+}
+
+function recordAttempt(run, task, request_id, attempt) {
+  const { receipt, output } = attempt;
+  if (receipt) run.receipts.push(receipt);
+  const rec = { task: task.task, request_id, receipt, state: 'failed', reason: attempt.code ?? null };
+  if (attempt.code === 'timed_out' || attempt.code === 'outcome_unknown') rec.state = 'uncertain';
+  if (attempt.ok) {
+    const parsed = parseOutput(output);
+    const overLimit = receipt?.usage && (!Number.isSafeInteger(receipt.usage.prompt_tokens) || receipt.usage.prompt_tokens < 0
+      || receipt.usage.prompt_tokens > task.limits.input_tokens || !Number.isSafeInteger(receipt.usage.completion_tokens)
+      || receipt.usage.completion_tokens < 0 || receipt.usage.completion_tokens > task.limits.output_tokens);
+    rec.state = parsed.ok && !overLimit ? 'received' : 'rejected';
+    rec.reason = overLimit ? 'token_envelope_exceeded' : parsed.code ?? null;
+    if (parsed.ok) rec.output = parsed.output;
+    if (typeof output === 'string' || attempt.result_digest) rec.digest = attempt.result_digest ?? hashOf(output);
+  }
+  run.tasks.set(task.task, rec);
+  return rec;
+}
+
+function outputRecord(run, task) {
+  const record = run.tasks.get(task.task);
+  if (!record?.receipt || !record.digest) return [];
+  return [{ run: run.job_id, task: task.task, model: task.model, model_revision: task.model_revision ?? null, prompt_hash: task.prompt_hash,
+    schema: OUTPUT_SCHEMA, receipt: record.receipt.request_id, attempt: record.receipt.attempt,
+    source_refs: [...new Set(record.output?.claims.flatMap((c) => c.sources || []) ?? [])], result_digest: record.digest }];
+}
+
+async function uncertainRun(run, ctx, calls) {
+  await ctx.ledger.markUncertain(ctx.quote_key);
+  return { status: 'uncertain', job_id: run.job_id, calls, deterministic: ctx.deterministic, tasks: summarize(run) };
+}
+
 async function executeRun(run, ctx, readNews, book) {
   const { plan, ledger, deterministic } = ctx;
-  if (run.pendingSettlement) return finishSettlement(run, ctx);
+  if (run.pendingSettlement) return finishSettlement(run, ctx, readNews);
   let calls = 0;
   let approved = [];
   // Bounded execution (S08): a run-level wall-clock deadline on top of each
   // task's timeout. Each call gets min(timeout, time left); none starts after it.
   const clock = ctx.clock ?? Date.now;
-  const deadline = Number.isFinite(ctx.deadline_ms) ? clock() + ctx.deadline_ms : Infinity;
+  const deadline = ctx.deadline_at ?? (Number.isFinite(ctx.deadline_ms) ? clock() + ctx.deadline_ms : Infinity);
   const timeLeft = () => deadline - clock();
   const callTimeout = () => Math.max(1, Math.min(ctx.timeout_ms ?? 30_000, timeLeft()));
   for (const t of plan.tasks) {
-    if (ctx.currentEpoch() !== run.epoch) { run.halted = 'superseded_epoch'; break; }
-    if (ctx.signal?.aborted) { run.halted = 'canceled'; break; }
+    const prior = run.tasks.get(t.task);
+    if (prior?.state !== 'uncertain') continue;
+    const recovered = ctx.recoverReceipt
+      ? await ctx.recoverReceipt(prior.request_id)
+      : await ctx.binding?.lookup?.(prior.request_id);
+    if (recovered?.status === 'not_completed') {
+      run.tasks.set(t.task, { ...prior, state: 'failed', reason: 'uncertain_not_completed' });
+      continue;
+    }
+    if (!matchesReceipt(recovered?.receipt, prior.request_id, t.model, book.revision)) return await uncertainRun(run, ctx, calls);
+    run.receipts = run.receipts.filter((r) => r.request_id !== prior.request_id);
+    recordAttempt(run, t, prior.request_id, { ...recovered, ok: true });
+  }
+  for (const t of plan.tasks) {
+    run.halted ??= await haltReason(run, ctx);
+    if (run.halted) break;
+    if (t.task === 'editor') continue;
     const newsClaims = t.task === 'source' ? readNews() : null;
     if (t.task === 'source' && !newsClaims) {
       run.tasks.set(t.task, { task: t.task, state: 'unavailable', reason: 'rights_denied' });
       continue;
     }
     const prior = run.tasks.get(t.task);
-    if (prior && ['accepted', 'rejected', 'unavailable', 'failed'].includes(prior.state)) { if (prior.state === 'accepted') approved.push(prior); continue; }
-    if (prior && prior.state === 'uncertain') {
-      // Reconcile before any repeat: did the provider complete it?
-      const found = ctx.binding.lookup ? ctx.binding.lookup(prior.request_id) : null;
-      if (!found) { run.tasks.set(t.task, { ...prior, state: 'failed', reason: 'uncertain_not_completed' }); continue; }
-      // An authoritative response replaces the uncertain receipt for that attempt only.
-      run.receipts = run.receipts.filter((x) => x.request_id !== prior.request_id || x.attempt !== found.receipt.attempt);
-      run.receipts.push(found.receipt);
-      const p = parseOutput(found.output);
-      const rec = { task: t.task, state: p.ok ? 'accepted_pending_verify' : 'rejected', output: p.output, request_id: prior.request_id, receipt: found.receipt };
-      run.tasks.set(t.task, rec);
-      if (p.ok) approved.push(rec);
+    if (prior) {
+      if (['received', 'accepted'].includes(prior.state)) approved.push(prior);
       continue;
     }
-    if (t.task === 'editor') continue;   // editor runs after verification
     const input = scopedInput(t.task, ctx.inputs, newsClaims);
     if (!input) { run.tasks.set(t.task, { task: t.task, state: 'unavailable', reason: 'source_lost' }); continue; }
     const pin = checkTaskPin(plan, t.task, { pin: ctx.inputs.pin });
@@ -197,21 +273,11 @@ async function executeRun(run, ctx, readNews, book) {
     // The deadline stops new calls only; reconciling an uncertain attempt above makes no call and is never skipped.
     if (timeLeft() <= 0) { run.halted = 'deadline'; break; }
     const request_id = `${run.job_id}:${t.task}`;
-    const a = await runAttempt(ctx.binding, { model: t.model, rate_revision: book.revision, messages: messagesFor(t.prompt_hash, input),
-      max_tokens: t.limits.output_tokens, request_id, timeout_ms: callTimeout(), signal: ctx.signal, now: ctx.now });
-    calls++;
-    if (a.receipt) run.receipts.push(a.receipt);
-    if (!a.ok) {
-      run.tasks.set(t.task, { task: t.task, state: a.code === 'timed_out' ? 'uncertain' : 'failed', reason: a.code, request_id });
-      continue;
-    }
-    if ((a.receipt.usage?.prompt_tokens ?? 0) > t.limits.input_tokens || (a.receipt.usage?.completion_tokens ?? 0) > t.limits.output_tokens) {
-      run.tasks.set(t.task, { task: t.task, state: 'rejected', reason: 'token_envelope_exceeded', request_id }); continue;
-    }
-    const p = parseOutput(a.output);
-    const rec = { task: t.task, state: p.ok ? 'accepted_pending_verify' : 'rejected', reason: p.ok ? null : p.code, output: p.output, request_id, receipt: a.receipt };
-    run.tasks.set(t.task, rec);
-    if (p.ok) approved.push(rec);
+    const a = await callTask(ctx, book, t, request_id, () => messagesFor(t.prompt_hash, input), callTimeout(), () => t.task !== 'source' || !!readNews());
+    if (a.invoked !== false) calls++;
+    const rec = recordAttempt(run, t, request_id, a);
+    if (rec.state === 'uncertain') return await uncertainRun(run, ctx, calls);
+    if (rec.state === 'received') approved.push(rec);
   }
 
   if (approved.some((x) => x.task === 'source') && !readNews()) {
@@ -238,49 +304,46 @@ async function executeRun(run, ctx, readNews, book) {
     if (!x.output.claims.length) x.reason = 'empty_result';
     else if (!useful) x.reason = 'no_supported_claim';
     if (mine.some((v) => v.critical)) x.reason = 'critical_flag';
-    run.records.push({ run: run.job_id, task: x.task, model: x.receipt.model, schema: OUTPUT_SCHEMA, receipt: x.receipt.request_id,
-      source_refs: [...new Set(x.output.claims.flatMap((c) => c.sources || []))], result_digest: hashOf(x.output) });
   }
 
   // Editor: only approved structured outputs, only if the plan has one and nothing halted.
   let narrative = null;
   const editorTask = plan.tasks.find((t) => t.task === 'editor');
   const accepted = approved.filter((x) => x.state === 'accepted' && (x.task !== 'source' || readNews()));
-  if (editorTask && !run.halted && accepted.length && !run.tasks.has('editor')) {
-    if (ctx.currentEpoch() !== run.epoch) run.halted = 'superseded_epoch';
-    else if (ctx.signal?.aborted) run.halted = 'canceled';
-    else if (timeLeft() <= 0) run.halted = 'deadline';
+  if (editorTask && !run.halted && accepted.length) {
+    run.halted = await haltReason(run, ctx);
+    if (!run.halted && !run.tasks.has('editor') && timeLeft() <= 0) run.halted = 'deadline';
   }
-  if (editorTask && !run.halted && accepted.length && !run.tasks.has('editor')) {
+  if (editorTask && !run.halted && accepted.length) {
     // Claim ids are model-chosen and may collide across tasks: look up by task and id.
     const visible = accepted.map((x) => ({ task: x.task, claims: x.output.claims.filter((c) => verification.results.find((v) => v.task === x.task && v.claim_id === c.id)?.class === 'supported') }));
     const request_id = `${run.job_id}:editor`;
-    const a = await runAttempt(ctx.binding, { model: editorTask.model, rate_revision: book.revision,
-      messages: [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: JSON.stringify({ approved: visible }) }],
-      max_tokens: editorTask.limits.output_tokens, request_id, timeout_ms: callTimeout(), signal: ctx.signal, now: ctx.now });
-    calls++;
-    if (a.receipt) run.receipts.push(a.receipt);
-    if (!a.ok && a.code === 'canceled') run.halted = 'canceled';
-    const p = a.ok ? parseOutput(a.output) : { ok: false, code: a.code };
-    let ed;
-    try { ed = p.ok ? checkEditor(p.output.summary || '', verification, { selected: accepted.map((x) => x.task) }) : { accepted: false, reason: p.code }; }
-    catch { ed = { accepted: false, reason: 'editor_check_error' }; }
-    run.tasks.set('editor', { task: 'editor', state: ed.accepted ? 'accepted' : 'rejected', reason: ed.reason ?? null, request_id, receipt: a.receipt });
-    if (ed.accepted) { narrative = ed; run.records.push({ run: run.job_id, task: 'editor', model: a.receipt.model, schema: OUTPUT_SCHEMA, receipt: request_id, source_refs: [], result_digest: ed.text_digest }); }
+    let ed = run.tasks.get('editor');
+    if (!ed) {
+      const messages = () => [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: JSON.stringify({ approved: visible }) }];
+      const a = await callTask(ctx, book, editorTask, request_id, messages, callTimeout(), () => !accepted.some((x) => x.task === 'source') || !!readNews());
+      if (a.invoked !== false) calls++;
+      ed = recordAttempt(run, editorTask, request_id, a);
+      if (ed.state === 'uncertain') return await uncertainRun(run, ctx, calls);
+      if (a.code === 'canceled') { ed.state = 'rejected'; run.halted = 'canceled'; }
+    }
+    if (ed.state === 'received') {
+      let checked;
+      try { checked = checkEditor(ed.output.summary || '', verification, { selected: accepted.map((x) => x.task) }); }
+      catch { checked = { accepted: false, reason: 'editor_check_error' }; }
+      ed.state = checked.accepted ? 'accepted' : 'rejected';
+      ed.reason = checked.reason ?? null;
+      if (checked.accepted) narrative = checked;
+    }
   }
 
   // Price accepted work and keep all attempts for the wholesale audit.
-  if (ctx.signal?.aborted) run.halted ??= 'canceled';
-  if (ctx.currentEpoch() !== run.epoch) run.halted ??= 'superseded_epoch';
+  run.halted ??= await haltReason(run, ctx);
   const acceptedIds = new Set([...run.tasks.values()].filter((x) => x.state === 'accepted').map((x) => x.request_id));
   const billable = supersede(run.receipts).filter((r) => acceptedIds.has(r.request_id));
   const priced = priceRun(billable, book, { qualified_override: ctx.qualified_override === true });
   const anyAccepted = acceptedIds.size > 0;
-  const uncertain = [...run.tasks.values()].some((x) => x.state === 'uncertain');
-  if (uncertain) {
-    await ledger.markUncertain(ctx.quote_key);
-    return { status: 'uncertain', job_id: run.job_id, calls, deterministic, tasks: summarize(run) };
-  }
+  const records = plan.tasks.flatMap((t) => outputRecord(run, t));
   const out = {
     status: run.halted ? 'halted' : verification.blocked && !anyAccepted ? 'fallback' : 'complete',
     reason: run.halted ?? null,
@@ -289,24 +352,38 @@ async function executeRun(run, ctx, readNews, book) {
     verification: { supported: verification.results.filter((v) => v.class === 'supported').map((v) => ({ claim_id: v.claim_id, kind: v.kind, subject: v.subject, value: v.value })),
       disagreements: verification.disagreements, critical: verification.critical.map((c) => ({ claim_id: c.claim_id, critical: c.critical, rule: c.rule })), inserted: verification.inserted },
     fallback: verification.blocked ? fallback(deterministic, verification, { run_id: run.job_id }) : null,
-    records: run.records,
+    records,
     tasks: summarize(run),
   };
-  const outputs = run.records.filter((r) => acceptedIds.has(r.receipt)).map((r) => [r.task, r.receipt, r.result_digest]);
+  const outputs = records.filter((r) => acceptedIds.has(r.receipt)).map((r) => [r.task, r.receipt, r.result_digest]);
   const delivered = !run.halted;
   const settlement = { nano: anyAccepted ? priced.nano : 0n, accepted_digest: delivered && outputs.length ? hashOf(outputs) : null,
     delivered, partial: acceptedIds.size > 0 && acceptedIds.size < plan.tasks.length, attempts: supersede(run.receipts),
+    uncompleted_tasks: [...run.tasks.values()].filter((task) => task.reason === 'uncertain_not_completed').map((task) => task.task),
     rate_revision: ctx.scope.rate_revision, callback_id: `${run.job_id}:settle` };
   run.pendingSettlement = { settlement, out };
-  return finishSettlement(run, ctx);
+  return finishSettlement(run, ctx, readNews);
 }
 
-async function finishSettlement(run, ctx) {
-  const { settlement, out } = run.pendingSettlement;
-  const result = await ctx.ledger.settle(ctx.quote_key, settlement, ctx.now);
+async function finishSettlement(run, ctx, readNews) {
+  const { out } = run.pendingSettlement;
+  let { settlement } = run.pendingSettlement;
+  const halted = await haltReason(run, ctx) ?? (run.tasks.get('source')?.state === 'accepted' && !readNews() ? 'rights_denied' : null);
+  if (halted) settlement = { ...settlement, delivered: false, accepted_digest: null };
+  const result = await ctx.ledger.settle(ctx.quote_key, settlement, ctx.clock?.() ?? ctx.now);
+  if (result.code === 'reconciliation_required') {
+    // A resumed Workflow can reach settlement past the deadline without replaying an earlier inference step.
+    // Recover any missing attempt identified by the durable ledger before releasing its hold.
+    for (const task of result.pending_tasks) {
+      run.tasks.set(task, { task, request_id: `${run.job_id}:${task}`, state: 'uncertain', reason: 'outcome_unknown' });
+    }
+    run.pendingSettlement = null;
+    return uncertainRun(run, ctx, out.calls);
+  }
   if (!result.ok) return { status: 'settlement_pending', reason: result.code, job_id: run.job_id, calls: out.calls, deterministic: ctx.deterministic };
-  const visible = result.reason === 'permission lost'
-    ? { status: 'halted', reason: 'permission lost', job_id: run.job_id, calls: out.calls, deterministic: ctx.deterministic }
+  const withheld = halted ?? (result.reason === 'permission lost' ? result.reason : null);
+  const visible = withheld
+    ? { status: 'halted', reason: withheld, job_id: run.job_id, calls: out.calls, deterministic: ctx.deterministic, narrative: null, tasks: out.tasks }
     : out;
   run.settled = { ...visible, charge: { charged_nano: result.charged_nano ?? 0n, released_nano: result.released_nano ?? 0n, reason: result.reason ?? null } };
   run.pendingSettlement = null;
