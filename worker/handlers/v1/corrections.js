@@ -16,7 +16,7 @@
 // ----------------------------------------------------------------------------
 
 import { parseId, PARSE_STATUS } from '../../lib/ids.js';
-import { submitRequest, publicLog, subjectMarker, metrics, CorrectionsUnavailable, POLICY_URL } from '../../lib/corrections.js';
+import { submitRequest, publicLog, subjectMarker, metrics, CorrectionsUnavailable, POLICY_URL, SUBJECT_TYPE_BY_KIND } from '../../lib/corrections.js';
 import { envelope, respond, errorBody, ERROR_CODES } from '../../lib/read-envelope.js';
 
 const PREFIX = '/api/v1';
@@ -55,7 +55,7 @@ export async function handleV1Corrections(request, env, opts = {}) {
     try {
       const [log, marker] = await Promise.all([publicLog(db, { subjectId: p.id }), subjectMarker(db, p.id)]);
       return respond(envelope({
-        data: { subject_id: p.id, marker, policy_url: POLICY_URL, entries: log },
+        data: { subject: { subject_type: SUBJECT_TYPE_BY_KIND[p.kind], subject_id: p.id }, subject_id: p.id, marker, policy_url: POLICY_URL, entries: log },
         status: 'populated', asOf: now, knownAt: now, now, self, methodologyUrl: POLICY_URL,
       }), { request });
     } catch { return fail('registry_unavailable', 'corrections cannot be read'); }

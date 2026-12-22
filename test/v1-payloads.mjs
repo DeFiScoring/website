@@ -384,6 +384,12 @@ for (const [name, p] of Object.entries(A)) {
     const bad = items.map((x, i) => [i, v(def, x)]).filter(([, e]) => e.length);
     check(`schema (#166): every pinned ${def} validates (${items.length})`, bad.length === 0, bad.slice(0, 3));
   }
+  // #156: a correction states its subject in the contract shape, next to the flat fields it already had.
+  check("subject (#156): every correction's subject repeats its flat subject_type and subject_id",
+    KINDS.correctionEntry.every((e) => e.subject?.subject_type === e.subject_type && e.subject?.subject_id === e.subject_id), KINDS.correctionEntry.map((e) => e.subject));
+  const perAsset = A["asset-corrections"].body.data;
+  check("subject (#156): one asset's log states the asset it is about, beside the flat subject_id",
+    v("subject", perAsset.subject).length === 0 && perAsset.subject.subject_type === "asset" && perAsset.subject.subject_id === perAsset.subject_id, perAsset.subject);
   // Mutations: each must be refused.
   const mut = (x, f) => { const y = JSON.parse(JSON.stringify(x)); f(y); return y; };
   const M = [
@@ -400,6 +406,8 @@ for (const [name, p] of Object.entries(A)) {
     ["directoryItem", KINDS.directoryItem[0], (y) => { y.lifecycle = "hidden"; }, "an unknown lifecycle"],
     ["correctionEntry", KINDS.correctionEntry[0], (y) => { y.reporter_contact = "x@example.invalid"; }, "reporter contact published"],
     ["correctionEntry", KINDS.correctionEntry[0], (y) => { y.state = "approved"; }, "unknown state"],
+    ["correctionEntry", KINDS.correctionEntry[0], (y) => { delete y.subject; }, "a missing subject"],
+    ["correctionEntry", KINDS.correctionEntry[0], (y) => { y.subject = { type: y.subject_type, id: y.subject_id }; }, "a { type, id } subject"],
   ];
   for (const [def, base, f, label] of M) check(`schema (#166): ${def} refuses ${label}`, !!base && v(def, mut(base, f)).length > 0);
   // #172: the nft cohort uses indicative_value and never circulating_market_cap.
