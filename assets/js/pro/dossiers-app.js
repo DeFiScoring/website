@@ -12,9 +12,10 @@ import { classSection, comparePeers, CLASS_TEMPLATES } from "./asset-sections.js
 import { lookThroughClaims, availability, applyWaterfall } from "./exposure.js";
 import { protocolAttachment, classAttachment, lookthroughAttachment, attachmentHandoff } from "./attachments.js";
 import { esc } from "./export.js";
-import { newsComparison, itemTimes, outputItems, registerState, removeSource } from "./news-sources.js";
-import { incidentState, sideBySide, applyCorrection, newsIncidentAttachment } from "./news-impact.js";
-import { SOURCES, ITEMS, NEWS_BOOK, NEWS_CLAIMS, STATEMENT, OBSERVATION, NEWS_AT, NEWS_NOTICE, fixtureLicenceCheck } from "./news-samples.js";
+import { decideUse, newsComparison, itemTimes, outputItems, registerState, removeSource } from "./news-sources.js";
+import { incidentState, sideBySide, applyCorrection, onArticleChanged, newsIncidentAttachment } from "./news-impact.js";
+import { governanceStage } from "./claim-groups.js";
+import { SOURCES, ITEMS, NEWS_BOOK, NEWS_CLAIMS, NEWS_LINEAGE, NEWS_CORRECTION, NEWS_HISTORY, STATEMENT, OBSERVATION, GOVERNANCE, fixtureLicenceCheck } from "./news-samples.js";
 import {
   SAMPLE_NOTICE, INBOX_BOOK, RESEARCH_AT, DOSSIER_INPUT, DOSSIER_BOOKS, DOSSIER_EVENT, CLASS_SUBJECTS, CLASS_PEERS, LOOKTHROUGH,
 } from "./screen-samples.js";
@@ -147,61 +148,182 @@ function renderExposure() {
   $("#pd-lt-report").onclick = () => toReport(lookthroughAttachment(lt, { book_id: INBOX_BOOK.book_id, at: RESEARCH_AT, availability: av, waterfall: wf }), "#pd-lt-status");
 }
 
-/* ---------------- #853–#855 news impact ---------------- */
-const NEWS_FIXTURES = { incidents: "Reviewed sources admitted", onchain: "On-chain evidence only (no external source admitted)", removed: "Issuer source removed", none: "No admitted news" };
-const newsState = { fixture: "incidents" };
+/* ---------------- #853–#855 portfolio events ---------------- */
+const NEWS_FIXTURES = {
+  incidents: "Reviewed sources admitted",
+  onchain: "On-chain evidence only",
+  removed: "Issuer source removed",
+  none: "No admitted news",
+};
+const selectedNews = new URLSearchParams(location.search).get("news");
+const newsState = { fixture: Object.hasOwn(NEWS_FIXTURES, selectedNews) ? selectedNews : "incidents", challenges: new Map() };
+const reportsEnabled = $("#pd-root").dataset.newsReports === "true";
 
-function newsIncidentView(items) {
-  const ids = new Set(items.map((item) => item.item_id));
-  const claims = NEWS_CLAIMS.filter((claim) => claim.sources.length && claim.sources.every((id) => ids.has(id)));
-  const statement = ids.has("it_issuer") ? STATEMENT : null;
-  const observation = ids.has("it_market_observation") ? OBSERVATION : null;
-  return {
-    view: incidentState({ claims, book: NEWS_BOOK, at: NEWS_AT }),
-    comparison: statement || observation ? sideBySide(statement, observation) : null,
+function comparisonCard(row) {
+  return `<article class="pr-card">
+    <h4 class="pr-h3">${esc(row.who)}</h4>
+    <p class="pd-news-value">${row.value == null ? "—" : `${esc(row.value)} <small>USD</small>`}</p>
+    <p>${tag(row.state === "confirmed" ? "good" : "warn", row.figure ?? row.label)}</p>
+    ${row.state === "withheld" ? `<p class="pr-muted">${esc(row.label)}</p>` : ""}
+    ${row.window ? `<dl class="pr-kv">
+      <dt>Price definition</dt><dd>${esc(row.window)}</dd>
+      <dt>Measurement</dt><dd>${esc(row.at || "Unknown")}</dd>
+      <dt>Publication</dt><dd>${esc(row.published_at)}</dd>
+      <dt>First observed</dt><dd>${esc(row.first_observed_at)}</dd>
+    </dl>` : ""}
+    ${row.text ? `<blockquote>${esc(row.text)}</blockquote>` : ""}
+  </article>`;
+}
+
+function impactCard(incident) {
+  const { impact } = incident;
+  const holdings = impact.applied ? impact.effective_impacts : impact.proposed_impacts;
+  return `<article class="pr-card">
+    <h4 class="pr-h3">${esc(incident.subject)} · ${esc(label(incident.kind))}</h4>
+    <p>${tag(impact.applied ? "good" : "warn", impact.applied ? "Effective impact" : "Proposed impact — shown, not applied")}</p>
+    <p class="pr-muted">Observed ${esc(incident.observed_at)} · Effective ${esc(incident.effective_at || "unknown")}</p>
+    <p class="pr-muted">${esc(impact.reason)} Independent observations: ${incident.independent_evidence}.</p>
+    ${incident.dissent.length ? `<p class="pr-warn">Dissent: ${esc(incident.dissent.join("; "))}</p>` : ""}
+    <ul class="pr-list">${holdings.map((row) => `<li>
+      <strong>${esc(row.label)}</strong> ${row.wallet ? `<span class="pr-muted">· ${esc(row.wallet)}</span>` : ""}
+      <dl class="pr-kv"><dt>Value (USD)</dt><dd>${row.value_before === null ? "Unavailable" : `${row.value_before} → ${row.value_after}`}</dd>
+      ${row.hf_before === null ? "" : `<dt>Protocol HF</dt><dd>${row.hf_before} → ${row.hf_after}</dd>`}
+      <dt>Paths</dt><dd>${row.paths.map((path) => esc(path)).join("<br>")}</dd></dl>
+    </li>`).join("")}</ul>
+    <p class="pr-muted">${impact.exposure_value === null ? "Exposure unavailable." : `Exposure through all paths: ${impact.exposure_value} USD, each holding counted once.`}
+    ${impact.coverage === "partial" ? " Coverage is partial." : ""}</p>
+    ${incident.challenge ? `<button type="button" class="pr-btn" data-news-challenge="${esc(incident.claim_id)}">Challenge this claim</button>` : ""}
+  </article>`;
+}
+
+function connectChallenge(view, revision) {
+  const dialog = $("#pd-news-dialog");
+  const status = $("#pd-news-receipt");
+  const submit = $("#pd-news-submit");
+  const close = $("#pd-news-close");
+  let opener, challengeKey;
+  function showReceipt() {
+    const receipt = newsState.challenges.get(challengeKey);
+    status.textContent = receipt ? `Local challenge recorded · ${receipt}.` : "";
+    submit.hidden = Boolean(receipt);
+  }
+  for (const button of dialog.parentElement.querySelectorAll("[data-news-challenge]")) {
+    button.onclick = () => {
+      const incident = view.incidents.find((claim) => claim.claim_id === button.dataset.newsChallenge);
+      opener = button;
+      challengeKey = `${revision}:${incident.claim_id}`;
+      $("#pd-news-challenge-scope").textContent = `Book North · ${incident.subject} ${label(incident.kind)} · revision ${revision.slice(-16)} · cutoff ${INBOX_BOOK.cutoff}.`;
+      showReceipt();
+      dialog.showModal();
+      (submit.hidden ? close : submit).focus();
+    };
+  }
+  submit.onclick = () => {
+    if (!newsState.challenges.has(challengeKey)) newsState.challenges.set(challengeKey, `case-${newsState.challenges.size + 1}`);
+    showReceipt();
+    close.focus();
   };
+  close.onclick = () => dialog.close();
+  dialog.addEventListener("close", () => opener?.focus());
 }
 
 function renderNews() {
-  const ctx = { audience: "owner", territory: "EU", at: NEWS_AT, licenceCheck: fixtureLicenceCheck };
+  const at = INBOX_BOOK.cutoff;
+  const ctx = { audience: "owner", territory: "EU", at, licenceCheck: fixtureLicenceCheck };
   const items = newsState.fixture === "none" ? [] : ITEMS;
   const sources = newsState.fixture === "onchain" ? SOURCES.filter((s) => s.kind === "onchain_event") : SOURCES;
   const initial = registerState(sources);
-  const register = newsState.fixture === "removed" ? removeSource(initial, "src_issuer", NEWS_AT, items).state : initial;
+  const register = newsState.fixture === "removed" ? removeSource(initial, "src_issuer", at, items).state : initial;
   const cmp = newsComparison(register.sources, items, ctx);
-  const { view, comparison: sbs } = newsIncidentView([...cmp.evidence, ...cmp.external]);
-  const corr = view.incidents.some((incident) => incident.claim_id === "cl_issuer_change") ? applyCorrection([
-    { id: "Draft report (this book)", type: "draft", claim_ids: ["cl_issuer_change"] },
-    { id: "Approved version 3", type: "approved_version", claim_ids: ["cl_issuer_change"] },
-    { id: "Assistant summary built on licensed text", type: "assistant_result", claim_ids: ["cl_issuer_change"], uses_restricted: true },
-  ], { correction_id: "corr_1", claim_id: "cl_issuer_change", at: "2026-12-10T09:00:00Z" }) : null;
-  const impactRows = (rows, eff) => rows.map((r) => tr([esc(r.label), esc(r.paths.join("; ")), `${esc(r.value_before)} → ${esc(r.value_after)}`, r.hf_before ? `${esc(r.hf_before)} → ${esc(r.hf_after)}` : "—", eff ? tag("warn", "Applied") : tag("unknown", "Not applied")]));
+  const visible = [...cmp.evidence, ...cmp.external];
+  const showEvidence = $("#pd-news-evidence")?.open || (cmp.state === "unavailable" && cmp.evidence.length > 0);
+  const evidence = visible.map((item) => ({
+    report_id: item.item_id, first_observed_at: item.first_observed_at, claim: { subject: "SYNUSD" }, ...NEWS_LINEAGE[item.item_id],
+  }));
+  const view = incidentState({ claims: NEWS_CLAIMS, book: NEWS_BOOK, at, evidence });
+  const comparisonInput = (id, figure) => {
+    const item = visible.find((candidate) => candidate.item_id === id);
+    if (!item) return null;
+    const source = register.sources.find((candidate) => candidate.source_id === item.source_id);
+    const mayQuote = decideUse(source, { ...ctx, use: "quote" }, { licenceCheck: fixtureLicenceCheck }).allowed;
+    return { ...figure, ...itemTimes(item), text_denied: Boolean(figure.text) && !mayQuote };
+  };
+  const sbs = items.length ? sideBySide(comparisonInput("it_issuer", STATEMENT), comparisonInput("it_market_observation", OBSERVATION)) : null;
+  const followUp = onArticleChanged(view, "it_issuer");
+  const correction = followUp.marked_for_review.includes(NEWS_CORRECTION.claim_id) ? applyCorrection(NEWS_HISTORY, NEWS_CORRECTION) : null;
+  const governance = GOVERNANCE.filter((event) => Date.parse(itemTimes(event).first_observed_at) <= Date.parse(at));
+  const stage = correction ? governanceStage(governance, at) : null;
+  const report = reportsEnabled ? outputItems(register, items, "export", { ...ctx, audience: "recipient" }) : null;
+  const revision = newsIncidentAttachment(view, { book_id: INBOX_BOOK.book_id, at, comparison: sbs }).id;
+
   $("#panel-news").innerHTML = `
-  <p class="pr-muted">${esc(NEWS_NOTICE)} As of ${esc(NEWS_AT)}.</p>
-  <label class="pr-label" for="pd-news-fixture">Sample</label>
-  <select id="pd-news-fixture" class="pr-input" style="max-width:420px">${Object.entries(NEWS_FIXTURES).map(([k, l]) => `<option value="${k}"${k === newsState.fixture ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
-  <p id="pd-news-cmp" role="status" class="${cmp.state === "available" ? "pr-ok" : "pr-warn"}">${cmp.state === "available" ? `News comparison available from ${cmp.external.length} admitted external item(s). ${cmp.hidden_items} item(s) hidden.` : `News comparison unavailable. ${esc(cmp.reason)}${cmp.evidence.length ? " Admitted evidence is still shown." : ""}`}</p>
-  ${table("Evidence shown in this view", ["Item", "Occurred", "Published", "First observed", "Effective", "Corrected", "Knowledge cutoff"], [...cmp.evidence, ...cmp.external].map((item) => {
-    const t = itemTimes(item);
-    const title = item.attribution ? `${item.title} · ${item.attribution}` : item.title;
-    return tr([esc(title), ...Object.values(t).map((at) => esc(at))]);
-  }))}
-  ${view.state === "no_news" ? `<p class="pr-ok" id="pd-news-state">${esc(view.message)}</p>` : view.incidents.map((i) => `
-    <h4 class="pr-h3">${esc(i.subject)}: ${esc(label(i.kind))} <span class="pr-muted">(${esc(i.status)}, observed ${esc(i.observed_at)})</span></h4>
-    <p class="${i.impact.applied ? "pr-warn" : "pr-muted"}">${esc(i.impact.reason)} Independent observations: ${i.independent_evidence}.${i.dissent.length ? ` Dissent: ${esc(i.dissent.join("; "))}.` : ""}</p>
-    ${i.challenge ? `<p class="pr-muted">${esc(i.challenge)}</p>` : ""}
-    ${table(i.impact.applied ? "Effective impact" : "Proposed impact — shown, not applied", ["Holding", "Paths", "Value (USD)", "Protocol HF", "State"], impactRows(i.impact.applied ? i.impact.effective_impacts : i.impact.proposed_impacts, i.impact.applied))}
-    <p class="pr-muted">Exposure through all paths: ${esc(i.impact.exposure_value)} USD, each holding counted once.</p>`).join("")}
-  ${sbs ? table("Issuer statement and independent observation", ["Source", "Figure", "Window", "Status"], sbs.rows.map((r) => tr([esc(r.who), esc(r.value ?? "—"), esc(r.window || "—"), tag(r.state === "confirmed" ? "good" : "unknown", r.label)]))) + sbs.notes.map((n) => `<p class="pr-muted">${esc(n)}</p>`).join("") : ""}
-  ${corr ? table(`Correction ${corr.record.correction_id}, ${corr.record.at}`, ["Record", "What happened"], corr.records.map((r) => tr([esc(r.id), esc(r.needs_review ? "Flagged for review" : r.replay === "revoked" ? `Replay revoked: ${r.revoked_reason}` : r.correction_links ? r.correction_links[0].note : "Linked")]))) : ""}
-  <div class="pr-actions"><button type="button" class="pr-btn pr-btn--primary" id="pd-news-report">Add news evidence to report</button></div>
-  <p class="pr-muted">Reports include evidence permitted for redistribution.</p>
-  <p class="pr-muted" id="pd-news-status"></p>`;
-  $("#pd-news-fixture").onchange = (e) => { newsState.fixture = e.target.value; renderNews(); $("#pd-news-fixture").focus(); say($("#pd-news-cmp").textContent); };
-  $("#pd-news-report").onclick = () => {
-    const admitted = outputItems(register, items, "export", { ...ctx, audience: "recipient" });
-    const report = incidentState({ book: NEWS_BOOK, at: NEWS_AT });
-    toReport(newsIncidentAttachment(report, { book_id: INBOX_BOOK.book_id, at: NEWS_AT, evidence: admitted.items }), "#pd-news-status");
+    <header class="pd-news-scroll" id="pd-news-heading">
+      <a class="pd-news-back" href="/dashboard/portfolio/">Back to Portfolio</a>
+      <h3 class="pr-h">Portfolio events</h3>
+      <p class="pr-muted">Book North · Wallet A and Wallet B · Cutoff <time datetime="${esc(at)}">${esc(at)}</time></p>
+      <p class="pr-muted">Research prototype · simulated data · no news feed, no remote browsing.</p>
+      <label class="pr-label" for="pd-news-fixture">Sample</label>
+      <select id="pd-news-fixture" class="pr-input" style="max-width:420px">${Object.entries(NEWS_FIXTURES).map(([k, v]) => `<option value="${k}"${k === newsState.fixture ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>
+      <p id="pd-news-cmp" role="status" class="${cmp.state === "available" ? "pr-ok" : "pr-warn"}">${cmp.state === "available"
+        ? `News comparison available from ${cmp.external.length} admitted external item(s). ${cmp.hidden_items} item(s) hidden.`
+        : `News comparison unavailable. ${esc(cmp.reason)}${cmp.evidence.length ? " Admitted evidence is still shown." : ""}`}</p>
+    </header>
+    ${sbs ? `<section class="pd-news-scroll" id="pd-news-comparison" aria-labelledby="pd-news-comparison-h">
+      <h3 class="pr-h" id="pd-news-comparison-h">Issuer statement and independent observation</h3>
+      <div class="pd-news-grid">${sbs.rows.map(comparisonCard).join("")}</div>
+      ${sbs.notes.map((note) => `<p class="pr-warn">${esc(note)}</p>`).join("")}
+    </section>` : ""}
+    ${view.state === "no_news" ? `<p class="pr-ok" id="pd-news-state">${esc(view.message)}</p>` : `
+      <section class="pd-news-scroll" id="pd-news-impact" aria-labelledby="pd-news-impact-h">
+        <h3 class="pr-h" id="pd-news-impact-h">Affected holdings</h3>
+        <div class="pd-news-grid">${view.incidents.map(impactCard).join("")}</div>
+      </section>`}
+    ${correction ? `<section class="pd-news-scroll" id="pd-news-correction" aria-labelledby="pd-news-correction-h">
+      <h3 class="pr-h" id="pd-news-correction-h">Correction timeline</h3>
+      <p class="pr-muted">${esc(correction.record.correction_id)} · <time datetime="${esc(correction.record.at)}">${esc(correction.record.at)}</time> · ${correction.inference_calls} inference calls</p>
+      <ul class="pr-list">${correction.records.map((record) => `<li><strong>${esc(record.id)}</strong><br>${esc(record.needs_review ? "Flagged for review" :
+        record.replay === "revoked" ? `Replay revoked: ${record.revoked_reason}` : record.correction_links?.[0].note ?? "Linked")}</li>`).join("")}</ul>
+      <details><summary class="pd-news-summary">Governance history · ${esc(stage.label)}</summary>
+        <ul class="pr-list">${governance.map((event) => `<li>${esc(event.stage)} · first observed ${esc(event.first_observed_at)}</li>`).join("")}</ul>
+      </details>
+    </section>` : ""}
+    <details id="pd-news-evidence"${showEvidence ? " open" : ""}>
+      <summary class="pd-news-summary">Evidence times and source lineage</summary>
+      <p class="pr-muted">${visible.some((item) => item.item_id === "it_issuer_copy") && visible.some((item) => item.item_id === "it_issuer") ? "The issuer notice and the wire copy share one disclosure root." : ""}</p>
+      ${table("Evidence shown in this view", ["Item", "Occurred", "Published", "First observed", "Effective", "Corrected", "Knowledge cutoff", "Origin"], visible.map((item) => {
+        const title = item.attribution ? `${item.title} · ${item.attribution}` : item.title;
+        return tr([esc(title), ...Object.values(itemTimes(item)).map((time) => esc(time)), esc(NEWS_LINEAGE[item.item_id]?.origin_ref ?? "Uncertain")]);
+      }))}
+    </details>
+    ${report ? `<section class="pd-news-scroll" id="pd-news-report-actions" aria-labelledby="pd-news-report-h">
+      <h3 class="pr-h" id="pd-news-report-h">Report evidence</h3>
+      <p class="pr-muted">${report.items.length ? "The report uses evidence permitted for redistribution." : "No news evidence is cleared for redistribution. You can still open deterministic reports."}</p>
+      <div class="pr-actions"><button type="button" class="pr-btn pr-btn--primary" id="pd-news-report" ${report.items.length ? "" : "disabled"}>Add news evidence to report</button>
+        <a class="pd-news-back" href="/dashboard/reports/">Open Reports</a></div>
+      <p class="pr-muted" id="pd-news-status" role="status"></p>
+    </section>` : ""}
+    <dialog class="pr-card pd-news-dialog" id="pd-news-dialog" aria-labelledby="pd-news-dialog-h">
+      <h3 class="pr-h" id="pd-news-dialog-h">Challenge this claim</h3>
+      <p id="pd-news-challenge-scope"></p>
+      <p class="pr-muted">This rehearsal keeps the case in this page. It sends no request and changes no calculation.</p>
+      <p class="pr-ok" id="pd-news-receipt" role="status"></p>
+      <button type="button" class="pr-btn pr-btn--primary" id="pd-news-submit">Record local challenge</button>
+      <button type="button" class="pr-btn" id="pd-news-close">Back to incident</button>
+    </dialog>`;
+  $("#pd-news-fixture").onchange = (event) => {
+    newsState.fixture = event.target.value;
+    const url = new URL(location.href);
+    if (newsState.fixture === "incidents") url.searchParams.delete("news");
+    else url.searchParams.set("news", newsState.fixture);
+    history.replaceState(null, "", url);
+    renderNews();
+    $("#pd-news-fixture").focus();
+    say($("#pd-news-cmp").textContent);
+  };
+  connectChallenge(view, revision);
+  if (report?.items.length) $("#pd-news-report").onclick = () => {
+    const safeReport = incidentState({ book: NEWS_BOOK, at });
+    toReport(newsIncidentAttachment(safeReport, { book_id: INBOX_BOOK.book_id, at, evidence: report.items }), "#pd-news-status");
   };
 }
 
