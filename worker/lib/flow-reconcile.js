@@ -14,7 +14,7 @@
 //   traced?: boolean (false = trace coverage missing) }
 
 import { dec, str } from './loan-health.js';
-import { hashOf } from './pi-hash.js';
+import { hashOf, opaqueRef } from './pi-hash.js';
 
 const normalizedTx = (m) => /^0x[0-9a-f]+$/i.test(m.tx_hash) ? m.tx_hash.toLowerCase() : m.tx_hash;
 const key = (m) => `${m.chain}:${normalizedTx(m)}:${m.event_index}`;
@@ -46,7 +46,7 @@ export function movementProblems(m) {
   return p;
 }
 
-export function reconcile({ members, movements, branch }) {
+export function reconcile({ members, movements, branch, include_account_attribution = false }) {
   // Membership is matched case-insensitively: a checksummed address is the same wallet.
   const book = new Set([...members].map((a) => String(a).toLowerCase()));
   const inBook = (a) => book.has(String(a).toLowerCase());
@@ -141,6 +141,10 @@ export function reconcile({ members, movements, branch }) {
     const poolInputs = legs.filter((l) => !inBook(l.to) && l.asset_id).reduce((s, l) => s + (dec(l.amount) ?? 0n), 0n);
     out.economic.push({
       route_id, kind: 'swap', gave: { asset_id: userIn[0].asset_id, amount: userIn[0].amount }, received: { asset_id: userOut[0].asset_id, amount: userOut[0].amount },
+      ...(include_account_attribution ? { accounts: {
+        gave: opaqueRef('acct', `${userIn[0].chain}:${String(userIn[0].from).toLowerCase()}`),
+        received: opaqueRef('acct', `${userOut[0].chain}:${String(userOut[0].to).toLowerCase()}`),
+      } } : {}),
       hops: legs.length, pool_leg_inputs_total: str(poolInputs, 2), note: 'pool-leg totals are venue activity, not member volume',
       // Source evidence (#852): every receipt the transaction was derived from, in event order.
       evidence: legs.slice().sort((x, y) => x.event_index - y.event_index).map(key),

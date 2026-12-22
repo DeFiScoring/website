@@ -271,13 +271,24 @@ export function buildRevision(input) {
   };
   // Optional, digest-bound extensions. Absent fields are left out entirely.
   if (positions.some((p) => p.account_id)) content.account_subtotals = accountSubtotalsOf(positions);
+  if (input.wallet_scope != null) {
+    const scope = walletScopeOf(input.wallet_scope, positions);
+    if (!scope.ok) return fail("invalid_wallet_scope", "wallet_scope");
+    content.wallet_scope = scope.wallet_scope;
+    const assessed = positions.filter((p) => p.status === "assessed");
+    const sumAssessed = (rows) => rows.length ? dec.round(dec.sum(rows.map((p) => p.value)), VALUE_SCALE) : null;
+    content.consolidated_exposure = {
+      holdings: sumAssessed(assessed.filter((p) => p.kind !== "debt")),
+      debt: sumAssessed(assessed.filter((p) => p.kind === "debt")),
+    };
+  }
   if (input.sources) {
     const src = sourcesOf(input.sources);
     if (!src.ok) return fail(src.error, "sources");
     content.sources = src.sources;
   }
   if (input.flows) {
-    const fl = flowsOf(input.flows);
+    const fl = flowsOf(input.flows, content.wallet_scope);
     if (!fl.ok) return fail(fl.error, "flows");
     content.flows = fl.flows;
   }
@@ -285,6 +296,25 @@ export function buildRevision(input) {
   const digest = "sha256:" + sha256Hex(canonicalJson(content));
   const revision = freezeCopy({ ...content, digest, revision_id: "rev_" + digest.slice(7, 31) });
   return { ok: true, revision };
+}
+
+/** A report alias is a short label, never a pasted wallet address or identity. */
+export function scopedLabel(value, fallback) {
+  return typeof value === "string" && /^[\p{L}\p{N}][\p{L}\p{N} _.'’-]{0,63}$/u.test(value)
+    && !/0x[0-9a-f]{40}|\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/i.test(value) ? value : fallback;
+}
+
+function walletScopeOf(rows, positions) {
+  if (!Array.isArray(rows)) return { ok: false };
+  const states = ["included", "excluded", "unread"];
+  const byId = new Map();
+  for (const [i, row] of rows.entries()) {
+    if (typeof row?.ref !== "string" || !/^acct_[a-z0-9]+$/.test(row.ref) || byId.has(row.ref) || !states.includes(row.state)) return { ok: false };
+    byId.set(row.ref, { ref: row.ref, label: scopedLabel(row.label, `Account ${i + 1}`), state: row.state });
+  }
+  if (positions.some((p) => p.account_id && (!byId.has(p.account_id) || (byId.get(p.account_id).state === "excluded" && p.status === "assessed")))) return { ok: false };
+  const accounts = [...byId.values()].sort((a, b) => a.ref.localeCompare(b.ref));
+  return { ok: true, wallet_scope: { accounts, counts: Object.fromEntries(states.map((state) => [state, accounts.filter((a) => a.state === state).length])) } };
 }
 
 /** Recompute the digest from the content fields. */
@@ -332,13 +362,16 @@ function sourcesOf(src) {
  * Flows (#849): economic transactions as the member gave and received them.
  * Venue (pool-leg) totals are kept as detail and are never a volume.
  */
-function flowsOf(f) {
+function flowsOf(f, walletScope) {
   const tx = [];
+  const accounts = new Set(walletScope?.accounts.filter((account) => account.state !== "excluded").map((account) => account.ref));
   for (const e of f.economic || []) {
     if (!OPAQUE.test(e.id || "")) return { ok: false, error: "invalid_flow_id" };
     if (!isDecimal(e.gave?.amount) || !isDecimal(e.received?.amount)) return { ok: false, error: "flow_amount_not_decimal" };
+    if (e.accounts && (!accounts.has(e.accounts.gave) || !accounts.has(e.accounts.received))) return { ok: false, error: "flow_account_outside_scope" };
     tx.push({ id: e.id, kind: e.kind || "swap", gave: { asset: String(e.gave.asset), amount: dec.norm(e.gave.amount) },
       received: { asset: String(e.received.asset), amount: dec.norm(e.received.amount) }, hops: e.hops ?? null,
+      ...(e.accounts ? { accounts: { gave: e.accounts.gave, received: e.accounts.received } } : {}),
       venue_detail: e.pool_leg_inputs_total == null ? null : { pool_leg_inputs_total: dec.norm(e.pool_leg_inputs_total), note: "venue activity, not member volume" },
       // Source receipts the transaction was derived from (#852), kept in event order.
       evidence: Array.isArray(e.evidence) ? e.evidence.map(String) : [] });
