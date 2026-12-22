@@ -92,7 +92,7 @@ Messages are redacted before they are stored or fingerprinted. The following are
 - private keys;
 - GitHub tokens;
 - JWTs;
-- AWS and Slack keys;
+- AWS, Slack, Stripe, Google and npm keys;
 - credentials in URLs;
 - `Bearer`, `Basic` and `token` values;
 - `password`/`secret`/`token`/`api_key`… assignments;
