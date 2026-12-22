@@ -54,7 +54,7 @@ const codes = (d) => d.blockers.map((b) => b.code);
 {
   const c = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/promotion.v1.json"), "utf8"));
   check("contract enums equal the module's", canonicalJson(c.blockers) === canonicalJson(BLOCKERS) && canonicalJson(c.candidate_kinds) === canonicalJson(CANDIDATE_KINDS) && c.max_evidence_age_days === MAX_EVIDENCE_AGE_DAYS, c);
-  check("consumed interfaces are provisional", c.consumes.length >= 6 && c.consumes.every((x) => x.status === "provisional"));
+  check("consumed interfaces record landing status", c.consumes.length >= 6 && c.consumes.every((x) => x.status === (x.from === "INT-064" ? "landed" : "provisional")));
   const doc = fs.readFileSync(path.join(root, "docs/intel/promotion.md"), "utf8");
   check("docs name every blocker", BLOCKERS.every((b) => doc.includes("`" + b + "`")));
 }
@@ -63,7 +63,9 @@ const codes = (d) => d.blockers.map((b) => b.code);
 const args1 = { candidate: cand(gens[0]), baseline: BASELINE, evidence: evidenceFor(gens[0], BASELINE.digest), notice: null, now: NOW, requester: "synthetic-requester" };
 const d1 = decideApproved(args1);
 {
-  check("control: a clean candidate with independent approval is promoted and effective", d1.decision === "promote" && d1.effective === true && d1.blockers.length === 0, d1);
+  check("control: a clean candidate with independent approval qualifies for rehearsal", d1.decision === "promote" && d1.effective === false && codes(d1).join() === "contract_provisional", d1);
+  check("evidence cannot activate promotion while the shipped qualification contract is provisional",
+    promote(newLog("effective"), approved(args1), NOW).refusal === "decision_not_effective");
   const prov = decideApproved({ ...args1, evidence: evidenceFor(gens[0], BASELINE.digest, { qualification: { contract_status: "provisional" } }) });
   check("a provisional INT-064 contract allows a rehearsal at most (promote, not effective)", prov.decision === "promote" && prov.effective === false && codes(prov).join() === "contract_provisional", prov);
   const provArgs = approved({ ...args1, evidence: evidenceFor(gens[0], BASELINE.digest, { qualification: { contract_status: "provisional" } }) });
@@ -75,7 +77,7 @@ const d1 = decideApproved(args1);
   const forged2 = clone(reh.log); forged2.mode = "effective"; forged2.entries.forEach((e) => { e.mode = "effective"; });
   check("re-labelling every entry too still breaks the hash", verifyLog(forged2).some((x) => /hash/.test(x)));
   const rehEff = promote(newLog("rehearsal"), approved(args1), NOW).log; rehEff.mode = "effective";
-  check("relabelling a rehearsal log of effective decisions is still detected (entry mode)", verifyLog(rehEff).some((x) => /mode/.test(x)), verifyLog(rehEff));
+  check("relabelling a rehearsal log with qualifying evidence is still detected (entry mode)", verifyLog(rehEff).some((x) => /mode/.test(x)), verifyLog(rehEff));
   check("decide() is deterministic", JSON.stringify(decideApproved(args1)) === JSON.stringify(d1));
 }
 
@@ -100,6 +102,12 @@ const d1 = decideApproved(args1);
   blocked("revoked negative-test evidence", { ...args1, evidence: evs, notice: { ...notice, revoked: [evs.negative_tests.digest] } }, "evidence_revoked");
   blocked("a candidate containing a revoked lesson", { ...args1, notice: { ...notice, revoked: [LS[0].id] } }, "candidate_contains_revoked");
   blocked("a candidate built from a revoked source", { ...args1, notice: { ...notice, revoked: ["src-1"] } }, "candidate_contains_revoked");
+  blocked("a generation revoked by its own digest", { ...args1, notice: { ...notice, revoked: [gens[0].digest] } }, "candidate_contains_revoked");
+  blocked("a qualification containing only optional gates", E({ qualification: { gates: [{ id: "optional", mandatory: false, status: "passed" }] } }), "gate_not_run");
+  blocked("a negative-test suite containing only optional checks", E({ negative_tests: { details: [{ id: "optional", mandatory: false, status: "passed" }] } }), "negative_test_not_run");
+  let malformedEvidence;
+  try { malformedEvidence = decideApproved({ ...args1, evidence: null }); } catch { malformedEvidence = { blockers: [] }; }
+  check("a malformed evidence envelope reports a blocker", codes(malformedEvidence).includes("evidence_invalid"));
   const tampered = clone(evs); tampered.comparison.verdict = "improved"; tampered.qualification.gates = [];
   blocked("evidence edited after digesting", { ...args1, evidence: tampered }, "evidence_invalid");
   blocked("missing evidence", { ...args1, evidence: { ...evs, regression_fixtures: undefined } }, "evidence_missing");
@@ -139,10 +147,14 @@ const d1 = decideApproved(args1);
   const n = { schema: "intel.revocation-notice.v1", sequence: 2, issued_at: NOW, revoked: [] };
   check("a newer notice sequence changes the decision digest, so an earlier approval no longer applies",
     codes(decide({ ...args1, notice: n, approval: approvalFor(d1) })).includes("approval_for_other_decision"));
+  const first = decideApproved({ ...args1, notice: n });
+  const changed = { ...n, revoked: [LS[3].id] };
+  check("changing revocation targets at the same sequence invalidates an earlier approval",
+    codes(decide({ ...args1, notice: changed, approval: approvalFor(first) })).includes("approval_for_other_decision"));
 }
 
 /* ---------- promotion log and rollback ---------- */
-let log = newLog("effective");
+let log = newLog("rehearsal");
 {
   let base = BASELINE;
   const P = (g, b) => approved({ candidate: cand(g), baseline: b, evidence: evidenceFor(g, b.digest), notice: null, now: NOW, requester: "synthetic-requester" });
@@ -173,14 +185,14 @@ let log = newLog("effective");
   check("malformed entries are reported, not thrown", verifyLog({ ...clone(log), entries: [null] }).length > 0);
   {
     // g1 → g2 → rollback to g1 → g2 promoted again: a rollback must not "return" to g2's older entry
-    let l = newLog("effective");
+    let l = newLog("rehearsal");
     const P2 = (g, b) => promote(l, P(g, b), NOW).log;
     l = P2(gens[0], BASELINE); l = P2(gens[1], { digest: gens[0].digest });
     l = rollback(l, { reason: "manual", at: NOW }).log; l = P2(gens[1], { digest: gens[0].digest });
     const rr = rollback(l, { reason: "manual", at: NOW });
     check("rollback after a re-promotion skips the same candidate's earlier entry", current(l).candidate_digest === gens[1].digest && rr.to === gens[0].digest, rr.to);
     // g1 → g2 → rollback to g1 → g3 (replacing g1): rolling back g3 goes to g1, never to the rolled-away g2
-    let m = newLog("effective");
+    let m = newLog("rehearsal");
     const P3 = (g, b) => promote(m, P(g, b), NOW).log;
     m = P3(gens[0], BASELINE); m = P3(gens[1], { digest: gens[0].digest });
     m = rollback(m, { reason: "manual", at: NOW }).log; m = P3(gens[2], { digest: gens[0].digest });
@@ -192,6 +204,10 @@ let log = newLog("effective");
   const N = (revoked, sequence = 1) => ({ schema: "intel.revocation-notice.v1", sequence, issued_at: NOW, revoked });
   const r0 = reconcile(log, N([LS[3].id]), NOW);
   check("reconcile: a revocation that touches nothing in force changes nothing", r0.ok && r0.changed === false);
+  check("reconcile retains a notice even when the active candidate stays eligible",
+    r0.log.entries.length === log.entries.length + 1 && r0.log.entries.at(-1).notice_sequence === 1);
+  check("reconcile verifies the recorded head even when the active candidate stays eligible",
+    reconcile({ ...log, entries: log.entries.slice(0, 2) }, N([LS[3].id]), NOW, { anchor: head(log) }).refusal === "log_invalid");
   const r1 = reconcile(log, N([LS[2].id]), NOW);
   check("revoking a lesson only in generation 3 rolls back to generation 2", r1.changed && r1.to === gens[1].digest && current(r1.log).candidate_digest === gens[1].digest, r1);
   const r2 = reconcile(log, N([LS[1].id]), NOW);
@@ -201,6 +217,15 @@ let log = newLog("effective");
   const g2ev = log.entries[1].evidence_digests.comparison;
   const r4 = reconcile(log, N([LS[2].id, g2ev]), NOW);
   check("revoked evidence of generation 2 makes it ineligible: rollback goes to generation 1", r4.to === gens[0].digest, r4);
+  const retained = reconcile(log, N([g2ev]), NOW);
+  const subsequent = reconcile(retained.log, N([LS[2].id], 2), NOW);
+  check("a later notice retains the earlier evidence revocation during rollback", subsequent.to === gens[0].digest);
+  check("a lower sequence cannot supersede notice history",
+    reconcile(retained.log, N([], 0), NOW).refusal === "notice_sequence_regressed");
+  const reopened = P(gens[2], { digest: gens[1].digest });
+  const tryingAgain = promote(r1.log, reopened, NOW);
+  check("omitting a notice cannot revive a candidate that was rolled back under it",
+    tryingAgain.refusal === "decision_blocked" && codes(tryingAgain.decision).includes("candidate_contains_revoked"));
   check("the rollback is logged with its reason, notice sequence and skipped entries; the log still verifies",
     r2.log.entries.at(-1).action === "rollback" && /no longer eligible/.test(r2.log.entries.at(-1).reason) && r2.log.entries.at(-1).notice_sequence === 1 && verifyLog(r2.log).length === 0);
   check("rolled-back generation 3 is no longer eligible under that notice", !entryEligible(log.entries[2], N([LS[2].id])) && entryEligible(log.entries[0], N([LS[2].id])));
@@ -209,6 +234,12 @@ let log = newLog("effective");
   const again = decideApproved({ candidate: cand(gens[2]), baseline: { digest: gens[1].digest }, evidence: evidenceFor(gens[2], gens[1].digest), notice: N([LS[2].id]), now: NOW });
   check("the revoked generation cannot be promoted again after rollback", again.decision === "blocked" && codes(again).includes("candidate_contains_revoked"));
   check("eligibility() of an invalid candidate is candidate_invalid", eligibility({ kind: "experience_generation", generation: { lessons: "x" } }).join() === "candidate_invalid");
+  const repeat = promote(log, P(gens[1], { digest: gens[2].digest }), NOW).log;
+  const newestEvidence = repeat.entries.at(-1).evidence_digests.comparison;
+  const dropRepeat = reconcile(repeat, N([newestEvidence]), NOW);
+  const restoreEarlier = rollback(dropRepeat.log, { reason: "manual", at: NOW });
+  check("rollback restores the specific eligible promotion when a digest appears twice",
+    restoreEarlier.to === gens[1].digest && current(restoreEarlier.log).seq === log.entries[1].seq);
 }
 
 /* ---------- model adapter candidates (INT-071 descriptors) ---------- */
