@@ -103,6 +103,46 @@ H.requireBuilt("dashboard/reports/index.html");
     await ctx.close();
   }
 
+  // --- Complete book selecting Exceptions only (#777, #778) ---
+  for (const w of [320, 390, 1440]) {
+    const { ctx, page, errors } = await H.newPage(browser, base, { width: w, height: 844, api: api("pro") });
+    const input = { ...fixture, positions: fixture.positions.filter((p) => p.status === "assessed") };
+    const handoff = { schema: "report-handoff/1", input, view: { book_id: input.book_id, cutoff: input.cutoff,
+      selected: input.positions.map((p) => ({ id: p.id, kind: p.kind, label: p.id })), excluded: [] } };
+    await ctx.addInitScript((h) => {
+      if (location.search.includes("from=fixture")) sessionStorage.setItem("defiscoring.pro.handoff", JSON.stringify(h));
+      localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}');
+    }, handoff);
+    await page.goto(`${base}/dashboard/reports/?from=fixture&template=exceptions`);
+    await page.getByRole("button", { name: "Preview report" }).click();
+    const before = await frameText(page);
+    ok(`${w}px: complete book selecting Exceptions only is labelled limited in preview and print`,
+      /Exceptions-only report — not a complete book/.test(await page.locator("#pro-preview").innerText()) &&
+      /Exceptions-only report — not a complete book/.test(before) && !/Complete report/.test(before));
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await page.reload();
+    await page.locator("[data-open]").first().click();
+    ok(`${w}px: resumed draft retains Exceptions-only selection`, /Exceptions-only report — not a complete book/.test(await frameText(page)));
+    const stored = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("defiscoring.pro.reports.v1:")).sort().map((k) => [k, localStorage.getItem(k)]));
+    const saved = await stored();
+    calls.length = 0;
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.click("[data-export=json]")]);
+    const j = JSON.parse(fs.readFileSync(await dl.path(), "utf8"));
+    await page.waitForFunction(() => /Download requested/.test(document.querySelector("#pr-export-status")?.textContent || ""));
+    ok(`${w}px: JSON file carries the selected mode, no hidden holdings, and an honest download result`,
+      j.output_mode === "exceptions_only" && j.positions.length === 0 && j.subtotals.length === 0 &&
+      /not a complete book/.test(j.output_label) && /^defiscoring-exceptions-only-/.test(dl.suggestedFilename()) &&
+      /confirm it was saved/.test(await page.locator("#pr-export-status").innerText()) && JSON.stringify(await stored()) === JSON.stringify(saved));
+    // Simulate a platform where the click is accepted but no file is saved.
+    await page.evaluate(() => { HTMLAnchorElement.prototype.click = function () {}; });
+    await page.click("[data-export=csv]");
+    await page.waitForFunction(() => /Download requested.*csv/.test(document.querySelector("#pr-export-status")?.textContent || ""));
+    ok(`${w}px: an unconfirmed CSV request does not change the saved draft or make a report-bearing request`,
+      /confirm it was saved/.test(await page.locator("#pr-export-status").innerText()) && JSON.stringify(await stored()) === JSON.stringify(saved) && calls.length === 0);
+    ok(`${w}px: reflow and no page errors`, (await H.horizontalOverflow(page)) <= 0 && errors.length === 0, errors);
+    await ctx.close();
+  }
+
   // --- 320×568 ---
   {
     const { ctx, page } = await open({ width: 320, height: 568, api: api("pro") });

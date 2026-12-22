@@ -10,7 +10,7 @@
 //   toCSV(model)                 typed rows, RFC 4180 quoting, formula-safe text cells
 //   parseCSV(text)               independent re-import used by tests and the UI check
 //   toPrintHTML(model)           self-contained document; @page A4/Letter; repeating headers
-//   deliver(env, { name, mime, text })  → { outcome: downloaded|cancelled|blocked|unsupported }
+//   deliver(env, { name, mime, text })  → { outcome: downloaded|requested|cancelled|blocked|unsupported }
 //   verifyExport(text)           portable check (#870): JSON and CSV carry a seal over their own
 //                                content, so an edit or a cut-off file is detected offline
 // ----------------------------------------------------------------------------
@@ -313,7 +313,7 @@ ${model.omitted_sections?.length ? `<p class="omitted">Sections omitted from thi
 /* ---------------- delivery ---------------- */
 
 /**
- * env = { download(name, mime, text) → Promise<"saved"|"cancelled"|"blocked">, print?() }
+ * env = { download(name, mime, text) → Promise<"saved"|"requested"|"cancelled"|"blocked">, print?() }
  * Only "saved" counts as delivered. Anything else leaves the draft untouched
  * and offers the on-screen copy as the readable alternative.
  */
@@ -322,6 +322,7 @@ export async function deliver(env, { name, mime, text }) {
   let r;
   try { r = await env.download(name, mime, text); } catch { r = "blocked"; }
   if (r === "saved") return { outcome: "downloaded", delivered: true };
+  if (r === "requested") return { outcome: "requested", delivered: false, alternative: "on_screen" };
   return { outcome: r === "cancelled" ? "cancelled" : "blocked", delivered: false, alternative: "on_screen" };
 }
 
