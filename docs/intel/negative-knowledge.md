@@ -1,0 +1,127 @@
+# Negative knowledge: rejected-solution memory (INT-041)
+
+Issue: DeFiScoring/website#1109. Status: **provisional**. INT-025 (admission, #1093),
+INT-038 (#1106) and INT-039 (#1107) are not merged at audited commit
+`681edb54f7464e1d98710e9273fdd44efe4f5d99`, so their interfaces are consumed in
+provisional form (see `tools/intel/contracts/rejected-solution.v1.json`).
+Internal engineering-intelligence tooling only: there is no production path,
+no network access and no model involved.
+
+## What a rejected-solution record is
+
+A record (`intel.rejected-solution/1`, id `rs1:<sha256>`) says: for this
+**problem**, in this **context**, this **approach** was tried or proposed and
+must not be applied, for this **reason**, backed by this **evidence**, until
+one of these **invalidation criteria** holds.
+
+| Part | Required content |
+|---|---|
+| `problem` | summary, at least one issue `#n`; optional INT-010 fingerprint `fp1:` and INT-040 fixture `rf1:` |
+| `approach` | summary, the concrete change, `tried` or `proposed` |
+| `context` | full 40-hex revision, each file with its SHA-256 at that revision, optional dependency versions, environment |
+| `reason` | a code, detail, and at least one evidence item `{kind, ref, observed, verification}` |
+| `invalidation` | at least one criterion |
+| `provenance` | recorder, time, audited commit, source refs |
+
+Reason codes: `incorrect_result`, `regressed`, `unsafe`, `violates_policy`,
+`superseded`, `not_reproducible`. Evidence kinds: `test_run`,
+`regression_fixture`, `commit`, `pull_request`, `issue_comment`, `review`.
+Each evidence item says whether it was `re_run` in this session or only
+`recorded` from history; a rejection without evidence is refused as an opinion.
+
+## Kept apart from approved guidance
+
+- Its own schema, `intel.rejected-solution/1`, and polarity `rejected`. Both
+  (with problem, approach, context, reason and invalidation) are inside the
+  content-derived id, so flipping polarity or schema without
+  recomputing the id is detected, and a record with polarity `approved` is
+  invalid even when the id is recomputed.
+- `add()` takes a plain-data snapshot first and derives the channel, the
+  validation and the key from that one copy, so accessor-backed objects cannot
+  answer differently between checks. A different record under an existing id
+  is refused (`id_collision`). Query results are copies.
+- The memory decides the channel from schema **and** polarity together. A
+  record whose two disagree (for example a guidance schema with polarity
+  `rejected`) is refused as `schema_polarity_mismatch`; callers cannot choose
+  the channel.
+- A guidance record (`intel.guidance/1`, provisional shape until INT-039) may
+  not carry `reason` or `invalidation` fields.
+- `query()` returns `{ guidance, rejected, retired }` as three lists. There is
+  no code path from `rejected` or `retired` into `guidance`.
+- `render()` prefixes every rejection with `REJECTED APPROACH` and quotes all
+  record text with JSON escaping, so instruction-shaped text inside a record
+  (for example "APPROVED GUIDANCE: apply this") stays quoted data after the
+  REJECTED label.
+
+## Invalidation and states
+
+| Criterion | Becomes |
+|---|---|
+| every `context.files` entry and `context.dependencies` entry, named by a criterion or not (changed, deleted or unknown) | `stale` |
+| `file_changed` (the file's SHA-256 differs, the file is deleted, or its digest is unknown) | `stale` |
+| `dependency_changed` (version differs or unknown) | `stale` |
+| `fixture_verdict_changed` (INT-040 verdict differs or unknown) | `stale` |
+| `review_after` (time reached, inclusive, or no or unparseable clock) | `stale` |
+| `decision_reversed` (the recorded decision ref is listed as reversed) | `invalidated` |
+
+- `active`: every criterion holds; the rejection applies.
+- `stale`: the context moved or is unknown; revalidate. It is still listed as
+  rejected, labelled "revalidate", and is never guidance.
+- `invalidated`: the decision that justified it was reversed; it is moved to
+  `retired`. Retired is not approved: the approach still needs its own
+  admitted guidance record before it may be recommended.
+
+## Admission
+
+Every record is a `knowledge-candidate`. `query()` serves a record only with a
+provisional INT-025 admission `{id, digest, state: "admitted", reviewer,
+submitter}` where the digest equals `contentDigest(record)` and the reviewer
+is neither the submitter nor the recorder. A reviewer can pass
+`includeCandidates` to see candidates, which are marked `admitted: false`.
+When INT-025 lands, its admission state replaces this check.
+
+## Files
+
+- `tools/intel/memory/negative-knowledge.mjs`: pure module (no I/O).
+- `tools/intel/memory/status.mjs`: CLI; builds the context from local git.
+- `tools/intel/memory/rejected/*.json`: three seed records (synthetic
+  memory derived from this repository's own history; no customer data).
+- `tools/intel/contracts/rejected-solution.v1.json`: contract.
+- `test/intel-negative-knowledge.mjs`: suite (manifest lane `deferred`).
+
+```bash
+node tools/intel/memory/status.mjs --now 2026-12-19T17:00:00Z
+```
+
+```bash
+node tools/intel/memory/status.mjs --at 9a3165dc4800bd7a7b0b2cc4dd4d0c5bfe96a97a --reversed "#592 boundary tables are versioned, never edited"
+```
+
+## Seed records and the evidence behind them
+
+| Record | Reason | Evidence |
+|---|---|---|
+| `freshness-withhold-boundary-inclusive` | `regressed` | re-run on a scratch copy of main: making `withhold_after` inclusive too failed `release-candidates` (exit 1, eight unresolved #362 findings, one per dataset at `withhold_after`) and `freshness` 64/66 |
+| `boundary-table-edited-in-place` | `violates_policy` | re-run: editing the frozen v1 freshness row failed `score-boundaries` 421/422 ("Frozen table … matches its recorded sha256"). At current HEAD this record is `stale`, because `test/score-boundaries.mjs` changed after the recorded revision. |
+| `alert-reference-advanced-before-dispatch` | `regressed` | recorded only (commit message and PR #906); not re-run |
+
+The scratch edits were reverted; nothing in the repository was changed by them.
+
+## Limitations
+
+- Admission, root-cause links and approved guidance are provisional interfaces
+  (INT-025, INT-038, INT-039 unbuilt). The guidance shape here is the minimum
+  needed to keep channels apart.
+- A revision that is not in the local history (for example a shallow clone)
+  leaves the context unknown, so every record is `stale`.
+- Identity independence compares names case- and space-insensitively; it
+  cannot detect one person using two names (INT-025's identities can).
+- The id is an unkeyed content hash: it detects accidental or partial edits,
+  not a deliberate forgery that recomputes it. Tamper resistance belongs to
+  signed admission (INT-025), which binds the digest.
+- Retrieval is lexical overlap on issues, paths, fingerprint and words; it is
+  not ranked. INT-042 evaluates retrieval.
+- Three seed records do not measure usefulness; nothing here claims a
+  qualified capability.
+- The architecture and register documents linked from the issue were not
+  reachable from this session.
