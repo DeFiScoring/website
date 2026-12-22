@@ -94,7 +94,11 @@
   /* ---------- API client ---------- */
   async function apiGet(path) {
     const res = await fetch(API_BASE + path, { headers: { "Accept": "application/json" } });
-    if (!res.ok) throw new Error("API " + res.status);
+    if (!res.ok) {
+      const error = new Error("API " + res.status);
+      error.status = res.status;
+      throw error;
+    }
     return res.json();
   }
 
@@ -218,6 +222,7 @@
       // legacy model. It is also the only endpoint honest enough to say
       // "unscored" for a wallet with no on-chain footprint instead of
       // inventing a number.
+      let refusal = null;
       try {
         const res = await fetch(API_BASE + "/api/wallet-score?wallet=" + encodeURIComponent(wallet),
           { headers: { "Accept": "application/json" } });
@@ -225,6 +230,7 @@
           const data = await res.json();
           if (data && data.success) return mapWalletScore(wallet, data);
         } else {
+          if (res.status === 401 || res.status === 403) refusal = res.status;
           console.warn("wallet-score HTTP " + res.status);
         }
       } catch (e) {
@@ -239,15 +245,17 @@
       // browser used to compute an unregistered composite here and show it on
       // the wallet scale. When the scoring service does not answer, the score
       // is unavailable — not zero, not empty, and not a different model.
-      const explanation = "The score could not be computed: the scoring service did not answer. " +
-        "This is not an empty wallet — retry in a few minutes.";
+      const explanation = refusal === 401 ? "Sign in again to see your score. Nothing was deleted."
+        : refusal === 403 ? "You do not have access to this score."
+        : "The score could not be computed: the scoring service did not answer. " +
+          "This is not an empty wallet — retry in a few minutes.";
       return {
         wallet,
         scored: false,
         unavailable: true,
         score: null,
         band: "Unavailable",
-        reason: "sources_unavailable",
+        reason: refusal === 401 ? "session_ended" : refusal === 403 ? "access_denied" : "sources_unavailable",
         explanation,
         preliminary: false,
         model: null,
@@ -273,7 +281,12 @@
         const real = await apiGet("/api/portfolio?wallet=" + encodeURIComponent(wallet) +
                                   "&fiat=" + encodeURIComponent(fiat) + cb);
         if (real) return real;
-      } catch (e) { console.warn("remote portfolio unavailable, using on-chain native balances:", e.message); }
+      } catch (e) {
+        // An authorization refusal is not an upstream outage. Do not bypass
+        // it with a browser-side RPC snapshot (or a previously cached one).
+        if (e.status === 401 || e.status === 403) throw e;
+        console.warn("remote portfolio unavailable, using on-chain native balances:", e.message);
+      }
       const snap = await getSnapshot(wallet);
       return {
         wallet,
@@ -291,17 +304,24 @@
     },
 
     async getAlerts(wallet) {
+      let refusal = null;
       try {
         const real = await apiGet("/api/alerts?wallet=" + encodeURIComponent(wallet));
         if (real) return real;
-      } catch (e) { console.warn("remote alerts unavailable:", e.message); }
+      } catch (e) {
+        if (e.status === 401 || e.status === 403) refusal = e.status;
+        console.warn("remote alerts unavailable:", e.message);
+      }
       return {
         wallet,
         items: [],
         // The alerts backend did not answer: the empty list is a placeholder,
         // not "no alerts" (#138). Readers must check this before counting.
         unavailable: true,
-        notice: "Alert history requires the alerts backend (not yet connected). Configure rules below to be notified once it is live.",
+        ...(refusal ? { reason: refusal === 401 ? "session_ended" : "access_denied" } : {}),
+        notice: refusal === 401 ? "Sign in again to see your alerts. Nothing was deleted."
+          : refusal === 403 ? "You do not have access to these alerts."
+          : "Alert history requires the alerts backend (not yet connected). Configure rules below to be notified once it is live.",
       };
     },
   };
