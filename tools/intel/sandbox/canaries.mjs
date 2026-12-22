@@ -255,6 +255,17 @@ function parse(r) { try { return JSON.parse((r.stdout || "").trim().split("\n").
 
 // runCanaries({ runner, opts }) → { ok, results[] }. Fail closed.
 export async function runCanaries({ runner = S.run, opts = {} } = {}) {
+  if (runner === S.run) {
+    const probe = await S.probeReadiness(opts);
+    if (!probe.ok) {
+      const status = probe.status === "completed" ? "setup-failed" : probe.status;
+      const code = probe.code ?? "setup-failed";
+      const detail = `readiness ${status}: ${probe.errors[0] ?? code}`;
+      const ids = [...Object.keys(PROBE_EXPECT), "escape.host-workspace-unchanged", "control.output-folder", ...RESOURCE_CANARIES];
+      const results = ids.map((id) => ({ id, ok: false, outcome: null, detail }));
+      return { ok: false, status, code, results };
+    }
+  }
   const host = await prepareHost();
   try {
     const facts = { canaries: host.canaries, env_names: host.env_names, home_key: host.home_key, tcp_port: host.tcp_port, unix_socket: host.unix_socket, host_pid: process.pid, expect_uid: process.getuid() === 0 ? S.FIXED.uid : 0 };
