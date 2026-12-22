@@ -2118,6 +2118,8 @@ export const USAGE_SAMPLE = Object.freeze({
    "local_time": "08:00",
    "timezone": "Europe/Zurich",
    "end_date": "2027-03-31",
+   "book": "Book North",
+   "payer": "Book North owner",
    "models": [
     "@cf/openai/gpt-oss-20b",
     "@cf/openai/gpt-oss-120b"
@@ -2128,7 +2130,9 @@ export const USAGE_SAMPLE = Object.freeze({
     "positions",
     "flows"
    ],
-   "rate_revision": "synthetic-2026-12-15"
+   "rate_revision": "synthetic-2026-12-15",
+   "maximum_occurrences": 4,
+   "full_price_reviews": 2
   },
   "acceptance_ok": true,
   "ceiling_used": "0.0459",
@@ -2138,15 +2142,23 @@ export const USAGE_SAMPLE = Object.freeze({
     "action": "reserved",
     "reason": null,
     "period": "2026-W50",
-    "skipped": [
-     "2026-11-30 08:00 Europe/Zurich"
-    ]
+    "draft": {
+     "issued": false,
+     "sent": false
+    },
+    "alerts": "continued",
+    "skipped": []
    },
    {
     "at": "2026-12-14T07:30:00.000Z",
     "action": "reserved",
     "reason": null,
     "period": "2026-W51",
+    "draft": {
+     "issued": false,
+     "sent": false
+    },
+    "alerts": "continued",
     "skipped": []
    },
    {
@@ -2154,12 +2166,17 @@ export const USAGE_SAMPLE = Object.freeze({
     "action": "ai_skipped",
     "reason": "over_ceiling_cap",
     "period": "2026-W52",
+    "draft": {
+     "issued": false,
+     "sent": false
+    },
+    "alerts": "continued",
     "skipped": []
    }
   ],
   "notices": [
    {
-    "key": "rc-north-weekly:v3:2026-W52",
+    "key": "recurring:rc-north-weekly:2026-W52",
     "kind": "ai_skipped_over_ceiling_cap",
     "billable": false
    }
@@ -2168,10 +2185,23 @@ export const USAGE_SAMPLE = Object.freeze({
    "local": "2026-12-28 08:00 Europe/Zurich",
    "utc": "2026-12-28T07:00:00.000Z"
   },
+  "next_affordable": {
+   "local": "2027-01-04 08:00 Europe/Zurich",
+   "utc": "2027-01-04T07:00:00.000Z"
+  },
   "paused_example": {
    "action": "paused",
    "reason": "plan_downgraded",
    "resume_without_reconfirmation": "reconfirmation_required"
+  },
+  "permission_paused": "permission_withdrawn",
+  "evidence_paused": "billing_evidence_missing",
+  "price_paused": "price_changed",
+  "proposed": {
+   "version": 4,
+   "rate_revision": "synthetic-2027-01-01",
+   "max_per_run": "0.025",
+   "monthly_ceiling": "0.055"
   }
  },
  "collection": "collection_disabled"

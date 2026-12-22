@@ -238,7 +238,8 @@ phase = "C27";
 {
   const runMax = nano(FX.concurrency.max_nano_each);
   const consent = { consent_id: "test-recurring", version: 1, payer_id: PAY.payer_id, book_id: FX.book.book_id,
-    max_per_run_nano: String(runMax), period_ceiling_nano: String(runMax), rate_revision: REV, end_date: "2026-12-31" };
+    max_per_run_nano: String(runMax), period_ceiling_nano: String(runMax), rate_revision: REV, end_date: "2026-12-31",
+    weekday: "mon", local_time: "09:00", timezone: "UTC", book_version: 1, models: [RECEIPTS[0].model], data_categories: ["positions"] };
   const accepted = acceptRecurring(consent, { member_id: "member_alpha", tariff_revision: PAY.tariff_revision, now: NOW, confirmed: true });
   const ceiling = accepted.acceptance.ceiling_id;
   const ledger = mkLedger();

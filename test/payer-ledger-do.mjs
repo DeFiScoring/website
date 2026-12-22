@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { payerLedgerClient } from "../worker/lib/payer-ledger-client.js";
+import { recurringDigest } from "../worker/lib/price-acceptance.js";
 
 let pass = 0, fail = 0;
 const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d)}`); };
@@ -20,6 +21,12 @@ const M = 1_000_000n;
 const authority = { period: "2026-12", policy_version: "pol-1", tariff_revision: "t1", caps: { payer: 100e6, members: { m1: 100e6, m2: 100e6 }, books: { b1: 100e6 } },
   memberships: { b1: { version: 1, members: ["m1", "m2"] } } };
 const authorities = Object.fromEntries(["payer-fixture", "payer-two", "payer-idem", "payer-roll", "payer-exp", "payer-permission", "payer-revoked", "payer-live"].map((payer) => [payer, authority]));
+const reviewRules = { enabled: true, book_version: "book-4", billing_evidence_ok: true, rate_revision: "synthetic-2026-12-15", data_categories: ["positions", "flows"] };
+const recurringAuthority = (rules = reviewRules, members = ["m1", "m2"]) => ({ ...authority, memberships: { b1: { version: 1, members, recurring_review: rules } } });
+for (const payer of ["payer-scheduled", "payer-review-price", "payer-review-revoked"]) authorities[payer] = recurringAuthority();
+const reviewTerms = (payer_id, changes = {}) => ({ payer_id, consent_id: "weekly", version: 1, book_id: "b1", book_version: "book-4",
+  models: ["@cf/openai/gpt-oss-20b"], data_categories: ["positions"], rate_revision: reviewRules.rate_revision,
+  max_per_run_nano: "22950000", period_ceiling_nano: "50000000", weekday: "mon", local_time: "08:00", timezone: "Europe/Zurich", end_date: "2027-03-31", ...changes });
 authorities["payer-nested"] = { ...authority, invoice_capacity_nano: 40e6, caps: { ...authority.caps, members: { m1: 12e6, m2: 40e6 }, books: { b1: 36e6, b2: 40e6 } },
   memberships: { ...authority.memberships, b2: { version: 1, members: ["m1", "m2"] } } };
 const start = (config = authorities) => new Miniflare({ ...convertV4MiniflareOptions({ modules: true, modulesRoot: dir, scriptPath: out, compatibilityDate: "2026-01-01",
@@ -98,12 +105,28 @@ try {
   }
   await call("dispatch", { key: "dec", now: NOW }, "payer-roll");
   await call("dispatch", { key: "dec", now: NOW }, "payer-revoked");
+
+  const confirm = (payer, c = reviewTerms(payer), extra = {}) => call("recurring", { key: "weekly", action: "confirm", consent: c, member_id: "m1",
+    confirmed: true, shown_digest: recurringDigest(c), now: Date.parse("2026-12-05T07:00:00Z"), ...extra }, payer);
+  const review = (payer, action, now) => call("recurring", { key: "weekly", action, now, member_id: "m1" }, payer);
+  const [firstWeek, secondWeek, thirdWeek] = ["07", "14", "21"].map((day) => Date.parse(`2026-12-${day}T07:30:00Z`));
+  const mismatched = await confirm("payer-scheduled", reviewTerms("payer-scheduled"), { shown_digest: "obsolete" });
+  check("recurring consent rejects a digest that differs from the shown scope", mismatched.code === "consent_changed_since_shown", mismatched);
+  for (const payer of ["payer-scheduled", "payer-review-price", "payer-review-revoked"]) await confirm(payer);
+  const batch = await Promise.all(Array.from({ length: 15 }, () => review("payer-scheduled", "tick", firstWeek)));
+  check("15 simultaneous clock deliveries reserve one recurring run and one unissued draft", batch.filter((r) => r.result?.action === "reserved").length === 1 && batch.every((r) => r.drafts.length === 1 && !r.drafts[0].issued && !r.drafts[0].sent), batch[0]);
+  const second = await review("payer-scheduled", "tick", secondWeek);
+  const depleted = await review("payer-scheduled", "tick", thirdWeek);
+  const deniedRun = await review("payer-review-revoked", "tick", firstWeek);
+  check("a separate 50M recurring ceiling holds 45.9M, skips once and previews the next month", second.result?.action === "reserved" && depleted.result?.reason === "over_ceiling_cap" && depleted.result.alerts === "continued" && depleted.notices.length === 1 && depleted.notices[0].billable === false && depleted.drafts.length === 3 && /^2027-01-04 08:00/.test(depleted.preview.next?.local), depleted);
+  await call("allocate", { key: deniedRun.result.key, tasks: [{ task: "mock", max_nano: 22_950_000n }] }, "payer-review-revoked");
   console.log(`  – burst wall time ${Date.now() - t0} ms in local workerd`);
 
   console.log("persistence across a runtime restart");
   await mf.dispose();
   const revokedMember = { ...authority, memberships: { b1: { version: 2, members: ["m2"] } } };
-  const afterRollover = { ...authorities, "payer-roll": { ...authority, period: "2027-01" }, "payer-permission": revokedMember, "payer-revoked": revokedMember };
+  const afterRollover = { ...authorities, "payer-roll": { ...authority, period: "2027-01" }, "payer-permission": revokedMember, "payer-revoked": revokedMember,
+    "payer-review-price": recurringAuthority({ ...reviewRules, rate_revision: "synthetic-2027-01-01" }), "payer-review-revoked": recurringAuthority(reviewRules, ["m2"]) };
   delete afterRollover["payer-live"];
   mf = start(afterRollover);
   const after = await call("state", {});
@@ -136,6 +159,17 @@ try {
   const redundant = await call("adjust", adj, "payer-roll");
   const amended = await call("state", { period: "2026-12" }, "payer-roll");
   check("an adjustment is durable and replay-safe in the original billing period", applied.ok && redundant.duplicate && amended.captured.$n === "1500000" && amended.reconcile.ok, amended);
+  const replayedReview = await review("payer-scheduled", "tick", thirdWeek);
+  const version = reviewTerms("payer-scheduled", { version: 2, period_ceiling_nano: "70000000" });
+  const widened = await confirm("payer-scheduled", version, { confirmed: false, now: thirdWeek });
+  await confirm("payer-scheduled", version, { now: thirdWeek });
+  const reconfirmed = await review("payer-scheduled", "tick", thirdWeek + 60_000);
+  check("restart and reauthorization preserve the weekly claim and the one notice", replayedReview.runs.length === 2 && replayedReview.notices.length === 1 && widened.code === "not_confirmed" && reconfirmed.runs.length === 2 && reconfirmed.notices.length === 1, reconfirmed);
+  const changedPrice = await review("payer-review-price", "tick", secondWeek);
+  check("a new authoritative price revision pauses scheduled spending", changedPrice.status === "paused" && changedPrice.paused_reason === "price_changed" && changedPrice.runs.length === 0, changedPrice);
+  const lostGrant = await call("dispatch", { key: deniedRun.result.key, now: firstWeek + 60_000 }, "payer-review-revoked");
+  const releasedReview = await call("state", {}, "payer-review-revoked");
+  check("a withdrawn grant is rechecked at dispatch and releases pending scheduled capacity", lostGrant.code === "permission_withdrawn" && releasedReview.committed.$n === "0" && releasedReview.reconcile.ok, releasedReview);
 
   console.log("control: a racy object (await between read and write)");
   const racy = await Promise.all(Array.from({ length: 40 }, () => mf.dispatchFetch("http://ledger.invalid/racy?payer=racy", { method: "POST", body: JSON.stringify({ max: 10, cap: 100 }) }).then((r) => r.json())));
