@@ -6,7 +6,10 @@
 // Deny by default:
 //   - only the top-level keys in ALLOWED_KEYS may appear;
 //   - the bindings must be exactly the inventory's (bindings.v1.json);
-//   - the account must be the inventory's, and never the production account;
+//   - account mode "separate": the config's account must be the inventory's,
+//     and the deploy account never the production one; mode "shared" (a dated
+//     owner decision): the config names no account, and the deploy account
+//     must be exactly the production site's;
 //   - no string anywhere in the config may equal a production identifier
 //     (compared case-insensitively and with dashes removed, to catch
 //     look-alikes), read from the production wrangler.jsonc at check time;
@@ -30,6 +33,8 @@ export const ALLOWED_KEYS = new Set([
 const ENV_KEYS = new Set([...ALLOWED_KEYS].filter((k) => !["$schema", "env", "account_id", "main", "compatibility_date", "name"].includes(k)));
 const SECRETISH = /(SECRET|TOKEN|PASSWORD|PRIVATE|_KEY$|^KEY_|PEPPER|CREDENTIAL)/i;
 
+// A shared-account inventory must carry the owner's dated decision naming it.
+export const SHARED_DECISION = /^decided \d{4}-\d{2}-\d{2}\b.*\bshared\b/i;
 const norm = (s) => String(s).toLowerCase().replace(/-/g, "");
 const ACCOUNT_ID = /^[0-9a-f]{32}$/i;
 
@@ -136,6 +141,7 @@ export function inventoryProblems(inventory) {
     }
     for (const b of inv.bindings) if (b.type === "d1" && (b.id == null || b.id === "")) out.push({ code: "inventory", path: `environment_resources.${env}.ids`, detail: `no id for ${b.resource}` });
   }
+  if (inventory.account?.mode === "shared" && inventory.account.account_id !== undefined) out.push({ code: "inventory", path: "account.account_id", detail: "a shared-account inventory records no account id (it would be the production account's)" });
   return out;
 }
 
@@ -153,18 +159,37 @@ function checkOne(cfg, ctx, at, problems) {
   if (!isEnv && cfg.name !== wantName) add("wrong-name", "name", `expected ${wantName}`);
   if (!isEnv) {
     const acct = cfg.account_id;
-    if (inventory.account.mode !== "separate") add("account-mode-undecided", "account_id", `account mode ${inventory.account.mode} needs a recorded owner decision; only "separate" is accepted`);
-    if (typeof acct !== "string" || !acct) add("wrong-account", "account_id", "no account_id");
-    else if (acct !== inventory.account.account_id) add("wrong-account", "account_id", "account_id is not the inventory's intelligence account");
-    // The account a deploy will use, from the deploy environment, when the
-    // owner keeps the account id out of this public repository (#1073): the
-    // config and inventory then both hold the placeholder. Never echo it.
-    if (ctx.deployAccount !== undefined) {
-      const d = ctx.deployAccount;
-      const isPlaceholder = (v) => typeof v === "string" && v.startsWith(inventory.placeholder_prefix);
-      if (typeof d !== "string" || !ACCOUNT_ID.test(d)) add("deploy-account", "account_id", "the deploy environment's account id is missing or not a 32-character hex id");
-      else if (deny.some((x) => norm(d) === norm(x.value))) add("deploy-account", "account_id", "the deploy environment's account is the production account");
-      else if (!isPlaceholder(acct) && norm(acct) !== norm(d)) add("deploy-account", "account_id", "the deploy environment's account differs from the config's account_id");
+    const accountMode = inventory.account?.mode;
+    const d = ctx.deployAccount;
+    if (accountMode === "separate") {
+      if (typeof acct !== "string" || !acct) add("wrong-account", "account_id", "no account_id");
+      else if (acct !== inventory.account.account_id) add("wrong-account", "account_id", "account_id is not the inventory's intelligence account");
+      // The account a deploy will use, from the deploy environment, when the
+      // owner keeps the account id out of this public repository (#1073): the
+      // config and inventory then both hold the placeholder. Never echo it.
+      if (d !== undefined) {
+        const isPlaceholder = (v) => typeof v === "string" && v.startsWith(inventory.placeholder_prefix);
+        if (typeof d !== "string" || !ACCOUNT_ID.test(d)) add("deploy-account", "account_id", "the deploy environment's account id is missing or not a 32-character hex id");
+        else if (deny.some((x) => norm(d) === norm(x.value))) add("deploy-account", "account_id", "the deploy environment's account is the production account");
+        else if (!isPlaceholder(acct) && norm(acct) !== norm(d)) add("deploy-account", "account_id", "the deploy environment's account differs from the config's account_id");
+      }
+    } else if (accountMode === "shared" && SHARED_DECISION.test(String(inventory.account.decision || ""))) {
+      // Shared account (owner decision 2026-12-22, #1073): the intel resources
+      // are dedicated intel-* resources in the production site's account. The
+      // config names no account (an id here would publish it, and is a
+      // production identifier), so Wrangler takes the deploy environment's
+      // CLOUDFLARE_ACCOUNT_ID, which must be exactly the production account.
+      // Isolation inside the account is the exact binding allowlist and the
+      // production deny-list. Never echo either id.
+      if ("account_id" in cfg) add("wrong-account", "account_id", "in shared-account mode the config names no account_id; the deploy environment supplies it");
+      if (d !== undefined) {
+        const prodAccount = deny.find((x) => x.from === "account_id")?.value;
+        if (typeof d !== "string" || !ACCOUNT_ID.test(d)) add("deploy-account", "account_id", "the deploy environment's account id is missing or not a 32-character hex id");
+        else if (typeof prodAccount !== "string" || !ACCOUNT_ID.test(prodAccount)) add("deploy-account", "account_id", "the production account id cannot be read, so the shared account cannot be verified");
+        else if (d.toLowerCase() !== prodAccount.toLowerCase()) add("deploy-account", "account_id", "in shared-account mode the deploy environment's account must be the production site's account");
+      }
+    } else {
+      add("account-mode-undecided", "account_id", `account mode ${accountMode} needs a recorded owner decision ("separate", or "shared" with a dated decision naming it)`);
     }
     if (!isEnv && !insideIntel(configDir, cfg.main || "")) add("main-outside-intel", "main", `main ${cfg.main} resolves outside tools/intel`);
   }

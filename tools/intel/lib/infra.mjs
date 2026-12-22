@@ -34,6 +34,7 @@ export const DEPLOY_REASONS = Object.freeze([
   "resources-not-provisioned",
   "ingestion-not-stopped",
   "deploy-args-invalid",
+  "account-mode-mismatch",
 ]);
 
 // ---------------------------------------------------------------- JSONC
@@ -439,12 +440,33 @@ export function checkMigrations(files, opts = {}) {
 }
 
 // ---------------------------------------------------------------- deploy gate
-/** Until the shared-account isolation policy is independently reviewed,
- * a deploy targeting the site account (or an unrecognizable account) is refused.
- * Never return or log either identifier. */
+/** Account mode "separate": a deploy targeting the site account (or an
+ * unrecognizable account) is refused. Never return or log either identifier. */
 export function separateAccountVerified(target, productionAccount) {
   const valid = (s) => typeof s === "string" && /^[0-9a-f]{32}$/i.test(s);
   return valid(target) && valid(productionAccount) && target.toLowerCase() !== productionAccount.toLowerCase();
+}
+
+export const ACCOUNT_MODES = Object.freeze(["separate", "shared"]);
+
+/** The account a deploy would reach, by the recorded account mode.
+ *
+ * separate: the deploy environment's account must be well formed and not the
+ * production site's (separateAccountVerified).
+ *
+ * shared (owner decision 2026-12-22, #1073): the environment's account must be
+ * well formed and equal, in any letter case, to the production site's account,
+ * so a typo or any other account is refused; and the config must name no
+ * account_id, so Wrangler deploys to exactly the account checked here.
+ * Isolation inside the account is the INT-003 exact binding allowlist, the
+ * production deny-list and the provisioned-resource allowlist.
+ *
+ * Any other mode is refused. Never return or log an identifier. */
+export function deployAccountVerified({ mode, envAccount, configAccount, productionAccount }) {
+  const valid = (x) => typeof x === "string" && /^[0-9a-f]{32}$/i.test(x);
+  if (mode === "shared") return valid(envAccount) && valid(productionAccount) && envAccount.toLowerCase() === productionAccount.toLowerCase() && configAccount === undefined;
+  if (mode === "separate") return separateAccountVerified(envAccount, productionAccount);
+  return false;
 }
 
 /**
@@ -463,6 +485,7 @@ export function separateAccountVerified(target, productionAccount) {
  *   provisionedCheck,                checkProvisioned(top-level config)
  *   deployArgsOk,                    INT-003 deployArgsProblems on the workflow's deploy argv is empty
  *   credentialPresent, accountPresent, accountIsolationVerified  booleans only
+ *   inventoryAccountMode,            bindings.v1.json account.mode
  * }
  */
 export function deployDecision(input) {
@@ -488,9 +511,12 @@ export function deployDecision(input) {
   if (!pc || pc.ingestionStopped !== true) reasons.push("ingestion-not-stopped");
   if (input.deployArgsOk !== true) reasons.push("deploy-args-invalid");
   // No implicit authorization after provisioning. A missing or malformed hold
-  // is fail-closed; a shared-account deploy requires a separately reviewed gate.
+  // is fail-closed; only a reviewed pull request sets it false.
   if (c.deployment_hold !== false) reasons.push("deployment-held");
   if (input.accountIsolationVerified !== true) reasons.push("account-isolation-unverified");
+  // The deploy contract and the INT-003 inventory must record the same
+  // account mode, so changing it takes a reviewed edit to both.
+  if (!ACCOUNT_MODES.includes(c.account_mode) || input.inventoryAccountMode !== c.account_mode) reasons.push("account-mode-mismatch");
   return { allowed: reasons.length === 0, reasons: [...new Set(reasons)] };
 }
 
@@ -504,6 +530,7 @@ export function validateDeployContract(d, identities) {
   if (d?.allowed_event !== "workflow_dispatch") err("allowed-event", d?.allowed_event);
   if (d?.allowed_ref !== "refs/heads/main") err("allowed-ref", d?.allowed_ref);
   if (typeof d?.deployment_hold !== "boolean") err("deployment-hold", "explicit boolean required");
+  if (!ACCOUNT_MODES.includes(d?.account_mode)) err("account-mode", `${d?.account_mode}`);
   const cred = d?.credential || {};
   const pattern = new RegExp(identities.credential_name_pattern);
   if (!pattern.test(cred.name || "")) err("credential-name", cred.name);

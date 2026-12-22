@@ -78,7 +78,7 @@ const groups = {};
 for (const c of fx.cases) {
   const cfg = clone(baseCfg), inv = clone(baseInv);
   if (c.provisioned) {
-    cfg.account_id = inv.account.account_id = fx.provisioned.account_id;
+    if (inv.account.mode === "separate") cfg.account_id = inv.account.account_id = fx.provisioned.account_id;
     cfg.d1_databases[0].database_id = inv.bindings.find((b) => b.type === "d1").id = fx.provisioned.d1_id;
   }
   apply(cfg, c.ops);
@@ -135,11 +135,13 @@ console.log("committed config");
 const real = validate(baseCfg, { inventory: baseInv, production });
 check("NT-T13 baseline: tools/intel/infra/wrangler.jsonc passes in config mode", real.length === 0, real);
 const pre = validate(baseCfg, { inventory: baseInv, production, mode: "preflight" });
-check("preflight refuses the committed config, and only for its placeholders (nothing is provisioned)", pre.length > 0 && pre.every((p) => p.code === "placeholder"), pre);
+check("preflight: the committed top level passes (shared account, so no account_id; the D1 id is the provisioned one)", pre.length === 0, pre);
+const preStaging = validate(baseCfg, { inventory: baseInv, production, mode: "preflight", env: "intel-staging" });
+check("preflight --env intel-staging refuses the committed config, and only for its placeholders (staging is not provisioned)", preStaging.length > 0 && preStaging.every((p) => p.code === "placeholder"), preStaging);
 {
   // Staging provisioned (synthetic ids), production still UNPROVISIONED.
   const cfg = clone(baseCfg), inv = clone(baseInv);
-  cfg.account_id = inv.account.account_id = fx.provisioned.account_id;
+  if (inv.account.mode === "separate") cfg.account_id = inv.account.account_id = fx.provisioned.account_id;
   cfg.env["intel-staging"].d1_databases[0].database_id = inv.environment_resources["intel-staging"].ids["intel-metadata-db"] = fx.provisioned.d1_id;
   const st = validate(cfg, { inventory: inv, production, mode: "preflight", env: "intel-staging" });
   check("preflight --env intel-staging passes once staging is provisioned, while production is still unprovisioned", st.length === 0, st);
@@ -160,9 +162,11 @@ console.log("CLI");
 const cli = (...a) => spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", ...a], { cwd: root, encoding: "utf8" });
 const ok = cli();
 check("CLI: the committed config → exit 0", ok.status === 0 && /passes/.test(ok.stdout), ok.stdout + ok.stderr);
-const pf = cli("--preflight", "--json");
+const pf = cli("--preflight", "--env", "intel-staging", "--json");
 const pfj = JSON.parse(pf.stdout || "{}");
-check("CLI --preflight: exit 1, every problem is a placeholder", pf.status === 1 && pfj.mode === "preflight" && pfj.problems.length > 0 && pfj.problems.every((p) => p.code === "placeholder"), pf.stdout);
+check("CLI --preflight --env intel-staging: exit 1, every problem is a placeholder", pf.status === 1 && pfj.mode === "preflight" && pfj.problems.length > 0 && pfj.problems.every((p) => p.code === "placeholder"), pf.stdout);
+const pfTop = cli("--preflight", "--json");
+check("CLI --preflight (top level): exit 0 in shared-account mode", pfTop.status === 0, pfTop.stdout);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "intel-isolation-"));
 try {
   const bad = clone(baseCfg); bad.account_id = P.account;
@@ -263,31 +267,46 @@ for (const k of DEPLOY_ENV_OVERRIDES) check(`a deploy with ${k} set is refused (
 const OTHER_ACCOUNT = "ab".repeat(16);
 const acctPre = (cfg, deployAccount, inv = baseInv) => validate(cfg, { inventory: inv, production, mode: "preflight", deployAccount });
 const acctCodes = (r) => r.filter((p) => p.path === "account_id").map((p) => p.code);
-check("preflight with a separate deploy account: the placeholder account_id is resolved from it, not refused",
-  acctCodes(acctPre(baseCfg, OTHER_ACCOUNT)).length === 0 && acctCodes(acctPre(baseCfg)).includes("placeholder"), acctPre(baseCfg, OTHER_ACCOUNT));
-check("preflight refuses the production account as the deploy account (deploy-account), any letter case",
-  acctCodes(acctPre(baseCfg, P.account)).includes("deploy-account") && acctCodes(acctPre(baseCfg, P.account.toUpperCase())).includes("deploy-account"));
-check("preflight refuses a missing or malformed deploy account",
-  ["", "xyz", "ab".repeat(15), `${OTHER_ACCOUNT}0`, `UNPROVISIONED-intel-account`].every((a) => acctCodes(acctPre(baseCfg, a)).includes("deploy-account")));
+// Separate-account mode, kept for a later decision: the config and inventory
+// hold the placeholder and the deploy account comes from the environment.
+const sepInv = clone(baseInv);
+sepInv.account = { mode: "separate", account_id: "UNPROVISIONED-intel-account", decision: "decided 2026-12-19 by the designated owner: separate account (option A)" };
+const sepCfg = { ...clone(baseCfg), account_id: "UNPROVISIONED-intel-account" };
+check("separate mode: with a separate deploy account the placeholder account_id is resolved from it, not refused",
+  acctCodes(acctPre(sepCfg, OTHER_ACCOUNT, sepInv)).length === 0 && acctCodes(acctPre(sepCfg, undefined, sepInv)).includes("placeholder"), acctPre(sepCfg, OTHER_ACCOUNT, sepInv));
+check("separate mode: the production account as the deploy account is refused (deploy-account), any letter case",
+  acctCodes(acctPre(sepCfg, P.account, sepInv)).includes("deploy-account") && acctCodes(acctPre(sepCfg, P.account.toUpperCase(), sepInv)).includes("deploy-account"));
+check("separate mode: a missing or malformed deploy account is refused",
+  ["", "xyz", "ab".repeat(15), `${OTHER_ACCOUNT}0`, `UNPROVISIONED-intel-account`].every((a) => acctCodes(acctPre(sepCfg, a, sepInv)).includes("deploy-account")));
 {
-  const recorded = clone(baseCfg), inv = clone(baseInv);
+  const recorded = clone(sepCfg), inv = clone(sepInv);
   recorded.account_id = inv.account.account_id = "cd".repeat(16);
-  check("with a recorded account_id, the deploy account must equal it",
+  check("separate mode: with a recorded account_id, the deploy account must equal it",
     acctCodes(acctPre(recorded, "cd".repeat(16), inv)).length === 0 && acctCodes(acctPre(recorded, OTHER_ACCOUNT, inv)).includes("deploy-account"));
 }
+// Shared-account mode (the shipped inventory, owner decision 2026-12-22).
+check("shared mode: the production account as the deploy account passes, any letter case",
+  acctCodes(acctPre(baseCfg, P.account)).length === 0 && acctCodes(acctPre(baseCfg, P.account.toUpperCase())).length === 0, acctPre(baseCfg, P.account));
+check("shared mode: any other well-formed deploy account is refused (deploy-account)", acctCodes(acctPre(baseCfg, OTHER_ACCOUNT)).includes("deploy-account"));
+check("shared mode: a missing, malformed or padded deploy account is refused",
+  ["", "xyz", `${P.account}0`, ` ${P.account}`, P.account.slice(1), "UNPROVISIONED-intel-account"].every((a) => acctCodes(acctPre(baseCfg, a)).includes("deploy-account")));
+check("shared mode: an account_id in the config is refused even when it is the deploy account",
+  acctCodes(acctPre({ ...clone(baseCfg), account_id: P.account }, P.account)).includes("wrong-account"));
+check("shared mode: an unreadable production account refuses the deploy account",
+  acctCodes(validate(baseCfg, { inventory: baseInv, production: { ...production, account_id: undefined }, mode: "preflight", deployAccount: P.account })).includes("deploy-account"));
 check("a deploy account is for the preflight only",
   (() => { try { validate(baseCfg, { inventory: baseInv, production, deployAccount: OTHER_ACCOUNT }); return false; } catch { return true; } })());
 {
-  const env = { ...process.env, CLOUDFLARE_ACCOUNT_ID: OTHER_ACCOUNT };
+  const env = { ...process.env, CLOUDFLARE_ACCOUNT_ID: P.account };
   delete env.CLOUDFLARE_ENV;
   const run = (...a) => spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", ...a], { cwd: root, encoding: "utf8", env });
   const r = run("--preflight", "--account-from-env", "--json", "--", "deploy", "--config", "tools/intel/infra/wrangler.jsonc");
   const j = JSON.parse(r.stdout || "{}");
-  check("CLI --preflight --account-from-env: the account is not refused as a placeholder, and the id is never printed",
-    !(j.problems || []).some((p) => p.path === "account_id") && !r.stdout.includes(OTHER_ACCOUNT) && !r.stderr.includes(OTHER_ACCOUNT), r.stdout);
-  const prod = spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", "--preflight", "--account-from-env", "--json"], { cwd: root, encoding: "utf8", env: { ...env, CLOUDFLARE_ACCOUNT_ID: P.account } });
-  check("CLI --account-from-env with the production account → exit 1, deploy-account, value not printed",
-    prod.status === 1 && JSON.parse(prod.stdout || "{}").problems?.some((p) => p.code === "deploy-account") && !prod.stdout.includes(P.account));
+  check("CLI --preflight --account-from-env with the production (shared) account: exit 0, and the id is never printed",
+    r.status === 0 && !(j.problems || []).some((p) => p.path === "account_id") && !r.stdout.includes(P.account) && !r.stderr.includes(P.account), r.stdout);
+  const other = spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", "--preflight", "--account-from-env", "--json"], { cwd: root, encoding: "utf8", env: { ...env, CLOUDFLARE_ACCOUNT_ID: OTHER_ACCOUNT } });
+  check("CLI --account-from-env with another account → exit 1, deploy-account, neither value printed",
+    other.status === 1 && JSON.parse(other.stdout || "{}").problems?.some((p) => p.code === "deploy-account") && ![P.account, OTHER_ACCOUNT].some((v) => other.stdout.includes(v)));
   const ov = spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", "--no-imports", "--json", "--", "deploy", "--config", "tools/intel/infra/wrangler.jsonc"], { cwd: root, encoding: "utf8", env: { ...env, WRANGLER_CI_OVERRIDE_NAME: "defiscoring" } });
   check("CLI -- deploy with WRANGLER_CI_OVERRIDE_NAME set → exit 1, deploy-env", ov.status === 1 && JSON.parse(ov.stdout || "{}").problems?.some((p) => p.code === "deploy-env"), ov.stdout);
   check("CLI --account-from-env without --preflight is a usage error (exit 2)", run("--account-from-env").status === 2);
