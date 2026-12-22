@@ -12,6 +12,7 @@
 
 import crypto from "node:crypto";
 import { referenceExtractor } from "./extract.mjs";
+import { isHeldoutPath } from "../lib/heldout-policy.js";
 
 export const SCHEMA = "intel.code-index.v1";
 export const CHUNK_LINES = 60;
@@ -101,7 +102,7 @@ function resolveAll(files, paths) {
 /** Clean build of one snapshot. */
 export function build(snapshot, { extractor = referenceExtractor } = {}) {
   const files = {};
-  for (const p of snapshot.paths()) files[p] = extractFile(snapshot, p, extractor);
+  for (const p of snapshot.paths()) if (!isHeldoutPath(p)) files[p] = extractFile(snapshot, p, extractor);
   resolveAll(files, Object.keys(files));
   return finish(snapshot.commit, extractor, files);
 }
@@ -129,7 +130,7 @@ export function update(prev, snapshot, { extractor = referenceExtractor, base = 
     const gone = Object.keys(prev.files).filter((p) => !idx.files[p]);
     return { ...idx, parent: prev.commit, delta: { added: all.filter((p) => !prev.files[p]), changed: all.filter((p) => prev.files[p]), deleted: gone, reresolved: all, affected: [...new Set([...all, ...gone])].sort(), full_rebuild: true } };
   }
-  const now = snapshot.paths();
+  const now = snapshot.paths().filter((p) => !isHeldoutPath(p));
   const nowSet = new Set(now);
   const added = [], changed = [], unchanged = [];
   for (const p of now) { const old = prev.files[p]; if (!old) added.push(p); else if (old.blob !== snapshot.blob(p)) changed.push(p); else unchanged.push(p); }

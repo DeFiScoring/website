@@ -13,6 +13,7 @@
 
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { HELDOUT_PATHS } from "../lib/heldout-policy.js";
 
 export const blobId = (text) => {
   const buf = Buffer.from(text, "utf8");
@@ -23,10 +24,7 @@ export const blobId = (text) => {
 export const ALWAYS_EXCLUDED = Object.freeze([
   /(^|\/)node_modules\//,
   /(^|\/)\.git\//,
-  // Held-out evaluation material (INT-036, INT-062) must never become
-  // retrievable knowledge. A directory named heldout, held-out or
-  // eval-answers anywhere in a path is outside every index.
-  /(^|\/)(heldout|held-out|eval-answers)\//,
+  ...HELDOUT_PATHS,
 ]);
 
 export const DEFAULT_MAX_BYTES = 512 * 1024;
