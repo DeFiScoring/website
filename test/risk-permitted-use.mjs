@@ -42,6 +42,33 @@ const matrix = [
   check("redacted approval matrix: unresolved by default, review references opaque", red.rows[0].state === "unresolved" && red.rows[0].reviewer_role === "unresolved" && red.rows[1].review_ref === "opaque");
   check("gate keys include use, product, jurisdiction and method", gateKey(matrix[0]) === "information_only_research|public_ratings|XA|m1");
 }
+// Regression cases for S18-F09/F10 (#986). The matrix and all reviewers are synthetic.
+{
+  const base = matrix[0];
+  const req = { use: base.use, product: base.product, jurisdiction: base.jurisdiction, method_version: base.method_version };
+  const run = (over = {}, request = {}, clock = { now }) => decide([{ ...base, ...over }], { ...req, ...request }, clock);
+  check("missing decision clock fails closed", run({}, {}, {}).reason === "assessment_time_invalid");
+  check("missing clock object fails closed", decide([base], req).reason === "assessment_time_invalid");
+  check("invalid decision timestamp fails closed", run({}, {}, { now: "invalid" }).reason === "assessment_time_invalid");
+  check("impossible calendar day fails closed", run({}, {}, { now: "2026-02-30T00:00:00Z" }).reason === "assessment_time_invalid");
+  check("timezone-less clock fails closed", run({}, {}, { now: "2026-12-15T00:00:00" }).reason === "assessment_time_invalid");
+  check("unparseable expiry fails closed", run({ expires_at: "2026-13-45" }).reason === "assessment_expiry_invalid");
+  check("impossible expiry date fails closed", run({ expires_at: "2027-02-30" }).reason === "assessment_expiry_invalid");
+  check("missing expiry fails closed", run({ expires_at: null }).reason === "assessment_expiry_invalid");
+  check("expiry boundary is inclusive", run({ expires_at: now }).reason === "assessment_expired");
+  check("one millisecond before expiry remains eligible", run({ expires_at: "2026-12-15T00:00:00.001Z" }).decision === "permitted");
+  check("explicit offset represents the same expiry instant", run({ expires_at: "2026-12-15T03:00:00+03:00" }).reason === "assessment_expired");
+  check("case and whitespace cannot bypass credit prohibition", run({}, { kind: " Automated_Credit_Decision " }).decision === "prohibited");
+  check("case and whitespace cannot turn personal advice into permission", run({}, { kind: " PERSONAL_ADVICE " }).decision === "unanswered");
+  check("claims match either letter case", run({ disallowed_claims: [" Guaranteed "] }, { claims: ["GUARANTEED returns"] }).reason === "disallowed_claim");
+  check("malformed claims are blocked", run({}, { claims: [null] }).reason === "claim_policy_invalid");
+  check("missing disallowed-claims policy is blocked", run({ disallowed_claims: null }).reason === "claim_policy_invalid");
+  check("external distribution cannot use an invalid review date", run({ decision_date: "not a date" }, { distribution: "external" }).reason === "external_distribution_requires_qualified_dated_review");
+  check("a future review date cannot authorize external distribution", run({ decision_date: "2026-12-16" }, { distribution: "external" }).reason === "external_distribution_requires_qualified_dated_review");
+  check("external distribution spelling cannot bypass missing review", run({ review_ref: null }, { distribution: " External " }).reason === "external_distribution_requires_qualified_dated_review");
+  check("dated synthetic review with an unexpired assessment remains eligible", run({}, { distribution: "external" }).decision === "permitted");
+  check("redistribution requires explicit boolean permission", run({ redistribution_permitted: "false" }, { redistribution: true }).reason === "redistribution_not_permitted");
+}
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
