@@ -113,24 +113,35 @@ export async function runPlan(store, ctx) {
   };
   if (plan.max_calls === 0) return { status: 'deterministic_only', calls: 0, deterministic };
 
-  const res = ledger.reserve({ key: ctx.quote_key, scope: ctx.scope, now: ctx.now });
+  const res = await ledger.reserve({ key: ctx.quote_key, scope: ctx.scope, now: ctx.now });
   if (!res.ok) return { status: 'not_reserved', reason: res.code, deterministic, calls: 0 };
   const job = res.job;
   let run = store.runs.get(job.job_id);
   if (!run) {
+    const per = job.max_nano / BigInt(plan.tasks.length);
+    const al = await ledger.allocate(ctx.quote_key, plan.tasks.map((t) => ({ task: t.task, max_nano: per })));
+    if (!al.ok) return { status: 'not_reserved', reason: al.code, deterministic, calls: 0 };
+    const d = await ledger.dispatch(ctx.quote_key, ctx.clock?.() ?? ctx.now);
+    if (!d.ok) return { status: 'not_dispatched', reason: d.code, deterministic, calls: 0 };
     run = { job_id: job.job_id, tasks: new Map(), receipts: [], records: [], settled: null, epoch: ctx.epoch };
     store.runs.set(job.job_id, run);
-    const per = job.max_nano / BigInt(plan.tasks.length);
-    const al = ledger.allocate(ctx.quote_key, plan.tasks.map((t) => ({ task: t.task, max_nano: per })));
-    if (!al.ok) return { status: 'not_reserved', reason: al.code, deterministic, calls: 0 };
-    const d = ledger.dispatch(ctx.quote_key);
-    if (!d.ok) return { status: 'not_dispatched', reason: d.code, deterministic, calls: 0 };
   }
   if (run.settled) {
     if (sourceTask && !readNews()) return { status: 'halted', reason: 'rights_denied', deterministic, calls: 0 };
     return { ...run.settled, resumed: true };
   }
+  if (run.running) return { status: 'already_running', deterministic, calls: 0 };
+  run.running = true;
+  try {
+    return await executeRun(run, ctx, readNews);
+  } finally {
+    run.running = false;
+  }
+}
 
+async function executeRun(run, ctx, readNews) {
+  const { plan, ledger, deterministic } = ctx;
+  if (run.pendingSettlement) return finishSettlement(run, ctx);
   let calls = 0;
   let approved = [];
   // Bounded execution (S08): a run-level wall-clock deadline on top of each
@@ -168,7 +179,7 @@ export async function runPlan(store, ctx) {
     if (!pin.ok) { run.tasks.set(t.task, { task: t.task, state: 'unavailable', reason: pin.code }); continue; }
     // The deadline stops new calls only; reconciling an uncertain attempt above makes no call and is never skipped.
     if (timeLeft() <= 0) { run.halted = 'deadline'; break; }
-    const request_id = `${job.job_id}:${t.task}`;
+    const request_id = `${run.job_id}:${t.task}`;
     const a = await runAttempt(ctx.binding, { model: t.model, messages: messagesFor(t.prompt_hash, input),
       max_tokens: t.limits.output_tokens, request_id, timeout_ms: callTimeout(), signal: ctx.signal, now: ctx.now });
     calls++;
@@ -210,7 +221,7 @@ export async function runPlan(store, ctx) {
     if (!x.output.claims.length) x.reason = 'empty_result';
     else if (!useful) x.reason = 'no_supported_claim';
     if (mine.some((v) => v.critical)) x.reason = 'critical_flag';
-    run.records.push({ run: job.job_id, task: x.task, model: x.receipt.model, schema: OUTPUT_SCHEMA, receipt: x.receipt.request_id,
+    run.records.push({ run: run.job_id, task: x.task, model: x.receipt.model, schema: OUTPUT_SCHEMA, receipt: x.receipt.request_id,
       source_refs: [...new Set(x.output.claims.flatMap((c) => c.sources || []))], result_digest: hashOf(x.output) });
   }
 
@@ -226,7 +237,7 @@ export async function runPlan(store, ctx) {
   if (editorTask && !run.halted && accepted.length && !run.tasks.has('editor')) {
     // Claim ids are model-chosen and may collide across tasks: look up by task and id.
     const visible = accepted.map((x) => ({ task: x.task, claims: x.output.claims.filter((c) => verification.results.find((v) => v.task === x.task && v.claim_id === c.id)?.class === 'supported') }));
-    const request_id = `${job.job_id}:editor`;
+    const request_id = `${run.job_id}:editor`;
     const a = await runAttempt(ctx.binding, { model: editorTask.model, messages: [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: JSON.stringify({ approved: visible }) }], max_tokens: editorTask.limits.output_tokens, request_id, timeout_ms: callTimeout(), signal: ctx.signal, now: ctx.now });
     calls++;
     if (a.receipt) run.receipts.push(a.receipt);
@@ -236,7 +247,7 @@ export async function runPlan(store, ctx) {
     try { ed = p.ok ? checkEditor(p.output.summary || '', verification, { selected: accepted.map((x) => x.task) }) : { accepted: false, reason: p.code }; }
     catch { ed = { accepted: false, reason: 'editor_check_error' }; }
     run.tasks.set('editor', { task: 'editor', state: ed.accepted ? 'accepted' : 'rejected', reason: ed.reason ?? null, request_id, receipt: a.receipt });
-    if (ed.accepted) { narrative = ed; run.records.push({ run: job.job_id, task: 'editor', model: a.receipt.model, schema: OUTPUT_SCHEMA, receipt: request_id, source_refs: [], result_digest: ed.text_digest }); }
+    if (ed.accepted) { narrative = ed; run.records.push({ run: run.job_id, task: 'editor', model: a.receipt.model, schema: OUTPUT_SCHEMA, receipt: request_id, source_refs: [], result_digest: ed.text_digest }); }
   }
 
   // Price only accepted work; everything else is waived. Settle once.
@@ -246,25 +257,33 @@ export async function runPlan(store, ctx) {
   const anyAccepted = acceptedIds.size > 0;
   const uncertain = [...run.tasks.values()].some((x) => x.state === 'uncertain');
   if (uncertain && !run.halted) {
-    ledger.markUncertain(ctx.quote_key);
-    return { status: 'uncertain', job_id: job.job_id, calls, deterministic, tasks: summarize(run) };
+    await ledger.markUncertain(ctx.quote_key);
+    return { status: 'uncertain', job_id: run.job_id, calls, deterministic, tasks: summarize(run) };
   }
-  const settle = ledger.settle(ctx.quote_key, { nano: anyAccepted ? priced.nano : 0n, accepted_digest: anyAccepted ? hashOf([...acceptedIds].sort()) : null,
-    rate_revision: ctx.scope.rate_revision, callback_id: `${job.job_id}:settle` }, ctx.now);
   const out = {
     status: run.halted ? 'halted' : verification.blocked && !anyAccepted ? 'fallback' : 'complete',
     reason: run.halted ?? null,
-    job_id: job.job_id, calls, deterministic,
+    job_id: run.job_id, calls, deterministic,
     narrative: narrative ? narrative.text : null,
     verification: { supported: verification.results.filter((v) => v.class === 'supported').map((v) => ({ claim_id: v.claim_id, kind: v.kind, subject: v.subject, value: v.value })),
       disagreements: verification.disagreements, critical: verification.critical.map((c) => ({ claim_id: c.claim_id, critical: c.critical, rule: c.rule })), inserted: verification.inserted },
-    fallback: verification.blocked ? fallback(deterministic, verification, { run_id: job.job_id }) : null,
+    fallback: verification.blocked ? fallback(deterministic, verification, { run_id: run.job_id }) : null,
     records: run.records,
-    charge: { charged_nano: settle.charged_nano ?? 0n, released_nano: settle.released_nano ?? 0n, reason: settle.reason ?? null },
     tasks: summarize(run),
   };
-  run.settled = out;
-  return out;
+  const settlement = { nano: anyAccepted ? priced.nano : 0n, accepted_digest: anyAccepted ? hashOf([...acceptedIds].sort()) : null,
+    rate_revision: ctx.scope.rate_revision, callback_id: `${run.job_id}:settle` };
+  run.pendingSettlement = { settlement, out };
+  return finishSettlement(run, ctx);
+}
+
+async function finishSettlement(run, ctx) {
+  const { settlement, out } = run.pendingSettlement;
+  const result = await ctx.ledger.settle(ctx.quote_key, settlement, ctx.now);
+  if (!result.ok) return { status: 'settlement_pending', reason: result.code, job_id: run.job_id, calls: out.calls, deterministic: ctx.deterministic };
+  run.settled = { ...out, charge: { charged_nano: result.charged_nano ?? 0n, released_nano: result.released_nano ?? 0n, reason: result.reason ?? null } };
+  run.pendingSettlement = null;
+  return run.settled;
 }
 
 function summarize(run) {

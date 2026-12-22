@@ -5,6 +5,7 @@ import * as A from "../worker/lib/agent-plan.js";
 import * as O from "../worker/lib/agent-orchestrator.js";
 import * as C from "../worker/lib/claim-verify.js";
 import { PayerLedger } from "../worker/lib/usage-ledger.js";
+import { payerLedgerClient } from "../worker/lib/payer-ledger-client.js";
 import { PRICE_BOOK } from "../worker/lib/usage-pricebook.js";
 
 let pass = 0, fail = 0;
@@ -91,6 +92,40 @@ const L3 = mkLedger();
 const first = await O.runPlan(store, base({ binding: b3, ledger: L3, current_view: cv }));
 const again = await O.runPlan(store, base({ binding: b3, ledger: L3, current_view: cv }));
 check("resuming the same quote returns the stored result: no new call, no second charge", again.resumed && b3.calls.length === 4 && L3.statement().exact_nano === first.charge.charged_nano, { calls: b3.calls.length });
+
+console.log("#858 asynchronous payer authority and dispatch");
+const unavailableBinding = mock();
+const unavailableRun = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, ledger: payerLedgerClient(null, "pay_1"), binding: unavailableBinding }));
+check("unavailable payer authority fails before model dispatch", unavailableRun.reason === "authority_unavailable" && unavailableBinding.calls.length === 0, unavailableRun);
+const authorityLedger = mkLedger();
+let omitSettlementReply = true;
+const remote = {
+  reserve: async (args) => authorityLedger.reserve(args),
+  allocate: async (key, tasks) => authorityLedger.allocate(key, tasks),
+  dispatch: async (key) => authorityLedger.dispatch(key),
+  async settle(key, priced, now) {
+    const result = authorityLedger.settle(key, priced, now);
+    if (omitSettlementReply) {
+      omitSettlementReply = false;
+      return { ok: false, code: "authority_unavailable" };
+    }
+    return result;
+  },
+};
+let signalStarted, finishModel;
+const modelStarted = new Promise((resolve) => { signalStarted = resolve; });
+const modelResult = new Promise((resolve) => { finishModel = resolve; });
+const gated = mock({ behaviour: { portfolio: () => { signalStarted(); return modelResult; } } });
+const asyncStore = O.emptyRunStore();
+const asyncContext = base({ plan: single, current_view: cv, ledger: remote, binding: gated, timeout_ms: 1000 });
+const running = O.runPlan(asyncStore, asyncContext);
+await modelStarted;
+const overlap = await O.runPlan(asyncStore, asyncContext);
+check("inference begins after dispatch and overlapping requests cannot repeat it", authorityLedger.jobs.get("q1")?.state === "dispatched" && overlap.status === "already_running" && gated.calls.length === 1, overlap);
+finishModel({ choices: [{ message: { content: JSON.stringify(good.portfolio) }, finish_reason: "stop" }], usage: { prompt_tokens: 2000, completion_tokens: 350 } });
+const pending = await running;
+const recovered = await O.runPlan(asyncStore, asyncContext);
+check("a lost settlement reply retries the same capture without repeating the model call", pending.status === "settlement_pending" && recovered.charge?.charged_nano === 2_525_000n && gated.calls.length === 1 && authorityLedger.journal.filter((entry) => entry.kind === "capture").length === 1, { pending, recovered });
 
 console.log("#863 forbidden output, envelope, epoch");
 const evil = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, binding: mock({ outputs: { ...good, portfolio: { claims: [], actions: [{ transfer: "all" }] } } }) }));

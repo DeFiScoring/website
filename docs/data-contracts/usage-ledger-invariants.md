@@ -50,7 +50,9 @@ Amounts are integer nano-USD (10⁻⁹ USD). Rounding happens only on the statem
 | # | Invariant | Check |
 |---|---|---|
 | B1 | held + captured − refunded never exceeds any nested cap: payer, invoice capacity, member, book, and every named ceiling | `I15` (400 × 40 seeded operations); `usage-ledger` 2,000 × 50 |
-| B2 | Reservation is atomic per payer. In workerd, 40 concurrent reserves against a cap of 10 give exactly 10 | `payer-ledger-do` 11 |
+| B2 | Reservation, pending dispatch and the idempotency index commit in one SQLite transaction per payer. In workerd, 40 concurrent reserves against a cap of 10 give exactly 10 | `payer-ledger-do` |
+| B3 | The Durable Object validates policy, membership and permission from the trusted authority at admission. Dispatch rechecks permission and quote expiry before claiming the pending effect | `payer-ledger-do`, `agent-orchestrator` |
+| B4 | The active period has its own caps. Older holds and their captures remain in the period that reserved them. Job keys and callback IDs remain unique across periods | `payer-ledger-do` |
 | I7 | A person can set their own monthly ceiling (`member:<id>`). It counts all of that member's work in the period, including work started before it was set | `I7` |
 | I8 | Lowering or removing a ceiling never cuts an existing hold. Nothing new is reserved above it | `I8` |
 | I9 | A recurring review reserves only under its own ceiling (`recurring:<consent>`), separate from interactive use. When that ceiling is spent, the AI section is skipped with a nonbillable notice, and alerts and the draft continue | `I9`; `usage-statement` (#861) |
@@ -109,8 +111,22 @@ Amounts are integer nano-USD (10⁻⁹ USD). Rounding happens only on the statem
 
 The free daily neuron allowance is per account, so the per-run figure ignores it (conservative). The model prices nothing that has no dated source.
 
-## Not covered (stated)
+## #858 reservation verification (2026-12-22)
 
-- **True distributed concurrency** is exercised in local workerd only (`payer-ledger-do`). The Durable Object is not bound in `wrangler.jsonc` (S03, owner-approved binding).
-- **The provider export format is assumed.** The fixtures use a per-request row. Whether Cloudflare offers per-request usage export, and in what form, is unverified. The `usage` object of the binding response is not documented for these models (`workers-ai-usage.md`).
-- No live AI call, no real price, no collection.
+The fixture worker binds one SQLite Durable Object per payer and injects trusted payer configuration. The caller supplies its authorized identity and accepted quote. Period, membership versions, allowed members, caps and tariff come from the binding. Policy changes use a new policy revision. No reservation or dispatch falls back to D1 or a cached balance. D1 remains a reporting projection.
+
+**Serialized replay.** `test/usage-ledger.mjs` runs 2,000 seeds (`1` through `2,000`) with 50 transitions each. The synthetic caps are 100,000,000 nano-USD per payer, 91,000,000 invoice capacity, 60,000,000 per member, and 86,000,000 and 40,000,000 for the two books. All 100,000 transitions stayed within those caps. Holds, captures and refunds reconciled after each sequence.
+
+**Concurrent requests in local workerd.** `test/payer-ledger-do.mjs` sends overlapping Worker requests to the SQLite Durable Object. It verifies the following expectations with synthetic identities and amounts.
+
+| Fixture | Expected | Observed |
+|---|---|---|
+| 40 distinct reservations of 10,000,000 nano-USD against a 100,000,000 payer cap | Admit 10 and refuse 30 | 10 admitted, 30 refused, 100,000,000 committed after restart |
+| Two reservations of 60,000,000 nano-USD against the same payer cap | Admit one | One admitted |
+| 20 submissions of the same quote key, then submissions with changed maximum, tariff, rate, membership or month | One original job, exact replays, changes refused | One job, 19 replays, each change returned `idempotency_conflict` |
+| Membership changes after reservation, quote expires before dispatch, or authority disappears | No dispatch. A persisted balance cannot authorize new spend | `stale_membership`, `quote_expired` and `authority_unavailable` respectively |
+| December keeps a dispatched 10,000,000 hold as January reserves 100,000,000. The December callback is delivered 10 times and then submitted against January | One December capture, full independent January hold, callback rejected against another job | December captured 2,000,000 and released 8,000,000. January stayed at 100,000,000 held. Nine deliveries were duplicates and the cross-job callback conflicted |
+
+The orchestrator fixture checks that inference starts only after the ledger grants dispatch and that a lost settlement reply retries the same callback without repeating inference.
+
+The workerd evidence covers one runtime and a SQLite restart. Cross-colo routing, migration of deployed objects and a live authority binding require separate verification. The production Worker configuration has no payer binding. The provider export format remains a fixture assumption. [Workers AI usage review](workers-ai-usage.md)

@@ -117,9 +117,20 @@ export class PayerLedger {
   }
 
   reserve({ key, scope, now }) {
-    const fp = hashOf({ member: scope.member_id, book: scope.book_id, tariff: scope.tariff_revision, max: String(scope.max_nano), plan: scope.plan_hash });
+    const fp = hashOf({ member: scope.member_id, book: scope.book_id, tariff: scope.tariff_revision, rate: scope.rate_revision,
+      period: scope.period, policy: scope.policy_version, membership: scope.membership_version, ceiling: scope.ceiling_id ?? null,
+      acceptance: scope.acceptance?.ref ?? null, max: String(scope.max_nano), plan: scope.plan_hash });
     const prior = this.jobs.get(key);
-    if (prior) return prior.fingerprint === fp ? { ok: true, job: prior, replay: true } : { ok: false, code: 'idempotency_conflict' };
+    if (prior) {
+      // Snapshots written before the additional scope fields retain their original replay contract.
+      const legacy = prior.quote_expires_at === undefined;
+      if (legacy && (scope.period !== this.period || scope.rate_revision !== prior.rate_revision || scope.policy_version !== prior.policy_version)) {
+        return { ok: false, code: 'idempotency_conflict' };
+      }
+      const expected = legacy
+        ? hashOf({ member: scope.member_id, book: scope.book_id, tariff: scope.tariff_revision, max: String(scope.max_nano), plan: scope.plan_hash }) : fp;
+      return prior.fingerprint === expected ? { ok: true, job: prior, replay: true } : { ok: false, code: 'idempotency_conflict' };
+    }
     if (this.frozen) return { ok: false, code: 'frozen', reason: this.frozen };
     if (!this.authority_available) return { ok: false, code: 'authority_unavailable' };
     if (scope.policy_version !== this.policy_version) return { ok: false, code: 'stale_policy' };
@@ -148,7 +159,8 @@ export class PayerLedger {
     }
     // Hold, run state and pending dispatch are written together (one DO transaction).
     const job = { key, job_id: 'run_' + hashOf({ payer: this.payer_id, key }).slice(7, 27), fingerprint: fp, member_id: scope.member_id, book_id: scope.book_id,
-      tariff_revision: scope.tariff_revision, rate_revision: scope.rate_revision, policy_version: scope.policy_version, max_nano: max,
+      tariff_revision: scope.tariff_revision, rate_revision: scope.rate_revision, policy_version: scope.policy_version,
+      membership_version: scope.membership_version, quote_expires_at: scope.quote_expires_at, max_nano: max,
       tariff_multiplier: this.tariff_multiplier, // fixed at quote time (#856)
       ceiling_ids, acceptance_ref: scope.acceptance?.ref ?? null, acceptance_kind: scope.acceptance?.kind ?? null,
       allocations: null, state: 'reserved', pending_dispatch: true, captured_nano: 0n, refunded_nano: 0n, attempts: [], reserved_at: now };
@@ -160,6 +172,7 @@ export class PayerLedger {
   allocate(key, tasks) {
     const j = this.jobs.get(key);
     if (!j || j.state !== 'reserved') return { ok: false, code: 'not_reserved' };
+    if (!Array.isArray(tasks) || tasks.length === 0) return { ok: false, code: 'invalid_allocation' };
     // Each fanned-out task has a positive ceiling of its own; a negative or zero
     // entry cannot offset another task above the signed maximum (#860).
     const names = new Set();
@@ -179,6 +192,7 @@ export class PayerLedger {
   dispatch(key) {
     const j = this.jobs.get(key);
     if (this.frozen) return { ok: false, code: 'frozen' };
+    if (!this.authority_available) return { ok: false, code: 'authority_unavailable' };
     if (!j) return { ok: false, code: 'no_reservation' };
     if (j.state === 'uncertain') return { ok: false, code: 'outcome_unknown' };
     if (j.state === 'released') return { ok: false, code: 'released', reason: j.no_charge_reason ?? null };
@@ -231,7 +245,9 @@ export class PayerLedger {
     if (!j) return { ok: false, code: 'no_reservation' };
     if (priced.callback_id && this.callbacks.has(priced.callback_id)) {
       // A callback id belongs to one job; replaying it against another is a conflict, not a duplicate (#859).
-      return this.callbacks.get(priced.callback_id) === key ? { ok: true, duplicate: true, job: j } : { ok: false, code: 'callback_conflict' };
+      return this.callbacks.get(priced.callback_id) === key
+        ? { ok: true, duplicate: true, job: j, charged_nano: j.captured_nano, released_nano: j.max_nano - j.captured_nano, reason: j.no_charge_reason }
+        : { ok: false, code: 'callback_conflict' };
     }
     if (!['dispatched', 'uncertain'].includes(j.state)) return { ok: false, code: `cannot_settle_${j.state}` };
     // Usage must name the price-book revision it was priced on, and it must be the one the job
@@ -240,9 +256,13 @@ export class PayerLedger {
     // id stays free, so a correctly priced settlement can follow.
     if (priced.rate_revision == null) return { ok: false, code: 'rate_revision_missing' };
     if (priced.rate_revision !== j.rate_revision) return { ok: false, code: 'rate_revision_mismatch', expected: j.rate_revision, got: priced.rate_revision };
-    // Recorded only once the job can settle, so an early callback cannot consume the id of the real one.
+    let charge = null;
+    try {
+      if (priced.nano != null) charge = BigInt(priced.nano) * j.tariff_multiplier;
+    } catch { return { ok: false, code: 'invalid_usage_amount' }; }
+    if (charge !== null && charge < 0n) return { ok: false, code: 'invalid_usage_amount' };
+    // Only a valid settlement can consume its callback id.
     if (priced.callback_id) this.callbacks.set(priced.callback_id, key);
-    const charge = priced.nano === null || priced.nano === undefined ? null : BigInt(priced.nano) * j.tariff_multiplier;
     let reason = null;
     if (charge === null) reason = 'missing counters';
     else if (charge > j.max_nano) reason = 'calculation above the cap';

@@ -6,6 +6,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { payerLedgerClient } from "../worker/lib/payer-ledger-client.js";
 
 let pass = 0, fail = 0;
 const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d)}`); };
@@ -13,11 +14,17 @@ const dir = mkdtempSync(path.join(tmpdir(), "ledger-do-"));
 const out = path.join(dir, "worker.js");
 await build({ entryPoints: [new URL("./fixtures/usage-do/entry.js", import.meta.url).pathname], bundle: true, format: "esm", outfile: out, platform: "neutral", logLevel: "silent" });
 const persist = path.join(dir, "do-state");
-const start = () => new Miniflare({ ...convertV4MiniflareOptions({ modules: true, modulesRoot: dir, scriptPath: out, compatibilityDate: "2026-01-01",
-  durableObjects: { LEDGER: { className: "PayerLedgerDO", useSQLite: true }, RACY: { className: "RacyLedgerDO" } } }), resourcePersistencePath: persist });
 const NOW = Date.parse("2026-12-15T12:00:00Z");
+const JAN = Date.parse("2027-01-01T00:00:00Z");
 const M = 1_000_000n;
-const init = { payer_id: "payer-fixture", period: "2026-12", policy_version: "pol-1", caps: { payer: 100n * M, members: { m1: 100n * M, m2: 100n * M }, books: { b1: 100n * M } } };
+const authority = { period: "2026-12", policy_version: "pol-1", tariff_revision: "t1", caps: { payer: 100e6, members: { m1: 100e6, m2: 100e6 }, books: { b1: 100e6 } },
+  memberships: { b1: { version: 1, members: ["m1", "m2"] } } };
+const authorities = Object.fromEntries(["payer-fixture", "payer-two", "payer-idem", "payer-roll", "payer-exp", "payer-permission", "payer-live"].map((payer) => [payer, authority]));
+authorities["payer-nested"] = { ...authority, invoice_capacity_nano: 40e6, caps: { ...authority.caps, members: { m1: 12e6, m2: 40e6 }, books: { b1: 36e6, b2: 40e6 } },
+  memberships: { ...authority.memberships, b2: { version: 1, members: ["m1", "m2"] } } };
+const start = (config = authorities) => new Miniflare({ ...convertV4MiniflareOptions({ modules: true, modulesRoot: dir, scriptPath: out, compatibilityDate: "2026-01-01",
+  durableObjects: { PAYER_LEDGER: { className: "PayerLedgerDO", useSQLite: true }, RACY: { className: "RacyLedgerDO" } },
+  bindings: { PAYER_LEDGER_AUTHORITIES: config } }), cf: false, resourcePersistencePath: persist });
 const enc = (v) => JSON.stringify(v, (_, x) => (typeof x === "bigint" ? { $n: x.toString() } : x));
 const scope0 = (o = {}) => ({ member_id: "m1", book_id: "b1", tariff_revision: "t1", rate_revision: "synthetic-2026-12-15", max_nano: 10n * M, plan_hash: "p",
   policy_version: "pol-1", membership_version: 1, current_membership_version: 1, permission: true, quote_expires_at: NOW + 600_000, period: "2026-12", ...o });
@@ -30,7 +37,8 @@ const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "qu
 
 let mf = start();
 try {
-  const call = async (op, args, payer = "payer-fixture") => (await mf.dispatchFetch(`http://ledger.invalid/?payer=${payer}`, { method: "POST", body: enc({ op, args, init }) })).json();
+  const call = async (op, args, payer = "payer-fixture", extra = {}) => (await mf.dispatchFetch(`http://ledger.invalid/?payer=${payer}`, { method: "POST", body: enc({ op, args, ...extra }) })).json();
+  const argumentsFor = (key, sc = scope()) => ({ key, scope: sc, now: NOW });
 
   console.log("true concurrent reserves (one object, many in-flight requests)");
   const t0 = Date.now();
@@ -48,22 +56,77 @@ try {
   check("20 concurrent requests with one idempotency key: one job, the rest are replays", same.every((r) => r.ok) && new Set(same.map((r) => r.job.job_id)).size === 1 && same.filter((r) => r.replay).length === 19, same.slice(0, 3));
   const conflict = await call("reserve", { key: "same", scope: scope({ max_nano: 6n * M }), now: NOW }, "payer-idem");
   check("same key with a changed maximum conflicts", conflict.code === "idempotency_conflict", conflict);
+  for (const change of [{ tariff_revision: "t2" }, { rate_revision: "other" }, { membership_version: 2 }, { period: "2027-01" }]) {
+    const changed = await call("reserve", argumentsFor("same", scope({ max_nano: 5n * M, ...change })), "payer-idem");
+    check(`same key with changed ${Object.keys(change)[0]} conflicts`, changed.code === "idempotency_conflict", changed);
+  }
+
+  const noAuthority = await call("reserve", argumentsFor("absent"), "payer-absent", { init: { ...authority, payer_id: "payer-absent" } });
+  check("request-provided caps never substitute for unavailable authority", noAuthority.code === "authority_unavailable", noAuthority);
+  const forgedMembership = await call("reserve", argumentsFor("forged", scope({ membership_version: 2, current_membership_version: 2 })), "payer-exp");
+  check("the object checks the authoritative membership version", forgedMembership.code === "stale_membership", forgedMembership);
+  for (const [change, code] of [[{ quote_expires_at: NOW }, "quote_expired"], [{ policy_version: "pol-old" }, "stale_policy"], [{ tariff_revision: "t2" }, "stale_tariff"]]) {
+    const denied = await call("reserve", argumentsFor(code, scope(change)), "payer-exp");
+    check(`new reservation enforces ${code}`, denied.code === code, denied);
+  }
+  const nested = (key, change) => call("reserve", argumentsFor(key, scope(change)), "payer-nested");
+  const member = await nested("member", { max_nano: 13n * M });
+  const book = await nested("book", { member_id: "m2", max_nano: 37n * M });
+  const accepted = await nested("open", { max_nano: 10n * M });
+  const invoice = await nested("invoice", { member_id: "m2", book_id: "b2", max_nano: 31n * M });
+  check("member, book and invoice capacity are independent nested caps", member.code === "over_member_cap" && book.code === "over_book_cap" && accepted.ok && invoice.code === "over_invoice_cap", { member, book, invoice });
 
   const alloc = await call("allocate", { key: "k0", tasks: [{ task: "a", max_nano: 6n * M }, { task: "b", max_nano: 5n * M }] });
   check("allocations above the signed maximum are refused in the object", alloc.code === "allocations_exceed_maximum", alloc);
   const okAlloc = res[0].ok ? "k0" : res.findIndex((r) => r.ok) >= 0 ? "k" + res.findIndex((r) => r.ok) : null;
   await call("allocate", { key: okAlloc, tasks: [{ task: "a", max_nano: 10n * M }] });
-  const disp = await Promise.all(Array.from({ length: 10 }, () => call("dispatch", { key: okAlloc })));
+  const early = await call("dispatch", { key: "no-hold", now: NOW });
+  check("dispatch cannot claim work without a persisted hold", early.code === "no_reservation", early);
+  const disp = await Promise.all(Array.from({ length: 10 }, () => call("dispatch", { key: okAlloc, now: NOW })));
   check("10 concurrent dispatches of one job: exactly one starts inference", disp.filter((d) => d.ok).length === 1, disp.map((d) => d.code || "ok"));
+  const namespace = await mf.getDurableObjectNamespace("PAYER_LEDGER");
+  const client = payerLedgerClient(namespace, "payer-live");
+  const viaClient = await client.reserve(argumentsFor("client"));
+  check("the internal client returns the signed maximum from the SQLite reservation", viaClient.ok && viaClient.job.max_nano === 10n * M, viaClient.job?.state);
+  await client.allocate("client", [{ task: "mock", max_nano: 10n * M }]);
+  const expired = await client.dispatch("client", NOW + 600_000);
+  check("a reserved quote remains bounded by expiry at dispatch", expired.code === "quote_expired", expired);
+  const trusted = ["payer-permission", "payer-roll"];
+  for (const payer of trusted) {
+    await call("reserve", argumentsFor("dec"), payer);
+    await call("allocate", { key: "dec", tasks: [{ task: "mock", max_nano: 10n * M }] }, payer);
+  }
+  await call("dispatch", { key: "dec", now: NOW }, "payer-roll");
   console.log(`  – burst wall time ${Date.now() - t0} ms in local workerd`);
 
   console.log("persistence across a runtime restart");
   await mf.dispose();
-  mf = start();
+  const afterRollover = { ...authorities, "payer-roll": { ...authority, period: "2027-01" }, "payer-permission": { ...authority, memberships: { b1: { version: 2, members: ["m2"] } } } };
+  delete afterRollover["payer-live"];
+  mf = start(afterRollover);
   const after = await call("state", {});
   check("after restarting workerd the object restores its holds from SQLite", BigInt(after.committed.$n) === 100n * M && after.reconcile.ok, after);
   const more = await call("reserve", { key: "late", scope: scope(), now: NOW });
   check("and still refuses over-cap work", more.code === "over_payer_cap", more);
+  const revoked = await call("dispatch", { key: "dec", now: NOW }, "payer-permission");
+  check("a membership change before dispatch invalidates the pending effect", revoked.code === "stale_membership", revoked);
+  const denied = await call("reserve", argumentsFor("revoked", scope({ membership_version: 2 })), "payer-permission");
+  check("a current version alone cannot authorize a revoked member", denied.code === "permission_denied", denied);
+  const offline = await call("dispatch", { key: "client", now: NOW }, "payer-live");
+  const offlineReserve = await call("reserve", argumentsFor("later"), "payer-live");
+  check("a persisted ledger cannot approve dispatch or further reserves after authority is lost", offline.code === "authority_unavailable" && offlineReserve.code === "authority_unavailable", { offline, offlineReserve });
+  const jan = { scope: scope({ period: "2027-01", max_nano: 100n * M, quote_expires_at: JAN + 600_000 }), now: JAN };
+  const rollover = await call("reserve", { ...jan, key: "jan" }, "payer-roll");
+  const oldKey = await call("reserve", { ...jan, key: "dec" }, "payer-roll");
+  check("a current quote cannot reassign the previous month's idempotency key", oldKey.code === "idempotency_conflict", oldKey);
+  const priced = { nano: 2n * M, accepted_digest: "fixture-digest", callback_id: "callback-dec", rate_revision: "synthetic-2026-12-15" };
+  const repeated = await Promise.all(Array.from({ length: 10 }, () => call("settle", { key: "dec", priced, now: JAN }, "payer-roll")));
+  const old = await call("state", { period: "2026-12" }, "payer-roll");
+  const current = await call("state", { period: "2027-01" }, "payer-roll");
+  check("month rollover isolates new capacity and preserves the earlier open hold for settlement", rollover.ok && BigInt(current.committed.$n) === 100n * M && BigInt(old.committed.$n) === 2n * M && old.reconcile.ok && current.reconcile.ok, { old, current });
+  check("ten concurrent redeliveries capture only once", repeated.filter((r) => r.ok && !r.duplicate).length === 1 && repeated.filter((r) => r.duplicate).length === 9 && BigInt(old.captured.$n) === 2n * M, repeated);
+  const crossPeriod = await call("settle", { key: "jan", priced, now: JAN }, "payer-roll");
+  check("one callback cannot be reused on a different job across the month boundary", crossPeriod.code === "callback_conflict", crossPeriod);
 
   console.log("control: a racy object (await between read and write)");
   const racy = await Promise.all(Array.from({ length: 40 }, () => mf.dispatchFetch("http://ledger.invalid/racy?payer=racy", { method: "POST", body: JSON.stringify({ max: 10, cap: 100 }) }).then((r) => r.json())));
