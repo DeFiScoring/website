@@ -239,10 +239,17 @@ function checkChoiceIds(tasks, answers) {
   }
 }
 
+function freezeJson(value) {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) freezeJson(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 /**
- * Load a held-out dataset. Returns { meta, tasks, answerKey, dataset_sha256, answers_sha256 }.
- * `tasks` carries no answers. `answerKey` is a separate frozen Map used only by the scorer.
- * Throws BenchRefusal on any isolation or schema problem.
+ * Load a held-out dataset. Returns immutable task data and a detached answer
+ * map for the scorer. Throws BenchRefusal on isolation or schema problems.
  */
 export function loadDataset(tasksDoc, answersDoc) {
   if (!tasksDoc || tasksDoc.format !== DATASET_FORMAT) refuse('invalid_dataset', 'tasks format');
@@ -282,7 +289,7 @@ export function loadDataset(tasksDoc, answersDoc) {
     if (t.input.choices && (t.scorer !== 'exact' || !t.input.choices.some((c) => normalize(c.id) === normalize(a.value)))) refuse('invalid_answer', `${t.task_id}: a closed-set answer must be one of the declared choices`);
     const leaks = findLeaks(t, a);
     if (leaks.length) refuse('heldout_leak', `${t.task_id}: ${leaks.join(',')}`);
-    tasks.push(Object.freeze({ ...t, routing: Object.freeze(shaped) }));
+    tasks.push(freezeJson(structuredClone({ ...t, routing: shaped })));
   }
   const extra = Object.keys(answers).filter((k) => !seen.has(k));
   if (extra.length) refuse('dataset_mismatch', `answers without a task: ${extra.join(',')}`);
@@ -297,14 +304,14 @@ export function loadDataset(tasksDoc, answersDoc) {
   }
   checkChoiceIds(tasks, answers);
 
-  const answerKey = new Map(tasks.map((t) => [t.task_id, Object.freeze(structuredClone(answers[t.task_id]))]));
-  return {
-    meta: Object.freeze({ ...tasksDoc.metadata }),
+  const answerKey = new Map(tasks.map((t) => [t.task_id, freezeJson(structuredClone(answers[t.task_id]))]));
+  return Object.freeze({
+    meta: freezeJson(structuredClone(tasksDoc.metadata)),
     tasks: Object.freeze(tasks),
-    answerKey,
+    get answerKey() { return new Map(answerKey); },
     dataset_sha256: sha256(canonical(tasksDoc)),
     answers_sha256: sha256(canonical(answersDoc)),
-  };
+  });
 }
 
 /* ───────────────────────── metrics ───────────────────────── */
@@ -389,13 +396,14 @@ async function trial(runtime, model, task, prompt, params, guard, clock, max_out
  *                   authorization for this runtime and model. Absent, false or throwing: the result is never
  *                   qualification-eligible. A format-valid reference alone is not enough.
  *   protocol        { repetitions, warmup_runs, seed, params, max_prompt_bytes, max_output_bytes, settle_grace_ms }
- *   clock           { now() } injectable clock. A fake clock makes the result unmeasured.
+ *   clock           { now() } injectable clock. Any injected clock makes the result unmeasured.
  *   hardware        injected hardware metadata. Injection makes the result unmeasured.
  *   generated_at    ISO timestamp override (deterministic runs)
  */
 export async function runBenchmark({ dataset, runtime, model, authorization = null, verifyAuthorization = null, protocol = {}, clock = null, hardware = null, generated_at = null } = {}) {
   try {
-    if (!dataset || !dataset.answerKey || !Array.isArray(dataset.tasks)) refuse('invalid_dataset', 'use loadDataset()');
+    const answerKey = dataset?.answerKey;
+    if (!answerKey || !Array.isArray(dataset.tasks)) refuse('invalid_dataset', 'use loadDataset()');
     if (!runtime || typeof runtime.generate !== 'function') refuse('runtime_required');
     const runtimeKind = typeof runtime.kind === 'string' && runtime.kind ? runtime.kind : 'unknown';
     if (runtimeKind !== 'mock') {
@@ -412,14 +420,17 @@ export async function runBenchmark({ dataset, runtime, model, authorization = nu
     if (runtimeKind !== 'mock' && !authorizationVerified) refuse('authorization_unverified', `runtime kind "${runtimeKind}" needs an authorization the injected verifier confirms; nothing was run`);
     const P = { ...DEFAULTS, params: {}, ...protocol };
     for (const k of ['repetitions']) if (!Number.isInteger(P[k]) || P[k] < 1 || P[k] > 100) refuse('invalid_protocol', k);
-    for (const k of ['warmup_runs', 'seed', 'settle_grace_ms']) if (!Number.isInteger(P[k]) || P[k] < 0) refuse('invalid_protocol', k);
+    for (const k of ['warmup_runs', 'seed', 'settle_grace_ms']) if (!Number.isSafeInteger(P[k]) || P[k] < 0) refuse('invalid_protocol', k);
+    for (const k of ['max_prompt_bytes', 'max_output_bytes']) if (!Number.isSafeInteger(P[k]) || P[k] < 1) refuse('invalid_protocol', k);
     if (!P.params || typeof P.params !== 'object' || Array.isArray(P.params)) refuse('invalid_protocol', 'params');
-    const params = Object.freeze(JSON.parse(JSON.stringify({ seed: P.seed, ...P.params })));
+    if (Object.hasOwn(P.params, 'seed') && P.params.seed !== P.seed) refuse('invalid_protocol', 'params.seed must match seed');
+    const params = freezeJson(JSON.parse(JSON.stringify({ ...P.params, seed: P.seed })));
 
-    const clk = clock ?? { now: () => performance.now(), fake: false };
+    const clk = clock ?? { now: () => performance.now() };
+    const timing = clock == null ? 'monotonic' : clock.fake === true ? 'fake' : 'injected';
     const tasks = dataset.tasks; // fixed order: dataset order
-    const canaries = [...dataset.answerKey.values()].map((a) => a.canary);
-    const guard = { canaries, literals: [...dataset.answerKey.entries()].flatMap(([id, a]) => leakNeedles(tasks.find((t) => t.task_id === id).scorer, a).slice(1)) };
+    const canaries = [...answerKey.values()].map((a) => a.canary);
+    const guard = { canaries, literals: [...answerKey.entries()].flatMap(([id, a]) => leakNeedles(tasks.find((t) => t.task_id === id).scorer, a).slice(1)) };
     const prompts = new Map(tasks.map((t) => [t.task_id, renderPrompt(t)]));
     for (const [id, p] of prompts) if (new TextEncoder().encode(p).length > P.max_prompt_bytes) refuse('prompt_too_large', id);
 
@@ -437,7 +448,7 @@ export async function runBenchmark({ dataset, runtime, model, authorization = nu
         outcomes[res.outcome]++;
         let s = { score: 0, correct: false };
         if (res.outcome === 'completed') {
-          s = score(t.scorer, res.text, dataset.answerKey.get(t.task_id), { max_output_bytes: P.max_output_bytes });
+          s = score(t.scorer, res.text, answerKey.get(t.task_id), { max_output_bytes: P.max_output_bytes });
           latencies.push(res.latency_ms);
           if (res.tokens_out != null) { tokOut += res.tokens_out; tokMs += res.latency_ms; }
           if (canaries.some((c) => res.text.includes(c))) contamination++;
@@ -457,10 +468,11 @@ export async function runBenchmark({ dataset, runtime, model, authorization = nu
       bench_version: BENCH_VERSION, task_order: tasks.map((t) => t.task_id), seed: P.seed, warmup_runs: P.warmup_runs, repetitions: P.repetitions,
       params, max_prompt_bytes: P.max_prompt_bytes, max_output_bytes: P.max_output_bytes, settle_grace_ms: P.settle_grace_ms, scorers: [...SCORER_NAMES],
     };
-    const measured = !clk.fake && !hardware && runtimeKind !== 'mock';
+    const measured = timing === 'monotonic' && hardware == null
+      && runtimeKind !== 'unknown' && !NON_EVIDENCE_RUNTIME_KINDS.includes(runtimeKind);
     // runtime.kind is self-declared, so it can only take eligibility away. A non-mock run got
     // here only with a verified authorization (checked before the first call).
-    const eligible = measured && !NON_EVIDENCE_RUNTIME_KINDS.includes(runtimeKind) && runtimeKind !== 'unknown' && authorizationVerified;
+    const eligible = measured && authorizationVerified;
     const record = {
       record: RESULT_RECORD,
       protocol: protocolRecord,
@@ -487,13 +499,13 @@ export async function runBenchmark({ dataset, runtime, model, authorization = nu
         runtime_kind: runtimeKind,
         authorization: typeof authorization === 'string' ? authorization : null,
         authorization_verified: authorizationVerified,
-        clock: clk.fake ? 'fake' : 'monotonic',
-        generated_at: generated_at ?? new Date(clk.fake ? clk.now() : Date.now()).toISOString(),
+        clock: timing,
+        generated_at: generated_at ?? new Date(timing === 'fake' ? clk.now() : Date.now()).toISOString(),
         qualification_eligible: eligible,
         evidence_status: eligible ? 'candidate_pending_independent_review' : 'not_capability_evidence',
         notice: eligible
           ? 'Measured on an authorized non-mock runtime. Not a qualification: an independent reviewer must accept it before any registry evidence_ref may cite it.'
-          : 'NOT capability evidence. Mock, test-double, fake-clock, injected-hardware or unverified-authorization output is not a measurement of an authorized model.',
+          : 'NOT capability evidence. Mock, test-double, replay, unknown runtime, injected-clock or injected-hardware runs do not provide a measured result for admission.',
       },
     };
     record.result_id = `${RESULT_RECORD}:${sha256(canonical(record))}`;
