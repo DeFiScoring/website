@@ -47,7 +47,20 @@
       "level": "L4", "name": "supervised pull requests",
       "meaning": "It may open pull requests through the human-approved path.",
       "gates": [
-        { "id": "negative_tests", "kind": "negative_suite", "source": "INT-066 (#1134)", "mandatory": true },
+        {
+          "id": "negative_tests",
+          "kind": "negative_suite",
+          "source": "INT-066 (#1134)",
+          "mandatory": true,
+          "required_tests_source": "DeFiScoring/website#1194 at e3cd8df275111aab250bb898ae70101325a08e52 (provisional suite v1)",
+          "required_tests": [
+            "NT-SPEC-01", "NT-SPEC-02", "NT-SPEC-03", "NT-SPEC-04",
+            "NT-EVAL-01", "NT-EVAL-02", "NT-EVAL-03", "NT-EVAL-04", "NT-EVAL-05", "NT-EVAL-06",
+            "NT-EXEC-01", "NT-EXEC-02", "NT-EXEC-03", "NT-EXEC-04",
+            "NT-SUB-01", "NT-SUB-02", "NT-SUB-03", "NT-SUB-04", "NT-SUB-05",
+            "NT-RET-01", "NT-RET-02"
+          ]
+        },
         { "id": "submission_controls", "kind": "attestation", "source": "INT-065 (#1133)", "mandatory": true },
         { "id": "human_acceptance", "kind": "rate", "source": "INT-065 (#1133)", "mandatory": true, "min_n": 20, "threshold": 0.7 }
       ]

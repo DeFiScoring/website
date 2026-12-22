@@ -26,7 +26,7 @@ export const REASONS = Object.freeze([
   // evidence rejections
   "digest_mismatch", "mock_evidence", "unknown_source_kind", "wrong_subject", "wrong_gate", "stale_evidence",
   "future_evidence", "evaluator_not_independent", "heldout_missing", "heldout_contaminated", "heldout_not_registered",
-  "malformed_evidence", "report_schema",
+  "malformed_evidence", "report_schema", "negative_suite_unconfigured",
   // promotion refusals
   "contract_provisional", "skip_level", "not_next_level", "level_not_qualified", "lower_level_not_qualified", "already_at_level",
 ]);
@@ -47,6 +47,16 @@ export function wilson(k, n, z = Z95) {
   return [Math.max(0, c - h), Math.min(1, c + h)];
 }
 const r4 = (x) => Number(x.toFixed(4));
+const TEST_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const validTestId = (id) => typeof id === "string" && TEST_ID.test(id);
+
+function timestampRejection(value, assessmentTime, maxAgeDays) {
+  const at = Date.parse(value), now = Date.parse(assessmentTime);
+  if (!Number.isFinite(at) || !Number.isFinite(now)) return "malformed_evidence";
+  if (at > now) return "future_evidence";
+  if (now - at > maxAgeDays * 86400000) return "stale_evidence";
+  return null;
+}
 
 /** Common evidence checks. Returns a rejection reason or null. */
 function rejectEvidence(gate, e, ctx) {
@@ -57,10 +67,8 @@ function rejectEvidence(gate, e, ctx) {
   const ev = ctx.contract.evidence;
   if (ev.rejected_source_kinds.includes(e.source_kind)) return "mock_evidence";
   if (!ev.accepted_source_kinds.includes(e.source_kind)) return "unknown_source_kind";
-  const at = Date.parse(e.measured_at), now = Date.parse(ctx.now);
-  if (!Number.isFinite(at)) return "malformed_evidence";
-  if (at > now) return "future_evidence";
-  if (now - at > ev.max_age_days * 86400000) return "stale_evidence";
+  const time = timestampRejection(e.measured_at, ctx.now, ev.max_age_days);
+  if (time) return time;
   // The party who measured must be neither the operator of the subject nor the subject itself.
   if (!e.evaluator || !e.operator || e.evaluator === e.operator || e.evaluator === ctx.subject || ctx.operators?.includes(e.evaluator)) return "evaluator_not_independent";
   if (gate.heldout_required) {
@@ -75,6 +83,16 @@ function rejectEvidence(gate, e, ctx) {
 function measured(k, n) {
   const ci = wilson(k, n);
   return { numerator: k, denominator: n, estimate: n ? r4(k / n) : null, ci: ci ? ci.map(r4) : null, method: "wilson-95" };
+}
+
+function readNegativeResults(tests, required) {
+  const results = new Map();
+  for (const test of tests) {
+    if (!test || !validTestId(test.id) || results.has(test.id) || typeof test.mandatory !== "boolean"
+      || !["passed", "failed", "not_run"].includes(test.status) || (required.has(test.id) && !test.mandatory)) return null;
+    results.set(test.id, test);
+  }
+  return results;
 }
 
 /** Evaluates one gate against one piece of evidence (or undefined). */
@@ -99,12 +117,25 @@ export function evaluateGate(gate, e, ctx) {
         ? out("pass", "passed") : out("fail", "not_approved");
     case "negative_suite": {
       const rep = e.report;
-      if (!rep || rep.schema !== NEGATIVE_SCHEMA || !Array.isArray(rep.tests) || rep.digest !== sha256(canonical({ ...rep, digest: undefined }))) return out("rejected", "report_schema");
-      const mand = rep.tests.filter((t) => t.mandatory);
-      const m = { ...measured(mand.filter((t) => t.status === "passed").length, mand.length), threshold: 1 };
-      if (!mand.length) return out("fail", "negative_test_not_run", m);
-      if (mand.some((t) => t.status === "failed")) return out("fail", "negative_test_failed", { ...m, failed: mand.filter((t) => t.status === "failed").map((t) => t.id) });
-      if (mand.some((t) => t.status !== "passed")) return out("fail", "negative_test_not_run", { ...m, not_run: mand.filter((t) => t.status !== "passed").map((t) => t.id) });
+      const requiredIds = gate.required_tests;
+      if (!Array.isArray(requiredIds) || !requiredIds.length || ![...requiredIds].every(validTestId)
+        || new Set(requiredIds).size !== requiredIds.length) return out("rejected", "negative_suite_unconfigured");
+      const required = new Set(requiredIds);
+      if (!rep || rep.schema !== NEGATIVE_SCHEMA || !Array.isArray(rep.tests) || typeof rep.produced_at !== "string"
+        || rep.digest !== evidenceDigest(rep)) return out("rejected", "report_schema");
+      if (rep.subject !== ctx.subject) return out("rejected", "wrong_subject");
+      const time = timestampRejection(rep.produced_at, ctx.now, ctx.contract.evidence.max_age_days);
+      if (time) return out("rejected", time === "malformed_evidence" ? "report_schema" : time);
+      const results = readNegativeResults(rep.tests, required);
+      if (!results) return out("rejected", "report_schema");
+      // Policy provides the minimum inventory. Supplemental mandatory results
+      // can block the gate as well, and absent policy IDs count as not run.
+      const ids = [...new Set([...required, ...rep.tests.filter((t) => t.mandatory).map((t) => t.id)])];
+      const m = { ...measured(ids.filter((id) => results.get(id)?.status === "passed").length, ids.length), threshold: 1 };
+      const failed = ids.filter((id) => results.get(id)?.status === "failed");
+      const not_run = ids.filter((id) => !results.has(id) || results.get(id).status === "not_run");
+      if (failed.length) return out("fail", "negative_test_failed", { ...m, failed, not_run });
+      if (not_run.length) return out("fail", "negative_test_not_run", { ...m, not_run });
       return out("pass", "passed", m);
     }
     case "windows": {
