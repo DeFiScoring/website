@@ -52,7 +52,7 @@ export function decodeContent(content) {
 
 export async function handleAdminComputeImport(request, env, runId, deps = {}) {
   if (request.method !== "POST") return json({ success: false, error: "method_not_allowed" }, 405);
-  const auth = await requirePermission(request, env, PERMISSION, { run_id: runId });
+  const auth = await requirePermission(request, env, "model.propose", { run_id: runId });
   if (auth instanceof Response) return auth;
 
   const evidence = evidenceStoreFromEnv(env);
